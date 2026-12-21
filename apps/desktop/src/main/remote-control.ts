@@ -3,6 +3,13 @@ import { CONTROL_CHANNELS, isTurnMode, readFollowUpOp, type AgentQuestionAnswers
 
 const NO_ATTACHMENTS = "Attach local files from the desktop app.";
 
+/** The phone selects by ID. Instructions and local paths stay on the host. */
+export function phoneSkillList(skills: readonly import("@capsule/shared").Skill[]) {
+  return skills.filter(skill => skill.status === "installed").map(({ id, name, description, status, provider }) => ({
+    id, name, description, status, ...(provider && { provider: { name: provider.name } }),
+  }));
+}
+
 /** What a phone may upload: photos and plain text, decoded size capped. */
 export const UPLOAD_LIMIT_BYTES = 3 * 1024 * 1024;
 const UPLOAD_TYPES = new Set(["image/jpeg", "image/png", "text/plain", "text/markdown", "application/json"]);

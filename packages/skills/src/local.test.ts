@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  defaultGlobalSkillRoots,
   discoverGlobalSkills,
   listGlobalSkillFiles,
   projectSkillRoots,
@@ -29,6 +30,36 @@ function fixture(): { directory: string; roots: GlobalSkillRoot[] } {
 }
 
 describe("discoverGlobalSkills", () => {
+  it("uses the provider's local logo without reading outside the plugin", () => {
+    const { directory } = fixture();
+    const plugin = path.join(directory, ".gemini/config/plugins/example");
+    fs.mkdirSync(path.join(plugin, "skills/demo"), { recursive: true });
+    fs.writeFileSync(path.join(plugin, "skills/demo/SKILL.md"), "# Demo");
+    const manifest = (logo: string) => fs.writeFileSync(path.join(plugin, "plugin.json"), JSON.stringify({ displayName: "Example", logo }));
+    const provider = () => discoverGlobalSkills(defaultGlobalSkillRoots(directory, {}))[0]?.provider;
+    const image = path.join(plugin, "logo.svg");
+    manifest("logo.svg");
+    fs.writeFileSync(image, '<svg xmlns="http://www.w3.org/2000/svg"/>');
+    expect(provider()).toEqual({ name: "Example", logo: expect.stringMatching(/^data:image\/svg\+xml;base64,/) });
+    fs.renameSync(image, path.join(directory, "logo.svg"));
+    fs.symlinkSync(path.join(directory, "logo.svg"), image);
+    expect(provider()?.logo).toBeUndefined();
+    manifest("https://example.org/logo.svg");
+    expect(provider()?.logo).toBeUndefined();
+  });
+
+  it("reads local skills and plugin subskills without scanning unrelated plugin data", () => {
+    const { directory } = fixture();
+    for (const folder of ["antigravity/builtin/skills/docs", "config/skills/custom", "config/plugins/tools/skills", "config/plugins/tools/skills/sub", "config/plugins/tools/cache"]) {
+      const dir = path.join(directory, ".gemini", folder);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, "SKILL.md"), "# Instructions");
+    }
+    const skills = discoverGlobalSkills(defaultGlobalSkillRoots(directory, {}));
+    expect(skills.map((skill) => skill.name)).toEqual(["custom", "docs", "skills", "sub"]);
+    expect(skills.every((skill) => skill.managedExternally)).toBe(true);
+  });
+
   it("reads nested SKILL.md files and their frontmatter", () => {
     const { directory, roots } = fixture();
     const skillDirectory = path.join(directory, "vendor", "review");

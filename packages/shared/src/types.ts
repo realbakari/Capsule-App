@@ -105,6 +105,8 @@ export interface Agent {
 }
 
 export interface Skill {
+  /** Local display metadata. No paths or executable markup. */
+  provider?: { name: string; logo?: string };
   id: string;
   name: string;
   /** Absent when the source does not declare one — do not synthesise "1.0.0". */

@@ -2,6 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { CapsuleEngine } from "@capsule/core";
+import { createTextArtifact } from "../../../../packages/artifacts/src/index";
 import { startRemoteServer } from "@capsule/remote";
 import type { Run, Session } from "@capsule/shared";
 import WebSocket from "ws";
@@ -56,6 +57,12 @@ it("carries a paired browser conversation through the host engine without granti
     const messages = await call("listMessages", [session.id]);
     expect(messages.result).toEqual(expect.arrayContaining([expect.objectContaining({ role: "assistant" })]));
     expect((await call("listArtifacts", [run.id])).result).toEqual([]);
+    // This mock turn has no outputs. Exercise host-to-viewer delivery with a known report.
+    const report = createTextArtifact({ session, run, title: "API report", content: "GET /status" });
+    engine.repos.insertArtifact(report);
+    expect((await call("listArtifacts", [run.id])).result).toEqual([expect.objectContaining({
+      id: report.id, runId: run.id, content: report.content,
+    })]);
     expect(engine.listRunEvents(run.id).some((event) => event.type === "contract")).toBe(true);
     expect((await call("updateSettings", [{ analyticsEnabled: true }])).error).toContain("may not call");
   } finally {

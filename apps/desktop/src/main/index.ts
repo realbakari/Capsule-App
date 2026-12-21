@@ -24,7 +24,7 @@ import { BackgroundBrowsers } from "./background-browsers";
 import { PetVoice } from "./pet-voice";
 import { ProductAnalytics } from "./analytics";
 import { readPngBytes } from "./image-attachments";
-import { RemoteUploads, remoteControlArgs, UPLOAD_LIMIT_BYTES } from "./remote-control";
+import { RemoteUploads, remoteControlArgs, phoneSkillList, UPLOAD_LIMIT_BYTES } from "./remote-control";
 import { hunkApplies, hunkApply } from "./hunk-args";
 import { commitScope } from "./git-args";
 import {
@@ -1265,7 +1265,11 @@ const remoteAccess = new RemoteAccessLifecycle<RemoteServerHandle>(
         advertise: advertisePhoneListener,
         phonePort: remotePort(process.env.CAPSULE_REMOTE_PHONE_PORT),
       }),
-      invoke: (channel, args, caller) => forwardToHandler(channel, remoteControlArgs(channel, args, { transport: caller.transport, uploads: remoteUploads })),
+      invoke: async (channel, args, caller) => {
+        const result = await forwardToHandler(channel, remoteControlArgs(channel, args, { transport: caller.transport, uploads: remoteUploads }));
+        return caller.transport === "phone" && channel === "listSkills"
+          ? phoneSkillList(result as import("@capsule/shared").Skill[]) : result;
+      },
       subscribe: (emit) => subscribeRemote(emit),
       onChange: () => send(IPC_EVENTS.state, { command: "remote-updated" }),
       ...remoteShareOptions(shareContext),

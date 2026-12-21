@@ -1,6 +1,15 @@
 import { expect, it } from "vitest";
 import { CONTROL_CHANNELS } from "@capsule/shared";
-import { RemoteUploads, remoteControlArgs } from "./remote-control";
+import { RemoteUploads, remoteControlArgs, phoneSkillList } from "./remote-control";
+
+it("keeps instructions, images and paths out of the phone picker", () => {
+  const skill = { id: "a", name: "Example", description: "Inspect", status: "installed" as const,
+    source: "local", content: "instructions", location: "/private/example", requirements: [], permissions: {},
+    provider: { name: "Tools", logo: "data" } };
+  expect(phoneSkillList([skill, { ...skill, status: "disabled" }])).toEqual([
+    { id: "a", name: "Example", description: "Inspect", status: "installed", provider: { name: "Tools" } },
+  ]);
+});
 
 it("creates supervised local threads, never trusting a requested cwd or elevated permissions", () => {
   expect(remoteControlArgs("createSession", [{ projectId: "p", mode: "code", agentId: "codex", title: "Task", workingDirectory: "/", permissionProfile: "approve-all", workspaceMode: "worktree" }]))

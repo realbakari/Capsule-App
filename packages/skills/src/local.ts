@@ -7,6 +7,7 @@ import type { FileEntry, Skill } from "@capsule/shared";
 import { parseSkillDoc } from "./github.js";
 
 export interface GlobalSkillRoot {
+  provider?: Skill["provider"];
   id: string;
   label: string;
   directory: string;
@@ -88,11 +89,55 @@ export function projectSkillRoots(workingDirectory: string | undefined): GlobalS
   ];
 }
 
+// Only image files within the install. Render SVG as an image, never as HTML.
+function localLogo(directory: string, name: unknown): string | undefined {
+  if (typeof name !== "string" || !/^(?:\.\/)?(?:assets\/)?logo\.(png|svg)$/i.test(name)) return;
+  try {
+    const file = resolveGlobalSkillFile(path.join(directory, "plugin.json"), name);
+    const stat = fs.statSync(file);
+    if (!stat.isFile() || stat.size > 65536) return;
+    const bytes = fs.readFileSync(file);
+    const png = name.toLowerCase().endsWith(".png");
+    if (png ? !bytes.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))
+      : !/<svg\b/i.test(bytes.toString("utf8", 0, 512))) return;
+    return `data:image/${png ? "png" : "svg+xml"};base64,${bytes.toString("base64")}`;
+  } catch { return; }
+}
+
+function pluginProvider(directory: string): Skill["provider"] {
+  try {
+    const file = path.join(directory, "plugin.json");
+    const stat = fs.lstatSync(file);
+    if (!stat.isFile() || stat.size > 65536) return;
+    const manifest = JSON.parse(fs.readFileSync(file, "utf8"));
+    const name = manifest.displayName;
+    if (typeof name !== "string" || !name.trim() || name.length > 100) return;
+    return { name: name.trim(), logo: localLogo(directory, manifest.logo) };
+  } catch { return; }
+}
+
 /** Roots used by the shared skills CLI and the supported coding agents. */
 export function defaultGlobalSkillRoots(
   home = os.homedir(),
   environment: NodeJS.ProcessEnv = process.env,
 ): GlobalSkillRoot[] {
+  const config = path.join(home, ".gemini", "config");
+  const local = path.join(home, ".gemini", "antigravity");
+  const plugins = path.join(config, "plugins");
+  const pluginRoots: GlobalSkillRoot[] = [];
+  try {
+    for (const entry of fs.readdirSync(plugins, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+      pluginRoots.push({
+        provider: pluginProvider(path.join(plugins, entry.name)),
+        id: `gemini-plugin-${encodeURIComponent(entry.name)}`,
+        label: `Antigravity · ${entry.name}`,
+        directory: path.join(plugins, entry.name, "skills"),
+      });
+    }
+  } catch {
+    // Optional plugin directory.
+  }
   const claudeConfig = environment.CLAUDE_CONFIG_DIR?.trim();
   const claudeRoot = claudeConfig
     ? path.resolve(claudeConfig.replace(/^~(?=$|[\\/])/, home))
@@ -106,6 +151,11 @@ export function defaultGlobalSkillRoots(
       label: "OpenCode",
       directory: path.join(home, ".config", "opencode", "skills"),
     },
+    { id: "agy-user", label: "Antigravity", directory: path.join(local, "global_skills") },
+    { id: "agy-config", label: "Antigravity · personal", directory: path.join(config, "skills") },
+    { id: "agy-builtin", label: "Antigravity · built-in", directory: path.join(local, "builtin", "skills") },
+    { id: "agy-contrib", label: "Antigravity · contributed", directory: path.join(local, "builtin", "contrib", "skills") },
+    ...pluginRoots,
   ];
 }
 
@@ -195,7 +245,9 @@ export function discoverGlobalSkills(
       if (!isUserInvocable(content)) return;
       const relativeDirectory = path.relative(root.directory, directory) || path.basename(directory);
       const fallbackName = path.basename(directory);
+      const logo = root.id === "agy-builtin" ? localLogo(directory, "logo.svg") : undefined;
       found.push({
+        provider: root.provider ?? (logo ? { name: fallbackName, logo } : undefined),
         id: globalSkillId(root, relativeDirectory),
         name: frontmatterValue(content, "name") ?? fallbackName,
         description: parseSkillDoc(content).description ?? "",
@@ -209,7 +261,8 @@ export function discoverGlobalSkills(
         location,
         managedExternally: true,
       });
-      return;
+      // Some plugin roots are themselves a skill and also contain subskills.
+      if (depth !== 0 || !root.id.startsWith("gemini-plugin-")) return;
     }
 
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {

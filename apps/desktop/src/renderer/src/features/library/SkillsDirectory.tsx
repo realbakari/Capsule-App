@@ -1,3 +1,5 @@
+import { SkillMark } from "./SkillMark";
+import { SkillGallery } from "./SkillGallery";
 import { useState, useMemo, useEffect, useRef, useSyncExternalStore, type KeyboardEvent } from "react";
 import type { FileEntry, Skill, SkillCatalogEntry } from "@capsule/shared";
 import { useWorkspace } from "../../lib/workspace";
@@ -193,7 +195,9 @@ export function SkillsDirectory() {
   const inspectError = inspectDocument?.skill === inspectSkill ? inspectDocument?.error : undefined;
   const inspectLoading = Boolean(inspectSkill && inspectDocument?.skill !== inspectSkill);
   const [detailTab, setDetailTab] = useState<DetailTab>("instructions");
-  const [directoryResults, setDirectoryResults] = useState<SkillCatalogEntry[]>([]);
+  const [catalog, setCatalog] = useState<{ query: string; entries: SkillCatalogEntry[] }>();
+  const directoryResults = catalog?.query === search.trim() ? catalog.entries : [];
+  const consumedRefresh = useRef(0);
   const [searching, setSearching] = useState(false);
   const [directoryError, setDirectoryError] = useState<string | null>(null);
   const [directoryPartial, setDirectoryPartial] = useState<string[]>([]);
@@ -211,6 +215,8 @@ export function SkillsDirectory() {
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const list = useRef<HTMLDivElement>(null);
+  const collectionBack = useRef<HTMLButtonElement>(null);
+  const collectionOpener = useRef<string | undefined>(undefined);
   const dialog = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
 
@@ -221,17 +227,23 @@ export function SkillsDirectory() {
     if (tab !== "browse" || !onHost) return;
     let cancelled = false;
     setSearching(true);
+    setDirectoryPartial([]);
+    setDirectoryError(null);
+    setFetchedAt(null);
     const timer = setTimeout(async () => {
       try {
-        const page = await searchSkillCatalog(search.trim(), refreshToken > 0);
+        const force = refreshToken !== consumedRefresh.current;
+        consumedRefresh.current = refreshToken;
+        const page = await searchSkillCatalog(search.trim(), force);
         if (cancelled) return;
-        setDirectoryResults(page.entries);
+        setCatalog({ query: search.trim(), entries: page.entries });
         setDirectoryPartial(page.errors);
         setSkillsShConnected(Boolean(page.skillsShConnected));
         setFetchedAt(page.fetchedAt);
         setDirectoryError(null);
       } catch (error) {
         if (cancelled) return;
+        setCatalog(undefined);
         setDirectoryError(formatUserError(error));
       } finally {
         if (!cancelled) {
@@ -273,7 +285,28 @@ export function SkillsDirectory() {
     return () => { opener.current?.focus(); };
   }, [opened]);
 
-  const rows = useMemo(() => skillLibraryRows(skills, search), [skills, search]);
+  const [collection, setCollection] = useState<string>();
+  const providers = useMemo(() => {
+    const groups = new Map<string, { name: string; first: Skill; items: Skill[] }>();
+    for (const skill of skills) {
+      if (!skill.provider || !skill.tags?.some(tag => tag.startsWith("gemini-plugin-"))) continue;
+      const group = groups.get(skill.source) ?? { name: skill.provider.name, first: skill, items: [] };
+      group.items.push(skill);
+      groups.set(skill.source, group);
+    }
+    return Array.from(groups.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [skills]);
+  const selected = providers.find(group => group.first.source === collection);
+  useEffect(() => {
+    if (selected) collectionBack.current?.focus();
+    else if (collectionOpener.current) {
+      const source = collectionOpener.current;
+      Array.from(list.current?.querySelectorAll<HTMLButtonElement>("[data-collection]") ?? [])
+        .find((button) => button.dataset.collection === source)?.focus();
+      collectionOpener.current = undefined;
+    }
+  }, [selected?.first.source]);
+  const rows = useMemo(() => skillLibraryRows(selected?.items ?? skills, search), [selected, skills, search]);
   const installedCount = useMemo(() => skills.filter((skill) => skill.status === "installed").length, [skills]);
   const skillsShFailed = directoryPartial.some((reason) => /skills\.sh/i.test(reason));
 
@@ -350,6 +383,41 @@ export function SkillsDirectory() {
     openInspector("browser");
   }
 
+  function catalogRow(result: SkillCatalogEntry) {
+    const installed = installedCatalogSkill(result, skills);
+    const metric =
+      typeof result.installs === "number"
+        ? `${compactCount(result.installs)} installs`
+        : typeof result.stars === "number"
+          ? `${compactCount(result.stars)} ★`
+          : undefined;
+    return (
+      <div className="skill-catalog-row" key={result.id}>
+        <button type="button" data-skill-row className="skill-catalog-main" onClick={() => inspect(installed ?? skillFromCatalog(result))}>
+          <SkillMark skill={installed ?? result} />
+          <span className="skill-catalog-name">{result.name}</span>
+          <span className={`skill-catalog-description${result.description ? "" : " missing"}`}>
+            {result.description || "No description in SKILL.md."}
+          </span>
+          <span className="skill-catalog-metric" title={result.source}>{result.source}{metric ? ` · ${metric}` : ""}</span>
+        </button>
+        {installed ? (
+          <span className="installed-skill-attached"><CheckIcon size={12} />Installed</span>
+        ) : (
+          <button
+            type="button"
+            className="skill-catalog-install"
+            aria-label={`Install ${result.name}`} title={`Install ${result.name}`}
+            disabled={installing !== null}
+            onClick={() => void installRequestedSkill(skillFromCatalog(result))}
+          >
+            <PlusIcon size={16} />
+          </button>
+        )}
+      </div>
+    );
+  }
+
   const attached = inspectSkill && skillId === inspectSkill.id;
   const folder = inspectSkill?.location?.replace(/[\\/]SKILL\.md$/i, "");
   const home = api?.homeDir;
@@ -360,15 +428,44 @@ export function SkillsDirectory() {
       <div className="skills-header">
         <div className="skills-header-text">
           <h2>Skills</h2>
-          <p>Type <kbd>$</kbd> in the composer to attach one to your next message.</p>
+        </div>
+        <div className="skills-tabs">
+          <div role="tablist" aria-label="Skills" onKeyDown={(event) => {
+            if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(event.key)) return;
+            event.preventDefault();
+            const first = event.key === "Home" || (event.key !== "End" && tab === "installed");
+            const target = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[first ? 0 : 1];
+            target?.focus();
+            target?.click();
+          }}>
+            <button type="button" role="tab" tabIndex={tab === "browse" ? 0 : -1} aria-selected={tab === "browse"} className={`skills-tab ${tab === "browse" ? "active" : ""}`} onClick={() => setTab("browse")}>
+              Marketplace
+            </button>
+            <button type="button" role="tab" tabIndex={tab === "installed" ? 0 : -1} aria-selected={tab === "installed"} className={`skills-tab ${tab === "installed" ? "active" : ""}`} onClick={() => setTab("installed")}>
+              Installed <span className="tab-count">{installedCount}</span>
+            </button>
+          </div>
+          {tab === "installed" ? (
+            <button type="button" className="ghost icon skills-tab-action" title="Scan for new skills" aria-label="Scan for new skills" disabled={rescanning} onClick={() => void rescan()}>
+              <RefreshIcon size={13} className={rescanning ? "spin" : undefined} />
+            </button>
+          ) : onHost ? (
+            <span className="skills-source-state">
+              {skillsShConnected && !skillsShFailed ? "GitHub and skills.sh" : "GitHub"}
+              {fetchedAt ? ` · ${new Date(fetchedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : null}
+              <button type="button" className="ghost icon skills-tab-action" title="Fetch the catalog again" aria-label="Fetch the catalog again" disabled={searching} onClick={() => setRefreshToken((value) => value + 1)}>
+                <RefreshIcon size={13} className={searching ? "spin" : undefined} />
+              </button>
+            </span>
+          ) : null}
         </div>
         <div className="skills-search-bar">
           <SearchIcon size={16} className="skills-search-icon" />
           <input
             type="search"
             className="skills-search-input"
-            aria-label={tab === "installed" ? "Search installed skills" : "Search GitHub skills"}
-            placeholder={tab === "installed" ? "Search installed skills" : "Search GitHub skills"}
+            aria-label={tab === "installed" ? "Search installed skills" : "Search marketplace"}
+            placeholder={tab === "installed" ? "Search installed skills" : "Search marketplace"}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(event) => moveRowFocus(event, list.current)}
@@ -384,40 +481,34 @@ export function SkillsDirectory() {
       {importNotice && <div className="skills-notice" role="status">{importNotice}</div>}
       {mutationError && !inspectSkill && <p className="skill-folder-error" role="alert">{mutationError}</p>}
 
-      <div className="skills-tabs">
-        <div role="tablist" aria-label="Skills">
-          <button type="button" role="tab" aria-selected={tab === "installed"} className={`skills-tab ${tab === "installed" ? "active" : ""}`} onClick={() => setTab("installed")}>
-            Installed <span className="tab-count">{installedCount}</span>
-          </button>
-          <button type="button" role="tab" aria-selected={tab === "browse"} className={`skills-tab ${tab === "browse" ? "active" : ""}`} onClick={() => setTab("browse")}>
-            Browse GitHub
-          </button>
-        </div>
-        {tab === "installed" ? (
-          <button type="button" className="ghost icon skills-tab-action" title="Scan for new skills" aria-label="Scan for new skills" disabled={rescanning} onClick={() => void rescan()}>
-            <RefreshIcon size={13} className={rescanning ? "spin" : undefined} />
-          </button>
-        ) : onHost ? (
-          <span className="skills-source-state">
-            {skillsShConnected && !skillsShFailed ? "GitHub and skills.sh" : "GitHub"}
-            {fetchedAt ? ` · ${new Date(fetchedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : null}
-            <button type="button" className="ghost icon skills-tab-action" title="Fetch the catalog again" aria-label="Fetch the catalog again" disabled={searching} onClick={() => setRefreshToken((value) => value + 1)}>
-              <RefreshIcon size={13} className={searching ? "spin" : undefined} />
+      {tab === "installed" && <div ref={list} onKeyDown={(event) => moveRowFocus(event, list.current)}>
+      {selected && <button type="button" ref={collectionBack} className="skill-more" aria-label="Back to all skills"
+        onClick={() => setCollection(undefined)}>‹ All skills · {selected.name}</button>}
+      {!selected && !search.trim() && providers.length > 0 && <>
+        <section className="skill-collection">
+          <h3>Installed collections</h3>
+          <div className="skill-grid">{providers.map(({ first, name, items }) => (
+            <button type="button" data-skill-row data-collection={first.source} className="installed-skill-row skill-provider" key={first.source}
+              onClick={() => { collectionOpener.current = first.source; setCollection(first.source); }}>
+              <SkillMark skill={first} />
+              <span className="installed-skill-name">{name}</span>
+              <span className="installed-skill-description">{items.length} {items.length === 1 ? "skill" : "skills"}</span>
+              <span aria-hidden="true">›</span>
             </button>
-          </span>
-        ) : null}
-      </div>
-
-      {tab === "installed" && (
-        <div className="installed-skill-list" ref={list} onKeyDown={(event) => moveRowFocus(event, list.current)}>
+          ))}</div>
+        </section>
+        <h3>All skills</h3>
+      </>}
+        <div className="installed-skill-list">
           {rows.length === 0 ? (
             <p className="skills-empty compact">
               {search.trim()
                 ? `No installed skill matches "${search.trim()}".`
-                : "No skills found. Put a folder with a SKILL.md in ~/.agents/skills or this project's .claude/skills, or install one from Browse GitHub."}
+                : "No skills found. Put a folder with a SKILL.md in ~/.agents/skills or this project's .claude/skills, or install one from Marketplace."}
             </p>
           ) : rows.map(({ skill, source }) => (
             <button type="button" data-skill-row className="installed-skill-row" key={skill.id} onClick={() => inspect(skill)}>
+              <SkillMark skill={skill} />
               <span className="installed-skill-name">{skill.name}</span>
               <span className="installed-skill-description">{skill.description || "No description in SKILL.md."}</span>
               {source ? <span className="installed-skill-source">{source}</span> : null}
@@ -425,7 +516,7 @@ export function SkillsDirectory() {
             </button>
           ))}
         </div>
-      )}
+      </div>}
 
       {tab === "browse" && !onHost && <p className="skills-empty compact">{HOST_ONLY}</p>}
       {tab === "browse" && onHost && (
@@ -442,11 +533,11 @@ export function SkillsDirectory() {
           )}
           <div className="skill-catalog-list" ref={list} onKeyDown={(event) => moveRowFocus(event, list.current)}>
             {searching && directoryResults.length === 0 && (
-              <div className="skills-loading" role="status">Loading skills from GitHub…</div>
+              <div className="skills-loading" role="status">Loading skills…</div>
             )}
             {!searching && directoryError && (
               <div className="skills-empty compact" role="alert">
-                <p>Could not reach GitHub: {directoryError}</p>
+                <p>Couldn’t load the marketplace. {directoryError}</p>
                 <button type="button" className="ghost" onClick={() => setRefreshToken((value) => value + 1)}>
                   Retry
                 </button>
@@ -457,39 +548,18 @@ export function SkillsDirectory() {
                 {search.trim() ? `No catalog skill matches "${search.trim()}".` : "No skills were returned."}
               </div>
             )}
-            {directoryResults.map((result) => {
-              const installed = installedCatalogSkill(result, skills);
-              const metric =
-                typeof result.installs === "number"
-                  ? `${compactCount(result.installs)} installs`
-                  : typeof result.stars === "number"
-                    ? `${compactCount(result.stars)} ★`
-                    : undefined;
-              return (
-                <div className="skill-catalog-row" key={result.id}>
-                  <button type="button" data-skill-row className="skill-catalog-main" onClick={() => inspect(installed ?? skillFromCatalog(result))}>
-                    <span className="skill-catalog-name">{result.name}</span>
-                    <span className={`skill-catalog-description${result.description ? "" : " missing"}`}>
-                      {result.description || "No description in SKILL.md."}
-                    </span>
-                    <span className="skill-catalog-metric" title={result.source}>{result.source}{metric ? ` · ${metric}` : ""}</span>
-                  </button>
-                  {installed ? (
-                    <span className="installed-skill-attached"><CheckIcon size={12} />Installed</span>
-                  ) : (
-                    <button
-                      type="button"
-                      className="skill-catalog-install"
-                      disabled={installing !== null}
-                      onClick={() => void installRequestedSkill(skillFromCatalog(result))}
-                    >
-                      <PlusIcon size={13} />
-                      {installing === result.id ? "Installing…" : "Install"}
-                    </button>
-                  )}
-                </div>
-              );
-            })}
+            {search.trim() ? <div className="skill-grid">{directoryResults.map(catalogRow)}</div> :
+              <SkillGallery entries={directoryResults} row={catalogRow}
+                mark={(entry) => <SkillMark skill={installedCatalogSkill(entry, skills) ?? entry} />}
+                actions={(entry) => {
+                const installed = installedCatalogSkill(entry, skills);
+                const skill = installed ?? skillFromCatalog(entry);
+                return <>
+                  {!installed && <button type="button" className="primary" disabled={installing !== null}
+                    onClick={() => void installRequestedSkill(skill)}><PlusIcon size={15} />{installing === entry.id ? "Adding…" : "Add"}</button>}
+                  <button type="button" className="ghost" onClick={() => inspect(skill)}>Details</button>
+                </>;
+              }} />}
           </div>
         </>
       )}
@@ -509,6 +579,7 @@ export function SkillsDirectory() {
             <div className="skill-inspect-header">
               <div>
                 <div className="skill-modal-title-row">
+                  <SkillMark skill={inspectSkill} />
                   <h2 id="skill-inspect-title">{inspectSkill.name}</h2>
                   {inspectSkill.version && <span className="skill-version">v{inspectSkill.version}</span>}
                   {inspectSkill.status !== "installed" ? <span className="skill-status-badge">Not installed</span> : null}

@@ -16,13 +16,22 @@ it does not leave an invisible skill selection or a duplicate command in the tex
 
 ## Finding skills
 
-Open **Skills** from the command palette or with ⇧⌘S. **Installed** is one
+Use the left and right arrow keys on the tabs to switch between **Installed**
+and **Marketplace**. In **Installed**, select a collection to browse a
+provider's skills. **All skills** returns to the full list. Refreshing
+**Marketplace** checks for new results once. If a search fails, retry it
+before choosing a skill from that search.
+
+Open **Skills** from the command palette, with ⇧⌘S, or from **Settings → Skills → Open skills library**. **Installed** is one
 list of every skill you can attach, with one count: the skills in the global
 folders that Agent Skills, Codex, Claude Code and OpenCode read, the ones
 checked into the current conversation's folder (`.claude/skills` and
 `.agents/skills`), the ones a plugin brings, and the ones you installed from
 the catalog. The list is sorted by name, and searching puts the closest name
-first.
+first. Capsule also discovers local skills under `~/.gemini/config/skills`,
+each configured plugin’s `skills` directory, and the global and built-in skill
+folders under `~/.gemini/antigravity`. Shared shortcuts to the same file
+appear once. These files stay in their original folders.
 
 A row shows the skill's name and description. Where two skills share a name,
 each also says where it came from, so you can tell them apart. Select a row,
@@ -54,6 +63,11 @@ Skills in another agent's folder stay owned by that agent: Capsule reads and
 attaches them, and never moves or deletes their files. Skills you installed
 from the catalog have **Uninstall**.
 
+**Installed collections** groups skills by plugin when a plugin supplies a
+display name. Choose a collection to see its skills, then choose **All skills**
+to return. Capsule uses local plugin artwork when available and shows an
+offline icon otherwise. Browsing the list never downloads a logo.
+
 ## How a skill reaches the agent
 
 Capsule sends the skill's instructions with your message, after your words,
@@ -66,12 +80,16 @@ they are, and an agent running on another machine cannot open them.
 
 Nothing is attached unless you attach it.
 
-## Browse GitHub
+## Marketplace
 
-**Browse GitHub** lists skills read live from the repositories that publish
+**Marketplace** groups skills by topic. Choose an icon in Featured to
+see a skill, then choose **Details** to read it or **Add** to install it.
+Search includes skills beyond the first six in each group.
+
+The catalog lists skills read live from the repositories that publish
 them. Names come from the repository, descriptions from each skill's own
 file, and each row names its repository. Select a row to read the skill
-before installing it, or use **Install** on the row. No account or key is
+before installing it, or use the **+** button on the row. No account or key is
 needed. GitHub links open in Capsule's Browser.
 
 The list is cached, because GitHub allows a limited number of anonymous
