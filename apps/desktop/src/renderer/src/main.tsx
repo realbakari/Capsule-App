@@ -1,6 +1,7 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import { ViewErrorBoundary } from "./features/shell/ErrorBoundary";
 import { applyStoredTheme } from "./lib/appearance";
 import { createDemoBridge } from "./features/landing/demoBridge";
 import { createRemoteBridge, readShareToken, resolveRemoteToken } from "./lib/remote-bridge";
@@ -109,7 +110,7 @@ if (!isPet) {
           <p className="muted">Your workspace is still on the host computer. No settings were changed.</p>
         </section></main>
         : isShowcase ? <div className="showcase-preview" inert><App /></div>
-          : isDesktop || remoteToken || shareToken ? <App /> : <WebRoot />}
+          : isDesktop || remoteToken || shareToken ? <ViewErrorBoundary label="Workspace"><App /></ViewErrorBoundary> : <WebRoot />}
     </React.StrictMode>,
   );
 }

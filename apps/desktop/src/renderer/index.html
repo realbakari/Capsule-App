@@ -49,6 +49,25 @@
       html[data-theme="light"] body {
         background: #f4f4f1;
       }
+      .workspace-opening {
+        display: grid;
+        min-height: 100dvh;
+        place-content: center;
+        justify-items: center;
+        gap: 1rem;
+        color: light-dark(#292928, #ededeb);
+        color-scheme: light dark;
+        font: 500 1rem system-ui, sans-serif;
+      }
+      .workspace-opening button {
+        color: inherit;
+        background: transparent;
+        border: 1px solid currentColor;
+        border-radius: 2rem;
+        padding: .5rem 1rem;
+        font: inherit;
+        cursor: pointer;
+      }
     </style>
   </head>
   <body>

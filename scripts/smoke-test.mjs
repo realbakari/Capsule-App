@@ -121,6 +121,7 @@ child.on("exit", (code) => {
 
   const failures = FATAL_PATTERNS.filter((pattern) => output.includes(pattern));
   if (!output.includes(WORKSPACE_MARKER)) failures.push("workspace never finished loading");
+  if (!output.includes("capsule: reloaded workspace ready")) failures.push("workspace never recovered after reload");
   if (!output.includes(SHUTDOWN_MARKER)) failures.push("normal shutdown never finished");
   if (process.platform === "darwin") {
     if (!output.includes("capsule: closed-window events delivered")) failures.push("closed window blocked background events");

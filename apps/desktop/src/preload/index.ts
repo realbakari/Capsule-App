@@ -426,4 +426,26 @@ const api = {
 
 contextBridge.exposeInMainWorld("capsule", api);
 
+// The document becomes interactive before deferred modules run. Keep a
+// recovery path even if a rebuilt renderer bundle cannot be loaded.
+if (process.isMainFrame && location.hash !== "#pet") {
+  document.addEventListener("readystatechange", () => {
+    if (document.readyState !== "interactive") return;
+    const root = document.getElementById("root");
+    if (!root || root.hasChildNodes()) return;
+    const status = document.createElement("div");
+    status.className = "workspace-opening";
+    status.setAttribute("role", "status");
+    status.textContent = "Opening your workspace…";
+    root.append(status);
+    setTimeout(() => {
+      if (!status.isConnected) return;
+      const retry = document.createElement("button");
+      retry.textContent = "Reload";
+      retry.addEventListener("click", () => location.reload());
+      status.append(retry);
+    }, 8000);
+  });
+}
+
 export type CapsuleApi = typeof api;

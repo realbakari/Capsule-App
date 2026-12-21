@@ -658,6 +658,29 @@ function saveWindowState(window: BrowserWindow): void {
   }
 }
 
+function reloadWorkspace(window: BrowserWindow): void {
+  if (window.isDestroyed()) return;
+  rendererReady = false;
+  // A rebuild can replace the assets referenced by the cached document.
+  // Only refresh the workspace, leaving the browser partition intact.
+  window.webContents.reloadIgnoringCache();
+}
+
+async function checkWorkspacePaint(window: BrowserWindow): Promise<void> {
+  // A ready IPC alone cannot distinguish a painted workspace from a blank frame.
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const frame = await window.webContents.capturePage();
+    const pixels = frame.toBitmap();
+    const colors = new Set<number>();
+    for (let i = 0; i + 4 <= pixels.length; i += 4) {
+      colors.add(pixels.readUInt32LE(i));
+      if (colors.size >= 32) return;
+    }
+    await new Promise(resolve => setTimeout(resolve, 150));
+  }
+  throw new Error("Workspace did not paint after reload");
+}
+
 function createWindow(): BrowserWindow {
   const saved = readWindowState();
   const restored = restoreWindowBounds(saved, screen.getAllDisplays());
@@ -775,6 +798,11 @@ function createWindow(): BrowserWindow {
    * cap, and blocking update install. A fresh document starts with none.
    */
   // Committed main-frame loads only: a navigation the guard refused must not cost the shells.
+  // Reload keeps the BrowserWindow but replaces its IPC listeners. Queue
+  // deep links again until the replacement workspace has actually painted.
+  window.webContents.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => {
+    if (isMainFrame && !isSameDocument) rendererReady = false;
+  });
   window.webContents.on("did-navigate", () => stopAllTerminals());
   window.on("closed", stopAllTerminals);
   /* macOS "swipe between pages" with three fingers: left goes back, as in a browser. Two-finger swipes stay wheel events for the sidebar. */
@@ -845,6 +873,7 @@ function createWindow(): BrowserWindow {
   });
   window.webContents.on("did-finish-load", () => {
     reportFullscreen();
+    window.webContents.invalidate();
     /*
      * The smoke test needs to know the app got as far as a loaded window.
      * Watching stderr for known failure strings is whack-a-mole — a main
@@ -2374,7 +2403,7 @@ function registerIpc(): void {
     revokeShareLink: IPC_CHANNELS.revokeShareLink,
     threadPresence: IPC_CHANNELS.threadPresence,
   }, shareContext);
-  handle(IPC_CHANNELS.rendererReady, (surface) => {
+  handle(IPC_CHANNELS.rendererReady, async (surface) => {
     /*
      * The renderer says which window it is, because the two are the same
      * bundle. The pet reveals itself without taking focus — it is an
@@ -2386,10 +2415,20 @@ function registerIpc(): void {
     }
     const mainWindow = desktopWindow.current;
     if (mainWindow && !mainWindow.isVisible()) mainWindow.show();
+    mainWindow?.webContents.invalidate();
     rendererReady = true;
     deliverDeepLink();
     if (process.env.CAPSULE_SMOKE_TEST) {
       console.log("capsule: workspace ready");
+      if (mainWindow && !smokeWindowReloaded) {
+        smokeWindowReloaded = true;
+        setImmediate(() => reloadWorkspace(mainWindow));
+        return true;
+      }
+      if (!smokeWindowReopened && mainWindow) {
+        await checkWorkspacePaint(mainWindow);
+        console.log("capsule: reloaded workspace ready");
+      }
       // Exercise normal shutdown after acknowledging the renderer, not a
       // signal that bypasses before-quit and leaves cleanup untested.
       setImmediate(() => {
@@ -2689,7 +2728,14 @@ function createMenu(): void {
           click: () => commandWindow({ command: "harness" }),
         },
         { type: "separator" },
-        { role: "reload" },
+        {
+          label: "Reload",
+          accelerator: "CommandOrControl+R",
+          click: () => {
+            const window = desktopWindow.current;
+            if (window) reloadWorkspace(window);
+          },
+        },
         { role: "toggleDevTools" },
         { type: "separator" },
         { role: "togglefullscreen" },
@@ -2948,6 +2994,7 @@ function commandWindow(payload: { command: string; [key: string]: unknown }): vo
   deliverDeepLink();
 }
 let rendererReady = false;
+let smokeWindowReloaded = false;
 let smokeWindowReopened = false;
 
 function revealWindow(): void {

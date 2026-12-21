@@ -50,6 +50,10 @@ saved selection no longer exists, it opens an available project and an active
 conversation in that project, or a new conversation screen. This does not reset
 your saved projects, conversations or drafts.
 
+If **Opening your workspace…** stays on screen, choose **Reload** when it appears.
+You can also use **View → Reload** to reopen the workspace in the same window.
+Check any pending decision before you answer it.
+
 If the workspace cannot load, the startup screen shows the error and **Retry**
 instead of an empty sidebar. Retry loads the saved workspace again without
 clearing its data. An unavailable agent or Gateway is separate from loading
