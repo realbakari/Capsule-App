@@ -94,6 +94,7 @@ export function SearchDialog({ title, placeholder, query, onQueryChange, items, 
   return <div className="palette-backdrop" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <div ref={dialog} className={`palette search-dialog${className ? ` ${className}` : ""}`} role="dialog" aria-modal="true" aria-label={title} data-keymap-context="palette"
       onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing) return;
         if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(); }
         if (event.key !== "Tab") return;
         const controls = Array.from(dialog.current!.querySelectorAll<HTMLElement>('input:not(:disabled), button:not(:disabled):not([tabindex="-1"])'));
@@ -125,7 +126,7 @@ export function SearchDialog({ title, placeholder, query, onQueryChange, items, 
       </div>
       {(error || actionError) && <div className="search-dialog-feedback" role="alert">
         <span>{actionError ?? error}</span>
-        {error && onRetry && <button type="button" onClick={onRetry}>Retry</button>}
+        {error && onRetry && <button type="button" onClick={() => { input.current?.focus(); onRetry(); }}>Retry</button>}
       </div>}
       {/* With rows on screen the status waits in the footer, so the list does not shift while results arrive. */}
       {status && !items.length && <p className="search-dialog-status" role="status">{status}</p>}

@@ -20,7 +20,8 @@ import { useWorkspace } from "../../lib/workspace";
 import { DIFF_PAGE_FILES, DiffPager } from "../shell/DiffPager";
 import { FileDiff } from "../shell/FileDiff";
 import { fileRowAbsolutePath } from "../shell/file-row-actions";
-import { CopyIcon, ExternalLinkIcon } from "../shell/icons";
+import { CopyIcon, ExternalLinkIcon, SearchIcon } from "../shell/icons";
+import { ReviewFileFinder } from "./ReviewFileFinder";
 import { NoteEditor, NotesTray, OmittedFiles, SavedNote } from "./ReviewNotes";
 import { diffBlockKeys } from "../shell/PagedFileDiffs";
 import { HunkTools, type HunkProgress } from "./HunkTools";
@@ -131,6 +132,9 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
   const [progress, setProgress] = useState<Record<string, HunkProgress>>({});
   const [collapsed, setCollapsed] = useState<{ key: string; blocks: Map<string, boolean> }>({ key, blocks: new Map() });
   const [page, setPage] = useState({ key, page: 0 });
+  const [finder, setFinder] = useState<string>();
+  const finderButton = useRef<HTMLButtonElement>(null);
+  const reveal = useRef<number | undefined>(undefined);
   const root = useRef<HTMLDivElement>(null);
   const refocus = useRef<{ path: string; index: number } | undefined>(undefined);
   const [layout, setLayout] = useState<boolean>();
@@ -235,14 +239,28 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
   const actsOnHunks = !readOnly && !ignoreWhitespace && (scope === "uncommitted" || scope === "staged" || scope === "unstaged");
   const everyFile = (files ?? []).map((file, index) => ({ file, key: blockKeys[index]! }));
   const tests = everyFile.filter(({ file }) => isTestPath(file.path)).length;
-  const visible = hideTests ? everyFile.filter(({ file }) => !isTestPath(file.path)) : everyFile;
+  const visible = hideTests && !path ? everyFile.filter(({ file }) => !isTestPath(file.path)) : everyFile;
   const omitted = current?.value?.omitted ?? [];
-  const currentPage = page.key === key ? page.page : 0;
+  const currentPage = Math.min(page.key === key ? page.page : 0, Math.max(0, Math.ceil(visible.length / DIFF_PAGE_FILES) - 1));
   const shown = visible.slice(currentPage * DIFF_PAGE_FILES, (currentPage + 1) * DIFF_PAGE_FILES);
   // A file's own fold wins; otherwise a viewed file starts folded.
   const folds = collapsed.key === key ? collapsed.blocks : new Map<string, boolean>();
   const isOpen = (file: DiffFile, block: string) => folds.get(block) ?? !viewed.isViewed(file);
   const fold = (block: string, open: boolean) => setCollapsed(() => ({ key, blocks: new Map(folds).set(block, open) }));
+
+  function jumpToFile(index: number) {
+    reveal.current = index % DIFF_PAGE_FILES;
+    setPage({ key, page: Math.floor(index / DIFF_PAGE_FILES) });
+    fold(visible[index]!.key, true);
+    setFinder(undefined);
+  }
+  useLayoutEffect(() => {
+    if (reveal.current === undefined) return;
+    const button = root.current?.querySelectorAll<HTMLButtonElement>("[data-review-file] .file-diff-head")[reveal.current];
+    reveal.current = undefined;
+    button?.focus({ preventScroll: true });
+    button?.scrollIntoView({ block: "start" });
+  }, [page]);
 
   return (
     <div className="panel-diff-section review-diff" ref={root} onKeyDown={onKeyDown}>
@@ -292,13 +310,23 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
           <div className="diff-list-controls">
             {visible.length > DIFF_PAGE_FILES ? <DiffPager page={currentPage} pages={Math.ceil(visible.length / DIFF_PAGE_FILES)} label="Files" onChange={(next) => setPage({ key, page: next })} /> : null}
             <span className="diff-viewed-count" role="status">{visible.filter(({ file }) => viewed.isViewed(file)).length} of {visible.length} viewed</span>
-            <button type="button" className="chip" onClick={() => {
+            {visible.length > 1 ? (
+              <button ref={finderButton} type="button" className="chip" aria-expanded={finder === key}
+                onClick={() => setFinder(finder === key ? undefined : key)}>
+                <SearchIcon size={13} /> Jump to file
+              </button>
+            ) : null}
+            {shown.length > 0 ? <button type="button" className="chip" onClick={() => {
               const open = !shown.every(({ file, key: block }) => isOpen(file, block));
               setCollapsed(() => ({ key, blocks: new Map([...folds, ...shown.map(({ key: block }) => [block, open] as const)]) }));
             }}>
               {shown.every(({ file, key: block }) => isOpen(file, block)) ? "Collapse" : "Expand"} {visible.length > DIFF_PAGE_FILES ? "page" : "all"}
-            </button>
+            </button> : null}
           </div>
+          {finder === key && visible.length > 1 ? (
+            <ReviewFileFinder files={visible} isViewed={viewed.isViewed} onSelect={jumpToFile}
+              onClose={() => { setFinder(undefined); finderButton.current?.focus(); }} />
+          ) : null}
           {shown.map(({ file, key: block }) => {
             const diffs = diffsFor(file);
             const everything = allHunks(file);
@@ -354,7 +382,7 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
               </div>
             );
           })}
-          {hideTests && tests > 0 ? <p className="faint review-diff-note">{tests} test {tests === 1 ? "file" : "files"} hidden.</p> : null}
+          {hideTests && !path && tests > 0 ? <p className="faint review-diff-note">{tests} test {tests === 1 ? "file" : "files"} hidden.</p> : null}
           {omitted.length ? <OmittedFiles omitted={omitted} path={path} onShow={onShowFile} onOpen={openInEditor} /> : null}
         </div>
       )}

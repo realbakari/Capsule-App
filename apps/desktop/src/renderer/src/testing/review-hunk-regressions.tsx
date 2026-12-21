@@ -189,6 +189,35 @@ export async function runReviewHunkRegressions(host: HTMLElement, base: Record<s
     if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard); else delete (navigator as { clipboard?: unknown }).clipboard;
     window.testWorkspace = workspace;
 
+    // A historical diff can span several pages even with a clean working tree.
+    const changes = Array.from({ length: 12 }, (_, i) => head.replaceAll("app.ts", `src/module-${i}/app.ts`) + stagedHunk).join("");
+    window.testWorkspace = { ...workspace, api: { ...api, isDesktop: false, turnDiff: async () => ({ patch: changes }) } };
+    root.render(<ReviewDiff key="finder" projectId="review-fixture" sessionId="review-thread" thread="review-finder"
+      selection={{ kind: "turn", runId: "saved" }} ignoreWhitespace={false} onShowAll={() => {}} />);
+    const toggleFinder = () => host.querySelector<HTMLButtonElement>(".diff-list-controls button[aria-expanded]");
+    await until(() => host.querySelector('[data-review-file="src/module-0/app.ts"]') && toggleFinder());
+    toggleFinder()!.click();
+    const finderField = () => host.querySelector<HTMLInputElement>(".review-finder input");
+    await until(() => finderField() && document.activeElement === finderField());
+    assert(host.querySelectorAll(".review-finder-item").length === 12, "File search did not cover every diff page");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(finderField(), "APP module-11");
+    finderField()!.dispatchEvent(new Event("input", { bubbles: true }));
+    await until(() => host.querySelectorAll(".review-finder-item").length === 1);
+    press(finderField()!, "Enter");
+    await until(() => document.activeElement?.closest("[data-review-file]")?.getAttribute("data-review-file") === "src/module-11/app.ts");
+    assert(!finderField() && !host.querySelector(".hunk-tools"), "Jump exposed write tools or left the finder open");
+    const viewed = host.querySelector<HTMLInputElement>('[aria-label="Viewed src/module-11/app.ts"]')!;
+    if (!viewed.checked) viewed.click();
+    toggleFinder()!.click();
+    await until(finderField);
+    host.querySelector<HTMLButtonElement>(".review-finder-bar .pr-wrap-toggle")!.click();
+    await until(() => host.querySelectorAll(".review-finder-item").length === 11);
+    assert(!host.querySelector('.review-finder-item[title="src/module-11/app.ts"]'), "Viewed file remained in Unviewed");
+    press(finderField()!, "Escape");
+    await until(() => !finderField() && document.activeElement === toggleFinder());
+    viewed.click();
+    window.testWorkspace = workspace;
+
     // Each scope is a palette command that selects it and opens Review.
     let opened: string | undefined;
     window.testWorkspace = { ...workspace, palette: true, paletteQuery: "review", setPaletteQuery: () => {}, setPalette: () => {},

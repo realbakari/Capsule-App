@@ -4,6 +4,13 @@ The **Review** panel shows what changed in the conversation's folder and lets
 you take or throw away each change separately. Open it from the panel's icon
 bar, with `⇧⌘D`, or from the command palette.
 
+## Review a turn in chat
+
+Open the file count below a reply to see individual files and, where
+available, **Restore this turn**. Choose **View diff** to inspect the saved
+changes directly. The totals include edits made outside Capsule between
+checkpoints. They can differ from the current uncommitted changes.
+
 ## Choosing what to compare
 
 The menu at the top of Review picks the comparison. Capsule remembers the kind
@@ -51,6 +58,14 @@ Above the diff, Review totals what the scope changed, such as "4 files +120
 −18". **Hide tests** appears when some changed files look like tests (such as
 `app.test.ts`, `tests/…`, `user_spec.rb`) and hides them until you switch it
 off, saying how many are hidden.
+
+When the diff shows more than one file, **Jump to file** searches across all
+its pages. Type part of a filename or folder, including a file’s earlier name
+after a rename. Choose **Unviewed** to see only files you still need to check.
+Press Return to open the first match, use the arrow keys to choose another, or
+press Escape to close the search. Jumping opens the file in place without
+changing its Viewed mark. Files hidden by **Hide tests** or left out of the
+diff won’t appear in the results.
 
 A file header shows **Copy path** and **Open in editor** when you point at it
 or tab to it. **Open in editor** uses your favourite app from **Open in**, or

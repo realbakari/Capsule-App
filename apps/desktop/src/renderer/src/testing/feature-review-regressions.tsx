@@ -66,6 +66,8 @@ export async function runFeatureReviewRegressions(host: HTMLElement) {
     const groups = Array.from(container.querySelectorAll<HTMLElement>(".approvals-thread"));
     assert(groups.length === 2, `Approvals are not grouped by conversation: ${groups.length}`);
     assert(groups[0]!.textContent?.includes("Fix checkout") && groups[0]!.textContent?.includes("Shop") && groups[0]!.querySelectorAll(".conversation-approval").length === 2, "A group does not name its conversation and project, or lost a request");
+    groups[1]!.querySelector<HTMLButtonElement>('[aria-label="More approval options"]')!.click();
+    await frame();
     button(groups[1]!, "Deny and reply")!.click();
     await until(() => calls.includes("open:q:s2"), "Deny and reply did not open the asking conversation");
     assert(calls.includes("denied:a2") && calls.includes("view:chat"), `Deny and reply sent ${calls.join(" ")}`);
@@ -76,6 +78,51 @@ export async function runFeatureReviewRegressions(host: HTMLElement) {
     root.render(<ApprovalsView key="viewer" />);
     await frame();
     assert(!button(container, "Approve once") && container.textContent?.includes("This device can only read"), "A read-only device is offered Approve");
+
+    // A direct agent may supply the operation only in its preview. Keep
+    // controls out of the preview and never turn a disabled once into a grant.
+    const command: ApprovalRequest = { ...approval("a4", "s1"), target: "Target not reported by the agent",
+      action: "Allow this command?", details: { kind: "execute", preview: "pnpm test\u202e" + "x".repeat(400), locations: [], truncated: true, canApproveOnce: false } };
+    const direct = { ...sessions[0], openclawSessionKey: "direct:fixture" };
+    const styles = document.querySelector<HTMLStyleElement>("#composer-test-styles")!;
+    const priorMedia = styles.media;
+    styles.media = "all";
+    container.style.width = "320px";
+    window.testWorkspace = { ...base, sessions: [direct], approvals: [command] } as never;
+    root.render(<ApprovalsView key="direct" />);
+    await frame();
+    const target = container.querySelector<HTMLElement>(".conversation-approval-target")!;
+    assert(target.textContent?.includes("pnpm testU+202E") && !container.textContent?.includes("Target not reported"), "Hidden command or bidi override");
+    assert(target.scrollWidth <= target.clientWidth + 1 && target.clientWidth > 0, "Long command overflows a narrow panel");
+    assert(button(container, "Approve once")!.disabled && !button(container, "Deny")!.disabled && container.textContent?.includes("Preview shortened"), "Missing preview warning or incorrect restrictions");
+    container.querySelector<HTMLButtonElement>('[aria-label="More approval options"]')!.click();
+    await frame();
+    assert(!button(container, "Allow for this conversation"), "Direct agent offered a session grant");
+    container.style.width = "";
+    styles.media = priorMedia;
+
+    // All choices share one in-flight lock, including scoped permissions.
+    let rejectRequest!: (failure: Error) => void;
+    let attempts = 0;
+    window.testWorkspace = { ...base, approvals: [approval("a5", "s1")], api: { ...base.api, resolveApproval: () => {
+      attempts++;
+      return new Promise<void>((_, reject) => { rejectRequest = reject; });
+    } } } as never;
+    root.render(<ApprovalsView key="retry" />);
+    await frame();
+    const more = container.querySelector<HTMLButtonElement>('[aria-label="More approval options"]')!;
+    more.click();
+    await frame();
+    button(container, "Allow for this conversation")!.click();
+    button(container, "Deny")!.click();
+    await frame();
+    assert(attempts === 1 && button(container, "Approve once")?.matches(":disabled"), "Approval sent twice");
+    rejectRequest(new Error("Try that answer again"));
+    await until(() => container.querySelector('[role="alert"]')?.textContent?.includes("Try that answer again"), "No recovery message");
+    assert(!button(container, "Deny")!.matches(":disabled"), "Failed decision stayed locked");
+    button(container, "Deny and reply")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await frame();
+    assert(!button(container, "Deny and reply") && document.activeElement === more, "Escape did not return to More approval options");
 
     window.testWorkspace = { ...base, approvals: [] } as never;
     root.render(<ApprovalsView key="empty" />);

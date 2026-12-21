@@ -69,6 +69,7 @@ export async function runSavedPreviewRegressions(host: HTMLElement) {
   try {
     renderCard();
     await until(() => host.querySelector(".changed-file-row"));
+    host.querySelector<HTMLElement>(".changed-files-head")!.click();
     const row = host.querySelector<HTMLButtonElement>(".changed-file-row")!;
     pointer(row, "pointerover");
     await until(() => document.querySelector(".saved-diff-preview-line"));
@@ -102,6 +103,7 @@ export async function runSavedPreviewLayoutRegressions(host: HTMLElement) {
       document.documentElement.dataset.theme = theme;
       root.render(<div data-diff-theme={theme}><SavedDiffFixture key={theme} /></div>);
       await until(() => host.querySelector(`[data-diff-theme="${theme}"] .changed-file-row`));
+      host.querySelector<HTMLElement>(".changed-files-head")!.click();
       const scroller = await focusSavedPreview(host);
       await pause(30);
       assert(scroller.scrollWidth > scroller.clientWidth, "Fixture must exercise horizontal scrolling");

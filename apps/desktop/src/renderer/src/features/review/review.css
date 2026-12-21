@@ -230,3 +230,72 @@
   font-size: var(--text-sm);
   white-space: normal;
 }
+
+/* Jump through the active diff, including saved turns with no working-tree rows. */
+.review-finder {
+  margin: 0 0 0.65rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  font-size: var(--text-ui);
+}
+.review-finder-bar,
+.review-finder-bar label,
+.review-finder-item {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+.review-finder-bar {
+  flex-wrap: wrap;
+  padding: 0.35rem;
+  border-bottom: 1px solid var(--border-color);
+}
+.review-finder-bar label {
+  flex: 1 1 7rem;
+  color: var(--text-muted);
+  padding: 0 0.45rem;
+  border-radius: var(--radius-sm);
+}
+.review-finder-bar label:focus-within,
+.review-finder button:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -1px;
+}
+.review-finder-bar input {
+  flex: 1;
+  min-width: 0;
+  min-height: 1.875rem;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  border: 0;
+  outline: none;
+}
+.review-finder-bar .pr-wrap-toggle { font-size: var(--text-xs); min-height: 1.875rem; }
+.review-finder-results {
+  max-height: min(17rem, 40vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0.25rem;
+}
+.review-finder-empty { display: block; padding: 0.6rem; color: var(--text-muted); }
+.review-finder-item {
+  width: 100%;
+  background: transparent;
+  color: var(--text);
+  border: 0;
+  border-radius: var(--radius-sm);
+  min-height: 2.25rem;
+  padding: 0.4rem 0.5rem;
+  text-align: start;
+  font: inherit;
+  cursor: pointer;
+}
+.review-finder-item:hover, .review-finder-item:focus-visible { background: var(--bg-hover); }
+.review-finder-viewed { display: flex; color: var(--text-muted); }
+.review-finder-path { display: grid; flex: 1; min-width: 0; gap: 0.1rem; }
+.review-finder-path > span + span { font-size: var(--text-xs); color: var(--text-muted); }
+@media (pointer: coarse) {
+  .review-finder-item, .review-finder-bar button, .review-finder-bar input { min-height: 2.75rem; }
+}

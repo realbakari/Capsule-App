@@ -26,8 +26,12 @@ export async function searchContents(projectRoot: string | undefined, query: str
       const lines = text.split("\n");
       for (let index = 0; index < lines.length && matches.length < 3; index += 1) {
         const line = lines[index]!;
-        if (line.toLowerCase().includes(needle)) {
-          matches.push({ path: relative, line: index + 1, text: line.trim().slice(0, 160) });
+        const match = line.toLowerCase().indexOf(needle);
+        if (match >= 0) {
+          // Keep the match near the front even when the dialog clips the preview.
+          const start = Math.max(0, match - Math.min(24, Math.max(0, 159 - needle.length)));
+          const preview = line.slice(start, start + (start ? 159 : 160)).trim();
+          matches.push({ path: relative, line: index + 1, text: start ? `…${preview}` : preview });
         }
       }
       return matches;

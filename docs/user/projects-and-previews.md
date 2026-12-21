@@ -321,6 +321,9 @@ or preferences. Errors remain visible if clearing fails.
 
 ## Files and terminal ownership
 
+An empty text file shows **This file is empty** in Files. Use **Start editing**
+to add its first line when editing is available.
+
 The file tree's header has **Refresh files**, a **Search files** field and a
 button that expands every folder or, once any folder is open, collapses them
 all. Expanding everything skips folders the project ignores (such as
@@ -362,7 +365,13 @@ Conflicts require an explicit reload or overwrite decision.
 If a branch disappears after you opened the branch picker, checkout fails without
 restoring a same-named file over your local edits.
 
-Text previews number their lines. The numbers stay out of anything you select
+Markdown files open as formatted documents. Choose **Show Markdown source**
+to see the original text, or **Preview Markdown** to return to the formatted
+view. Editing, links to specific lines and partial files use the source view.
+When you share a selection from the formatted view, Capsule includes the
+visible text and file path. Select from source to include line numbers.
+
+Source previews number their lines. The numbers stay out of anything you select
 or copy, and a long line wraps under its code rather than under its number. A
 file opened at a line, from a terminal link or a **Search in files** result,
 scrolls to that line and marks it; opening it again at another line moves
@@ -406,8 +415,10 @@ Previews refuse special files such as pipes, and check file size before reading.
 Images over 6 MB and text over 1 MB are shown as too large to preview.
 
 **Search in files** searches the current conversation's folder, including its
-worktree. Selecting a result opens that file at the matching line, without
-adding it to your draft.
+worktree. Type at least two characters. Use ↑ and ↓ to move through matches,
+or Home and End to jump to the first or last one. Each result shows the file
+path, line number and a preview near the match. Press Enter or click a result
+to open that line without adding it to your draft.
 Search runs in the background and ignores stale replies when you change the
 query or folder. Git projects use their tracked and non-ignored files. Results
 are limited to 60 matching lines, three per file; binary files and files larger

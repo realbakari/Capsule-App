@@ -56,7 +56,7 @@ async function runTreeRegressions(host: HTMLElement, fixture: Record<string, unk
   const icons = Object.fromEntries(["package.json", "AGENTS.md", "LICENSE"].map((path) => [path, row(path)?.querySelector("[data-file-icon]")?.getAttribute("data-file-icon")]));
   assert(JSON.stringify(icons) === JSON.stringify({ "package.json": "npm", "AGENTS.md": "agents", LICENSE: "file" }), `Wrong file marks: ${JSON.stringify(icons)}`);
   assert(row("package.json")!.querySelector("svg"), "File mark is not a drawn icon");
-  assert(Math.round(row("src")!.getBoundingClientRect().height) === 24, `Tree rows are not 24px: ${row("src")!.getBoundingClientRect().height}`);
+  assert(Math.round(row("src")!.getBoundingClientRect().height) === 28, `Expected 28px tree rows: ${row("src")!.getBoundingClientRect().height}`);
 
   const reads = rootReads;
   document.querySelector<HTMLButtonElement>('[aria-label="Refresh files"]')!.click();

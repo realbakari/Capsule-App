@@ -31,6 +31,15 @@ it("honours Git ignores, handles spaces, bounds hits, and refuses links outside 
   expect(await searchContents(root, "needle", 2)).toHaveLength(2);
 });
 
+it("keeps late matches visible in bounded previews", async () => {
+  const root = await fixture();
+  await writeFile(path.join(root, "long.txt"), "prefix\n" + "x".repeat(250) + "Needle" + "y".repeat(200));
+  const [hit] = await searchContents(root, "needle");
+  expect(hit?.line).toBe(2);
+  expect(hit?.text).toContain("Needle");
+  expect(hit?.text.length).toBeLessThanOrEqual(160);
+});
+
 it("shares a cold index and keeps the event loop available through a no-match search", async () => {
   const root = await fixture();
   await Promise.all(Array.from({ length: 300 }, (_, index) => writeFile(path.join(root, `${index}.ts`), "const value = 1;\n".repeat(1_000))));
