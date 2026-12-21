@@ -309,6 +309,9 @@
   .channel-room.has-thread > .channel-details { width: 100% !important; max-width: 100%; }
   .channel-thread-rail { display: none; }
   .channel-room-header { flex-wrap: wrap; padding-top: .6rem; padding-bottom: .6rem; }
+  .channel-thread > .channel-room-header { flex-wrap: nowrap; }
+  .channel-thread > .channel-room-header > button { flex-shrink: 0; }
+  .channel-day { position: static; }
   .channel-actions { flex-wrap: wrap; }
   .channel-message-search { width: 8rem; }
   .channel-send-hint { display: none; }

@@ -1,5 +1,5 @@
 import type { Simulator } from "@capsule/shared";
-import { CheckIcon, ChevronDownIcon, XIcon } from "./icons";
+import { CameraIcon, ChevronDownIcon, MousePointerClickIcon, PowerIcon, ShieldIcon, ShieldOffIcon, SmartphoneIcon } from "./icons";
 
 const STATE_LABELS: Record<Simulator["state"], string> = {
   Booted: "Running",
@@ -20,7 +20,7 @@ export function simulatorStateLabel(state: Simulator["state"]): string {
  * conversation's agent see and drive it. The card says all three before the
  * button does any of them.
  */
-export function SimulatorAttach({ device, devices, supported, agentAccess, busy, menuOpen, onAttach, onToggleMenu }: {
+export function SimulatorAttach({ device, devices, supported, agentAccess, busy, menuOpen, onAttach, onCancel, onToggleMenu }: {
   device: Simulator;
   devices: Simulator[];
   supported: boolean;
@@ -29,42 +29,65 @@ export function SimulatorAttach({ device, devices, supported, agentAccess, busy,
   /** The device menu lives outside the phone screen, which clips; the pane draws it. */
   menuOpen: boolean;
   onAttach: (udid: string) => void;
+  onCancel: () => void;
   onToggleMenu: () => void;
 }) {
 
   const touch = device.touch;
   const touchOk = touch.state !== "unavailable" && touch.state !== "failed";
-  const stateNote =
-    device.state === "Shutdown" ? "This simulator is shut down. Attaching starts it."
-      : device.state === "Booted" ? "This simulator is running."
-        : `This simulator is ${simulatorStateLabel(device.state).toLowerCase()}.`;
+  const starting = touch.state === "building" || touch.state === "starting";
+  const deviceLabel = (
+    <>
+      <SmartphoneIcon size={14} />
+      <span title={device.name}>{device.name}</span>
+      <small>{device.runtime}</small>
+    </>
+  );
+  const state = device.state === "Shutdown" ? "Attaching starts this device."
+    : device.state === "Booted" ? "This simulator is running."
+    : `Device status: ${simulatorStateLabel(device.state)}.`;
 
   return (
     <div className="simulator-attach">
-      <h3>Attach a simulator so your agent can see your app</h3>
-      <p>
-        {agentAccess
-          ? "Capsule will show this simulator here, let you tap it, and let this conversation’s agent control it and take screenshots of its entire screen."
-          : "Capsule will show this simulator here and let you tap it. Agent access is off in Settings, so agents cannot see or drive it."}
-      </p>
-      <p>{stateNote}</p>
-      <ul className="simulator-attach-checks">
-        <li data-ok={supported}>
-          {supported ? <CheckIcon size={14} /> : <XIcon size={14} />}
-          <span>{supported ? "Xcode and Simulator installed" : "Xcode and Simulator not found"}</span>
-        </li>
-        <li data-ok={touchOk}>
-          {touchOk ? <CheckIcon size={14} /> : <XIcon size={14} />}
-          <span>{touchOk ? "Touch input available" : touch.detail}</span>
-        </li>
-      </ul>
-      <div className="simulator-attach-foot">
-        <div className="simulator-attach-actions">
-          <button type="button" className="simulator-attach-button" disabled={busy || !supported || device.state === "Shutting Down"} onClick={() => onAttach(device.udid)}>
-            {busy ? "Attaching…" : "Attach simulator"}
+      <div className="simulator-attach-intro">
+        <span className="simulator-attach-icon"><SmartphoneIcon size={28} /></span>
+        <h3>{agentAccess ? "Let this thread’s agent control the simulator?" : "Attach this simulator?"}</h3>
+        {devices.length > 1 ? (
+          <button type="button" className="simulator-attach-device simulator-attach-more" aria-label={`Choose another simulator, current device ${device.name}, ${device.runtime}`}
+            aria-haspopup="menu" aria-expanded={menuOpen} disabled={busy} onClick={onToggleMenu}>
+            {deviceLabel}<ChevronDownIcon size={12} />
           </button>
-          <button type="button" className="simulator-attach-more" aria-label="Choose another simulator" aria-expanded={menuOpen} disabled={busy || devices.length < 2} onClick={onToggleMenu}>
-            <ChevronDownIcon size={14} />
+        ) : <div className="simulator-attach-device">{deviceLabel}</div>}
+      </div>
+      <div className="simulator-attach-info">
+        <ul>
+          <li>
+            <span>{agentAccess ? <CameraIcon size={16} /> : <ShieldOffIcon size={16} />}</span>
+            {agentAccess ? "The agent can capture the entire simulator screen." : "Agent access is off in Settings. Agents can’t see or control this device."}
+          </li>
+          <li><span><PowerIcon size={16} /></span>{state}</li>
+          {!supported || !touchOk || starting ? (
+            <li><span><MousePointerClickIcon size={16} /></span>
+              {!supported ? "Xcode and Simulator not found" : !touchOk ? touch.detail : "Preparing touch input…"}
+            </li>
+          ) : agentAccess ? (
+            <li><span><ShieldIcon size={16} /></span>Use test accounts and data.</li>
+          ) : <li><span><MousePointerClickIcon size={16} /></span>Touch input available</li>}
+        </ul>
+        <details>
+          <summary className="simulator-disclosure">Connection details <ChevronDownIcon size={13} /></summary>
+          <p>{supported && "Xcode and Simulator installed. "}{touchOk && !starting && "Touch input available. "}
+            Capsule remembers this device for this thread. Choose Device → Detach simulator to disconnect.
+          </p>
+        </details>
+      </div>
+      <div className="simulator-attach-foot">
+        {agentAccess && <p>Change access in Settings</p>}
+        <div className="simulator-attach-actions">
+          <button type="button" disabled={busy} onClick={onCancel}>Cancel</button>
+          <button type="button" className="simulator-attach-button" aria-label={busy ? "Attaching…" : "Attach simulator"}
+            disabled={busy || !supported || device.state === "Shutting Down"} onClick={() => onAttach(device.udid)}>
+            {busy ? "Attaching…" : "Attach"}
           </button>
         </div>
       </div>

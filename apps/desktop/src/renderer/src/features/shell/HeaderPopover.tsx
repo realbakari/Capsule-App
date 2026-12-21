@@ -42,7 +42,7 @@ export function HeaderPopover({ anchor, label, className = "", onClose, children
     const ours = (target: EventTarget | null) => {
       if (!(target instanceof Node)) return false;
       if (node.contains(target) || trigger.contains(target)) return true;
-      const layer = target instanceof Element ? target.closest(".header-popover, [role='dialog'], dialog, .palette-backdrop") : target.parentElement?.closest(".header-popover, [role='dialog'], dialog, .palette-backdrop");
+      const layer = target instanceof Element ? target.closest(".header-popover, .menu-select-pop, [role='dialog'], dialog, .palette-backdrop") : target.parentElement?.closest(".header-popover, .menu-select-pop, [role='dialog'], dialog, .palette-backdrop");
       return Boolean(layer && layer !== node && (layer.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING));
     };
     const outside = (event: PointerEvent) => {
@@ -51,12 +51,12 @@ export function HeaderPopover({ anchor, label, className = "", onClose, children
     const key = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       // Escape closes the topmost layer only; a menu opened from this one goes first.
-      const layers = document.querySelectorAll(".header-popover");
+      const layers = document.querySelectorAll(".header-popover, .menu-select-pop, [role='dialog'], dialog[open], .palette-backdrop");
       if (layers[layers.length - 1] !== node) return;
       event.preventDefault();
       event.stopPropagation();
       close.current();
-      trigger.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
+      (trigger instanceof HTMLButtonElement ? trigger : trigger.querySelector<HTMLButtonElement>("button"))?.focus({ preventScroll: true });
     };
     const blur = (event: FocusEvent) => {
       if (!ours(event.target)) close.current();

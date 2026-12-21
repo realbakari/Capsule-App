@@ -18,8 +18,10 @@ service over HTTPS; that service sees your network address. Geographic lookup
 and person-profile processing are disabled for these events.
 
 The setting shows whether collection is on, queued report count, delivery errors
-and the last successful delivery. Failed reports are discarded; an analytics
-outage never retries a coding task. Unsent reports stay in memory and are lost
+and the last successful delivery. When the status is unavailable, Capsule
+tries again automatically. If saving your choice fails, use the switch again.
+Capsule discards failed reports. An analytics outage never retries a coding task.
+Unsent reports stay in memory and are lost
 when Capsule closes. No old history is uploaded in bulk.
 
 Turning the switch off stops collection, aborts an in-progress delivery and

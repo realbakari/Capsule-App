@@ -1,8 +1,22 @@
 # Organizing conversations
 
-The sidebar groups conversations by project, by status, or by recency (see
+The sidebar groups conversations by project, status, tag, or recency (see
 [Your first conversation](getting-started.md#organize-conversations)). This page
 covers what each row can tell you and the ways to keep the list in order.
+
+## Focus on a few projects
+
+With two or more projects, open **Group conversations** beside Search and
+choose **Filter projects…**. Select the projects you want to see, then choose
+**Done**. You can also type a project name and press Enter to toggle the
+first match. The list updates as you choose.
+
+The filter applies to the sidebar, including message results and keyboard
+shortcuts that follow the visible conversations. You can still change the
+grouping or search within the selected projects. Click the project name or
+count to edit the selection, or **Clear project filter** to see every project
+again. Opening a conversation outside the selection also clears the filter.
+The filter lasts for this window and never changes your projects.
 
 ## Pull request state
 

@@ -73,7 +73,7 @@ interface PointerTrack {
 }
 
 export function SimulatorPane() {
-  const { api, session, settings, setNotice, openPath, attachImage, activeRun, events } = useWorkspace();
+  const { api, session, settings, toggleInspector, setNotice, openPath, attachImage, activeRun, events } = useWorkspace();
   const { show: showToast } = useToasts();
   const headSlot = useContext(InspectorHeadSlot);
   const threadId = session?.id;
@@ -137,8 +137,15 @@ export function SimulatorPane() {
   }, [inventory]);
   useEffect(() => {
     if (!attachMenu) return;
-    const outside = (event: PointerEvent) => { if (!attachMenuRef.current?.contains(event.target as Node)) setAttachMenu(false); };
-    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") setAttachMenu(false); };
+    const trigger = stageRef.current?.querySelector<HTMLButtonElement>(".simulator-attach-more");
+    const outside = (event: PointerEvent) => {
+      if (!attachMenuRef.current?.contains(event.target as Node) && !trigger?.contains(event.target as Node)) setAttachMenu(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setAttachMenu(false);
+      trigger?.focus();
+    };
     document.addEventListener("pointerdown", outside);
     document.addEventListener("keydown", escape);
     return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", escape); };
@@ -159,6 +166,9 @@ export function SimulatorPane() {
   const touch = device?.touch;
   const canTouch = touch?.state === "ready";
   const isAttached = Boolean(device && attached === device.udid);
+  const showScreen = Boolean(device && booted && isAttached);
+  const showControls = showScreen || Boolean(device?.recording);
+  const toolbarRoom = showControls ? TOOLBAR_ROOM : 0;
   const agentAccess = settings?.agentSimulatorAccess !== false;
 
   /* Inventory: on open and every few seconds, single-flight, keeping the last good list on failure. */
@@ -310,12 +320,12 @@ export function SimulatorPane() {
   useEffect(() => {
     const element = stageRef.current;
     if (!element) return;
-    const measure = () => setStage({ width: element.clientWidth - 2 * STAGE_PADDING, height: element.clientHeight - 2 * STAGE_PADDING - TOOLBAR_ROOM });
+    const measure = () => setStage({ width: element.clientWidth - 2 * STAGE_PADDING, height: element.clientHeight - 2 * STAGE_PADDING - toolbarRoom });
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [device?.udid]);
+  }, [device?.udid, toolbarRoom]);
   const geometry = deviceGeometry(points, family, stage, zoom);
   const zoomStep = (direction: "in" | "out") => setZoom(stepZoom(geometry.scale, direction));
 
@@ -498,7 +508,6 @@ export function SimulatorPane() {
   }
 
   const devices = inventory?.devices ?? [];
-  const showScreen = Boolean(device && booted && isAttached);
   /* The pane's menus, grouped the way a device window's are: what you do to the content, the device, and the view. */
   type MenuItem = { label: string; disabled?: boolean; run: () => void } | "separator";
   const run = (action: () => void) => () => { setMenu(undefined); action(); };
@@ -617,7 +626,7 @@ export function SimulatorPane() {
 
       {device && (
         <div className="simulator-stage" ref={stageRef} data-zoom={zoom === "fit" ? "fit" : "scaled"}>
-          <div className="simulator-stage-inner" style={{ padding: `${STAGE_PADDING}px ${STAGE_PADDING}px ${STAGE_PADDING + TOOLBAR_ROOM}px` }}>
+          <div className="simulator-stage-inner" style={{ padding: `${STAGE_PADDING}px ${STAGE_PADDING}px ${STAGE_PADDING + toolbarRoom}px` }}>
             <div
               className="simulator-bezel"
               style={{ width: geometry.frame.width, height: geometry.frame.height, padding: geometry.border, borderRadius: geometry.screenRadius + geometry.border }}
@@ -643,6 +652,7 @@ export function SimulatorPane() {
                     busy={attaching || busy === "boot"}
                     menuOpen={attachMenu}
                     onAttach={(target) => void attach(target)}
+                    onCancel={toggleInspector}
                     onToggleMenu={() => setAttachMenu((open) => !open)}
                   />
                 ) : shown ? (
@@ -669,14 +679,14 @@ export function SimulatorPane() {
             <div className="preview-more-menu simulator-attach-menu" role="menu" ref={attachMenuRef}>
               {grouped.running.length > 0 && <div className="simulator-attach-menu-head">Running</div>}
               {grouped.running.map((item) => (
-                <button key={item.udid} type="button" role="menuitem" className="preview-menu-item" onClick={() => { setAttachMenu(false); void attach(item.udid); }}>
+                <button key={item.udid} type="button" role="menuitem" className="preview-menu-item" onClick={() => { setAttachMenu(false); setUdid(item.udid); }}>
                   <span className="simulator-device-name">{item.name}</span>
                   <small className="faint">{item.runtime}</small>
                 </button>
               ))}
-              {grouped.available.length > 0 && <div className="simulator-attach-menu-head">Available (will boot)</div>}
+              {grouped.available.length > 0 && <div className="simulator-attach-menu-head">Available</div>}
               {grouped.available.map((item) => (
-                <button key={item.udid} type="button" role="menuitem" className="preview-menu-item" onClick={() => { setAttachMenu(false); void attach(item.udid); }}>
+                <button key={item.udid} type="button" role="menuitem" className="preview-menu-item" onClick={() => { setAttachMenu(false); setUdid(item.udid); }}>
                   <span className="simulator-device-name">{item.name}</span>
                   <small className="faint">{item.runtime}</small>
                 </button>
@@ -768,7 +778,7 @@ export function SimulatorPane() {
             </div>
           )}
 
-          {!annotating && (
+          {showControls && !annotating && (
             <div className="simulator-toolbar" role="toolbar" aria-label="Simulator controls">
               <button type="button" className="preview-chrome-btn" title={canTouch ? "Home (⌘⇧H)" : "Home needs touch input"} aria-label="Home" disabled={!showScreen || !canTouch || busy === "home"} onClick={() => void act({ type: "button", name: "HOME" }, "home")}>
                 <HomeIcon size={17} />

@@ -28,7 +28,7 @@ export async function runSidebarNavigationRegressions(host: HTMLElement, base: R
   const calls: string[] = [];
   const notices: string[] = [];
   let rename: (id: string, title: string) => Promise<boolean> = async (id, title) => { calls.push(`rename:${id}:${title}`); return true; };
-  const projects = [{ id: "alpha", name: "Alpha" }, { id: "beta", name: "Beta" }];
+  const projects = [{ id: "alpha", name: "Alpha" }, { id: "beta", name: "Beta" }, { id: "gamma", name: "Gamma" }];
   const sessions = [
     /* Renamed today, so its record changed last; its latest turn is older than its neighbour's. */
     { id: "renamed", projectId: "alpha", title: "Fix login redirect", state: "active", createdAt: "2026-09-01T00:00:00Z", updatedAt: new Date().toISOString() },
@@ -73,6 +73,42 @@ export async function runSidebarNavigationRegressions(host: HTMLElement, base: R
     select("asked"); await settle();
 
     const search = document.querySelector<HTMLInputElement>('input[aria-label="Search conversations"]')!;
+    const groupButton = document.querySelector<HTMLButtonElement>('.sidebar-toolbar [aria-label="Group conversations"]')!;
+    async function groupOption(label: string) {
+      groupButton.click(); await settle();
+      const option = Array.from(document.querySelectorAll<HTMLButtonElement>('.menu-select-pop [role="option"]'))
+        .find((button) => button.querySelector(".menu-option-label")?.textContent === label);
+      assert(option, `Missing sidebar option ${label}`);
+      option.click(); await settle();
+    }
+    await groupOption("Filter projects…");
+    const picker = document.querySelector<HTMLInputElement>('input[aria-label="Find a project"]')!;
+    assert(picker && document.activeElement === picker, "Opening the project filter did not focus its search");
+    type(picker, "alp"); await settle();
+    press(picker, "Enter"); await settle();
+    assert(sidebarOrder().join() === "asked,renamed", "Project filter left a hidden thread in keyboard navigation");
+    type(picker, "gam"); await settle();
+    press(picker, "Enter"); await settle();
+    press(picker, "Escape"); await settle();
+    assert(picker.value === "" && document.querySelectorAll('.project-filter-options [aria-pressed="true"]').length === 2, "Clearing the project search lost selected projects");
+    press(picker, "Escape"); await settle();
+    assert(document.activeElement === groupButton && document.querySelector(".sidebar-project-summary")?.textContent?.includes("2 projects"), "Closing the filter lost its summary or keyboard focus");
+    for (const label of ["Recent", "By status", "By tag", "By project"]) {
+      await groupOption(label);
+      assert(row("asked") && !row("other"), `Project filter lost in ${label}`);
+    }
+    type(search, "payload"); await wait(400); await settle();
+    assert(!document.querySelector('[data-message-hit="hit"]'), "Message search returned an excluded project");
+    document.querySelector<HTMLButtonElement>('[aria-label="Clear project filter"]')!.click(); await settle();
+    assert(document.querySelector('[data-message-hit="hit"]') && String(search.value) === "payload", "Clearing the project filter lost the conversation query");
+    press(search, "Escape"); await settle();
+    await groupOption("Filter projects…");
+    document.querySelector<HTMLButtonElement>('.project-filter-options button[title="Alpha"]')!.click(); await settle();
+    document.querySelector<HTMLButtonElement>('.project-filter-actions button:last-child')!.click(); await settle();
+    select("other"); await settle(); await settle();
+    assert(row("other") && !document.querySelector(".sidebar-project-summary"), "Navigation outside the selected projects left the destination hidden");
+    select("asked"); await settle();
+
     type(search, "audit"); await settle();
     press(search, "ArrowDown"); await settle();
     assert(row("other")?.classList.contains("search-highlight"), "↓ did not highlight the first match");

@@ -6,6 +6,25 @@ Capsule is a workspace, not a clone of any other agent product. Quality bars els
 
 ---
 
+## Workspace reload and waiting turns
+
+Draft restoration runs before the newly selected composer paints, so it cannot replace text typed immediately after switching projects.
+
+An empty, untruncated text preview identifies the empty file and offers
+the existing editor when permitted. Action menus with no selection focus
+their first option. Escape dismisses the top layer before its parent.
+
+View → Reload refreshes the workspace document without reusing cached assets.
+A main-frame navigation clears readiness until the replacement renderer is ready.
+Repaint on load and readiness. The preload provides an opening status and a Reload
+button after eight seconds if the workspace has not mounted. The workspace error
+boundary handles render failures. Smoke verification checks actual frame pixels
+after reload and exercises close and reopen on macOS.
+
+A tool paused for approval shows Awaiting approval. Keep the command in the
+decision card. Announce an agent question distinctly from a permission request.
+On a paired iPhone, suppress the jump action while the decision is in view.
+
 ## Public landing page
 
 The public site (cpcl.dev) lives in `features/landing/`. It is dark only,
@@ -19,29 +38,29 @@ public routes, so first paint and overscroll match the page. Type is the
 system sans with tight tracking for headings and the mono stack for labels; no
 serif, no web fonts.
 
-The home page reads top to bottom as: one plain line (“A desktop workspace for
-coding agents”), a concrete sentence naming what Capsule does, **Download for
-macOS** (the pinned `.dmg`) and **Read the guide**, a platform line, then the
-real app. Below that: the supported agents (names only, from `AGENTS` in
-`site-content.ts`), five feature rows (threads and worktrees, review and
-checkpoints, approvals, terminal/browser/files, multi-agent compare), a grid of
-smaller features, “How it runs” (ACP, no account, local records, the optional
-Gateway), downloads with build-from-source, and the setup questions. Copy is
-plain and specific: each row says what the feature does with product detail
-and links to its user guide. No slogans, no other products named except the
-supported agents.
+The home page pairs a left-aligned headline and download actions with a
+short overview of the path from planning to a pull request and a release link. **Download Capsule** jumps to the
+installers and source command. **Quickstart** opens the guide at `/docs`.
 
-Each feature row and the features-page tour use a product illustration from
-`Illustrations.tsx`: a crop of the app drawn in site tokens with the app's own
-icons, real words only on the subject (a branch, a hunk's Keep/Reject, the
-command being approved) and placeholder bars elsewhere. The window fills its
-column and fades out at its foot over filler; it does not run off the side,
-because the subject usually sits at the right edge. Each illustration is one
-`role="img"` with a label and nothing focusable inside. Motion is limited to a
-running ring and a shimmer on “Working”.
+Desktop, Board, iOS and Review share a checkout example. The Board sample lets visitors mark a task done, see two dependent tasks start, and reset the example. The tabs support arrow
+keys, Home and End and link to the relevant guide. Desktop embeds the
+read-only sample above 899px. iOS shows a simulated phone request with a
+reset and a path from Allow once to Review. Review reads the same sample
+patch as the desktop bridge, with a file selector. No tab pairs a device.
 
-Motion elsewhere: the hero text and the app frame enter once on load (rise,
-fade, unblur, staggered); disclosures expand in place with
+The agent strip reuses the renderer's provider marks. Two local examples
+let visitors try **Keep changes** or **Undo** on a cart fix and try an approval followed by
+Keep or Reject. Neither runs a command or changes a checkout. Six tasks
+link to their guides. The release summary and downloads use the same
+published version as the changelog.
+
+The features-page tour uses illustrations from `Illustrations.tsx`.
+Each has one image role and no focusable controls. Its feature links
+include Skills, the paired mobile app and Simulator. The FAQ owns
+the full list of setup questions.
+
+Motion stays inside the preview when a tab or file changes. The compact
+thread reveals steps in order. Disclosures expand in place with
 `::details-content` and `interpolate-size`; the tour's highlight slides
 between tabs (measured, placed without motion the first time); the copy button
 cross-fades to a check; buttons scale to 0.96 on press; link arrows nudge on
@@ -53,7 +72,7 @@ chevron on any bare `<summary>`.
 The public site also has `/features`, `/about`, `/updates` (Changelog),
 `/roadmap`, `/pricing`, `/resources` (Guides), `/faq` (Questions), and
 `/support`. Titles are plain names. A shared shell owns the header (Features,
-Guides, Changelog, Pricing, Source, Download), a menu button below 860px, and
+Docs, Changelog, Pricing, Source, Download), a menu button below 860px, and
 the footer on every page, including policies. The tour uses keyboard-accessible
 tabs; below 640px the five tabs share the row. Guides filter by category and
 search, with an empty state that resets. The roadmap lists Available, Preview,
@@ -66,7 +85,17 @@ gives each page its canonical URL, `og:url` and `og:image` on that origin, and
 writes `sitemap.xml` and `robots.txt`. Pages keep the shell's dark
 `data-theme`, so nothing flashes light before the stylesheet loads.
 
-The production build renders all eleven secondary routes to HTML using the
+The documentation at `/docs` starts with a quickstart. The build reads
+`docs/user/*.md` in the order defined by `scripts/user-guides.mjs`.
+Add each new file to one group. Markdown is rendered with HTML disabled.
+Local guide links resolve under `/docs`, with named headings for deep links.
+Guide pages have previous and next navigation, a desktop section index and
+a collapsible topic list on small screens. Copy page and code controls,
+the active heading and keyboard search run in a standalone module.
+The search index loads only on demand. No guide needs the desktop bundle,
+the demo workspace or a connection to a running host.
+
+The production build renders the marketing, policy and guide pages to HTML using the
 same React components, with route-specific titles and descriptions and absolute
 asset URLs. Hosting rewrites resolve these files, so direct and trailing-slash
 URLs work without a catch-all route. The desktop entry stays unprerendered;
@@ -378,7 +407,7 @@ attachment validation still receives the original native path.
   code blocks in a reply sit on a faint fill with no frame or header band in
   dark (`--reply-code-bg`, `--reply-code-border`).
 - 52px titlebar is an Electron drag region. Interactive controls must be **no-drag children of the titlebar**, not `position: fixed` overlays. Fixed siblings are swallowed by `-webkit-app-region: drag`.
-- Centered chat column. Glass composer dock. Inspector closed until opened (`⌘\`, the command palette, or the titlebar control). Width persists as `capsule.inspectorWidth`.
+- Centered chat column. Glass composer dock. The agent and model picker uses a quiet resting state with hover and keyboard focus feedback. Send keeps its press feedback without scaling under Reduce Motion. Inspector closed until opened (`⌘\`, the command palette, or the titlebar control). Width persists as `capsule.inspectorWidth`.
 - Sidebar and inspector resizing share a pointer-owned interaction. Release
   applies the final coordinate even without a move; cancellation, lost capture,
   window blur, hiding and unmount remove its listeners. Inspector restore and
@@ -396,6 +425,8 @@ attachment validation still receives the original native path.
 ---
 
 ## Sidebar
+
+- **Group conversations → Filter projects…** narrows every conversation grouping and message search to the selected projects. The filter stays in memory until cleared or the sidebar unmounts. Opening an excluded thread clears the filter. Board and global search keep their own scope. The project picker supports search, arrow keys, Enter and Escape.
 
 - **Group conversations** switches between project grouping (default) and status
   grouping. The validated, local-only `capsule.sidebarGrouping` preference falls
@@ -528,12 +559,22 @@ attachment validation still receives the original native path.
 - A settled turn folds every row between its prompt and its last assistant
   message (tool groups and interim progress messages alike) under one
   `TurnTranscript` toggle: "Worked for {d}" or "You stopped after {d}", with the
-  end time right-aligned. Verification renders at the foot of that fold. No
+  end time available on hover. Trailing tool updates after the final answer
+  join this fold when no other messages or notes follow. Verification renders at the foot of that fold. No
   details row follows a turn that answered; `RunSummary` "Turn details" stays
   as its own row only for failed or blocked runs and runs that left no
-  assistant message, and for the live run while it works. `RunEventLog`
+  assistant message. Live runs add details only when they have work beyond
+  inline tool rows. A request in the dock replaces the live clock until
+  resolved, unless Stop needs to show recovery controls. `RunEventLog`
   ("What the agent reported") mounts only for a failed or blocked run; a turn
   that went fine has no event log in the transcript.
+  Adjacent repeats with matching type, stream, truncation and text collapse
+  within each visible page. Expanding restores all timestamps. The stored
+  events and pagination cursors remain unchanged. Projects without artwork
+  use a tinted initial in the sidebar, with the same name hash as on iOS.
+- When a saved diff is unavailable, file activity comes from operation events
+  and legacy tool reports. Chat text and approval prompts never count as
+  edits. A read of a dirty file remains a read.
 - `turnTranscript` (`lib/turn-timeline.ts`) also yields `note` rows
   (`WorkNote`, drawn by `WorkNoteRow`): `reasoning` from `thinking` events,
   one row per uninterrupted stretch, only once the run has settled (the live
@@ -775,6 +816,10 @@ conditionally appears only when its condition holds, so a folder that is not a
 repository has no Review card, a web project no Simulator card, and Compare
 needs a comparison thread.
 - **Files** is a split: preview on the left, expandable tree on the right. Folders expand **in place**. There is no navigate-into-directory / `← ..` stack and no `dir` current-path state.
+  Complete Markdown files open in `MarkdownBody`. The preview/source
+  controls are local to the file view. Line jumps, truncated reads and editing
+  use source. A rendered selection carries the path and visible text without
+  guessing its original line range.
   **Follow agent** (`settings.followAgent`, off by default; the header's
   pointer toggle, Settings › Appearance and the palette) runs
   `useFollowAgent`: while the conversation's turn is queued, running, waiting
@@ -853,7 +898,7 @@ needs a comparison thread.
   tree with every ancestor open; folders closed during a search reopen on the
   next query. `⌘F` with focus in `.panel-file-tree-pane` sends
   `FILES_FIND_EVENT` (from the workspace's `find-in-thread` action) to focus
-  the field. Rows are 24px (`1.5rem`) with `--radius-md`. Folders carry a
+  the field. Rows are 28px (`1.75rem`) with `--radius-md`. Folders carry a
   chevron only. Files carry `FileTypeIcon`, inline SVG chosen by
   `fileKind(name).icon` (`lib/file-kind.ts`) and coloured with theme tokens
   (`--syntax-*`, `--yellow`, `--green`, `--red`, `--text-*`), so both themes
@@ -1134,11 +1179,15 @@ needs a comparison thread.
   a swipe with the pointer's duration. Shutdown stops the device's bridge; app
   quit stops them all. No third-party tool is detected or installed.
   The phone frame is always drawn for the selected device. Until the user
-  attaches it, its screen is the attach card (`SimulatorAttach`): the state
-  of the device, an Xcode check and a touch-input check, and a split
-  **Attach simulator** button. Its arrow opens a device menu drawn by the
-  pane beside the phone (the screen clips), grouped **Running** then
-  **Available (will boot)**, newest runtime first; choosing one attaches it. Attaching
+  attaches it, `SimulatorAttach` shows the device name, runtime and state,
+  the scope of agent access and any setup problems. Successful checks live
+  under **Connection details**. **Cancel** closes the panel. The setup
+  surface follows the desktop theme.
+  The toolbar takes no space until the device is running and attached,
+  except when an active recording needs a stop control. With multiple
+  devices, the device name opens a menu outside the clipped phone screen,
+  grouped **Running** then **Available**, newest runtime first. Choosing one
+  only selects it. Confirming with **Attach**
   boots a shut-down device, remembers the choice per thread in
   `capsule.simulator.attached:<threadId>`, and calls the write-scoped
   `attachSimulator(threadId, udid)` so main knows which device that thread's
@@ -1281,17 +1330,13 @@ How the conversation behaves after the November review:
   partial reply says "The agent stopped before finishing". A turn
   interrupted by quitting says so, with **Send again**; so does a completed
   turn with no reply.
-- **Approval card.** Every pending request for this thread's runs gets a
-  card (`pendingApprovals` from the workspace; `ApprovalCards`), stacked
-  0.5rem apart, questions as `QuestionCard`. Each card matches the question
-  card's raised surface, disables its own buttons while its decision is in
-  flight, and on a read-only
-  paired device shows "This device can only read" instead of buttons.
-  The **Approvals** view (`ApprovalsView`) renders the same `ApprovalCards`,
-  one group per asking thread under the thread's title, its project and
-  **Open conversation**, so the two places answer alike; `onReply` makes its
-  Deny and reply open the thread (in its own project) before focusing the
-  composer.
+- **Approval card.** In chat, `ApprovalCards` sits between the transcript
+  and composer. The oldest waiting request opens first. The pager selects
+  by request ID, with a collapsible header and bounded scrolling. Inactive
+  cards stay mounted so paging keeps question drafts and pending decisions.
+  The sidebar Approvals view lists all cards grouped by conversation. Each
+  card locks every decision while sending and surfaces failures inline.
+  Read-only devices see the operation without the decision controls.
 - **Shelf note.** Under the last turn of a settled or snoozed thread,
   `ShelfNote` (`features/triage/`) says "Settled…" or "Snoozed until <time>"
   with **Return to active** or **Wake now**; a paired viewer sees the words
@@ -1687,7 +1732,7 @@ attach, the Plan chip only while plan mode is on, and the permissions chip only 
 it differs from the default (a new conversation's row always has it); a started conversation's context row shows
 `.composer-branch-status` (branch and changed count, opens Review). The resting
 pill hides `.composer-tools`. The placeholder is
-`composerPlaceholder`: "Ask anything. @ files, $ skills, / commands" when idle,
+`composerPlaceholder`: "Ask anything" when idle, with @, $ and / described for assistive technology,
 "Queue a follow-up" or "Steer this turn" while a turn runs, never a key glyph.
 
 The `/` menu holds only conversation actions: `/new`, `/init`, `/model` (opens
@@ -1889,6 +1934,8 @@ stores the current draft; `⌘S` on an empty composer or `/stash` restores or re
 recent entries, and sending clears only the active draft. Stale paths are
 reported by main-process validation when a restored draft is sent.
 
+When a stash exists, the composer shows a bookmark with the saved count beside Attach. The picker searches prompts, project names, skills and filenames. Arrow keys and Enter restore a selection without sending it. A nonempty composer requires saving or clearing its draft first. Deleting a saved entry requires confirmation. The read-only viewer has no stash button.
+
 Usage lives in its own view (`features/library/UsageView.tsx`), reached from the
 sidebar rail and the palette's **Usage** entry, ordered by the
 question it answers: **Limits** (`ProviderQuota`), then **Tokens**, then **Your
@@ -1969,8 +2016,11 @@ session gets "Stop waiting". The 30-second unconfirmed-stop toast offers the
 same action. Verified requires a passing check whose evidence belongs
 to the displayed run. Merely folding a finished work log never earns a success
 badge. Raw run events and session diagnostics remain expandable.
-Touched-file chips are separate keyboard-operable buttons below the disclosure
-header, wrapping inside the card rather than overflowing the activity row.
+During a run the clock and current action appear once above progress. The
+composer meter owns context usage. Live file shortcuts disappear while the
+full list is open. Settled file summaries show the count and line totals.
+The native disclosure reveals file rows and restore options. **View diff**
+opens saved changes directly, independent of the disclosure.
 
 The desktop companion is a separate transparent, initially inactive window,
 available from General settings, the palette and the app menu. Main remembers
@@ -2792,23 +2842,37 @@ deleting records; user-pasted reports and agent explanations are preserved.
 
 ## Skills Directory
 
+Keyboard navigation includes collection cards. Returning to the full list
+restores focus to the originating collection. A manual catalog refresh
+bypasses the cache for one request. Results belong to the trimmed query
+and a failed request clears its installation targets. Featured artwork
+uses the same provider resolution as the rows.
+
 `features/library/SkillsDirectory.tsx`, opened from the palette's **Skills**
-and the app menu (⇧⌘S). Two tabs: **Installed** and **Browse GitHub**. There
+and the app menu (⇧⌘S), or from Settings → Skills → Open skills library. Two tabs: **Installed** and **Marketplace**. There
 are no packs and no Plugins tab; plugins live in Settings → Plugins, and the
 skills a plugin brings appear in Installed.
 
-- **Installed** is one list with one count (`lib/skill-library.ts`,
+- **Installed collections** filters the installed list by plugin source.
+  Local plugin logos are restricted to bounded PNG or SVG images inside
+  the plugin directory. The desktop uses offline marks for web-only icons.
+  The phone receives only installed IDs, names, descriptions, status and
+  provider names. It requests the list per thread on opening and reconnect.
+  Browser clients retain the full skill list for inspection.
+- **Installed** has one count (`lib/skill-library.ts`,
   `skillLibraryRows`): every `status: "installed"` skill from
   `engine.listSkills`, which reads the global roots (`~/.agents/skills`,
   `~/.codex/skills`, the Claude config directory's `skills`,
-  `~/.config/opencode/skills`), the conversation folder's `.claude/skills`
+  `~/.config/opencode/skills`, `~/.gemini/config/skills`, the skill directories
+  of local plugins in `~/.gemini/config/plugins`, and `global_skills`,
+  `builtin/skills` and `builtin/contrib/skills` under `~/.gemini/antigravity`), the conversation folder's `.claude/skills`
   and `.agents/skills`, plugin skill folders, and the catalog installs stored
   in the database. Discovery reads real `SKILL.md` documents and deduplicates
   symlinked installs by canonical path. Sorted by name; a query ranks with
   the composer's `rankMatches`. A row is one button (name, description) that
   opens the detail; it shows `skillSource` only when another installed skill
   has the same name, and a check when it is the draft's attached skill. Rows
-  never truncate the name for a label. Up and Down move between rows, Down
+  use aligned icon and text columns. Up and Down move between rows, Down
   from the search field enters the list. The refresh icon beside the tabs
   re-runs `refresh()`, which rescans the folders.
 - **Detail** is a dialog that takes focus, closes on Escape and returns focus
@@ -2820,10 +2884,12 @@ skills a plugin brings appear in Installed.
   (sets the draft skill and returns to chat) or **Remove from message** when
   it is already attached; **Uninstall** only for a catalog install;
   **Install** and **Install and attach** for a catalog entry.
-- **Browse GitHub**: a live catalog from the skill repositories on GitHub;
+- **Marketplace**: a live catalog from the skill repositories on GitHub;
   names from the repository listing, descriptions from `SKILL.md`
   frontmatter, the repository beside each name. Each row opens the detail
-  and has one **Install** (or an Installed mark). Partial-source errors
+  and has a **+** action (or an Installed mark). The first six results
+  populate Featured. Topic sections expand in place and search returns a
+  flat ranked grid. Both layouts collapse to one column in narrow panels. Partial-source errors
   collapse behind a summary. No account is needed. The catalog is cached on
   disk because unauthenticated GitHub allows 60 requests an hour for the
   whole machine; a failed refetch serves the last good page with the reason
@@ -2914,6 +2980,12 @@ only.
 Surfaces that carry a keymap context: the composer (`composer`), the side panel
 (`panel`), its Review pane (`review`), the terminal dock (`terminal`) and the
 command palette (`palette`).
+
+**Search in files** shares `SearchDialog` with the palette and file picker.
+It needs a folder and two trimmed characters. Arrow keys, Home and End keep
+the active result visible, Retry returns focus to the field, and Enter opens
+the selected path and line. Each preview includes up to 160 characters near
+the match. Closing clears the query.
 
 | Action | Keys | |
 |--------|------|---|
@@ -3344,6 +3416,9 @@ renaming parent directories, and do not constrain a coding CLI's own file access
 
 ### Shared-channel consistency
 
+At widths up to 48rem the thread excerpt truncates beside the close button.
+Day markers scroll with the transcript so they leave the first visible message clear.
+
 Initial relay-status loading and failure occupy a centered, width-bounded
 state inside the Channels pane. Long errors wrap; failures replace the loading
 announcement and offer retry without overflowing narrow windows.
@@ -3361,13 +3436,10 @@ and handles are displayed as bounded published text, not verified capabilities.
 ### Public showcase
 
 The home page embeds a same-origin `?showcase=1` iframe instead of mounting
-the desktop shell into its own document. The sample subtree is inert and the
-caption says nothing runs in it. The iframe is laid out at 1180×720 and scaled
-down to the column (never below its desktop width), so at 1024 the same
-composition shows smaller instead of hitting the app's narrow breakpoint; it
-fades in once loaded. Below 900px the iframe gives way to `HeroStill`, a
-labelled picture of one finished turn: the prompt, its tool steps, and the
-one-file diff with **Review**.
+the desktop shell into its own document. The sample subtree is inert.
+The iframe is laid out at 1180×720 and scaled to the column. A compact
+version of the same turn covers it until load and replaces it below 900px.
+The desktop sample stays mounted while switching tabs at desktop widths.
 
 `demoBridge.ts` returns shaped read results and rejects unsupported writes. It
 does not connect to a Gateway or agent. It answers every read the app makes on
@@ -3414,7 +3486,9 @@ Settings → General → Help improve Capsule offers an unchecked usage-report
 switch. The data categories and US destination are under the card's
 **What a report contains** fold, one click from the switch. Turning it off
 drops pending reports and removes the installation identifier. The card shows
-queue size, last delivery and sanitized errors. Browser clients cannot consent
+queue size, last delivery and sanitized errors. The five-second poll skips
+overlapping requests. A successful refresh clears a read error and leaves a
+failed save visible until the next attempt. Browser clients cannot consent
 on behalf of the host. Settings search includes analytics/privacy and browser
 pairing/control. See [implementation](web-access-and-analytics.md) and
 [user documentation](../user/usage-reports.md).
@@ -4121,6 +4195,8 @@ differs from the one for folders.
 
 ## Review scope, whitespace and viewed marks
 
+- **Jump to file** searches the current diff across pages by path, including the previous path of a rename. **Unviewed** limits matches to files still awaiting review. Arrow keys move between results, Enter reveals the selected block and Escape closes the finder. Jumping preserves viewed marks. The finder uses the loaded diff on desktop and in a paired viewer.
+
 - Turn scope reads the existing `turnDiff` channel; the git scopes read
   `gitScopedDiff`. Both take a typed `ignoreWhitespace` option that becomes `git
   diff -w` in `readGitDiff`, `readScopedDiff` and `previewCheckpoint`, and is
@@ -4231,23 +4307,20 @@ trust and restart are hidden there, or disabled in the palette.
 
 ### Permission rules, hooks and always-allow
 
-Both approval cards (the conversation and Approvals) offer **Deny and reply**
-after **Deny**: it denies, then focuses `textarea.composer-field`; from
-Approvals it first opens the request's thread, using the `sessionId` that
-`listApprovals` fills in from the run. The agent-supplied target is drawn on
-one line (`.conversation-approval-target`, whitespace collapsed, full text in
-the tooltip), so it cannot lay out a card of its own.
+Chat and Approvals show **Deny** and **Approve once**. **More approval
+options** reveals **Deny and reply**, which declines before focusing the
+composer and opens the asking thread from Approvals. Escape closes the options.
+The operation uses plain text in an isolated code block. Control characters
+and bidi marks are made visible. A separate preview can expand, and a
+truncation warning stays outside the disclosure.
 
-The approval card in the conversation and in Approvals replaces **Approve
-session** with **Always allow…** (`features/customization/AlwaysAllow.tsx`).
-It opens a panel below the card's buttons that names the rule it would save
-(`suggestAllowRule` over `details.subject`) and offers **In this thread**
-(`approved_session`; disabled for direct threads), **In this project, only
-me** (the project-local file; disabled until the folder is trusted, or when
-the card is not in the open project) and **Everywhere** (the user file). The
-two file choices call `capsule:config:editPermissionRule` and then approve
-once. A request no rule can say exactly offers only the thread. The whole
-control is absent on a paired device, which approves once or denies.
+On desktop, **Allow for this conversation** sends `approved_session` for
+supported threads. Direct threads explain why that choice is unavailable.
+`AlwaysAllow` shows the suggested rule before saving it to the trusted
+project's local file or the user file. Saving a rule precedes a separate
+one-time approval. The controls are absent on paired devices, in safe mode
+or when one-time approval is unavailable. If the save succeeds and the
+answer fails, the card calls out the saved rule.
 
 Settings → Agents has **Permission rules**
 (`PermissionRulesCard.tsx`), a collapsed card: deny, ask and allow lists with

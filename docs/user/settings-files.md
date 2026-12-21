@@ -139,9 +139,12 @@ by `edit(**/.env*)`.
 Rules see the request as the agent describes it, and only when the agent
 asks. An agent in a mode that never asks reaches no rule.
 
-On an approval card, **Always allow…** shows the rule it would save and
-offers **In this thread**, **In this project, only me** (your project-local
-file) or **Everywhere** (your user file). It is on the desktop only.
+On the desktop, open **More approval options** on an approval card.
+**Allow for this conversation** applies to the current thread when supported.
+When a request can be matched by a rule, review the exact pattern before
+choosing **In this project, only me** or **Everywhere**. Either choice saves
+the rule and approves the current request once. A project rule requires an
+open, trusted project. Safe mode turns off saving rules.
 **Settings → Agents → Permission rules** lists every rule with its file,
 removes rules from your own files, and adds new ones.
 

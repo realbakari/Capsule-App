@@ -77,9 +77,30 @@ export async function runWebAccessRegressions(host: HTMLElement) {
     assert(host.querySelector<HTMLOptionElement>('option[value="control"]')?.disabled && host.textContent?.includes("HTTP is read-only"), "Plaintext network offered control");
     root.render(<AnalyticsSettings settings={DEFAULT_CAPSULE_SETTINGS} patch={patch} />); await settle();
     const consent = host.querySelector<HTMLInputElement>('[aria-label="Share usage reports"]')!;
-    assert(!consent.checked && host.textContent?.includes("Collection is off"), "Analytics was implicitly enabled");
+    assert(!consent.checked, "Analytics was implicitly enabled");
+    await until(() => host.textContent?.includes("Collection is off"), "Disabled usage report status never loaded");
     consent.click(); await settle();
     assert(patches.at(-1)?.analyticsEnabled === true, "Opt-in did not save an explicit choice");
+    const enabled = { ...DEFAULT_CAPSULE_SETTINGS, analyticsEnabled: true };
+    const delivering = { ...api, analyticsStatus: async () => ({
+      ...await api.analyticsStatus(), enabled: true, pending: 2, lastSentAt: "2026-01-01T10:00:00Z",
+    }) };
+    const renderReports = (source: typeof api) => {
+      window.testWorkspace = { api: source };
+      root.render(<AnalyticsSettings settings={enabled} patch={async () => { throw new Error("Save failed"); }} />);
+    };
+    renderReports(delivering);
+    await until(() => host.querySelector("time") && host.textContent?.includes("2 queued"), "Delivery details missing");
+    renderReports({ ...api, analyticsStatus: async () => { throw new Error("Unavailable"); } });
+    await until(() => host.textContent?.includes("Retrying"), "Status failure stayed hidden");
+    assert(host.querySelector("time"), "A failed status read lost the last successful delivery");
+    renderReports(delivering);
+    await until(() => !host.querySelector('[role="alert"]'), "Recovered status retained a stale error");
+    consent.click();
+    await until(() => host.textContent?.includes("Could not save"), "Failed consent change stayed hidden");
+    renderReports({ ...delivering });
+    await settle();
+    assert(host.textContent?.includes("Could not save"), "A status read cleared a save failure");
     window.testWorkspace = { api: { ...api, isDesktop: false, remoteMode: "control" } };
     root.render(<AnalyticsSettings settings={DEFAULT_CAPSULE_SETTINGS} patch={patch} />); await settle();
     assert(host.querySelector<HTMLInputElement>("input")?.disabled && host.textContent?.includes("host computer"), "Browser could change host consent");

@@ -96,7 +96,7 @@ export function MenuSelect({
     if (selected) selected.scrollIntoView({ block: "nearest" });
     else if (pop.current) pop.current.scrollTop = 0;
     if (searchField.current) searchField.current.focus({ preventScroll: true });
-    else selected?.focus({ preventScroll: true });
+    else (selected ?? pop.current?.querySelector<HTMLElement>('[role="option"]'))?.focus({ preventScroll: true });
     const onPointer = (event: PointerEvent) => {
       const node = event.target as Node;
       if (root.current?.contains(node) || pop.current?.contains(node)) return;
@@ -107,6 +107,7 @@ export function MenuSelect({
         if (event.key === "Escape") event.preventDefault();
         setOpen(false);
         trigger.current?.focus();
+        return;
       }
       const typing = event.target === searchField.current;
       if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key) && !(typing && (event.key === "Home" || event.key === "End"))) {
@@ -114,7 +115,9 @@ export function MenuSelect({
         const rows = Array.from(pop.current?.querySelectorAll<HTMLButtonElement>('[role="option"]') ?? []);
         if (!rows.length) return;
         const currentIndex = rows.indexOf(document.activeElement as HTMLButtonElement);
-        const nextIndex = event.key === "Home" ? 0 : event.key === "End" ? rows.length - 1 : (currentIndex + (event.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length;
+        const nextIndex = event.key === "Home" ? 0 : event.key === "End" ? rows.length - 1 :
+          currentIndex < 0 ? (event.key === "ArrowDown" ? 0 : rows.length - 1) :
+          (currentIndex + (event.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length;
         rows[nextIndex]?.focus();
       }
     };

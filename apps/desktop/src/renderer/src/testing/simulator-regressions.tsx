@@ -39,7 +39,7 @@ const choose = async (menu: string, item: string) => {
 /** A 2x1 JPEG is enough for an <img> to lay out; the frame reports a phone-sized framebuffer. */
 const FRAME_DATA = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAIBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==";
 
-const unavailable: SimulatorTouch = { state: "unavailable", detail: "Install Xcode to get touch input." };
+const unavailable = { state: "unavailable", detail: "Install Xcode to get touch input." } satisfies SimulatorTouch;
 const booted: Simulator = { udid: "1F0BAB41-6C6A-48F4-8D60-A0FA315A06B7", name: "iPhone 17 Pro Max", runtime: "iOS 26.4", family: "iPhone", state: "Booted", touch: unavailable, recording: false };
 const asleep: Simulator = { udid: "0D11CEBC-A627-49D6-8720-B562C71A0979", name: "iPhone 17 Pro", runtime: "iOS 26.4", family: "iPhone", state: "Shutdown", touch: unavailable, recording: false };
 const ATTACHED_KEY = "capsule.simulator.attached:thread-sim";
@@ -55,6 +55,7 @@ export async function runSimulatorRegressions(host: HTMLElement, base: Record<st
   const opened: string[] = [];
   const notices: string[] = [];
   let frames = 0;
+  let cancelled = false;
   let recording = false;
   const withTouch = (touch: SimulatorTouch, devices: Simulator[] = [booted, asleep]): SimulatorInventory => ({ supported: true, devices: devices.map((device) => device.udid === booted.udid ? { ...device, touch, recording } : device) });
   let inventory: SimulatorInventory = withTouch(unavailable);
@@ -79,7 +80,7 @@ export async function runSimulatorRegressions(host: HTMLElement, base: Record<st
   const fixture = {
     ...base, project: undefined, projectId: undefined, session: { id: "thread-sim" }, files: [{ name: "App.xcodeproj", path: "App.xcodeproj", type: "directory" }], steps: [], artifacts: [], harnesses: [], harnessSessions: [],
     git: undefined, settings: { agentSimulatorAccess: true }, inspectorOpen: true, inspectorTab: "launcher", requestedFile: undefined, clearRequestedFile: () => {},
-    setInspectorOpen: () => {}, setInspectorTab: (tab: string) => { tabs.push(tab); window.testWorkspace = { ...window.testWorkspace, inspectorTab: tab }; root.render(<Inspector />); },
+    toggleInspector: () => { cancelled = true; }, setInspectorOpen: () => {}, setInspectorTab: (tab: string) => { tabs.push(tab); window.testWorkspace = { ...window.testWorkspace, inspectorTab: tab }; root.render(<Inspector />); },
     setNotice: (notice: string) => notices.push(notice), openPath: async (target: string) => { opened.push(target); }, api,
   };
   try {
@@ -110,10 +111,29 @@ export async function runSimulatorRegressions(host: HTMLElement, base: Record<st
     assert(document.querySelector(".simulator-bezel"), "Phone frame is missing before attach");
     assert(host.textContent?.includes("This simulator is running."), "Attach card did not state the device is running");
     assert(host.textContent?.includes("Xcode and Simulator installed"), "Attach card did not confirm Xcode");
-    assert(host.textContent?.includes("agent control it"), "Attach card did not say the agent gets access");
+    assert(host.textContent?.includes("agent control") && host.textContent.includes("entire simulator screen"), "Attach card did not say the agent gets access");
     await new Promise((resolve) => setTimeout(resolve, 450));
     assert(frames === 0, "Frames streamed before the device was attached");
-    assert(document.querySelector<HTMLButtonElement>('[aria-label="Home"]')?.disabled, "Home was enabled before attach");
+    assert(!host.querySelector(".simulator-toolbar"), "Idle simulator showed an inactive toolbar");
+    assert(host.querySelector(".simulator-attach")?.textContent?.includes(unavailable.detail), "Missing touch input was not explained");
+    click("Cancel");
+    assert(cancelled && !attachments.some(Boolean), "Cancel did not close the panel without granting access");
+    const deviceButton = host.querySelector<HTMLButtonElement>(".simulator-attach-more")!;
+    deviceButton.click();
+    await until(() => host.querySelector(".simulator-attach-menu"));
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await until(() => !host.querySelector(".simulator-attach-menu"));
+    assert(document.activeElement === host.querySelector(".simulator-attach-more"), "Escape lost the attach menu trigger");
+    assert(!attachments.some(Boolean), "Opening the device menu granted access");
+    deviceButton.click();
+    await until(() => host.querySelector(".simulator-attach-menu"));
+    host.querySelectorAll<HTMLButtonElement>(".simulator-attach-menu button")[1]!.click();
+    await until(() => host.textContent?.includes("Attaching starts this device."));
+    assert(!attachments.some(Boolean) && !actions.length, "Selecting a simulator booted it or granted access");
+    deviceButton.click();
+    await until(() => host.querySelector(".simulator-attach-menu"));
+    host.querySelector<HTMLButtonElement>(".simulator-attach-menu button")!.click();
+    await until(() => host.textContent?.includes("This simulator is running."));
     click("Attach simulator");
     await until(() => attachments.at(-1) === booted.udid);
     assert(!actions.some((entry) => entry.action.type === "boot"), "Attaching a booted device tried to boot it");
@@ -233,7 +253,7 @@ export async function runSimulatorRegressions(host: HTMLElement, base: Record<st
     // A shut-down device shows the attach card with its state, and attaching boots it.
     document.querySelector<HTMLButtonElement>(".simulator-picker-trigger")!.click(); await settle();
     Array.from(document.querySelectorAll<HTMLButtonElement>('[role="option"]')).find((node) => node.textContent?.includes("iPhone 17 Pro") && !node.textContent.includes("Max"))!.click();
-    await until(() => host.textContent?.includes("This simulator is shut down. Attaching starts it."));
+    await until(() => host.textContent?.includes("Attaching starts this device."));
     assert(document.querySelector(".simulator-bezel"), "Phone frame disappeared for a shut-down device");
     click("Attach simulator");
     await until(() => actions.some((entry) => entry.action.type === "boot" && entry.udid === asleep.udid));

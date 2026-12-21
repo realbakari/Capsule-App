@@ -57,7 +57,9 @@ timestamps and day separators. Consecutive posts from the same person within
 seven minutes share one author row. Hover a message or focus its reply control to
 open a thread. On wide windows the thread sits beside the channel without
 dimming it; drag its edge to resize it. The width is remembered on this device.
-On narrow windows it fills the pane. **Close thread** brings the channel back. New messages follow the bottom only
+On narrow windows it fills the pane. **Close thread** stays beside the title
+and brings the channel back. Dates scroll with the messages on smaller screens.
+New messages follow the bottom only
 while you are already there. **Latest messages** returns from older content.
 A search field in the channel header filters the messages already loaded.
 Search includes replies loaded in the channel or its open thread. Matching replies

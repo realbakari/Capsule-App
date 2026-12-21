@@ -366,6 +366,7 @@ details > summary:not([class]):not([aria-label])::before {
 details[open] > summary:not([class]):not([aria-label])::before { transform: translateY(-0.1rem) rotate(45deg); }
 
 @media (prefers-reduced-motion: reduce) {
+  :root { --press-scale: 1; --enter-scale: 1; --motion-distance-arrival: 0rem; }
   *, *::before, *::after {
     animation-duration: 1ms !important;
     animation-iteration-count: 1 !important;

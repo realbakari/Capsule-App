@@ -1,3 +1,4 @@
+import { ProjectMark } from "./ProjectMark";
 import { UpdateButton } from "./UpdateButton";
 import { ProjectPullRequests } from "./ProjectPullRequests";
 import { gatewayConnectionLabel } from "../../lib/harness";
@@ -61,6 +62,7 @@ import { FirstRunHost } from "../onboarding/FirstRun";
 import { AgentUpdatesPill } from "../harness/AgentUpdatesPill";
 import { SetupChecklist } from "../onboarding/SetupChecklist";
 import { SidebarToggle } from "./SidebarControl";
+import { ProjectFilterSummary, SidebarProjectFilter } from "./SidebarProjectFilter";
 import { SidebarThreadPreview } from "./SidebarThreadPreview";
 import { useFolderDrop } from "./useFolderDrop";
 import { formatUserError } from "../../lib/errors";
@@ -74,13 +76,11 @@ import {
   PinOffIcon,
   SquarePenIcon,
   UndoIcon,
-  FolderIcon,
   ArrowLeftIcon,
   ArrowRightIcon,
   FolderPlusIcon,
   GitBranchIcon,
   HistoryIcon,
-  InboxIcon,
   MessageSquareIcon,
   MoreHorizontalIcon,
   PauseIcon,
@@ -231,6 +231,23 @@ export function Sidebar() {
   };
   const [editing, setEditing] = useState<{ kind: "project" | "session"; id: string; value: string; location?: "recent" | "project" }>();
   const [query, setQuery] = useState("");
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [projectFilter, setProjectFilter] = useState<Set<string>>(() => new Set());
+  const scopedProjects = useMemo(() => {
+    if (!projectFilter.size) return projects;
+    const included = projects.filter((project) => projectFilter.has(project.id));
+    return included.length && included.length < projects.length ? included : projects;
+  }, [projects, projectFilter]);
+  const scoped = scopedProjects !== projects;
+  const focusGroupMenu = () => requestAnimationFrame(() => {
+    sidebarRef.current?.querySelector<HTMLButtonElement>(".sidebar-toolbar .menu-select-trigger")?.focus();
+  });
+  useEffect(() => {
+    if (sidebarCollapsed || view === "settings" || projects.length < 2) setFilterOpen(false);
+  }, [sidebarCollapsed, view, projects.length]);
+  useEffect(() => {
+    if (!filterOpen && !scoped && projectFilter.size) setProjectFilter(new Set());
+  }, [filterOpen, scoped, projectFilter]);
   const [settingsQuery, setSettingsQuery] = useState("");
   const [draggedPinnedId, setDraggedPinnedId] = useState<string>();
   const [draggedProjectId, setDraggedProjectId] = useState<string>();
@@ -292,10 +309,12 @@ export function Sidebar() {
   const needle = threadQuery.text;
   const tagFilter = threadQuery.tags;
   const searching = Boolean(needle) || tagFilter.length > 0;
-  const visibleSessions = useMemo(() => threadQuery.tags.length ? sessions.filter((session) => hasTags(session, threadQuery.tags)) : sessions, [sessions, threadQuery]);
+  const visibleSessions = useMemo(() => scoped || tagFilter.length ? sessions.filter((session) =>
+    (!scoped || projectFilter.has(session.projectId)) && (!tagFilter.length || hasTags(session, tagFilter)),
+  ) : sessions, [sessions, scoped, projectFilter, tagFilter]);
   const threadsByProject = useMemo(() => indexSidebarThreads(visibleSessions), [visibleSessions]);
   const projectNames = useMemo(() => new Map(projects.map((project) => [project.id, project.name])), [projects]);
-  const canReorderProjects = grouping === "project" && !searching && api.isDesktop !== false && projects.length > 1;
+  const canReorderProjects = grouping === "project" && !scoped && !searching && api.isDesktop !== false && projects.length > 1;
   /* Recent is a way of grouping the one list, not a second copy of it under the projects. */
   const recentThreads = useMemo(() => grouping === "recent" ? [...threadsByProject.values()].flat()
     .filter((thread) => projectNames.has(thread.projectId) && threadShelf(thread) !== "snoozed" && (!needle || thread.title.toLowerCase().includes(needle)))
@@ -328,8 +347,8 @@ export function Sidebar() {
   }
 
   const filteredProjects = useMemo(() => {
-    if (!searching) return projects;
-    return projects.filter(
+    if (!searching) return scopedProjects;
+    return scopedProjects.filter(
       (project) =>
         (!tagFilter.length && project.name.toLowerCase().includes(needle)) ||
         threadsByProject.get(project.id)?.some(
@@ -337,7 +356,7 @@ export function Sidebar() {
             session.projectId === project.id && session.title.toLowerCase().includes(needle),
         ),
     );
-  }, [threadsByProject, needle, searching, tagFilter.length, projects]);
+  }, [threadsByProject, needle, searching, tagFilter.length, scopedProjects]);
 
   function sessionsFor(projectIdValue: string) {
     const list = threadsByProject.get(projectIdValue) ?? [];
@@ -510,6 +529,8 @@ export function Sidebar() {
     shownSession.current = sessionId;
     if (!sessionId) return;
     const owner = sessions.find((item) => item.id === sessionId)?.projectId ?? projectId;
+    // A jump from history, the palette, or a notification must reveal its destination.
+    if (owner && scoped && !projectFilter.has(owner)) setProjectFilter(new Set());
     if (owner) setCollapsed((current) => {
       if (!current.has(owner)) return current;
       const next = new Set(current);
@@ -545,10 +566,10 @@ export function Sidebar() {
    * clears. A message opens its thread with find on the words.
    */
   const messageSearch = useMessageSearch(api, needle, tagFilter.length === 0);
-  const activeIds = useMemo(() => new Set(sessions.filter((item) => item.state === "active").map((item) => item.id)), [sessions]);
+  const activeIds = useMemo(() => new Set(visibleSessions.filter((item) => item.state === "active").map((item) => item.id)), [visibleSessions]);
   const messageHits = messageSearch.messages.filter((hit) => activeIds.has(hit.sessionId)).slice(0, 20);
   const [searchHighlight, setSearchHighlight] = useState<string>();
-  useEffect(() => { setSearchHighlight(undefined); }, [query]);
+  useEffect(() => { setSearchHighlight(undefined); }, [query, projectFilter]);
   function openSearchResult(key: string) {
     const [kind, id] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
     if (kind === "message") {
@@ -950,8 +971,10 @@ export function Sidebar() {
         {ready && projects.length > 0 && <MenuSelect ariaLabel="Group conversations" iconOnly icon={<ListIcon size={15} />}
           value={view === "board" ? "board" : grouping}
           options={[{ id: "project", label: "By project" }, { id: "status", label: "By status" }, { id: "recent", label: "Recent" }, { id: "tag", label: "By tag", detail: "Your tags, across projects" },
-            { id: "board", label: "Board", detail: "Cards in status columns, in the main area" }]}
+            { id: "board", label: "Board", detail: "Cards in status columns, in the main area" },
+            ...(projects.length > 1 ? [{ id: "filter-projects", label: "Filter projects…", group: "Sidebar" }] : [])]}
           onChange={(value) => {
+            if (value === "filter-projects") { setFilterOpen(true); return; }
             if (value === "board") { setView("board"); return; }
             changeGrouping(value);
             if (view === "board") setView("chat");
@@ -964,6 +987,14 @@ export function Sidebar() {
           void createTask();
         }} />
       </div>
+      {ready && projects.length > 1 && (filterOpen ?
+        <SidebarProjectFilter projects={projects} selected={projectFilter} onChange={setProjectFilter}
+          onClose={(restoreFocus) => {
+            setFilterOpen(false);
+            if (restoreFocus) focusGroupMenu();
+          }} /> :
+        scoped && <ProjectFilterSummary projects={scopedProjects} onOpen={() => setFilterOpen(true)}
+          onClear={() => { setProjectFilter(new Set()); focusGroupMenu(); }} />)}
       <div className="sidebar-scroll">
         {/* Loading, empty and "your search found nothing" are three different
             things, and a bare label in the corner said none of them. */}
@@ -1037,7 +1068,6 @@ export function Sidebar() {
           const isOpen = searching ? threads.length > 0 || item.id === projectId : !collapsed.has(item.id);
           const limit = restLimit[item.id] ?? SETTLED_THREAD_PREVIEW;
           const groups = splitProjectThreads(threads, kindOf, activityOf, searching ? threads.length : limit, threads.find((thread) => thread.id === sessionId));
-          const ProjectGlyph = item.name === "Inbox" ? InboxIcon : FolderIcon;
           const liveKind = resolveProjectThreadKind(threads.map(kindOf));
           const conversationCount = threadsByProject.get(item.id)?.length ?? 0;
           return (
@@ -1111,11 +1141,7 @@ export function Sidebar() {
                     {isOpen ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
                   </button>
                   <span className="row-slot project-icon">
-                    {item.iconDataUrl && item.name !== "Inbox" ? (
-                      <img src={item.iconDataUrl} alt="" />
-                    ) : (
-                      <ProjectGlyph size={14} />
-                    )}
+                    <ProjectMark name={item.name} image={item.iconDataUrl} />
                   </span>
                   <span className="truncate">{item.name}</span>
                   {/* Folded, the row still says what it hides: a turn that needs you, and how many conversations. */}

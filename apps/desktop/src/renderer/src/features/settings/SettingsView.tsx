@@ -204,6 +204,7 @@ export function SettingsView() {
               <h2 className="settings-title">{SETTINGS_SECTION_LABELS[tab]}</h2>
               {SECTIONS_WITH_DEFAULTS.has(tab) && api.isDesktop === true && (
               <div className="settings-crumb-actions">
+                {tab === "skills" && <button type="button" className="ghost" onClick={() => setView("skills")}>Open skills library</button>}
                 {canWriteFiles && (
                   <button
                     type="button"

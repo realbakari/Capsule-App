@@ -19,13 +19,16 @@ or Expo app) and for a conversation with a simulator attached; for any other
 project it is under **More** (⋯). The device picker at the top lists every simulator
 Xcode knows about with its runtime and whether it is running.
 
-The phone appears straight away with an attach card on its screen. Attaching
-is the moment you decide three things at once: Capsule shows the device here,
-you can tap it, and this conversation's agent may see and drive it. The card
-says whether the device is running or shut down, confirms Xcode and touch
-input are available, and offers **Attach simulator**. The arrow beside it
-attaches a different device. Attaching a shut-down device starts it; the
-screen lights up once it has booted.
+Inside the phone, select the device name to choose another simulator.
+Changing the selection does not start the device or grant access.
+**Connection details** shows the Xcode and touch checks. If touch is
+unavailable, you can still watch the screen.
+
+Choose **Attach** to start the device if needed and show its live screen.
+When agent access is on, the agent in this conversation can control
+the simulator and take screenshots of its entire screen. **Cancel** closes
+the panel without attaching. The toolbar appears once the attached device
+is running.
 
 Each conversation attaches its own device, and the choice is remembered.
 **Detach simulator** (in the **Device** menu and the Tools drawer) ends the
