@@ -2,8 +2,8 @@
 export const SITE = "https://cpcl.dev";
 export const REPO = "https://github.com/realbakari/Capsule-App";
 export const guidePath = (file: string) => "/docs/" + file.replace(/\.md$/, "");
-export const RELEASE = "0.15.0";
-export const RELEASE_DATE = "2026-11-17";
+export const RELEASE = "0.16.0";
+export const RELEASE_DATE = "2026-12-21";
 export const RELEASE_URL = `${REPO}/releases/tag/v${RELEASE}`;
 export const ASSETS = `${REPO}/releases/download/v${RELEASE}`;
 export const MAC_DOWNLOAD = `${ASSETS}/Capsule-${RELEASE}-arm64.dmg`;
