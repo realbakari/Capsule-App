@@ -7,6 +7,7 @@ need the shipped-product voice.
 
 ## Using Capsule
 
+- [Quickstart](./user/quickstart.md)
 - [Your first conversation](./user/getting-started.md)
 - [Windows preview](./user/windows.md)
 - [Supported behavior and current limits](./user/compatibility.md)
@@ -48,6 +49,7 @@ Setup is in the [root README](../README.md); agent rules in
 [AGENTS.md](../AGENTS.md); the design document in
 [ARCHITECTURE.md](../ARCHITECTURE.md).
 
+- [Local verification and recovery](./internals/verification.md)
 - [Desktop product spec](./internals/desktop.md) — the UI, kept in lockstep with the app
 - [ACP harnesses](./internals/harness.md)
 - [ACP compatibility map](./internals/acp-compatibility.md)

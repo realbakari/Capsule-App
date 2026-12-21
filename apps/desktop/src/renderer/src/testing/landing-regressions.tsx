@@ -2,7 +2,7 @@ import { createRoot } from "react-dom/client";
 import { WebRoot } from "../features/landing/WebRoot";
 import { PolicyPage } from "../features/landing/PolicyPage";
 import { PublicPage } from "../features/landing/PublicPage";
-import { PUBLIC_PAGES } from "../features/landing/site-content";
+import { GUIDES, PUBLIC_PAGES } from "../features/landing/site-content";
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
 async function settle() { await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))); }
@@ -26,14 +26,8 @@ export async function runLandingRegressions() {
     for (const link of Array.from(page.querySelectorAll<HTMLAnchorElement>('a[href^="#"]'))) {
       assert(page.querySelector(link.hash), `Missing section target ${link.hash}`);
     }
-    const question = page.querySelector<HTMLDetailsElement>(".site-question-list details");
-    const summary = question?.querySelector("summary");
-    assert(question && summary, "Setup answer missing");
-    assert(!question.open, "Setup details should begin collapsed");
-    summary.click(); await settle();
-    assert(question.open && question.textContent?.includes("ACP adapter"), "Setup answer does not expand");
-    summary.click(); await settle();
-    assert(!question.open, "Setup answer cannot be closed");
+    assert(page.querySelector('.site-hero a[href="/docs"]'), "Quickstart missing");
+    assert(page.querySelector('footer a[href="/faq"]'), "Setup answers unreachable");
     const source = page.querySelector<HTMLDetailsElement>(".site-source");
     assert(source, "Source installation missing");
     source.querySelector("summary")?.click(); await settle();
@@ -61,13 +55,22 @@ export async function runLandingRegressions() {
       assert(host.querySelector("main h1")?.textContent === route.title, `Wrong page at ${route.slug}`);
       assert(host.querySelectorAll("main h1").length === 1, `${route.slug} has competing page headings`);
     }
+    root.render(<PublicPage slug="faq" />); await settle();
+    const question = host.querySelector<HTMLDetailsElement>(".site-question-list details");
+    const summary = question?.querySelector("summary");
+    assert(question && summary, "Setup answer missing");
+    assert(!question.open, "Setup details should begin collapsed");
+    summary.click(); await settle();
+    assert(question.open && question.textContent?.includes("project folder"), "Setup answer does not expand");
+    summary.click(); await settle();
+    assert(!question.open, "Setup answer cannot be closed");
     root.render(<PublicPage slug="features" />); await settle();
     const tourTabs = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
     const reviewTab = tourTabs[1];
     const approvalTab = tourTabs[2];
     assert(reviewTab && approvalTab, "Tour tabs missing");
     reviewTab.click(); await settle();
-    assert(host.querySelector('[role="tabpanel"]')?.textContent?.includes("See what each turn changed."), "Tour tab did not change its content");
+    assert(host.querySelector('[role="tabpanel"]')?.textContent?.includes("Review changes in context."), "Tour tab did not change its content");
     reviewTab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); await settle();
     assert(approvalTab.getAttribute("aria-selected") === "true" && document.activeElement === approvalTab, "Tour keyboard navigation did not move focus and selection");
     root.render(<PublicPage slug="resources" />); await settle();
@@ -80,7 +83,7 @@ export async function runLandingRegressions() {
     search.dispatchEvent(new Event("input", { bubbles: true })); await settle();
     assert(host.textContent?.includes("No matching guides"), "Guide search has no empty result");
     Array.from(host.querySelectorAll("button")).find((button) => button.textContent === "Show all guides")?.click(); await settle();
-    assert(search.value === "" && host.querySelectorAll(".site-resource-card").length === 9, "Guide search cannot recover from an empty result");
+    assert(search.value === "" && host.querySelectorAll(".site-resource-card").length === GUIDES.length, "Guide search cannot recover from an empty result");
     for (const slug of ["privacy", "security", "terms"]) {
       root.render(<PolicyPage slug={slug} />); await settle();
       const policy = host.querySelector<HTMLElement>(".site");

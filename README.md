@@ -4,7 +4,7 @@
 
 # Capsule
 
-**Run Claude Code, Codex and any ACP coding agent in one desktop app, and see exactly what every turn changed.**
+**One workspace for you and your coding agents.**
 
 [![Latest release](https://img.shields.io/github/v/release/realbakari/Capsule-App?style=flat-square&color=black)](https://github.com/realbakari/Capsule-App/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/realbakari/Capsule-App/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/realbakari/Capsule-App/actions)
@@ -24,9 +24,11 @@
   <img src="assets/screenshots/conversation-light.png" alt="Capsule showing a finished turn: the prompt, a summary of the files the agent read and edited, and its reply, with conversations grouped by project in the sidebar" />
 </picture>
 
-Capsule runs the coding agents already on your computer and gives them one
-window: projects, threads, worktrees, the diff of every turn, approvals, and a
-terminal and browser beside the chat. It works with Claude Code, Codex, Gemini
+Plan a release on the project board, delegate work to agents on your computer,
+and review the changes before you open a pull request. Pair a browser to follow
+the work from your phone.
+
+Capsule works with Claude Code, Codex, Gemini
 CLI, Grok Build, GitHub Copilot, Cursor, OpenCode, Qwen Code, Kiro and any other
 agent that speaks the [Agent Client Protocol](https://agentclientprotocol.com).
 

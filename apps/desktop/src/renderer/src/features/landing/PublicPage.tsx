@@ -1,27 +1,28 @@
+import { AgentGlyph } from "../shell/AgentGlyph";
 import { useState } from "react";
 import { FeatureGrid, FeatureTour } from "./FeatureTour";
 import { Arrow, SiteShell } from "./SiteShell";
-import { AGENTS, DOCS, GUIDES, MAC_DOWNLOAD, PUBLIC_PAGES, RELEASE, RELEASE_DATE, RELEASE_URL, REPO, type PublicPageSlug } from "./site-content";
+import { AGENTS, guidePath, GUIDES, MAC_DOWNLOAD, PUBLIC_PAGES, RELEASE, RELEASE_DATE, RELEASE_URL, REPO, type PublicPageSlug } from "./site-content";
 
 const QUESTIONS = [
-  { group: "Getting started", question: "What do I need before I install?", answer: "A supported coding agent, installed and signed in with its own setup, and a project folder. Some agents need an ACP adapter as well. Capsule does not install agents or provide an account for them.", file: "providers.md" },
-  { group: "Getting started", question: "Do I need a Gateway?", answer: "No. New installations run local agents directly. A Gateway is an optional route for messaging channels and remote agents, and a thread keeps whichever route it started on.", file: "providers.md" },
-  { group: "Getting started", question: "Does Capsule include model access?", answer: "No. Your agent’s subscription or API usage is billed by its provider. The models and controls you see come from your agent and its account.", file: "providers.md" },
-  { group: "Your work", question: "Where does my work go?", answer: "Threads, runs and settings are stored on your computer, and checkpoints in your repository. Your agent sends prompts, code and tool output to its own provider. Connected services handle data under their own terms.", href: "/privacy" },
-  { group: "Your work", question: "Does a finished turn mean the code works?", answer: "No. A finished turn means the agent stopped. Review the diff and run your checks; Capsule records a check as verification only when one actually ran.", file: "verification.md" },
-  { group: "Your work", question: "Can I undo what an agent did?", answer: "In a Git repository, yes. Every finished turn saves a checkpoint, and you can restore files, the conversation, or both to it. Compare shows what a restore would change first. Checkpoints are not a backup of your project.", file: "checkpoints.md" },
-  { group: "Other devices", question: "Can I use Capsule from a browser or phone?", answer: "Yes, by pairing it with a computer running Capsule. A pairing is read-only unless you grant conversation control. Agents keep running on the computer, never on the paired device.", file: "reading-from-another-device.md" },
-  { group: "Other devices", question: "Does Capsule run on Windows?", answer: "There is a preview for Windows 10 and 11 on x64. It is not yet signed, and not every agent has been tested on Windows. Read the installation notes first.", file: "windows.md" },
-  { group: "Other devices", question: "Can a shared channel use my local agent?", answer: "Yes. Shared channels go through a relay, and Capsule can route a channel’s work to an agent on your computer. That needs the route configured and Capsule running.", file: "channels.md" },
+  { group: "Getting started", question: "What do I need to get started?", answer: "Start with a project folder and an account for your coding agent. During setup, Capsule can install supported agents and guide you through sign-in.", file: "providers.md" },
+  { group: "Getting started", question: "Do I need a Gateway?", answer: "No. Capsule runs local agents directly by default. A Gateway can connect remote agents and messaging channels.", file: "providers.md" },
+  { group: "Getting started", question: "Does Capsule include model access?", answer: "No. Your agent account determines which models you can use and what you pay.", file: "providers.md" },
+  { group: "Your work", question: "Where does Capsule store my work?", answer: "Capsule stores conversations, runs, and settings on your computer. Checkpoints stay in your Git repository. Your agent may send prompts, code, and command output to its provider.", href: "/privacy" },
+  { group: "Your work", question: "Does Capsule verify every change?", answer: "No. Check the diff and the test results. A completed task can still have failing tests.", file: "verification.md" },
+  { group: "Your work", question: "Can I undo what an agent did?", answer: "Yes, in a Git project. Preview an earlier checkpoint, then restore the files, the conversation, or both. Keep a separate backup of your project.", file: "checkpoints.md" },
+  { group: "Other devices", question: "Can I use Capsule from a browser or phone?", answer: "Yes. Pair a browser with the computer running Capsule. It starts in read-only mode, and you can grant permission to reply. Your agents keep running on the computer.", file: "reading-from-another-device.md" },
+  { group: "Other devices", question: "Does Capsule run on Windows?", answer: "An unsigned preview is available for Windows 10 and 11 on x64. Agent support varies. Check the installation notes before you start.", file: "windows.md" },
+  { group: "Other devices", question: "Can a shared channel use my local agent?", answer: "Yes. Connect the channel through a relay, choose a local agent for it, and keep Capsule running on your computer.", file: "channels.md" },
 ] as const;
 
 function Chevron() {
   return <svg className="site-chevron" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 }
 
-export function SiteQuestions({ compact = false }: { compact?: boolean }) {
+function SiteQuestions({ compact = false }: { compact?: boolean }) {
   const groups = compact ? ["Getting started"] : ["Getting started", "Your work", "Other devices"];
-  return <div className="site-faq-groups">{groups.map((group) => <section key={group}>{!compact && <h2>{group}</h2>}<div className="site-question-list">{QUESTIONS.filter((item) => item.group === group).map((item) => <details key={item.question}><summary className="site-summary"><span>{item.question}</span><Chevron /></summary><div className="site-answer"><p>{item.answer}</p><a className="site-text-link" href={"file" in item ? `${DOCS}/${item.file}` : item.href}>Read more<Arrow external={"file" in item} /></a></div></details>)}</div></section>)}</div>;
+  return <div className="site-faq-groups">{groups.map((group) => <section key={group}>{!compact && <h2>{group}</h2>}<div className="site-question-list">{QUESTIONS.filter((item) => item.group === group).map((item) => <details key={item.question}><summary className="site-summary"><span>{item.question}</span><Chevron /></summary><div className="site-answer"><p>{item.answer}</p><a className="site-text-link" href={"file" in item ? guidePath(item.file) : item.href}>Read more<Arrow /></a></div></details>)}</div></section>)}</div>;
 }
 
 const CATEGORIES = ["All guides", "Getting started", "Workflow", "Connections"] as const;
@@ -36,27 +37,25 @@ function Resources() {
       <label className="site-search"><span className="sr-only">Search guides</span><input type="search" placeholder="Search guides" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
     </div>
     <p className="site-fine site-result-count" role="status">{visible.length} {visible.length === 1 ? "guide" : "guides"}</p>
-    <div className="site-resource-grid">{visible.map((guide) => <a className="site-resource-card" href={`${DOCS}/${guide.file}`} key={guide.file}><span className="site-eyebrow">{guide.category}</span><h2>{guide.title}<Arrow external /></h2><p>{guide.description}</p></a>)}</div>
-    {!visible.length && <div className="site-empty"><h2>No matching guides</h2><p>Nothing in this category matches “{query.trim()}”. Try another word, or show every guide.</p><button type="button" className="site-btn site-btn-secondary" onClick={() => { setQuery(""); setCategory("All guides"); }}>Show all guides</button></div>}
-    <div className="site-callout"><div><h2>Can’t find it?</h2><p>Every guide is also in the repository, next to the code it describes.</p></div><a className="site-btn site-btn-secondary" href={`${REPO}/tree/main/docs/user`}>All guides on the project page</a></div>
+    <div className="site-resource-grid">{visible.map((guide) => <a className="site-resource-card" href={guidePath(guide.file)} key={guide.file}><span className="site-eyebrow">{guide.category}</span><h2>{guide.title}<Arrow /></h2><p>{guide.description}</p></a>)}</div>
+    {!visible.length && <div className="site-empty"><h2>No matching guides</h2><p>Try a different search or clear the filters.</p><button type="button" className="site-btn site-btn-secondary" onClick={() => { setQuery(""); setCategory("All guides"); }}>Show all guides</button></div>}
+    <div className="site-callout"><div><h2>Can’t find it?</h2><p>Search the full documentation for commands, settings, and troubleshooting.</p></div><a className="site-btn site-btn-secondary" href="/docs">Open docs</a></div>
   </>;
 }
 
 function About() {
   return <div className="site-prose">
-    <p className="site-prose-lead">Capsule is a workspace for the coding agents you already use. It does not replace them.</p>
-    <p>A coding agent is good at changing code. Around each change there is more to keep track of: which folder it ran in, what you asked, the commands it ran, what it changed, and whether the change held up. Capsule keeps those together, one thread per task, on your own computer.</p>
-    <h2>Decisions behind it</h2>
-    <h3>The agent stays in charge of the coding</h3>
-    <p>Capsule talks to each agent over the Agent Client Protocol and leaves its loop, its sign-in and its models alone. It does not reimplement any of them.</p>
-    <h3>Your folders, your Git</h3>
-    <p>Capsule works in folders you already have. Checkpoints are Git refs in your repository and worktrees are ordinary Git worktrees, so nothing about your project depends on Capsule staying installed.</p>
-    <h3>Finished is not the same as correct</h3>
-    <p>A reply that says “done” is not a passing test. Capsule shows the diff, records the checks you run, and leaves the judgement to you.</p>
-    <h3>The conversation comes first</h3>
-    <p>The thread fills the window. Run logs, settings and permission details are one click away, not in front of you before you begin.</p>
+    <p className="site-prose-lead">A week after a code change, you can still see what you asked for, how the agent solved it, and which tests passed.</p>
+    <p>Each task has its own thread, with the conversation, code changes, and test results together. Reopen it to pick up where you left off.</p>
+    <h2>How Capsule works</h2>
+    <h3>Keep your existing tools</h3>
+    <p>Connect the agents you already use with their own accounts and models. Each project opens directly from a folder on your computer.</p>
+    <h3>Work in your own repository</h3>
+    <p>Capsule uses ordinary Git branches and worktrees. You can open the same code in your editor, run your own tests, and keep working outside Capsule.</p>
+    <h3>Go back to an earlier decision</h3>
+    <p>In a Git project, Capsule saves a checkpoint after each turn. Compare the code with an earlier version before you decide what to restore.</p>
     <h3>Open source</h3>
-    <p>Capsule is MIT licensed and developed in public. Issues and every release are on the <a href={REPO}>project page</a>.</p>
+    <p>Capsule is available under the MIT license. Explore the <a href={REPO}>source code, issues, and releases</a>.</p>
   </div>;
 }
 
@@ -65,34 +64,34 @@ function Updates() {
     <article className="site-release">
       <aside><span className="site-release-version">{RELEASE}</span><time dateTime={RELEASE_DATE}>November 17, 2026</time></aside>
       <div>
-        <h2>A menu bar that shows what needs you, Git from Review, and a skill library</h2>
+        <h2>Menu bar shortcuts, Git tools, and a skills library</h2>
         <ul>
-          <li>The menu bar menu leads with what is waiting, lists those threads with their project, and offers your recent threads.</li>
-          <li>Commit, sync and open a pull request from Review, leave notes on a line, and read sync errors in plain words.</li>
-          <li>The skill library lists the skills you have installed, and the composer attaches one to a message.</li>
-          <li>The composer is lighter: Plan and permissions appear only when they differ from the default, and a branch strip opens Review.</li>
-          <li>Agents say Ready when they are, agent updates collapse into one icon, and each agent keeps its own launch settings.</li>
-          <li>A thread whose saved agent session is gone starts a fresh one instead of failing every turn, and notifications wait while the window is hidden.</li>
+          <li>Jump straight to a request from the menu bar or reopen a recent conversation.</li>
+          <li>Comment on a line, commit changes, sync your branch, and open a pull request from Review.</li>
+          <li>Browse installed skills and attach one to a message.</li>
+          <li>Open Review from the branch name in the composer. Plan and permission controls appear when you change their defaults.</li>
+          <li>Customize launch settings for each agent and check for updates in one place.</li>
+          <li>Continue a thread even if its original agent session has expired. Capsule starts a fresh session automatically.</li>
+          <li>Notifications wait while the app window is hidden.</li>
         </ul>
-        <p className="site-fine">Existing projects, threads and settings carry over. The macOS app is signed and notarized; the Windows build is an unsigned preview.</p>
-        <div className="site-release-links"><a className="site-text-link" href={RELEASE_URL}>Full release notes and checksums<Arrow external /></a><a className="site-text-link" href={`${DOCS}/updating.md`}>Updating Capsule<Arrow external /></a></div>
+        <p className="site-fine">Your projects, conversations, and settings carry over when you update. The macOS app is signed and notarized. The Windows preview is unsigned.</p>
+        <div className="site-release-links"><a className="site-text-link" href={RELEASE_URL}>Full release notes and checksums<Arrow external /></a><a className="site-text-link" href="/docs/updating">Updating Capsule<Arrow /></a></div>
       </div>
     </article>
-    <p className="site-fine site-changelog-more">Earlier versions are on the <a href={`${REPO}/releases`}>releases page</a>, and there is a <a href={`${REPO}/releases.atom`}>release feed</a>. In the app, Settings → About checks for updates.</p>
+    <p className="site-fine site-changelog-more">Check for updates in Settings → About. <a href={`${REPO}/releases`}>Earlier releases</a> · <a href={`${REPO}/releases.atom`}>Subscribe to updates</a></p>
   </div>;
 }
 
 function Roadmap() {
   const rows = [
-    { status: "Available", title: "Capsule for macOS", text: "Threads and worktrees, review and checkpoints, approvals, the terminal, browser and files panels, multi-agent runs, and pairing a browser.", href: "/features", label: "Features" },
-    { status: "Preview", title: "Capsule for Windows", text: "An x64 build for Windows 10 and 11. It is not yet signed, and not every agent has been tested on it.", href: `${DOCS}/windows.md`, label: "Preview notes" },
-    { status: "In development", title: "iPhone and iPad", text: "A native app that follows your threads, shows what each turn changed, and answers approvals while agents keep running on your computer.", href: `${DOCS}/mobile-app.md`, label: "How pairing works" },
-    { status: "Ongoing", title: "Agent coverage", text: "What each agent supports differs by agent and by runtime route. The compatibility guide lists the known limits.", href: `${DOCS}/compatibility.md`, label: "Compatibility" },
+    { status: "Available", title: "Capsule for macOS", text: "Run agents on Apple Silicon, test your app locally, and review changes before you commit.", href: "/features", label: "Features" },
+    { status: "Preview", title: "Capsule for Windows", text: "Try Capsule on Windows 10 or 11 with an x64 processor. The preview is unsigned and agent support varies.", href: "/docs/windows", label: "Preview notes" },
+    { status: "In development", title: "iPhone and iPad", text: "Follow a conversation and approve requests from a paired device while your agents work on your computer.", href: "/docs/mobile-app", label: "How pairing works" },
+    { status: "Ongoing", title: "Agent coverage", text: "Check which agents support model selection, permissions, and other controls in your setup.", href: "/docs/compatibility", label: "Compatibility" },
   ];
   return <div className="site-roadmap">
-    <p className="site-fine">This is what exists and what is being worked on, not a schedule. Open issues and published releases are the source of truth.</p>
     <ol>{rows.map((row) => <li key={row.title}><span className={`site-status site-status-${row.status.toLowerCase().replace(/\s+/g, "-")}`}>{row.status}</span><div><h2>{row.title}</h2><p>{row.text}</p><a className="site-text-link" href={row.href}>{row.label}<Arrow external={row.href.startsWith("http")} /></a></div></li>)}</ol>
-    <div className="site-callout"><div><h2>Something missing?</h2><p>Describe the task, what gets in the way, and what you need to happen.</p></div><a className="site-btn site-btn-secondary" href={`${REPO}/issues/new/choose`}>Open an issue</a></div>
+    <div className="site-callout"><div><h2>Something missing?</h2><p>Tell us what you’d like to build with Capsule.</p></div><a className="site-btn site-btn-secondary" href={`${REPO}/issues/new/choose`}>Open an issue</a></div>
   </div>;
 }
 
@@ -102,17 +101,18 @@ function Pricing() {
       <section>
         <p className="site-eyebrow">Capsule</p>
         <h2>Free</h2>
-        <p>Open source under the MIT license. No account, no tiers, no usage limits of its own.</p>
+        <p>Every feature is included. You can start without a Capsule account.</p>
         <a className="site-btn site-btn-primary" href={MAC_DOWNLOAD}>Download for macOS</a>
-        <ul><li>Every feature in the app</li><li>Any supported agent, any number of projects</li><li>Checkpoints, review and project tools</li><li>Source code you can read and change</li></ul>
+        <ul><li>Unlimited local projects</li><li>All supported agents</li><li>Open source under the MIT license</li></ul>
         <a className="site-text-link" href={`${REPO}/blob/main/LICENSE`}>Read the license<Arrow external /></a>
       </section>
       <section>
         <p className="site-eyebrow">Your agent</p>
-        <h2>Billed by its provider</h2>
-        <p>Your agent’s subscription or API usage is between you and its provider. Capsule does not resell model access.</p>
-        <a className="site-btn site-btn-secondary" href={`${DOCS}/providers.md`}>Check agent requirements</a>
-        <ul><li>Sign in to the agent with its own setup</li><li>Use the models your account includes</li><li>Your provider’s usage limits still apply</li><li>Some agents need an ACP adapter</li></ul>
+        <h2>Your existing plan</h2>
+        <p>Sign in to your coding agent with the account you already use.</p>
+        <a className="site-btn site-btn-secondary" href="/docs/providers">Check agent requirements</a>
+        <ul><li>Models included in your plan</li><li>Subscription or API billing</li><li>Usage limits set by your provider</li></ul>
+        <a className="site-text-link" href="/docs/compatibility">Compare agent support<Arrow /></a>
       </section>
     </div>
     <section className="site-page-faq" aria-labelledby="pricing-questions"><h2 id="pricing-questions">Before you download</h2><SiteQuestions compact /></section>
@@ -121,18 +121,18 @@ function Pricing() {
 
 function Support() {
   const routes = [
-    { href: "/resources", label: "Guides", title: "Read the guides", text: "Installation, connecting agents, and how each part of the workspace works." },
-    { href: `${REPO}/issues/new/choose`, label: "Bug", title: "Report a bug", text: "Open a public issue with steps someone else can follow." },
-    { href: `${REPO}/issues`, label: "Known issues", title: "Search existing issues", text: "Someone may have reported it already. Add what you know." },
-    { href: "/security", label: "Security", title: "Report a vulnerability", text: "Report privately, as the security policy describes, not in a public issue." },
+    { href: "/docs", label: "Docs", title: "Read the guides", text: "Find setup instructions and troubleshooting steps." },
+    { href: `${REPO}/issues/new/choose`, label: "Bug", title: "Report a bug", text: "Share the steps to reproduce a problem." },
+    { href: `${REPO}/issues`, label: "Known issues", title: "Search existing issues", text: "See if there’s a fix or add details to an existing report." },
+    { href: "/security", label: "Security", title: "Report a vulnerability", text: "Use the private reporting process to protect affected users." },
   ];
   return <>
     <div className="site-support-grid">{routes.map((route) => <a key={route.title} href={route.href}><span className="site-eyebrow">{route.label}</span><h2>{route.title}<Arrow external={route.href.startsWith("http")} /></h2><p>{route.text}</p></a>)}</div>
     <section className="site-prose site-checklist" aria-labelledby="report-title">
-      <h2 id="report-title">What a useful bug report includes</h2>
+      <h2 id="report-title">What to include in a bug report</h2>
       <ol><li>Your Capsule version and operating system.</li><li>The agent, and whether the thread runs directly or through a Gateway.</li><li>The steps that reproduce the problem.</li><li>What you expected, and what happened instead.</li></ol>
       <p>Issues are public. Remove secrets, pairing links, personal paths and private code from screenshots and logs before you post them.</p>
-      <a className="site-text-link" href={`${DOCS}/diagnostics.md`}>Collecting diagnostics safely<Arrow external /></a>
+      <a className="site-text-link" href="/docs/diagnostics">Collecting diagnostics safely<Arrow /></a>
     </section>
   </>;
 }
@@ -141,8 +141,8 @@ function Features() {
   return <>
     <FeatureTour showIntroduction={false} />
     <section className="site-agents site-agents-page" aria-labelledby="features-agents-title">
-      <h2 id="features-agents-title">Works with the agent you already use</h2>
-      <ul>{AGENTS.map((name) => <li key={name}>{name}</li>)}<li className="site-agents-more">and other ACP agents</li></ul>
+      <h2 id="features-agents-title">Supported coding agents</h2>
+      <ul>{AGENTS.map(({ id, name }) => <li key={id}><AgentGlyph id={id} name={name} size={20} />{name}</li>)}<li className="site-agents-more">and other ACP agents</li></ul>
     </section>
     <FeatureGrid />
   </>;

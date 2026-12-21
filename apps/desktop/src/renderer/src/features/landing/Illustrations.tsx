@@ -29,24 +29,20 @@ function Titlebar({ children }: { children?: ReactNode }) {
 
 function Done() { return <span className="art-state art-state-done"><CheckIcon size={11} /></span>; }
 
-/** The compact hero: one finished turn, its tool steps, and the diff it left. */
+/** The same checkout thread, reflowed for a compact screen. */
 export function HeroStill() {
-  return <Art className="art-hero" label="A Capsule thread: the request, the steps the agent took, and the one-file diff it produced, ready to review.">
+  return <Art className="art-hero" label="Sample thread in ledger-api. Checkout now limits each account to ten requests a minute. All 148 tests passed. Three files in the diff.">
     <div className="art-window">
-      <Titlebar><PanelLeftIcon size={13} /><span className="art-crumb"><b>capsule</b><span>Tidy the sidebar row layout</span></span></Titlebar>
+      <Titlebar><PanelLeftIcon size={16} /><span className="art-crumb"><b>ledger-api</b><span>Checkout</span></span></Titlebar>
       <div className="art-thread">
-        <div className="art-prompt">The sidebar cuts thread titles off too early. Can you find out why?</div>
+        <div className="art-prompt">Limit checkout to 10 requests per account each minute.</div>
         <ul className="art-steps">
-          <li><Done />Read <code>styles.css</code></li>
-          <li><Done />Read <code>Sidebar.tsx</code></li>
-          <li><Done />Edited <code>styles.css</code></li>
+          <li><Done />Read <code>checkout.ts</code></li>
+          <li><Done />Created <code>rateLimit.ts</code></li>
           <li><Done />Ran <code>pnpm test</code></li>
         </ul>
-        <div className="art-reply"><Bar w="92%" /><Bar w="78%" /><Bar w="40%" /></div>
-        <div className="art-changes">
-          <div className="art-changes-head"><DiffIcon size={13} /><span>1 file changed</span><span className="art-add">+12</span><span className="art-del">−5</span><span className="art-button">Review</span></div>
-          <pre className="art-diff"><span className="art-del-line">-  grid-template-columns: 2.15rem auto minmax(0, 1fr) auto;</span><span className="art-add-line">+  grid-template-columns: auto minmax(0, 1fr);</span></pre>
-        </div>
+        <div>The 11th request now returns a 429 with a Retry-After header. All 148 tests passed.</div>
+        <div className="art-changes-head"><DiffIcon size={15} /><span>3 files changed</span><span className="art-add">+39</span><span className="art-del">−1</span></div>
       </div>
     </div>
   </Art>;

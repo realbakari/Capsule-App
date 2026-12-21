@@ -1,64 +1,6 @@
 # Your first conversation
 
-The terminal icon in the title bar opens a terminal drawer under the
-conversation, in the conversation’s folder. You can also use **Show terminal**
-in the command palette, or `⌘J`. Hiding the drawer (the chevron at its right,
-or `⌘J` again) keeps running shells; closing a tab ends its shell.
-
-Tabs are named **Terminal 1**, **Terminal 2** and so on; **+** opens another
-in the same folder, and a closed tab's number is used again. Pointing at a tab
-shows the folder its shell is in. Typing `exit` or pressing `Control-D` closes
-the tab, as in any terminal app. A shell that ends with an error keeps its tab,
-marked with the exit code, so you can read what it printed before closing it.
-
-Drag the drawer's top edge to resize it, or focus that edge and use the arrow
-keys. Double-click it to go back to the standard height. The drawer never
-covers more than three quarters of the window. The terminal keeps the last
-10,000 lines of output, uses your code font (including a custom one from
-**Settings → Appearance**), and follows the light or dark theme as soon as it
-changes. **Settings → Appearance → Terminal font size** sets its size; open
-terminals change at once.
-
-Links in terminal output are underlined when you point at them, and a hint
-says what a click does. A click keeps you inside Capsule; `⌘`-click leaves it.
-
-- **A local server** (`localhost`, `127.0.0.1`, `0.0.0.0`, `*.localhost`):
-  click to open it in this conversation's **Browser**. `⌘`-click opens your
-  default browser instead.
-- **Any other web address** needs `⌘`-click, which opens your default browser.
-  A plain click does nothing, so selecting text never sends you away.
-- **A file**, such as `src/app.ts:12:3` from a compiler or test runner: click to
-  open it in **Files**, scrolled to that line with the line marked. Paths are
-  read from the shell's folder, and only files inside this conversation's
-  folders become links.
-
-A link that wraps onto the next row is still one link. On Windows and Linux,
-use `Ctrl` where these notes say `⌘`.
-
-To ask about some output, select it. **Add to chat** appears beside the
-selection; click it, press `⌘L` (`Ctrl+Shift+L` on Windows and Linux), or
-right-click and choose **Add Selection to Chat**. The text lands in the message
-you are writing, at the cursor, as a code block named after the folder (and the
-tab, when more than one is open), and
-the cursor moves to the message so you can type your question. A selection
-longer than 200 lines or 12,000 characters keeps its end, where errors usually
-are, and says how much was left out. **Attach Selection as Context** attaches
-the selection to the message as context instead of typing it in. The
-right-click menu also has **Copy**, **Paste**, **Select All**, **Scroll to
-Bottom** and **Clear**.
-
-The icons beside it open the panel next to the conversation, one surface at a
-time: **Review** for changed files, **Browser**, and **Files**. **Simulator**
-joins them on a Mac when the project is an iPhone or iPad app (an Xcode
-project, a Swift package, or a React Native, Flutter or Expo app) or a
-simulator is attached to the conversation. Click the icon that is showing to
-close the panel. The list icon shows this conversation's details: where it
-runs, its branch, how full its context is once the agent reports it, what
-changed, and what is running.
-A dot on it means Capsule could not read the folder's Git status; the reason
-is under **Changes**. **More** (⋯) holds **Agents** and any panel not shown
-on the bar (Simulator for other projects, Review for a folder that is not a
-Git repository). **Keep computer awake** is in Settings.
+## Set up your project
 
 1. Pick an agent and a folder. On a new installation, Capsule opens one setup
    page with both. Under **Agent**, install any agent that is missing or sign
@@ -142,10 +84,74 @@ as much as it shows; **Show full message** opens the rest.
 Learn more: [Drafts and attachments](composer.md), [projects and previews](projects-and-previews.md),
 [checking a turn](verification.md), and [restoring a turn](checkpoints.md).
 
+## Terminal and side panels
+
+The terminal icon in the title bar opens a terminal drawer under the
+conversation, in the conversation’s folder. You can also use **Show terminal**
+in the command palette, or `⌘J`. Hiding the drawer (the chevron at its right,
+or `⌘J` again) keeps running shells; closing a tab ends its shell.
+
+Tabs are named **Terminal 1**, **Terminal 2** and so on; **+** opens another
+in the same folder, and a closed tab's number is used again. Pointing at a tab
+shows the folder its shell is in. Typing `exit` or pressing `Control-D` closes
+the tab, as in any terminal app. A shell that ends with an error keeps its tab,
+marked with the exit code, so you can read what it printed before closing it.
+
+Drag the drawer's top edge to resize it, or focus that edge and use the arrow
+keys. Double-click it to go back to the standard height. The drawer never
+covers more than three quarters of the window. The terminal keeps the last
+10,000 lines of output, uses your code font (including a custom one from
+**Settings → Appearance**), and follows the light or dark theme as soon as it
+changes. **Settings → Appearance → Terminal font size** sets its size; open
+terminals change at once.
+
+Links in terminal output are underlined when you point at them, and a hint
+says what a click does. A click keeps you inside Capsule; `⌘`-click leaves it.
+
+- **A local server** (`localhost`, `127.0.0.1`, `0.0.0.0`, `*.localhost`):
+  click to open it in this conversation's **Browser**. `⌘`-click opens your
+  default browser instead.
+- **Any other web address** needs `⌘`-click, which opens your default browser.
+  A plain click does nothing, so selecting text never sends you away.
+- **A file**, such as `src/app.ts:12:3` from a compiler or test runner: click to
+  open it in **Files**, scrolled to that line with the line marked. Paths are
+  read from the shell's folder, and only files inside this conversation's
+  folders become links.
+
+A link that wraps onto the next row is still one link. On Windows and Linux,
+use `Ctrl` where these notes say `⌘`.
+
+To ask about some output, select it. **Add to chat** appears beside the
+selection; click it, press `⌘L` (`Ctrl+Shift+L` on Windows and Linux), or
+right-click and choose **Add Selection to Chat**. The text lands in the message
+you are writing, at the cursor, as a code block named after the folder (and the
+tab, when more than one is open), and
+the cursor moves to the message so you can type your question. A selection
+longer than 200 lines or 12,000 characters keeps its end, where errors usually
+are, and says how much was left out. **Attach Selection as Context** attaches
+the selection to the message as context instead of typing it in. The
+right-click menu also has **Copy**, **Paste**, **Select All**, **Scroll to
+Bottom** and **Clear**.
+
+The icons beside it open the panel next to the conversation, one surface at a
+time: **Review** for changed files, **Browser**, and **Files**. **Simulator**
+joins them on a Mac when the project is an iPhone or iPad app (an Xcode
+project, a Swift package, or a React Native, Flutter or Expo app) or a
+simulator is attached to the conversation. Click the icon that is showing to
+close the panel. The list icon shows this conversation's details: where it
+runs, its branch, how full its context is once the agent reports it, what
+changed, and what is running.
+A dot on it means Capsule could not read the folder's Git status; the reason
+is under **Changes**. **More** (⋯) holds **Agents** and any panel not shown
+on the bar (Simulator for other projects, Review for a folder that is not a
+Git repository). **Keep computer awake** is in Settings.
+
 ## Organize conversations
 
-Use **Group conversations** (the list icon beside the sidebar search) to switch between **By project**
-(the default), **By status** and **Recent**. This view preference stays on this device.
+Use **Group conversations** beside the sidebar search to switch between
+**By project** (the default), **By status**, **Recent**, and **By tag**.
+Capsule remembers the grouping on this device. To focus on a few projects
+in any grouping, choose [**Filter projects…**](organizing-conversations.md#focus-on-a-few-projects).
 
 - **Needs you** collects approvals, blocked turns and failed conversations.
   Each row still distinguishes an approval from a failure.
@@ -215,26 +221,10 @@ not treated as a successful result.
 
 ## Public preview
 
-The public site introduces the workspace with a product preview, a visual
-feature tour, and a task-to-review walkthrough. **Features** explains the
-workflow; **Resources** has searchable guides grouped by topic. **Story**,
-**Updates**, **Development**, **Pricing**, **FAQ**, and **Support** cover the
-product’s purpose, releases, current limits, costs, setup questions, and help.
-These pages share navigation with the privacy, security, and terms pages.
+The website shows a sample workspace. Choose **Allow once** or **Deny** in the
+sample turn to see how a review works. **Try again** resets the example.
+The preview can’t run code or change files.
 
-Use the feature tabs with a pointer or the arrow keys. Illustrated actions
-explain the workflow but do not execute work. On narrow screens, **Explore
-Capsule** opens the navigation. Setup questions expand individually.
-**Build from source** includes a copyable installation command and a manual-copy
-fallback when clipboard access is unavailable.
-
-The website shows a read-only sample of the interface, not a running agent or
-your own workspace. Its displayed project, conversation and connection state
-are sample data. Download the desktop app to send messages or use workspace
-controls. Smaller screens show a labelled task-and-diff illustration instead
-of the desktop preview. Neither preview executes code.
-
-The download section offers separate macOS Apple Silicon and Windows x64
-downloads, with release notes and checksums. The Windows download is an unsigned
-preview. Read its installation guidance before running the installer. Agent
-accounts and usage costs are separate from Capsule.
+Open **Docs** to search the guides with **⌘K** or **Ctrl+K**. On small screens,
+use **Menu** to reach **Docs**, then **Browse guides** to switch topics.
+**Download** lists installers, release notes and a command for building from source.

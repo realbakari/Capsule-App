@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { userGuides } from "./user-guides.mjs";
 import { build } from "esbuild";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -15,9 +16,26 @@ try {
   const { renderPublicPages, SITE } = createRequire(import.meta.url)(bundle);
   // The site is dark like the app, so the page keeps the dark ground it starts with.
   const shell = (await readFile(path.join(out, "index.html"), "utf8")).replaceAll('src="./', 'src="/').replaceAll('href="./', 'href="/');
-  const pages = renderPublicPages();
+  const guides = await userGuides();
+  const pages = renderPublicPages(guides);
+  const docs = path.join(out, "docs");
+  await mkdir(docs, { recursive: true });
+  const search = guides.flatMap(guide => guide.search.map(section => ({
+    name: section.id ? guide.title + " / " + section.title : guide.title,
+    text: section.text.replace(/\s+/g, " ").trim(),
+    href: guide.href + (section.id ? "#" + section.id : ""),
+  })));
+  await writeFile(path.join(docs, "search.json"), JSON.stringify(search));
+  await build({
+    entryPoints: [path.join(root, "apps/desktop/src/renderer/src/features/landing/guide-client.js")],
+    outfile: path.join(docs, "search.js"), minify: true, format: "esm",
+  });
+  // Guides are standalone documents. They don't need the workspace or the demo bridge.
+  const guideShell = shell.replace(/<link rel="modulepreload"[^>]*>/g, "")
+    .replace(/<script type="module"[^>]*src="[^"]+"[^>]*><\/script>/, '<script type="module" src="/docs/search.js"></script>');
   for (const page of pages) {
-    const html = shell.replace(/<title>[^<]*<\/title>/, `<title>${escape(page.title)} · Capsule</title>`)
+    const template = page.slug.split("/")[0] === "docs" ? guideShell : shell;
+    const html = template.replace(/<title>[^<]*<\/title>/, `<title>${escape(page.title)} · Capsule</title>`)
       .replace(/(<meta name="description" content=")[^"]*("\s*\/?>)/, `$1${escape(page.description)}$2`)
       .replace(/(<meta property="og:title" content=")[^"]*("\s*\/?>)/, `$1${escape(page.title)} · Capsule$2`)
       .replace(/(<meta property="og:description" content=")[^"]*("\s*\/?>)/, `$1${escape(page.description)}$2`)
