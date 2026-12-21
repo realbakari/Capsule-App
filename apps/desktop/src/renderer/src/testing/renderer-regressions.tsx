@@ -36,12 +36,14 @@ import { runChannelRegressions, renderChannelPreview } from "./channel-regressio
 import { runComposerLayoutRegressions, runModelPickerRegressions } from "./composer-layout-regressions";
 import { runDictationRegressions } from "./dictation-regressions";
 import { runSurfaceRegressions } from "./surface-regressions";
+import { SimulatorPane } from "../features/shell/SimulatorPane";
 import { runSimulatorRegressions } from "./simulator-regressions";
 import { runFollowupRegressions } from "./followup-regressions";
 import { runBoardRegressions } from "./board-regressions";
 import { runBestOfNRegressions } from "./best-of-n-regressions";
 import { runMuseSettingsRegressions } from "./muse-settings-regressions";
 import { runKeybindingsRegressions } from "./keybindings-regressions";
+import { AnalyticsSettings } from "../features/settings/AnalyticsSettings";
 import { runWebAccessRegressions } from "./web-access-regressions";
 import { runOnboardingRegressions } from "./onboarding-regressions";
 import { runWorktreeStorageRegressions } from "./worktree-storage-regressions";
@@ -52,7 +54,8 @@ import { runWorkspaceExtensionRegressions } from "./workspace-extension-regressi
 import { runComposerContextRegressions } from "./composer-context-regressions";
 import { runComposerKeyboardRegressions } from "./composer-keyboard-regressions";
 import { runSavedPreviewRegressions, runSavedPreviewLayoutRegressions, SavedDiffFixture, focusSavedPreview } from "./saved-preview-regressions";
-import { ChevronRightIcon, FolderIcon, InboxIcon } from "../features/shell/icons";
+import { ProjectMark } from "../features/shell/ProjectMark";
+import { ChevronRightIcon } from "../features/shell/icons";
 import { CapabilityDetails } from "../features/harness/CapabilityDetails";
 import { MenuSelect } from "../features/shell/MenuSelect";
 import { RunSummary } from "../features/conversation/RunSummary";
@@ -80,7 +83,7 @@ declare global {
     runRendererRegressions: () => Promise<string>;
     runSurfaceRegressions: typeof runSurfaceRegressions;
     renderComposerPreview: (resting: boolean, theme?: "dark" | "light") => Promise<void>;
-    renderFilesPreview: (width: number, openFile: boolean) => Promise<void>;
+    renderFilesPreview: (width: number, openFile: boolean, theme?: "light" | "dark") => Promise<void>;
     runDiffPreviewRegressions: () => Promise<void>;
     renderDiffPreview: (theme: "dark" | "light", scrolled: boolean) => Promise<void>;
     renderActivityPreview: (closing: boolean, theme: "dark" | "light") => Promise<void>;
@@ -88,6 +91,9 @@ declare global {
     renderTurnDetailsPreview: (expanded: boolean, theme: "dark" | "light") => Promise<void>;
     renderChannelPreview: (surface: "channel" | "thread" | "members" | "empty" | "settings" | "mentions" | "reactions" | "harness" | "route" | "connecting" | "connection-error", theme: "dark" | "light") => Promise<void>;
     renderWorkspacePreview: (surface: "sidebar" | "quota" | "runtime", theme: "dark" | "light") => Promise<void>;
+    renderSkillsPreview: (theme: "dark" | "light") => Promise<void>;
+    renderSimulatorPreview: (theme: "dark" | "light") => Promise<void>;
+    renderReportPreview: (theme: "dark" | "light") => Promise<void>;
     renderAgentControlsPreview: (theme: "dark" | "light") => Promise<void>;
   }
 }
@@ -358,6 +364,15 @@ window.runRendererRegressions = async () => {
   const host = document.getElementById("root")!;
   let root = createRoot(host);
   let modelChanges = 0;
+  root.render(<MenuSelect ariaLabel="Panels" value="" options={[{ id: "a", label: "Files" }, { id: "b", label: "Review" }]} onChange={() => modelChanges++} />);
+  await until(() => document.querySelector('[aria-label="Panels"]'));
+  const panels = document.querySelector<HTMLButtonElement>('[aria-label="Panels"]')!;
+  panels.click();
+  await until(() => document.activeElement?.getAttribute("role") === "option");
+  assert(document.activeElement?.textContent === "Files", "An action menu did not focus its first choice");
+  document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await until(() => !document.querySelector('[role="listbox"]'));
+  assert(document.activeElement === panels && modelChanges === 0, "Closing a menu changed the value or lost focus");
   let openedFile = "";
   root.render(<><MenuSelect ariaLabel="Unavailable model" value="" options={[{ id: "x", label: "Example" }]} unavailableReason="Direct model is fixed at startup" onChange={() => modelChanges++} /><CapabilityDetails compact /><RunSummary label="Used tools" run={{ status: "failed" } as Run} touchedFiles={[{ path: "src/example.ts", action: "modified" }]} onOpenFile={(file) => { openedFile = file; }} /></>);
   await until(() => document.querySelector('[aria-label="Unavailable model"]'));
@@ -481,8 +496,9 @@ window.runRendererRegressions = async () => {
   window.testWorkspace = {
     api: { isDesktop: true }, skills: [], projectId: "project", sessionId: "thread", view: "skills",
     setSkillId: (id: string | undefined) => { attachments.push(id ?? "(none)"); window.testWorkspace.skillId = id; }, setView: (view: string) => views.push(view),
-    searchSkillCatalog: async () => {
+    searchSkillCatalog: async (query: string, force: boolean) => {
       searches += 1;
+      if (query === "unavailable") throw new Error(force ? "Unexpected cache bypass" : "Search failed");
       if (searches === 1) throw new Error("Catalog offline");
       return { entries: [{ ...skill, url: "https://github.com/owner/repo/tree/main/review" }], errors: [], fetchedAt: Date.now() };
     },
@@ -495,13 +511,18 @@ window.runRendererRegressions = async () => {
     },
   };
   root.render(<SkillsDirectory />);
-  await until(() => document.body.textContent?.includes("Browse GitHub"));
+  await until(() => document.body.textContent?.includes("Marketplace"));
   assert(!document.body.textContent?.includes("Packs") && !document.body.textContent?.includes("Plugins"), "The skills library still offers packs or plugins");
-  button("Browse GitHub").click();
+  button("Marketplace").click();
   await until(() => document.body.textContent?.includes("Catalog offline"));
   button("Retry").click();
   await until(() => document.body.textContent?.includes("Review fixture"));
   assert(searches === 2, "Catalog Retry did not fetch again");
+  fill(".skills-search-input", "unavailable");
+  await until(() => document.body.textContent?.includes("Search failed"));
+  assert(!document.querySelector(".skill-catalog-main, .skill-feature"), "Previous results remained actionable after a failed search");
+  fill(".skills-search-input", "");
+  await until(() => document.querySelector(".skill-catalog-main"));
   document.querySelector<HTMLButtonElement>(".skill-catalog-main")!.click();
   await until(() => document.querySelector(".skill-markdown-rendered")?.textContent?.includes("Fixture instructions"));
   button("Install and attach").click();
@@ -563,17 +584,18 @@ window.runRendererRegressions = async () => {
   assert(attachments[2] === "(none)", "An attached skill has no way to be removed from the detail");
   root.unmount();
   root = createRoot(host);
+  const desktopSearches = searches;
   window.testWorkspace.api = { isDesktop: false };
   root.render(<SkillsDirectory />);
-  await until(() => document.body.textContent?.includes("Browse GitHub"));
-  button("Browse GitHub").click();
+  await until(() => document.body.textContent?.includes("Marketplace"));
+  button("Marketplace").click();
   await until(() => document.body.textContent?.includes("computer running Capsule"));
-  assert(searches === 2, "A paired device fetched the catalog it cannot install from");
+  assert(searches === desktopSearches, "A paired device fetched the catalog it cannot install from");
   root.unmount();
   root = createRoot(host);
   const writes: Array<{ projectId: string; path: string; contents: string; root: string }> = [];
   let finishWrite!: (value: { revision: string }) => void;
-  const preview = (name: string) => ({ path: name, kind: "text", contents: `contents ${name}`, revision: "original", size: 10, truncated: false });
+  const preview = (name: string) => ({ path: name, kind: "text", contents: name === "empty.md" ? "" : name === "guide.md" ? "# Guide\n\nRead **this**.\n" : `contents ${name}`, revision: "original", size: 10, truncated: false });
   let finishPreview!: (value: ReturnType<typeof preview>) => void;
   const previewRoots: string[] = [];
   let pendingFileSearch!: (value: unknown) => void;
@@ -651,6 +673,23 @@ window.runRendererRegressions = async () => {
   assert(!document.body.textContent?.includes("No matching files"), "Search failure looked like empty results");
   failFileSearch = false; document.querySelector<HTMLButtonElement>('[role="alert"] button')!.click();
   await until(() => document.querySelector('.panel-tree-item[title="retry.ts"]'));
+  const requestGuide = (path: string) => {
+    window.testWorkspace.requestedFile = { path, root: "/fixture/c", projectId: "owner-c", sessionId: "thread-c" };
+    root.render(<Inspector />);
+  };
+  requestGuide("empty.md");
+  await until(() => document.querySelector(".panel-empty-file-state")?.textContent?.includes("This file is empty"));
+  button("Start editing").click();
+  await until(() => document.querySelector('[aria-label="Edit empty.md"]'));
+  requestGuide("guide.md");
+  await until(() => document.querySelector(".file-markdown .md-h")?.textContent === "Guide");
+  document.querySelector<HTMLButtonElement>('[aria-label="Show Markdown source"]')!.click();
+  await until(() => document.querySelector(".file-preview-code")?.textContent?.includes("# Guide"));
+  document.querySelector<HTMLButtonElement>('[aria-label="Preview Markdown"]')!.click();
+  await until(() => document.querySelector(".file-markdown strong")?.textContent === "this");
+  requestGuide("guide.md:3");
+  await until(() => document.querySelector(".file-preview-code"));
+  assert(!document.querySelector(".file-markdown"), "A line link opened a rendered document");
   root.unmount(); root = createRoot(host);
   const external: string[] = [];
   const registered: Array<number | undefined> = [];
@@ -808,20 +847,36 @@ window.runRendererRegressions = async () => {
   root.unmount(); root = createRoot(host);
   const openedFiles: string[] = [];
   let searchCalls = 0;
-  window.testWorkspace = { contentSearch: true, setContentSearch: () => {}, projectId: "search-project", sessionId: "search-thread", openFile: (path: string) => openedFiles.push(path) };
+  window.testWorkspace = { contentSearch: true, project: { workingDirectory: "/workspace" }, setContentSearch: () => {}, projectId: "search-project", sessionId: "search-thread", openFile: (path: string) => openedFiles.push(path) };
   window.capsule = { searchContents: async (projectId: string, _query: string, sessionId: string) => {
     searchCalls += 1;
     assert(projectId === "search-project" && sessionId === "search-thread", "Search lost thread ownership");
     if (searchCalls === 1) throw new Error("Search temporarily unavailable");
-    return [{ path: "result.ts", line: 17, text: "the match" }];
+    return Array.from({ length: 60 }, (_, i) => ({ path: "result.ts", line: 17 + i, text: "the match" }));
   } } as unknown as typeof window.capsule;
+  (document.getElementById("composer-test-styles") as HTMLStyleElement).media = "all";
   root.render(<ContentSearch />);
   await until(() => document.querySelector('input[placeholder="Search in files…"]'));
   fill('input[placeholder="Search in files…"]', "match");
   await until(() => document.body.textContent?.includes("Search temporarily unavailable"));
   assert(!document.body.textContent?.includes("No matches"), "Search failure claimed no matches");
+  button("Retry").focus();
   button("Retry").click();
   await until(() => document.body.textContent?.includes("result.ts:17"));
+  const searchInput = document.querySelector<HTMLInputElement>('input[aria-label="Search in files"]')!;
+  assert(document.activeElement === searchInput, "Retry lost keyboard focus");
+  const pressSearchKey = (key: string, isComposing = false) =>
+    searchInput.dispatchEvent(new KeyboardEvent("keydown", { key, isComposing, bubbles: true, cancelable: true }));
+  pressSearchKey("End");
+  await until(() => document.querySelector('[aria-selected="true"]')?.textContent?.includes("result.ts:76"));
+  const results = document.querySelector('[role="listbox"]')!;
+  const lastHit = results.querySelector('[aria-selected="true"]')!;
+  assert(results.scrollTop > 0 && lastHit.getBoundingClientRect().bottom <= results.getBoundingClientRect().bottom + 1, "Keyboard selection scrolled out of view");
+  pressSearchKey("Enter", true);
+  assert(!openedFiles.length, "IME confirmation opened a file");
+  pressSearchKey("Enter");
+  assert(openedFiles.pop() === "result.ts:76", "Enter opened the wrong line");
+  await until(() => results.getAttribute("aria-busy") === "false");
   document.querySelector<HTMLButtonElement>(".palette-list button")!.click();
   assert(openedFiles[0] === "result.ts:17", "Search result did not open its file at its line");
   root.unmount(); root = createRoot(host); window.capsule = searchApi;
@@ -842,6 +897,10 @@ window.runRendererRegressions = async () => {
   assert(!document.querySelector('[role="alert"]'), "Saved-diff Retry retained the old error");
   (document.getElementById("pet-test-styles") as HTMLStyleElement).media = "not all";
   (document.getElementById("composer-test-styles") as HTMLStyleElement).media = "all";
+  const fileList = document.querySelector<HTMLDetailsElement>('.changed-files details')!;
+  assert(!fileList.open && document.querySelector(".changed-files-diff"), "File details opened without asking or the saved diff shortcut is missing");
+  fileList.querySelector("summary")!.click();
+  await until(() => fileList.open);
   const changedRow = document.querySelector<HTMLButtonElement>('.changed-file-row')!;
   assert(!document.querySelector('.saved-diff-preview'), "Saved preview mounted before interaction");
   const cardHeight = document.querySelector('.changed-files')!.getBoundingClientRect().height;
@@ -1371,7 +1430,8 @@ window.runRendererRegressions = async () => {
   root.render(<Conversation />);
   await until(() => document.querySelector('.activity-step')?.getAttribute("data-state") === "Completed" && !document.querySelector('.inline-activity-state'));
   assert(document.querySelectorAll('.inline-activity-tools li').length === 1, "Tool completion duplicated the invocation or lost expansion");
-  window.testWorkspace = { ...window.testWorkspace, activeRun: undefined, runs: [{ ...completed, completedAt: at(5) }] };
+  window.testWorkspace = { ...window.testWorkspace, activeRun: undefined, runs: [{ ...completed, completedAt: at(5) }],
+    events: [timelineEvent, { ...timelineEvent, id: "late", timestamp: at(5), data: { ...timelineEvent.data, toolCallId: "late-call", status: "completed" } }] };
   root.render(<Conversation />);
   await until(() => document.querySelector('.turn-work-toggle')?.textContent?.includes("Worked for 5s"));
   assert(!document.querySelector('.turn-status') && !document.querySelector('.inline-activity'), "Settled progress did not fold");
@@ -1441,7 +1501,13 @@ window.runRendererRegressions = async () => {
       host.querySelector<HTMLElement>(".run-event-log summary")!.click();
       await until(() => host.querySelector(".event-log > div"));
       const log = host.querySelector<HTMLElement>(".event-log")!;
+      const repeat = log.querySelector<HTMLButtonElement>(".event-repeat");
+      assert(repeat && log.children.length === 1 && repeat.textContent?.includes("50"), "Repeated activity filled the log");
+      repeat!.click();
+      await until(() => log.children.length === 50);
       assert(log.scrollHeight > log.clientHeight && log.clientHeight <= 300, "Long run log does not have a bounded scrolling region");
+      repeat!.click();
+      await until(() => log.children.length === 1);
       assert(!host.querySelector(".run-log-pages"), "Single-page log renders useless pagination");
       assert(host.scrollWidth <= host.clientWidth, "Turn details overflow a narrow conversation");
     }
@@ -1519,6 +1585,7 @@ window.runRendererRegressions = async () => {
     const identity = `${theme}-${innerWidth}-${scrolled}`;
     previewRoot.render(<div data-diff-preview={identity}><SavedDiffFixture key={identity} /></div>);
     await until(() => host.querySelector(`[data-diff-preview="${identity}"] .changed-file-row`));
+    host.querySelector<HTMLElement>(".changed-files-head")!.click();
     const scroller = await focusSavedPreview(host);
     if (scrolled) scroller.scrollLeft = 180;
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -1541,6 +1608,73 @@ window.runRendererRegressions = async () => {
     await until(() => Boolean(document.querySelector(".composer--resting")) === resting && document.querySelector(".composer-context"));
     await new Promise((resolve) => setTimeout(resolve, 250));
   };
+  window.renderSkillsPreview = async (theme) => {
+    applyPreviewPalette(theme);
+    (document.getElementById("composer-test-styles") as HTMLStyleElement).media = "all";
+    host.style.cssText = "height:100vh;width:100%";
+    previewRoot ??= createRoot(host);
+    const entries = [
+      ["Interface design", "Review layouts, typography and spacing for desktop and mobile."],
+      ["Design tokens", "Organize colors and text styles."],
+      ["Canvas", "Compose a visual layout."],
+      ["Animation", "Plan motion and transitions."],
+      ["Image tools", "Resize and optimize images."],
+      ["Creative brief", "Draft a brief for the team."],
+      ["Theme editor", "Refine a color palette."],
+      ["Code review", "Review changes before merging."],
+      ["Test runner", "Run and interpret checks."],
+    ].map(([name, description], i) => ({ name, description, id: String(i), source: "studio/skills", url: `https://example.org/${i}` }));
+    window.testWorkspace = { api: { isDesktop: true }, skills: [], view: "skills",
+      searchSkillCatalog: async () => ({ entries, errors: [], fetchedAt: 0 }) };
+    const previous = host.querySelector(".skills-directory");
+    previewRoot.render(<section className="panel skills-panel"><div className="panel-inner"><SkillsDirectory key={theme} /></div></section>);
+    await until(() => host.querySelector(".skills-directory") && host.querySelector(".skills-directory") !== previous);
+    button("Marketplace").click();
+    await until(() => host.querySelector(".skill-feature"));
+    const directory = host.querySelector<HTMLElement>(".skills-directory")!;
+    assert(directory.scrollWidth <= directory.clientWidth + 1, "Skills overflow the panel");
+    const [add, details] = Array.from(host.querySelectorAll(".skill-feature-copy button"), (node) => node.getBoundingClientRect());
+    assert(add && details && add.top === details.top && add.bottom === details.bottom, "Featured actions are misaligned");
+    const picks = host.querySelectorAll<HTMLButtonElement>(".skill-art button");
+    const art = host.querySelector(".skill-art")!.getBoundingClientRect();
+    assert(Array.from(picks).every((pick) => {
+      const bounds = pick.getBoundingClientRect();
+      return bounds.left >= art.left && bounds.right <= art.right && bounds.top >= art.top && bounds.bottom <= art.bottom;
+    }), "Featured skill controls extend outside the artwork");
+    picks[1]!.click();
+    await until(() => host.querySelector(".skill-feature h3")?.textContent === "Design tokens");
+    picks[0]!.click();
+    await until(() => host.querySelector(".skill-feature h3")?.textContent === "Interface design");
+    const more = host.querySelector<HTMLButtonElement>(".skill-more")!;
+    more.click();
+    await until(() => host.querySelectorAll(".skill-catalog-row").length === 9);
+    more.click();
+    await until(() => host.querySelectorAll(".skill-catalog-row").length === 8);
+  };
+  window.renderSimulatorPreview = async (theme) => {
+    applyPreviewPalette(theme);
+    (document.getElementById("composer-test-styles") as HTMLStyleElement).media = "all";
+    host.style.cssText = "display:flex;width:100%;height:100vh";
+    previewRoot ??= createRoot(host);
+    const devices = ["iPhone 17 Pro", "iPhone 17 Pro Max"].map((name, index) => ({
+      udid: `preview-${index}`, name, family: "iPhone", runtime: "iOS 26.4", state: "Shutdown", touch: { state: "idle" },
+    }));
+    window.testWorkspace = { api: { isDesktop: true, platform: "darwin", listSimulators: async () => ({ supported: true, devices }) } };
+    previewRoot.render(<ToastProvider><SimulatorPane key={theme} /></ToastProvider>);
+    await until(() => host.querySelector(".simulator-attach-button")?.getBoundingClientRect().width);
+  };
+  window.renderReportPreview = async (theme) => {
+    applyPreviewPalette(theme);
+    (document.getElementById("composer-test-styles") as HTMLStyleElement).media = "all";
+    host.style.cssText = "width:100%;padding:24px;box-sizing:border-box";
+    previewRoot ??= createRoot(host);
+    window.testWorkspace = { api: { isDesktop: true, analyticsStatus: async () => ({
+      enabled: true, lastSentAt: "2026-12-15T11:07:09Z", pending: 2,
+    }) } };
+    previewRoot.render(<div className="settings-body"><AnalyticsSettings key={theme}
+      settings={{ ...DEFAULT_CAPSULE_SETTINGS, analyticsEnabled: true }} patch={async () => {}} /></div>);
+    await until(() => document.querySelector(".usage-report-status time"));
+  };
   window.renderAgentControlsPreview = async (theme) => {
     await window.renderComposerPreview(false, theme);
     const session = { id: "controls-preview", projectId: "app", harnessId: "codex", harnessState: "running", openclawSessionKey: "direct:codex:codex:preview" };
@@ -1561,7 +1695,8 @@ window.runRendererRegressions = async () => {
     previewRoot!.render(<Composer key={`controls-${theme}-${innerWidth}`} />);
     await until(() => document.querySelector('[aria-label="Agent and model"]')?.textContent?.includes("High"));
   };
-  window.renderFilesPreview = async (width, openFile) => {
+  window.renderFilesPreview = async (width, openFile, theme) => {
+    if (theme) applyPreviewPalette(theme);
     (document.getElementById("composer-test-styles") as HTMLStyleElement).media = "all";
     host.style.cssText = `width:${width}px;height:600px;position:relative;display:flex`;
     document.documentElement.style.fontSize = "16px";
@@ -1572,11 +1707,17 @@ window.runRendererRegressions = async () => {
       requestedFile: openFile ? { path: "README.md", root: "/fixture/workspace", projectId: "files-preview", sessionId: "files-preview-thread" } : undefined,
       clearRequestedFile: () => { window.testWorkspace.requestedFile = undefined; },
       api: { ...((contextBase as Record<string, unknown>).api as object), listFiles: async () => files,
-        previewFile: async () => ({ path: "README.md", kind: "text", contents: "# Workspace\n\nKeep related work in one place.\n\n## Getting started\n\nOpen a project and start a conversation.\n", revision: "fixture", size: 120, truncated: false }),
+        previewFile: async () => ({ path: "README.md", kind: "text", contents: "# Workspace\n\nKeep related work in one place.\n\n## Getting started\n\nOpen a project and start a conversation. Each thread keeps its own history and changes.\n\n## Working with files\n\n| Action | Result |\n| --- | --- |\n| Preview | Read the formatted document. |\n| Source | Inspect the original Markdown. |\n\nSelect a passage to share it with your agent.\n", revision: "fixture", size: 120, truncated: false }),
       },
     };
     previewRoot ??= createRoot(host);
-    previewRoot.render(<Inspector key={`${width}-${openFile}`} />);
+    const previousPanel = host.querySelector(".panel-inspector");
+    previewRoot.render(<Inspector key={`${width}-${openFile}-${theme}`} />);
+    await until(() => {
+      const panel = host.querySelector(".panel-inspector");
+      return panel && panel !== previousPanel;
+    });
+    if (theme) host.querySelector<HTMLElement>(".panel-inspector")!.style.minWidth = `${width}px`;
     await until(() => openFile ? document.querySelector(".file-preview") : document.querySelector(".panel-tree-item"));
     await new Promise((resolve) => setTimeout(resolve, 250));
   };
@@ -1638,11 +1779,11 @@ window.runRendererRegressions = async () => {
         <div className="project-block">
           <div className="project-row">
             <button className="project-toggle"><ChevronRightIcon size={12} /></button>
-            <span className="row-slot project-icon"><FolderIcon size={14} /></span>
+            <span className="row-slot project-icon"><ProjectMark name="Project" /></span>
             <span data-align="title">Project</span><span />
           </div>
           <div className="project-row"><button className="project-toggle"><ChevronRightIcon size={12} /></button>
-            <span className="row-slot project-icon"><InboxIcon size={14} /></span><span>Inbox</span><span /></div>
+            <span className="row-slot project-icon"><ProjectMark name="Inbox" /></span><span>Inbox</span><span /></div>
           <input aria-label="Rename fixture" defaultValue="Project" />
           <div className="session-list">
             <div className="sidebar-empty"><span data-align="empty">No conversations</span></div>
@@ -1654,7 +1795,7 @@ window.runRendererRegressions = async () => {
       await until(() => document.querySelector<HTMLElement>(".sidebar-scroll")?.style.width === `${width}px`);
       for (const slot of Array.from(document.querySelectorAll(".project-icon"))) {
         const box = slot.getBoundingClientRect();
-        const glyph = slot.querySelector("svg")!.getBoundingClientRect();
+        const glyph = slot.querySelector("svg, .project-initial")!.getBoundingClientRect();
         assert(Math.abs(box.top + box.height / 2 - glyph.top - glyph.height / 2) < 1, "Sidebar glyph is not vertically centered");
       }
       const left = document.querySelector('[data-align="title"]')!.getBoundingClientRect().left;

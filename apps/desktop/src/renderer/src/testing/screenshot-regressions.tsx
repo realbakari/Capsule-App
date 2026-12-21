@@ -53,6 +53,7 @@ export async function runScreenshotRegressions(host: HTMLElement) {
     root.render(<TurnOutcome run={run} />);
     await until(() => host.querySelector(".changed-file-row"));
     assert(reads.length === 1 && reads[0]?.summaryOnly, "Turn mount requested the whole patch");
+    host.querySelector<HTMLElement>(".changed-files-head")!.click();
     host.querySelector<HTMLButtonElement>(".changed-file-row")!.click();
     await until(() => host.querySelector(".diff-row--add"));
     assert(reads[1]?.relative === "last.ts", "File click did not request its own bounded patch");

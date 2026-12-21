@@ -67,6 +67,15 @@ app.whenReady().then(async () => {
         }
       })()`);
     }
+    const skillsScreenshots = process.env.CAPSULE_SKILLS_SCREENSHOTS_DIRECTORY;
+    if (skillsScreenshots) fs.mkdirSync(skillsScreenshots, { recursive: true });
+    for (const width of [1000, 380]) {
+      window.setContentSize(width, 900);
+      for (const theme of ["light", "dark"]) {
+        await window.webContents.executeJavaScript(`window.renderSkillsPreview(${JSON.stringify(theme)})`);
+        if (skillsScreenshots) fs.writeFileSync(path.join(skillsScreenshots, `skills-${width}-${theme}.png`), (await window.webContents.capturePage()).toPNG());
+      }
+    }
     const sidebarScreenshots = process.env.CAPSULE_SIDEBAR_SCREENSHOTS_DIRECTORY;
     const turnScreenshots = process.env.CAPSULE_TURN_SCREENSHOTS_DIRECTORY;
     if (turnScreenshots) {
@@ -88,8 +97,47 @@ app.whenReady().then(async () => {
     }
     const screenshots = process.env.CAPSULE_RENDERER_SCREENSHOTS_DIRECTORY;
     const controlScreenshots = process.env.CAPSULE_CONTROLS_SCREENSHOTS_DIRECTORY;
+    const simulatorScreenshots = process.env.CAPSULE_SIMULATOR_SCREENSHOTS_DIRECTORY;
+    if (simulatorScreenshots) {
+      fs.mkdirSync(simulatorScreenshots, { recursive: true });
+      for (const [width, height] of [[546, 780], [380, 560]]) {
+        window.setContentSize(width, height);
+        for (const theme of ["light", "dark"]) {
+          await window.webContents.executeJavaScript(`window.renderSimulatorPreview(${JSON.stringify(theme)}).then(() => new Promise(resolve => setTimeout(resolve, 200)))`);
+          await window.webContents.executeJavaScript(`(() => {
+            const rect = selector => document.querySelector(selector).getBoundingClientRect();
+            const menu = rect(".simulator-menubar");
+            const zoom = rect(".simulator-zoom");
+            const card = document.querySelector(".simulator-attach");
+            if (menu.bottom > zoom.top && menu.top < zoom.bottom && rect(".simulator-menu:last-child").right > zoom.left)
+              throw new Error("Simulator menus overlap zoom");
+            if (card.scrollWidth > card.clientWidth || card.scrollHeight > card.clientHeight)
+              throw new Error("Simulator setup overflows " + card.clientWidth + "x" + card.clientHeight);
+          })()`);
+          fs.writeFileSync(path.join(simulatorScreenshots, `simulator-${width}-${theme}.png`), (await window.webContents.capturePage()).toPNG());
+        }
+      }
+    }
+    const filesScreenshots = process.env.CAPSULE_FILES_SCREENSHOTS_DIRECTORY;
+    if (filesScreenshots) {
+      fs.mkdirSync(filesScreenshots, { recursive: true });
+      for (const width of [960, 420]) {
+        window.setContentSize(width, 600);
+        for (const theme of ["light", "dark"]) {
+          await window.webContents.executeJavaScript(`window.renderFilesPreview(${width}, true, ${JSON.stringify(theme)})`);
+          fs.writeFileSync(path.join(filesScreenshots, `files-${width}-${theme}.png`), (await window.webContents.capturePage()).toPNG());
+        }
+      }
+    }
     if (controlScreenshots) {
       fs.mkdirSync(controlScreenshots, { recursive: true });
+      for (const theme of ["light", "dark"]) {
+        window.setContentSize(800, 310);
+        for (const surface of ["Report", "AgentControls"]) {
+          await window.webContents.executeJavaScript(`window.render${surface}Preview(${JSON.stringify(theme)}).then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))`);
+          fs.writeFileSync(path.join(controlScreenshots, `${surface}-${theme}.png`), (await window.webContents.capturePage()).toPNG());
+        }
+      }
       for (const [width, theme] of [[900, "dark"], [380, "light"]]) {
         window.setContentSize(width, 650);
         /* The picker, then the Permissions popover opened from its footer. */
