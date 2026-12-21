@@ -910,6 +910,7 @@ export class CapsuleEngine {
       project.workingDirectory = ensureProjectlessFolder(this.projectlessRoot());
     }
     this.repos.insertProject(project);
+    this.events.emit("state", { command: "projects-updated" });
     return project;
   }
 
@@ -917,7 +918,6 @@ export class CapsuleEngine {
     const result = await cloneGitRepository(input.parentDirectory, input.url, input.name);
     if (!result.ok || !result.path || !result.name) throw new Error(result.detail);
     const project = this.createProject({ name: result.name, workingDirectory: result.path });
-    this.events.emit("state", { command: "projects-updated" });
     return this.withProjectIcon(project);
   }
 
@@ -2238,6 +2238,7 @@ export class CapsuleEngine {
       }
     }
     this.repos.insertSession(session);
+    this.events.emit("state", { command: "sessions-updated" });
     // After the record exists: an action resolves its working directory
     // through the session, which cannot be read before it is stored.
     if (session.workspaceMode === "worktree") this.runWorktreeSetupActions(session, project);

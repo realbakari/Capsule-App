@@ -127,3 +127,18 @@ it("keeps same-named personal and project skills selectable by their own identit
     await engine.stop();
   }
 });
+
+it("announces new projects and threads to paired views after saving them", async () => {
+  const { engine, profile } = fixture();
+  await engine.start();
+  try {
+    const updates: string[] = [];
+    engine.events.on("state", ({ command }) => {
+      if (command === "projects-updated" && engine.listProjects().some(p => p.name === "Preview")) updates.push(command);
+      if (command === "sessions-updated" && engine.listSessions().some(s => s.title === "Live thread")) updates.push(command);
+    });
+    const project = engine.createProject({ name: "Preview", workingDirectory: profile, defaultMode: "code" });
+    await engine.createSession({ projectId: project.id, title: "Live thread", mode: "code", agentId: "coding" });
+    expect(updates).toEqual(["projects-updated", "sessions-updated"]);
+  } finally { await engine.stop(); }
+});
