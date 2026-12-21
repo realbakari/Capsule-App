@@ -39,7 +39,9 @@ export function nextThreadAnnouncement(previous: ThreadAnnouncementMemory | unde
   const fresh = next.requests.filter((request) => !previous.requests.has(request.id));
   if (fresh.length === 1) {
     const request = fresh[0]!;
-    said.push(request.question ? `${request.agent} asked a question.` : `${request.agent} needs approval to ${request.action}.`);
+    if (request.question) said.push(`${request.agent} asked a question.`);
+    else if (request.action.trimEnd().endsWith("?")) said.push(`${request.agent} needs approval. ${request.action}`);
+    else said.push(`${request.agent} needs approval to ${request.action}.`);
   } else if (fresh.length > 1) said.push(`${fresh.length} requests are waiting for you.`);
   return { memory, text: said.length ? said.join(" ") : undefined };
 }

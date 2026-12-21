@@ -1,81 +1,48 @@
-import { useState } from "react";
 import { suggestAllowRule, type ApprovalRequest } from "@capsule/shared";
-import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
-import { APPROVE_ONCE_UNAVAILABLE } from "../harness/ApprovalDetails";
-import "./customization.css";
+import { ApprovalText } from "../harness/ApprovalDetails";
 
-type Reach = "thread" | "local" | "user";
-
-/**
- * "Always allow" on an approval card: for this thread, for this project in
- * your own file, or everywhere in your user file. The rule is shown before
- * anything is saved. Desktop only: a paired device answers once.
- */
-export function AlwaysAllow({ approval, projectId, thread }: {
+/** Desktop-only choices. Saving a rule still requires a separate one-time answer. */
+export function AlwaysAllow({ approval, projectId, direct, decide }: {
   approval: ApprovalRequest;
   projectId?: string;
-  /** Why "this thread" is unavailable, `false` to leave it out, or `true` to offer it. */
-  thread: boolean | string;
+  direct: boolean;
+  decide: (label: string, send: () => Promise<void>) => void;
 }) {
-  const { api, config, setNotice } = useWorkspace();
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const { api, config } = useWorkspace();
   if (api.isDesktop !== true) return null;
   const subject = approval.details?.subject;
-  const rule = subject ? suggestAllowRule(subject) : undefined;
-  const onceMissing = approval.details?.canApproveOnce === false ? APPROVE_ONCE_UNAVAILABLE : undefined;
+  const rule = subject && suggestAllowRule(subject);
   const project = config?.project?.projectId === projectId ? config?.project : undefined;
-  const projectReason = !rule ? undefined
-    : onceMissing
-      ?? (!projectId ? "Open this conversation to save a rule for its project."
-        : !project ? "Open this project to save a rule for it."
-          : !project.trusted ? "Trust this project first. Allow rules in its files wait until the folder is trusted." : undefined);
+  const projectReason = !projectId || !project ? "Open this project to save a rule for it."
+    : !project.trusted ? "Trust this project before saving a project rule." : undefined;
+  const canSave = rule && !config?.safeMode && approval.details?.canApproveOnce !== false;
 
-  function choose(reach: Reach) {
-    setBusy(true);
-    void (async () => {
-      if (reach === "thread") await api.resolveApproval(approval.id, "approved_session");
-      else {
-        await api.configEditPermissionRule({ op: "add", list: "allow", rule: rule!, scope: reach, ...(reach === "local" ? { projectId } : {}) });
+  function save(scope: "local" | "user") {
+    if (!rule || !canSave || (scope === "local" && projectReason)) return;
+    decide("Saving rule…", async () => {
+      await api.configEditPermissionRule({ op: "add", list: "allow", rule, scope, ...(scope === "local" ? { projectId } : {}) });
+      try {
         await api.resolveApproval(approval.id, "approved_once");
+      } catch {
+        throw new Error("Rule saved, but the request wasn’t approved. Check Permission rules in Settings before trying again.");
       }
-    })().catch((error: unknown) => setNotice(formatUserError(error))).finally(() => setBusy(false));
+    });
   }
 
-  return (
-    <>
-      <button type="button" className="chip" aria-expanded={open} disabled={busy} onClick={() => setOpen(!open)}>
-        Always allow…
-      </button>
-      {open && (
-        <div className="always-allow" role="group" aria-label="Always allow">
-          {rule ? (
-            <p className="always-allow-rule">
-              Saves the rule <code>{rule}</code>
-            </p>
-          ) : (
-            <p className="always-allow-rule faint">No rule says exactly what this asks, so it can only be allowed for this thread.</p>
-          )}
-          <div className="always-allow-choices">
-            {thread !== false && (
-              <button type="button" className="ghost" disabled={busy || typeof thread === "string"} title={typeof thread === "string" ? thread : undefined} onClick={() => choose("thread")}>
-                In this thread
-              </button>
-            )}
-            {rule && (
-              <>
-                <button type="button" className="ghost" disabled={busy || Boolean(projectReason)} title={projectReason} onClick={() => choose("local")}>
-                  In this project, only me
-                </button>
-                <button type="button" className="ghost" disabled={busy || Boolean(onceMissing)} title={onceMissing} onClick={() => choose("user")}>
-                  Everywhere
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-      )}
-    </>
-  );
+  return <>
+    {direct
+      ? <p>This agent can’t grant permission for a whole conversation.</p>
+      : <button type="button" onClick={() => decide("Approving…", () => api.resolveApproval(approval.id, "approved_session"))}>Allow for this conversation</button>}
+    {canSave && <div className="approval-rules">
+      <p>Always allow matching requests by saving this rule</p>
+      <code dir="ltr"><ApprovalText text={rule} /></code>
+      <div>
+        <button type="button" disabled={!!projectReason} title={projectReason} onClick={() => save("local")}>In this project, only me</button>
+        <button type="button" onClick={() => save("user")}>Everywhere</button>
+      </div>
+      {projectReason && <p>{projectReason}</p>}
+    </div>}
+    {rule && config?.safeMode && <p>Saving rules is off in safe mode.</p>}
+  </>;
 }

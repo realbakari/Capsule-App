@@ -29,7 +29,9 @@ export function RunSummary({
   const [expanded, setExpanded] = useState(false);
   const [visited, setVisited] = useState(false);
   const activity = runActivityLabel(run, stopping, asking);
-  const showActivity = activity !== "Completed · not verified";
+  // The live clock already labels work in progress. Keep results and failures.
+  const showActivity = run && ["failed", "blocked", "cancelled", "completed"].includes(run.status)
+    && activity !== "Completed · not verified";
 
   if (!run && !label && !duration && (!touchedFiles || touchedFiles.length === 0)) return null;
 
@@ -52,7 +54,7 @@ export function RunSummary({
           <ChevronRightIcon size={13} />
         </span>
       </button>
-          {touchedFiles && touchedFiles.length > 0 && (
+          {!expanded && touchedFiles && touchedFiles.length > 0 && (
             <div className="run-summary-chips-inline" aria-label="Files touched in this turn">
               {touchedFiles.slice(0, 3).map((file) => {
                 const symbol = file.action === "created" ? "+" : file.action === "deleted" ? "−" : "~";

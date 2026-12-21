@@ -297,11 +297,11 @@ const FILE_ACTION_PATTERNS: Array<{
   pattern: RegExp;
   action: TouchedFile["action"];
 }> = [
-  { pattern: /(?:create[_\s-]?file|created|touch|add[_\s-]?file)\s*[:=]?\s*[`"']?([^\s,;'"`)]+)/i, action: "created" },
-  { pattern: /(?:write[_\s-]?to[_\s-]?file|write[_\s-]?file|writing|wrote|written)\s*[:=]?\s*(?:to\s+)?(?:file\s+)?[`"']?([^\s,;'"`)]+)/i, action: "modified" },
-  { pattern: /(?:edit[_\s-]?file|editing|edited|patch[_\s-]?file|patch|diff|update[_\s-]?file|updated|replace[_\s-]?file[_\s-]?content)\s*[:=]?\s*[`"']?([^\s,;'"`)]+)/i, action: "modified" },
-  { pattern: /(?:delete[_\s-]?file|deleted|remove[_\s-]?file|removed|rm)\s*[:=]?\s*[`"']?([^\s,;'"`)]+)/i, action: "deleted" },
-  { pattern: /(?:read[_\s-]?file|reading|read|view[_\s-]?file|viewing|view|cat|open[_\s-]?file)\s*[:=]?\s*[`"']?([^\s,;'"`)]+)/i, action: "read" },
+  { pattern: /(?:^|\s)(?:create[_\s-]?file|created|touch|add[_\s-]?file)(?:\s*[:=]\s*|\s+)[`"']?([^\s,;'"`)]+)/i, action: "created" },
+  { pattern: /(?:^|\s)(?:write[_\s-]?to[_\s-]?file|write[_\s-]?file|writing|wrote|written)(?:\s*[:=]\s*|\s+)(?:to\s+)?(?:file\s+)?[`"']?([^\s,;'"`)]+)/i, action: "modified" },
+  { pattern: /(?:^|\s)(?:edit[_\s-]?file|editing|edited|patch[_\s-]?file|patch|diff|update[_\s-]?file|updated|replace[_\s-]?file[_\s-]?content)(?:\s*[:=]\s*|\s+)[`"']?([^\s,;'"`)]+)/i, action: "modified" },
+  { pattern: /(?:^|\s)(?:delete[_\s-]?file|deleted|remove[_\s-]?file|removed|rm)(?:\s*[:=]\s*|\s+)[`"']?([^\s,;'"`)]+)/i, action: "deleted" },
+  { pattern: /(?:^|\s)(?:read[_\s-]?file|reading|read|view[_\s-]?file|viewing|view|cat|open[_\s-]?file)(?:\s*[:=]\s*|\s+)[`"']?([^\s,;'"`)]+)/i, action: "read" },
 ];
 
 export function extractTouchedFiles(
@@ -351,6 +351,11 @@ export function extractTouchedFiles(
    */
   for (const event of events) {
     const data = event.data;
+    // Requests, chat text and reasoning can quote commands without running them.
+    // Older tools also report file operations as informational events.
+    const stream = String(data?.streamKind || event.type).toLowerCase();
+    if (!/^(tool|command|patch|diff|info|file|read|write|edit|create|delete|remove|view)(?:[._-]|$)/u.test(stream)) continue;
+    if (data?.status === "failed" || data?.status === "cancelled" || event.type.endsWith(".failed")) continue;
     if (data && typeof data === "object") {
       const rawData = data as Record<string, unknown>;
       const directPath =
@@ -359,7 +364,7 @@ export function extractTouchedFiles(
         (typeof rawData.targetFile === "string" && rawData.targetFile) ||
         (typeof rawData.file === "string" && rawData.file);
       if (directPath) {
-        const streamKind = String(rawData.streamKind ?? event.type).toLowerCase();
+        const streamKind = String(rawData.kind || stream).toLowerCase();
         let action: TouchedFile["action"] = "modified";
         if (streamKind.includes("create")) action = "created";
         else if (streamKind.includes("read") || streamKind.includes("view")) action = "read";
@@ -434,7 +439,7 @@ export function extractTouchedFiles(
     for (const change of git.files) {
       const rel = toWorkspaceRelative(change.path, workspaceDir);
       const existing = map.get(rel);
-      if (!existing) continue;
+      if (!existing || existing.action === "read") continue;
       const code = change.code.trim()[0] || "";
       if (code === "?" || code === "A") existing.action = "created";
       else if (code === "D") existing.action = "deleted";

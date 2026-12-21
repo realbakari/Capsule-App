@@ -29,12 +29,11 @@ export function shouldFollowLatest(input: {
 }
 
 /**
- * One idle line that names what the composer understands, first message or
- * not. While a turn runs it says what a message will do to that turn.
+ * While a turn runs, explain what sending the next message will do.
  */
 export function composerPlaceholder(input: { running: boolean; steer?: boolean }): string {
   if (input.running) return input.steer ? "Steer this turn" : "Queue a follow-up";
-  return "Ask anything. @ files, $ skills, / commands";
+  return "Ask anything";
 }
 
 /** What a page key leaves for the transcript: the overlap kept on screen between pages. */

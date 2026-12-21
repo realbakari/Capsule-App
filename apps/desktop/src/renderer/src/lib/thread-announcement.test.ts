@@ -31,6 +31,8 @@ describe("thread announcements", () => {
 
   it("names a request once when it starts waiting, and counts several that arrive together", () => {
     const approval = { id: "a1", question: false, agent: "Codex", action: "run a command" };
+    expect(walk([thread(), thread(undefined, [{ ...approval, action: "Allow this command?" }])])[1])
+      .toBe("Codex needs approval. Allow this command?");
     const question = { id: "q1", question: true, agent: "Codex", action: "ask" };
     expect(walk([thread({ id: "r1", status: "running" }), thread({ id: "r1", status: "approval_required" }, [approval]), thread({ id: "r1", status: "approval_required" }, [approval])]))
       .toEqual([undefined, "Codex needs approval to run a command.", undefined]);

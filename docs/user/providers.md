@@ -7,11 +7,15 @@ Settings; do not assume the failed save signed you out successfully.
 
 ## Agent approvals and reported usage
 
-Direct-agent approvals include the reported target and an expandable proposed
-operation. Command and diff excerpts are bounded and marked when shortened;
-missing targets are not guessed from the working folder. **Approve once** is
-unavailable if the agent only offers permanent permission. **Deny** remains
-available, and **Deny and reply** denies and then puts you in that
+The card shows the command, file or operation the agent reported. A ↵ marks
+a line break and ⇥ marks a tab. Other invisible control characters appear
+as codes such as U+202E. Scroll to read long operations. If a preview was
+shortened, check the full operation in the agent first. When the agent sends
+a separate preview, open **Proposed operation** to inspect it.
+
+**Approve once** is unavailable if the agent only offers permanent permission.
+**Deny** remains available. Under **More approval options**, **Deny and reply**
+denies and then puts you in that
 conversation's message box, so you can tell the agent what to do instead. The same details and restriction appear in the conversation and the
 Approvals view. Capsule does not silently grant permanent or session permission.
 Stopping or closing an agent cancels its unanswered approvals; it does not tell

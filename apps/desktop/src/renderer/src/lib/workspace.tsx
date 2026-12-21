@@ -18,6 +18,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -1242,7 +1243,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     if (session?.workspaceMode) setWorkspaceModeState(session.workspaceMode);
   }, [session?.id, session?.workspaceMode]);
 
-  useEffect(() => {
+  // Restore before the new composer can receive input. A passive effect can
+  // otherwise overwrite the first keystroke after opening a project.
+  useLayoutEffect(() => {
     skipDraftSave.current = true;
     try {
       const saved = promotedDrafts.current.get(currentDraftKey) ?? draftRecovery.read(localStorage, currentDraftKey);

@@ -1,7 +1,7 @@
 import { Fragment, useState, type ReactNode } from "react";
 import type { ChatMessage, Run, RunTask } from "@capsule/shared";
 import type { TranscriptRow } from "../../lib/turn-timeline";
-import { formatFullStamp, formatStamp } from "../../lib/display-prefs";
+import { formatFullStamp } from "../../lib/display-prefs";
 import { formatDuration } from "../../lib/turns";
 import { ChevronRightIcon } from "../shell/icons";
 import { InlineActivity } from "./InlineActivity";
@@ -53,7 +53,12 @@ export function TurnTranscript({ rows, run, stopping, partial, plan, details, on
   const between = finalIndex < 0 ? [] : rows.slice(promptEnd, finalIndex);
   // A compaction changes what the agent remembers, so it stays in view rather than inside the fold.
   const isCompaction = (row: TranscriptRow) => row.kind === "note" && row.note.kind === "compaction";
+  // Tools can settle after the final text arrives, particularly on Stop.
+  // Keep those events in the same disclosure without burying a later prompt.
+  const tail = rows.slice(finalIndex + 1);
+  const foldTail = finalIndex >= 0 && tail.every(row => row.kind === "activity");
   const work = between.filter((row) => !isCompaction(row));
+  if (foldTail) work.push(...tail);
   if (reveal !== revealed) {
     setRevealed(reveal);
     if (work.some((row) => row.kind === "message" && row.message.id === reveal)) { setVisited(true); setExpanded(true); }
@@ -70,14 +75,15 @@ export function TurnTranscript({ rows, run, stopping, partial, plan, details, on
     {rows.slice(0, promptEnd).map(renderRow)}
     {planCard}
     <section className="turn-work">
-      <button type="button" className="turn-work-toggle" aria-expanded={expanded} onClick={() => { setVisited(true); setExpanded((value) => !value); }}>
+      <button type="button" className="turn-work-toggle"
+        title={endedAt && Number.isFinite(Date.parse(endedAt)) ? formatFullStamp(endedAt) : undefined}
+        aria-expanded={expanded} onClick={() => { setVisited(true); setExpanded((value) => !value); }}>
         <span>{workLabel(run, elapsed)}</span>
         <ChevronRightIcon size={13} className={expanded ? "open" : ""} aria-hidden />
-        {endedAt && Number.isFinite(Date.parse(endedAt)) && <time className="turn-work-time" dateTime={endedAt} title={formatFullStamp(endedAt)}>{formatStamp(endedAt)}</time>}
       </button>
       {visited && <div className="turn-work-body" hidden={!expanded}>{earlier}{work.map(renderRow)}{details}</div>}
     </section>
     {between.filter(isCompaction).map(renderRow)}
-    {rows.slice(finalIndex).map(renderRow)}
+    {rows.slice(finalIndex, foldTail ? finalIndex + 1 : undefined).map(renderRow)}
   </>;
 }

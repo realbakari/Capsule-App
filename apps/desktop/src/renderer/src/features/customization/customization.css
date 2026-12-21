@@ -279,22 +279,6 @@ button.setting-source-chip:hover { border-color: var(--border-strong); color: va
   text-align: center;
 }
 
-/* Always allow on an approval card: the rule first, then where it applies. */
-.always-allow {
-  /* Below the card's buttons, whichever of them come after the toggle. */
-  order: 1;
-  flex-basis: 100%;
-  display: grid;
-  gap: 0.45rem;
-  padding: 0.6rem 0.7rem;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--text) 3%, transparent);
-}
-.always-allow-rule { margin: 0; color: var(--text-muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
-.always-allow-rule code { font-family: var(--mono); font-size: var(--text-2xs); color: var(--text); }
-.always-allow-choices { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-
 /* Settings → Agents → Permission rules, collapsed until opened. */
 .permission-rules > details > summary {
   display: flex;

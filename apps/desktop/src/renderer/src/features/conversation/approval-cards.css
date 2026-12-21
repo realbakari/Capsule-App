@@ -1,0 +1,156 @@
+.conversation-requests {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .75rem;
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  container-type: inline-size;
+}
+.approval-dock {
+  position: relative;
+  flex: none;
+  margin: 0 auto .625rem;
+  width: min(var(--chat-max), 100% - 3rem);
+}
+.approval-dock + .composer::before { display: none; }
+.approval-slot {
+  min-width: 0;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xl);
+  overflow-wrap: anywhere;
+}
+.approval-slot .question-card { margin: 0; border: none; box-shadow: none; }
+.approval-dock .approval-slot {
+  max-height: min(45dvh, 28rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.approval-heading {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .625rem .875rem;
+  min-height: 2.75rem;
+  background: var(--bg-elevated);
+  border-radius: inherit;
+}
+.conversation-approval { border-radius: inherit; }
+.approval-dock .approval-heading {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-right: .5rem;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.approval-heading > svg { color: var(--markdown-warning); flex: none; }
+.approval-heading strong { font-weight: var(--weight-semibold); text-wrap: balance; }
+.approval-heading bdi { font-size: var(--text-xs); color: var(--text-muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.approval-pager {
+  display: flex;
+  flex: none;
+  align-items: center;
+  margin-left: auto;
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+.approval-pager > button[data-page="previous"] svg { transform: rotate(180deg); }
+.approval-slot button:not(.question-card *) {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: var(--control-h-md);
+  min-width: var(--control-h-md);
+  padding: .3125rem .8125rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  font-weight: var(--weight-medium);
+  color: var(--text);
+  background-color: transparent;
+  transition: background-color 120ms ease, scale 120ms ease;
+}
+.approval-slot .approval-pager button, .approval-slot .approval-buttons button[aria-expanded] { padding: 0; }
+.approval-slot .approval-pager button { color: inherit; min-height: var(--control-h-sm); min-width: var(--control-h-sm); border-color: transparent; }
+.approval-slot button:not(:disabled, .question-card *):is(:hover, [aria-expanded="true"][aria-controls]) { background-color: var(--bg-hover); }
+.approval-slot button:not(:disabled):active { scale: .96; }
+.approval-slot button:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+.approval-slot button:disabled { opacity: var(--disabled-opacity); cursor: default; }
+.approval-body { display: grid; gap: .5rem; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.approval-body { padding: 0 .875rem; }
+.approval-body, .approval-more, .approval-readonly { user-select: text; }
+.approval-body :is(p, pre), .approval-more p, .approval-readonly, .approval-error { margin: 0; }
+.approval-reason, .approval-readonly, .approval-more p { color: var(--text-muted); text-wrap: pretty; }
+.approval-operation, .approval-preview pre, .approval-rules code {
+  display: block;
+  background: var(--bg);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  padding: .625rem .75rem;
+}
+.approval-slot :is(code, pre) {
+  display: block;
+  font: var(--text-xs)/1.6 var(--mono);
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+}
+.approval-slot mark {
+  font: var(--text-xs) var(--mono);
+  padding: 0 .125rem;
+  border-radius: .1875rem;
+  color: var(--text);
+  background: color-mix(in srgb, hsl(var(--warn)) 25%, transparent);
+}
+.approval-location { color: var(--text-muted); }
+.approval-preview summary { cursor: pointer; color: var(--text-muted); font-size: var(--text-xs); }
+.approval-preview[open] summary { margin-bottom: .375rem; }
+.approval-warning { display: flex; gap: .375rem; align-items: baseline; font-size: var(--text-xs); }
+.approval-warning svg { align-self: flex-start; flex: none; }
+.approval-readonly { padding: .75rem .875rem; }
+.approval-decisions { padding: 0; margin: 0; border: 0; min-width: 0; }
+.approval-buttons, .approval-more, .approval-rules > div {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+.approval-buttons { padding: .75rem .875rem; }
+.approval-buttons [role="status"] { margin-right: auto; color: var(--text-muted); font-size: var(--text-xs); }
+.approval-buttons [role="status"]:empty { display: none; }
+.approval-slot .approval-buttons .approval-once {
+  color: var(--accent-fg);
+  background-color: var(--accent);
+  border-color: transparent;
+}
+.approval-slot .approval-buttons .approval-once:not(:disabled):hover { background-color: color-mix(in srgb, var(--accent) 90%, var(--accent-fg)); }
+.approval-more, .approval-error {
+  border-top: 1px solid var(--border-color);
+  padding: .75rem .875rem;
+  font-size: var(--text-xs);
+}
+.approval-more { justify-content: flex-start; }
+.approval-more p, .approval-rules { width: 100%; }
+.approval-rules { display: grid; gap: .5rem; grid-template-columns: minmax(0, 1fr); }
+.approval-rules > div { justify-content: flex-start; }
+.approval-error { color: var(--red); }
+@container (max-width: 23rem) {
+  .approval-heading { flex-wrap: wrap; column-gap: .375rem; row-gap: .125rem; }
+  .approval-heading bdi { order: 1; width: 100%; padding-left: 1.4375rem; }
+  .approval-buttons, .approval-body { padding-inline: .625rem; }
+}
+@media (pointer: coarse) {
+  .approval-slot button:not(.question-card *) { min-height: 2.75rem; min-width: 2.75rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes approval-arrive { from { opacity: 0; transform: translateY(.25rem); } }
+  .approval-dock, .approval-more { animation: approval-arrive 150ms ease-out; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .approval-slot button:not(.question-card *) { transition: none; scale: none; }
+}

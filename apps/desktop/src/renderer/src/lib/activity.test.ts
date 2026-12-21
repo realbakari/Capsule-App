@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { RunEvent } from "@capsule/shared";
+import type { GitStatus, RunEvent } from "@capsule/shared";
 import {
   activityFromEvents,
   cleanActivityDetail,
@@ -353,6 +353,21 @@ describe("detailAddsSomething", () => {
 });
 
 describe("extractTouchedFiles", () => {
+  it("does not infer edits from replies, proposed actions, failed calls or operation names embedded in paths", () => {
+    expect(extractTouchedFiles([
+      event("assistant", "Updated src/example.ts", "1"),
+      event("approval.requested", "Delete file src/index.ts", "2"),
+      event("tool", "Read /tmp/form/project.ts", "3"),
+      event("tool.failed", "write_file failed.ts", "4"),
+    ], undefined, "/tmp")).toEqual([{ path: "form/project.ts", action: "read" }]);
+  });
+
+  it("keeps a structured read of a dirty file read-only", () => {
+    const read = { ...event("tool", "Read", "1"), data: { path: "src/file.ts", kind: "read" } };
+    expect(extractTouchedFiles([read], { files: [{ path: "src/file.ts", code: "M" }] } as GitStatus))
+      .toEqual([{ path: "src/file.ts", action: "read" }]);
+  });
+
   it("extracts created files from tool messages", () => {
     const events: RunEvent[] = [
       event("tool", "create_file capsule.json", "1"),

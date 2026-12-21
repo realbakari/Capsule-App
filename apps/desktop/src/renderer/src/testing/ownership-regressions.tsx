@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { DEFAULT_CAPSULE_SETTINGS, type Session } from "@capsule/shared";
 import { WorkspaceProvider, useWorkspace } from "../lib/workspace.js";
@@ -21,7 +21,11 @@ async function firstSend(host: HTMLElement, fail: boolean | "creation") {
   const original = window.capsule;
   const originalSetItem = Storage.prototype.setItem;
   let state!: ReturnType<typeof useWorkspace>;
-  function Capture() { state = useWorkspace(); return null; }
+  function Capture() {
+    const workspace = useWorkspace();
+    useLayoutEffect(() => { state = workspace; });
+    return null;
+  }
   const sessions: Session[] = [];
   let create!: () => void;
   let finish!: () => void;

@@ -43,6 +43,8 @@ describe("turn transcript", () => {
     const tool = row.tools[0]!;
     expect(toolObservationState(tool, { ...run, status: "completed" })).toBe("Completion not reported");
     expect(toolObservationState(tool, { ...run, status: "cancelled" })).toBe("Stopped");
+    expect(toolObservationState(tool, { ...run, status: "approval_required" })).toBe("Waiting");
+    expect(toolObservationState({ ...tool, status: "completed" }, { ...run, status: "approval_required" })).toBe("Completed");
     expect(toolObservationState(tool, run, true)).toBe("Stopping");
   });
   it("classifies tool kinds from the ACP kind and the title", () => {

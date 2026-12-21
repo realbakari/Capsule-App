@@ -5,6 +5,10 @@ send when something breaks.
 
 ## Troubleshooting
 
+On a failed or blocked turn, open **What the agent reported**. If the
+same event appears several times in a row, use **Show all occurrences**
+to see each timestamp. Collapse the repeats to get back to the next event.
+
 The first card shows the Capsule, Electron and macOS versions and whether the
 optional Gateway is connected. **Copy diagnostics** copies a report for a bug
 report: versions, connection state, timings, and Capsule's last 200 log lines.

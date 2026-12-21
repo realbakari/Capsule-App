@@ -140,6 +140,7 @@ export function toolObservationState(tool: ToolObservation, run: Run, stopping =
   if (run.status === "cancelled") return "Stopped";
   if (run.completedAt || ["completed", "failed", "blocked"].includes(run.status)) return "Completion not reported";
   if (stopping) return "Stopping";
+  if (run.status === "approval_required") return "Waiting";
   return tool.status === "running" ? "Running" : tool.status === "waiting" ? "Waiting" : "Reported";
 }
 

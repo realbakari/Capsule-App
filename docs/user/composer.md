@@ -376,12 +376,27 @@ A failed turn shows its reason with **Retry**. If the agent needs signing in,
 **Open Agents** takes you there. If the agent stopped partway through a reply,
 the reply stays, with a note that it stopped before finishing. A turn cut off
 because Capsule quit, or one that finished without replying, offers **Send
-again**. When the agent is waiting on more than one approval or question,
-each gets its own card, oldest first, and **Scroll to end** says how many
-are waiting. While you decide on an approval, its buttons wait for your first
-choice to go through.
+again**.
+
+## Answer a request
+
+An approval or question stays above the message box while you read earlier
+messages. Collapse the card to make room for your draft. Expand it to answer.
+When several requests arrive, the arrows beside the count move between them.
+You can answer them in any order without losing an unfinished answer.
+
+**Approve once** and **Deny** apply only to the request on screen. Open
+**More approval options** for **Deny and reply** or to review a longer
+permission. Press Escape to close the options without choosing one.
+If the answer fails, the card shows the error and lets you retry.
 
 ## Read activity accurately
+
+While an agent works, the elapsed time appears above its updates. When
+the agent needs your answer, the request card replaces the timer. Check
+context usage in the ring beside Send. Once the turn ends, expand the time
+row for progress and tool activity, including tools that finished after
+the reply. Hover over that row to see when the turn ended.
 
 Expand the activity row to see its steps and, when the project has a saved
 check or the turn has a result, **Verification**. Collapsing it preserves your
@@ -461,7 +476,7 @@ neutral, then turns amber and red as the context fills. Its card says so and off
 conversation** beside **Compact conversation**: compact to keep going on the
 same task, start fresh for something unrelated. `/compact` compacts at any time.
 
-The empty composer reads "Ask anything. @ files, $ skills, / commands". While a
+The empty composer reads "Ask anything". Type @ for files, $ for skills or / for commands. While a
 turn is running it says what sending does instead: "Queue a follow-up" or, when
 the next message will steer the turn, "Steer this turn".
 
@@ -684,12 +699,19 @@ available.
 
 ## Stash a prompt
 
-Press `⌘S` while the composer contains text or attachments to move that draft
-into the prompt stash. Type `/stash` to restore or delete a stash. When the
-composer is empty, `⌘S` opens the stash instead.
+Press `⌘S` on Mac or `Ctrl+S` on Windows to save the current draft for later.
+A bookmark beside Attach shows how many prompts you’ve saved. Open it,
+type `/stash`, or use the shortcut again with an empty composer.
 
-The most recent 20 stashes are kept locally. Restoring a stash removes it from
-the stash list and puts its text, attachments and selected skill back in the composer.
+Search by prompt, project, skill, or filename. Press Enter to restore the
+first match, or use the arrow keys to choose a different one. If you already
+have a draft, choose **Stash draft** first. Restoring moves the message,
+attachments, and skill back into the composer without sending anything.
+
+The stash holds the 20 most recent drafts on this device. If the list is
+full, saving a new draft with the shortcut drops the oldest. To free a slot
+yourself, use the trash button and confirm **Delete**. Prompts marked
+**Until the app closes** are temporary.
 
 ## Thread agents
 

@@ -1,5 +1,6 @@
 import type { TouchedFile } from "../../lib/activity";
 import { useState } from "react";
+import { ChevronRightIcon } from "../shell/icons";
 import { useSavedDiffPreview, type SavedPatchReader } from "./SavedDiffPreview";
 
 const COLLAPSED_LIMIT = 5;
@@ -25,11 +26,12 @@ function splitPath(path: string): { dir: string; name: string } {
  * A saved turn's outcome. Its owner supplies both data and actions, so this
  * card cannot silently select another run or discard today's working tree.
  */
-export function ChangedFilesCard({ files, patch, loadPatch, filesTruncated, onOpenDiff, onRestore }: {
+export function ChangedFilesCard({ files, patch, loadPatch, filesTruncated, diffOpen, onOpenDiff, onRestore }: {
   files: TouchedFile[];
   patch?: string;
   loadPatch?: SavedPatchReader;
   filesTruncated?: boolean;
+  diffOpen?: boolean;
   onOpenDiff?: (path?: string) => void;
   onRestore?: () => void;
 }) {
@@ -70,82 +72,79 @@ export function ChangedFilesCard({ files, patch, loadPatch, filesTruncated, onOp
         * commits had been made outside the app in between. The measurement is
         * worth keeping; the claim that the agent made it was not.
         */}
-      <FileControl
-        className="changed-files-head"
-        onClick={() => onOpenDiff?.()}
-        title={
-          onOpenDiff
-            ? "View the saved diff for this point in the thread"
-            : "Everything that changed in the project between the previous turn and this one"
-        }
-      >
-        <span className="changed-files-count">
-          {filesTruncated ? "Showing " : ""}{files.length} {files.length === 1 ? "file" : "files"} changed
-          <span className="changed-files-scope"> since the previous turn</span>
-        </span>
-        {/* Binary files carry no line stats, so the totals can be absent even
-            when files did change. Showing nothing beats showing a fake 0. */}
-        {totals.counted && (
-          <span className="diffstat">
-            <span className="added">+{totals.added}</span>
-            <span className="removed">−{totals.removed}</span>
+      <details onToggle={event => { if (!event.currentTarget.open) close(); }}>
+        <summary className="changed-files-head" title="Changes since the previous turn, including edits made outside the agent">
+          <ChevronRightIcon size={14} aria-hidden />
+          <span className="changed-files-count">
+            {filesTruncated ? "Showing " : ""}{files.length} {files.length === 1 ? "file" : "files"} changed
+            <span className="changed-files-scope"> since the previous turn</span>
           </span>
-        )}
-      </FileControl>
-      <ul className="changed-files-list">
-        {shown.map((file) => (
-          <li key={file.path}>
-            <FileControl className="changed-file-row" {...triggerProps(file)} onClick={() => { close(); onOpenDiff?.(file.path); }}
-              aria-label={`${file.path} — ${file.action}${onOpenDiff ? ". Preview saved changes" : ""}`} title={onOpenDiff ? undefined : `${file.path} — ${file.action}`}>
-              <span className={`change-code ${file.action}`} aria-hidden>
-                {file.action === "created" ? "+" : file.action === "deleted" ? "−" : "M"}
-              </span>
-              <span className="change-path">
-                <span className="change-dir">{splitPath(file.path).dir}</span>
-                <span className="change-name">{splitPath(file.path).name}</span>
-              </span>
-              {typeof file.added === "number" && (
-                <span className="diffstat">
-                  <span className="added">+{file.added}</span>
-                  <span className="removed">−{file.removed ?? 0}</span>
+          {/* Binary files carry no line stats, so the totals can be absent even
+              when files did change. Showing nothing beats showing a fake 0. */}
+          {totals.counted && (
+            <span className="diffstat">
+              <span className="added">+{totals.added}</span>
+              <span className="removed">−{totals.removed}</span>
+            </span>
+          )}
+        </summary>
+        <ul className="changed-files-list">
+          {shown.map((file) => (
+            <li key={file.path}>
+              <FileControl className="changed-file-row" {...triggerProps(file)} onClick={() => { close(); onOpenDiff?.(file.path); }}
+                aria-label={`${file.path} — ${file.action}${onOpenDiff ? ". Preview saved changes" : ""}`} title={onOpenDiff ? undefined : `${file.path} — ${file.action}`}>
+                <span className={`change-code ${file.action}`} aria-hidden>
+                  {file.action === "created" ? "+" : file.action === "deleted" ? "−" : "M"}
                 </span>
-              )}
-            </FileControl>
-          </li>
-        ))}
-      </ul>
-      {preview}
-      {/*
-        * One footer, not two. "Show 6 more" and "Restore this turn" were
-        * stacked full-width bars below the list — two rows of chrome under
-        * five rows of content, and the reader's next move buried under the
-        * destructive one.
-        */}
-      {(hidden > 0 || expanded || onRestore) && (
-        <div className="changed-files-actions">
-          {hidden > 0 ? (
-            <button className="ghost" type="button" onClick={() => setExpanded(true)}>
-              Show {hidden} more
-            </button>
-          ) : expanded && files.length > COLLAPSED_LIMIT ? (
-            <button className="ghost" type="button" onClick={() => setExpanded(false)}>
-              Show less
-            </button>
-          ) : (
-            <span />
-          )}
-          {onRestore && (
-            <button
-              type="button"
-              className="ghost"
-              onClick={onRestore}
-              title="Choose what to restore from this turn, and compare first"
-            >
-              Restore this turn…
-            </button>
-          )}
-        </div>
-      )}
+                <span className="change-path">
+                  <span className="change-dir">{splitPath(file.path).dir}</span>
+                  <span className="change-name">{splitPath(file.path).name}</span>
+                </span>
+                {typeof file.added === "number" && (
+                  <span className="diffstat">
+                    <span className="added">+{file.added}</span>
+                    <span className="removed">−{file.removed ?? 0}</span>
+                  </span>
+                )}
+              </FileControl>
+            </li>
+          ))}
+        </ul>
+        {preview}
+        {/*
+          * One footer, not two. "Show 6 more" and "Restore this turn" were
+          * stacked full-width bars below the list — two rows of chrome under
+          * five rows of content, and the reader's next move buried under the
+          * destructive one.
+          */}
+        {(hidden > 0 || expanded || onRestore) && (
+          <div className="changed-files-actions">
+            {hidden > 0 ? (
+              <button className="ghost" type="button" onClick={() => setExpanded(true)}>
+                Show {hidden} more
+              </button>
+            ) : expanded && files.length > COLLAPSED_LIMIT ? (
+              <button className="ghost" type="button" onClick={() => setExpanded(false)}>
+                Show less
+              </button>
+            ) : (
+              <span />
+            )}
+            {onRestore && (
+              <button
+                type="button"
+                className="ghost"
+                onClick={onRestore}
+                title="Choose what to restore from this turn, and compare first"
+              >
+                Restore this turn…
+              </button>
+            )}
+          </div>
+        )}
+      </details>
+      {onOpenDiff && !diffOpen && <button type="button" className="changed-files-diff" onClick={() => { close(); onOpenDiff(); }}
+        title="View the saved diff for this turn">View diff</button>}
     </div>
   );
 }

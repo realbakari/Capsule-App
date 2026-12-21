@@ -54,9 +54,10 @@ export function TurnOutcome({ run, cwd, onRestore }: { run: Run; cwd?: string; o
         key={key}
         files={outcome.files}
         patch={outcome.patch}
+        diffOpen={showDiff}
         loadPatch={outcome.saved ? readPatch : undefined}
         filesTruncated={outcome.filesTruncated}
-        onOpenDiff={outcome.saved || outcome.patch ? (path) => { setSelectedPath(path); setShowDiff(path ? true : !showDiff); } : undefined}
+        onOpenDiff={outcome.saved || outcome.patch ? (path) => { setSelectedPath(path); setShowDiff(true); } : undefined}
         onRestore={run.checkpointRef ? onRestore : undefined}
       />}
       {showDiff && (outcome?.saved || outcome?.patch) && (

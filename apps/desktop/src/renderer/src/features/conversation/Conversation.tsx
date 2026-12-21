@@ -4,7 +4,6 @@ import type { ChatMessage, Run } from "@capsule/shared";
 import { harnessDisplayName } from "../../lib/harness";
 import { useMarkThreadViewed } from "../../lib/thread-triage";
 import { QuoteSelection } from "./QuoteSelection";
-import { formatTokens, type ContextUsage } from "../../lib/context-window";
 import { AlertTriangleIcon, ChevronDownIcon, DiffIcon, FileIcon, HistoryIcon, MessageSquarePlusIcon, SparkIcon, TerminalIcon, XIcon } from "../shell/icons";
 import { RunElapsed } from "./RunElapsed";
 import { ThreadFind } from "./ThreadFind";
@@ -174,31 +173,15 @@ const FORCE_STOP = {
   none: { label: "Stop waiting", detail: "The Gateway runs this agent, so Capsule can't end it from here." },
 } as const;
 
-/**
- * Elapsed time for the running turn, ticking once a second.
- *
- * The interval is cleared with the component: a timer left running behind a
- * closed thread repaints the whole transcript every second for nothing.
- */
-/**
- * One line for a turn in flight: how long, how much, and what it is doing.
- *
- * These three facts were all in the app and none of them together — the clock
- * beside the word "Working", the token count inside a ring's tooltip, and what
- * the agent was actually doing further down the work log. Waiting is the whole
- * experience of a slow turn, and this is the line someone watches while it
- * happens. When Stop goes unanswered, it says so and offers Force stop.
- */
+/** Keep a single clock above live work. The composer owns context usage. */
 function TurnStatusLine({
   run,
   agentName,
-  usage,
   activity,
   stopping,
 }: {
   run: Run;
   agentName: string;
-  usage?: ContextUsage;
   activity?: string;
   stopping?: boolean;
 }) {
@@ -222,19 +205,8 @@ function TurnStatusLine({
   return (
     <div className="turn-status" role={stuck ? "alert" : undefined}>
       <span className={stuck ? "turn-status-stuck" : undefined}>{stuck ? "Not responding to Stop" : stopping ? "Stopping" : run.status === "running" ? "Working" : runActivityLabel(run, false, asking)}</span>
-      {run.createdAt && <><span>for</span><RunElapsed startedAt={run.createdAt} /></>}
-      {usage ? (
-        <>
-          <span className="turn-status-dot" aria-hidden>·</span>
-          <span
-            className="turn-status-tokens"
-            title={`${formatTokens(usage.used)} of ${formatTokens(usage.limit)} context`}
-          >
-            {formatTokens(usage.used)} tokens
-          </span>
-        </>
-      ) : null}
-      {!asking && <>
+      {run.createdAt && run.status !== "approval_required" && <><span>for</span><RunElapsed startedAt={run.createdAt} /></>}
+      {(stuck || (!asking && run.status !== "approval_required")) && <>
         <span className="turn-status-dot" aria-hidden>·</span>
         <span className="turn-status-state" title={state}>{stuck ? force.detail : activity?.trim() || `Waiting for ${agentName}`}</span>
       </>}
@@ -289,7 +261,6 @@ export function Conversation() {
     agentId,
     activeRun: workspaceActiveRun,
     harnesses,
-    contextUsage,
     steps,
     events: workspaceEvents,
     pendingApproval,
@@ -390,7 +361,6 @@ export function Conversation() {
   const retryHistory = () => { if (session) void loadSession(session.id).catch(() => { /* History owns its error state. */ }); };
   const [errorExpanded, setErrorExpanded] = useState(false);
   const turnOutcomes = useMemo(() => outcomesByTurn(turns, runs, session?.id, project?.id), [turns, runs, session?.id, project?.id]);
-  const summaryRun = [activeRun, ...(hasNewerMessages ? [] : runs)].find((run) => run && run.sessionId === session?.id && run.projectId === project?.id);
   /* Settings › reasoning: hidden keeps thoughts out of the work log too. */
   const reasoning = projectSettings?.reasoningSummary;
   const transcripts = useMemo(() => {
@@ -569,9 +539,17 @@ export function Conversation() {
 
   const scroller = useRef<HTMLDivElement>(null);
   const endSpace = useRef<HTMLDivElement>(null);
-  // Oldest first, so the stack reads in the order the agent asked.
+  // Page through requests in the order the agent asked.
   const threadRequests = useMemo(() => pendingApprovals.filter((request) => runs.some((run) => run.id === request.runId))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [pendingApprovals, runs]);
+  // A pending card already explains the pause. Stop recovery must remain reachable.
+  const showClock = activeRun && (stoppingRunIds?.includes(activeRun.id) || !threadRequests.some(request => request.runId === activeRun.id));
+  const inlineTools = !!activeTurnId && transcripts.get(activeTurnId)?.hasActivity;
+  // Tool rows already have their own disclosure. Only add a second one for
+  // work that isn't available there, such as files or recorded reasoning.
+  const showLog = touchedFiles.length > 0 || steps.some(step =>
+    step.status === "error" || step.body || (!inlineTools && step.id.startsWith("work:")) ||
+    (!step.id.startsWith("work:") && step.id !== "message" && step.detail));
   const latestRun = useMemo(() => runs.reduce<Run | undefined>((latest, run) => !latest || run.createdAt > latest.createdAt ? run : latest, undefined), [runs]);
   const announced = useMemo(() => ({
     threadId: session?.id,
@@ -766,9 +744,9 @@ export function Conversation() {
                           /* Rewinding or forking needs a settled conversation on this computer. */
                           onRewind={activeRun || api.isDesktop === false ? undefined : rewindFrom}
                           onTurnAction={branching.writable && !activeRun ? turnAction : undefined} />
-                        {turn.id === activeTurnId && message === turn.prompt && activeRun && <TurnStatusLine
+                        {turn.id === activeTurnId && message === turn.prompt && activeRun && showClock && <TurnStatusLine
                           run={activeRun} agentName={harnessDisplayName(harnesses, session?.harnessId, "the agent")}
-                          usage={contextUsage} activity={liveActivity} stopping={stoppingRunIds?.includes(activeRun.id)} />}
+                          activity={liveActivity} stopping={stoppingRunIds?.includes(activeRun.id)} />}
                     </>;
                     }}
                   </TurnTranscript>
@@ -786,7 +764,7 @@ export function Conversation() {
                       {/* The log of a normal turn sits inside its "Worked for" fold. It
                           stays its own row only where the turn went wrong or left no
                           answer, which is when someone needs it. */}
-                      {(run.status === "failed" || run.status === "blocked" || !turn.messages.some((message) => message.role === "assistant")) && run.id !== (activeRun ? summaryRun?.id : undefined) && <RunSummary run={run} label="Turn details">
+                      {(run.status === "failed" || run.status === "blocked" || !turn.messages.some((message) => message.role === "assistant")) && run.id !== activeRun?.id && <RunSummary run={run} label="Turn details">
                         {(run.status === "failed" || run.status === "blocked") && <RunEventLog runId={run.id} />}
                         <TurnVerification run={run} />
                       </RunSummary>}
@@ -797,14 +775,9 @@ export function Conversation() {
               }</VirtualTurns>
             </>
           )}
-          {/* The work log belongs to the turn, not to the moment it is running.
-              It used to be mounted on activeRun alone, so the record of what
-              the agent did — every command, every file — disappeared the
-              instant the turn finished, and the only way back to it was to
-              start another one. */}
-          {summaryRun && activeRun && (
+          {activeRun && (showLog || (showClock && !activeTurnId)) && (
             <div className="msg active-run-msg">
-              {activeRun && !activeTurnId ? (
+              {showClock && !activeTurnId ? (
                 <TurnStatusLine
                   run={activeRun}
                   agentName={harnessDisplayName(
@@ -812,17 +785,16 @@ export function Conversation() {
                     session?.harnessId,
                     agents.find((item) => item.id === agentId)?.name ?? "the agent",
                   )}
-                  usage={contextUsage}
                   activity={liveActivity}
                   stopping={stoppingRunIds?.includes(activeRun.id)}
                 />
               ) : null}
-              <RunSummary
-                key={summaryRun?.id}
-                label={[...transcripts.values()].some((item) => item.run.id === summaryRun.id && item.hasActivity) ? "Turn details" : `${events.some((event) => event.data?.earlierEvents) ? "Recent activity · " : ""}${summariseWork(steps).label}`}
-                run={summaryRun}
+              {showLog && <RunSummary
+                key={activeRun.id}
+                label={inlineTools ? "Turn details" : `${events.some((event) => event.data?.earlierEvents) ? "Recent activity · " : ""}${summariseWork(steps).label}`}
+                run={activeRun}
                 stopping={Boolean(activeRun && stoppingRunIds?.includes(activeRun.id))}
-                asking={Boolean(pendingApproval?.runId === summaryRun?.id && pendingApproval?.details?.questions?.length)}
+                asking={Boolean(pendingApproval?.runId === activeRun.id && pendingApproval?.details?.questions?.length)}
                 touchedFiles={touchedFiles}
                 onOpenFile={openAttachment}
               >
@@ -838,8 +810,8 @@ export function Conversation() {
                   />
                 )}
                 <div className="progress">
-                  {steps.map((step) => (
-                    <div key={step.id}>
+                  {steps.map((step, index) => (
+                    <div key={`${step.id}-${index}`}>
                       <div className={`step ${step.status}`}>
                         <span className="glyph">
                           {step.status === "error" ? "✕" : step.status === "complete" ? "✓" : "●"}
@@ -866,11 +838,7 @@ export function Conversation() {
                 </div>
                 {/* Full history and checks share one expansion, not three cards. */}
                 {events.some((event) => event.data?.earlierEvents) && <p className="faint">Showing recent activity only.</p>}
-                {summaryRun && <>
-                  {(summaryRun.status === "failed" || summaryRun.status === "blocked") && <RunEventLog runId={summaryRun.id} />}
-                  <TurnVerification run={summaryRun} />
-                </>}
-              </RunSummary>
+              </RunSummary>}
             </div>
           )}
           <PlanHandoff />
@@ -934,7 +902,6 @@ export function Conversation() {
               </button>
             </div>
           ) : null}
-          <ApprovalCards requests={threadRequests} session={session} readOnly={readOnlyViewer} />
           {session && <ShelfNote session={session} />}
           <div ref={endSpace} className="thread-end-space" aria-hidden />
 
@@ -959,11 +926,14 @@ export function Conversation() {
               if (node) node.scrollTop = node.scrollHeight;
             }}
           >
-            <span>{threadRequests.length > 1 ? `${threadRequests.length} requests waiting` : threadRequests[0]?.details?.questions?.length ? "Question waiting" : threadRequests.length ? "Approval waiting" : "Scroll to end"}</span>
+            <span>Scroll to end</span>
             <ChevronDownIcon size={14} aria-hidden />
           </button>
         )}
       </div>
+      {threadRequests.length > 0 && <ViewErrorBoundary compact label="Requests">
+        <ApprovalCards key={session?.id} docked requests={threadRequests} session={session} readOnly={readOnlyViewer} />
+      </ViewErrorBoundary>}
       <ViewErrorBoundary compact label="Composer">
         <Composer awayFromLatest={!stick && visibleMessageCount > 0} />
       </ViewErrorBoundary>

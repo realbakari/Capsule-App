@@ -51,7 +51,7 @@ export async function runComposerKeyboardRegressions(host: HTMLElement, base: Re
   const api = { ...(base.api as object), isDesktop: true };
   window.capsule = { ...api, homeDir: "/Users/test" } as unknown as typeof window.capsule;
   const fixture = {
-    ...base, api, messages, queue: [], harnesses: [], harnessStatuses: {}, attachments: [], skillId: undefined, setSkillId: () => {},
+    ...base, api, messages, promptStashes: [], queue: [], harnesses: [], harnessStatuses: {}, attachments: [], skillId: undefined, setSkillId: () => {},
     settings: { ...(base.settings as object), composerPrompts: [{ name: "Greet", prompt: "Say hello to the team" }] },
     send: async () => { sent.push((window.testWorkspace.draft as string) ?? ""); return true; },
     stopRun: async () => { stops.push("stop"); },
@@ -73,6 +73,34 @@ export async function runComposerKeyboardRegressions(host: HTMLElement, base: Re
     await until(() => field().value === "/gre", "⌘Z after a menu pick gives back what was typed");
     clear();
     await until(() => field().value === "", "draft cleared");
+
+    // A saved prompt can be found without replacing a draft or sending it.
+    const restored: string[] = [];
+    root.render(<Fixture base={{ ...fixture, promptStashes: [
+      { id: "a", prompt: "Review the API", attachments: [] },
+      { id: "b", prompt: "Check the cart", attachments: [] },
+    ], restorePromptStash: (id: string) => restored.push(id) }} />);
+    await until(() => document.querySelector(".stash-trigger"), "stash appears with saved prompts");
+    typeKeys("unfinished");
+    await until(() => field().value === "unfinished", "draft exists");
+    document.querySelector<HTMLButtonElement>(".stash-trigger")!.click();
+    await until(() => document.activeElement?.matches(".stash-search input"), "stash search focused");
+    assert(document.querySelector<HTMLButtonElement>(".composer-stash-restore")?.disabled, "Restore could overwrite the draft");
+    key("Escape");
+    clear();
+    await until(() => field().value === "" && !document.querySelector(".stash-panel"), "stash dismissed");
+    typeKeys("/stash");
+    await until(() => options()[0] === "/stash", "slash stash available");
+    key("Enter");
+    await until(() => document.activeElement?.matches(".stash-search input") && field().value === "", "slash stash focused");
+    assert(document.execCommand("insertText", false, "cart"), "Search rejected input");
+    await until(() => document.querySelectorAll(".composer-stash-restore").length === 1, "stash filtered");
+    document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await until(() => restored[0] === "b" && field().value === "Check the cart" && document.activeElement === field(), "restore and refocus");
+    assert(!sent.length, "Searching the stash sent a message");
+    clear();
+    root.render(<Fixture base={fixture} />);
+    await until(() => !document.querySelector(".stash-trigger"), "empty stash has no badge");
 
     // A pasted path is not a command, and Enter with nothing to pick sends.
     typeKeys("/Users/me/app.log");

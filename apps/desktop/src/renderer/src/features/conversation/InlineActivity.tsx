@@ -64,6 +64,7 @@ export function InlineActivity({ tools, run, stopping, onOpenFile }: { tools: To
   // The summary already counts failures per kind ("ran 2 commands (1 failed)"); the
   // whole-row state says Failed only when nothing in the run succeeded.
   const state = active ? toolObservationState(active, run, stopping) : failedCount === tools.length ? "Failed" : pending ? toolObservationState(pending, run, stopping) : "Completed";
+  const paused = state === "Waiting" && run.status === "approval_required";
   const kinds = toolKindOrder(active ? [active, ...tools] : tools);
   return <div className="inline-activity" data-state={state}>
     <button type="button" className="inline-activity-toggle" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
@@ -71,12 +72,12 @@ export function InlineActivity({ tools, run, stopping, onOpenFile }: { tools: To
         {kinds.slice(0, 3).map((kind) => <ToolKindIcon key={kind} kind={kind} />)}
       </span>
       {kinds.length > 3 && <span className="inline-activity-overflow" title={`${kinds.length} tool categories`}>+{kinds.length - 3}</span>}
-      <span className="inline-activity-summary">{summarizeToolRun(tools)}</span>
-      {active && tools[0] ? <RunElapsed startedAt={tools[0].timestamp} className="inline-activity-elapsed" /> : null}
-      <StateLabel state={state} />
+      <span className="inline-activity-summary">{paused ? "Awaiting approval" : summarizeToolRun(tools)}</span>
+      {active && !paused && tools[0] ? <RunElapsed startedAt={tools[0].timestamp} className="inline-activity-elapsed" /> : null}
+      {!paused && <StateLabel state={state} />}
       <ChevronRightIcon size={12} className={open ? "open" : ""} aria-hidden />
     </button>
-    {!open && active && <div className="inline-activity-current">
+    {!open && !paused && active && <div className="inline-activity-current">
       <button type="button" className="activity-step-toggle" aria-expanded={false}
         onClick={() => { setExpandedToolId(hasToolDetails(active) ? active.id : undefined); setOpen(true); }}>
         <ToolKindIcon kind={active.kind} /><span className="activity-step-title" title={active.title}>{active.title}</span>

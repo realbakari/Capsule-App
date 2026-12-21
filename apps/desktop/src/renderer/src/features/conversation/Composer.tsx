@@ -1,3 +1,4 @@
+import { SkillMark } from "../library/SkillMark";
 import { contextTone } from "../../lib/context-window";
 import { formatUserError } from "../../lib/errors";
 import { agentControls, reportedAgentControls, harnessCapabilities, nextFavoriteModel, planModeSupport, withoutPlanChoice, type PlanRoute } from "@capsule/shared";
@@ -33,6 +34,7 @@ import { WorktreeBasePicker } from "../worktree-base/WorktreeBasePicker";
 import { MenuSelect } from "../shell/MenuSelect";
 import {
   ArrowUpIcon,
+  BookmarkIcon,
   CheckIcon,
   ClockIcon,
   FileIcon,
@@ -44,6 +46,7 @@ import {
   XIcon,
 } from "../shell/icons";
 import { ComposerMenu, detectTrigger, type SuggestItem } from "./ComposerMenu";
+import { StashPanel } from "./StashPanel";
 import { ComposerTasks } from "./ComposerTasks";
 import { QueuedPrompts } from "./QueuedPrompts";
 import { recallablePrompts } from "../../lib/prompt-queue";
@@ -52,7 +55,7 @@ import { composerPlaceholder, shouldRestComposer } from "../../lib/composer-rest
 import { composerPrimaryAction, PRIMARY_ACTION_LABELS } from "../../lib/composer-primary-action";
 import { openComposerControl } from "../../lib/composer-controls";
 import { COMMAND_SOURCE_LABELS, commandDetail, commandInDraft } from "../../lib/commands";
-import { INSERT_COMMAND_EVENT, KEY_COMMAND_EVENT, shortcutLabel } from "../../lib/keybindings";
+import { INSERT_COMMAND_EVENT, KEY_COMMAND_EVENT, isMac, shortcutLabel } from "../../lib/keybindings";
 import { rankGrouped } from "../../lib/composer-rank";
 import { isNarrow } from "../../lib/narrow";
 import { tasksFromRunEvents } from "@capsule/shared";
@@ -69,7 +72,7 @@ import { carriesFileRow, fileRowMention, readFileRowDrag } from "../shell/file-r
 function slashCommands(input: {
   /* Skills belong in this menu too: $ was the only way to reach one, and the
      only thing that ever said so was a legend under the composer. */
-  skills: Array<{ id: string; name: string }>;
+  skills: Array<Pick<import("@capsule/shared").Skill, "id" | "name" | "provider">>;
   setSkillId: (id: string) => void;
   createTask: () => void;
   chooseModel: () => void;
@@ -77,7 +80,6 @@ function slashCommands(input: {
   plan?: { on: boolean; toggle: () => void };
   /** Absent when the agent offers no compact command. */
   compact?: () => void;
-  openStash: () => void;
   /** Absent when there is no project folder to write AGENTS.md into. */
   init?: () => void;
   templates: Array<{ template: PromptTemplate; scope: "Project" | "Personal" }>;
@@ -89,7 +91,7 @@ function slashCommands(input: {
     { id: "model", label: "/model", detail: "Choose the agent, model and effort", run: input.chooseModel },
     ...(input.plan ? [{ id: "plan", label: "/plan", detail: input.plan.on ? "Turn off plan mode" : "Plan the next turn before changing files", run: input.plan.toggle }] : []),
     ...(input.compact ? [{ id: "compact", label: "/compact", detail: "Ask the agent to summarize its context into less", run: input.compact }] : []),
-    { id: "stash", label: "/stash", detail: "Restore a stashed prompt. ⌘S stashes the draft", run: input.openStash },
+    { id: "stash", label: "/stash", detail: `Find saved drafts. ${isMac() ? "⌘S" : "Ctrl+S"} stashes the current draft` },
     ...input.templates.map(({ template, scope }) => ({
       id: `template-${scope}-${template.name}`,
       label: templateCommand(template),
@@ -98,6 +100,7 @@ function slashCommands(input: {
       ...(templateVariables(template.prompt).length ? { run: () => input.useTemplate(template) } : { insert: template.prompt }),
     })),
     ...input.skills.map((skill) => ({
+      icon: <SkillMark skill={skill} />,
       id: `skill-${skill.id}`,
       label: `/${skill.name.toLowerCase().replace(/\s+/gu, "-")}`,
       detail: `Use the ${skill.name} skill`,
@@ -161,14 +164,13 @@ export function Composer({
     setWorkspaceMode,
     events,
     attachments,
-    promptStashes,
+    promptStashes = [],
     pickAttachments,
     attachClipboardImage,
     attachFiles,
     removeAttachment,
     stashCurrentPrompt,
     restorePromptStash,
-    deletePromptStash,
     turnMode,
     setTurnMode,
     favoriteModels,
@@ -206,6 +208,7 @@ export function Composer({
   const selectionScope = JSON.stringify([projectId, session?.id, draft]);
   const selectionScopeRef = useRef(selectionScope);
   selectionScopeRef.current = selectionScope;
+  const [stashOpen, setStashOpen] = useState(false);
   const [pendingSelection, setPendingSelection] = useState<{ scope: string; position: number }>();
   useLayoutEffect(() => {
     if (!pendingSelection) return;
@@ -213,12 +216,12 @@ export function Composer({
     // animation frame can run first under load and then lose the selection.
     if (pendingSelection.scope === selectionScope) {
       // A source that opened its own picker or form keeps the focus it took.
-      if (!contextPicker && !template) textareaRef.current?.focus();
+      if (!contextPicker && !template && !stashOpen) textareaRef.current?.focus();
       textareaRef.current?.setSelectionRange(pendingSelection.position, pendingSelection.position);
       setCaret(pendingSelection.position);
     }
     setPendingSelection(undefined);
-  }, [pendingSelection, selectionScope, contextPicker, template]);
+  }, [pendingSelection, selectionScope, contextPicker, template, stashOpen]);
   /* A key bound to `command:<name>` puts the command in the draft, as picking it from the `/` menu does. */
   useEffect(() => {
     const insert = (event: Event) => {
@@ -273,7 +276,6 @@ export function Composer({
     harnessLive ? session?.harnessId === agentId ? models?.currentModelId ?? harnessStatus?.parsed?.model ?? session.modelOverride ?? "" : ""
       : draftConfiguration.model ?? models?.currentModelId ?? "";
 
-  const [stashOpen, setStashOpen] = useState(false);
   /* When something last used an Escape to close itself, by the event clock. */
   const lastDismissal = useRef(Number.NEGATIVE_INFINITY);
   useEffect(() => {
@@ -317,7 +319,7 @@ export function Composer({
     document.addEventListener("pointerdown", close);
     return () => document.removeEventListener("pointerdown", close);
   }, [menuOpen]);
-  useEffect(() => { setPicker(undefined); setPickerQuery(""); setMenuDismissed(true); setContextPicker(undefined); setTemplate(undefined); }, [projectId, session?.id]);
+  useEffect(() => { setPicker(undefined); setPickerQuery(""); setMenuDismissed(true); setContextPicker(undefined); setTemplate(undefined); setStashOpen(false); }, [projectId, session?.id]);
 
   useLayoutEffect(() => {
     const el = textareaRef.current;
@@ -385,7 +387,6 @@ export function Composer({
         chooseModel: () => { const reason = openComposerControl("model"); if (reason) workspace.setNotice(reason); },
         plan: readOnlyViewer ? undefined : { on: turnMode === "plan", toggle: toggleTurnMode },
         compact: compactCommand && !readOnlyViewer ? () => void runAgentCommand(compactCommand) : undefined,
-        openStash: () => setStashOpen(true),
         init: projectId && folderPath ? () => void runInit() : undefined,
         templates,
         useTemplate: setTemplate,
@@ -419,6 +420,7 @@ export function Composer({
           id: item.id,
           label: item.name,
           detail: item.description,
+          icon: <SkillMark skill={item} />,
           badge: skillSource(item),
           kind: "skill" as const,
           run: () => setSkillId(item.id),
@@ -532,6 +534,8 @@ export function Composer({
       if (selectionScopeRef.current !== selectionScope) return;
       const position = !picker && trigger ? trigger.start + (item.insert?.length ?? 0) : caret;
       const nextDraft = !picker && trigger ? editDraft(trigger.start, caret, item.insert ?? "") : draft;
+      // Clear /stash before moving focus to search, or the native edit dismisses the panel.
+      if (trigger?.kind === "slash" && item.id === "stash") setStashOpen(true);
       setPicker(undefined);
       setMenuDismissed(true);
       setPendingSelection({ scope: JSON.stringify([projectId, session?.id, nextDraft]), position });
@@ -839,6 +843,7 @@ export function Composer({
           rows={1}
           value={draft}
           aria-label="Message"
+          aria-description="Use @ for files, $ for skills and / for commands."
           aria-autocomplete="list"
           aria-haspopup="listbox"
           aria-expanded={!picker && menuOpen}
@@ -859,6 +864,7 @@ export function Composer({
             if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === "v") inlinePasteUntil.current = Date.now() + 2000;
             if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
               event.preventDefault();
+              if (event.repeat || dictation.active) return;
               if (draft.trim() || attachments.length > 0 || skillId) {
                 stashCurrentPrompt();
                 setStashOpen(false);
@@ -1003,48 +1009,19 @@ export function Composer({
             {resolver.pending.map((item) => <PendingChip key={item.id} item={item} onDismiss={() => resolver.dismiss(item.id)} />)}
           </div>
         )}
-        {stashOpen && (
-          <div className="composer-stash" role="dialog" aria-label="Stashed prompts" onKeyDown={(event) => {
-            if (event.key !== "Escape") return;
-            event.preventDefault();
+        {stashOpen && <StashPanel hasDraft={hasContent}
+          onDismiss={focus => {
             setStashOpen(false);
-            textareaRef.current?.focus();
-          }}>
-            <div className="composer-stash-head">
-              <span>Stashed prompts</span>
-              <small>{promptStashes.length}</small>
-            </div>
-            {promptStashes.length === 0 ? (
-              <p>Nothing stashed yet. Write a prompt and press ⌘S.</p>
-            ) : (
-              promptStashes.map((entry) => (
-                <div className="composer-stash-entry" key={entry.id}>
-                  <button
-                    type="button"
-                    className="composer-stash-restore"
-                    onClick={() => {
-                      // Put the text in as an edit first, so ⌘Z gives back what was there.
-                      editDraft(0, draft.length, entry.prompt);
-                      restorePromptStash(entry.id);
-                      setStashOpen(false);
-                    }}
-                  >
-                    <span>{entry.prompt.trim().replace(/\s+/g, " ") || `${entry.attachments.length} attached files`}</span>
-                    <small>{entry.temporary ? "Temporary · until app closes" : entry.attachments.length ? `${entry.attachments.length} files` : "Prompt"}</small>
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    aria-label="Delete stashed prompt"
-                    onClick={() => deletePromptStash(entry.id)}
-                  >
-                    <XIcon size={11} />
-                  </button>
-                </div>
-              ))
-            )}
-          </div>
-        )}
+            if (focus) textareaRef.current?.focus();
+          }}
+          onRestore={entry => {
+            // Use a native edit so Undo still works, then restore files and the skill.
+            editDraft(0, draft.length, entry.prompt);
+            restorePromptStash(entry.id);
+            setStashOpen(false);
+            setPendingSelection({ scope: JSON.stringify([projectId, session?.id, entry.prompt]), position: entry.prompt.length });
+          }}
+        />}
         <TemporaryThreadBanner />
         {gatewayUnavailable && <GatewayBanner inset />}
         {setupNotice && selectedHarness && !runOn.active ? (
@@ -1083,6 +1060,12 @@ export function Composer({
             <button className="icon-btn composer-attach" title="Attach files" aria-label="Attach files" onClick={() => void pickAttachments()}>
               <PaperclipIcon size={14} />
             </button>
+            {promptStashes.length > 0 && !readOnlyViewer && <button type="button" className="icon-btn stash-trigger"
+              aria-haspopup="dialog" aria-expanded={stashOpen} aria-label={`Open stash, ${promptStashes.length} saved`}
+              title="Stashed prompts" disabled={dictation.active}
+              onClick={() => { setPicker(undefined); setMenuDismissed(true); setStashOpen(value => !value); }}>
+              <BookmarkIcon size={14} /><span>{promptStashes.length}</span>
+            </button>}
             {/* Plan shows only while it is on (from /plan or ⇧Tab); asking the agent for a plan needs no switch. */}
             {!readOnlyViewer && !runOn.active && turnMode === "plan" && <TurnModeChip support={planSupport} onTurnOff={toggleTurnMode}
               disabledReason={busy ? "Wait for the message to send." : undefined} />}

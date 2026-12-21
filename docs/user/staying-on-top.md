@@ -47,10 +47,10 @@ reached it from search or a link rather than the shelf.
 
 **Approvals** in the sidebar collects every request waiting on you across your
 projects, grouped by the conversation that asked, with its project and **Open
-conversation**. The cards are the ones the conversation shows: **Approve once**,
-**Always allow…**, **Deny**, and **Deny and reply**, which denies and opens the
-conversation with the message box ready. A paired device that can only read
-sees the requests without the buttons.
+conversation**. Each card offers the same decisions as in chat. Choose
+**Approve once** or **Deny**, or open **More approval options**. **Deny and
+reply** declines the request and opens the conversation with the message box
+ready. A paired device with read-only access can inspect the request.
 
 ## Notifications
 

@@ -36,8 +36,8 @@ describe("follow latest", () => {
 });
 
 describe("composer placeholder", () => {
-  it("names what the composer understands whenever it is idle", () => {
-    expect(composerPlaceholder({ running: false })).toBe("Ask anything. @ files, $ skills, / commands");
+  it("keeps an idle prompt brief", () => {
+    expect(composerPlaceholder({ running: false })).toBe("Ask anything");
   });
   it("says what a message does to a running turn, without key glyphs", () => {
     expect(composerPlaceholder({ running: true })).toBe("Queue a follow-up");
