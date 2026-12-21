@@ -21,6 +21,12 @@
     "package:windows": "node scripts/package-windows.mjs",
     "icons": "python3 scripts/generate-icons.py",
     "icons:providers": "node scripts/generate-provider-icons.mjs",
+    "verify:quick": "node scripts/verify.mjs quick",
+    "verify:desktop": "node scripts/verify.mjs desktop",
+    "verify:ios": "node scripts/verify.mjs ios",
+    "verify:agents": "node scripts/verify.mjs agents",
+    "verify:e2e": "node scripts/verify.mjs e2e",
+    "verify:full": "node scripts/verify.mjs full",
     "smoke": "pnpm build && node scripts/smoke-test.mjs",
     "policies": "node scripts/build-policy-pages.mjs"
   },
