@@ -8,6 +8,7 @@ import SwiftUI
  */
 struct ConnectionBanner: View {
     @Environment(Workspace.self) private var workspace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showPairing = false
     /// Set once a connection attempt has lasted long enough to mention.
     @State private var connectingShown = false
@@ -16,7 +17,7 @@ struct ConnectionBanner: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let content {
+            if !workspace.isSample, let content {
                 HStack(spacing: 10) {
                     Image(systemName: content.symbol)
                         .foregroundStyle(content.tint)
@@ -33,7 +34,6 @@ struct ConnectionBanner: View {
                             switch action.kind {
                             case .retry: Task { await workspace.retryNow() }
                             case .pair: showPairing = true
-                            case .exitSample: workspace.endSample()
                             }
                         }
                         .buttonStyle(.bordered)
@@ -44,7 +44,7 @@ struct ConnectionBanner: View {
                 .padding(.vertical, 10)
                 .background(.regularMaterial, in: .rect(cornerRadius: 14))
                 .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.hairline, lineWidth: 0.5))
-                .padding(.horizontal, 12)
+                .padding(.horizontal, WorkspaceLayout.gutter)
                 .padding(.top, 4)
                 .padding(.bottom, 6)
                 .accessibilityElement(children: .combine)
@@ -57,12 +57,12 @@ struct ConnectionBanner: View {
             guard isConnecting else { return }
             try? await Task.sleep(for: .seconds(1))
             guard !Task.isCancelled else { return }
-            withAnimation(.snappy) { connectingShown = true }
+            withAnimation(reduceMotion ? nil : .snappy) { connectingShown = true }
         }
     }
 
     private struct Content {
-        enum Kind { case retry, pair, exitSample }
+        enum Kind { case retry, pair }
         var symbol: String
         var tint: Color
         var title: LocalizedStringResource
@@ -75,11 +75,6 @@ struct ConnectionBanner: View {
     }
 
     private var content: Content? {
-        if workspace.isSample {
-            return Content(symbol: "sparkles.rectangle.stack", tint: .textSecondary, title: "Just looking around",
-                           detail: String(localized: "These threads are made up, and nothing you do here is sent anywhere."),
-                           action: ("Exit", .exitSample))
-        }
         switch workspace.connectionState {
         case .ready:
             return nil

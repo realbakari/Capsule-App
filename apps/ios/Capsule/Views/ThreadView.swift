@@ -84,7 +84,8 @@ enum TranscriptItem: Identifiable, Equatable {
         func dayBreak(_ message: ChatMessage) {
             // A separator where the day changes, so "yesterday's" reply isn't mistaken for today's.
             if let day = message.createdAt.dayKey, day != lastDay {
-                if lastDay != nil || messages.count > 1 { items.append(.day(day)) }
+                let today = DateKey.date(day).map { Calendar.current.isDateInToday($0) } == true
+                if lastDay != nil || (messages.count > 1 && !today) { items.append(.day(day)) }
                 lastDay = day
             }
         }
@@ -126,15 +127,18 @@ enum TranscriptItem: Identifiable, Equatable {
 }
 
 struct TranscriptView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var horizontalSize
     @Environment(\.sidebarRoom) private var sidebarRoom
     @Environment(Workspace.self) private var workspace
     @Bindable var model: ThreadModel
     let threadID: String
+    @State private var visibleDecisions: Set<String> = []
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var nearBottom = true
     @State private var settled = false
+    @State private var missingResult = false
     @State private var highlight: String?
     @State private var diffRun: DiffRequest?
     @State private var showProject = false
@@ -163,14 +167,13 @@ struct TranscriptView: View {
 
     private var thread: ChatThread? { workspace.thread(threadID) }
 
-    var body: some View {
+    private func transcript(approvals: [Approval]) -> some View {
         let items = TranscriptItem.build(messages: model.messages, runs: model.runs, streaming: Set(model.replies.keys), hasOlder: model.hasOlder)
-        let approvals = workspace.approvals(for: model)
-        ScrollView {
+        return ScrollView {
             // Not lazy: exact heights are what let the transcript open at, and
             // stay pinned to, the newest message. Pages come 60 messages at a
             // time, and settled turns fold, which keeps the row count down.
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 10) {
                 ForEach(items) { item in
                     row(item, highlight: highlight)
                         .background(highlight == item.id ? Color.attention.opacity(0.12) : .clear,
@@ -178,19 +181,40 @@ struct TranscriptView: View {
                 }
                 ForEach(approvals) { approval in
                     let runIsLive = model.runs[approval.runId]?.status.isLive ?? true
-                    if approval.isQuestion {
-                        QuestionCard(approval: approval, runIsLive: runIsLive)
-                    } else {
-                        ApprovalCard(approval: approval, runIsLive: runIsLive)
+                    Group {
+                        if approval.isQuestion {
+                            QuestionCard(approval: approval, runIsLive: runIsLive)
+                        } else {
+                            ApprovalCard(approval: approval, runIsLive: runIsLive)
+                        }
                     }
+                    .onScrollVisibilityChange(threshold: 0.01) { visible in
+                        if visible { visibleDecisions.insert(approval.id) }
+                        else { visibleDecisions.remove(approval.id) }
+                    }
+                    .onDisappear { visibleDecisions.remove(approval.id) }
                 }
-                if model.messages.isEmpty, !model.isLoading {
-                    emptyThread
+                if model.messages.isEmpty && approvals.isEmpty {
+                    if model.isLoading {
+                        ProgressView("Loading conversation…")
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 60)
+                    } else if let error = model.loadError, workspace.isConnected {
+                        ContentUnavailableView {
+                            Label("Couldn’t load conversation", systemImage: "text.bubble")
+                        } description: {
+                            Text(Notice.firstLine(error) ?? String(localized: "Try loading this conversation again."))
+                        } actions: {
+                            Button("Retry") { Task { await workspace.load(model) } }
+                        }
+                    } else {
+                        emptyThread
+                    }
                 }
             }
             .scrollTargetLayout()
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.horizontal, WorkspaceLayout.gutter)
+            .padding(.vertical, 20)
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
         }
@@ -199,7 +223,9 @@ struct TranscriptView: View {
             // Opened from a search result: page back to the message and show it.
             guard !model.isLoading, let jump = workspace.pendingJump, jump.threadID == threadID else { return }
             workspace.pendingJump = nil
-            guard await workspace.reveal(jump.messageID, in: model) else { return }
+            let found = await workspace.reveal(jump.messageID, in: model)
+            guard !Task.isCancelled else { return }
+            guard found else { missingResult = true; return }
             settled = true
             nearBottom = false
             // A progress note the agent wrote mid-turn lives in that turn's fold: open it and go there.
@@ -211,62 +237,81 @@ struct TranscriptView: View {
             } else {
                 target = "m-\(jump.messageID)"
             }
-            withAnimation(.snappy) { position.scrollTo(id: target, anchor: target.hasPrefix("w-") ? .top : .center) }
+            withAnimation(reduceMotion ? nil : .snappy) { position.scrollTo(id: target, anchor: target.hasPrefix("w-") ? .top : .center) }
             highlight = "m-\(jump.messageID)"
             try? await Task.sleep(for: .seconds(2))
-            withAnimation(.easeOut(duration: 0.6)) { highlight = nil }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { highlight = nil }
+        }
+        .alert("Couldn’t locate that message", isPresented: $missingResult) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("The message may have been removed or be outside the loaded history. You can still read this thread.")
         }
         .defaultScrollAnchor(.bottom, for: .initialOffset)
+        .defaultScrollAnchor(nearBottom ? .bottom : nil, for: .sizeChanges)
         .scrollDismissesKeyboard(.interactively)
         // Over the plain screen colour there is no edge: the cover under the bar hides what
         // scrolls up. Over a backdrop the system's soft edge stays; a hard one drew a second bar.
-        .scrollEdgeEffectHidden(workspace.backdrop(for: colorScheme) == nil, for: .top)
+        .scrollEdgeEffectHidden(!workspace.isSample && workspace.backdrop(for: colorScheme) == nil, for: .top)
         .onScrollGeometryChange(for: Bool.self) { geometry in
-            // visibleRect accounts for the floating composer's inset.
-            geometry.visibleRect.maxY >= geometry.contentSize.height + geometry.contentInsets.bottom - 60
+            // Compare the viewport and content in the same coordinates, including the composer exactly once.
+            geometry.visibleRect.maxY >= geometry.contentSize.height - 60
         } action: { _, isNear in
             nearBottom = isNear
         }
         .onChange(of: items.last?.id) { _, _ in follow() }
         // The first full load lands at the newest message, not wherever a cached page left off.
         .onChange(of: model.isLoading) { wasLoading, loading in
-            guard wasLoading, !loading, !settled else { return }
+            guard wasLoading, !loading, !settled, workspace.pendingJump?.threadID != threadID else { return }
             settled = true
             // Twice: once now, once after the rows have measured their text.
             position.scrollTo(edge: .bottom)
             Task {
                 try? await Task.sleep(for: .milliseconds(150))
+                guard nearBottom, highlight == nil, !Task.isCancelled else { return }
                 position.scrollTo(edge: .bottom)
             }
         }
         .onChange(of: approvals.count) { _, _ in follow() }
         .overlay(alignment: .bottom) {
-            if !nearBottom {
+            if !nearBottom && visibleDecisions.isEmpty {
                 // Says what's down there: a decision waiting outranks new text.
                 let waiting = approvals.first { model.runs[$0.runId]?.status.isLive ?? true }
-                Button {
-                    withAnimation(.snappy) { position.scrollTo(edge: .bottom) }
-                } label: {
+                Button(action: jumpToEnd) {
                     HStack(spacing: 6) {
-                        Image(systemName: waiting == nil ? "arrow.down" : waiting!.isQuestion ? "questionmark.bubble.fill" : "hand.raised.fill")
-                            .foregroundStyle(waiting == nil ? Color.textPrimary : Color.attention)
-                        Text(waiting == nil ? "Scroll to end" : waiting!.isQuestion ? "Question waiting" : "Approval waiting")
+                        if let waiting {
+                            Image(systemName: waiting.isQuestion ? "questionmark.bubble.fill" : "hand.raised.fill")
+                                .foregroundStyle(Color.attention)
+                            Text(waiting.isQuestion ? "Question waiting" : "Approval waiting")
+                                .padding(.trailing, 14)
+                        } else {
+                            Image(systemName: "arrow.down")
+                                .font(.body.weight(.medium))
+                                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                                .accessibilityLabel(Text("Scroll to end"))
+                        }
                     }
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Color.textPrimary)
-                    .padding(.horizontal, 14)
-                    .frame(height: 38)
-                    .glassSurface(cornerRadius: 19)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                    .padding(.leading, waiting == nil ? 0 : 14)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .glassSurface(cornerRadius: 22)
                 }
                 .buttonStyle(.plain)
                 .padding(16)
-                .transition(.scale.combined(with: .opacity))
+                .transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
             }
         }
         .background {
             // Edge to edge, under the bars and the composer, like the plain background before it.
             if let backdrop = workspace.backdrop(for: colorScheme) { ConversationBackdrop(backdrop: backdrop) } else { Color.screen.ignoresSafeArea() }
         }
+    }
+
+    var body: some View {
+        let approvals = workspace.approvals(for: model)
+        transcript(approvals: approvals)
         .modifier(FileLinks(open: openFileLink, outside: $outsideFile))
         .sheet(item: $openedFile) { file in
             NavigationStack {
@@ -274,48 +319,67 @@ struct TranscriptView: View {
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { openedFile = nil } } }
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) { CoveredBanner(cover: workspace.backdrop(for: colorScheme) == nil) }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if !workspace.isSample { CoveredBanner(cover: workspace.backdrop(for: colorScheme) == nil) }
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            ComposerView(model: model)
+            ComposerView(model: model, onSent: jumpToEnd)
+                .background {
+                    LinearGradient(colors: [.clear, Color.screen.opacity(0.94), Color.screen],
+                                   startPoint: .top, endPoint: .bottom)
+                        .padding(.top, -20)
+                        .ignoresSafeArea(edges: .bottom)
+                        .allowsHitTesting(false)
+                }
         }
         .navigationTitle(thread?.title ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let project = thread.flatMap({ workspace.project($0.projectId) }) {
                 ToolbarItem(placement: .principal) {
-                    VStack(spacing: 1) {
-                        Text(thread?.title ?? "")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color.textPrimary)
-                            .lineLimit(1)
-                        HStack(spacing: 4) {
-                            ProjectIcon(name: project.name, dataURL: project.iconDataUrl, size: 12)
-                            Text(project.name).font(.caption).foregroundStyle(Color.textMuted).lineLimit(1)
-                            if let harness = Harness(thread?.harnessId ?? thread?.agentId),
-                               let name = AgentName.display(thread?.harnessId ?? thread?.agentId) {
-                                HarnessMark(harness, size: 12).padding(.leading, 4)
-                                Text(name).font(.caption).foregroundStyle(Color.textTertiary).lineLimit(1)
-                            }
+                    Button {
+                        diffRun = nil
+                        showProject = true
+                    } label: {
+                        HStack(spacing: 7) {
+                            Image("Mark").resizable().scaledToFit().frame(width: 21, height: 21)
+                                .accessibilityHidden(true)
+                            Text(workspace.isSample ? String(localized: "Sample workspace") : project.name)
+                                .font(.subheadline.weight(.semibold)).lineLimit(1)
                         }
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 44)
+                        .foregroundStyle(Color.textPrimary)
+                        .glassEffect(.regular.interactive(), in: .capsule)
                     }
-                    .frame(maxWidth: 240)
-                    .accessibilityElement(children: .combine)
+                    .buttonStyle(.plain)
+                    .accessibilityHint(Text("Opens the project."))
+                    .accessibilityValue(Text(thread?.title ?? ""))
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    if let thread {
+                        Section(thread.title) {
+                            if let name = AgentName.display(thread.harnessId ?? thread.agentId) {
+                                Label(name, systemImage: "terminal")
+                            }
+                            Button("Copy thread title", systemImage: "doc.on.doc") { UIPasteboard.general.string = thread.title }
+                            Button("Copy link", systemImage: "link") {
+                                UIPasteboard.general.url = workspace.threadLink(threadID)
+                                Haptics.tap()
+                            }
+                        }
+                    }
                     if let reviewable = latestReviewableRun {
                         Button("Latest turn's changes", systemImage: "plusminus") { showProject = false; diffRun = DiffRequest(runID: reviewable.id) }
                             .keyboardShortcut("d", modifiers: [.command, .shift])
                     }
                     Button("Project", systemImage: "folder") { diffRun = nil; showProject = true }
                         .keyboardShortcut("p", modifiers: [.command, .shift])
-                    Divider()
-                    Button("Copy link", systemImage: "link") {
-                        UIPasteboard.general.url = workspace.threadLink(threadID)
-                        Haptics.tap()
+                    if workspace.isSample {
+                        Button("Exit sample workspace", systemImage: "rectangle.portrait.and.arrow.right") { workspace.endSample() }
                     }
-                    Button("Copy thread title", systemImage: "doc.on.doc") { UIPasteboard.general.string = thread?.title }
                 } label: {
                     Label("Thread", systemImage: "ellipsis")
                 }
@@ -417,9 +481,14 @@ struct TranscriptView: View {
 
     private var latestReviewableRun: Run? { reviewableRuns.first }
 
+    private func jumpToEnd() {
+        nearBottom = true
+        follow()
+    }
+
     private func follow() {
         guard nearBottom else { return }
-        withAnimation(.snappy) { position.scrollTo(edge: .bottom) }
+        withAnimation(reduceMotion ? nil : .snappy) { position.scrollTo(edge: .bottom) }
     }
 }
 
@@ -478,7 +547,7 @@ private struct LiveReplyView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if !reply.text.isEmpty {
-                MarkdownView(text: reply.text).modifier(ReadingFont())
+                MarkdownView(text: reply.text).replySurface()
             }
             TypingIndicator()
         }

@@ -7,6 +7,7 @@ import SwiftUI
  * so it reads as the old file's.
  */
 struct PatchLines: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let file: UnifiedDiff.FilePatch
     var truncated = false
     /// When set, tapping lines selects them and the bar sends them to the composer.
@@ -51,7 +52,7 @@ struct PatchLines: View {
                 Toggle("Wrap lines", systemImage: "arrow.turn.down.left", isOn: $wrap)
             }
         }
-        .animation(.snappy(duration: 0.2), value: selection)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: selection)
         .sheet(isPresented: Binding(get: { commenting != nil }, set: { if !$0 { commenting = nil } })) {
             if let range = commenting {
                 CommentComposer(quote: PatchLines.excerpt(file, range)) { text in

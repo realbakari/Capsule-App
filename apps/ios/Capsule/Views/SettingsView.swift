@@ -60,7 +60,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Display")
                 } footer: {
-                    Text("Reading text sets how agent replies are set. Code, tables and the rest of the app always use the system font. The backdrop is the scene your computer's theme draws behind conversations; images stay on the computer.")
+                    Text("Reading text changes the font in replies. Code and tables keep the system font. Backdrops follow your computer’s theme without copying images to your phone.")
                 }
 
                 if workspace.isConnected {

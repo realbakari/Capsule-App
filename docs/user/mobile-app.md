@@ -41,6 +41,11 @@ A browser link pasted into the app also works, but over plain HTTP it is
 
 ## What you can do
 
+The thread list shows each conversation title above its project and agent.
+The project icon stays beside both lines. Projects without an image use
+initials. A consistent tint helps distinguish projects with similar names. At larger accessibility text sizes the details stack. Reduce
+Motion keeps activity indicators steady and skips animated panel changes.
+
 - **While you were away.** When you come back to the app, a summary at the
   top of the list shows what happened since you left: turns that finished,
   failed or stopped, with the first line of what the agent said, and anything
@@ -56,6 +61,11 @@ A browser link pasted into the app also works, but over plain HTTP it is
   computer.
 - **Search** looks through thread titles and, while connected, the text of
   every message. Tap a message result to open the thread at that message.
+  Project and archive filters apply to both lists. Tap **Clear filters** to
+  widen the search. If message search fails, you can retry without retyping.
+- **Thread header.** Tap the project at the top to browse its files. Open
+  **…** to see the thread title and agent, copy the title or link, or review
+  the latest changes when available.
 - **Transcript.** A finished turn reads as your message, one line such as
   **Worked for 3m** (or **You stopped after 40s**) with the time it ended,
   and the agent's answer. Tap that line to see what happened in between, in
@@ -123,24 +133,33 @@ A browser link pasted into the app also works, but over plain HTTP it is
 - **Agent commands.** Typing **/** also lists the commands the thread's agent
   says it accepts, such as `/review`. Picking one puts it in the message; the
   agent runs it when you send.
-- **The message box.** The text has the box's full width. Under it are **+**
-  (photos, camera, a text file), the conversation's agent, **Skill**, and on
-  the right the microphone and **Send**.
+- **The message box.** The empty box names the agent. Tap **+** to attach
+  a file or photo or choose a skill when available. The microphone and
+  **Send** sit beside your draft. At accessibility text sizes or during
+  dictation, the draft gets its own row.
 - **Under a reply.** Each finished answer has **Copy**, **Read aloud** and
   **Share**. A long press on any message also offers Copy.
-- **Plan and skills.** **Plan** appears under the message box only while a
+- **Plan and skills.** **Plan** appears above the message box only while a
   conversation is in plan mode (turned on from your computer); tap it to let
-  the agent act. To get a plan, you can also just ask for one. **Skill** opens a
+  the agent act. To get a plan, you can also just ask for one. **+ → Skill** opens a
   searchable list of the project's skills, with the ones you used lately at
-  the top; the one you picked is added to the next message. You can also type
-  **/** and part of a skill's name.
+  the top. Use **Collection** to narrow the list to a provider. An attached
+  skill appears once, with a removal action. Its icon follows it from the
+  list to your draft. Tap the info button to read the full description and check the provider.
+  Attach from there or tap a row to select it directly. You can also type
+  **/** and part of a skill's name or provider. The phone requests the list
+  for the current thread so worktrees can have different skills. The computer
+  reads the selected instructions when you send the message.
 - **Attach.** With a phone pairing, **+** attaches photos from your library,
   a photo from the camera, or a text file, up to 3 MB each. Photos are
   reduced to 2048 pixels before they're sent. Files go to a folder Capsule
   keeps on your computer for that thread; nothing else on your computer can
   be attached from the phone.
 - **Approvals.** The card says which agent wants to do what, then the command
-  or file, then where. Choose **Allow once** or **Deny**, or **Deny and
+  or file, then where. A shortened preview is marked. If you need more
+  context, check the full request on your computer before allowing it.
+  **Approval waiting** takes you back to a request that is off screen.
+  Choose **Allow once** or **Deny**, or **Deny and
   reply** to decline and tell the agent what to do instead in your next
   message. With a phone pairing you can also choose **Allow for this
   thread**, which lasts until that agent session ends. It isn't offered for
@@ -223,7 +242,8 @@ thread's context menu puts it in its own window.
 **Try a sample workspace** on the welcome screen, or in **Settings**, opens a
 made-up project with a few threads. You can open a diff, answer an approval
 and send a message; the "agent" replies from the app itself. Nothing is sent
-anywhere. **Exit** in the banner leaves it.
+anywhere. Choose **Exit** at the top of the thread list or **… → Exit sample
+workspace** in a thread to leave it.
 
 Read-only pairings show everything above but say **Read only** where the
 message box would be.
@@ -297,7 +317,7 @@ notifications, or have finished turns notify **All**, **Only failures** or
 ## Settings
 
 - **Display** has **Theme** (System, Light or Dark) and **Reading text**,
-  which sets agent replies in a serif, the system font or a rounded one. Code,
+  which defaults to the system font for replies. You can choose serif or rounded instead. Code,
   tables and the rest of the app always use the system font.
 - **Backdrop from your computer.** If your computer's theme draws a scene
   behind conversations (Grain, Mesh, Night, Dots or Paper), the phone draws

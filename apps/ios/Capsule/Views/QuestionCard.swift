@@ -187,7 +187,7 @@ struct QuestionCard: View {
                         .disabled(busy || !workspace.canControl)
                         .accessibilityHint(Text("The agent continues with its own judgement."))
                     Spacer()
-                    if !workspace.isConnected {
+                    if !workspace.canControl {
                         Text("Waiting for your computer…").font(.footnote).foregroundStyle(Color.textMuted)
                     }
                 }

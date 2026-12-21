@@ -16,6 +16,12 @@ nonisolated enum SampleData {
         Date.now.addingTimeInterval(-minutes * 60).formatted(.iso8601)
     }
 
+    static let skills = [
+        SkillInfo(provider: .init(name: "Chrome DevTools"), id: "sample-inspect", name: "Inspect layout", description: "Check the forecast at different screen sizes."),
+        SkillInfo(provider: .init(name: "Firebase"), id: "sample-rules", name: "Review access rules", description: "Check who can edit saved locations."),
+        SkillInfo(id: "sample-tests", name: "Test dates", description: "Check time zones and daylight saving changes.")
+    ]
+
     static var projects: [Project] {
         [Project(id: projectID, name: "weather-app", description: "A sample project", workingDirectory: nil, iconDataUrl: nil, updatedAt: ago(1))]
     }

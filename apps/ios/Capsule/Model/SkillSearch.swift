@@ -19,11 +19,21 @@ nonisolated enum SkillSearch {
             .map(\.0)
     }
 
+    static func sections(_ skills: [SkillInfo], query: String, provider: String?, attached: String?, recent: [String])
+        -> (recent: [SkillInfo], remaining: [SkillInfo]) {
+        let matches = rank(skills.filter { provider == nil || $0.provider?.name == provider }, query: query)
+        guard provider == nil, query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return ([], matches) }
+        let available = matches.filter { $0.id != attached }
+        let latest = recent.compactMap { id in available.first { $0.id == id } }.prefix(4)
+        let ids = Set(latest.map(\.id))
+        return (Array(latest), available.filter { !ids.contains($0.id) })
+    }
+
     private static func tier(_ skill: SkillInfo, _ q: String) -> Int? {
         let name = skill.name.lowercased()
         if name.hasPrefix(q) { return 0 }
         if name.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).contains(where: { $0.hasPrefix(q) }) { return 1 }
-        if name.contains(q) || skill.id.lowercased().contains(q) { return 2 }
+        if name.contains(q) || skill.provider?.name.lowercased().contains(q) == true || skill.id.lowercased().contains(q) { return 2 }
         if skill.description?.lowercased().contains(q) == true { return 3 }
         return nil
     }

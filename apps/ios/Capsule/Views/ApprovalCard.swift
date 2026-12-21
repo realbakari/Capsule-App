@@ -12,16 +12,18 @@ import SwiftUI
  * re-enables, leaving it to the user to check rather than resending.
  */
 struct ApprovalCard: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(Workspace.self) private var workspace
     let approval: Approval
     /// False once the run that asked has ended; the request can't be answered.
     let runIsLive: Bool
     @State private var sending: Workspace.Decision?
     @State private var error: String?
-    @State private var showFull = false
 
     /// "Claude wants to run a command"
     static func headline(_ approval: Approval) -> String {
+        let action = approval.action.trimmingCharacters(in: .whitespacesAndNewlines)
+        if action.hasSuffix("?") { return action }
         let who = approval.agentName ?? String(localized: "The agent")
         return "\(who) \(String(localized: "wants to")) \(ApprovalWording.verbPhrase(approval.action))"
     }
@@ -30,40 +32,52 @@ struct ApprovalCard: View {
     static func reason(_ approval: Approval) -> String? {
         let reason = approval.reason.trimmingCharacters(in: .whitespacesAndNewlines)
         let action = approval.action.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !reason.isEmpty, reason.caseInsensitiveCompare(action) != .orderedSame,
+        guard !reason.isEmpty, reason != "The agent is waiting for your approval.", reason.caseInsensitiveCompare(action) != .orderedSame,
               reason.trimmingCharacters(in: CharacterSet(charactersIn: ".")).caseInsensitiveCompare(action) != .orderedSame else { return nil }
         return reason
+    }
+
+    private var pendingLabel: String {
+        guard approval.action.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?"),
+              let name = approval.agentName, !name.isEmpty else { return String(localized: "Needs your approval") }
+        let agent = name.prefix(1).uppercased() + name.dropFirst()
+        return String(localized: "\(agent) needs your approval")
     }
 
     private var offersThread: Bool { workspace.offersAllowForThread(approval) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 8) {
-                IconTile(symbol: symbol, tint: runIsLive ? .attention : .textMuted, size: 26,
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                IconTile(symbol: symbol, tint: runIsLive ? .attention : .textMuted, size: 32,
                          background: runIsLive ? .attentionBackground : .subtle)
-                if let harness = Harness(approval.agentId) ?? Harness(name: approval.agentName) { HarnessMark(harness, size: 14) }
+                Text(runIsLive ? pendingLabel : String(localized: "Approval closed"))
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Color.textSecondary)
+            }
+            VStack(alignment: .leading, spacing: 6) {
                 Text(Self.headline(approval))
-                    .font(.subheadline.weight(.semibold))
+                    .font(.title3.weight(.semibold))
                     .foregroundStyle(Color.textPrimary)
-                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                if let reason = Self.reason(approval) {
+                    Text(reason).font(.callout).lineSpacing(3).foregroundStyle(Color.textSecondary)
+                }
             }
             if let detail {
-                Button {
-                    showFull.toggle()
-                } label: {
-                    Text(detail)
-                        .font(.footnote.monospaced())
-                        .foregroundStyle(Color.textPrimary)
-                        .lineLimit(showFull ? nil : 4)
-                        .multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(12)
-                        .background(Color.codeBackground, in: .rect(cornerRadius: 12, style: .continuous))
+                Text(verbatim: detail)
+                    .font(.footnote.monospaced())
+                    .foregroundStyle(Color.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .background(Color.codeBackground, in: .rect(cornerRadius: 12, style: .continuous))
+                    .textSelection(.enabled)
+                if approval.details?["truncated"]?.bool == true {
+                    Label("Only part of this request is shown.", systemImage: "exclamationmark.triangle")
+                        .font(.footnote).foregroundStyle(Color.attention)
                 }
-                .buttonStyle(.plain)
-                .textSelection(.enabled)
-                .accessibilityHint(Text(showFull ? "Shows less." : "Shows the whole command."))
             }
             if !approval.target.isEmpty {
                 Label {
@@ -71,13 +85,8 @@ struct ApprovalCard: View {
                 } icon: {
                     Image(systemName: "folder")
                 }
-                .font(.caption)
-                .foregroundStyle(Color.textTertiary)
-            }
-            if let reason = Self.reason(approval) {
-                Text(reason)
-                    .font(.footnote)
-                    .foregroundStyle(Color.textSecondary)
+                .font(.footnote)
+                .foregroundStyle(Color.textSecondary)
             }
 
             if let error {
@@ -95,10 +104,11 @@ struct ApprovalCard: View {
                     .foregroundStyle(Color.textMuted)
             }
         }
-        .padding(14)
-        .background(Color.card, in: .rect(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
-            .strokeBorder(runIsLive ? Color.attention.opacity(0.35) : Color.hairline, lineWidth: 1))
+        .padding(18)
+        .background(Color.card, in: .rect(cornerRadius: 28, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous)
+            .strokeBorder(Color.hairline, lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.055), radius: 10, y: 3)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Approval needed: \(Self.headline(approval))"))
         .accessibilityActions {
@@ -112,8 +122,10 @@ struct ApprovalCard: View {
     }
 
     private var actions: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 10) {
+        let stacked = typeSize >= .xxLarge
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+        return VStack(spacing: 8) {
+            layout {
                 DecisionButton(title: "Deny", busy: sending == .deny, prominent: false) { decide(.deny) }
                 DecisionButton(title: "Allow once", busy: sending == .once, prominent: approval.canApproveOnce) { decide(.once) }
                     .disabled(!approval.canApproveOnce)
@@ -125,20 +137,20 @@ struct ApprovalCard: View {
                     .foregroundStyle(Color.textMuted)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            HStack(spacing: 0) {
+            layout {
                 // Say no and steer: the agent hears why from your next message.
                 Button { denyAndReply() } label: {
-                    Text("Deny and reply").frame(maxWidth: .infinity, minHeight: 36)
+                    Text("Deny and reply").frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .accessibilityHint(Text("Denies this request, then lets you tell the agent what to do instead."))
                 if offersThread {
-                    Rectangle().fill(Color.hairline).frame(width: 1, height: 18)
+                    if !stacked { Rectangle().fill(Color.hairline).frame(width: 1, height: 18) }
                     Button { decide(.thread) } label: {
                         HStack(spacing: 6) {
                             if sending == .thread { ProgressView().controlSize(.small) }
                             Text("Allow for this thread")
                         }
-                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .frame(maxWidth: .infinity, minHeight: 44)
                     }
                     .accessibilityHint(Text("Allows this kind of request until the agent session ends."))
                 }
@@ -146,7 +158,7 @@ struct ApprovalCard: View {
             .buttonStyle(.plain)
             .font(.subheadline.weight(.medium))
             .foregroundStyle(Color.textSecondary)
-            if !workspace.isConnected {
+            if !workspace.canControl {
                 Label("Waiting for your computer…", systemImage: "bolt.horizontal")
                     .font(.footnote)
                     .foregroundStyle(Color.textMuted)
@@ -201,14 +213,14 @@ private struct DecisionButton: View {
         Button(action: action) {
             ZStack {
                 Text(title).opacity(busy ? 0 : 1)
-                if busy { ProgressView().tint(prominent ? Color.primaryText : Color.textPrimary) }
+                if busy { ProgressView().tint(prominent ? Color.screen : Color.textPrimary) }
             }
             .font(.body.weight(.semibold))
             .frame(maxWidth: .infinity, minHeight: 44)
-            .background(prominent ? Color.primaryFill : Color.subtle, in: .capsule)
+            .background(prominent ? Color.textPrimary : Color.subtle, in: .capsule)
             // A hairline keeps the quiet choice a button without competing with the filled one.
             .overlay { if !prominent { Capsule().strokeBorder(Color.hairline) } }
-            .foregroundStyle(prominent ? Color.primaryText : Color.textPrimary)
+            .foregroundStyle(prominent ? Color.screen : Color.textPrimary)
         }
         .buttonStyle(.plain)
         .hoverEffect(.highlight)

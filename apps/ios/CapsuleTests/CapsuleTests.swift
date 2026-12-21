@@ -324,6 +324,14 @@ struct DateTests {
         #expect("nonsense".dayKey == nil)
     }
 
+    @Test func todaysConversationStartsWithThePrompt() {
+        let now = Date.now.ISO8601Format()
+        let prompt = ChatMessage(id: "a", sessionId: "s", role: .user, content: "Start", createdAt: now)
+        let reply = ChatMessage(id: "b", sessionId: "s", role: .assistant, content: "Done", createdAt: now)
+        let items = TranscriptItem.build(messages: [prompt, reply], runs: [:], streaming: [], hasOlder: false)
+        #expect(items.map(\.id) == ["m-a", "m-b"])
+    }
+
     @Test func daySeparatorsAppearWhenTheDayChanges() {
         let a = ChatMessage(id: "a", sessionId: "s", role: .user, content: "x", createdAt: "2026-01-01T10:00:00Z")
         let b = ChatMessage(id: "b", sessionId: "s", role: .assistant, content: "y", createdAt: "2026-01-01T10:05:00Z")
@@ -355,6 +363,8 @@ struct SampleWorkspaceTests {
     @Test func approvingSettlesTheSampleRun() async throws {
         let workspace = Workspace(preview: true)
         workspace.startSample()
+        #expect(!workspace.isConnected)
+        #expect(workspace.canControl)
         #expect(workspace.pendingApprovals.count == 1)
         try await workspace.resolve(approvalID: SampleData.approvalID, .once)
         #expect(workspace.pendingApprovals.isEmpty)
@@ -662,6 +672,17 @@ struct QuestionTests {
         #expect(a.headline == "Which database?")
         #expect(a.questions.first?.options.map(\.label) == ["Postgres", "SQLite"])
         #expect(a.questions.first?.options.first?.description == "Recommended")
+    }
+
+    @Test func approvalShowsTheActualPreviewAndAsksOnce() {
+        var request = approval(.object(["preview": .string("touch example.txt\nCreate the file?"), "title": .string("Shell")]))
+        request.action = "Allow this command?"
+        request.reason = "The agent is waiting for your approval."
+        #expect(request.subject == "touch example.txt\nCreate the file?")
+        #expect(ApprovalCard.headline(request) == request.action)
+        #expect(ApprovalCard.reason(request) == nil)
+        request.details = .object(["preview": .string(" "), "rawInput": .object(["command": .string("pwd")])])
+        #expect(request.subject == "pwd")
     }
 
     @Test func approveOnceFollowsTheAgent() {

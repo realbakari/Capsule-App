@@ -33,7 +33,7 @@ struct MessageView: View {
             }
         case .assistant:
             VStack(alignment: .leading, spacing: 6) {
-                MarkdownView(text: message.content)
+                MarkdownView(text: message.content).replySurface()
                 if message.contentTruncated == true {
                     Label("Shortened here. Open it on your computer for the full reply.", systemImage: "text.append")
                         .font(.caption)
@@ -43,7 +43,6 @@ struct MessageView: View {
                     ReplyActions(text: message.content)
                 }
             }
-            .modifier(ReadingFont())
             .frame(maxWidth: .infinity, alignment: .leading)
             .contextMenu {
                 Text(String(localized: "Sent \(message.createdAt.messageTime)"))
@@ -56,6 +55,16 @@ struct MessageView: View {
                 .frame(maxWidth: .infinity)
                 .multilineTextAlignment(.center)
         }
+    }
+}
+
+extension View {
+    /// Streaming and settled prose keep the same measure and reading font.
+    func replySurface() -> some View {
+        modifier(ReadingFont())
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .background(Color.cardAlt, in: .rect(cornerRadius: 22, style: .continuous))
     }
 }
 
@@ -73,7 +82,7 @@ private struct PromptBubble: View {
         let fold = !expanded && LongPrompt.folds(lines: LongPrompt.lines(text, width: width - 28))
         VStack(alignment: .leading, spacing: 6) {
             Text(MarkdownBlock.inline(text, onBubble: true))
-                .font(.callout)
+                .font(.body)
                 .lineSpacing(3)
                 .lineLimit(fold ? LongPrompt.shownLines : nil)
                 .foregroundStyle(Color.userBubbleText)
@@ -103,7 +112,7 @@ nonisolated enum LongPrompt {
 
     /// Lines the text takes at this width, wrapped as the bubble's font wraps it.
     static func lines(_ text: String, width: CGFloat) -> Int {
-        let font = UIFont.preferredFont(forTextStyle: .callout)
+        let font = UIFont.preferredFont(forTextStyle: .body)
         guard width > 40 else { return text.components(separatedBy: "\n").count }
         let height = (text as NSString).boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
                                                      options: [.usesLineFragmentOrigin, .usesFontLeading],
@@ -117,6 +126,7 @@ nonisolated enum LongPrompt {
  * still offers Copy, but nobody finds a menu they can't see.
  */
 private struct ReplyActions: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let text: String
     @State private var copied = false
     @State private var voice = ReplyVoice.shared
@@ -142,15 +152,15 @@ private struct ReplyActions: View {
                 .accessibilityLabel(Text("Share"))
         }
         .buttonStyle(.plain)
-        .foregroundStyle(Color.textTertiary)
-        .padding(.leading, -8)
-        .font(.subheadline)
+        .foregroundStyle(Color.textSecondary)
+        .font(.body)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 
     private func icon(_ name: String) -> some View {
         Image(systemName: name)
-            .contentTransition(.symbolEffect(.replace))
-            .frame(width: 36, height: 32)
+            .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+            .frame(width: 44, height: 44)
             .contentShape(.rect)
     }
 }
@@ -202,13 +212,13 @@ struct MarkdownView: View {
 
     var body: some View {
         let blocks = MarkdownBlock.cachedParse(text)
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             ForEach(blocks) { block in
                 switch block.kind {
                 case .paragraph(let body):
                     Text(MarkdownBlock.inline(body))
                         .font(.body)
-                        .lineSpacing(5)
+                        .lineSpacing(3)
                         .foregroundStyle(Color.textPrimary)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
@@ -220,16 +230,16 @@ struct MarkdownView: View {
                         .accessibilityAddTraits(.isHeader)
                 case .listItem(let marker, let depth, let body):
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(marker).font(.body.monospacedDigit()).foregroundStyle(Color.textTertiary)
+                        Text(marker).font(.body.monospacedDigit()).foregroundStyle(Color.textSecondary)
                             .frame(minWidth: 14, alignment: .trailing)
-                        Text(MarkdownBlock.inline(body)).font(.body).lineSpacing(5).foregroundStyle(Color.textPrimary).textSelection(.enabled)
+                        Text(MarkdownBlock.inline(body)).font(.body).lineSpacing(3).foregroundStyle(Color.textPrimary).textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.leading, CGFloat(depth) * 16)
                 case .quote(let body):
                     Text(MarkdownBlock.inline(body))
                         .font(.body)
-                        .lineSpacing(5)
+                        .lineSpacing(3)
                         .foregroundStyle(Color.textSecondary)
                         .padding(.leading, 12)
                         .overlay(alignment: .leading) { Capsule().fill(Color.subtleStrong).frame(width: 3) }
@@ -563,6 +573,7 @@ struct AttachmentStrip: View {
 
 /// A zoomable image with share, from the computer's preview.
 struct ImageViewer: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     struct Request: Identifiable {
         let messageID: String
         let index: Int
@@ -585,8 +596,8 @@ struct ImageViewer: View {
                         .scaledToFit()
                         .scaleEffect(scale)
                         .gesture(MagnifyGesture().onChanged { scale = max(1, min(5, $0.magnification)) }
-                            .onEnded { _ in withAnimation(.snappy) { if scale < 1.1 { scale = 1 } } })
-                        .onTapGesture(count: 2) { withAnimation(.snappy) { scale = scale > 1 ? 1 : 2.5 } }
+                            .onEnded { _ in withAnimation(reduceMotion ? nil : .smooth(duration: 0.26)) { if scale < 1.1 { scale = 1 } } })
+                        .onTapGesture(count: 2) { withAnimation(reduceMotion ? nil : .smooth(duration: 0.26)) { scale = scale > 1 ? 1 : 2.5 } }
                         .accessibilityLabel(Text(request.name))
                 } else {
                     ProgressView()

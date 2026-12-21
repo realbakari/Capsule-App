@@ -13,7 +13,9 @@ import UniformTypeIdentifiers
  */
 struct ComposerView: View {
     @Environment(Workspace.self) private var workspace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let model: ThreadModel
+    let onSent: () -> Void
     @State private var text = ""
     @State private var sending = false
     @State private var stopping = false
@@ -22,6 +24,8 @@ struct ComposerView: View {
     @State private var confirmForceStop = false
     @State private var changingPlan = false
     @State private var skill: SkillInfo?
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var pickingSkill = false
     @State private var skills: [SkillInfo] = []
     @State private var attachments: [PendingAttachment] = []
     @State private var photoItems: [PhotosPickerItem] = []
@@ -75,7 +79,7 @@ struct ComposerView: View {
                     if let query = skillQuery, !matchingSkills(query).isEmpty || !matchingCommands(query).isEmpty {
                         SkillSuggestions(skills: matchingSkills(query), commands: matchingCommands(query)) { picked in
                             skill = picked
-                            RecentSkills.record(picked.id)
+                            if !workspace.isSample { RecentSkills.record(picked.id) }
                             text = ""
                             Haptics.selection()
                         } pickCommand: { command in
@@ -88,29 +92,22 @@ struct ComposerView: View {
                     if !attachments.isEmpty {
                         PendingStrip(items: $attachments)
                     }
+                    if planning || skill != nil { selectedOptions }
                     field
-                    ComposerControls(planning: planning, changingPlan: changingPlan, togglePlan: { Task { await togglePlan() } },
-                                     skill: $skill, skills: skills, harness: harness, actions: AnyView(actions),
-                                     attach: workspace.canAttach ? { kind in
-                                         switch kind {
-                                         case .photos: showPhotos = true
-                                         case .camera: showCamera = true
-                                         case .file: showFiles = true
-                                         }
-                                     } : nil)
                 }
-                .glassSurface(cornerRadius: 24)
+                .glassSurface(cornerRadius: 27)
+                .sheet(isPresented: $pickingSkill) { SkillPicker(skills: skills, selection: $skill) }
             } else {
                 readOnly
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, WorkspaceLayout.gutter)
         .padding(.bottom, 8)
         .frame(maxWidth: 760)
         .frame(maxWidth: .infinity)
-        .animation(.snappy(duration: 0.25), value: model.liveRun?.id)
-        .animation(.snappy(duration: 0.25), value: model.followUps.queue.count)
-        .animation(.snappy(duration: 0.25), value: error)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: model.liveRun?.id)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: model.followUps.queue.count)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: error)
         .onAppear { text = UserDefaults.standard.string(forKey: draftKey) ?? "" }
         .onChange(of: workspace.pendingInsert?.text) { _, _ in
             // "Ask about this file" from the project view: add to the draft, never send.
@@ -157,81 +154,139 @@ struct ComposerView: View {
     }
 
     private var field: some View {
-        HStack(alignment: .bottom, spacing: 8) {
+        // Let the field use a full line when the surrounding controls would crowd it.
+        let stacked = typeSize.isAccessibilitySize || dictation.isActive || text.contains("\n")
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(alignment: .bottom, spacing: 0))
+        return layout {
+            if !stacked { addMenu }
             TextField(harness.map { String(localized: "Reply to \($0.name)") } ?? String(localized: "Reply"), text: $text, axis: .vertical)
                 .font(.body)
-                .lineLimit(1...8)
+                .lineLimit(typeSize.isAccessibilitySize ? 1...3 : 1...8)
                 .focused($focused)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+                .padding(.horizontal, stacked ? 12 : 5)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .accessibilityLabel(Text("Message"))
-            if dictation.isActive {
-                DictationMeter(level: dictation.level, preparing: dictation.state == .preparing)
-                    .padding(.bottom, 14)
-                Button {
-                    dictation.cancel()
-                    text = dictationBase
-                } label: {
-                    Image(systemName: "xmark").font(.footnote.weight(.bold)).frame(width: 34, height: 34)
-                        .foregroundStyle(Color.textSecondary).background(Color.subtle, in: .circle)
+            HStack(spacing: 0) {
+                if stacked {
+                    if !dictation.isActive { addMenu }
+                    Spacer(minLength: 0)
                 }
-                .buttonStyle(.plain)
-                .padding(.bottom, 7)
-                .accessibilityLabel(Text("Discard dictation"))
-                Button {
-                    Task { await dictation.stop(); focused = true }
-                } label: {
-                    Image(systemName: "checkmark").font(.footnote.weight(.bold)).frame(width: 34, height: 34)
-                        .foregroundStyle(Color.primaryText).background(Color.primaryFill, in: .circle)
-                }
-                .buttonStyle(.plain)
-                .padding(.trailing, 7)
-                .padding(.bottom, 7)
-                .accessibilityLabel(Text("Done dictating"))
+                if dictation.isActive { dictationControls } else { actions }
             }
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        }
+        .padding(5)
+    }
+
+    @ViewBuilder private var addMenu: some View {
+        if workspace.canAttach || !skills.isEmpty {
+            Menu {
+                if workspace.canAttach {
+                    Button("Photo library", systemImage: "photo.on.rectangle") { showPhotos = true }
+                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                        Button("Take photo", systemImage: "camera") { showCamera = true }
+                    }
+                    Button("Text file", systemImage: "doc.text") { showFiles = true }
+                }
+                if !skills.isEmpty {
+                    Button("Skill", systemImage: "wand.and.stars") { pickingSkill = true }
+                }
+            } label: {
+                Image(systemName: "plus")
+                    .font(.title3.weight(.medium))
+                    .foregroundStyle(Color.textPrimary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+            }
+            .accessibilityLabel(Text("Add to message"))
         }
     }
 
-    /// Mic and send sit on the controls row, so the message box keeps its whole width.
-    @ViewBuilder private var actions: some View {
-        if !dictation.isActive {
-            Button {
-                dictationBase = text
-                focused = false
-                Task {
-                    await dictation.start()
-                    if case .failed(let message) = dictation.state { error = message }
-                }
-            } label: {
-                Image(systemName: "mic").font(.body.weight(.medium)).frame(width: 34, height: 34)
-                    .foregroundStyle(Color.textSecondary)
-            }
-            .buttonStyle(.plain)
-            .hoverEffect(.highlight)
-            .accessibilityLabel(Text("Dictate"))
-            .accessibilityHint(Text("Transcribed on this device. The words go in the message box; nothing is sent."))
-            Button {
-                Task { await send() }
-            } label: {
-                Group {
-                    if sending { ProgressView().tint(Color.primaryText) }
-                    else {
-                        Image(systemName: queues ? "text.badge.plus" : "arrow.up")
-                            .font(.body.weight(.bold))
-                            .contentTransition(.symbolEffect(.replace))
+    private var selectedOptions: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                if planning {
+                    Button { Task { await togglePlan() } } label: {
+                        Chip(symbol: "list.bullet.clipboard", text: Text("Plan"))
                     }
+                    .disabled(changingPlan)
+                    .accessibilityValue(Text("On"))
+                    .accessibilityHint(Text("Turns off plan mode."))
                 }
-                .frame(width: 34, height: 34)
-                .foregroundStyle(canSend ? Color.primaryText : Color.textTertiary)
-                .background(canSend ? Color.primaryFill : Color.subtleStrong, in: .circle)
+                if let skill {
+                    Button { self.skill = nil } label: {
+                        Chip(symbol: "wand.and.stars", text: Text(skill.name), skill: skill)
+                    }
+                    .accessibilityLabel(Text("Skill: \(skill.name)"))
+                    .accessibilityHint(Text("Removes the skill."))
+                }
             }
-            .buttonStyle(.plain)
-            .hoverEffect(.lift)
-            .keyboardShortcut(.return, modifiers: .command)
-            .disabled(!canSend)
-            .accessibilityLabel(queues ? Text("Queue") : Text("Send"))
-            .accessibilityHint(queues ? Text("Sends after the current turn finishes.") : Text(""))
+            .buttonStyle(ComposerButtonStyle())
+            .padding(.horizontal, 12)
         }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollIndicators(.hidden)
+    }
+
+    @ViewBuilder private var dictationControls: some View {
+        DictationMeter(level: dictation.level, preparing: dictation.state == .preparing)
+        Button {
+            dictation.cancel()
+            text = dictationBase
+        } label: {
+            Image(systemName: "xmark").font(.footnote.weight(.bold)).frame(width: 34, height: 34)
+                .foregroundStyle(Color.textSecondary).background(Color.subtle, in: .circle)
+        }
+        .buttonStyle(ComposerButtonStyle())
+        .accessibilityLabel(Text("Discard dictation"))
+        Button {
+            Task { await dictation.stop(); focused = true }
+        } label: {
+            Image(systemName: "checkmark").font(.footnote.weight(.bold)).frame(width: 34, height: 34)
+                .foregroundStyle(Color.primaryText).background(Color.primaryFill, in: .circle)
+        }
+        .buttonStyle(ComposerButtonStyle())
+        .accessibilityLabel(Text("Done dictating"))
+    }
+
+    @ViewBuilder private var actions: some View {
+        Button {
+            dictationBase = text
+            focused = false
+            Task {
+                await dictation.start()
+                if case .failed(let message) = dictation.state { error = message }
+            }
+        } label: {
+            Image(systemName: "mic").font(.title3).frame(width: 36, height: 36)
+                .foregroundStyle(Color.textPrimary)
+        }
+        .buttonStyle(ComposerButtonStyle())
+        .hoverEffect(.highlight)
+        .accessibilityLabel(Text("Dictate"))
+        .accessibilityHint(Text("Transcribed on this device. The words go in the message box; nothing is sent."))
+        Button {
+            Task { await send() }
+        } label: {
+            Group {
+                if sending { ProgressView().tint(Color.primaryText) }
+                else {
+                    Image(systemName: queues ? "text.badge.plus" : "arrow.up")
+                        .font(.body.weight(.bold))
+                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                }
+            }
+            .frame(width: 36, height: 36)
+            .foregroundStyle(canSend ? Color.screen : Color.textMuted)
+            .background(canSend ? Color.textPrimary : Color.subtleStrong, in: .circle)
+        }
+        .buttonStyle(ComposerButtonStyle())
+        .hoverEffect(.lift)
+        .keyboardShortcut(.return, modifiers: .command)
+        .disabled(!canSend)
+        .accessibilityLabel(queues ? Text("Queue") : Text("Send"))
+        .accessibilityHint(queues ? Text("Sends after the current turn finishes.") : Text(""))
     }
 
     /// While a turn runs, the button queues the message behind it instead.
@@ -281,7 +336,7 @@ struct ComposerView: View {
                         Text(ignored ? String(localized: "Not responding to Stop")
                              : run.status == .approvalRequired ? String(localized: "Waiting for you") : String(localized: "Working"))
                             .foregroundStyle(ignored ? Color.attention : Color.textSecondary)
-                        if let elapsed = Self.elapsed(since: run.createdAt) {
+                        if !typeSize.isAccessibilitySize, let elapsed = Self.elapsed(since: run.createdAt) {
                             Text(elapsed).foregroundStyle(Color.textTertiary)
                         }
                     }
@@ -298,6 +353,8 @@ struct ComposerView: View {
                 }
             }
         }
+        // The full-size timer also appears in the work log. Keep Stop reachable above the keyboard.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .confirmationDialog("Force stop this turn?", isPresented: $confirmForceStop, titleVisibility: .visible) {
             Button("Force stop", role: .destructive) { Task { await forceStop(run) } }
         } message: {
@@ -309,7 +366,7 @@ struct ComposerView: View {
         .padding(.trailing, 8)
         .padding(.top, 8)
         .padding(.bottom, 2)
-        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
         .accessibilityElement(children: .contain)
     }
 
@@ -322,10 +379,11 @@ struct ComposerView: View {
             .font(.subheadline.weight(.semibold))
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
+            .fixedSize(horizontal: true, vertical: false)
             .background(Color.subtleStrong, in: .capsule)
             .contentShape(.capsule)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ComposerButtonStyle())
         .hoverEffect(.highlight)
         .foregroundStyle(Color.textPrimary)
         .disabled(busy || !workspace.canControl)
@@ -386,6 +444,7 @@ struct ComposerView: View {
             } else {
                 try await workspace.send(message, to: model, skillID: skill?.id, attachments: readyAttachments)
                 skill = nil
+                onSent()
             }
             attachments = []
             text = ""
@@ -437,6 +496,7 @@ struct ComposerView: View {
 }
 
 private struct ErrorStrip: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let message: String
     let dismiss: () -> Void
 
@@ -455,7 +515,7 @@ private struct ErrorStrip: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background(Color.failureBackground, in: .rect(cornerRadius: 16, style: .continuous))
-        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
     }
 }
 
@@ -468,6 +528,7 @@ extension View {
 
 /// Messages waiting behind the running turn, in the order they'll be sent.
 private struct QueueStrip: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(Workspace.self) private var workspace
     let model: ThreadModel
     @Binding var error: String?
@@ -515,7 +576,7 @@ private struct QueueStrip: View {
                         } label: {
                             Image(systemName: "ellipsis")
                                 .foregroundStyle(Color.textMuted)
-                                .frame(width: 28, height: 24)
+                                .frame(width: 44, height: 44)
                                 .contentShape(.rect)
                         }
                         .accessibilityLabel(Text("Options for queued message \(index + 1)"))
@@ -527,7 +588,7 @@ private struct QueueStrip: View {
         .padding(.horizontal, 16)
         .padding(.top, 10)
         .padding(.bottom, 2)
-        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
     }
 
     private func run(_ action: @escaping () async throws -> Void) {
@@ -537,104 +598,22 @@ private struct QueueStrip: View {
     }
 }
 
-/// The row under the message box: how the next turn works.
-enum AttachKind { case photos, camera, file }
-
-private struct ComposerControls: View {
-    /// Plan: the agent plans before it changes anything. The thread keeps it.
-    let planning: Bool
-    let changingPlan: Bool
-    let togglePlan: () -> Void
-    @Binding var skill: SkillInfo?
-    let skills: [SkillInfo]
-    var harness: Harness? = nil
-    /// Mic and send, at the trailing end of the row.
-    var actions: AnyView = AnyView(EmptyView())
-    let attach: ((AttachKind) -> Void)?
-    @State private var pickingSkill = false
-
-    var body: some View {
-        HStack(spacing: 8) {
-            if let attach {
-                Menu {
-                    Button("Photo library", systemImage: "photo.on.rectangle") { attach(.photos) }
-                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                        Button("Take photo", systemImage: "camera") { attach(.camera) }
-                    }
-                    Button("Text file", systemImage: "doc.text") { attach(.file) }
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.textSecondary)
-                        .frame(width: 30, height: 28)
-                        .background(Color.subtle, in: .capsule)
-                        .contentShape(.capsule)
-                }
-                .accessibilityLabel(Text("Attach"))
-            }
-            if let harness {
-                // Which agent hears this message. A thread keeps its agent, so it's a label, not a control.
-                HStack(spacing: 5) {
-                    HarnessMark(harness, size: 14)
-                    Text(harness.name).font(.caption.weight(.medium)).lineLimit(1)
-                }
-                .foregroundStyle(Color.textSecondary)
-                .padding(.horizontal, 10)
-                .frame(height: 28)
-                .background(Color.subtle, in: .capsule)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text("Agent: \(harness.name)"))
-            }
-            // Plan shows only while it is on, as on the computer; asking the agent for a plan needs no switch.
-            if planning {
-                Button(action: togglePlan) {
-                    Chip(symbol: "list.bullet.clipboard", text: Text("Plan"), active: true)
-                }
-                .buttonStyle(.plain)
-                .disabled(changingPlan)
-                .accessibilityLabel(Text("Plan"))
-                .accessibilityValue(Text("On"))
-                .accessibilityHint(Text("The agent plans first, without changing files. Turns it off."))
-            }
-            if let skill {
-                Button { self.skill = nil } label: {
-                    Chip(symbol: "wand.and.stars", text: Text(skill.name), active: true, trailing: "xmark")
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text("Skill: \(skill.name)"))
-                .accessibilityHint(Text("Removes the skill."))
-            } else if !skills.isEmpty {
-                Button { pickingSkill = true } label: {
-                    Chip(symbol: "wand.and.stars", text: Text("Skill"), active: false)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text("Add a skill"))
-            }
-            Spacer(minLength: 0)
-            actions
-        }
-        .padding(.horizontal, 12)
-        .padding(.bottom, 8)
-        .sheet(isPresented: $pickingSkill) { SkillPicker(skills: skills, selection: $skill) }
-    }
-}
-
 private struct Chip: View {
     let symbol: String
     let text: Text
-    let active: Bool
-    var trailing: String? = nil
+    var skill: SkillInfo?
 
     var body: some View {
         HStack(spacing: 5) {
-            Image(systemName: symbol).font(.caption2.weight(.semibold))
+            if let skill { SkillBadge(skill: skill, size: 18) }
+            else { Image(systemName: symbol).font(.caption2.weight(.semibold)) }
             text.font(.caption.weight(.medium)).lineLimit(1)
-            if let trailing { Image(systemName: trailing).font(.caption2.weight(.bold)).imageScale(.small) }
+            Image(systemName: "xmark").font(.caption2.weight(.bold)).imageScale(.small)
         }
-        .foregroundStyle(active ? Color.primaryText : Color.textSecondary)
+        .foregroundStyle(Color.textPrimary)
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(active ? Color.primaryFill : Color.subtle, in: .capsule)
+        .background(Color.subtleStrong, in: .capsule)
         .contentShape(.capsule)
     }
 }
@@ -670,7 +649,7 @@ private struct SkillSuggestions: View {
             ForEach(skills) { skill in
                 Button { pick(skill) } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: "wand.and.stars").font(.caption).foregroundStyle(Color.textMuted).frame(width: 18)
+                        SkillBadge(skill: skill, size: 24)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(skill.name).font(.subheadline.weight(.medium)).foregroundStyle(Color.textPrimary)
                             if let detail = skill.description {
@@ -799,6 +778,7 @@ extension UIImage {
 
 /// Five bars that follow the microphone level while dictating.
 private struct DictationMeter: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let level: Float
     let preparing: Bool
 
@@ -808,11 +788,11 @@ private struct DictationMeter: View {
                 let weight: Float = [0.5, 0.8, 1, 0.8, 0.5][index]
                 Capsule()
                     .fill(Color.textSecondary)
-                    .frame(width: 3, height: preparing ? 4 : CGFloat(4 + 14 * level * weight))
+                    .frame(width: 3, height: preparing ? 4 : CGFloat(4 + 14 * (reduceMotion ? 0.5 : level) * weight))
             }
         }
         .frame(height: 18)
-        .animation(.easeOut(duration: 0.12), value: level)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: level)
         .accessibilityLabel(preparing ? Text("Getting ready to listen") : Text("Listening"))
     }
 }

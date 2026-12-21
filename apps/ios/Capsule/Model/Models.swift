@@ -141,6 +141,10 @@ nonisolated struct Approval: Codable, Identifiable, Hashable, Sendable {
 extension Approval {
     /// The command or file the tool wants, when the agent said.
     nonisolated var subject: String? {
+        // Prefer the same bounded tool preview the desktop reviewed.
+        if let preview = details?["preview"]?.string, !preview.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return preview
+        }
         if case .object(let input)? = details?["rawInput"], let command = input["command"]?.string { return command }
         if let title = details?["title"]?.string, !title.isEmpty { return title }
         return nil
@@ -361,6 +365,13 @@ nonisolated struct SearchResults: Codable, Sendable, Equatable {
         var excerpt: String
     }
     var messages: [MessageHit]
+
+    static func filtered(_ hits: [MessageHit], threads: [ChatThread], project: String?, includeArchived: Bool) -> [MessageHit] {
+        let visibleIDs = Set(threads.lazy.filter {
+            (project == nil || $0.projectId == project) && (includeArchived || !$0.isArchived)
+        }.map(\.id))
+        return hits.filter { visibleIDs.contains($0.sessionId) }
+    }
 }
 
 // MARK: Modes and skills
@@ -380,6 +391,10 @@ nonisolated struct HarnessStatusInfo: Decodable, Sendable {
 }
 
 nonisolated struct SkillInfo: Codable, Identifiable, Hashable, Sendable {
+    nonisolated struct Provider: Codable, Hashable, Sendable {
+        let name: String
+    }
+    var provider: Provider?
     let id: String
     var name: String
     var description: String?

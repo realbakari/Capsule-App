@@ -1,6 +1,10 @@
 import SwiftUI
 import UIKit
 
+enum WorkspaceLayout {
+    static let gutter: CGFloat = 16
+}
+
 /// The palette, from the asset catalog. Every colour has a dark variant.
 extension Color {
     nonisolated static let screen = Color("Screen")
@@ -108,13 +112,20 @@ struct ProjectIcon: View {
         let size = self.size * min(scale, 1.8)
         Group {
             if let image = ProjectIconCache.image(for: dataURL) {
-                Image(uiImage: image).resizable().scaledToFill()
+                Image(uiImage: image).resizable().scaledToFit()
             } else {
-                Text(String(name.trimmingCharacters(in: .whitespaces).prefix(1)).uppercased())
-                    .font(.system(size: size * 0.6, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Color.textSecondary)
+                let words = name.split { $0.isWhitespace || $0 == "-" || $0 == "_" || $0 == "." }
+                let initials = words.prefix(self.size >= 32 ? 2 : 1).compactMap(\.first)
+                let palette: [Color] = [.blue, .teal, .orange, .green, .pink, .indigo]
+                let hash = name.lowercased().utf8.reduce(UInt32(0)) { $0 &* 31 &+ UInt32($1) }
+                let index = Int(hash) % palette.count
+                Text(initials.isEmpty ? "?" : String(initials).uppercased())
+                    .font(.system(size: size * (initials.count > 1 ? 0.4 : 0.5), weight: .semibold, design: .rounded))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                    .foregroundStyle(Color.textPrimary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.subtleStrong)
+                    .background(palette[index].opacity(0.19))
             }
         }
         .frame(width: size, height: size)
@@ -128,7 +139,7 @@ enum ProjectIconCache {
 
     static func image(for dataURL: String?) -> UIImage? {
         guard let dataURL, dataURL.hasPrefix("data:image/"), let comma = dataURL.firstIndex(of: ",") else { return nil }
-        let key = NSString(string: String(dataURL.suffix(64)) + "\(dataURL.count)")
+        let key = dataURL as NSString
         if let cached = cache.object(forKey: key) { return cached }
         guard dataURL[..<comma].hasSuffix(";base64"),
               let data = Data(base64Encoded: String(dataURL[dataURL.index(after: comma)...])),
@@ -145,24 +156,31 @@ enum ProjectIconCache {
 struct Shimmer: ViewModifier {
     let active: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func body(content: Content) -> some View {
+        content.overlay {
+            if active && !reduceMotion {
+                ShimmerSweep()
+                    .mask(content)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
+/// Removing the overlay also stops its repeating animation.
+private struct ShimmerSweep: View {
     @State private var phase: CGFloat = -1
 
-    func body(content: Content) -> some View {
-        content
-            .overlay {
-                GeometryReader { proxy in
-                    LinearGradient(colors: [.clear, Color.screen.opacity(0.85), .clear], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: proxy.size.width * 0.5)
-                        .offset(x: phase * proxy.size.width * 1.5)
-                }
-                .mask(content)
-                .opacity(active && !reduceMotion ? 1 : 0)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-            }
-            .onAppear {
-                withAnimation(.linear(duration: 1.6).repeatForever(autoreverses: false)) { phase = 1 }
-            }
+    var body: some View {
+        GeometryReader { proxy in
+            LinearGradient(colors: [.clear, Color.screen.opacity(0.85), .clear], startPoint: .leading, endPoint: .trailing)
+                .frame(width: proxy.size.width * 0.5)
+                .offset(x: phase * proxy.size.width * 1.5)
+        }
+        .onAppear {
+            withAnimation(.linear(duration: 1.6).repeatForever(autoreverses: false)) { phase = 1 }
+        }
     }
 }
 
@@ -216,6 +234,30 @@ enum Haptics {
     static func selection() { UISelectionFeedbackGenerator().selectionChanged() }
 }
 
+/// Keep the hit area stationary while the label responds to the press.
+private struct PressFeedback: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let pressed: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(pressed && !reduceMotion ? 0.98 : 1)
+            .opacity(pressed ? 0.82 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: pressed)
+    }
+}
+
+struct ComposerButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .modifier(PressFeedback(pressed: configuration.isPressed && isEnabled))
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(.rect)
+    }
+}
+
 /// The main action on a screen: a full-width graphite capsule, never white.
 struct PrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
@@ -226,22 +268,21 @@ struct PrimaryButtonStyle: ButtonStyle {
             .foregroundStyle(Color.primaryText)
             .frame(maxWidth: .infinity, minHeight: 50)
             .background(Color.primaryFill.opacity(isEnabled ? 1 : 0.4), in: .capsule)
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .animation(.snappy(duration: 0.15), value: configuration.isPressed)
+            .modifier(PressFeedback(pressed: configuration.isPressed))
     }
 }
 
-/// The primary action on the graphite welcome screen: a raised graphite capsule with a hairline.
+/// High-contrast pairing action in either appearance.
 struct BrandButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.body.weight(.semibold))
-            .foregroundStyle(Color.brandText)
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .background(Color.white.opacity(configuration.isPressed ? 0.16 : 0.11), in: .capsule)
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .animation(.snappy(duration: 0.15), value: configuration.isPressed)
+            .foregroundStyle(Color.screen)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .background(Color.textPrimary, in: .capsule)
+            .modifier(PressFeedback(pressed: configuration.isPressed))
     }
 }
 
@@ -270,11 +311,11 @@ enum ReadingTypeface: String, CaseIterable, Identifiable {
     /// Reads the choice, keeping what an earlier version stored as a yes/no.
     static func stored(_ value: String?) -> ReadingTypeface {
         if let value, let typeface = ReadingTypeface(rawValue: value) { return typeface }
-        return UserDefaults.standard.object(forKey: "display.serif") as? Bool == false ? .system : .serif
+        return UserDefaults.standard.object(forKey: "display.serif") as? Bool == true ? .serif : .system
     }
 }
 
-/// The typeface for agent prose: serif by default, as chosen in Settings.
+/// The typeface for agent prose: system by default, as chosen in Settings.
 struct ReadingFont: ViewModifier {
     @AppStorage("display.typeface") private var typeface: String?
     func body(content: Content) -> some View {

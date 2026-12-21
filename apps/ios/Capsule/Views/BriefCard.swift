@@ -2,6 +2,7 @@ import SwiftUI
 
 /// "While you were away", at the top of the thread list.
 struct BriefCard: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let brief: Brief
     let open: (String) -> Void
     let dismiss: () -> Void
@@ -32,7 +33,7 @@ struct BriefCard: View {
             }
             if brief.items.count > 3 {
                 Button(expanded ? String(localized: "Show less") : String(localized: "Show \(brief.items.count - 3) more")) {
-                    withAnimation(.snappy) { expanded.toggle() }
+                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.26)) { expanded.toggle() }
                 }
                 .font(.footnote.weight(.medium))
                 .foregroundStyle(Color.textSecondary)

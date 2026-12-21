@@ -1,9 +1,28 @@
 # Mobile app (`apps/ios`)
 
+The thread list applies project and archive filters to message hits using
+the current thread index. Search responses belong to a host, connectivity
+state, sample mode, trimmed query and retry attempt. A cancelled request
+cannot replace newer results. A failed history jump explains the miss.
+Project initials use a stable 32-bit hash of the lowercase UTF-8 name.
+
+The skill picker scopes searches by provider and removes attached and
+recent IDs from the remaining unfiltered rows. The phone renders bundled
+provider artwork and category symbols from names. The list payload does
+not need image URLs, filesystem paths or instruction bodies.
+
 A native SwiftUI app for iPhone and iPad that pairs with a running Capsule
 desktop. It reads threads as they stream and, with a phone pairing, sends
 messages, stops runs and answers approvals. No agent runs on the phone; the
 desktop owns execution exactly as it does for the browser workspace.
+
+## Approval presentation
+
+Use the supplied command preview before a generic target. Mark a truncated
+preview. Keep the provider’s question intact and show the agent separately.
+While a decision is visible, hide the redundant jump action. Show the waiting
+state in the work log. On a load error, offer retry without resending a decision.
+The native UI test opens the sample approval twice and checks both decision targets.
 
 ## Protocol
 
@@ -200,8 +219,7 @@ design keeps that server content-blind:
    never resends.
 
 Until the relay exists, notifications come from the live connection, a 25 s
-background grace period, and `BGAppRefreshTask`. The welcome screen says
-"while Capsule is open" so it doesn't over-promise.
+background grace period, and `BGAppRefreshTask`. The welcome screen covers pairing and makes no promise of background delivery.
 
 ## Sample workspace
 
@@ -210,8 +228,10 @@ background grace period, and `BGAppRefreshTask`. The welcome screen says
 - a pending approval
 - a research answer with a table
 
-`Workspace.startSample()` loads them with no connection. While it's on,
-every network entry point returns local data instead:
+`Workspace.startSample()` loads them with no connection. Approval and question
+cards use `canControl` for their waiting state so sample actions remain local
+and available. At larger sizes, approval actions and work summaries stack.
+Sample network requests return local data.
 - **Sending** appends the user message and a fixed reply.
 - **Approving** settles the sample run.
 - **Thread actions** edit the fixtures.
@@ -317,15 +337,21 @@ carries. No server is involved.
 - **Palette.** A warm paper canvas (`Screen`) in light mode and warm
   near-black in dark mode.
 - **Graphite.** Graphite is the primary action colour in both appearances.
-  The launch and welcome screens sit on the icon's graphite tile.
-- **Messages.** The user's messages use a soft tonal bubble. Agent prose is
-  set in New York (`.fontDesign(.serif)`) at body size with generous leading.
+  The launch screen uses graphite. Welcome follows the selected theme,
+  with a serif heading, pairing steps and an inverted pairing button.
+- **Messages.** User messages use a warm tint and replies use a neutral
+  background. A conversation starting today skips its first date label.
+  The transcript keeps separators at midnight.
+  Agent prose defaults to the system font and respects saved typeface choices.
   Code, tables, tool steps and all chrome stay in SF.
 - **Thread list.** The list is flat, in sections by status (Needs you,
   Working, Pinned, Recent). Each row has two lines: the project, with its own
   icon and the agent, then the title.
 - **Navigation.** iPhone uses a `NavigationStack` path; iPad uses a split
-  view. Search and compose sit in the bottom toolbar.
+  view. Search and compose sit in the bottom toolbar. The center toolbar
+  button opens the project. The trailing menu includes thread identity,
+  copy actions and the sample exit. Leaving the sample clears both the
+  selection and navigation path. The thread list keeps Exit in its toolbar.
 - **Deployment target.** iOS 26, for Liquid Glass, toolbar spacers and the
   bottom search item.
 - **iOS 27.** SDK 27 APIs are gated with `#available`; today that is
@@ -430,8 +456,12 @@ carries. No server is involved.
   and add its entry to `Harness.marks`. The script spells out SVG arc flags
   (`01` → `0 1`): iOS's SVG renderer misreads the compact form browsers
   accept, which bent the Codex and Gemini marks out of shape.
-- **Composer.** The thread's agent mark and name sit at the right of the
-  composer's controls row, and the placeholder reads "Reply to <agent>".
+- **Composer.** The glass field names the agent in its placeholder. The add menu
+  groups available attachments and skills. Active plan and skill chips sit
+  above the draft. Dictation and accessibility sizes move controls below
+  the field. At accessibility sizes, the timer stays in the work log.
+  The compact run strip limits its type to XXXL to leave room for Stop.
+  Press and scroll animations respect Reduce Motion.
 - **Settled turns fold** (`TranscriptItem.build`, `WorkLogView`). As on the
   computer: prompt, then one fold ("Worked for 3m", "You stopped after 40s",
   "Interrupted after 2m" when the run's error starts with "Interrupted") with

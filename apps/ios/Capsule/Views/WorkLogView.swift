@@ -272,6 +272,8 @@ nonisolated enum TurnLabel {
  * the steps, its reasoning, and the progress notes it wrote along the way.
  */
 struct WorkLogView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(Workspace.self) private var workspace
     let run: Run
     /// This turn's log alone: other turns' tool events don't re-run this view.
@@ -321,16 +323,15 @@ struct WorkLogView: View {
                         .padding(.vertical, 4)
                 } else {
                     ForEach(entries) { entry in
-                        EntryRow(entry: entry)
+                        EntryRow(entry: entry, waiting: run.status == .approvalRequired)
                             .background(highlight == entry.id ? Color.attention.opacity(0.12) : .clear, in: .rect(cornerRadius: 10))
                     }
                 }
-            } else if live {
+            } else if live && run.status != .approvalRequired {
                 ForEach(steps.suffix(3)) { StepRow(step: $0) }
             }
         }
-        .animation(.snappy(duration: 0.25), value: expanded)
-        .animation(.snappy(duration: 0.25), value: steps.count)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: expanded)
         .task(id: live) {
             if live, !log.loaded { await workspace.loadEvents(for: run.id, in: model) }
         }
@@ -356,34 +357,39 @@ struct WorkLogView: View {
     }
 
     private func summaryRow(steps: [ToolStep]) -> some View {
-        HStack(spacing: 8) {
+        let stacked = typeSize >= .xxLarge
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                             : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
             Button {
                 Haptics.selection()
                 toggle()
             } label: {
-                HStack(spacing: 8) {
-                    statusTile
-                    summaryText(steps: steps)
-                        .font(.subheadline)
-                        .foregroundStyle(run.status == .failed ? Color.failure : Color.textMuted)
-                        .lineLimit(1)
-                    Image(systemName: "chevron.down")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Color.textTertiary)
-                        .rotationEffect(.degrees(expanded ? 180 : 0))
+                layout {
+                    HStack(spacing: 8) {
+                        statusTile
+                        summaryText(steps: steps)
+                            .font(.subheadline)
+                            .foregroundStyle(run.status == .failed ? Color.failure : Color.textMuted)
+                            .lineLimit(stacked ? nil : 1)
+                        Image(systemName: "chevron.down")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Color.textTertiary)
+                            .rotationEffect(.degrees(expanded ? 180 : 0))
+                    }
                     if !live, let end = TurnLabel.end(run, answerAt: answerAt) {
                         Text(TurnLabel.stamp(end))
                             .font(.caption.monospacedDigit())
-                            .foregroundStyle(Color.textTertiary)
+                            .foregroundStyle(Color.textMuted)
                             .accessibilityLabel(Text("Ended \(end.formatted(date: .abbreviated, time: .shortened))"))
                     }
                 }
-                .frame(minHeight: 32)
+                .frame(minHeight: 44)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
             .accessibilityHint(Text(expanded ? "Hides the work." : "Shows each step."))
-            Spacer(minLength: 0)
+            if !stacked { Spacer(minLength: 0) }
             if !live, run.checkpointRef != nil {
                 Button(action: showChanges) {
                     Label("Changes", systemImage: "plusminus")
@@ -392,6 +398,8 @@ struct WorkLogView: View {
                         .padding(.vertical, 5)
                         .background(Color.subtle, in: .capsule)
                         .overlay(Capsule().strokeBorder(Color.hairline, lineWidth: 0.5))
+                        .frame(minHeight: 44)
+                        .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Color.textSecondary)
@@ -400,7 +408,9 @@ struct WorkLogView: View {
     }
 
     @ViewBuilder private func summaryText(steps: [ToolStep]) -> some View {
-        if live {
+        if run.status == .approvalRequired {
+            Text(stateWord)
+        } else if live {
             TimelineView(.periodic(from: .now, by: 1)) { _ in
                 let current = steps.last { $0.state == .running }
                 HStack(spacing: 6) {
@@ -445,11 +455,12 @@ struct WorkLogView: View {
 
 private struct EntryRow: View {
     let entry: WorkEntry
+    let waiting: Bool
 
     var body: some View {
         switch entry {
         case .step(let step):
-            StepRow(step: step)
+            StepRow(step: step, waiting: waiting && step.state == .running)
         case .note(_, let symbol, let text, _):
             HStack(spacing: 8) {
                 IconTile(symbol: symbol, tint: .textTertiary, background: .clear)
@@ -500,6 +511,7 @@ private struct ThoughtRow: View {
 
 private struct StepRow: View {
     let step: ToolStep
+    var waiting = false
     @State private var open = false
     @State private var showAll = false
 
@@ -514,14 +526,14 @@ private struct StepRow: View {
                 HStack(alignment: spelled ? .top : .center, spacing: 8) {
                     IconTile(symbol: Icons.tool(kind: step.kind), tint: step.state == .failed ? .failure : .textMuted,
                              background: .clear)
-                    Text(spelled ? step.command : step.sentence)
+                    Text(spelled || waiting ? step.command : step.sentence)
                         .font(spelled ? .footnote.monospaced() : .subheadline)
                         .foregroundStyle(step.state == .failed ? Color.failure : Color.textMuted)
                         .lineLimit(spelled ? 6 : 1)
                         .truncationMode(.middle)
                         .multilineTextAlignment(.leading)
                         .padding(.top, spelled ? 4 : 0)
-                        .shimmering(step.state == .running)
+                        .shimmering(!waiting && step.state == .running)
                     Spacer(minLength: 0)
                     if step.state == .failed {
                         Image(systemName: "xmark.circle.fill").font(.caption).foregroundStyle(Color.failure)
@@ -539,7 +551,7 @@ private struct StepRow: View {
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
-            .accessibilityValue(Text(step.state == .running ? "Running" : step.state == .failed ? "Failed" : "Done"))
+            .accessibilityValue(Text(waiting ? "Waiting for you" : step.state == .running ? "Running" : step.state == .failed ? "Failed" : "Done"))
             .accessibilityHint(hasDetail ? Text(open ? "Hides the output." : "Shows what it ran and returned.") : Text(""))
 
             if open {

@@ -482,7 +482,20 @@ final class Workspace {
 
     private func refreshThreads() async {
         guard let connection, isConnected else { return }
-        do { threads = try await connection.call("listSessions", as: [ChatThread].self) } catch { syncError = error.localizedDescription }
+        do {
+            let updated = try await connection.call("listSessions", as: [ChatThread].self)
+            guard connection === self.connection else { return }
+            threads = updated
+            let known = Set(projects.map(\.id))
+            if updated.contains(where: { !known.contains($0.projectId) }) {
+                let folders = try await connection.call("listProjects", as: [Project].self)
+                guard connection === self.connection else { return }
+                projects = folders
+            }
+            scheduleSave()
+        } catch {
+            if connection === self.connection { syncError = error.localizedDescription }
+        }
     }
 
     func model(for threadID: String) -> ThreadModel {
@@ -622,20 +635,18 @@ final class Workspace {
         try await live().call("listAgents", as: [AgentInfo].self).filter { $0.kind != "system" }
     }
 
-    @ObservationIgnored private var skillCache: [String: [SkillInfo]] = [:]
-
     @ObservationIgnored private var commandCache: [String: (list: [AgentCommandInfo], at: Date)] = [:]
 
-    /// Installed skills for a thread's project, cached per project for the session.
+    /// A thread can use a different worktree even within the same project.
     func skills(projectID: String, threadID: String?) async -> [SkillInfo] {
-        if let cached = skillCache[projectID] { return cached }
+        if isSample { return SampleData.skills }
         guard let connection, isConnected else { return [] }
         var args: [JSONValue] = [.string(projectID)]
         if let threadID { args.append(.string(threadID)) }
         let list = ((try? await connection.call("listSkills", args, as: [SkillInfo].self)) ?? [])
             .filter { $0.status == nil || $0.status == "installed" }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        skillCache[projectID] = list
+        guard connection === self.connection, !Task.isCancelled else { return [] }
         return list
     }
 
@@ -959,6 +970,8 @@ final class Workspace {
     // MARK: Offline copy
 
     private func clearData() {
+        saveTask?.cancel()
+        pendingJump = nil
         projects = []; threads = []; latestRuns = [:]; pendingApprovals = []
         threadModels = [:]; cachedMessages = [:]; lastSynced = nil; grantedScopes = []
     }
@@ -976,9 +989,10 @@ final class Workspace {
 
     private func scheduleSave() {
         saveTask?.cancel()
+        guard !isSample, let id = activeHostID else { return }
         saveTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
-            guard let self, !Task.isCancelled, let id = self.activeHostID else { return }
+            guard let self, !Task.isCancelled, !self.isSample, id == self.activeHostID else { return }
             // Keep the most recently active threads' recent messages, not every thread ever opened.
             let recent = Set(self.threads.sorted { $0.updatedAt > $1.updatedAt }.prefix(30).map(\.id))
             let snapshot = Snapshot(projects: self.projects, threads: self.threads, latestRuns: self.latestRuns,

@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct RootView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(Workspace.self) private var workspace
     @Environment(\.horizontalSizeClass) private var horizontalSize
     @State private var selection: String?
@@ -38,7 +39,7 @@ struct RootView: View {
                 .navigationSplitViewStyle(.balanced)
                 // An open inspector takes the sidebar's room; closing it gives it back.
                 .environment(\.sidebarRoom, SidebarRoom { needed in
-                    withAnimation(.snappy) { columns = needed ? .detailOnly : .all }
+                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.26)) { columns = needed ? .detailOnly : .all }
                 })
             }
         }
@@ -83,6 +84,14 @@ struct RootView: View {
             router.pendingLink = nil
             pairingLink = PairingSheetRequest(link: link)
         }
+        .onChange(of: workspace.isSample) { wasSample, isSample in
+            // Never carry a sample thread into a paired workspace or a later visit.
+            if wasSample && !isSample {
+                path = []
+                selection = nil
+                columns = .all
+            }
+        }
         .onChange(of: horizontalSize) { _, size in
             // Rotating an iPad or resizing a window keeps the open thread open.
             if size == .compact, let selection, path.isEmpty { path = [selection] }
@@ -120,81 +129,70 @@ struct PairingSheetRequest: Identifiable {
     let link: String
 }
 
-/// First launch, on the mark's own graphite: what the app is and how to pair.
+/// First launch, with enough room for larger text and compact windows.
 struct WelcomeView: View {
     @Environment(Workspace.self) private var workspace
     @State private var showPairing = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            Spacer()
-            Image("LaunchMark")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 96, height: 96)
-                .accessibilityHidden(true)
-            Text("Capsule")
-                .font(.largeTitle.weight(.semibold))
-                .foregroundStyle(Color.brandText)
-                .padding(.top, 20)
-            Text("Your coding agents, in your pocket. Follow threads as they stream, review every change, and answer approvals while the work runs on your computer.")
-                .font(.body)
-                .foregroundStyle(Color.brandText.opacity(0.62))
+        GeometryReader { proxy in
+            ScrollView {
+                VStack(spacing: 0) {
+                    HStack(spacing: 8) {
+                        Image("Mark").resizable().scaledToFit().frame(width: 30, height: 30)
+                            .accessibilityHidden(true)
+                        Text("Capsule").font(.title3.weight(.semibold))
+                    }
+                    Spacer(minLength: 36)
+                    Text("Your workspace in your pocket")
+                        .font(.system(.largeTitle, design: .serif, weight: .semibold))
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Follow your agents, review changes and approve work from your phone.")
+                        .foregroundStyle(Color.textSecondary)
+                        .lineSpacing(3)
+                        .padding(.top, 12)
+                    Spacer(minLength: 36)
+                    VStack(alignment: .leading, spacing: 16) {
+                        step("laptopcomputer", "Open Capsule on your computer.")
+                        Divider()
+                        step("gearshape", "In Settings, open Devices & access.")
+                        Divider()
+                        step("qrcode", "Choose Pair a phone to show the code.")
+                    }
+                    .multilineTextAlignment(.leading)
+                    .padding(20)
+                    .background(Color.card, in: .rect(cornerRadius: 26))
+                    .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(Color.hairline, lineWidth: 0.5))
+                    Spacer(minLength: 36)
+                    Button { showPairing = true } label: {
+                        Label("Pair with your computer", systemImage: "qrcode.viewfinder")
+                    }
+                    .buttonStyle(BrandButtonStyle())
+                    Button("Try a sample workspace") { workspace.startSample() }
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(Color.textSecondary)
+                        .buttonStyle(ComposerButtonStyle())
+                        .padding(.top, 8)
+                        .accessibilityHint(Text("Explore Capsule with made-up threads. Nothing is sent anywhere."))
+                }
                 .multilineTextAlignment(.center)
-                .padding(.top, 10)
-                .padding(.horizontal, 36)
-            Spacer()
-            VStack(alignment: .leading, spacing: 14) {
-                FeatureLine(symbol: "lock.shield", text: "Encrypted to your computer, verified by its code")
-                FeatureLine(symbol: "bell.badge", text: "Know when an agent needs you, while Capsule is open")
-                FeatureLine(symbol: "plusminus", text: "Every turn's changes, file by file")
+                .foregroundStyle(Color.textPrimary)
+                .padding(.horizontal, 22)
+                .padding(.vertical, 20)
+                .frame(maxWidth: 480, minHeight: proxy.size.height)
+                .frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, 36)
-            .padding(.bottom, 32)
-            Button {
-                showPairing = true
-            } label: {
-                Label("Pair with your computer", systemImage: "qrcode.viewfinder")
-            }
-            .buttonStyle(BrandButtonStyle())
-            .padding(.horizontal, 24)
-            Button("Try a sample workspace") { workspace.startSample() }
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(Color.brandText.opacity(0.75))
-                .padding(.top, 12)
-                .accessibilityHint(Text("Explore Capsule with made-up threads. Nothing is sent anywhere."))
-            Text("On your computer: Settings → Devices & access → Pair a phone.")
-                .font(.footnote)
-                .foregroundStyle(Color.brandText.opacity(0.5))
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
-                .padding(.top, 14)
-                .padding(.bottom, 20)
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .frame(maxWidth: 480)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.brand.ignoresSafeArea())
-        .preferredColorScheme(.dark)
-        .sheet(isPresented: $showPairing) { PairingView().preferredColorScheme(nil) }
+        .background(Color.screen.ignoresSafeArea())
+        .sheet(isPresented: $showPairing) { PairingView() }
     }
-}
 
-private struct FeatureLine: View {
-    let symbol: String
-    let text: LocalizedStringKey
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol)
-                .font(.body.weight(.medium))
-                .foregroundStyle(Color.brandText.opacity(0.85))
-                .frame(width: 32, height: 32)
-                .background(Color.white.opacity(0.07), in: .rect(cornerRadius: 9, style: .continuous))
-            Text(text)
-                .font(.subheadline)
-                .foregroundStyle(Color.brandText.opacity(0.78))
+    private func step(_ symbol: String, _ text: LocalizedStringKey) -> some View {
+        HStack(spacing: 16) {
+            IconTile(symbol: symbol, tint: .textPrimary, size: 36)
+            Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
         }
-        .accessibilityElement(children: .combine)
     }
 }
 

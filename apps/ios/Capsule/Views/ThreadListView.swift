@@ -6,6 +6,7 @@ import SwiftUI
  * each row, so a busy project never pushes a waiting approval off screen.
  */
 struct ThreadListView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(Workspace.self) private var workspace
     @Binding var selection: String?
     @State private var query = ""
@@ -18,26 +19,62 @@ struct ThreadListView: View {
     @State private var renaming: ChatThread?
     @State private var renameText = ""
     @State private var undo: UndoToast.Action?
-    @State private var messageHits: [SearchResults.MessageHit] = []
-    @State private var searchingMessages = false
+    @State private var searchResponse: (request: MessageQuery, hits: [SearchResults.MessageHit], failed: Bool)?
+    @State private var retry = 0
+
+    private struct MessageQuery: Equatable {
+        let host: UUID?
+        let sample: Bool
+        let online: Bool
+        let text: String
+        let retry: Int
+        var canSearch: Bool { (sample || online) && text.count >= 2 }
+    }
+
+    private var request: MessageQuery {
+        MessageQuery(host: workspace.activeHostID, sample: workspace.isSample, online: workspace.isConnected,
+                     text: query.trimmingCharacters(in: .whitespacesAndNewlines), retry: retry)
+    }
+
+    private var searchingMessages: Bool { request.canSearch && searchResponse?.request != request }
+    private var searchFailed: Bool { searchResponse?.request == request && searchResponse?.failed == true }
+    private var messageHits: [SearchResults.MessageHit] {
+        guard let searchResponse, searchResponse.request == request else { return [] }
+        return SearchResults.filtered(searchResponse.hits, threads: workspace.threads,
+                                      project: projectFilter, includeArchived: showArchived)
+    }
     @State private var searchFocused = false
     @Environment(\.horizontalSizeClass) private var horizontalSize
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         List {
-            if query.isEmpty, let brief = workspace.brief() {
-                BriefCard(brief: brief, open: { id in selection = id }, dismiss: { withAnimation(.snappy) { workspace.dismissBrief() } })
-                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+            if projectFilter != nil || showArchived {
+                HStack {
+                    Label(projectFilter.flatMap { workspace.project($0)?.name } ?? String(localized: "All projects"),
+                          systemImage: "folder").lineLimit(1)
+                    if showArchived { Image(systemName: "archivebox").accessibilityLabel("Including archived") }
+                    Spacer()
+                    Button("Clear filters") { projectFilter = nil; showArchived = false }
+                        .buttonStyle(.borderless).frame(minHeight: 44)
+                }
+                .font(.subheadline).foregroundStyle(Color.textSecondary)
+                .listRowBackground(Color.screen)
+            }
+            if request.text.isEmpty, projectFilter == nil, let brief = workspace.brief() {
+                BriefCard(brief: brief, open: { id in selection = id }, dismiss: { withAnimation(reduceMotion ? nil : .smooth(duration: 0.26)) { workspace.dismissBrief() } })
+                    .listRowInsets(EdgeInsets(top: 8, leading: WorkspaceLayout.gutter, bottom: 8, trailing: WorkspaceLayout.gutter))
                     .listRowBackground(Color.screen)
                     .listRowSeparator(.hidden)
             }
-            OtherComputersSection(open: { hostID, threadID in
-                Task {
-                    await workspace.activate(hostID)
-                    selection = threadID
-                }
-            })
+            if request.text.isEmpty && projectFilter == nil {
+                OtherComputersSection(open: { hostID, threadID in
+                    Task {
+                        await workspace.activate(hostID)
+                        selection = threadID
+                    }
+                })
+            }
             // Labels are rows, not section headers: a plain list pins headers and paints
             // a band behind them as the list scrolls under the top bar.
             ForEach(sections) { section in
@@ -47,8 +84,8 @@ struct ThreadListView: View {
                 }
             }
             // Nothing matched anywhere: the full-screen "No Results" says it alone.
-            let nothingAnywhere = visible.isEmpty && messageHits.isEmpty && !searchingMessages && workspace.isConnected
-            if !query.trimmingCharacters(in: .whitespaces).isEmpty, !nothingAnywhere {
+            let nothingAnywhere = visible.isEmpty && messageHits.isEmpty && !searchingMessages && !searchFailed && request.canSearch
+            if !request.text.isEmpty, !nothingAnywhere, !workspace.threads.isEmpty {
                 Section {
                     SectionDivider(label: "In messages").listDividerRow()
                     ForEach(messageHits) { hit in
@@ -56,43 +93,53 @@ struct ThreadListView: View {
                             workspace.pendingJump = (hit.sessionId, hit.id)
                             selection = hit.sessionId
                         } label: {
-                            MessageHitRow(title: hit.sessionTitle, excerpt: hit.excerpt, fromAgent: hit.role == "assistant", query: query)
+                            MessageHitRow(title: hit.sessionTitle, excerpt: hit.excerpt, fromAgent: hit.role == "assistant", query: request.text)
                         }
                         .buttonStyle(RowButtonStyle())
-                        .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
+                        .listRowInsets(EdgeInsets(top: 10, leading: WorkspaceLayout.gutter, bottom: 10, trailing: WorkspaceLayout.gutter))
                         .listRowBackground(Color.screen)
                     }
                     // A row, not a footer: a plain list paints footers black in dark mode.
                     Group {
-                        if !workspace.isConnected { Text("Searching messages needs your computer. Showing title matches only.") }
-                        else if searchingMessages { ProgressView().frame(maxWidth: .infinity) }
+                        if !request.online && !request.sample { Text("Searching messages needs your computer. Showing title matches only.") }
+                        else if !request.canSearch { Text("Type at least two characters to search messages.") }
+                        else if searchingMessages { ProgressView("Searching messages…").frame(maxWidth: .infinity) }
+                        else if searchFailed {
+                            Button("Couldn’t search messages. Try again", systemImage: "arrow.clockwise") { retry += 1 }
+                                .frame(minHeight: 44)
+                        }
                         else if messageHits.isEmpty { Text("No messages match.") }
                     }
                     .font(.footnote)
-                    .foregroundStyle(Color.textTertiary)
-                    .listRowInsets(EdgeInsets(top: 6, leading: 20, bottom: 6, trailing: 20))
+                    .foregroundStyle(Color.textSecondary)
+                    .listRowInsets(EdgeInsets(top: 6, leading: WorkspaceLayout.gutter, bottom: 6, trailing: WorkspaceLayout.gutter))
                     .listRowBackground(Color.screen)
                     .listRowSeparator(.hidden)
                 }
             }
         }
-        .task(id: query) {
-            let trimmed = query.trimmingCharacters(in: .whitespaces)
-            guard trimmed.count >= 2, workspace.isConnected else { messageHits = []; return }
-            try? await Task.sleep(for: .milliseconds(250))
-            guard !Task.isCancelled else { return }
-            searchingMessages = true
-            defer { searchingMessages = false }
-            messageHits = (try? await workspace.searchMessages(trimmed)) ?? []
+        .task(id: request) { [request] in
+            searchResponse = nil
+            guard request.canSearch else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(250))
+                let hits = try await workspace.searchMessages(request.text)
+                guard !Task.isCancelled, request == self.request else { return }
+                searchResponse = (request, hits, false)
+            } catch {
+                guard !Task.isCancelled, request == self.request else { return }
+                searchResponse = (request, [], true)
+            }
         }
+        .onChange(of: workspace.activeHostID) { projectFilter = nil; showArchived = false }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .contentMargins(.top, 0, for: .scrollContent)
         .background(Color.screen)
-        .overlay { emptyState }
+        .overlay { emptyState.allowsHitTesting(workspace.threads.isEmpty) }
         .scrollEdgeEffectHidden(true, for: .top)
         .safeAreaInset(edge: .top, spacing: 0) { CoveredBanner() }
-        .animation(.snappy, value: workspace.connectionState)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: workspace.connectionState)
         .searchable(text: $query, isPresented: $searchFocused, prompt: Text("Search threads and messages"))
         .background {
             // Keyboard shortcuts with no visible button: ⌘F to search, ⌘1–9 to open a thread.
@@ -182,7 +229,7 @@ struct ThreadListView: View {
             }
         }
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .listRowInsets(EdgeInsets(top: 11, leading: 20, bottom: 11, trailing: 20))
+        .listRowInsets(EdgeInsets(top: 14, leading: WorkspaceLayout.gutter, bottom: 14, trailing: WorkspaceLayout.gutter))
         .listRowBackground(selected ? Color.subtleStrong : Color.screen)
         .listRowSeparatorTint(Color.hairline)
         .swipeActions(edge: .leading) {
@@ -232,8 +279,15 @@ struct ThreadListView: View {
     @ToolbarContentBuilder private var toolbarContent: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
             HostMenu(showSettings: $showSettings)
+                .buttonStyle(.plain)
         }
         .sharedBackgroundVisibility(.hidden)
+        if workspace.isSample {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Exit") { workspace.endSample() }
+                    .accessibilityLabel(Text("Exit sample workspace"))
+            }
+        }
         ToolbarItem(placement: .topBarTrailing) { moreMenu }
         DefaultToolbarItem(kind: .search, placement: .bottomBar)
         if workspace.canControl, !workspace.projects.isEmpty {
@@ -298,7 +352,7 @@ struct ThreadListView: View {
     }
 
     private var visible: [ChatThread] {
-        let trimmed = query.trimmingCharacters(in: .whitespaces)
+        let trimmed = request.text
         return workspace.threads.filter { thread in
             (showArchived || !thread.isArchived)
                 && (projectFilter == nil || thread.projectId == projectFilter)
@@ -370,10 +424,10 @@ struct ThreadListView: View {
                 ProgressView()
             }
         } else if visible.isEmpty {
-            if query.isEmpty {
+            if request.text.isEmpty {
                 ContentUnavailableView("Nothing here", systemImage: "line.3.horizontal.decrease",
                                        description: Text("No threads match this filter."))
-            } else if messageHits.isEmpty && !searchingMessages {
+            } else if request.canSearch && messageHits.isEmpty && !searchingMessages && !searchFailed {
                 ContentUnavailableView.search(text: query)
             }
         }
@@ -402,7 +456,7 @@ struct SectionDivider: View {
 extension View {
     /// A `SectionDivider` placed as a list row: screen-coloured, no separator, tight insets.
     func listDividerRow() -> some View {
-        listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 2, trailing: 20))
+        listRowInsets(EdgeInsets(top: 10, leading: WorkspaceLayout.gutter, bottom: 2, trailing: WorkspaceLayout.gutter))
             .listRowBackground(Color.screen)
             .listRowSeparator(.hidden)
     }
@@ -421,52 +475,58 @@ struct ThreadRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            // At accessibility sizes the meta line stacks instead of truncating.
-            let meta = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 6))
-            meta {
-                ProjectIcon(name: project ?? "?", dataURL: projectIcon, size: 16)
-                Text(project ?? String(localized: "No project"))
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Color.textMuted)
-                    .lineLimit(1)
-                    .layoutPriority(1)
-                if let agent {
-                    HStack(spacing: 4) {
-                        if let harness { HarnessMark(harness, size: 14) } else { Text(verbatim: "·") }
-                        Text(agent)
+        HStack(alignment: .top, spacing: 12) {
+            ProjectIcon(name: project ?? "?", dataURL: projectIcon, size: 38)
+                .padding(.top, 2)
+                .overlay(alignment: .topTrailing) {
+                    if status == .unread {
+                        Circle().fill(Color.unreadDot)
+                            .frame(width: 10, height: 10)
+                            .overlay(Circle().stroke(Color.screen, lineWidth: 2))
+                            .offset(x: 2, y: -1)
+                            .accessibilityLabel(Text("New"))
                     }
-                    .font(.subheadline)
-                    .foregroundStyle(Color.textTertiary)
-                    .lineLimit(1)
-                    .padding(.leading, harness == nil ? 0 : 4)
                 }
-                if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
-                if pinned {
-                    Image(systemName: "pin.fill")
-                        .font(.caption2)
-                        .foregroundStyle(Color.textMuted)
-                        .accessibilityLabel(Text("Pinned"))
-                }
-                trailing
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 7) {
-                if status == .unread {
-                    Circle().fill(Color.unreadDot).frame(width: 8, height: 8)
-                        .accessibilityLabel(Text("New"))
-                }
+            VStack(alignment: .leading, spacing: 5) {
                 Text(title.isEmpty ? String(localized: "Untitled thread") : title)
-                    .font(.body.weight(.medium))
+                    .font(.body.weight(.semibold))
                     .foregroundStyle(Color.textPrimary)
-                    .lineLimit(2)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                     .lineSpacing(1)
+                let meta = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                    : AnyLayout(HStackLayout(spacing: 8))
+                meta {
+                    Text(project ?? String(localized: "No project"))
+                        .font(.subheadline.weight(.medium))
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                    if let agent {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 4) {
+                                if let harness { HarnessMark(harness, size: 15) }
+                                Text(agent).font(.footnote)
+                            }.fixedSize()
+                            if let harness {
+                                HarnessMark(harness, size: 16).accessibilityLabel(Text(agent))
+                            } else {
+                                Text(agent).font(.footnote).lineLimit(1)
+                            }
+                        }
+                    }
+                    if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                    if pinned {
+                        Image(systemName: "pin.fill").font(.caption2).accessibilityLabel(Text("Pinned"))
+                    }
+                    trailing.fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true).layoutPriority(1)
+                }
+                .foregroundStyle(Color.textSecondary)
+                if archived {
+                    Label("Archived", systemImage: "archivebox").font(.footnote).foregroundStyle(Color.textMuted)
+                }
             }
-            if archived {
-                Label("Archived", systemImage: "archivebox")
-                    .font(.footnote)
-                    .foregroundStyle(Color.textTertiary)
-            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
@@ -481,8 +541,8 @@ struct ThreadRow: View {
             .foregroundStyle(status.tint)
         } else {
             Text(updatedAt.relativeTime)
-                .font(.footnote.monospacedDigit())
-                .foregroundStyle(Color.textTertiary)
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(Color.textMuted)
         }
     }
 }
@@ -495,8 +555,8 @@ struct WorkingPulse: View {
     var body: some View {
         Circle()
             .frame(width: 6, height: 6)
-            .opacity(reduceMotion ? 1 : (on ? 1 : 0.3))
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.9).repeatForever(autoreverses: true), value: on)
+            .opacity(reduceMotion ? 0.7 : (on ? 1 : 0.4))
+            .animation(reduceMotion ? nil : .easeInOut(duration: 1.6).repeatForever(autoreverses: true), value: on)
             .onAppear { on = true }
             .accessibilityHidden(true)
     }
@@ -542,7 +602,7 @@ struct HostMenu: View {
                     }
                 }
             }
-            if !workspace.isConnected {
+            if !workspace.isSample && !workspace.isConnected {
                 Button("Reconnect", systemImage: "arrow.clockwise") { Task { await workspace.retryNow() } }
             }
             Button("Settings", systemImage: "gearshape") { showSettings = true }
@@ -574,7 +634,7 @@ struct HostMenu: View {
             .frame(maxWidth: 260, alignment: .leading)
             .contentShape(.rect)
         }
-        .accessibilityLabel(Text("\(workspace.activeHost?.name ?? ""), \(stateText)"))
+        .accessibilityLabel(Text("\(title), \(statusLine)"))
         .accessibilityValue(workspace.otherHostsNeedYou > 0 ? Text("Another computer needs you") : Text(""))
     }
 
@@ -601,7 +661,7 @@ struct HostMenu: View {
     }
 
     private var statusLine: String {
-        if workspace.isSample { return String(localized: "No computer paired") }
+        if workspace.isSample { return String(localized: "On this device") }
         return switch workspace.connectionState {
         case .ready: String(localized: "Connected")
         case .connecting: String(localized: "Connecting…")
@@ -611,15 +671,6 @@ struct HostMenu: View {
         }
     }
 
-    private var stateText: String {
-        switch workspace.connectionState {
-        case .ready: String(localized: "connected")
-        case .connecting: String(localized: "connecting")
-        case .waiting: String(localized: "offline")
-        case .unauthorized: String(localized: "pairing ended")
-        case .idle: String(localized: "not connected")
-        }
-    }
 }
 
 /// Lets the bars get out of the way while reading, where the system supports it.
@@ -644,8 +695,9 @@ struct RowButtonStyle: ButtonStyle {
     }
 }
 
-/// "Archived · Undo" for five seconds after a thread action.
+/// Keep Undo available for seven seconds after a thread action.
 struct UndoToast: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     struct Action: Identifiable {
         let id = UUID()
         let label: LocalizedStringResource
@@ -670,8 +722,8 @@ struct UndoToast: View {
             .glassSurface(cornerRadius: 22)
             .transition(.move(edge: .bottom).combined(with: .opacity))
             .task(id: current.id) {
-                try? await Task.sleep(for: .seconds(7))
-                if action?.id == current.id { withAnimation(.snappy) { action = nil } }
+                do { try await Task.sleep(for: .seconds(7)) } catch { return }
+                if action?.id == current.id { withAnimation(reduceMotion ? nil : .smooth(duration: 0.26)) { action = nil } }
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isStaticText)
@@ -756,7 +808,7 @@ private struct OtherComputersSection: View {
                     }
                     .buttonStyle(RowButtonStyle())
                     .accessibilityHint(Text("Switches to \(item.host.name) and opens the thread."))
-                    .listRowInsets(EdgeInsets(top: 11, leading: 20, bottom: 11, trailing: 20))
+                    .listRowInsets(EdgeInsets(top: 14, leading: WorkspaceLayout.gutter, bottom: 14, trailing: WorkspaceLayout.gutter))
                     .listRowBackground(Color.screen)
                     .listRowSeparatorTint(Color.hairline)
                 }

@@ -144,6 +144,36 @@ struct HunkHeaderTests {
 
 @Suite("Skill search")
 struct SkillSearchTests {
+    @Test func separatesAttachedRecentAndRemainingSkills() {
+        let a = SkillInfo(provider: .init(name: "Tools"), id: "a", name: "Inspect")
+        let b = SkillInfo(id: "b", name: "Review")
+        let c = SkillInfo(id: "c", name: "Test")
+        let list = SkillSearch.sections([a,b,c], query: "", provider: nil, attached: a.id, recent: ["missing", "a", "b"])
+        #expect(list.recent == [b])
+        #expect(list.remaining == [c])
+        let filtered = SkillSearch.sections([a,b,c], query: "ins", provider: "Tools", attached: a.id, recent: ["b"])
+        #expect(filtered.remaining == [a])
+        #expect(filtered.recent.isEmpty)
+    }
+
+    @Test func messageHitsFollowThreadScope() {
+        let threads = ["a","b","c"].map { id in
+            ChatThread(id: id, projectId: id == "b" ? "other" : "main", title: id,
+                       state: id == "c" ? "archived" : "active", createdAt: "", updatedAt: "")
+        }
+        let hits = ["a","b","c","missing"].map { id in
+            SearchResults.MessageHit(id: id, sessionId: id, sessionTitle: id, role: "user", excerpt: "")
+        }
+        #expect(SearchResults.filtered(hits, threads: threads, project: "main", includeArchived: false) == [hits[0]])
+        #expect(SearchResults.filtered(hits, threads: threads, project: "main", includeArchived: true) == [hits[0], hits[2]])
+        #expect(SearchResults.filtered(hits, threads: threads, project: nil, includeArchived: false) == [hits[0], hits[1]])
+    }
+
+    @Test func findsSkillsByProvider() {
+        let skill = SkillInfo(provider: .init(name: "Web tools"), id: "inspect", name: "Inspect")
+        #expect(SkillSearch.rank([skill], query: "web tools") == [skill])
+    }
+
     let skills = [
         SkillInfo(id: "release-notes", name: "Release notes", description: "Summarise merged pull requests"),
         SkillInfo(id: "review", name: "Review", description: "Read a change for bugs"),
