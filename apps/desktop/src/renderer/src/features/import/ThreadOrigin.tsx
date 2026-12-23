@@ -29,8 +29,8 @@ export function ThreadOrigin({ session }: { session: Session }) {
     return (
       <div className="thread-origin" role="note">
         <div className="thread-origin-text">
-          <strong>Created by {openFrom ?? "a thread that no longer exists"}</strong>
-          <span>An agent in that thread put this task on the board with its task tools.</span>
+          <strong>Created by {openFrom ?? "a conversation that no longer exists"}</strong>
+          <span>An agent in that conversation put this task on the board with its task tools.</span>
         </div>
       </div>
     );
@@ -41,7 +41,7 @@ export function ThreadOrigin({ session }: { session: Session }) {
       <div className="thread-origin-text">
         <strong>
           Continued from{" "}
-          {openFrom ?? "a thread that no longer exists"}
+          {openFrom ?? "a conversation that no longer exists"}
           {origin.fromHarnessId && origin.fromHarnessId !== session.harnessId ? ` on ${harnessDisplayName(harnesses, origin.fromHarnessId, origin.fromHarnessId)}` : ""}
         </strong>
         {brief ? (

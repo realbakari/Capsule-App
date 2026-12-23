@@ -1,0 +1,40 @@
+/* A section folded to one row. The box matches the rows of an open section, and the chevron is the shared one from tokens.css. */
+.settings-fold { margin-bottom: 0.6rem; }
+.settings-fold > summary {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--text) 2.5%, transparent);
+  font-size: var(--text-ui);
+}
+.settings-fold > summary:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.settings-fold > summary:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+.settings-fold-title { flex: none; font-weight: var(--weight-medium, 500); color: var(--text); }
+.settings-fold-summary {
+  flex: 1;
+  min-width: 0;
+  margin-left: 0.75rem;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-xs);
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.settings-fold[open] { margin-bottom: 1.25rem; }
+.settings-body .settings-fold + .card { margin-top: 1.75rem; }
+.settings-body .settings-fold > .card { margin-top: 0.9rem; }
+/* The row above already names a section folded on its own. */
+.settings-fold:not(.has-sections) > .card h3 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

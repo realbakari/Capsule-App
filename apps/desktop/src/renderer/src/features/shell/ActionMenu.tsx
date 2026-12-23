@@ -1,14 +1,17 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import type { ActionMenuIcon, ActionMenuItem, MenuAnchor } from "../../lib/action-menu";
 import {
   estimateMenuSize,
   nextSelectableIndex,
   placeActionMenu,
+  scrollMovesAnchor,
   selectableMenuItems,
   typeaheadMenuIndex,
 } from "../../lib/action-menu";
+import { VisibleText } from "../harness/ApprovalDetails";
 import { originToward } from "../../lib/floating-placement";
+import { captureOpener, returnFocus } from "../../lib/focus-return";
 import {
   ArchiveIcon,
   BookmarkIcon,
@@ -109,6 +112,16 @@ export function ActionMenu({
     keyboard ? selectable[0]?.id : undefined,
   );
   const typeahead = useRef({ query: "", at: 0 });
+  const menuId = useId();
+  const origin = useRef({ point, anchor });
+  origin.current = { point, anchor };
+
+  /* Runs before the menu takes focus, and hands it back before anything the choice opened can take it. */
+  useLayoutEffect(() => {
+    const node = menuRef.current;
+    const opener = captureOpener(node);
+    return () => returnFocus(opener, node);
+  }, []);
 
   useLayoutEffect(() => {
     const node = menuRef.current;
@@ -134,6 +147,8 @@ export function ActionMenu({
     const onScroll = (event: Event) => {
       const target = event.target as Node | null;
       if (target && menuRef.current?.contains(target)) return;
+      const scroller = target instanceof Element && target !== document.scrollingElement ? target.getBoundingClientRect() : undefined;
+      if (!scrollMovesAnchor(scroller, origin.current.point, origin.current.anchor)) return;
       onCloseRef.current();
     };
     const onResize = () => onCloseRef.current();
@@ -200,6 +215,7 @@ export function ActionMenu({
         className="action-menu"
         role="menu"
         tabIndex={-1}
+        aria-activedescendant={activeId ? `${menuId}-${activeId}` : undefined}
         style={{ left: pos.left, top: pos.top }}
         onKeyDown={onKeyDown}
         onPointerDown={(event) => event.stopPropagation()}
@@ -213,6 +229,7 @@ export function ActionMenu({
               <button
                 type="button"
                 role="menuitem"
+                id={`${menuId}-${item.id}`}
                 className={item.destructive ? "danger" : undefined}
                 data-highlighted={highlighted ? "true" : undefined}
                 disabled={item.enabled === false}
@@ -226,10 +243,16 @@ export function ActionMenu({
                   <span className="action-menu-icon">
                     <Icon size={14} />
                   </span>
-                ) : (
+                ) : items.some((entry) => entry.icon) ? (
                   <span className="action-menu-icon" />
-                )}
-                <span className="truncate">{item.label}</span>
+                ) : null}
+                {item.detail || item.code ? (
+                  <span className="action-menu-text">
+                    <span>{item.label}</span>
+                    {item.code && <code dir="ltr"><VisibleText text={item.code} /></code>}
+                    {item.detail && <small>{item.detail}</small>}
+                  </span>
+                ) : <span className="truncate">{item.label}</span>}
                 {item.shortcut ? <kbd className="action-menu-kbd">{item.shortcut}</kbd> : null}
               </button>
             </div>

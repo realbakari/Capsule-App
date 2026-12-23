@@ -112,7 +112,7 @@ export function RemoteAccessSettings({
           <SettingRow
             label="Browser link permission"
             hint={status.controlAvailable
-              ? "Conversation control can cause agents to edit files and run commands under the thread’s permissions. Only pair a device you trust."
+              ? "Conversation control can cause agents to edit files and run commands under the conversation’s permissions. Only pair a device you trust."
               : status.phoneAvailable && status.reach === "network"
                 ? "For the pairing link below. A browser on this network is read-only, because plain HTTP can be read by anyone on it. A phone paired with Pair a phone always gets conversation control: the mobile app connects encrypted."
                 : "Network HTTP is read-only. For control from another device, use This computer behind a trusted HTTPS proxy."}

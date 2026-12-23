@@ -21,7 +21,7 @@ export function EmptyThreadFolder() {
         ? "Attach a folder so the agent can read files, run git, and make changes."
         : sendBlockReason === FOLDER_REQUIRED
           ? "Agents work inside a folder on this computer. Open one, or clone a repository."
-          : "Ask anything, or open a folder when the work needs one."}
+          : "Start typing, or open a folder when the work needs one."}
     </p>
     {local ? <div className="actions">
       {named

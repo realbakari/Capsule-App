@@ -72,6 +72,10 @@ export function ChecksBadge({ checks }: { checks: GitPullRequestCheck[] }) {
   );
 }
 
+const SETTLED = new Set<GitPullRequestCheck["state"]>(["success", "neutral", "skipped"]);
+/* A handful of passed checks is quicker to read than to unfold. */
+const FEW = 3;
+
 export function PullRequestChecks({ checks, onOpenUrl }: {
   checks: GitPullRequestCheck[];
   onOpenUrl: (url: string) => void;
@@ -84,9 +88,13 @@ export function PullRequestChecks({ checks, onOpenUrl }: {
     [checks],
   );
   if (sorted.length === 0) return null;
-  return (
+  const settled = sorted.filter((check) => SETTLED.has(check.state));
+  const folded = settled.length > FEW ? settled : [];
+  const count = (state: GitPullRequestCheck["state"]) => folded.filter((check) => check.state === state).length;
+  const summary = (["success", "skipped", "neutral"] as const).flatMap((state) => count(state) ? [`${count(state)} ${LABEL[state].toLowerCase()}`] : []).join(", ");
+  const list = (items: GitPullRequestCheck[]) => (
         <ul className="pr-checks">
-          {sorted.map((check) => {
+          {items.map((check) => {
             const row = (
               <>
                 <span className={`pr-check-glyph pr-check-glyph--${check.state}`} aria-hidden>
@@ -116,4 +124,9 @@ export function PullRequestChecks({ checks, onOpenUrl }: {
           })}
         </ul>
   );
+  const shown = folded.length ? sorted.filter((check) => !SETTLED.has(check.state)) : sorted;
+  return <>
+    {shown.length ? list(shown) : null}
+    {folded.length ? <details className="pr-checks-settled"><summary>{summary}</summary>{list(folded)}</details> : null}
+  </>;
 }

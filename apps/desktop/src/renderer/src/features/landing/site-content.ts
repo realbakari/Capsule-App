@@ -49,6 +49,5 @@ export const GUIDES = [
   { category: "Workflow", title: "Terminal, browser and files", description: "Run a project, inspect its files, and check the result in the browser.", file: "projects-and-previews.md" },
   { category: "Connections", title: "Open your workspace in a browser", description: "Follow work from another device and choose who can reply.", file: "reading-from-another-device.md" },
   { category: "Connections", title: "Shared channels", description: "Work with teammates and agents in a shared conversation.", file: "channels.md" },
-  { category: "Workflow", title: "The desktop companion", description: "Track tasks and respond to requests while working in another app.", file: "companion.md" },
   { category: "Getting started", title: "Supported behavior and limits", description: "Check which platforms and features your agent supports.", file: "compatibility.md" },
 ] as const;

@@ -2,6 +2,7 @@ import type { SVGProps } from "react";
 
 type IconProps = SVGProps<SVGSVGElement> & { size?: number };
 
+/* Icons are 12, 14 or 16px. On the 24-unit grid a 12px icon needs a heavier line to stay as dark as the text beside it. */
 function Svg({ size = 16, children, ...props }: IconProps) {
   return (
     <svg
@@ -10,7 +11,7 @@ function Svg({ size = 16, children, ...props }: IconProps) {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.75"
+      strokeWidth={size <= 12 ? 2.25 : 1.75}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden
@@ -75,15 +76,6 @@ export function PanelRightIcon(props: IconProps) {
     <Svg {...props}>
       <rect x="3" y="4" width="18" height="16" rx="2" />
       <path d="M15 4v16" />
-    </Svg>
-  );
-}
-
-export function PanelBottomIcon(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <rect x="3" y="4" width="18" height="16" rx="2" />
-      <path d="M3 15h18" />
     </Svg>
   );
 }
@@ -531,18 +523,6 @@ export function CameraIcon(props: IconProps) {
   );
 }
 
-export function PictureInPictureIcon(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <path d="M2 10h6V4" />
-      <path d="m2 4 6 6" />
-      <path d="M21 10V7a2 2 0 0 0-2-2h-7" />
-      <path d="M3 14v3a2 2 0 0 0 2 2h7" />
-      <rect x="12" y="14" width="10" height="7" rx="1" />
-    </Svg>
-  );
-}
-
 export function MoreVerticalIcon(props: IconProps) {
   return (
     <Svg {...props}>
@@ -722,17 +702,6 @@ export function VideoIcon(props: IconProps) {
   );
 }
 
-export function RotateIcon(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <path d="M3 12a9 9 0 0 1 15.5-6.3L21 8" />
-      <path d="M21 3v5h-5" />
-      <path d="M21 12a9 9 0 0 1-15.5 6.3L3 16" />
-      <path d="M3 21v-5h5" />
-    </Svg>
-  );
-}
-
 export function ArrowDownIcon(props: IconProps) {
   return <Svg {...props}><path d="M12 5v14M5 12l7 7 7-7" /></Svg>;
 }
@@ -847,14 +816,6 @@ export function GitCommitIcon(props: IconProps) {
 /* Side-by-side candidates: the Compare surface and its entry points. */
 export function CompareIcon(props: IconProps) {
   return <Svg {...props}><path d="M8 19H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h3M16 5h3a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-3M12 3v18" /></Svg>;
-}
-
-export function ThumbsUpIcon(props: IconProps) {
-  return <Svg {...props}><path d="M7 10v12M15 5.9 14 10h5.8a2 2 0 0 1 1.9 2.6l-2.3 8a2 2 0 0 1-1.9 1.4H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.8a2 2 0 0 0 1.8-1.1L12 2a3.1 3.1 0 0 1 3 3.9Z" /></Svg>;
-}
-
-export function ThumbsDownIcon(props: IconProps) {
-  return <Svg {...props}><path d="M17 14V2M9 18.1 10 14H4.2a2 2 0 0 1-1.9-2.6l2.3-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.8a2 2 0 0 0-1.8 1.1L12 22a3.1 3.1 0 0 1-3-3.9Z" /></Svg>;
 }
 
 export function ClockIcon(props: IconProps) {

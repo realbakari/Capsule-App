@@ -1,6 +1,11 @@
 import type { GitPullRequest } from "@capsule/shared";
 import { stackSearchText } from "./pull-request-stack";
 
+/** The pull request when it is still open. GitHub also returns a branch's merged or closed one. */
+export function openPullRequest(pullRequest: GitPullRequest | undefined): GitPullRequest | undefined {
+  return pullRequest?.state.toUpperCase() === "OPEN" ? pullRequest : undefined;
+}
+
 export type PullRequestSort = "updated" | "created";
 
 export function visiblePullRequests(

@@ -23,35 +23,6 @@ applyStoredTheme(window.capsule ? undefined : "dark");
 // and a paired browser has no window controls at all.
 document.documentElement.dataset.platform = !/Electron/u.test(navigator.userAgent) ? "browser" : /Windows/u.test(navigator.userAgent) ? "windows" : "other";
 
-/*
- * The pet is the same bundle in a different window, chosen by the hash the
- * main process opens it with. A second Vite entry would mean a second build
- * and a second copy of everything it imports; the pet needs the same IPC
- * bridge and the same types, so it rides along.
- */
-const isPet = window.location.hash === "#pet";
-if (isPet) {
-  /*
-   * Transparent before anything paints. The pet shares the app's bundle, so
-   * the app's stylesheet is already applied when this runs and the pet's own
-   * arrives a moment later — that gap painted a rectangle over the desktop
-   * and then became a capsule. Setting it here closes the gap; pet.css still
-   * carries the rule for everything after.
-   */
-  document.documentElement.style.background = "transparent";
-  document.body.style.background = "transparent";
-  document.body.style.margin = "0";
-  void (async () => {
-    await import("./features/pet/pet.css" as string);
-    const { Pet } = await import("./features/pet/Pet");
-    createRoot(document.getElementById("root")!).render(
-      <React.StrictMode>
-        <Pet />
-      </React.StrictMode>,
-    );
-  })();
-}
-
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing #root");
 
@@ -98,22 +69,17 @@ if (remoteToken) applyStoredTheme();
  */
 const policy = isDesktop ? undefined : policyForPath(window.location.pathname);
 
-
-// The pet window has already rendered itself; the app must not land in the
-// same root behind it.
-if (!isPet) {
-  createRoot(root).render(
-    <React.StrictMode>
-      {policy ? <PolicyPage slug={policy.slug} />
-        : pairingError ? <main className="workspace-startup"><section className="workspace-startup-card">
-          <h1>Could not pair this browser</h1><p role="alert">{pairingError}</p>
-          <p className="muted">Your workspace is still on the host computer. No settings were changed.</p>
-        </section></main>
-        : isShowcase ? <div className="showcase-preview" inert><App /></div>
-          : isDesktop || remoteToken || shareToken ? <ViewErrorBoundary label="Workspace"><App /></ViewErrorBoundary> : <WebRoot />}
-    </React.StrictMode>,
-  );
-}
+createRoot(root).render(
+  <React.StrictMode>
+    {policy ? <PolicyPage slug={policy.slug} />
+      : pairingError ? <main className="workspace-startup"><section className="workspace-startup-card">
+        <h1>Could not pair this browser</h1><p role="alert">{pairingError}</p>
+        <p className="muted">Your workspace is still on the host computer. No settings were changed.</p>
+      </section></main>
+      : isShowcase ? <div className="showcase-preview" inert><App /></div>
+        : isDesktop || remoteToken || shareToken ? <ViewErrorBoundary label="Workspace"><App /></ViewErrorBoundary> : <WebRoot />}
+  </React.StrictMode>,
+);
 
 /*
  * The main process keeps the window hidden until the app says it is ready,

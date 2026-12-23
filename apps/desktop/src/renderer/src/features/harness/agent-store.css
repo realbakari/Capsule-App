@@ -167,3 +167,5 @@
   overflow-wrap: anywhere;
 }
 .agent-store-manual .icon-btn { width: 1.5rem; height: 1.5rem; flex-shrink: 0; }
+
+.harness-detail-head + .agent-store { margin-top: 0.5rem; }

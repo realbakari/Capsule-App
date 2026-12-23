@@ -3,6 +3,9 @@ import type { AgentInstallPhase, AgentInstallProgress, AgentStoreEntry, HarnessI
 /** What Capsule is doing to one agent right now. Removal has no progress event of its own. */
 export type StoreActivity = AgentInstallProgress | { harnessId: HarnessId; phase: "removing" };
 
+/** What someone asked of the store, kept so a failure can offer the same thing again. */
+export type StoreOperation = "install" | "uninstall" | "update";
+
 /** A newer release for a copy the user installed, and how to get it. */
 export interface UserCopyUpdate {
   version: string;
@@ -19,7 +22,7 @@ export type StoreRow =
   | { kind: "offer"; version: string; from: string }
   | { kind: "installed"; version: string; update?: string }
   | { kind: "busy"; label: string; bytes?: string; fraction?: number }
-  | { kind: "failed"; error: string; canRetry: boolean };
+  | { kind: "failed"; error: string; canRetry: boolean; operation: StoreOperation };
 
 const PHASE_LABEL: Record<AgentInstallPhase | "removing" | "updating", string> = {
   resolving: "Finding the release",
@@ -36,9 +39,14 @@ function megabytes(bytes: number): string {
   return (bytes / 1_000_000).toFixed(bytes < 10_000_000 ? 1 : 0);
 }
 
-export function storeRow(entry: AgentStoreEntry | undefined, activity: StoreActivity | undefined): StoreRow {
+export function storeRow(entry: AgentStoreEntry | undefined, activity: StoreActivity | undefined, operation: StoreOperation = "install"): StoreRow {
   if (activity && activity.phase !== "done") {
-    if (activity.phase === "failed") return { kind: "failed", error: activity.error, canRetry: Boolean(entry?.offer && !entry.unavailable) };
+    if (activity.phase === "failed") {
+      const canRetry = operation === "uninstall" ? Boolean(entry?.installed)
+        : operation === "update" ? Boolean(entry?.user?.update?.oneClick)
+          : Boolean(entry?.offer && !entry.unavailable);
+      return { kind: "failed", error: activity.error, canRetry, operation };
+    }
     if (activity.phase === "removing" || activity.phase === "updating") return { kind: "busy", label: PHASE_LABEL[activity.phase] };
     const { received, total } = activity;
     const bytes = received === undefined ? undefined

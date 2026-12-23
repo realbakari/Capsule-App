@@ -92,22 +92,7 @@ export function ThreadAgents() {
           {candidates.slice(1).map((item) => <option key={item.id} value={item.id}>{sanitizeUntrusted(item.prompt ?? "Turn", { maxChars: 80, singleLine: true })}</option>)}
         </select>
       </label>}
-      {run && (
-        <section className="thread-agent-card" aria-label="Primary agent">
-          <div className="thread-agent-heading">
-            <AgentGlyph id={harness?.id} name={name} size={18} />
-            <strong>{name}</strong>
-          </div>
-          <div className="thread-agent-status" data-active={active}>
-            {historical ? "Recorded · " : ""}{runActivityLabel(run, stoppingRunIds?.includes(run.id))}
-          </div>
-          <p className="truncate" title={activity ?? run.prompt}>{activity ?? run.prompt}</p>
-          <span className="meta">Primary agent · {historical ? "recorded turn" : "latest turn"}</span>
-        </section>
-      )}
-      <div className="thread-agents-section-label">
-        Delegated tasks {tasks.length > 0 && <span>{tasks.length}</span>}
-      </div>
+      {tasks.length > 0 && <div className="thread-agents-section-label">Delegated tasks <span>{tasks.length}</span></div>}
       {report?.state === "error" && (
         <p className="meta" role="alert">
           Could not load reported activity. {report.detail}
@@ -125,6 +110,18 @@ export function ThreadAgents() {
       ) : tasks.map((task) => <DelegatedTaskCard key={task.id} task={task} turnActive={active} />)}
       {earlier && <p className="meta" role="status">Earlier events are outside the loaded window. This is a partial task list.</p>}
       {tasks.length >= 100 && <p className="meta">Showing up to 100 delegated tasks from this turn.</p>}
+      {/* The conversation already shows the latest turn; an earlier one says who ran it. */}
+      {historical && run && (
+        <section className="thread-agent-card" aria-label="Primary agent">
+          <div className="thread-agent-heading">
+            <AgentGlyph id={harness?.id} name={name} size={16} />
+            <strong>{name}</strong>
+          </div>
+          <div className="thread-agent-status">Recorded · {runActivityLabel(run, stoppingRunIds?.includes(run.id))}</div>
+          <p className="truncate" title={activity ?? run.prompt}>{activity ?? run.prompt}</p>
+          <span className="meta">Primary agent · recorded turn</span>
+        </section>
+      )}
       <footer>
         <button type="button" className="ghost" onClick={() => setView("runtimes")}>Manage agents</button>
       </footer>

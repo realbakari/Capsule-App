@@ -11,6 +11,8 @@ import { isMac } from "../../lib/keybindings";
 /* ⌘1 to ⌘9 pick the first visible models while the picker is open. */
 const JUMP_KEYS = 9;
 
+const MODE_LABELS = { plan: "Plan", act: "Act" } as const;
+
 /**
  * One popover in three columns: agents on a rail, the chosen agent's models,
  * and the reasoning settings for the current model. Permissions sit in a row
@@ -64,7 +66,7 @@ export function AgentModelPicker(props: {
     && `${model.name} ${model.modelId}`.toLowerCase().includes(needle));
   const modelsLocked = props.disabled || props.availability.state === "unavailable";
   const jumpable = modelsLocked ? [] : filtered.slice(0, JUMP_KEYS);
-  function close() { setOpen(false); anchor.current?.querySelector<HTMLButtonElement>("button")?.focus(); }
+  function close() { setOpen(false); setQuery(""); anchor.current?.querySelector<HTMLButtonElement>("button")?.focus(); }
   function pick(modelId: string) { props.onModel(modelId); close(); }
   function railTitle(item: { id: string; name: string }) {
     if (props.liveHarnessId && props.liveHarnessId !== item.id) return `${item.name}: Start a new conversation to switch agents.`;
@@ -81,7 +83,7 @@ export function AgentModelPicker(props: {
     if (!open) return;
     /* A setting's own popover opens outside the panel; choosing from it is not a click away. */
     const insideNested = (target: EventTarget | null) => target instanceof Element && Boolean(target.closest(".menu-select-pop, .permissions-pop"));
-    const dismiss = (event: PointerEvent) => { if (!anchor.current?.contains(event.target as Node) && !panel.current?.contains(event.target as Node) && !insideNested(event.target)) setOpen(false); };
+    const dismiss = (event: PointerEvent) => { if (!anchor.current?.contains(event.target as Node) && !panel.current?.contains(event.target as Node) && !insideNested(event.target)) { setOpen(false); setQuery(""); } };
     /* Escape closes it even when focus has left the panel (a click on its padding, a disabled row), but a nested popover closes first. */
     const escape = (event: KeyboardEvent) => { if (event.key === "Escape" && !event.defaultPrevented && !document.querySelector(".menu-select-pop, .permissions-pop")) { event.preventDefault(); close(); } };
     document.addEventListener("pointerdown", dismiss);
@@ -178,14 +180,8 @@ export function AgentModelPicker(props: {
                 onClick={() => pick(model.modelId)}>
                 {agent && <AgentGlyph id={agent.id} name={agent.name} />}<span>{model.name}</span>{selected ? <CheckIcon size={14} /> : null}
               </button>
-              {props.onModeModel && (["plan", "act"] as const).map((mode) => {
-                const label = mode === "plan" ? "Plan" : "Act";
-                const chosen = props.modeModels?.[mode] === model.modelId;
-                return <button type="button" key={mode} className={`model-mode-use${chosen ? " is-chosen" : ""}`} aria-pressed={chosen}
-                  aria-label={chosen ? `Stop using ${model.name} for ${label} mode` : `Use ${model.name} for ${label} mode`}
-                  title={chosen ? `Used for ${label} mode. Click to stop.` : `Use for ${label} mode`}
-                  onClick={() => props.onModeModel?.(mode, model.modelId)}>{label}</button>;
-              })}
+              {(["plan", "act"] as const).filter((mode) => props.modeModels?.[mode] === model.modelId)
+                .map((mode) => <span key={mode} className="model-mode-mark" title={`Used for ${MODE_LABELS[mode]} mode`}>{MODE_LABELS[mode]}</span>)}
               <button type="button" className={`model-favorite${starred ? " is-chosen" : ""}`} aria-label={`${starred ? "Unfavorite" : "Favorite"} ${model.name}`} aria-pressed={starred}
                 disabled={!props.onToggleFavorite} title="Favorite. Cycle favorites (⌥⌘M)"
                 onClick={() => props.onToggleFavorite?.(model.modelId)}><StarIcon size={13} /></button>
@@ -211,6 +207,16 @@ export function AgentModelPicker(props: {
           <div className="agent-model-reasoning-body">{props.reasoning}</div>
         </section>}
       </div>
+      {/* One control for the chosen model, rather than two buttons on every row. */}
+      {!choosingHarness && props.onModeModel && props.currentModel && models.some((model) => model.modelId === props.currentModel) ? <div className="agent-model-modes" role="group" aria-label={`Use ${modelName ?? props.currentModel} for`}>
+        <span className="faint">Use {modelName ?? props.currentModel} for</span>
+        {(["plan", "act"] as const).map((mode) => {
+          const chosen = props.modeModels?.[mode] === props.currentModel;
+          return <button type="button" key={mode} className="chip" aria-pressed={chosen}
+            title={chosen ? `Used for ${MODE_LABELS[mode]} mode. Click to stop.` : `Switch to this model in ${MODE_LABELS[mode]} mode`}
+            onClick={() => props.onModeModel?.(mode, props.currentModel!)}>{MODE_LABELS[mode]}</button>;
+        })}
+      </div> : null}
       {props.permissions ? <footer className="agent-model-picker-footer">{props.permissions}</footer> : null}
     </div>, document.body)}
   </div>;

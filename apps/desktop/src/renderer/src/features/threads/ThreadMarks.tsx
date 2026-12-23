@@ -23,14 +23,14 @@ export function TemporaryThreadBanner() {
   );
 }
 
-/** A worktree thread's pull request, as one small mark in its sidebar row. */
+/** A worktree thread's pull request, as one small mark in its sidebar row; the row's preview and description put it in words. */
 export function ThreadPullRequestMark({ session }: { session: Session }) {
   const badge = session.workspaceMode === "worktree" ? pullRequestBadge(session.pullRequest) : undefined;
   if (!badge) return null;
   const Icon = badge.kind === "merged" ? GitMergeIcon : GitPullRequestIcon;
   return (
-    <span className={`thread-pr ${badge.kind}`} title={badge.title} aria-label={badge.title} data-pr-state={badge.kind}>
-      <Icon size={11} />
+    <span className={`thread-pr ${badge.kind}`} aria-hidden data-pr-state={badge.kind}>
+      <Icon size={12} />
     </span>
   );
 }

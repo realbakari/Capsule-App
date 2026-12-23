@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import type { PluginInspection, PluginOptionValue, PluginView } from "@capsule/shared";
 import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
@@ -53,7 +53,6 @@ export function PluginsPanel() {
 
   return (
     <div className="card commands-card plugins-card">
-      <h3>Plugins</h3>
       <p className="muted">
         A plugin brings a whole setup in one folder: commands, profiles, styles, themes, skills, hooks, MCP servers and a status line.
         Before anything installs you see exactly what it adds, and nothing in it runs until you have seen that list and installed it.
@@ -89,6 +88,7 @@ export function PluginsPanel() {
 function PluginRow({ plugin, desktop }: { plugin: PluginView; desktop: boolean }) {
   const { api, setConfirm } = useWorkspace();
   const [draft, setDraft] = useState<OptionDraft>({});
+  const approveId = useId();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
   const run = (work: () => Promise<unknown>) => {
@@ -111,7 +111,7 @@ function PluginRow({ plugin, desktop }: { plugin: PluginView; desktop: boolean }
       : "Its folder, saved options and secrets are removed. Install it again to get it back.",
     confirmLabel: plugin.dev ? "Remove" : "Uninstall",
     danger: true,
-    onConfirm: () => run(() => api.pluginsUninstall(plugin.name)),
+    onConfirm: () => { setConfirm(undefined); run(() => api.pluginsUninstall(plugin.name)); },
   });
 
   return (
@@ -148,15 +148,15 @@ function PluginRow({ plugin, desktop }: { plugin: PluginView; desktop: boolean }
         {plugin.contents.hooks.some((hook) => hook.event === "PermissionRequest") && (
           <div className="plugin-option plugin-option-inline plugin-approve">
             <div>
-              <label htmlFor={`approve-${plugin.name}`}>Let this plugin approve requests</label>
+              <label htmlFor={approveId}>Let this plugin approve requests</label>
               <p className="plugin-option-hint">Off: its permission hooks may deny or ask, and an allow is shown to you as a question. On: an allow approves the request without asking.</p>
             </div>
-            <Switch label="Let this plugin approve requests" checked={plugin.mayApprove} disabled={!desktop || busy} title={desktop ? undefined : DESKTOP_ONLY}
+            <Switch id={approveId} label="Let this plugin approve requests" checked={plugin.mayApprove} disabled={!desktop || busy} title={desktop ? undefined : DESKTOP_ONLY}
               onChange={(mayApprove) => run(() => api.pluginsConfigure({ name: plugin.name, mayApprove }))} />
           </div>
         )}
         <div className="commands-card-actions">
-          <button type="button" className="ghost" disabled={api.isDesktop !== true} onClick={() => void api.openPath(plugin.root)}>Open folder</button>
+          <button type="button" className="ghost" disabled={api.isDesktop !== true} onClick={() => run(() => api.openPath(plugin.root))}>Open folder</button>
           <button type="button" className="ghost plugin-uninstall" disabled={!desktop || busy} title={desktop ? undefined : DESKTOP_ONLY} onClick={remove}>{plugin.dev ? "Remove" : "Uninstall"}</button>
         </div>
       </details>

@@ -1,0 +1,41 @@
+/* Review: the scope row, a folded list of changed files, the diff, then committing, pinned to the pane's foot. */
+.review-files-fold > summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-h-md);
+  padding: 0 0.3rem;
+  border-radius: var(--control-radius);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  cursor: pointer;
+  list-style: none;
+}
+.review-files-fold > summary::-webkit-details-marker { display: none; }
+.review-files-fold > summary::before {
+  content: "";
+  flex: none;
+  width: 0.3125rem;
+  height: 0.3125rem;
+  margin: 0 0.7rem 0 0;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+}
+.review-files-fold[open] > summary::before { transform: rotate(45deg); }
+.review-files-fold > summary:hover { background: var(--bg-hover); color: var(--text); }
+.review-files-fold > summary:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); }
+.review-files-fold[open] { margin-bottom: 0.5rem; }
+.review-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: var(--z-sticky);
+  margin: 0.85rem -0.85rem -0.85rem;
+  padding: 0.65rem 0.85rem;
+  border-top: 1px solid var(--border-color);
+  background: var(--bg);
+}
+.review-foot .commit-form { margin-top: 0; }
+.review-foot .panel-review-header { margin: 0.5rem 0 0; }
+.review-foot > .panel-review-header:first-child { margin-top: 0; }
+/* A focused control never comes to rest under the pinned foot. */
+.panel-tool-pane:has(> .review-foot) { scroll-padding-bottom: 8rem; }

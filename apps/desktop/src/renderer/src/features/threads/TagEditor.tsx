@@ -1,5 +1,6 @@
 import { useId, useState, type KeyboardEvent } from "react";
-import { MAX_TAGS_PER_THREAD, normalizeTag, normalizeTags } from "@capsule/shared";
+import { MAX_TAGS_PER_THREAD, normalizeTag } from "@capsule/shared";
+import type { TagEdit } from "../../lib/tag-edits";
 import { XIcon } from "../shell/icons";
 import "./threads.css";
 
@@ -8,10 +9,11 @@ import "./threads.css";
  * typed; Backspace in an empty field removes the last tag. Tags already used
  * elsewhere are offered as you type.
  */
-export function TagEditor({ tags, suggestions, onChange, autoFocus, disabled }: {
+export function TagEditor({ tags, suggestions, onEdit, autoFocus, disabled }: {
   tags: readonly string[];
   suggestions: readonly string[];
-  onChange: (next: string[]) => void;
+  /** What to add or remove, not the whole list: another edit may still be saving. */
+  onEdit: (edit: TagEdit) => void;
   autoFocus?: boolean;
   disabled?: boolean;
 }) {
@@ -22,15 +24,17 @@ export function TagEditor({ tags, suggestions, onChange, autoFocus, disabled }: 
   const add = (raw: string) => {
     const values = raw.split(",").map(normalizeTag).filter((tag): tag is string => Boolean(tag));
     setDraft("");
-    if (values.length) onChange(normalizeTags([...tags, ...values]));
+    if (values.length) onEdit({ add: values });
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    /* Enter while an input method is composing picks the candidate. */
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if ((event.key === "Enter" || event.key === ",") && draft.trim()) {
       event.preventDefault();
       add(draft);
     } else if (event.key === "Backspace" && !draft && tags.length) {
-      onChange(tags.slice(0, -1));
+      onEdit({ remove: tags.slice(-1) });
     }
   };
 
@@ -42,7 +46,7 @@ export function TagEditor({ tags, suggestions, onChange, autoFocus, disabled }: 
           <span className="tag-chip-name">#{tag}</span>
           {!disabled && (
             <button type="button" className="tag-chip-remove" aria-label={`Remove tag ${tag}`} title={`Remove ${tag}`}
-              onClick={() => onChange(tags.filter((item) => item !== tag))}><XIcon size={10} /></button>
+              onClick={() => onEdit({ remove: [tag] })}><XIcon size={12} /></button>
           )}
         </span>
       ))}

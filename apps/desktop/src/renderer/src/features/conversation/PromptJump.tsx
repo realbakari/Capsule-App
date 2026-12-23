@@ -40,11 +40,13 @@ export function PromptJump({ messages, open, hasOlder, loadingOlder, onLoadOlder
     onLocate(messageId);
   };
   return <div className="prompt-jump" ref={root}>
-    <div className="prompt-jump-panel" role="dialog" aria-label="Jump to a prompt">
+    <div className="prompt-jump-panel" role="dialog" aria-label="Jump to a prompt"
+      onKeyDown={(event) => { if (event.key === "Escape" && !event.defaultPrevented && !event.nativeEvent.isComposing) { event.preventDefault(); onOpenChange(false); } }}>
       <input ref={input} type="search" value={query} placeholder="Filter prompts" aria-label="Filter prompts"
         aria-controls="prompt-jump-list" aria-activedescendant={entries[active] ? `prompt-jump-${entries[active].messageId}` : undefined}
         onChange={(event) => setQuery(event.target.value)}
         onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
             if (entries.length) setActive((index) => (index + (event.key === "ArrowDown" ? 1 : -1) + entries.length) % entries.length);

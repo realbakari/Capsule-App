@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import {
   allHunks,
   DIFF_SCOPES,
@@ -14,15 +14,16 @@ import {
 } from "@capsule/shared";
 import { displayPrefs } from "../../lib/display-prefs";
 import { formatUserError } from "../../lib/errors";
-import { addReviewComment, clearReviewComments, reviewCommentsBlock, useReviewComments } from "../../lib/review-comments";
-import { hidesTests, isTestPath, rememberHideTests, useReviewChoices, type ReviewSelection } from "../../lib/review-scope";
+import { clearReviewComments, clearReviewDrafts, reviewCommentsBlock, sameLine, startReviewDraft, useReviewComments, useReviewDrafts, type ReviewLine } from "../../lib/review-comments";
+import { hidesTests, isTestPath, rememberHideTests, rememberIgnoreWhitespace, useReviewChoices, type ReviewSelection } from "../../lib/review-scope";
 import { useWorkspace } from "../../lib/workspace";
 import { DIFF_PAGE_FILES, DiffPager } from "../shell/DiffPager";
 import { FileDiff } from "../shell/FileDiff";
 import { fileRowAbsolutePath } from "../shell/file-row-actions";
-import { CopyIcon, ExternalLinkIcon, SearchIcon } from "../shell/icons";
+import { ChevronsDownUpIcon, ChevronsUpDownIcon, CopyIcon, ExternalLinkIcon, SearchIcon } from "../shell/icons";
 import { ReviewFileFinder } from "./ReviewFileFinder";
-import { NoteEditor, NotesTray, OmittedFiles, SavedNote } from "./ReviewNotes";
+import { ReviewViewMenu } from "./ReviewViewMenu";
+import { DraftNote, NotesTray, OmittedFiles, SavedNote } from "./ReviewNotes";
 import { diffBlockKeys } from "../shell/PagedFileDiffs";
 import { HunkTools, type HunkProgress } from "./HunkTools";
 import { useViewedFiles } from "./useViewedFiles";
@@ -60,6 +61,29 @@ function byPath(text: string): Map<string, DiffFile> {
   return new Map(parseUnifiedDiff(text).map((file) => [file.path, file]));
 }
 
+const lineKey = (line: number, side: "left" | "right") => `${side}${line}`;
+const LINES = new WeakMap<DiffFile, Map<string, ReviewLine>>();
+
+/**
+ * Each line a note can be left on, by number and side. An unchanged line has
+ * a number in both columns but is one line, named by its place in the new file.
+ */
+function linesOf(file: DiffFile): Map<string, ReviewLine> {
+  let lines = LINES.get(file);
+  if (lines) return lines;
+  lines = new Map();
+  for (const hunk of file.hunks) for (const { kind, text, oldLine, newLine } of hunk.lines) {
+    const side = kind === "del" ? "left" : "right";
+    const line = side === "left" ? oldLine : newLine;
+    if (!line) continue;
+    const entry: ReviewLine = { path: file.path, line, side, lineText: text };
+    lines.set(lineKey(line, side), entry);
+    if (side === "right" && oldLine) lines.set(lineKey(oldLine, "left"), entry);
+  }
+  LINES.set(file, lines);
+  return lines;
+}
+
 type Api = ReturnType<typeof useWorkspace>["api"];
 
 async function readScope(api: Api, projectId: string, sessionId: string | undefined, selection: ReviewSelection, path: string | undefined, ignoreWhitespace: boolean): Promise<Reading & { base?: string }> {
@@ -91,7 +115,7 @@ async function readScope(api: Api, projectId: string, sessionId: string | undefi
  * Viewed mark per file. Acting refreshes the diff in place; a refusal leaves
  * everything as it was and says why on the hunk.
  */
-export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhitespace, path, onShowAll, onShowFile }: {
+export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhitespace, path, onShowAll, onShowFile, headerTools }: {
   projectId: string;
   sessionId?: string;
   /** Whose Viewed marks these are: the conversation, or the project without one. */
@@ -103,12 +127,14 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
   onShowAll: () => void;
   /** Read one file on its own, such as one left out of a large change. */
   onShowFile?: (path: string) => void;
+  /** More buttons for a file's header, such as Stage and Discard. */
+  headerTools?: (file: DiffFile) => ReactNode;
 }) {
   const { api, git, gitApplyHunk, setConfirm, project, session, settings, setDraft, setNotice } = useWorkspace();
   useReviewChoices();
   const hideTests = hidesTests(thread);
   const comments = useReviewComments(thread);
-  const [drafting, setDrafting] = useState<{ path: string; line: number; side: "left" | "right" }>();
+  const drafts = useReviewDrafts(thread);
   const folder = session?.workingDirectory ?? project?.workingDirectory;
   const copyPath = (relative: string) => { navigator.clipboard.writeText(relative).catch((error: unknown) => setNotice(formatUserError(error))); };
   const openInEditor = folder && api.isDesktop !== false ? (relative: string) => {
@@ -116,7 +142,7 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
       .catch((error: unknown) => setNotice(formatUserError(error)));
   } : undefined;
   const sendNotes = () => {
-    const block = reviewCommentsBlock(comments);
+    const block = reviewCommentsBlock(comments, inDiff);
     setDraft((current) => current.trim() ? `${current.trimEnd()}\n\n${block}` : block);
     clearReviewComments(thread);
     requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>("textarea.composer-field")?.focus());
@@ -166,6 +192,8 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
 
   const current = reading?.key === key ? reading : undefined;
   const files = current?.value?.files;
+  // While a read is under way nothing is known to have left the diff.
+  const inDiff = (note: ReviewLine) => !files || files.some((file) => file.path === note.path && linesOf(file).get(lineKey(note.line, note.side))?.lineText === note.lineText);
   const totals = useMemo(() => (files ?? []).reduce((sum, file) => ({ additions: sum.additions + file.additions, deletions: sum.deletions + file.deletions }), { additions: 0, deletions: 0 }), [files]);
   const blockKeys = useMemo(() => diffBlockKeys(files ?? []), [files]);
 
@@ -246,6 +274,8 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
   // A file's own fold wins; otherwise a viewed file starts folded.
   const folds = collapsed.key === key ? collapsed.blocks : new Map<string, boolean>();
   const isOpen = (file: DiffFile, block: string) => folds.get(block) ?? !viewed.isViewed(file);
+  const allOpen = shown.every(({ file, key: block }) => isOpen(file, block));
+  const foldLabel = `${allOpen ? "Collapse" : "Expand"} ${visible.length > DIFF_PAGE_FILES ? "page" : "all"}`;
   const fold = (block: string, open: boolean) => setCollapsed(() => ({ key, blocks: new Map(folds).set(block, open) }));
 
   function jumpToFile(index: number) {
@@ -265,32 +295,36 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
   return (
     <div className="panel-diff-section review-diff" ref={root} onKeyDown={onKeyDown}>
       <div className="review-diff-bar">
-        <h4>Diff</h4>
-        {files?.length ? (
+        <h4 className={files?.length ? "sr-only" : undefined}>Diff</h4>
+        {files?.length ? <>
           <span className="review-diff-stat" aria-label={`${files.length} ${files.length === 1 ? "file" : "files"}, ${totals.additions} added lines, ${totals.deletions} removed lines`}>
             {files.length} {files.length === 1 ? "file" : "files"} <span className="review-diff-add">+{totals.additions}</span> <span className="review-diff-del">−{totals.deletions}</span>
           </span>
-        ) : null}
+          <span className="diff-viewed-count" role="status">{visible.filter(({ file }) => viewed.isViewed(file)).length} of {visible.length} viewed</span>
+        </> : null}
         {path ? <button type="button" className="chip" onClick={onShowAll} title={`Showing ${path}`}>All files</button> : null}
-        {tests > 0 && !path ? (
-          <button type="button" className="pr-wrap-toggle" aria-pressed={hideTests} onClick={() => rememberHideTests(thread, !hideTests)}
-            title={hideTests ? `${tests} test ${tests === 1 ? "file" : "files"} hidden` : "Hide files that look like tests"}>
-            Hide tests
-          </button>
-        ) : null}
-        <span className="review-diff-view">
-          <span className="pr-view-toggle" role="group" aria-label="Diff layout">
-            <button type="button" aria-pressed={!split} onClick={() => setLayout(false)}>Unified</button>
-            <button type="button" aria-pressed={split} onClick={() => setLayout(true)} title={width < SPLIT_MIN_WIDTH ? "Side by side. Widen or maximize the panel to give it room." : "Side by side"}>Split</button>
-          </span>
-          <button type="button" className="pr-wrap-toggle" aria-pressed={wrap} onClick={() => setWrap((value) => !value)} title={wrap ? "Long lines wrap to fit the panel" : "Long lines scroll sideways"}>Wrap</button>
+        <span className="review-diff-tools">
+          {visible.length > 1 ? (
+            <button ref={finderButton} type="button" className="icon-btn" aria-label="Jump to file" title="Jump to file" aria-expanded={finder === key}
+              onClick={() => setFinder(finder === key ? undefined : key)}>
+              <SearchIcon size={14} />
+            </button>
+          ) : null}
+          {shown.length > 0 ? (
+            <button type="button" className="icon-btn" aria-label={foldLabel} title={foldLabel}
+              onClick={() => setCollapsed({ key, blocks: new Map([...folds, ...shown.map(({ key: block }) => [block, !allOpen] as const)]) })}>
+              {allOpen ? <ChevronsDownUpIcon size={14} /> : <ChevronsUpDownIcon size={14} />}
+            </button>
+          ) : null}
+          <ReviewViewMenu split={split} onSplit={setLayout} narrow={width < SPLIT_MIN_WIDTH} wrap={wrap} onWrap={setWrap}
+            ignoreWhitespace={ignoreWhitespace} onIgnoreWhitespace={(value) => rememberIgnoreWhitespace(thread, value, settings?.diffIgnoreWhitespace ?? false)}
+            tests={path ? 0 : tests} hideTests={hideTests} onHideTests={(value) => rememberHideTests(thread, value)} />
         </span>
       </div>
       {current?.value?.base ? <p className="faint review-diff-note">Since this branch left {current.value.base}.</p> : null}
-      {scope === "branch" || scope === "commit" ? <p className="faint review-diff-note">Read only. Keep and Reject work on Uncommitted, Staged and Unstaged.</p> : null}
       {readOnly && (scope === "uncommitted" || scope === "staged" || scope === "unstaged") ? <p className="faint review-diff-note">Keep and Reject are available on the host.</p> : null}
-      {!readOnly && ignoreWhitespace && (scope === "uncommitted" || scope === "staged" || scope === "unstaged") ? <p className="faint review-diff-note">Whitespace is hidden. Turn Ignore whitespace off to keep or reject hunks.</p> : null}
-      {comments.length > 0 && !readOnly ? <NotesTray thread={thread} comments={comments} onSend={sendNotes} onDiscard={() => clearReviewComments(thread)} /> : null}
+      {!readOnly && ignoreWhitespace && (scope === "uncommitted" || scope === "staged" || scope === "unstaged") ? <p className="faint review-diff-note">Whitespace is hidden. Turn off Ignore whitespace under View to keep or reject hunks.</p> : null}
+      {(comments.length > 0 || drafts.length > 0) && !readOnly ? <NotesTray thread={thread} comments={comments} drafts={drafts} inDiff={inDiff} onSend={sendNotes} onDiscard={() => { clearReviewComments(thread); clearReviewDrafts(thread); }} /> : null}
       {!current ? (
         <div className="review-diff-loading" role="status" aria-label="Loading diff">
           {[52, 38, 64].map((size) => <span key={size} className="review-diff-skeleton" style={{ width: `${size}%` }} />)}
@@ -307,22 +341,7 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
       ) : (
         <div className="review-diff-files">
           {current.value?.note ? <p className="faint review-diff-note">{current.value.note}</p> : null}
-          <div className="diff-list-controls">
-            {visible.length > DIFF_PAGE_FILES ? <DiffPager page={currentPage} pages={Math.ceil(visible.length / DIFF_PAGE_FILES)} label="Files" onChange={(next) => setPage({ key, page: next })} /> : null}
-            <span className="diff-viewed-count" role="status">{visible.filter(({ file }) => viewed.isViewed(file)).length} of {visible.length} viewed</span>
-            {visible.length > 1 ? (
-              <button ref={finderButton} type="button" className="chip" aria-expanded={finder === key}
-                onClick={() => setFinder(finder === key ? undefined : key)}>
-                <SearchIcon size={13} /> Jump to file
-              </button>
-            ) : null}
-            {shown.length > 0 ? <button type="button" className="chip" onClick={() => {
-              const open = !shown.every(({ file, key: block }) => isOpen(file, block));
-              setCollapsed(() => ({ key, blocks: new Map([...folds, ...shown.map(({ key: block }) => [block, open] as const)]) }));
-            }}>
-              {shown.every(({ file, key: block }) => isOpen(file, block)) ? "Collapse" : "Expand"} {visible.length > DIFF_PAGE_FILES ? "page" : "all"}
-            </button> : null}
-          </div>
+          {visible.length > DIFF_PAGE_FILES ? <DiffPager page={currentPage} pages={Math.ceil(visible.length / DIFF_PAGE_FILES)} label="Files" onChange={(next) => setPage({ key, page: next })} /> : null}
           {finder === key && visible.length > 1 ? (
             <ReviewFileFinder files={visible} isViewed={viewed.isViewed} onSelect={jumpToFile}
               onClose={() => { setFinder(undefined); finderButton.current?.focus(); }} />
@@ -343,18 +362,22 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
                   viewed={viewed.isViewed(file)}
                   onViewedChange={(next) => { viewed.mark(file, next); fold(block, !next); }}
                   headerActions={<>
+                    {headerTools?.(file)}
                     <button type="button" className="icon-btn" title="Copy path" aria-label={`Copy path of ${file.path}`} onClick={() => copyPath(file.path)}><CopyIcon size={13} /></button>
                     {openInEditor && file.status !== "deleted" ? <button type="button" className="icon-btn" title="Open in editor" aria-label={`Open ${file.path} in editor`} onClick={() => openInEditor(file.path)}><ExternalLinkIcon size={13} /></button> : null}
                   </>}
-                  onAddComment={readOnly ? undefined : (filePath, line, side) => setDrafting({ path: filePath, line, side })}
+                  onAddComment={readOnly ? undefined : (_path, line, side) => { const target = linesOf(file).get(lineKey(line, side)); if (target) startReviewDraft(thread, target); }}
                   lineNote={(line, side) => {
-                    const here = comments.filter((comment) => comment.path === file.path && comment.line === line && comment.side === side);
-                    const editing = drafting?.path === file.path && drafting.line === line && drafting.side === side;
-                    if (!here.length && !editing) return null;
+                    if (readOnly || (!comments.length && !drafts.length)) return null;
+                    const target = linesOf(file).get(lineKey(line, side));
+                    // Side by side asks for an unchanged line once per column; it is one line, noted once.
+                    if (!target || target.side !== side) return null;
+                    const here = comments.filter((comment) => sameLine(comment, target));
+                    const unfinished = drafts.filter((draft) => sameLine(draft, target));
+                    if (!here.length && !unfinished.length) return null;
                     return <>
                       {here.map((comment) => <SavedNote key={comment.id} thread={thread} comment={comment} />)}
-                      {editing ? <NoteEditor label={`Note on ${file.path} line ${line}`} onCancel={() => setDrafting(undefined)}
-                        onSave={(text) => { addReviewComment(thread, { path: file.path, line, side, text }); setDrafting(undefined); }} /> : null}
+                      {unfinished.map((draft) => <DraftNote key={draft.id} thread={thread} draft={draft} />)}
                     </>;
                   }}
                   tools={fileActions.length > 0 && file.hunks.length !== 1 ? (

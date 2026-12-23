@@ -21,3 +21,9 @@ export function cloneFolderName(url: string): string | undefined {
   const last = trimmed.split(/[/:]/u).pop();
   return last && /[\w.-]/u.test(last) ? last : undefined;
 }
+
+/** The folder a clone will create, named the way the clone itself names it. */
+export function cloneTargetName(url: string, name = ""): string | undefined {
+  const folder = (name.trim() || cloneFolderName(url) || "").replace(/[^a-zA-Z0-9._-]+/gu, "-").replace(/^-+|-+$/gu, "").slice(0, 120);
+  return folder || undefined;
+}

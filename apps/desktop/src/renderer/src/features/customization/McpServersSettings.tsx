@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { mcpDelivery, PRESET_HARNESSES, type McpCarry, type McpServerView, type McpTestResult } from "@capsule/shared";
 import { settingsFileTarget, shortConfigPath, sourceChip } from "../../lib/config-view";
 import { formatUserError } from "../../lib/errors";
@@ -29,6 +29,12 @@ export function McpServersSettings() {
   const { api, project, projectId, config, configDiagnostics, harnesses } = useWorkspace();
   const [tests, setTests] = useState<Record<string, McpTestResult | "running">>({});
   const [failure, setFailure] = useState<string>();
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return undefined;
+    const timer = window.setTimeout(() => setCopied(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
   const desktop = api.isDesktop === true;
   const servers = config?.mcpServers ?? [];
   const here = project?.workingDirectory ? project : undefined;
@@ -53,7 +59,7 @@ export function McpServersSettings() {
       <h3>MCP servers</h3>
       <p className="muted">
         Add a server once and every agent Capsule starts directly gets it, in every project or only the ones you list.
-        Gateway threads use the tools configured on the Gateway, in its own plugin settings.
+        Gateway conversations use the tools configured on the Gateway, in its own plugin settings.
       </p>
       <div className="commands-card-actions">
         <button type="button" className="ghost" disabled={!desktop} onClick={() => run(() => api.configOpenFile(settingsFileTarget("user")))}>Open settings.json</button>
@@ -64,6 +70,7 @@ export function McpServersSettings() {
         <div className="commands-card-empty">
           <p>No servers yet. Add them under <code>mcpServers</code> in your settings file. <code>{"${env:NAME}"}</code> reads a token from Capsule's environment, so it never sits in the file:</p>
           <pre>{EXAMPLE}</pre>
+          <button type="button" className="ghost commands-card-copy" onClick={() => run(async () => { await navigator.clipboard.writeText(EXAMPLE); setCopied(true); })}>{copied ? "Copied" : "Copy example"}</button>
         </div>
       )}
       {servers.length > 0 && (
@@ -118,7 +125,7 @@ export function McpServersSettings() {
       <details className="advanced">
         <summary>Where these servers reach</summary>
         <table className="mcp-reach">
-          <thead><tr><th>Agent</th><th>Local command</th><th>HTTP</th><th>Gateway threads</th></tr></thead>
+          <thead><tr><th>Agent</th><th>Local command</th><th>HTTP</th><th>On a Gateway</th></tr></thead>
           <tbody>
             {reach.map((harness) => {
               const direct = mcpDelivery(harness.id, "direct");

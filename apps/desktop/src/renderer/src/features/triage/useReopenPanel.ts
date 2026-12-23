@@ -23,8 +23,9 @@ export function useReopenPanel() {
   useEffect(() => {
     const reopen = () => {
       const { setInspectorTab: tab, setInspectorOpen: open, setView: view, inspectorOpen: isOpen } = live.current;
-      if (isOpen) return;
+      // Open but behind Settings or the board: coming back to the chat shows it.
       view("chat");
+      if (isOpen) return;
       if (closedTab.current) tab(closedTab.current);
       open(true);
     };

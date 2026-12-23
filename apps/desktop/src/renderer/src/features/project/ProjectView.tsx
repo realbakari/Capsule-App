@@ -100,6 +100,7 @@ export function ProjectView() {
           <SettingRow label="Name" hint="What this project is called in the sidebar and in search.">
             <input
               type="text"
+              aria-label="Project name"
               value={name}
               disabled={isInbox}
               onChange={(event) => setName(event.target.value)}
@@ -243,7 +244,7 @@ export function ProjectView() {
             <div className="row project-folder-row" key={folder}>
               <span className="inline-icon mono">
                 <FolderIcon size={12} />
-                {formatProjectRoot(folder, { home: window.capsule.homeDir })}
+                <span className="truncate" title={folder}>{formatProjectRoot(folder, { home: window.capsule.homeDir })}</span>
               </span>
               {index === 0 ? <span className="chip-static">working folder</span> : null}
               <div className="actions" style={{ marginTop: 0 }}>

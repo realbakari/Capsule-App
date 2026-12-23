@@ -1,156 +1,117 @@
+/*
+ * A request is a sentence that says what will happen, then who asks and why
+ * beside the answers. Nothing about a routine one is coloured, so the few to
+ * look twice at stand out.
+ */
 .conversation-requests {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: .75rem;
+  gap: .5rem;
+  margin-block: .5rem .75rem;
   color: var(--text);
-  font-size: var(--text-sm);
-  line-height: 1.45;
-  container-type: inline-size;
+  font-size: var(--text-xs);
+  line-height: 1.5;
 }
-.approval-dock {
-  position: relative;
-  flex: none;
-  margin: 0 auto .625rem;
-  width: min(var(--chat-max), 100% - 3rem);
-}
-.approval-dock + .composer::before { display: none; }
-.approval-slot {
+.conversation-approval, .conversation-requests .question-card {
+  display: flex;
+  flex-direction: column;
+  gap: .75rem;
   min-width: 0;
+  margin: 0;
+  padding: .875rem 1rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
   background: var(--bg-elevated);
-  box-shadow: var(--shadow-raised);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-xl);
+  box-shadow: none;
   overflow-wrap: anywhere;
 }
-.approval-slot .question-card { margin: 0; border: none; box-shadow: none; }
-.approval-dock .approval-slot {
-  max-height: min(45dvh, 28rem);
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
+.conversation-requests [data-request]:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); }
+.conversation-approval p { margin: 0; }
+.conversation-approval :is(.approval-operation, p) { user-select: text; }
+.approval-heading { display: grid; gap: .5rem; min-width: 0; }
+.approval-heading strong { font-size: var(--text-base); font-weight: var(--weight-medium); line-height: 1.5; user-select: text; }
+.approval-heading strong code {
+  display: inline;
+  padding: .125rem .375rem;
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  font-size: .9em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
 }
-.approval-heading {
-  display: flex;
-  align-items: center;
-  gap: .5rem;
-  padding: .625rem .875rem;
-  min-height: 2.75rem;
-  background: var(--bg-elevated);
-  border-radius: inherit;
-}
-.conversation-approval { border-radius: inherit; }
-.approval-dock .approval-heading {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  padding-right: .5rem;
-  border-bottom-left-radius: 0;
-  border-bottom-right-radius: 0;
-}
-.approval-heading > svg { color: var(--markdown-warning); flex: none; }
-.approval-heading strong { font-weight: var(--weight-semibold); text-wrap: balance; }
-.approval-heading bdi { font-size: var(--text-xs); color: var(--text-muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.approval-pager {
-  display: flex;
-  flex: none;
-  align-items: center;
-  margin-left: auto;
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
-  color: var(--text-muted);
-}
-.approval-pager > button[data-page="previous"] svg { transform: rotate(180deg); }
-.approval-slot button:not(.question-card *) {
-  display: inline-flex;
-  justify-content: center;
-  align-items: center;
-  min-height: var(--control-h-md);
-  min-width: var(--control-h-md);
-  padding: .3125rem .8125rem;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-full);
-  font-weight: var(--weight-medium);
-  color: var(--text);
-  background-color: transparent;
-  transition: background-color 120ms ease, scale 120ms ease;
-}
-.approval-slot .approval-pager button, .approval-slot .approval-buttons button[aria-expanded] { padding: 0; }
-.approval-slot .approval-pager button { color: inherit; min-height: var(--control-h-sm); min-width: var(--control-h-sm); border-color: transparent; }
-.approval-slot button:not(:disabled, .question-card *):is(:hover, [aria-expanded="true"][aria-controls]) { background-color: var(--bg-hover); }
-.approval-slot button:not(:disabled):active { scale: .96; }
-.approval-slot button:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
-.approval-slot button:disabled { opacity: var(--disabled-opacity); cursor: default; }
-.approval-body { display: grid; gap: .5rem; min-width: 0; grid-template-columns: minmax(0, 1fr); }
-.approval-body { padding: 0 .875rem; }
-.approval-body, .approval-more, .approval-readonly { user-select: text; }
-.approval-body :is(p, pre), .approval-more p, .approval-readonly, .approval-error { margin: 0; }
-.approval-reason, .approval-readonly, .approval-more p { color: var(--text-muted); text-wrap: pretty; }
-.approval-operation, .approval-preview pre, .approval-rules code {
-  display: block;
-  background: var(--bg);
+.approval-risk { display: flex; align-items: flex-start; gap: .375rem; line-height: 1.125rem; color: var(--red); font-size: var(--text-xs); font-weight: var(--weight-semibold); }
+.approval-risk svg { flex: none; margin-top: .125rem; }
+.conversation-approval.risky { border-color: color-mix(in srgb, var(--red) 55%, transparent); background: color-mix(in srgb, var(--red) 7%, var(--bg-elevated)); }
+.risky .approval-heading strong code { background: color-mix(in srgb, var(--red) 16%, transparent); }
+.approval-operation {
+  display: grid;
+  gap: .25rem;
+  padding: .5rem .625rem;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
-  padding: .625rem .75rem;
+  background: var(--bg);
 }
-.approval-slot :is(code, pre) {
+.conversation-approval :is(code, pre) {
   display: block;
+  min-width: 0;
   font: var(--text-xs)/1.6 var(--mono);
   white-space: break-spaces;
   overflow-wrap: anywhere;
   unicode-bidi: isolate;
 }
-.approval-slot mark {
-  font: var(--text-xs) var(--mono);
+.conversation-approval :is(.conversation-approval-target, pre) { max-height: 10rem; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.conversation-approval :is(.conversation-approval-target, pre):focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); border-radius: var(--radius-xs); }
+.approval-clipped, .approval-warning { color: var(--markdown-warning); font-size: var(--text-xs); }
+:is(.conversation-approval, .action-menu) mark {
+  font: inherit;
   padding: 0 .125rem;
   border-radius: .1875rem;
   color: var(--text);
   background: color-mix(in srgb, hsl(var(--warn)) 25%, transparent);
 }
-.approval-location { color: var(--text-muted); }
-.approval-preview summary { cursor: pointer; color: var(--text-muted); font-size: var(--text-xs); }
-.approval-preview[open] summary { margin-bottom: .375rem; }
-.approval-warning { display: flex; gap: .375rem; align-items: baseline; font-size: var(--text-xs); }
-.approval-warning svg { align-self: flex-start; flex: none; }
-.approval-readonly { padding: .75rem .875rem; }
-.approval-decisions { padding: 0; margin: 0; border: 0; min-width: 0; }
-.approval-buttons, .approval-more, .approval-rules > div {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: .5rem;
-}
-.approval-buttons { padding: .75rem .875rem; }
-.approval-buttons [role="status"] { margin-right: auto; color: var(--text-muted); font-size: var(--text-xs); }
-.approval-buttons [role="status"]:empty { display: none; }
-.approval-slot .approval-buttons .approval-once {
-  color: var(--accent-fg);
-  background-color: var(--accent);
-  border-color: transparent;
-}
-.approval-slot .approval-buttons .approval-once:not(:disabled):hover { background-color: color-mix(in srgb, var(--accent) 90%, var(--accent-fg)); }
-.approval-more, .approval-error {
-  border-top: 1px solid var(--border-color);
-  padding: .75rem .875rem;
-  font-size: var(--text-xs);
-}
-.approval-more { justify-content: flex-start; }
-.approval-more p, .approval-rules { width: 100%; }
-.approval-rules { display: grid; gap: .5rem; grid-template-columns: minmax(0, 1fr); }
-.approval-rules > div { justify-content: flex-start; }
+.approval-location, .approval-readonly { color: var(--text-muted); text-wrap: pretty; }
+/* The answers stay on the reason's line, and drop below it when there is no room for both. */
+.approval-foot { display: flex; flex-wrap: wrap; align-items: center; gap: .625rem 1rem; }
+.approval-asker { flex: 1 1 14rem; min-width: 0; color: var(--text-muted); text-wrap: pretty; }
+.approval-asker bdi { color: var(--text); font-weight: var(--weight-medium); }
+.approval-asker span { display: block; }
+.approval-warning { display: flex; gap: .375rem; align-items: center; }
+.approval-warning svg { flex: none; }
 .approval-error { color: var(--red); }
-@container (max-width: 23rem) {
-  .approval-heading { flex-wrap: wrap; column-gap: .375rem; row-gap: .125rem; }
-  .approval-heading bdi { order: 1; width: 100%; padding-left: 1.4375rem; }
-  .approval-buttons, .approval-body { padding-inline: .625rem; }
+.approval-buttons { flex: none; max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; min-width: 0; margin: 0 0 0 auto; padding: 0; border: 0; }
+.approval-buttons [role="status"] { color: var(--text-muted); }
+.approval-buttons button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--control-h-sm);
+  padding: .1875rem .625rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--control-radius);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--text-ui);
+  font-weight: var(--weight-medium);
+  line-height: 1.25rem;
+  transition: background-color 120ms ease, scale 120ms ease;
 }
+.approval-buttons button:not(:disabled):is(:hover, [aria-expanded="true"]) { background: var(--bg-hover); }
+.approval-buttons button:not(:disabled):active { scale: .97; }
+.approval-buttons button:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+.approval-buttons button:disabled { opacity: var(--disabled-opacity); cursor: default; }
+.approval-buttons .approval-once { border-color: transparent; background: var(--accent); color: var(--accent-fg); }
+.approval-buttons .approval-once:not(:disabled):hover { background: color-mix(in srgb, var(--accent) 90%, var(--accent-fg)); }
+/* Approving a risky one is never the bright button. */
+.risky .approval-buttons .approval-once { border-color: color-mix(in srgb, var(--red) 60%, transparent); background: transparent; color: var(--red); }
+.risky .approval-buttons .approval-once:not(:disabled):hover { background: color-mix(in srgb, var(--red) 14%, transparent); }
+.approval-buttons .approval-options { width: var(--control-h-sm); padding: 0; color: var(--text-muted); }
 @media (pointer: coarse) {
-  .approval-slot button:not(.question-card *) { min-height: 2.75rem; min-width: 2.75rem; }
+  .approval-buttons button { min-height: 2.75rem; min-width: 2.75rem; }
 }
 @media (prefers-reduced-motion: no-preference) {
   @keyframes approval-arrive { from { opacity: 0; transform: translateY(.25rem); } }
-  .approval-dock, .approval-more { animation: approval-arrive 150ms ease-out; }
+  :is(.conversation-approval, .conversation-requests .question-card) { animation: approval-arrive 150ms ease-out; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .approval-slot button:not(.question-card *) { transition: none; scale: none; }
+  .approval-buttons button { transition: none; scale: none; }
 }

@@ -10,6 +10,8 @@ const typeset = new Map<string, { html: string } | { error: string }>();
 
 function loadRenderer(): Promise<Renderer> {
   loading ??= import("./katex-runtime").then((module) => (renderer = module.renderTex));
+  // A load that failed once is tried again by the next formula.
+  loading.catch(() => { loading = undefined; });
   return loading;
 }
 

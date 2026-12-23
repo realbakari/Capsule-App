@@ -33,7 +33,7 @@ export function SimulatorSetup({ inventory, onCopy }: { inventory: SimulatorInve
               {!step.done && index === current && step.command ? (
                 <span className="simulator-setup-command">
                   <code>{step.command}</code>
-                  <button type="button" className="icon-btn" title="Copy the command" aria-label="Copy the command" onClick={() => onCopy(step.command!)}><CopyIcon size={13} /></button>
+                  <button type="button" className="icon-btn" title="Copy the command" aria-label="Copy the command" onClick={() => onCopy(step.command!)}><CopyIcon size={14} /></button>
                 </span>
               ) : null}
             </div>

@@ -781,21 +781,21 @@ export function SimulatorPane() {
           {showControls && !annotating && (
             <div className="simulator-toolbar" role="toolbar" aria-label="Simulator controls">
               <button type="button" className="preview-chrome-btn" title={canTouch ? "Home (⌘⇧H)" : "Home needs touch input"} aria-label="Home" disabled={!showScreen || !canTouch || busy === "home"} onClick={() => void act({ type: "button", name: "HOME" }, "home")}>
-                <HomeIcon size={17} />
+                <HomeIcon size={16} />
               </button>
               <button type="button" className="preview-chrome-btn" title={canTouch ? "Rotate clockwise (⌘→)" : "Rotating needs touch input"} aria-label="Rotate clockwise" disabled={!showScreen || !canTouch || busy === "rotate"} onClick={rotate}>
-                <RotateClockwiseIcon size={17} />
+                <RotateClockwiseIcon size={16} />
               </button>
               <span className="simulator-toolbar-sep" />
               <button type="button" className="preview-chrome-btn" title="Add a screenshot to your message (⌘S)" aria-label="Add a screenshot to your message" disabled={!showScreen || busy === "screenshot"} onClick={() => void screenshot(addPng)}>
-                <CameraIcon size={17} />
+                <CameraIcon size={16} />
               </button>
               <button type="button" className={`preview-chrome-btn${device.recording ? " recording" : ""}`} title={device.recording ? "Stop recording" : "Record the screen"} aria-label={device.recording ? "Stop recording" : "Record the screen"} aria-pressed={device.recording} disabled={busy === "record" || (!device.recording && !showScreen)} onClick={() => void toggleRecording()}>
-                <VideoIcon size={17} />
+                <VideoIcon size={16} />
               </button>
               <span className="simulator-toolbar-sep" />
               <button type="button" className="preview-chrome-btn" title="Mark up the screen" aria-label="Mark up the screen" disabled={!showScreen} onClick={() => void startAnnotating()}>
-                <PencilIcon size={17} />
+                <PencilIcon size={16} />
               </button>
             </div>
           )}

@@ -3,7 +3,7 @@ import type { ProjectAction } from "@capsule/shared";
 import { isSharedAction, PROJECT_FILE_NAME } from "@capsule/shared";
 import { useWorkspace } from "../../lib/workspace";
 import { usePrimaryAction } from "../../lib/project-actions";
-import { ChevronDownIcon, PlayIcon, PlusIcon, TerminalIcon } from "./icons";
+import { ChevronDownIcon, PencilIcon, PlayIcon, PlusIcon, TerminalIcon } from "./icons";
 import { HeaderPopover } from "./HeaderPopover";
 import { ProjectActionDialog } from "./ProjectActionDialog";
 
@@ -40,6 +40,20 @@ export function ProjectActionsControl({ onRun }: { onRun?: () => void }) {
     return saveProjectActions(updated);
   }
 
+  function remove(action: ProjectAction) {
+    setEditing(undefined);
+    setConfirm({
+      title: `Delete “${action.name}”?`,
+      detail: "The saved command is removed from this project. Files are not changed.",
+      confirmLabel: "Delete action",
+      danger: true,
+      onConfirm: () => {
+        setConfirm(undefined);
+        void saveProjectActions(actions.filter((item) => item.id !== action.id));
+      },
+    });
+  }
+
   function run(action: ProjectAction) {
     setOpen(false);
     runProjectAction(action);
@@ -52,6 +66,7 @@ export function ProjectActionsControl({ onRun }: { onRun?: () => void }) {
     <ProjectActionDialog
       action={editing}
       onSave={save}
+      onDelete={editing.id ? () => remove(editing) : undefined}
       onClose={() => setEditing((current) => current === editing ? undefined : current)}
     />
   ) : null;
@@ -110,30 +125,10 @@ export function ProjectActionsControl({ onRun }: { onRun?: () => void }) {
                 </span>
               </button>
               {isSharedAction(action) ? <span className="chip-static" title={`Declared in ${PROJECT_FILE_NAME}`}>shared</span> : (
-                <button type="button" className="ghost" onClick={() => edit(action)}>
-                  Edit
+                <button type="button" className="icon-btn" aria-label={`Edit ${action.name}`} title="Edit action" onClick={() => edit(action)}>
+                  <PencilIcon size={14} />
                 </button>
               )}
-              <button
-                type="button"
-                className="danger"
-                disabled={isSharedAction(action)}
-                title={isSharedAction(action) ? `Remove it from ${PROJECT_FILE_NAME} instead` : undefined}
-                onClick={() =>
-                  setConfirm({
-                    title: `Delete “${action.name}”?`,
-                    detail: "The saved command is removed from this project. Files are not changed.",
-                    confirmLabel: "Delete action",
-                    danger: true,
-                    onConfirm: () => {
-                      setConfirm(undefined);
-                      void saveProjectActions(actions.filter((item) => item.id !== action.id));
-                    },
-                  })
-                }
-              >
-                Delete
-              </button>
             </div>
           ))}
           <button type="button" onClick={() => edit()}>

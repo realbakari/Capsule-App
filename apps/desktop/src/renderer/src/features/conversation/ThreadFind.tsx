@@ -3,7 +3,7 @@ import type { ChatMessage } from "@capsule/shared";
 import type { Turn } from "../../lib/turns";
 import { useWorkspace } from "../../lib/workspace";
 import { SearchIcon, XIcon } from "../shell/icons";
-import { alignSegments, collectTextSegments, findInTurns, matchBounds, messageSegments, type FindMatch } from "./thread-find";
+import { alignSegments, collectTextSegments, findInTurns, matchBounds, messageSegments, type FindMatch, targetIndex, type FindTarget } from "./thread-find";
 
 const ALL = "capsule-find";
 const CURRENT = "capsule-find-current";
@@ -116,9 +116,11 @@ function useFindHighlights(scroller: RefObject<HTMLDivElement | null>, matches: 
  * a turn's folded work or a long prompt to do it. It searches the messages
  * loaded so far, and says so while older pages are not loaded.
  */
-export function ThreadFind({ initialQuery = "", turns, scroller, onReveal, onClose }: {
+export function ThreadFind({ initialQuery = "", initialMessage, turns, scroller, onReveal, onClose }: {
   /** The words a search hit matched, so the thread opens on them. */
   initialQuery?: string;
+  /** The message the hit was in. */
+  initialMessage?: string;
   turns: readonly Turn[];
   scroller: RefObject<HTMLDivElement | null>;
   /** Make the selected match's message mounted and visible: unfold its turn and work. */
@@ -128,12 +130,13 @@ export function ThreadFind({ initialQuery = "", turns, scroller, onReveal, onClo
   const { hasOlderMessages, loadingOlder, loadOlderMessages } = useWorkspace();
   const [query, setQuery] = useState(initialQuery);
   const [index, setIndex] = useState(0);
+  const [target, setTarget] = useState<FindTarget | undefined>(initialMessage ? { messageId: initialMessage } : undefined);
   const [step, setStep] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const matches = useMemo(() => findInTurns(turns, query), [turns, query]);
   const messages = useMemo(() => new Map(turns.flatMap((turn) => turn.messages.map((message) => [message.id, message] as const))), [turns]);
   useEffect(() => { input.current?.focus(); }, []);
-  const position = Math.min(index, Math.max(0, matches.length - 1));
+  const position = targetIndex(matches, target, index);
   const current = matches[position];
   /*
    * A streamed frame rebuilds the matches. Reveal (which may scroll) only when
@@ -145,7 +148,7 @@ export function ThreadFind({ initialQuery = "", turns, scroller, onReveal, onClo
   useEffect(() => { reveal.current(current); }, [key, step]);
   useEffect(() => () => reveal.current(undefined), []);
   useFindHighlights(scroller, matches, current, step, messages);
-  const select = (next: number) => { setIndex(next); setStep((value) => value + 1); };
+  const select = (next: number, from = matches) => { setIndex(next); setTarget(from[next]); setStep((value) => value + 1); };
   const move = (delta: number) => {
     if (matches.length) select((position + delta + matches.length) % matches.length);
   };
@@ -161,9 +164,11 @@ export function ThreadFind({ initialQuery = "", turns, scroller, onReveal, onClo
         onChange={(event) => {
           const next = event.target.value;
           setQuery(next);
-          select(nearestMatch(findInTurns(turns, next), turns, scroller.current));
+          const found = findInTurns(turns, next);
+          select(nearestMatch(found, turns, scroller.current), found);
         }}
         onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
           if (event.key === "Enter") { event.preventDefault(); move(event.shiftKey ? -1 : 1); }
           if (event.key === "Escape") { event.preventDefault(); onClose(); }
         }}

@@ -8,7 +8,6 @@ import { useWorkspace } from "../../lib/workspace";
 import { AgentGlyph } from "../shell/AgentGlyph";
 import { CompareIcon, PlusIcon, XIcon } from "../shell/icons";
 import { useBestOfN } from "./BestOfN";
-import { leaderboardHint, useLeaderboard } from "./Leaderboard";
 import "./best-of-n.css";
 
 const READY = new Set<HarnessReadiness>(["ready", "dedicated", "running"]);
@@ -32,7 +31,7 @@ export interface RunOnState {
 
 /** The composer's "Run on…" selection, cleared when the conversation changes. */
 export function useRunOn(): RunOnState {
-  const { api, projectId, session, messages, runs, git, draft, attachments } = useWorkspace();
+  const { api, projectId, session, messages, runs, git, draft, attachments, skillId, setNotice } = useWorkspace();
   const { start: startComparison } = useBestOfN();
   const [picks, setPicks] = useState<BestOfNCandidate[]>([]);
   const [starting, setStarting] = useState(false);
@@ -44,6 +43,7 @@ export function useRunOn(): RunOnState {
     offered, picks, setPicks, active, starting,
     start: async () => {
       if (!active || !projectId || starting || (!draft.trim() && attachments.length === 0)) return;
+      if (skillId) { setNotice("A comparison can’t carry a selected skill yet. Remove it, or name it in the message."); return; }
       setStarting(true);
       try {
         const untouched = session && session.projectId === projectId && !session.pinned && !runs.some((run) => run.sessionId === session.id);
@@ -63,18 +63,16 @@ function rowOrder(a: HarnessStatus, b: HarnessStatus): number {
 /**
  * Pick two to four agents, each with an optional model, to receive the same
  * prompt. The same agent can be picked twice to compare two of its models.
- * An agent that cannot start says why and cannot be picked. What you kept
- * and rated before shows beside each agent as a hint.
+ * An agent that cannot start says why and cannot be picked.
  */
 export function RunOnControl({ runOn }: { runOn: RunOnState }) {
-  const { harnesses, setView, status } = useWorkspace();
+  const { harnesses, status } = useWorkspace();
   /* The test runtime answers for every agent, as the composer's own Gateway check assumes. */
   const mock = status?.kind === "mock";
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const position = useAnchoredPopover(open, anchor, panel, "start");
-  const { rows } = useLeaderboard(open);
   const { offered, picks, setPicks } = runOn;
 
   /* The palette's "Run on several agents…" lands here once a new conversation is on screen. */
@@ -134,38 +132,33 @@ export function RunOnControl({ runOn }: { runOn: RunOnState }) {
           </header>
           <section className="run-on-picks" aria-label="Chosen agents">
             {picks.length === 0 ? <p className="run-on-empty">Pick {BEST_OF_N_MIN} to {BEST_OF_N_MAX} agents below. Each gets the same prompt in its own worktree. Pick one agent twice to compare its models.</p>
-              : picks.map((pick, index) => {
-                const hint = leaderboardHint(rows, pick.harnessId, pick.model ?? "");
-                return (
-                  <div className="run-on-pick" key={`${pick.harnessId}-${index}`}>
-                    <AgentGlyph id={pick.harnessId} name={nameOf(pick.harnessId)} size={14} />
-                    <span className="run-on-pick-name">{nameOf(pick.harnessId)}{hint ? <small>{hint}</small> : null}</span>
-                    <input aria-label={`Model for ${nameOf(pick.harnessId)}`} placeholder="Default model" value={pick.model ?? ""}
-                      spellCheck={false} onChange={(event) => update(index, { model: event.target.value || undefined })} />
-                    <button type="button" className="icon-btn" aria-label={`Remove ${nameOf(pick.harnessId)}`} onClick={() => setPicks(picks.filter((_, at) => at !== index))}><XIcon size={12} /></button>
-                  </div>
-                );
-              })}
+              : picks.map((pick, index) => (
+                <div className="run-on-pick" key={`${pick.harnessId}-${index}`}>
+                  <AgentGlyph id={pick.harnessId} name={nameOf(pick.harnessId)} size={14} />
+                  <span className="run-on-pick-name">{nameOf(pick.harnessId)}</span>
+                  <input aria-label={`Model for ${nameOf(pick.harnessId)}`} placeholder="Default model" value={pick.model ?? ""}
+                    spellCheck={false} onChange={(event) => update(index, { model: event.target.value || undefined })} />
+                  <button type="button" className="icon-btn" aria-label={`Remove ${nameOf(pick.harnessId)}`} onClick={() => setPicks(picks.filter((_, at) => at !== index))}><XIcon size={12} /></button>
+                </div>
+              ))}
             {picks.length === 1 ? <p className="run-on-empty">Pick one more to compare.</p> : null}
           </section>
           <section className="run-on-agents" aria-label="Agents">
             {agents.map((agent) => {
               const ready = READY.has(agent.readiness) || (mock && agent.readiness === "gateway_offline");
               const reason = !ready ? NOT_READY[agent.readiness] ?? agent.detail : full ? `At most ${BEST_OF_N_MAX} agents` : undefined;
-              const hint = leaderboardHint(rows, agent.id);
               return (
                 <button type="button" key={agent.id} className="run-on-agent" data-run-on-choice disabled={Boolean(reason)}
                   title={!ready ? agent.loginHint ?? agent.detail : undefined}
                   onClick={() => setPicks([...picks, { harnessId: agent.id }])}>
                   <AgentGlyph id={agent.id} name={agent.name} size={14} />
-                  <span className="run-on-agent-name">{agent.name}<small>{reason ?? hint ?? (mock ? "Test runtime" : agent.runtimeRoute === "direct" ? "Runs on this computer" : "Runs through the Gateway")}</small></span>
+                  <span className="run-on-agent-name">{agent.name}<small>{reason ?? (mock ? "Test runtime" : agent.runtimeRoute === "direct" ? "Runs on this computer" : "Runs through the Gateway")}</small></span>
                   {!reason ? <PlusIcon size={13} /> : null}
                 </button>
               );
             })}
           </section>
           <footer>
-            <button type="button" className="link-btn" onClick={() => { close(); setView("usage"); }}>Your results</button>
             <button type="button" className="send" disabled={picks.length < BEST_OF_N_MIN} onClick={close}>
               {picks.length < BEST_OF_N_MIN ? `Pick ${BEST_OF_N_MIN - picks.length} more` : "Done"}
             </button>

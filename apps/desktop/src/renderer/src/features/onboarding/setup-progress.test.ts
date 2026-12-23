@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HarnessStatus } from "@capsule/shared";
-import { checklistVisible, firstRunAgent, setupChecklist, shouldOpenFirstRun } from "./setup-progress";
+import { checklistVisible, firstRunAgent, ownProjects, projectsWithFolder, setupChecklist, shouldOpenFirstRun } from "./setup-progress";
 
 const harness = (readiness: HarnessStatus["readiness"], id = "agent", featured = false) => ({ id, name: id, readiness, featured } as HarnessStatus);
 
@@ -17,6 +17,18 @@ describe("shouldOpenFirstRun", () => {
     expect(shouldOpenFirstRun({ desktop: true, settings: { firstRunDone: true }, projectCount: 0 })).toBe(false);
     expect(shouldOpenFirstRun({ desktop: false, settings: { firstRunDone: false }, projectCount: 0 })).toBe(false);
     expect(shouldOpenFirstRun({ desktop: true, settings: undefined, projectCount: 0 })).toBe(false);
+  });
+});
+
+describe("the Inbox", () => {
+  const inbox = { name: "Inbox", workingDirectory: "/home/me/Documents/Capsule" };
+  it("is not one of the person's own projects, whether or not it has a folder", () => {
+    expect(ownProjects([inbox, { name: "Inbox" }])).toEqual([]);
+    expect(shouldOpenFirstRun({ desktop: true, settings: { firstRunDone: false }, projectCount: ownProjects([inbox]).length })).toBe(true);
+  });
+  it("leaves only projects an agent can start in", () => {
+    const shop = { name: "Shop", workingDirectory: "/home/me/shop" };
+    expect(projectsWithFolder([inbox, { name: "Notes" }, shop])).toEqual([shop]);
   });
 });
 

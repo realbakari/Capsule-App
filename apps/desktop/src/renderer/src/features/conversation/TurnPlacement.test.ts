@@ -80,6 +80,18 @@ describe("saved outcome placement", () => {
     expect(html).not.toContain("Reading the tests.");
   });
 
+  it("says a turn failed rather than that it worked", () => {
+    workspace.value.messages = [
+      { id: "u1", sessionId: "s", runId: "r1", role: "user", content: "Refactor", createdAt: "2026-09-04T00:00:01Z" },
+      { id: "n1", sessionId: "s", runId: "r1", role: "assistant", content: "Reading.", createdAt: "2026-09-04T00:00:02Z" },
+      { id: "a1", sessionId: "s", runId: "r1", role: "assistant", content: "Part of it.", createdAt: "2026-09-04T00:00:41Z" },
+    ];
+    workspace.value.runs = [{ id: "r1", sessionId: "s", projectId: "p", status: "failed", error: "Agent exited", createdAt: "2026-09-04T00:00:01Z", completedAt: "2026-09-04T00:00:41Z" }];
+    const html = renderToStaticMarkup(createElement(Conversation));
+    expect(html).toContain("Failed after 40s");
+    expect(html).not.toContain("Worked for");
+  });
+
   it("says you stopped a turn rather than that it worked", () => {
     workspace.value.messages = [
       { id: "u1", sessionId: "s", runId: "r1", role: "user", content: "Refactor", createdAt: "2026-09-04T00:00:01Z" },

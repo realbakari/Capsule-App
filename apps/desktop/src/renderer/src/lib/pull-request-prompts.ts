@@ -38,7 +38,8 @@ export function addressReviewPrompt(number: number, activity: readonly GitPullRe
   const shown = feedback.slice(-MAX_ITEMS).map((item) => {
     const who = item.author ? line(item.author, 60) : "A reviewer";
     const what = item.kind === "review" && item.state?.toUpperCase() === "CHANGES_REQUESTED" ? "requested changes" : "commented";
-    return `${who} ${what}:\n${quote(item.body)}`;
+    const where = item.path ? ` on ${line(item.path, 200)}${item.line ? `, line ${item.line}` : " (that code has changed since)"}` : "";
+    return `${who} ${what}${where}:\n${quote(item.body)}`;
   });
   const earlier = feedback.length > MAX_ITEMS ? `(${feedback.length - MAX_ITEMS} earlier comments are not shown.)\n\n` : "";
   return `Review feedback on PR #${number}:\n\n${earlier}${shown.join("\n\n")}\n\n`

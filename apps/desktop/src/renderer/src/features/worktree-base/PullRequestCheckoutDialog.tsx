@@ -60,13 +60,13 @@ export function PullRequestCheckoutDialog({ pullRequest, onClose }: { pullReques
           ))}
         </fieldset>
         <p className="pr-checkout-note">
-          Fetches the pull request from origin. The new thread opens with a draft that links it.
+          Fetches the pull request from origin. The new conversation opens with a draft that links it.
         </p>
         {error ? <p className="notice" role="alert">{error}</p> : null}
         <div className="actions">
           <button className="ghost" type="button" disabled={busy} onClick={close}>Cancel</button>
           <button className="send" type="button" data-confirm disabled={busy} onClick={() => void start()}>
-            {busy ? `Fetching #${pullRequest.number}…` : "Start thread"}
+            {busy ? `Fetching #${pullRequest.number}…` : "Start conversation"}
           </button>
         </div>
       </div>

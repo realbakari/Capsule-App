@@ -62,7 +62,7 @@
 .channel-link:hover { background: var(--bg-hover); color: var(--text); }
 .channel-link.active { background: var(--bg-active); color: var(--text); font-weight: 500; }
 .channel-link.unread { color: var(--text); font-weight: 650; }
-.channel-link.muted { opacity: .48; }
+.channel-link.muted:not(:hover, .active) { color: var(--text-faint); }
 .channel-link > span { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .channel-link svg { flex-shrink: 0; opacity: .72; }
 .channel-link small { margin-left: auto; color: var(--text-muted); font-size: var(--text-2xs); font-weight: 500; }
@@ -110,6 +110,7 @@
 .channel-members-btn .channel-reply-avatars .channel-avatar { width: 1.15rem; height: 1.15rem; flex-basis: 1.15rem; font-size: var(--text-3xs); border-radius: 50%; border-color: var(--bg); }
 .channel-message-search { display: flex; align-items: center; gap: .3rem; width: 10.5rem; height: 1.75rem; padding: 0 .5rem; border-radius: var(--radius-md); color: var(--text-muted); background: var(--bg-hover); }
 .channel-message-search input { min-width: 0; width: 100%; border: 0; outline: 0; background: transparent; font-size: var(--text-xs); padding: 0; }
+.channel-message-search:has(input:focus-visible) { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); }
 
 .channel-room.has-thread > .channel-thread,
 .channel-room.has-thread > .channel-member-drawer,

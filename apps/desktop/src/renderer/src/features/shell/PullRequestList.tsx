@@ -1,8 +1,14 @@
 import { useMemo, useState } from "react";
 import type { GitPullRequest } from "@capsule/shared";
 import { visiblePullRequests, type PullRequestSort } from "../../lib/pull-requests";
-import { GitBranchIcon, RefreshIcon, SearchIcon } from "./icons";
+import { ChevronRightIcon, GitBranchIcon, RefreshIcon, SearchIcon } from "./icons";
 import "../worktree-base/worktree-base.css";
+import "../review/review.css";
+
+/** Up to this many are quicker to read than to search or sort. */
+const SHORT_LIST = 8;
+/* Coming back from a pull request, or to another conversation, finds the list as it was left. */
+let keptOpen = false;
 
 /* The rollup's own words (success, failure, pending) read as log output on a row. */
 const CHECKS_LABEL: Record<Exclude<GitPullRequest["checks"], undefined>, string> = {
@@ -20,28 +26,43 @@ export function PullRequestList({ items, loading, error, onRefresh, onSelect, on
 }) {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<PullRequestSort>("updated");
-  const shown = useMemo(() => visiblePullRequests(items ?? [], query, sort), [items, query, sort]);
+  const [open, setOpen] = useState(keptOpen);
+  const long = (items?.length ?? 0) > SHORT_LIST;
+  // A search left behind when the list became short would hide rows with no field to clear it.
+  const shown = useMemo(() => visiblePullRequests(items ?? [], long ? query : "", long ? sort : "updated"), [items, long, query, sort]);
+  // No remote is a state of the folder, not a failure to retry.
+  const noRemote = Boolean(error && /no GitHub remote/.test(error));
+  const failed = Boolean(error) && !noRemote;
+  const refresh = <button className="chip" type="button" disabled={loading} onClick={onRefresh}>
+    <RefreshIcon size={13} /> {loading ? "Refreshing…" : failed ? "Retry" : "Refresh"}
+  </button>;
   return (
     <section className="panel-pr-list" aria-busy={loading}>
-      <div className="panel-pr-list-head">
-        <h4>Open pull requests{items ? ` (${items.length})` : ""}</h4>
-        <button className="chip" type="button" disabled={loading} onClick={onRefresh}>
-          <RefreshIcon size={13} /> {loading ? "Refreshing…" : error ? "Retry" : "Refresh"}
-        </button>
-      </div>
+      {/* A failed read and its retry stay in sight while the list is folded. */}
+      {failed ? <div className="panel-pr-error">
+        <p className="notice" role="alert">{error}{items ? " Showing the last successful result." : ""}</p>
+        {refresh}
+      </div> : null}
+      <details className="panel-pr-fold" open={open} onToggle={(event) => { keptOpen = event.currentTarget.open; setOpen(keptOpen); }}>
+      <summary className="panel-pr-list-head">
+        <ChevronRightIcon size={13} />
+        <h4>Open pull requests{items && !noRemote ? ` (${items.length})` : ""}</h4>
+        {noRemote || (loading && !items) ? <span className="faint">{noRemote ? "No GitHub remote" : "Loading…"}</span> : null}
+      </summary>
       <div className="pr-list-filters">
-        <label className="pr-search-field">
-          <SearchIcon size={15} />
-          <input type="search" aria-label="Filter pull requests" placeholder="Search pull requests" title="Filter by title, author, branch, or number" value={query} onChange={(event) => setQuery(event.target.value)} />
-        </label>
-        <select aria-label="Sort pull requests" value={sort} onChange={(event) => setSort(event.target.value as PullRequestSort)}>
-          <option value="updated">Recently updated</option>
-          <option value="created">Newest created</option>
-        </select>
+        {long ? <>
+          <label className="pr-search-field">
+            <SearchIcon size={15} />
+            <input type="search" aria-label="Filter pull requests" placeholder="Search pull requests" title="Filter by title, author, branch, or number" value={query} onChange={(event) => setQuery(event.target.value)} />
+          </label>
+          <select aria-label="Sort pull requests" value={sort} onChange={(event) => setSort(event.target.value as PullRequestSort)}>
+            <option value="updated">Recently updated</option>
+            <option value="created">Newest created</option>
+          </select>
+        </> : null}
+        {failed ? null : refresh}
       </div>
-      {/* No remote is a state of the folder, not a failure to retry. */}
-      {error && /no GitHub remote/.test(error) ? <p className="faint">{error}</p>
-        : error ? <p className="notice" role="alert">{error}{items ? " Showing the last successful result." : ""}</p> : null}
+      {noRemote ? <p className="faint">{error}</p> : null}
       {!loading && items?.length === 0 && !error ? <p className="faint">No open pull requests were found for this repository.</p> : null}
       {items && items.length > 0 && shown.length === 0 ? <p className="faint">No loaded pull requests match this filter.</p> : null}
       {shown.map((item) => (
@@ -86,6 +107,7 @@ export function PullRequestList({ items, loading, error, onRefresh, onSelect, on
         </div>
       ))}
       {items && items.length >= 50 ? <p className="faint">Showing the first 50 open pull requests. Filters apply to these results.</p> : null}
+      </details>
     </section>
   );
 }

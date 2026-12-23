@@ -11,7 +11,7 @@ export function ThreadDetailsRows() {
     <section className="session-details-tags" aria-label="Tags">
       <h4>Tags</h4>
       <TagEditor tags={session.tags ?? []} suggestions={actions.allTags} disabled={!actions.writable}
-        onChange={(next) => void actions.setTags(session.id, next)} />
+        onEdit={(edit) => void actions.editTags(session, edit)} />
     </section>
   );
 }

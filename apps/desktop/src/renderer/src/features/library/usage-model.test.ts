@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compactTokens, countdown, dailySeries, dayKey, limitTone, niceCeiling, pacePercent, projectRows, resetText, share, type UsageBucket } from "./usage-model";
+import { compactTokens, countdown, dailySeries, dayKey, limitTone, niceCeiling, pacePercent, projectRows, resetText, share, type UsageBucket, usageGaps } from "./usage-model";
 
 const now = new Date(2026, 10, 17, 15, 0).getTime();
 const DAY = 86_400_000;
@@ -63,4 +63,14 @@ describe("projectRows", () => {
     expect(rows.map((row) => row.label)).toEqual(["App", "Site", "Removed project", "4 more"]);
     expect(rows.at(-1)).toMatchObject({ tokens: 67 + 66 + 65 + 64, requests: 4 });
   });
+});
+
+it("names what was skipped, and blames folder access only for a source that could not be read", () => {
+  const label = (provider: string) => ({ claude: "Claude", codex: "Codex" })[provider] ?? provider;
+  expect(usageGaps({ unavailableSources: ["claude"], skipped: [{ provider: "claude", reason: "oversized-lines", count: 1 }] }, label))
+    .toEqual(["1 very long line in Claude transcripts is not counted."]);
+  expect(usageGaps({ unavailableSources: ["codex", "claude"], skipped: [{ provider: "codex", reason: "compressed-files", count: 3 }] }, label))
+    .toEqual(["3 compressed Codex transcripts are not counted: this version of Capsule cannot open them.",
+      "Some transcripts could not be read (Claude). Check folder access and Refresh to retry."]);
+  expect(usageGaps({}, label)).toEqual([]);
 });

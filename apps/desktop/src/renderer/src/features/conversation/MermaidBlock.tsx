@@ -37,9 +37,11 @@ export const MermaidBlock = memo(function MermaidBlock({ code, closed }: { code:
     if (!closed || drawings.has(key) || !code.trim()) return;
     let live = true;
     import("./mermaid-runtime")
-      .then((runtime) => runtime.renderMermaid(code, theme))
-      .then((svg): Drawing => ({ svg }), (error: unknown): Drawing => ({ reason: failure(error) }))
-      .then((result) => { remember(key, result); if (live) drawn(); });
+      .then((runtime) => runtime.renderMermaid(code, theme)
+        .then((svg): Drawing => ({ svg }), (error: unknown): Drawing => ({ reason: failure(error) }))
+        .then((result) => { remember(key, result); if (live) drawn(); }))
+      // The drawing code did not load: the source stays shown, and the next look tries again.
+      .catch(() => undefined);
     return () => { live = false; };
   }, [closed, code, key, theme]);
 

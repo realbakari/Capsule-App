@@ -1,19 +1,27 @@
 import { useState, type KeyboardEvent } from "react";
 import type { OmittedDiffFile } from "@capsule/shared";
 import {
+  draftReviewEdit,
+  dropReviewDraft,
   editReviewComment,
   removeReviewComment,
+  saveReviewDraft,
+  typeReviewDraft,
   type ReviewComment,
 } from "../../lib/review-comments";
 
-/** One note being written or edited. ⌘Return saves, Escape cancels. */
-export function NoteEditor({ initial = "", label, onSave, onCancel }: {
-  initial?: string;
+/** One note being written or edited. ⌘Return saves, Escape cancels. The words are the caller's to keep. */
+function NoteEditor({ text, onText, saved = false, focus, label, onSave, onCancel }: {
+  text: string;
+  onText: (text: string) => void;
+  /** Editing a note that already exists. */
+  saved?: boolean;
+  /** Take the keyboard on arrival; not when an editor merely comes back into view. */
+  focus: boolean;
   label: string;
   onSave: (text: string) => void;
   onCancel: () => void;
 }) {
-  const [text, setText] = useState(initial);
   const save = () => { if (text.trim()) onSave(text.trim()); };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onCancel(); }
@@ -21,11 +29,11 @@ export function NoteEditor({ initial = "", label, onSave, onCancel }: {
   };
   return (
     <div className="review-note-editor">
-      <textarea className="field" rows={2} autoFocus value={text} aria-label={label} placeholder="Leave a note for the agent"
-        onChange={(event) => setText(event.target.value)} onKeyDown={onKeyDown} />
+      <textarea className="field" rows={2} autoFocus={focus} value={text} aria-label={label} placeholder="Leave a note for the agent"
+        onChange={(event) => onText(event.target.value)} onKeyDown={onKeyDown} />
       <span className="review-note-actions">
         <button type="button" className="chip" onClick={onCancel}>Cancel</button>
-        <button type="button" className="send" disabled={!text.trim()} onClick={save}>{initial ? "Save" : "Add note"}</button>
+        <button type="button" className="send" disabled={!text.trim()} onClick={save}>{saved ? "Save" : "Add note"}</button>
       </span>
     </div>
   );
@@ -35,18 +43,27 @@ function where(comment: ReviewComment): string {
   return `${comment.path}:${comment.line}${comment.side === "left" ? " (removed)" : ""}`;
 }
 
+/** A note not yet added: under its line, or in the tray when that line is not on screen. */
+export function DraftNote({ thread, draft }: { thread: string; draft: ReviewComment }) {
+  return <NoteEditor text={draft.text} onText={(text) => typeReviewDraft(thread, draft.id, text)} focus={!draft.text}
+    label={`Note on ${draft.path} line ${draft.line}`}
+    onSave={(text) => saveReviewDraft(thread, draft.id, text)} onCancel={() => dropReviewDraft(thread, draft.id)} />;
+}
+
 /** A saved note under its diff line. */
 export function SavedNote({ thread, comment }: { thread: string; comment: ReviewComment }) {
-  const [editing, setEditing] = useState(false);
-  if (editing) {
-    return <NoteEditor initial={comment.text} label={`Edit note on ${where(comment)}`}
-      onSave={(text) => { editReviewComment(thread, comment.id, text); setEditing(false); }} onCancel={() => setEditing(false)} />;
+  // Only the copy whose Edit was pressed takes the keyboard; the tray and the line can both show the note.
+  const [asked, setAsked] = useState(false);
+  if (comment.editing !== undefined) {
+    return <NoteEditor saved text={comment.editing} onText={(text) => draftReviewEdit(thread, comment.id, text)} focus={asked} label={`Edit note on ${where(comment)}`}
+      onSave={(text) => { setAsked(false); editReviewComment(thread, comment.id, text); }}
+      onCancel={() => { setAsked(false); draftReviewEdit(thread, comment.id, undefined); }} />;
   }
   return (
     <div className="review-note">
       <p>{comment.text}</p>
       <span className="review-note-actions">
-        <button type="button" className="chip" onClick={() => setEditing(true)}>Edit</button>
+        <button type="button" className="chip" onClick={() => { setAsked(true); draftReviewEdit(thread, comment.id, comment.text); }}>Edit</button>
         <button type="button" className="chip" onClick={() => removeReviewComment(thread, comment.id)}>Remove</button>
       </span>
     </div>
@@ -55,33 +72,46 @@ export function SavedNote({ thread, comment }: { thread: string; comment: Review
 
 /**
  * The notes waiting to go to the agent: how many, each one to edit or
- * remove, and the step that puts them in the composer.
+ * remove, and the step that puts them in the composer. An unfinished note
+ * whose line left the diff stays open here, so its words are never out of sight.
  */
-export function NotesTray({ thread, comments, onSend, onDiscard }: {
+export function NotesTray({ thread, comments, drafts, inDiff, onSend, onDiscard }: {
   thread: string;
   comments: readonly ReviewComment[];
+  drafts: readonly ReviewComment[];
+  /** Whether a note's line is in the diff on screen. */
+  inDiff: (comment: ReviewComment) => boolean;
   onSend: () => void;
   onDiscard: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const count = [
+    ...(comments.length || !drafts.length ? [`${comments.length} ${comments.length === 1 ? "note" : "notes"}`] : []),
+    ...(drafts.length ? [`${drafts.length} unfinished`] : []),
+  ].join(", ");
+  const listed = open ? drafts : drafts.filter((draft) => !inDiff(draft));
+  const place = (note: ReviewComment) => <span className="review-notes-where" title={where(note)}>
+    <span className="mono">{where(note)}</span>{inDiff(note) ? null : " · Not in this diff"}
+  </span>;
   return (
     <div className="review-notes-tray" role="region" aria-label="Review notes">
       <div className="review-notes-head">
         <button type="button" className="chip" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
-          {comments.length} {comments.length === 1 ? "note" : "notes"}
+          {count}
         </button>
         <span className="review-notes-spacer" />
         <button type="button" className="chip" onClick={onDiscard}>Discard</button>
-        <button type="button" className="send" onClick={onSend} title="Adds every note to the message you are writing, as one block">Add to message</button>
+        <button type="button" className="send" disabled={!comments.length} onClick={onSend} title="Adds every note to the message you are writing, as one block">Add to message</button>
       </div>
-      {open ? (
+      {(open && comments.length) || listed.length ? (
         <ul className="review-notes-list">
-          {comments.map((comment) => (
+          {open ? comments.map((comment) => (
             <li key={comment.id}>
-              <span className="mono review-notes-where" title={where(comment)}>{where(comment)}</span>
+              {place(comment)}
               <SavedNote thread={thread} comment={comment} />
             </li>
-          ))}
+          )) : null}
+          {listed.map((draft) => <li key={draft.id}>{place(draft)}<DraftNote thread={thread} draft={draft} /></li>)}
         </ul>
       ) : null}
     </div>

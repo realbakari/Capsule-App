@@ -2,6 +2,8 @@ import { SkillMark } from "./SkillMark";
 import { SkillGallery } from "./SkillGallery";
 import { useState, useMemo, useEffect, useRef, useSyncExternalStore, type KeyboardEvent } from "react";
 import type { FileEntry, Skill, SkillCatalogEntry } from "@capsule/shared";
+import { useModalFocus } from "../../lib/modal-focus";
+import { useToasts } from "../../lib/toasts";
 import { useWorkspace } from "../../lib/workspace";
 import { skillMarkdownBody } from "../../lib/skill-markdown";
 import { installedCatalogSkill, installSkillWithContent } from "../../lib/skill-install";
@@ -184,6 +186,7 @@ export function SkillsDirectory() {
     fetchSkillDetail,
     refresh,
   } = useWorkspace();
+  const { show: showToast } = useToasts();
   const onHost = api?.isDesktop !== false;
 
   const [tab, setTab] = useState<Tab>("installed");
@@ -205,7 +208,6 @@ export function SkillsDirectory() {
   const [skillsShConnected, setSkillsShConnected] = useState(false);
   const [refreshToken, setRefreshToken] = useState(0);
   const [fetchedAt, setFetchedAt] = useState<number | null>(null);
-  const [importNotice, setImportNotice] = useState<string | null>(null);
   const [installing, setInstalling] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<string>();
   const [rescanning, setRescanning] = useState(false);
@@ -218,7 +220,6 @@ export function SkillsDirectory() {
   const collectionBack = useRef<HTMLButtonElement>(null);
   const collectionOpener = useRef<string | undefined>(undefined);
   const dialog = useRef<HTMLDivElement>(null);
-  const opener = useRef<HTMLElement | null>(null);
 
   // The catalog is fetched live: GitHub always, plus skills.sh when a token is
   // configured. An empty query browses everything; typing filters what was
@@ -279,11 +280,7 @@ export function SkillsDirectory() {
   }, [inspectSkill, fetchSkillDetail, inspectRetry]);
 
   const opened = Boolean(inspectSkill);
-  useEffect(() => {
-    if (!opened) return;
-    dialog.current?.focus();
-    return () => { opener.current?.focus(); };
-  }, [opened]);
+  useModalFocus(dialog, opened, () => setInspectSkill(null), ".skill-inspect-close");
 
   const [collection, setCollection] = useState<string>();
   const providers = useMemo(() => {
@@ -311,7 +308,6 @@ export function SkillsDirectory() {
   const skillsShFailed = directoryPartial.some((reason) => /skills\.sh/i.test(reason));
 
   function inspect(skill: Skill) {
-    opener.current = document.activeElement as HTMLElement | null;
     setDetailTab("instructions");
     setInspectSkill(skill);
   }
@@ -330,7 +326,7 @@ export function SkillsDirectory() {
   async function mutate(key: string, work: () => Promise<void>) {
     if (mutationPending.current) return;
     mutationPending.current = true;
-    setInstalling(key); setMutationError(undefined); setImportNotice(null);
+    setInstalling(key); setMutationError(undefined);
     try {
       await work();
     } catch (error) {
@@ -351,7 +347,7 @@ export function SkillsDirectory() {
     await mutate(skill.id, async () => {
       const saved = await installSkillWithContent(skill, { fetchSkillDetail, installSkill });
       if (!mounted.current) return;
-      setImportNotice(`Installed ${saved.name}.`);
+      showToast({ key: "skill", tone: "success", title: `Installed ${saved.name}` });
       const current = selection.current;
       if (current.inspectSkill !== owner.inspectSkill) return;
       if (owner.inspectSkill?.id === skill.id) setInspectSkill(saved);
@@ -374,7 +370,9 @@ export function SkillsDirectory() {
       if (!mounted.current) return;
       if (selection.current.skillId === skill.id) setSkillId(undefined);
       setInspectSkill((current) => current?.id === skill.id ? { ...current, status: "available" } : current);
-      setImportNotice(`Uninstalled ${skill.name}.`);
+      // Its folder is gone, and the Files tab with it.
+      if (selection.current.inspectSkill?.id === skill.id) setDetailTab("instructions");
+      showToast({ key: "skill", tone: "success", title: `Uninstalled ${skill.name}` });
     });
   }
 
@@ -478,7 +476,6 @@ export function SkillsDirectory() {
         </div>
       </div>
 
-      {importNotice && <div className="skills-notice" role="status">{importNotice}</div>}
       {mutationError && !inspectSkill && <p className="skill-folder-error" role="alert">{mutationError}</p>}
 
       {tab === "installed" && <div ref={list} onKeyDown={(event) => moveRowFocus(event, list.current)}>
@@ -574,7 +571,6 @@ export function SkillsDirectory() {
             tabIndex={-1}
             ref={dialog}
             onClick={(e) => e.stopPropagation()}
-            onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setInspectSkill(null); } }}
           >
             <div className="skill-inspect-header">
               <div>
@@ -596,9 +592,18 @@ export function SkillsDirectory() {
               </button>
             </div>
 
-            <div className="skill-modal-subnav" role="tablist" aria-label="Skill">
+            <div className="skill-modal-subnav" role="tablist" aria-label="Skill" onKeyDown={(event) => {
+              const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+              const at = tabs.indexOf(event.target as HTMLButtonElement);
+              const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1
+                : event.key === "ArrowRight" ? (at + 1) % tabs.length : event.key === "ArrowLeft" ? (at + tabs.length - 1) % tabs.length : -1;
+              if (at < 0 || next < 0) return;
+              event.preventDefault();
+              tabs[next]!.focus();
+              tabs[next]!.click();
+            }}>
               {(["instructions", "source", ...(inspectSkill.status === "installed" ? ["files" as const] : [])] as DetailTab[]).map((id) => (
-                <button key={id} type="button" role="tab" aria-selected={detailTab === id} className={`skill-subnav-btn ${detailTab === id ? "active" : ""}`} onClick={() => setDetailTab(id)}>
+                <button key={id} type="button" role="tab" tabIndex={detailTab === id ? 0 : -1} aria-selected={detailTab === id} className={`skill-subnav-btn ${detailTab === id ? "active" : ""}`} onClick={() => setDetailTab(id)}>
                   {id === "instructions" ? "Instructions" : id === "source" ? "SKILL.md" : "Files"}
                 </button>
               ))}

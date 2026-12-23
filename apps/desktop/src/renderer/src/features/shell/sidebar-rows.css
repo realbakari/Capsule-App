@@ -1,0 +1,87 @@
+/*
+ * Conversation rows keep one lead slot: news, else the pin, else the worktree
+ * mark. Titles, list labels, Show more and shelves line up with the project's
+ * icon. styles.css loads after this file, hence the .sidebar in front.
+ */
+.sidebar .sidebar-scroll {
+  --sidebar-project-title-inset: calc(var(--sidebar-row-inset) + 2 * (var(--sidebar-icon-column) + var(--sidebar-column-gap)));
+  --sidebar-title-inset: calc(var(--sidebar-row-inset) + var(--sidebar-icon-column) + var(--sidebar-column-gap));
+}
+.sidebar .thread-row {
+  grid-template-columns: var(--sidebar-icon-column) minmax(0, 1fr) auto;
+  padding-inline: var(--sidebar-row-inset);
+}
+/* Recent has the same columns, so its rename field and Show more follow the titles too. */
+.sidebar .sidebar-recents .show-more { padding-left: var(--sidebar-title-inset); }
+.sidebar .sidebar-scroll :is(.sidebar-recents, .sidebar-status-group, .thread-group-members) > input {
+  width: calc(100% - var(--sidebar-title-inset) - 0.2rem + 0.4rem + 1px);
+  margin: 0.15rem 0.2rem 0.15rem calc(var(--sidebar-title-inset) - 0.4rem - 1px);
+  padding: 0.22rem 0.4rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--control-radius);
+  background: var(--bg-elevated);
+  font-size: var(--text-xs);
+}
+/* A project keeps its fold arrow and its icon, so its own name stays one column further in. */
+.sidebar .sidebar-scroll .project-block > input { --sidebar-title-inset: var(--sidebar-project-title-inset); }
+
+/* On a pinned row with news the dot holds the slot; the Unpin button takes it on hover or focus. */
+.sidebar .thread-row .row-slot { position: relative; }
+.sidebar .thread-row .thread-unread-dot + .thread-pin { position: absolute; inset: 0; opacity: 0; }
+.sidebar .thread-row:is(:hover, :focus-within, [data-menu-open]) .thread-unread-dot + .thread-pin { opacity: 1; }
+.sidebar .thread-row:is(:hover, :focus-within, [data-menu-open]) .thread-unread-dot:has(+ .thread-pin) { visibility: hidden; }
+@media (hover: none) {
+  .sidebar .thread-row .thread-unread-dot + .thread-pin { pointer-events: none; }
+}
+
+/*
+ * Recent has two sizes. What waits on you sits in one tray at the top, each
+ * with its request in full; every other conversation is a single line led by
+ * its project's mark.
+ */
+.sidebar .sidebar-recents { margin-top: 0.25rem; }
+.sidebar .thread-row.thread-quiet { min-height: var(--control-h-sm); padding-block: 0.125rem; margin-bottom: 1px; }
+.thread-quiet-mark { display: inline-grid; place-items: center; }
+:is(.thread-quiet-mark, .thread-ask-foot) :is(img, .project-initial) { width: 1rem; height: 1rem; flex: none; border-radius: var(--radius-xs); font-size: var(--text-3xs); }
+.sidebar .thread-quiet.recede:not(.active, :hover) .thread-quiet-mark { opacity: 0.75; }
+.thread-quiet .row-slot { width: 0.875rem; flex: none; }
+
+.sidebar-waiting { display: grid; gap: 0.125rem; margin: 0.125rem 0 0.75rem; padding: 0.25rem; border-radius: var(--radius-lg); background: color-mix(in srgb, var(--text) 6%, transparent); }
+.sidebar .sidebar-waiting > h3 { display: flex; gap: 0.375rem; margin: 0; padding: 0.375rem 0.5rem 0.25rem; color: var(--yellow); font-size: var(--text-xs); font-weight: var(--weight-semibold); }
+.sidebar-waiting > h3 span { font-variant-numeric: tabular-nums; opacity: 0.75; }
+.sidebar .thread-row.thread-ask { display: flex; flex-direction: column; align-items: stretch; gap: 0.375rem; padding: 0.5rem 0.5rem 0.625rem; }
+/* A line between two of them, except beside the one that is filled. */
+.sidebar-waiting .sidebar-preview-anchor + .sidebar-preview-anchor > .thread-ask::before { content: ""; position: absolute; inset: -0.125rem 0.5rem auto; height: 1px; background: var(--border-color); }
+.sidebar-waiting .sidebar-preview-anchor:has(> .thread-ask:is(.active, :hover)) + .sidebar-preview-anchor > .thread-ask::before, .sidebar-waiting .thread-ask:is(.active, :hover)::before { visibility: hidden; }
+.sidebar .sidebar-waiting > input { width: 100%; margin: 0; }
+.thread-ask-top { display: flex; align-items: baseline; gap: 0.5rem; min-width: 0; }
+.thread-ask-top .thread-title { flex: 1; }
+.thread-ask-top .row-slot { flex: none; width: 0.875rem; align-self: center; }
+.thread-ask .thread-meta { flex: none; padding-right: 0; }
+.sidebar .thread-ask .thread-title .truncate { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--text); font-weight: var(--weight-semibold); line-height: 1.35; white-space: normal; overflow-wrap: anywhere; }
+/* Whole, as far as a list can hold it: eight lines, then the conversation has the rest. */
+.thread-ask-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 8; overflow: hidden; color: var(--subtext-1); font-size: var(--text-xs); line-height: 1.5; overflow-wrap: anywhere; }
+.thread-ask-text.question { color: var(--text); font-size: var(--text-ui); }
+.thread-ask-text code { color: var(--text); font: var(--text-xs)/1.5 var(--mono); white-space: break-spaces; unicode-bidi: isolate; }
+.thread-ask-text mark { background: none; color: var(--yellow); }
+.thread-ask-risk { display: flex; align-items: flex-start; gap: 0.25rem; line-height: 1rem; color: var(--red); font-size: var(--text-xs); font-weight: var(--weight-medium); }
+.thread-ask-risk svg { flex: none; margin-top: 0.125rem; }
+.thread-ask-foot { display: flex; align-items: center; gap: 0.375rem; min-width: 0; color: var(--text-muted); font-size: var(--text-xs); }
+.thread-ask-foot .thread-project { color: inherit; font-size: inherit; }
+.thread-ask-more { flex: none; }
+.thread-ask-foot .thread-agent { margin-left: auto; color: var(--text-muted); }
+/* The actions take the place of the age, on the title's line. */
+.sidebar .thread-row.thread-ask .thread-quick-actions { top: 0.375rem; right: 0.5rem; transform: none; }
+.sidebar .thread-row.thread-ask:is(:hover, :focus-within, [data-menu-open]) .thread-title { margin-right: 0.5rem; }
+.thread-status.done { color: var(--green); }
+.sidebar .sidebar-shelves { margin-top: 0.5rem; padding-top: 0.375rem; border-top: 1px solid var(--border-color); }
+.sidebar .sidebar-shelves .sidebar-shelf-toggle { padding-left: var(--sidebar-row-inset); }
+@media (hover: none) { .sidebar .thread-row.thread-quiet { min-height: 2.75rem; } }
+
+/* The project's mark, ahead of its name in the titlebar. */
+.breadcrumb-project-mark { display: inline-grid; place-items: center; flex: none; width: 1.125rem; height: 1.125rem; margin-right: 0.375rem; color: var(--text-muted); }
+.breadcrumb-project-mark :is(img, .project-initial) { width: 1.125rem; height: 1.125rem; border-radius: var(--radius-xs); font-size: var(--text-2xs); }
+
+/* A project here has no fold, so its mark lines up with the shelf's name. */
+.sidebar .sidebar-shelves .project-row { grid-template-columns: var(--sidebar-icon-column) minmax(0, 1fr) auto; padding-left: var(--sidebar-row-inset); }
+.sidebar .sidebar-shelves .project-row > span:first-child { display: none; }

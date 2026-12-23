@@ -62,7 +62,7 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
   { title: "Status line", section: "appearance", keywords: ["statusline", "status bar", "branch", "context", "script", "footer"] },
   { title: "MCP servers", section: "tools", keywords: ["mcp", "tools", "server", "model context protocol", "env"] },
   { title: "Profiles", section: "agents", keywords: ["profile", "preset", "agent", "model", "effort"] },
-  { title: "Response style", section: "agents", keywords: ["style", "concise", "explanatory", "personal instructions", "tone"] },
+  { title: "Response style", section: "agents", keywords: ["style", "output detail", "verbose", "concise", "explanatory", "personal instructions", "tone"] },
   { title: "Open in", section: "projects", key: "openInFavorite", keywords: ["editor", "app", "application", "favourite", "favorite", "open with", "external"] },
   { title: "Worktree location", section: "sourceControl", key: "worktreesDirectory", keywords: ["storage", "folder", "drive", "directory", "worktrees"] },
   { title: "Launch at login", section: "general", key: "launchAtLogin", keywords: ["startup", "boot", "open"] },
@@ -73,10 +73,11 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
   { title: "Remote access", section: "devices", key: "remoteAccess", keywords: ["browser access", "remote", "pairing", "web", "control", "phone", "qr", "network"] },
   { title: "Paired devices", section: "devices", keywords: ["revoke", "sign out", "authorized", "clients", "phone", "browser"] },
   { title: "Menu bar", section: "general", key: "showMenuBarExtra", keywords: ["tray", "status bar", "extra"] },
-  { title: "Desktop companion", section: "general", keywords: ["pet", "mascot", "capsule", "animation", "motion"] },
   { title: "Voice", section: "general", keywords: ["dictation", "dictate", "microphone", "speech", "speech recognition", "talk", "language"] },
   { title: "Resume after usage limits", section: "general", key: "autoResumeOnLimit", keywords: ["usage limit", "rate limit", "reset", "resume", "quota", "auto-resume"] },
   { title: "Agent simulator access", section: "general", key: "agentSimulatorAccess", keywords: ["ios", "simulator", "device", "xcode", "touch", "attach"] },
+  { title: "Process monitor", section: "diagnostics", keywords: ["cpu", "memory", "processes", "pid", "slow"] },
+  { title: "Permission rules", section: "agents", keywords: ["allow", "deny", "ask", "approval", "always allow"] },
   { title: "Local performance", section: "diagnostics", keywords: ["freeze", "timings", "slow", "git", "preview"] },
   { title: "Download updates automatically", section: "general", key: "autoDownloadUpdates", keywords: ["update", "release", "background"] },
   { title: "Keep computer awake", section: "general", key: "keepAwakeWhileRunning", keywords: ["sleep", "power", "running"] },
@@ -90,7 +91,6 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
   { title: "In-app notifications", section: "general", key: "inAppNotifications", keywords: ["notification", "toast", "banner", "another conversation"] },
   { title: "Approvals and questions", section: "general", key: "notifyApprovals", keywords: ["notification", "permission", "approval requests"] },
   { title: "Bounce the Dock icon", section: "general", key: "bounceDockOnAttention", keywords: ["notification", "attention", "draw attention"] },
-  { title: "Mark blocked or done", section: "general", key: "autoClassifySessions", keywords: ["status", "classify", "auto", "conversations", "blocked", "done"] },
   { title: "Archive inactive conversations", section: "general", key: "archiveInactiveAfter", keywords: ["cleanup", "old threads", "auto-archive"] },
   { title: "Follow-ups", section: "general", key: "followUpBehavior", keywords: ["queue", "steer", "send during a turn"] },
   { title: "Confirm before deleting", section: "general", key: "confirmDelete", keywords: ["confirmation", "delete", "ask"] },
@@ -103,11 +103,10 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
   { title: "Conversation width", section: "appearance", key: "transcriptWidth", keywords: ["column", "measure", "transcript", "chat width"] },
   { title: "Time format", section: "appearance", key: "timeFormat", keywords: ["clock", "12-hour", "24-hour", "timestamp"] },
   { title: "Tool calls", section: "appearance", key: "toolCallDisplay", keywords: ["activity", "commands", "folded", "compact"] },
-  { title: "Custom code font", section: "appearance", key: "customCodeFont", keywords: ["mono", "monospace", "terminal", "editor"] },
   { title: "Accent", section: "appearance", keywords: ["colour", "color", "palette"] },
+  { title: "Code font", section: "appearance", key: "customCodeFont", keywords: ["mono", "monospace", "custom code font", "sf mono", "menlo", "jetbrains", "terminal", "editor"] },
   { title: "Interface font", section: "appearance", keywords: ["ui font", "rounded", "serif", "typeface"] },
-  { title: "Code font", section: "appearance", keywords: ["mono", "sf mono", "menlo", "jetbrains"] },
-  { title: "Follow agent in Files", section: "appearance", keywords: ["files", "follow", "reading", "editing"] },
+  { title: "Follow agent in Files", section: "general", key: "followAgent", keywords: ["files", "follow", "reading", "editing"] },
   { title: "Translucent sidebar", section: "appearance", keywords: ["glass", "blur"] },
   { title: "Contrast", section: "appearance", keywords: ["separation", "borders"] },
 
@@ -116,12 +115,10 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
   { title: "Permissions", section: "agents", key: "defaultPermission", keywords: ["permission", "approval", "approvals", "ask", "auto", "full", "access"] },
   { title: "Web search", section: "agents", key: "webAccess", keywords: ["internet", "fetch", "web access"] },
   { title: "Sandbox", section: "agents", key: "sandbox", keywords: ["filesystem", "safety"] },
-  { title: "Output detail", section: "agents", key: "outputDetail", keywords: ["verbose", "concise"] },
   { title: "Start in Plan mode", section: "agents", key: "startInPlanMode", keywords: ["plan", "act", "read only", "new conversation"] },
   { title: "Plan and Act models", section: "agents", key: "modeModels", keywords: ["plan", "act", "model", "mode"] },
   { title: "Thinking", section: "agents", key: "reasoningSummary", keywords: ["reasoning", "reasoning summary", "chain of thought"] },
-  { title: "Installed agents", section: "agents", keywords: ["harness", "providers", "doctor", "ready"] },
-  { title: "Agent launch options", section: "agents", key: "agentOverrides", keywords: ["binary path", "launch arguments", "args", "environment", "env", "config dir", "second account", "hide agent", "turn off", "disable", "enable"] },
+  { title: "Installed agents", section: "agents", key: "agentOverrides", keywords: ["harness", "providers", "doctor", "ready", "agent launch options", "binary path", "launch arguments", "args", "environment", "env", "config dir", "second account", "hide agent", "turn off", "disable", "enable"] },
 
   {
     title: "Where agents run",
@@ -154,7 +151,8 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
   { title: "Other tools' folders", section: "skills", keywords: ["commands", "prompts", "import"] },
 
   { title: "Shortcuts", section: "shortcuts", keywords: ["keys", "bindings", "keyboard", "keybindings.json", "chord", "vim", "emacs"] },
-  { title: "Themes", section: "appearance", keywords: ["theme", "colours", "colors", "import", "share string", "themes folder"] },
+  { title: "Themes", section: "appearance", keywords: ["theme", "colours", "colors"] },
+  { title: "Import and share", section: "appearance", keywords: ["import theme", "share string", "themes folder", "theme file", "copy theme"] },
   { title: "Backdrop", section: "appearance", keywords: ["background", "wallpaper", "image", "scene", "dim"] },
   { title: "Troubleshooting", section: "diagnostics", keywords: ["logs", "log", "support", "export", "bug report", "copy diagnostics", "version"] },
   { title: "Version", section: "about", keywords: ["build", "release"] },
@@ -166,7 +164,7 @@ export interface SettingsSearchResult extends SettingsSearchItem {
 
 /**
  * Rank matches so a title hit outranks a keyword hit, and a prefix outranks a
- * mid-word match. Without that, searching "font" puts "Custom code font" below
+ * mid-word match. Without that, searching "font" puts "Code font" below
  * whatever happens to mention fonts in its keywords.
  */
 export function searchSettings(query: string, limit = 8, modified?: ReadonlySet<string>): SettingsSearchResult[] {
@@ -212,7 +210,6 @@ export const SECTIONS_WITH_DEFAULTS: ReadonlySet<SettingsSectionId> = new Set([
   "gateway",
   "projects",
   "sourceControl",
-  "shortcuts",
 ]);
 
 const MODIFIED = "@modified";

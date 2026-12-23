@@ -51,10 +51,10 @@ export function BrowserFindBar({ view, onClose }: { view: WebviewTag | null; onC
       />
       <span className="browser-find-count" aria-live="polite">{findSummary(result, query)}</span>
       <button type="button" className="icon-btn" aria-label="Previous match" title="Previous match (⇧↵)" disabled={!query.trim()} onClick={() => search(query, false, true)}>
-        <span className="rotate-180" aria-hidden><ChevronDownIcon size={13} /></span>
+        <span className="rotate-180" aria-hidden><ChevronDownIcon size={14} /></span>
       </button>
       <button type="button" className="icon-btn" aria-label="Next match" title="Next match (↵)" disabled={!query.trim()} onClick={() => search(query, true, true)}>
-        <ChevronDownIcon size={13} />
+        <ChevronDownIcon size={14} />
       </button>
       <button type="button" className="icon-btn" aria-label="Close find" title="Close (Esc)" onClick={onClose}><XIcon size={12} /></button>
     </div>

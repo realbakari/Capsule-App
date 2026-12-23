@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { normalizePromptTemplates, templateCommand, templateVariables, type CapsuleSettings, type PromptTemplate } from "@capsule/shared";
+import { formatUserError } from "../../lib/errors";
 import { PlusIcon } from "../shell/icons";
 import { SettingSource } from "../customization/SettingSource";
 import "../conversation/composer-context.css";
@@ -8,33 +9,49 @@ import "../conversation/composer-context.css";
  * Personal saved prompts for the composer's `/` menu. A project's own live in
  * its capsule.json; these follow the user from project to project.
  */
-export function SavedPromptsSettings({ settings, onPatch }: { settings: CapsuleSettings; onPatch: (next: Partial<CapsuleSettings>) => void }) {
+export function SavedPromptsSettings({ settings, editable, onPatch, onSave }: {
+  settings: CapsuleSettings;
+  /** False on a paired device, which only reads them. */
+  editable: boolean;
+  onPatch: (next: Partial<CapsuleSettings>) => void;
+  /** Rejects when the write fails, so the form can keep what was typed. */
+  onSave: (next: Partial<CapsuleSettings>) => Promise<void>;
+}) {
   const prompts = settings.composerPrompts ?? [];
   const [editing, setEditing] = useState<{ index: number; draft: PromptTemplate }>();
   const [error, setError] = useState<string>();
+  const [saving, setSaving] = useState(false);
 
-  function save() {
-    if (!editing) return;
+  async function save() {
+    if (!editing || saving) return;
     const draft = { ...editing.draft, name: editing.draft.name.trim(), prompt: editing.draft.prompt.trim() };
     if (!draft.name || !draft.prompt) { setError("A saved prompt needs a name and some text."); return; }
     const next = editing.index < 0 ? [...prompts, draft] : prompts.map((item, index) => index === editing.index ? draft : item);
     const clash = next.find((item, index) => next.findIndex((other) => templateCommand(other) === templateCommand(item)) !== index);
     if (clash) { setError(`Another saved prompt already answers to ${templateCommand(clash)}.`); return; }
-    onPatch({ composerPrompts: normalizePromptTemplates(next) });
-    setEditing(undefined);
+    setSaving(true);
     setError(undefined);
+    try {
+      await onSave({ composerPrompts: normalizePromptTemplates(next) });
+      setEditing(undefined);
+    } catch (caught) {
+      setError(formatUserError(caught));
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
     <div className="card saved-prompts">
       <div className="row">
         <div>
-          <h3>Saved prompts <SettingSource setting="composerPrompts" /></h3>
+          <h3>Saved prompts</h3>
+          <SettingSource setting="composerPrompts" />
           <p className="muted">
             Type / in the composer to use one. Write {"{{name}}"} for a blank to fill in, or {"{{name:one|two}}"} for a choice. A project can share its own in capsule.json.
           </p>
         </div>
-        <button type="button" className="chip" disabled={Boolean(editing)} onClick={() => { setError(undefined); setEditing({ index: -1, draft: { name: "", prompt: "" } }); }}>
+        <button type="button" className="chip" disabled={!editable || Boolean(editing)} onClick={() => { setError(undefined); setEditing({ index: -1, draft: { name: "", prompt: "" } }); }}>
           <PlusIcon size={12} /> Add prompt
         </button>
       </div>
@@ -47,13 +64,13 @@ export function SavedPromptsSettings({ settings, onPatch }: { settings: CapsuleS
           </span>
           <div className="actions" style={{ marginTop: 0 }}>
             {templateVariables(item.prompt).map((variable) => <span className="chip-static" key={variable.name}>{variable.name}</span>)}
-            <button type="button" className="ghost" disabled={Boolean(editing)} onClick={() => { setError(undefined); setEditing({ index, draft: item }); }}>Edit</button>
-            <button type="button" className="danger" disabled={Boolean(editing)} onClick={() => onPatch({ composerPrompts: prompts.filter((_, other) => other !== index) })}>Remove</button>
+            <button type="button" className="ghost" disabled={!editable || Boolean(editing)} onClick={() => { setError(undefined); setEditing({ index, draft: item }); }}>Edit</button>
+            <button type="button" className="danger" disabled={!editable || Boolean(editing)} onClick={() => onPatch({ composerPrompts: prompts.filter((_, other) => other !== index) })}>Remove</button>
           </div>
         </div>
       ))}
       {editing && (
-        <form className="saved-prompt-form" onSubmit={(event) => { event.preventDefault(); save(); }}>
+        <form className="saved-prompt-form" onSubmit={(event) => { event.preventDefault(); void save(); }}>
           <label>
             <span>Name</span>
             <input autoFocus value={editing.draft.name} maxLength={60} placeholder="Review a file"
@@ -72,8 +89,8 @@ export function SavedPromptsSettings({ settings, onPatch }: { settings: CapsuleS
           </label>
           {error && <p className="project-action-error" role="alert">{error}</p>}
           <div className="actions">
-            <button type="button" className="ghost" onClick={() => { setEditing(undefined); setError(undefined); }}>Cancel</button>
-            <button type="submit" className="send">Save prompt</button>
+            <button type="button" className="ghost" disabled={saving} onClick={() => { setEditing(undefined); setError(undefined); }}>Cancel</button>
+            <button type="submit" className="send" disabled={saving}>Save prompt</button>
           </div>
         </form>
       )}

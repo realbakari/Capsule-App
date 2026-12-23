@@ -57,7 +57,7 @@
   font-weight: var(--weight-medium);
   color: var(--text-muted);
 }
-.first-run-note { margin: 1rem 0 1rem; }
+.first-run-hint.first-run-note { margin: 1rem 0; }
 .first-run-agents {
   display: grid;
   margin: 0;
@@ -185,6 +185,7 @@
 }
 .first-run-footer > .first-run-later { margin-right: auto; border-color: transparent; color: var(--text-muted); }
 .first-run-status { flex: 0 1 18rem; text-align: right; }
+select.first-run-start-in { justify-self: start; min-width: 0; max-width: 100%; }
 .first-run-change {
   flex-shrink: 0;
   height: 1.75rem;

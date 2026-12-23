@@ -10,7 +10,8 @@ const report: ProviderSubscriptionUsage = { providerId: "muse", tier: "standard"
   weekly: { usedPercent: 125, resetsAtMs: now - 1 } };
 
 it("labels old and future observations without inventing a fresh measurement", () => {
-  expect(quotaObservationLabel(report, now)).toBe("Reported observation");
+  expect(quotaObservationLabel(report, now)).toBe("Reported just now");
+  expect(quotaObservationLabel(report, now + 180_000)).toBe("Reported 3 min ago");
   expect(quotaObservationLabel(report, now + 300_001)).toContain("out of date");
   expect(quotaObservationLabel(report, now, true)).toContain("out of date");
   expect(quotaObservationLabel(report, now - 300_001)).toContain("clock differs");
@@ -24,8 +25,20 @@ it("keeps exact percentages in text and accessibility while clamping the visual 
   expect(html).toContain('aria-valuetext="125% used"');
   expect(html).toContain("width:100%");
   expect(html).toContain("Reset time passed; awaiting a new report");
+  expect(html).toContain("125% used before the reset");
+  expect(html).not.toContain("at limit");
   expect(html).toContain("Source thread");
   expect(html).toContain("5-hour window");
+});
+
+it("keeps the source and exact time one step away, and shows the time only when it is a warning", () => {
+  const card = (at: number) => renderToStaticMarkup(createElement(ProviderQuotaCard, { source: { sessionId: "one", title: "Source thread", report }, now: at }));
+  const fresh = card(now);
+  expect(fresh).not.toContain("<time");
+  expect(fresh).not.toContain("The tick on each bar");
+  expect(fresh).toContain('title="From Source thread. As of ');
+  expect(card(now + 600_000)).toContain("<time");
+  expect(card(now - 600_000)).toContain("<time");
 });
 
 it("marks a window near its limit in words and colour, with the even-use tick inside the window", () => {
@@ -36,5 +49,6 @@ it("marks a window near its limit in words and colour, with the even-use tick in
   expect(html).toContain('data-tone="near"');
   expect(html).toContain("Resets in 2h 05m");
   expect(html).toContain("left:58%");
+  expect(html).toContain('aria-valuetext="84% used. Even use would be 58% by now"');
   expect(html).not.toContain("41% used ·");
 });

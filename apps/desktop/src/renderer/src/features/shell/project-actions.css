@@ -1,0 +1,2 @@
+/* Delete keeps its distance from the buttons that finish the form. */
+.project-action-dialog .actions .project-action-delete { margin-right: auto; }

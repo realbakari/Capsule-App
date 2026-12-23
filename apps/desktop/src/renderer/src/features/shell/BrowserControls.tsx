@@ -32,11 +32,11 @@ export function BrowserControls({ allowed, disabled, detail, active, backgroundA
   }, [open]);
   return <details ref={ref} className="browser-controls" data-allowed={allowed} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
     <summary className="browser-controls-trigger" aria-label={`Agent control ${allowed ? "on" : "off"}`} title={allowed ? "Agent control on: this thread's agent can use this page" : "Agent control off: allow this thread's agent to use this page"}>
-      <ShieldIcon size={13} /><span>Agent control {allowed ? "on" : "off"}</span>
+      <ShieldIcon size={14} /><span>Agent control {allowed ? "on" : "off"}</span>
     </summary>
     <div className="browser-controls-popover">
       <div className="browser-controls-heading"><strong>Agent control</strong><span>{allowed ? "On for this thread" : "Off"}</span></div>
-      <p>Let this thread’s agent use the page shown here, including signed-in content. Switching threads or closing this panel turns it off.</p>
+      <p>Let this conversation’s agent use the page shown here, including signed-in content. Switching conversations or closing this panel turns it off.</p>
       <button type="button" className="chip" aria-pressed={allowed} disabled={disabled} onClick={onToggle}>{allowed ? "Turn off agent control" : "Allow agent control"}</button>
       {disabled && <p role="status">{detail}</p>}
       <details className="browser-controls-capability"><summary>Availability and permissions</summary>

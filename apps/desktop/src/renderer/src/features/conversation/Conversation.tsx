@@ -1,10 +1,13 @@
 import { formatFullStamp, formatStamp } from "../../lib/display-prefs";
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChatMessage, Run } from "@capsule/shared";
+import { openedRows } from "../../lib/opened";
+import { requestsFor, threadEnd, waitingBelow, type ThreadEnd } from "../../lib/thread-waiting";
+import { changedFiles } from "../../lib/discard";
 import { harnessDisplayName } from "../../lib/harness";
 import { useMarkThreadViewed } from "../../lib/thread-triage";
 import { QuoteSelection } from "./QuoteSelection";
-import { AlertTriangleIcon, ChevronDownIcon, DiffIcon, FileIcon, HistoryIcon, MessageSquarePlusIcon, SparkIcon, TerminalIcon, XIcon } from "../shell/icons";
+import { AlertTriangleIcon, ChevronDownIcon, DiffIcon, FileIcon, HistoryIcon, SparkIcon, TerminalIcon, XIcon } from "../shell/icons";
 import { RunElapsed } from "./RunElapsed";
 import { ThreadFind } from "./ThreadFind";
 import type { FindMatch } from "./thread-find";
@@ -49,8 +52,6 @@ import { MessageBody } from "./MessageBody";
 import { MessageAttachments } from "./MessageAttachments";
 import { VirtualTurns } from "./VirtualTurns";
 import { CopyButton } from "./CopyButton";
-import { RatingButtons, useRunRatings } from "../best-of-n/RateReply";
-import type { RatingValue } from "@capsule/shared";
 import { turnTranscript } from "../../lib/turn-timeline";
 import { TurnTranscript } from "./TurnTranscript";
 import { useBranching } from "./branching/use-branching";
@@ -74,10 +75,6 @@ const MessageRow = memo(function MessageRow({
   onContinue,
   onRewind,
   onTurnAction,
-  ratingRunId,
-  ratingValue,
-  ratingWritable = false,
-  onRate,
 }: {
   message: ChatMessage;
   isNew: boolean;
@@ -88,11 +85,6 @@ const MessageRow = memo(function MessageRow({
   onRewind?: (message: ChatMessage) => void;
   /** Fork from or restore to this message's turn. Absent where the thread is read-only. */
   onTurnAction?: (message: ChatMessage, action: TurnAction) => void;
-  /** The finished turn this reply ends, so its rating sits on the reply's own time row. */
-  ratingRunId?: string;
-  ratingValue?: RatingValue;
-  ratingWritable?: boolean;
-  onRate?: (runId: string, value: RatingValue | 0) => void;
 }) {
   return (
     <div className={`msg ${message.role}${isNew ? " motion-enter-conversation" : ""}`} data-message-id={message.id}>
@@ -100,7 +92,7 @@ const MessageRow = memo(function MessageRow({
         {message.role === "user" ? (message.kind === "steer" ? "You, steering" : "You") : "Agent"}
       </h2>
       {message.content ? message.role === "user"
-        ? <LongPrompt><MessageBody content={message.content} threadImages /></LongPrompt>
+        ? <LongPrompt messageId={message.id}><MessageBody content={message.content} threadImages /></LongPrompt>
         : <MessageBody content={message.content} threadImages /> : null}
       {message.contentTruncated ? <p className="faint">Display excerpt. The full message is retained in local history.</p> : null}
       <MessageAttachments message={message} onOpen={onOpenAttachment} />
@@ -111,21 +103,15 @@ const MessageRow = memo(function MessageRow({
         {message.kind === "steer" && <span className="tag">Steer</span>}
         <time className="when" dateTime={message.createdAt} title={formatFullStamp(message.createdAt)}>{formatStamp(message.createdAt)}</time>
         <span className="msg-actions">
-          {ratingRunId && onRate ? <RatingButtons value={ratingValue} writable={ratingWritable} onRate={(value) => onRate(ratingRunId, value)} /> : null}
           <CopyButton text={message.content} />
           {message.role === "user" && message.kind !== "steer" && onRewind && !message.id.startsWith("local-") ? (
             <button type="button" className="icon-btn" title="Edit from here" aria-label="Edit from here" onClick={() => onRewind(message)}>
               <HistoryIcon size={13} />
             </button>
           ) : null}
-          {message.runId && message.kind !== "steer" && onTurnAction && !message.id.startsWith("local-") ? (
-            <TurnMenu onAction={(action) => onTurnAction(message, action)} />
-          ) : null}
-          {message.role === "user" && message.kind !== "steer" && message.content && onContinue ? (
-            <button type="button" className="icon-btn" title="Continue in a new conversation" aria-label="Continue in a new conversation" onClick={() => onContinue(message.content)}>
-              <MessageSquarePlusIcon size={13} />
-            </button>
-          ) : null}
+          {message.kind !== "steer" && <TurnMenu
+            onAction={message.runId && onTurnAction && !message.id.startsWith("local-") ? (action) => onTurnAction(message, action) : undefined}
+            onContinue={message.role === "user" && message.content && onContinue ? () => onContinue(message.content) : undefined} />}
         </span>
       </div>
     </div>
@@ -277,10 +263,12 @@ export function Conversation() {
     openPath,
     terminalOpen,
     setDraft,
+    setAsideDraft,
     attachFiles,
     threadFind,
     setThreadFind,
     threadFindQuery,
+    threadFindMessage,
     promptJump,
     setPromptJump,
     pendingResume,
@@ -292,6 +280,7 @@ export function Conversation() {
     setInspectorOpen,
     setInspectorTab,
     gitDiscard,
+    openInspector,
     setConfirm,
     stoppingRunIds,
     setSessionId,
@@ -301,9 +290,6 @@ export function Conversation() {
   /* A paired device that can only read: write controls are hidden or explain why. */
   const readOnlyViewer = api.isDesktop === false && api.remoteMode !== "control";
   const branching = useBranching({ withBranches: true });
-  const ratings = useRunRatings(session?.id);
-  const { rate: rateTurn } = ratings;
-  const rateRun = useCallback((runId: string, value: RatingValue | 0) => rateTurn(runId, value), [rateTurn]);
   const [restoreTarget, setRestoreTarget] = useState<RestoreTarget>();
   const [dismissedRedo, setDismissedRedo] = useState<string>();
 
@@ -317,21 +303,16 @@ export function Conversation() {
   }, [workspaceEvents, runs]);
   const activeRun = workspaceActiveRun?.sessionId === session?.id && workspaceActiveRun?.projectId === project?.id ? workspaceActiveRun : undefined;
 
-  const discardFile = useCallback(
-    (filePath: string) => {
-      setConfirm({
-        title: "Discard changes?",
-        detail: `${filePath} will be reverted to its last committed state. This cannot be undone.`,
-        danger: true,
-        confirmLabel: "Discard",
-        onConfirm: () => {
-          void gitDiscard(filePath);
-          setConfirm(undefined);
-        },
-      });
-    },
-    [setConfirm, gitDiscard],
-  );
+  /* The turn names a file from the thread's folder and Git from the repository's, so a project in a subfolder needs the two matched. */
+  const discardFile = (filePath: string) => {
+    const changed = changedFiles(git?.files ?? [], filePath);
+    if (changed.length === 1) gitDiscard(changed[0]!);
+    else if (changed.length === 0) setNotice(`Git shows no uncommitted changes in ${filePath}.`);
+    else {
+      setNotice(`${changed.length} changed files end in ${filePath}. Choose the one to discard in Review.`);
+      openInspector("changes");
+    }
+  };
 
   /* Older exchanges fold to one row so a long thread stays skimmable; the
      newest few always stay open, and anything you open stays open. */
@@ -348,18 +329,22 @@ export function Conversation() {
   useMarkThreadViewed(view === "chat");
   /* Where the person left off, read once per opening: marking the thread read
      must not move the line while they are reading below it. */
-  const [visit, setVisit] = useState<{ id?: string; mark?: string }>({});
-  if (session && visit.id !== session.id) setVisit({ id: session.id, mark: session.lastViewedAt });
+  const [visit, setVisit] = useState<{ id?: string; mark?: string; openedAt?: string }>({});
+  if (session && visit.id !== session.id) setVisit({ id: session.id, mark: session.lastViewedAt, openedAt: new Date().toISOString() });
   const firstNewTurnId = useMemo(() => {
     if (!visit.mark || visit.id !== session?.id) return undefined;
     const index = turns.findIndex((turn) => turn.messages.some((message) => message.role === "assistant" && message.createdAt > visit.mark!));
-    return index > 0 ? turns[index]!.id : undefined;
+    // A reply to something sent since opening the thread is not news from while the person was away.
+    return index > 0 && turns[index]!.messages[0]!.createdAt <= visit.openedAt! ? turns[index]!.id : undefined;
   }, [session?.id, turns, visit]);
   const visibleMessageCount = useMemo(() => turns.reduce((count, turn) => count + turn.messages.length, 0), [turns]);
   const historyPending = !ready || Boolean(session && historyLoad?.state === "loading");
   const historyError = session && historyLoad?.state === "error" ? historyLoad.detail : undefined;
   const retryHistory = () => { if (session) void loadSession(session.id).catch(() => { /* History owns its error state. */ }); };
-  const [errorExpanded, setErrorExpanded] = useState(false);
+  // Per conversation: an error opened here does not arrive open in the next one.
+  const [expandedErrorIn, setExpandedErrorIn] = useState<string>();
+  const errorExpanded = Boolean(session) && expandedErrorIn === session?.id;
+  const toggleError = () => setExpandedErrorIn(errorExpanded ? undefined : session?.id);
   const turnOutcomes = useMemo(() => outcomesByTurn(turns, runs, session?.id, project?.id), [turns, runs, session?.id, project?.id]);
   /* Settings › reasoning: hidden keeps thoughts out of the work log too. */
   const reasoning = projectSettings?.reasoningSummary;
@@ -455,6 +440,9 @@ export function Conversation() {
   const openTurn = useCallback((id: string) => {
     setOpenedTurns((current) => new Set(current).add(id));
   }, []);
+  // Activity names files from the turn's folder, which the system opener would not know.
+  openedRows.enter(session?.id);
+  const openTurnFile = (path: string) => openFile(path, activeRun?.workingDirectory ?? session?.workingDirectory);
   const openAttachment = useCallback((path: string) => void openPath(path), [openPath]);
   const [focusTurn, setFocusTurn] = useState<{ id: string; nonce: number; flash?: boolean }>();
   // Following belongs to the selected thread. Reading an older turn must not
@@ -497,10 +485,11 @@ export function Conversation() {
         if (!result.ok) { setNotice(result.detail); return; }
         branching.setRedo(result.redo);
         await reloadThread(target);
+        const kept = setAsideDraft();
         setDraft(result.prompt ?? message.content);
         const paths = (result.attachments ?? []).map((file) => file.path);
         if (paths.length) await attachFiles(paths);
-        setNotice(result.detail);
+        setNotice(kept ? `${result.detail} What you were writing is in Stash.` : result.detail);
       } catch (error) {
         setNotice(formatUserError(error));
       }
@@ -513,7 +502,7 @@ export function Conversation() {
       onConfirm: () => void perform(false),
       secondary: { label: "Edit and restore files", onConfirm: () => void perform(true) },
     });
-  }, [api, attachFiles, branching.setRedo, reloadThread, session?.id, setConfirm, setDraft, setNotice]);
+  }, [api, attachFiles, branching.setRedo, reloadThread, session?.id, setAsideDraft, setConfirm, setDraft, setNotice]);
   /* Turn numbers as the thread counts them, oldest first, for menus and the redo banner. */
   const turnNumbers = useMemo(() => new Map([...runs].sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0)).map((run, index) => [run.id, index + 1])), [runs]);
   const { fork } = branching;
@@ -534,22 +523,22 @@ export function Conversation() {
     return group ? <BranchSwitcher key={`branches-${runId}`} group={group} onOpen={setSessionId} /> : null;
   };
   const continueInNewConversation = useCallback((content: string) => {
-    void createTask(undefined, content).catch((error) => setNotice(formatUserError(error)));
-  }, [createTask, setNotice]);
+    void createTask(undefined, content);
+  }, [createTask]);
 
   const scroller = useRef<HTMLDivElement>(null);
   const endSpace = useRef<HTMLDivElement>(null);
   // Page through requests in the order the agent asked.
-  const threadRequests = useMemo(() => pendingApprovals.filter((request) => runs.some((run) => run.id === request.runId))
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [pendingApprovals, runs]);
+  const threadRequests = useMemo(() => requestsFor(pendingApprovals, runs, session?.id)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [pendingApprovals, runs, session?.id]);
   // A pending card already explains the pause. Stop recovery must remain reachable.
   const showClock = activeRun && (stoppingRunIds?.includes(activeRun.id) || !threadRequests.some(request => request.runId === activeRun.id));
   const inlineTools = !!activeTurnId && transcripts.get(activeTurnId)?.hasActivity;
-  // Tool rows already have their own disclosure. Only add a second one for
-  // work that isn't available there, such as files or recorded reasoning.
-  const showLog = touchedFiles.length > 0 || steps.some(step =>
-    step.status === "error" || step.body || (!inlineTools && step.id.startsWith("work:")) ||
-    (!step.id.startsWith("work:") && step.id !== "message" && step.detail));
+  // The rows in the reply already show the turn's work, so live activity has one
+  // place. Beside them this card keeps only what they cannot: the files, with
+  // Discard, and a failure that belongs to no tool.
+  const logSteps = inlineTools ? steps.filter((step) => step.status === "error" && !step.id.startsWith("work:")) : steps;
+  const showLog = touchedFiles.length > 0 || logSteps.some((step) => step.status === "error" || step.body || step.id.startsWith("work:") || (step.id !== "message" && step.detail));
   const latestRun = useMemo(() => runs.reduce<Run | undefined>((latest, run) => !latest || run.createdAt > latest.createdAt ? run : latest, undefined), [runs]);
   const announced = useMemo(() => ({
     threadId: session?.id,
@@ -581,6 +570,12 @@ export function Conversation() {
     seenMessages.current = { scope: historyPending ? undefined : session?.id, ids: new Set(messageOffsets.keys()) };
   }
   useEffect(() => { for (const id of messageOffsets.keys()) seenMessages.current.ids.add(id); });
+  /* What the end looked like when the reader left it, so the way back can say what has arrived. */
+  const end = threadEnd(messages, latestRun);
+  const [leftEnd, setLeftEnd] = useState<{ thread?: string; end: ThreadEnd }>();
+  if (stick ? leftEnd : !leftEnd || leftEnd.thread !== session?.id) setLeftEnd(stick ? undefined : { thread: session?.id, end });
+  const asks = threadRequests.some((request) => !request.details?.questions?.length) ? "Approval needed" : "Question waiting";
+  const below = stick ? undefined : threadRequests.length ? asks : hasNewerMessages ? undefined : waitingBelow(leftEnd?.end, end);
   const lastScrollTop = useRef(0);
   const historyNavigation = hasNewerMessages ? <div className="load-older" role="status">
     <span>You’re viewing older messages. Newer ones are saved.</span>
@@ -590,6 +585,9 @@ export function Conversation() {
   useEffect(() => {
     lastScrollTop.current = scroller.current?.scrollTop ?? 0;
   }, [session?.id]);
+  /* Sending is a reason to be at the end again, wherever the person had scrolled to. */
+  const sentId = messages.findLast((message) => message.id.startsWith("local-"))?.id;
+  useEffect(() => { if (sentId) { stopGlide.current(); setStick(true); } }, [sentId]);
   useEffect(() => {
     if (!stick) return;
     const node = scroller.current;
@@ -640,7 +638,7 @@ export function Conversation() {
       )}
       {api.isDesktop !== false && <QuoteSelection scroller={scroller} />}
       <TrustNotice />
-      {threadFind && <ThreadFind key={threadFindQuery} initialQuery={threadFindQuery} turns={turns} scroller={scroller} onReveal={revealMatch} onClose={() => setThreadFind(false)} />}
+      {threadFind && <ThreadFind key={`${threadFindMessage ?? ""}:${threadFindQuery}`} initialQuery={threadFindQuery} initialMessage={threadFindMessage} turns={turns} scroller={scroller} onReveal={revealMatch} onClose={() => setThreadFind(false)} />}
       <div
         className="conversation"
         ref={scroller}
@@ -686,7 +684,7 @@ export function Conversation() {
                 */}
               <h1>
                 {project?.workingDirectory && project.name !== "Inbox" ? (
-                  <>What should we build in <span>{project.name}</span>?</>
+                  <>What needs doing in <span>{project.name}</span>?</>
                 ) : (
                   "What should we work on?"
                 )}
@@ -733,12 +731,8 @@ export function Conversation() {
                       return run && (run.status === "completed" || run.status === "cancelled") && <TurnVerification run={run} />;
                     })()}>
                     {(message) => {
-                      const outcome = transcripts.get(turn.id)?.run;
-                      const lastReply = turn.messages.findLast((item) => item.role === "assistant");
-                      const rated = message === lastReply && outcome?.status === "completed" && session?.harnessId ? outcome.id : undefined;
                       return <>
                         <MessageRow message={message}
-                          ratingRunId={rated} ratingValue={rated ? ratings.ratings[rated] : undefined} ratingWritable={ratings.writable} onRate={rateRun}
                           isNew={!seenMessages.current.ids.has(message.id)}
                           onOpenAttachment={openAttachment} onContinue={continueInNewConversation}
                           /* Rewinding or forking needs a settled conversation on this computer. */
@@ -750,25 +744,26 @@ export function Conversation() {
                     </>;
                     }}
                   </TurnTranscript>
-                    {(turnOutcomes.get(turn.id) ?? []).map((run) => <Fragment key={run.id}>
-                      {run.status === "completed" && !run.hasResult && !run.result?.trim() && !turn.messages.some((message) => message.role === "assistant") && <p className="muted turn-missing-reply" role="status">The agent finished without replying. Turn details below show what it did.{run.prompt && !readOnlyViewer ? <> <button type="button" className="chip" onClick={() => retryPrompt(run.prompt!, run.id)}>Send again</button></> : null}</p>}
+                    {(turnOutcomes.get(turn.id) ?? []).map((run) => {
+                      const answered = turn.messages.some((message) => message.role === "assistant");
+                      /* What a turn did folds under its own "Worked for" row. */
+                      const worked = transcripts.get(turn.id)?.rows.some((row) => row.kind === "activity");
+                      return <Fragment key={run.id}>
+                      {run.status === "completed" && !run.hasResult && !run.result?.trim() && !turn.messages.some((message) => message.role === "assistant") && <p className="muted turn-missing-reply" role="status">The agent finished without replying.{run.prompt && !readOnlyViewer ? <> <button type="button" className="chip" onClick={() => retryPrompt(run.prompt!, run.id)}>Send again</button></> : null}</p>}
                       {/* A failure after part of a reply raises no banner (the reply is there), so say here that it stopped early. */}
                       {run.status === "failed" && (run.result?.trim() || turn.messages.some((message) => message.role === "assistant")) && <p className="muted turn-missing-reply" role="status">The agent stopped before finishing{run.error ? `: ${run.error.split("\n")[0]!.slice(0, 160)}` : "."}{run.prompt && !readOnlyViewer ? <> <button type="button" className="chip" onClick={() => retryPrompt(run.prompt!, run.id)}>Retry</button></> : null}</p>}
+                      {run.status === "cancelled" && !run.error?.startsWith("Interrupted") && !answered && !worked && run.id !== activeRun?.id && <p className="muted turn-missing-reply" role="status">You stopped this turn.</p>}
                       {/* Interrupted by Capsule quitting is not the same as a Stop you pressed: say so, and offer to send it again. */}
                       {run.status === "cancelled" && run.error?.startsWith("Interrupted") && <p className="muted turn-missing-reply" role="status">Interrupted when Capsule quit.{run.prompt && !readOnlyViewer ? <> <button type="button" className="chip" onClick={() => retryPrompt(run.prompt!, run.id)}>Send again</button></> : null}</p>}
                       <TurnOutcome run={run} cwd={terminalCwd} onRestore={branching.writable ? () => openRestore(run, "files") : undefined} />
-                      {/* With a reply, the rating sits on its time row; this row is only for a result with no reply message. */}
-                      {run.status === "completed" && session?.harnessId && (run.hasResult || run.result?.trim()) && !turn.messages.some((message) => message.role === "assistant") ? (
-                        <div className="turn-rating"><RatingButtons value={ratings.ratings[run.id]} writable={ratings.writable} onRate={(value) => ratings.rate(run.id, value)} /></div>
-                      ) : null}
                       {/* The log of a normal turn sits inside its "Worked for" fold. It
                           stays its own row only where the turn went wrong or left no
                           answer, which is when someone needs it. */}
-                      {(run.status === "failed" || run.status === "blocked" || !turn.messages.some((message) => message.role === "assistant")) && run.id !== activeRun?.id && <RunSummary run={run} label="Turn details">
+                      {(run.status === "failed" || run.status === "blocked" || (run.status === "completed" && !answered && !worked)) && run.id !== activeRun?.id && <RunSummary run={run} label="Turn details">
                         {(run.status === "failed" || run.status === "blocked") && <RunEventLog runId={run.id} />}
                         <TurnVerification run={run} />
                       </RunSummary>}
-                    </Fragment>)}
+                    </Fragment>; })}
                     {branchSwitcherFor(turn)}
                   </Fragment>
                 )
@@ -791,26 +786,28 @@ export function Conversation() {
               ) : null}
               {showLog && <RunSummary
                 key={activeRun.id}
-                label={inlineTools ? "Turn details" : `${events.some((event) => event.data?.earlierEvents) ? "Recent activity · " : ""}${summariseWork(steps).label}`}
+                label={inlineTools ? "Files and problems" : `${events.some((event) => event.data?.earlierEvents) ? "Recent activity · " : ""}${summariseWork(steps).label}`}
                 run={activeRun}
                 stopping={Boolean(activeRun && stoppingRunIds?.includes(activeRun.id))}
                 asking={Boolean(pendingApproval?.runId === activeRun.id && pendingApproval?.details?.questions?.length)}
                 touchedFiles={touchedFiles}
-                onOpenFile={openAttachment}
+                onOpenFile={openTurnFile}
               >
                 {touchedFiles.length > 0 && (
                   <TurnFilesCard
                     files={touchedFiles}
-                    onOpenFile={openAttachment}
-                    onOpenDiff={() => {
+                    onOpenFile={openTurnFile}
+                    onOpenDiff={(path) => {
+                      // A row opens its own file; a deleted one, and the header, open the changes.
+                      if (path && touchedFiles.find((file) => file.path === path)?.action !== "deleted") { openTurnFile(path); return; }
                       setInspectorTab("diff");
                       setInspectorOpen(true);
                     }}
-                    onDiscardFile={discardFile}
+                    onDiscardFile={readOnlyViewer ? undefined : discardFile}
                   />
                 )}
                 <div className="progress">
-                  {steps.map((step, index) => (
+                  {logSteps.map((step, index) => (
                     <div key={`${step.id}-${index}`}>
                       <div className={`step ${step.status}`}>
                         <span className="glyph">
@@ -841,7 +838,8 @@ export function Conversation() {
               </RunSummary>}
             </div>
           )}
-          <PlanHandoff />
+          {/* The composer's Tasks strip carries the same two buttons when the plan left a task list. */}
+          {tasksFromRunEvents(workspaceEvents).length === 0 && <PlanHandoff />}
           {branching.redo && branching.redo.sessionId === session?.id && dismissedRedo !== branching.redo.id && (
             <RedoBanner point={branching.redo} turnNumber={branching.redo.targetRunId ? turnNumbers.get(branching.redo.targetRunId) : undefined}
               onRedo={branching.redoLast} onDismiss={() => setDismissedRedo(branching.redo?.id)} />
@@ -862,10 +860,10 @@ export function Conversation() {
               <span className="thread-error-text" title={failure}>
                 Usage limit reached.{limitStop.resetsAt ? ` It resets at ${formatResetTime(limitStop.resetsAt)}.` : " The agent didn’t say when it resets."}
               </span>
-              {limitStop.resetsAt && limitStop.prompt && !pendingResume && (
+              {!readOnlyViewer && limitStop.resetsAt && limitStop.prompt && !pendingResume && (
                 <button type="button" className="chip" onClick={() => { scheduleResume(limitStop.runId, limitStop.prompt!, limitStop.resetsAt!.getTime()); setDismissedFailures((current) => new Set(current).add(failureKey)); }}>Resume at reset</button>
               )}
-              {limitStop.prompt && (
+              {!readOnlyViewer && limitStop.prompt && (
                 <button type="button" className="chip" onClick={() => { retryPrompt(limitStop.prompt!, limitStop.runId); setDismissedFailures((current) => new Set(current).add(failureKey)); }}>Retry now</button>
               )}
               {/* Another subscription can carry on now instead of waiting for this one to reset. */}
@@ -879,8 +877,8 @@ export function Conversation() {
               <AlertTriangleIcon size={13} aria-hidden />
               {/* Long errors clamp to three lines; a click shows the whole text in place. */}
               <span className={`thread-error-text${errorExpanded ? " expanded" : ""}`} role="button" tabIndex={0}
-                aria-expanded={errorExpanded} onClick={() => setErrorExpanded((value) => !value)}
-                onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setErrorExpanded((value) => !value); } }}>
+                aria-expanded={errorExpanded} onClick={() => toggleError()}
+                onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggleError(); } }}>
                 {failure}
               </span>
               {failedRun?.signIn && !readOnlyViewer && (
@@ -902,6 +900,9 @@ export function Conversation() {
               </button>
             </div>
           ) : null}
+          {threadRequests.length > 0 && <ViewErrorBoundary compact label="Requests">
+            <ApprovalCards key={session?.id} requests={threadRequests} session={session} readOnly={readOnlyViewer} />
+          </ViewErrorBoundary>}
           {session && <ShelfNote session={session} />}
           <div ref={endSpace} className="thread-end-space" aria-hidden />
 
@@ -926,14 +927,11 @@ export function Conversation() {
               if (node) node.scrollTop = node.scrollHeight;
             }}
           >
-            <span>Scroll to end</span>
+            <span>Scroll to end{below ? ` · ${below}` : ""}</span>
             <ChevronDownIcon size={14} aria-hidden />
           </button>
         )}
       </div>
-      {threadRequests.length > 0 && <ViewErrorBoundary compact label="Requests">
-        <ApprovalCards key={session?.id} docked requests={threadRequests} session={session} readOnly={readOnlyViewer} />
-      </ViewErrorBoundary>}
       <ViewErrorBoundary compact label="Composer">
         <Composer awayFromLatest={!stick && visibleMessageCount > 0} />
       </ViewErrorBoundary>

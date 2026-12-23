@@ -28,6 +28,7 @@ export function TooltipLayer() {
   const [tip, setTip] = useState<Tip>();
   const tipRef = useRef<HTMLDivElement>(null);
   const owner = useRef<HTMLElement | undefined>(undefined);
+  const pending = useRef<HTMLElement | undefined>(undefined);
   const timer = useRef(0);
   const lastHidden = useRef(0);
 
@@ -35,13 +36,15 @@ export function TooltipLayer() {
     const restore = () => {
       const element = owner.current;
       if (element?.dataset.tooltipTitle !== undefined) {
-        element.setAttribute("title", element.dataset.tooltipTitle);
+        // A title set while the tip was showing, such as Pin becoming Unpin, is the current one.
+        if (!element.hasAttribute("title")) element.setAttribute("title", element.dataset.tooltipTitle);
         delete element.dataset.tooltipTitle;
       }
       owner.current = undefined;
     };
     const hide = () => {
       window.clearTimeout(timer.current);
+      pending.current = undefined;
       if (owner.current) lastHidden.current = Date.now();
       restore();
       setTip(undefined);
@@ -51,7 +54,9 @@ export function TooltipLayer() {
       if (!title?.trim()) return;
       window.clearTimeout(timer.current);
       const warm = Date.now() - lastHidden.current < WARM_MS;
+      pending.current = element;
       const open = () => {
+        pending.current = undefined;
         if (!element.isConnected) return;
         restore();
         owner.current = element;
@@ -81,6 +86,11 @@ export function TooltipLayer() {
       const element = target(event);
       if (element && element.matches(":focus-visible")) show(element, true);
     };
+    /* Only a scroll that moves the control under the tip; a transcript following a reply does not. */
+    const onScroll = (event: Event) => {
+      const element = owner.current ?? pending.current;
+      if (!element || !(event.target instanceof Node) || event.target.contains(element)) hide();
+    };
     const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") hide(); };
 
     document.addEventListener("pointerover", onOver);
@@ -89,7 +99,7 @@ export function TooltipLayer() {
     document.addEventListener("focusin", onFocus);
     document.addEventListener("focusout", hide);
     document.addEventListener("keydown", onKey);
-    window.addEventListener("scroll", hide, true);
+    window.addEventListener("scroll", onScroll, true);
     window.addEventListener("blur", hide);
     return () => {
       hide();
@@ -99,7 +109,7 @@ export function TooltipLayer() {
       document.removeEventListener("focusin", onFocus);
       document.removeEventListener("focusout", hide);
       document.removeEventListener("keydown", onKey);
-      window.removeEventListener("scroll", hide, true);
+      window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("blur", hide);
     };
   }, []);

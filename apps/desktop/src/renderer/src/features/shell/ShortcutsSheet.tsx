@@ -11,7 +11,7 @@ import { XIcon } from "./icons";
  * rebound, so the keys can be learned without opening Settings.
  */
 export function ShortcutsSheet() {
-  const { keyBindings, commands, setView } = useWorkspace();
+  const { keyBindings, commands, setView, setSettingsTab } = useWorkspace();
   const [open, setOpen] = useState(false);
   const card = useRef<HTMLDivElement>(null);
   const close = () => setOpen(false);
@@ -55,7 +55,7 @@ export function ShortcutsSheet() {
           ))}
         </dl>
         <footer className="shortcuts-sheet-foot">
-          <button type="button" className="chip" onClick={() => { close(); setView("settings"); }}>Change shortcuts in Settings</button>
+          <button type="button" className="chip" onClick={() => { close(); setSettingsTab("shortcuts"); setView("settings"); }}>Change shortcuts in Settings</button>
         </footer>
       </div>
     </div>

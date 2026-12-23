@@ -128,7 +128,7 @@ function ImportDialog({ projectId, read, onReload, onClose }: {
           <p className={`import-continuation ${continuation.continuation}`}>
             {continuation.continuation === "resume"
               ? "Your next message resumes the agent’s own session, with everything it remembers."
-              : `Imported threads open as history. Your next message starts a fresh agent session that is given the transcript as context. ${continuation.reason ?? ""}`}
+              : `Imported conversations open as history. Your next message starts a fresh agent session that is given the transcript as context. ${continuation.reason ?? ""}`}
           </p>
         )}
         <div className="import-list" role="list" aria-busy={!read}>

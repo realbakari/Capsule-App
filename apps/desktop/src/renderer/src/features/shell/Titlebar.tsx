@@ -1,6 +1,8 @@
 import { withShortcut } from "../../lib/keybindings";
 import { useWorkspace } from "../../lib/workspace";
 import { SidebarToggle } from "./SidebarControl";
+import { SETTINGS_SECTION_LABELS } from "../settings/settings-search";
+import { ProjectMark } from "./ProjectMark";
 import { SurfaceBar } from "./SurfaceBar";
 import { ThreadTitleMenu } from "./ThreadTitleMenu";
 import { PresenceIndicator } from "../share/Presence";
@@ -18,7 +20,6 @@ const VIEW_TITLE: Record<string, string> = {
   project: "Project",
   runtimes: "Agents",
   skills: "Skills",
-  approvals: "Approvals",
   usage: "Usage",
   settings: "Settings",
   board: "Board",
@@ -39,6 +40,7 @@ export function Titlebar() {
     goBack,
     goForward,
     keyBindings,
+    settingsTab,
   } = useWorkspace();
 
   const label = gatewayConnectionLabel(connected, status?.state);
@@ -65,7 +67,8 @@ export function Titlebar() {
           {view === "chat" ? (
             <div className="topbar-breadcrumb">
               <span className="breadcrumb-segment project-segment">
-                <span>{projectName}</span>
+                <span className="breadcrumb-project-mark" aria-hidden><ProjectMark name={projectName} image={project?.iconDataUrl} /></span>
+                <span className="truncate">{projectName}</span>
               </span>
               {sessionTitle ? (
                 <>
@@ -77,7 +80,10 @@ export function Titlebar() {
               ) : null}
             </div>
           ) : (
-            <div className="topbar-breadcrumb">{view === "channels" && <button className="ghost" onClick={() => setView("chat")}>Back to conversations</button>}<b>{VIEW_TITLE[view] ?? ""}</b></div>
+            <div className="topbar-breadcrumb">{view === "channels" && <button className="ghost" onClick={() => setView("chat")}>Back to conversations</button>}{view === "settings" ? <>
+              <span className="breadcrumb-segment">Settings</span><span className="breadcrumb-separator">/</span>
+              <b>{SETTINGS_SECTION_LABELS[settingsTab]}</b>
+            </> : <b>{VIEW_TITLE[view] ?? ""}</b>}</div>
           )}
         </div>
       </div>
@@ -86,7 +92,7 @@ export function Titlebar() {
       <div className="header-actions">
         {view === "chat" && <SurfaceBar />}
 
-        {/* Only when something needs attention; a healthy connection shows in the sidebar footer. */}
+        {/* Only when something needs attention; a healthy connection says nothing. */}
         {!connected && settings?.runtimeMode !== "direct" && (
           <button className="status-dot-btn" title={label} onClick={() => setView("settings")} aria-label={label}>
             <span className={`dot ${status?.state === "connecting" ? "warn live" : "off"}`} />

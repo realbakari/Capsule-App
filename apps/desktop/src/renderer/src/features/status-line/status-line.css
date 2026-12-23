@@ -98,4 +98,4 @@
   align-items: center;
 }
 .status-line-command input[type="text"] { flex: 1; min-width: 0; font-family: var(--mono); }
-.status-line-command input[type="number"] { width: 7rem; }
+.status-line-command input[type="number"] { flex: 0 0 7rem; width: 7rem; }

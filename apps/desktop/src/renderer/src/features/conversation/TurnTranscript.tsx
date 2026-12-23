@@ -1,3 +1,4 @@
+import { useOpened } from "../../lib/opened";
 import { Fragment, useState, type ReactNode } from "react";
 import type { ChatMessage, Run, RunTask } from "@capsule/shared";
 import type { TranscriptRow } from "../../lib/turn-timeline";
@@ -29,6 +30,8 @@ function workLabel(run: Run | undefined, elapsed: number): string {
   const duration = Number.isFinite(elapsed) && elapsed >= 0 ? formatDuration(elapsed) : undefined;
   const stoppedByYou = run?.status === "cancelled" && !run.error?.startsWith("Interrupted");
   if (stoppedByYou) return duration ? `You stopped after ${duration}` : "You stopped this turn";
+  if (run?.status === "cancelled") return duration ? `Interrupted after ${duration}` : "Interrupted";
+  if (run?.status === "failed" || run?.status === "blocked") return duration ? `Failed after ${duration}` : "Failed";
   return duration ? `Worked for ${duration}` : "Worked";
 }
 
@@ -38,19 +41,21 @@ function workLabel(run: Run | undefined, elapsed: number): string {
  * notes the agent wrote along the way. Only the answer stays open.
  */
 export function TurnTranscript({ rows, run, stopping, partial, plan, details, onOpenFile, reveal, children }: Props) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useOpened(run && SETTLED.includes(run.status) ? `turn:${run.id}` : undefined);
   // Once opened, the fold stays mounted while closed, so what was opened inside it stays open.
-  const [visited, setVisited] = useState(false);
+  const [visited, setVisited] = useState(expanded);
   const [revealed, setRevealed] = useState<string>();
   const renderRow = (row: TranscriptRow) => <Fragment key={row.id}>{row.kind === "message"
     ? children(row.message)
-    : row.kind === "note" ? <WorkNoteRow note={row.note} />
+    : row.kind === "note" ? <WorkNoteRow note={row.note} rowKey={`${run?.id ?? ""}:${row.id}`} />
       : run && <InlineActivity tools={row.tools} run={run} stopping={stopping}
         onOpenFile={onOpenFile ? (path) => onOpenFile(path, run.workingDirectory) : undefined} />}</Fragment>;
   const settled = !run || SETTLED.includes(run.status);
   const finalIndex = rows.reduce((last, row, index) => row.kind === "message" && row.message.role === "assistant" ? index : last, -1);
   const promptEnd = rows[0]?.kind === "message" && rows[0].message.role === "user" ? 1 : 0;
-  const between = finalIndex < 0 ? [] : rows.slice(promptEnd, finalIndex);
+  // A turn that was stopped, or ended without a reply, folds what it did as well. A failure keeps its log in view.
+  const unanswered = finalIndex < 0 && (run?.status === "cancelled" || run?.status === "completed") && rows.slice(promptEnd).every((row) => row.kind !== "message");
+  const between = unanswered ? rows.slice(promptEnd) : finalIndex < 0 ? [] : rows.slice(promptEnd, finalIndex);
   // A compaction changes what the agent remembers, so it stays in view rather than inside the fold.
   const isCompaction = (row: TranscriptRow) => row.kind === "note" && row.note.kind === "compaction";
   // Tools can settle after the final text arrives, particularly on Stop.
@@ -84,6 +89,6 @@ export function TurnTranscript({ rows, run, stopping, partial, plan, details, on
       {visited && <div className="turn-work-body" hidden={!expanded}>{earlier}{work.map(renderRow)}{details}</div>}
     </section>
     {between.filter(isCompaction).map(renderRow)}
-    {rows.slice(finalIndex, foldTail ? finalIndex + 1 : undefined).map(renderRow)}
+    {finalIndex >= 0 && rows.slice(finalIndex, foldTail ? finalIndex + 1 : undefined).map(renderRow)}
   </>;
 }

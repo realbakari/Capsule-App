@@ -3,15 +3,15 @@ import type { AgentQuestion, AgentQuestionAnswers, ApprovalRequest } from "@caps
 import { formatUserError } from "../../lib/errors";
 import { harnessDisplayName } from "../../lib/harness";
 import { useWorkspace } from "../../lib/workspace";
+import { dropQuestionProgress, keepQuestionProgress, pruneQuestionProgress, questionProgress, type QuestionDraft as Draft } from "./drafts";
 import "./questions.css";
-
-interface Draft { picked: string[]; other: string }
 
 export function answersFromDrafts(questions: readonly AgentQuestion[], drafts: Record<string, Draft>): AgentQuestionAnswers {
   return Object.fromEntries(questions.map((question) => {
     const draft = drafts[question.id] ?? { picked: [], other: "" };
     const other = draft.other.trim();
-    const values = question.multiSelect ? [...draft.picked, ...(other ? [other] : [])] : other ? [other] : draft.picked.slice(0, 1);
+    /* On a single choice, typing unpicks and picking keeps the text, so a pick means it came last. */
+    const values = question.multiSelect || !draft.picked.length ? [...draft.picked, ...(other ? [other] : [])] : draft.picked.slice(0, 1);
     return [question.id, values];
   }));
 }
@@ -23,24 +23,31 @@ function isAnswered(question: AgentQuestion, draft: Draft | undefined): boolean 
 /**
  * An agent's question, answered with its own choices. One question at a time
  * with progress when there are several; number keys pick, Enter moves on.
- * Typing a free answer replaces a single choice. "Don't answer" lets the
+ * Unsent answers outlive the card, so give each request its own key.
+ * A single choice and typed text replace each other, but the text stays in
+ * its field; clicking it, or Enter in it, answers with it again. "Don't answer" lets the
  * agent carry on with its own judgement.
  */
-export function QuestionCard({ approval, compact = false }: { approval: ApprovalRequest; compact?: boolean }) {
-  const { api, setNotice, harnesses } = useWorkspace();
+export function QuestionCard({ approval }: { approval: ApprovalRequest }) {
+  const { api, approvals, harnesses } = useWorkspace();
   const questions = useMemo(() => approval.details?.questions ?? [], [approval.details?.questions]);
-  const [index, setIndex] = useState(0);
-  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const [index, setIndex] = useState(() => questionProgress(approval.id).index);
+  const [drafts, setDrafts] = useState(() => questionProgress(approval.id).drafts);
+  const sent = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const card = useRef<HTMLFormElement>(null);
   const readOnly = api.isDesktop === false && api.remoteMode !== "control";
   const question = questions[index];
 
-  useEffect(() => { setIndex(0); setDrafts({}); setError(undefined); }, [approval.id]);
+  useEffect(() => { pruneQuestionProgress([approval.id, ...approvals.map((item) => item.id)]); }, [approval.id, approvals]);
+  useEffect(() => { if (!sent.current) keepQuestionProgress(approval.id, { index, drafts }); }, [approval.id, index, drafts]);
+  /* The draft keeps its focus when a question arrives, but moving between questions keeps the keyboard here. */
+  const placed = useRef(false);
   useEffect(() => {
-    if (!compact) card.current?.querySelector<HTMLElement>("[data-option], input")?.focus({ preventScroll: true });
-  }, [approval.id, index, compact]);
+    if (placed.current) card.current?.querySelector<HTMLElement>("[data-option], input")?.focus({ preventScroll: true });
+    placed.current = true;
+  }, [index]);
   if (!question) return null;
 
   const draft = drafts[question.id] ?? { picked: [], other: "" };
@@ -53,45 +60,71 @@ export function QuestionCard({ approval, compact = false }: { approval: Approval
       return { ...current, [question.id]: { ...before, ...change(before) } };
     });
   };
+  /* Typed, then a choice was picked instead. */
+  const setAside = !question.multiSelect && draft.picked.length > 0 && Boolean(draft.other.trim());
+  const answerWithTyped = () => { if (setAside) update(() => ({ picked: [] })); };
   const toggle = (label: string) => {
     if (question.multiSelect) update((before) => ({ picked: before.picked.includes(label) ? before.picked.filter((item) => item !== label) : [...before.picked, label] }));
-    else update(() => ({ picked: [label], other: "" }));
+    else update(() => ({ picked: [label] }));
   };
 
-  async function submit() {
-    const missing = questions.findIndex((item) => !isAnswered(item, drafts[item.id]));
-    if (missing >= 0) { setIndex(missing); setError("Answer this question to continue."); return; }
+  /* The card leaves when the workspace hears the answer, so success keeps it locked. */
+  async function send(answer: () => Promise<unknown>) {
+    if (sent.current || readOnly) return;
+    sent.current = true;
     setBusy(true);
+    setError(undefined);
     try {
-      await api.answerAgentQuestion(approval.id, answersFromDrafts(questions, drafts));
+      await answer();
+      dropQuestionProgress(approval.id);
     } catch (failure) {
-      setError(formatUserError(failure));
-    } finally {
+      sent.current = false;
       setBusy(false);
+      setError(formatUserError(failure));
     }
   }
+  const submit = () => {
+    const missing = questions.findIndex((item) => !isAnswered(item, drafts[item.id]));
+    if (missing >= 0) { setIndex(missing); setError("Answer this question to continue."); return; }
+    void send(() => api.answerAgentQuestion(approval.id, answersFromDrafts(questions, drafts)));
+  };
   const advance = () => {
     if (!isAnswered(question, draft)) { setError("Choose an answer, or type one."); return; }
-    if (last) void submit();
+    if (last) submit();
     else { setError(undefined); setIndex(index + 1); }
   };
-  const decline = () => void api.resolveApproval(approval.id, "denied").catch((failure: unknown) => setNotice(formatUserError(failure)));
+  const decline = () => void send(() => api.resolveApproval(approval.id, "denied"));
 
   return (
     <form
       ref={card}
-      className={`question-card${compact ? " compact" : ""}`}
+      data-request
+      tabIndex={-1}
+      className="question-card"
       aria-labelledby={`question-${approval.id}`}
       onSubmit={(event) => { event.preventDefault(); advance(); }}
       onKeyDown={(event) => {
-        if (event.target instanceof HTMLInputElement || event.metaKey || event.ctrlKey || event.altKey) return;
+        if (event.target instanceof HTMLInputElement || event.metaKey || event.ctrlKey || event.altKey || busy || readOnly) return;
+        const options = Array.from(card.current?.querySelectorAll<HTMLElement>("[data-option]") ?? []);
+        if (event.key === "Enter") {
+          /* Enter continues with what is picked; on a different single choice it picks that one. Space always picks. */
+          const at = options.indexOf(event.target as HTMLElement);
+          if (at < 0 || !isAnswered(question, draft)) return;
+          if (!question.multiSelect && !draft.picked.includes(question.options[at]!.label)) return;
+          event.preventDefault();
+          if (!event.repeat) advance();
+          return;
+        }
         const pick = Number(event.key) - 1;
-        if (Number.isInteger(pick) && question.options[pick]) { event.preventDefault(); toggle(question.options[pick]!.label); }
+        if (event.key === " " || !question.options[pick]) return;
+        event.preventDefault();
+        toggle(question.options[pick]!.label);
+        options[pick]?.focus({ preventScroll: true });
       }}
     >
       <header className="question-head">
         <span className="question-kicker">{harnessDisplayName(harnesses, approval.agentName, "The agent")} asks</span>
-        {questions.length > 1 && <span className="question-progress" aria-label={`Question ${index + 1} of ${questions.length}`}>{index + 1} / {questions.length}</span>}
+        {questions.length > 1 && <span className="question-progress">Question {index + 1} of {questions.length}</span>}
       </header>
       {question.header && <span className="question-tag">{question.header}</span>}
       <h3 id={`question-${approval.id}`} className="question-text">{question.question}</h3>
@@ -123,7 +156,7 @@ export function QuestionCard({ approval, compact = false }: { approval: Approval
       )}
       {question.allowOther && (
         <input
-          className="question-other"
+          className={`question-other${setAside ? " is-set-aside" : ""}`}
           type={question.secret ? "password" : "text"}
           autoComplete="off"
           spellCheck={!question.secret}
@@ -131,6 +164,8 @@ export function QuestionCard({ approval, compact = false }: { approval: Approval
           aria-label={question.options.length > 0 ? "Your own answer" : "Answer"}
           value={draft.other}
           disabled={readOnly || busy}
+          onClick={answerWithTyped}
+          onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing && setAside) { event.preventDefault(); answerWithTyped(); } }}
           onChange={(event) => { const other = event.target.value; update((before) => question.multiSelect ? { other } : { other, picked: other.trim() ? [] : before.picked }); }}
         />
       )}

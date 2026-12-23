@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useOpened } from "../../lib/opened";
 import type { WorkNote } from "../../lib/turn-timeline";
 import { ChevronRightIcon, MessageSquareIcon, ShieldCheckIcon, ShieldOffIcon, SparkIcon } from "../shell/icons";
 import { CompactionDivider } from "./CompactionDivider";
@@ -18,8 +18,8 @@ function preview(text: string): string {
 }
 
 /** One quiet row in the work log: a thought, a person's decision, or a compaction. */
-export function WorkNoteRow({ note }: { note: WorkNote }) {
-  const [open, setOpen] = useState(false);
+export function WorkNoteRow({ note, rowKey }: { note: WorkNote; rowKey: string }) {
+  const [open, setOpen] = useOpened(`note:${rowKey}`);
   if (note.kind === "compaction") return <CompactionDivider note={note} />;
   if (note.kind === "decision") {
     const Icon = note.outcome === "answered" || note.outcome === "unanswered" ? MessageSquareIcon : note.outcome === "denied" ? ShieldOffIcon : ShieldCheckIcon;

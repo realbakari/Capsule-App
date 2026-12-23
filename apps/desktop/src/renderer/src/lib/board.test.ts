@@ -29,7 +29,7 @@ describe("what a card says it is doing", () => {
 
   it("shows the newest step, not the first", () => {
     const step = latestStep([event("tool", "Read file", { streamKind: "tool", toolCallId: "1" }), event("agent.message", "All tests pass", { streamKind: "message" })], true);
-    expect(step).toContain("All tests pass");
+    expect(step).toBe("All tests pass");
   });
 
   it("says nothing before the agent has done anything", () => {

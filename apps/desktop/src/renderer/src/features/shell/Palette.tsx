@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { APPROVAL_PRESETS, approvalPreset, BROWSER_DEVICES, DIFF_SCOPES, initPrompt, threadShelf, type AppearanceTheme, type DiffScope, type HarnessPermissionProfile, type Session } from "@capsule/shared";
+import { APPROVAL_PRESETS, approvalPreset, BROWSER_DEVICES, DIFF_SCOPES, initPrompt, threadShelf, type AppearanceTheme, type DiffScope, type HarnessPermissionProfile, type Session, type UpdateCheck } from "@capsule/shared";
 import { requestBrowserCommand } from "../../lib/browser-commands";
 import { chooseReview } from "../../lib/review-scope";
 import { requestPluginIntent } from "../plugins/plugin-intent";
@@ -23,7 +23,7 @@ import { revealSetting } from "../settings/reveal";
 import { useSessionActions } from "../triage/session-actions";
 import { REOPEN_PANEL_EVENT } from "../triage/useReopenPanel";
 import { ACTION_ICONS } from "./ActionMenu";
-import { ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, ChartIcon, ColumnsIcon, CompareIcon, CpuIcon, DiffIcon, FileIcon, FolderIcon, GitBranchIcon, GitCommitIcon, GitPullRequestIcon, GlobeIcon, HistoryIcon, InfoIcon, LaptopIcon, ListIcon, ListTodoIcon, MessageSquareIcon, MessageSquarePlusIcon, MoonIcon, MousePointerClickIcon, PanelLeftIcon, PanelRightIcon, PlusIcon, RedoIcon, RefreshIcon, KeyboardIcon, LinkIcon, SearchIcon, SettingsIcon, ShieldIcon, SmartphoneIcon, SmilePlusIcon, SparkIcon, StarIcon, StopIcon, SunIcon, TerminalIcon } from "./icons";
+import { ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, ChartIcon, ColumnsIcon, CompareIcon, CpuIcon, DiffIcon, FileIcon, FolderIcon, GitBranchIcon, GitCommitIcon, GitPullRequestIcon, GlobeIcon, HistoryIcon, InfoIcon, LaptopIcon, ListIcon, ListTodoIcon, MessageSquareIcon, MessageSquarePlusIcon, MoonIcon, MousePointerClickIcon, PanelLeftIcon, PanelRightIcon, PlusIcon, RedoIcon, RefreshIcon, KeyboardIcon, LinkIcon, SearchIcon, SettingsIcon, ShieldIcon, SmartphoneIcon, SparkIcon, StarIcon, StopIcon, SunIcon, TerminalIcon } from "./icons";
 import { SearchDialog, type SearchDialogItem } from "./SearchDialog";
 import { useGitActions } from "./use-git-actions";
 import { gitPaletteRows, OPEN_GIT_MENU_EVENT, type GitMenu, type GitPaletteAction } from "../../lib/git-palette";
@@ -50,15 +50,20 @@ const GROUP_ORDER = ["Recent conversations", "Actions", "This conversation", "Go
 const groupRank = (group: string) => { const index = GROUP_ORDER.indexOf(group); return index < 0 ? GROUP_ORDER.length : index; };
 /* Things to open rather than commands to run: they lose ties to commands, and `>` hides them. */
 const CONTENT_GROUPS = ["Recent conversations", "Conversations", "Projects"];
+/*
+ * What an empty palette offers beside recent conversations: the ways to start,
+ * the ways to look, and rows that exist only while they apply, such as Stop.
+ */
+const OPENING_ROWS = new Set(["new", "new-in", "new-temporary", "open-folder", "go-to-file", "search-in-files", "review", "terminal", "board", "settings", "stop-turn", "compare", "redo-restore"]);
+const UPDATE_WAITING = new Set<UpdateCheck["state"]>(["update-available", "ready-to-install"]);
 
-const icon = (Icon: (props: { size?: number }) => ReactNode) => <Icon size={15} />;
+const icon = (Icon: (props: { size?: number }) => ReactNode) => <Icon size={16} />;
 
 /* Menu labels are short because the menu sits on the thread; the palette says what they act on. */
 const CONVERSATION_LABELS: Partial<Record<string, string>> = {
   rename: "Rename conversation",
   pin: "Pin conversation",
   unpin: "Unpin conversation",
-  "generate-title": "Generate a new title",
   "open-folder": "Open conversation folder",
   "copy-path": "Copy folder path",
   archive: "Archive conversation",
@@ -119,11 +124,11 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
   const workspace = useWorkspace();
   const {
     api, paletteQuery, setPalette, setPaletteQuery, setView, createTask, canGoBack, canGoForward, goBack, goForward, setThreadFind,
-    createProjectFromFolder, pickProjectDirectory, pickFilesToMention, projects, settings, updateSettings,
+    createProjectFromFolder, openFolder, view, pickFilesToMention, projects, settings, updateSettings,
     sessions, session, setProjectId, setAboutOpen, openInspector, setAgentCommandsOpen, setFilePicker, setContentSearch,
     project, terminalOpen, setTerminalOpen, sidebarCollapsed, setSidebarCollapsed, inspectorOpen, setInspectorOpen, inspectorTab, refresh,
     setPromptJump, runs, turnMode, setTurnMode, attachContext, setNotice, setPermissionProfile, draftApproval, setDraftApproval,
-    setDraft, commands, config, setSettingsTab, startWithProfile, keyBindings, projectRuns, findInThread,
+    draft, setDraft, setAsideDraft, commands, config, setSettingsTab, startWithProfile, keyBindings, projectRuns, findInThread,
   } = workspace;
   const branching = useBranching();
   const lastTurn = useMemo(() => runs
@@ -195,7 +200,7 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
         label: CONVERSATION_LABELS[item.id] ?? item.label,
         group,
         keywords,
-        icon: Icon ? <Icon size={15} /> : undefined,
+        icon: Icon ? <Icon size={16} /> : undefined,
         command: CONVERSATION_COMMANDS[item.id],
         disabledReason: (VIEWER_SAFE.has(item.id) ? undefined : desktopOnly)
           ?? (item.enabled === false ? "Nothing new to mark unread yet." : undefined),
@@ -273,7 +278,7 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
         disabledReason: !project ? "Open a project first." : scope.id === "turn" && !session ? "Open a conversation first." : undefined,
         run: () => { if (project) chooseReview(project.id, reviewThread, scope.id); openInspector("changes"); },
       })),
-      { id: "send-selection", label: "Send selection to thread", detail: "Quote the selected terminal, file or browser text in the composer", group: "Workspace", icon: icon(MessageSquareIcon),
+      { id: "send-selection", label: "Send selection to conversation", detail: "Quote the selected terminal, file or browser text in the composer", group: "Workspace", icon: icon(MessageSquareIcon),
         disabledReason: desktopOnly ?? (!session ? "Open a conversation first." : undefined),
         run: () => { void currentSelection().then((selection) => { if (selection) { setView("chat"); void attachContext(selectionContext(selection)); } else setNotice(NO_SELECTION); }); } },
       { id: "init", label: "Write or refresh AGENTS.md", detail: "Start a conversation with the /init prompt drafted", group: "Actions", icon: icon(SparkIcon),
@@ -331,7 +336,12 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
       /* A command takes arguments, so choosing one puts it in the message box rather than sending it. */
       ...(commands?.list?.commands ?? []).map((command): Entry => ({
         id: `command-${command.name}`, label: `Run command: /${command.name}`, detail: commandDetail(command), group: "Commands",
-        icon: icon(TerminalIcon), disabledReason: readOnly, searchOnly: true, run: () => { setView("chat"); setDraft(`/${command.name} `); },
+        icon: icon(TerminalIcon), disabledReason: readOnly, searchOnly: true, run: () => {
+          setView("chat");
+          const kept = Boolean(draft.trim()) && setAsideDraft();
+          setDraft(`/${command.name} `);
+          if (kept) setNotice("What you were writing is in Stash.");
+        },
       })),
       /* The same run as Conversation details: a tab of its own in the terminal dock. */
       ...(project?.workingDirectory ? project.actions ?? [] : []).map((action): Entry => ({
@@ -342,6 +352,10 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
       })),
     ];
   }
+
+  const opensWith = (id: string) => OPENING_ROWS.has(id)
+    || (id === "update" && Boolean(updates?.status && UPDATE_WAITING.has(updates.status.state)))
+    || (id === "connect" && !workspace.connected);
 
   /* Rebuilt per render: ranking a few hundred rows is cheaper than keeping a memo honest. */
   function buildEntries(): Entry[] {
@@ -359,9 +373,12 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
       }));
     }
     const current = settings?.appearanceTheme ?? "system";
-    /* createTask and pickProjectDirectory fall back to the first project; say which one a row acts on. */
+    /* createTask falls back to the first project; say which one the row acts on. */
     const target = project ?? projects[0];
-    const showing = (tab: "changes" | "browser") => inspectorOpen && inspectorTab === tab;
+    /* Beside the conversation, so on Settings or the board an open panel is not showing. */
+    const inChat = view === "chat";
+    const panelShown = inChat && inspectorOpen, terminalShown = inChat && terminalOpen;
+    const showing = (tab: "changes" | "browser") => panelShown && inspectorTab === tab;
     const togglePanel = (tab: "changes" | "browser") => { if (showing(tab)) setInspectorOpen(false); else openInspector(tab); };
     const actions: Entry[] = [
       { id: "new", label: target ? `New conversation in ${target.name}` : "New conversation", group: "Actions", icon: icon(PlusIcon), command: "new-conversation", keywords: "create start thread",
@@ -370,22 +387,22 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
         disabledReason: readOnly ?? (projects.length ? undefined : "Add a project first."), run: () => openPage("new-in") },
       { id: "new-project", label: "New project from folder", group: "Actions", icon: icon(FolderIcon), disabledReason: desktopOnly, run: createProjectFromFolder },
       { id: "set-up-capsule", label: "Set up Capsule", detail: "Choose an agent and a folder", group: "Actions", icon: icon(SparkIcon), keywords: "onboarding first run welcome install sign in", disabledReason: desktopOnly, run: () => requestFirstRun() },
-      { id: "open-folder", label: "Open folder", detail: !target || target.name === "Inbox" ? "Add it as a project" : `Use it as ${target.name}’s folder`, group: "Actions", icon: icon(FolderIcon), command: "open-folder",
-        disabledReason: desktopOnly, run: () => pickProjectDirectory() },
+      { id: "open-folder", label: "Open folder", detail: "Open it as a project", group: "Actions", icon: icon(FolderIcon), command: "open-folder",
+        disabledReason: desktopOnly, run: () => openFolder() },
       { id: "open-files", label: "Open files", group: "Actions", icon: icon(FolderIcon), command: "open-files", disabledReason: desktopOnly, run: pickFilesToMention },
       { id: "go-to-file", label: "Go to file…", group: "Go to", icon: icon(FileIcon), command: "search-files", keywords: "open search find",
         disabledReason: folder ? undefined : "Open a folder first.", run: () => setFilePicker(true) },
       { id: "search-in-files", label: "Search in files…", group: "Go to", icon: icon(SearchIcon), command: "search-in-files", keywords: "grep find text",
         disabledReason: folder ? undefined : "Open a folder first.", run: () => setContentSearch(true) },
-      { id: "terminal", label: terminalOpen ? "Hide terminal" : "Show terminal", group: "Workspace", icon: icon(TerminalIcon), command: "toggle-terminal",
-        disabledReason: desktopOnly ?? (folder ? undefined : "Open a folder first."), run: () => { setView("chat"); setTerminalOpen(!terminalOpen); } },
+      { id: "terminal", label: terminalShown ? "Hide terminal" : "Show terminal", group: "Workspace", icon: icon(TerminalIcon), command: "toggle-terminal",
+        disabledReason: desktopOnly ?? (folder ? undefined : "Open a folder first."), run: () => { setView("chat"); setTerminalOpen(!terminalShown); } },
       { id: "sidebar", label: sidebarCollapsed ? "Show sidebar" : "Hide sidebar", group: "Workspace", icon: icon(PanelLeftIcon), command: "toggle-sidebar", run: () => setSidebarCollapsed(!sidebarCollapsed) },
-      { id: "panel", label: inspectorOpen ? "Hide panel" : "Show panel", group: "Workspace", icon: icon(PanelRightIcon), command: "toggle-inspector", keywords: "inspector", run: () => setInspectorOpen(!inspectorOpen) },
+      { id: "panel", label: panelShown ? "Hide panel" : "Show panel", group: "Workspace", icon: icon(PanelRightIcon), command: "toggle-inspector", keywords: "inspector", run: () => { setView("chat"); setInspectorOpen(!panelShown); } },
       /* Review and Browser toggle like their keys: shown on their own surface, the row hides the panel. */
       { id: "review", label: showing("changes") ? "Hide Review" : "Open Review", group: "Workspace", icon: icon(DiffIcon), command: "open-review", keywords: "diff changes toggle",
         run: () => togglePanel("changes") },
       { id: "reopen-panel", label: "Reopen the closed panel", group: "Workspace", icon: icon(PanelRightIcon), command: "reopen-panel",
-        disabledReason: inspectorOpen ? "The panel is open." : undefined, run: () => window.dispatchEvent(new CustomEvent(REOPEN_PANEL_EVENT)) },
+        disabledReason: panelShown ? "The panel is open." : undefined, run: () => window.dispatchEvent(new CustomEvent(REOPEN_PANEL_EVENT)) },
       { id: "browser", label: showing("browser") ? "Hide browser" : "Open browser", group: "Workspace", icon: icon(GlobeIcon), command: "open-browser", keywords: "toggle",
         run: () => togglePanel("browser") },
       { id: "simulator", label: "Open iOS Simulator", group: "Workspace", icon: icon(SmartphoneIcon), searchOnly: true, disabledReason: desktopOnly ?? (api.platform && api.platform !== "darwin" ? "Available on macOS with Xcode." : undefined), run: () => openInspector("simulator") },
@@ -418,9 +435,8 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
       { id: "shortcuts", label: "Keyboard shortcuts", group: "Go to", icon: icon(KeyboardIcon), command: "show-shortcuts", keywords: "keys", run: () => window.dispatchEvent(new CustomEvent(SHOW_SHORTCUTS_EVENT)) },
       { id: "archived", label: "Archived conversations…", group: "Go to", icon: icon(HistoryIcon), keywords: "restore unarchive", keepOpen: true,
         disabledReason: archived.length ? undefined : "Nothing is archived.", run: () => openPage("archived") },
-      { id: "thread-agents", label: "Thread agents", group: "Go to", icon: icon(CpuIcon), run: () => openInspector("agents") },
+      { id: "thread-agents", label: "Conversation agents", group: "Go to", icon: icon(CpuIcon), run: () => openInspector("agents") },
       { id: "agent-commands", label: "Agent commands", group: "Go to", icon: icon(TerminalIcon), disabledReason: !session?.harnessId ? "Start an agent conversation first." : undefined, run: () => { setView("chat"); setAgentCommandsOpen(true); } },
-      { id: "approvals", label: "Approvals", group: "Go to", icon: icon(ShieldIcon), run: () => setView("approvals") },
       { id: "usage", label: "Usage", group: "Go to", icon: icon(ChartIcon), keywords: "tokens limits quota cost models projects", run: () => setView("usage") },
       { id: "settings", label: "Settings", group: "Go to", icon: icon(SettingsIcon), command: "settings", keywords: "preferences", run: () => setView("settings") },
       ...THEMES.map((theme): Entry => ({
@@ -429,10 +445,6 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
         run: () => updateSettings({ appearanceTheme: theme.id }),
       })),
       ...(settings?.runtimeMode === "direct" ? [] : [{ id: "connect", label: "Connect Gateway", group: "Workspace", icon: icon(LinkIcon), disabledReason: desktopOnly, run: () => api.connectGateway() }]),
-      ...(api.isDesktop === true ? [
-        { id: "pet-show", label: "Show desktop companion", group: "Workspace", icon: icon(SmilePlusIcon), searchOnly: true, run: () => api.togglePet(true) },
-        { id: "pet-hide", label: "Hide desktop companion", group: "Workspace", icon: icon(SmilePlusIcon), searchOnly: true, run: () => api.togglePet(false) },
-      ] : []),
       /* The sidebar's update control, by name: it checks, downloads or restarts, whichever comes next. */
       ...(updates?.available ? [{ id: "update", label: updates.label, group: "Workspace", icon: icon(RefreshIcon), keywords: "check updates upgrade version download install restart",
         disabledReason: updates.status?.development ? updates.status.detail ?? "This build cannot update itself." : updates.busy ? "Already in progress." : undefined,
@@ -462,11 +474,13 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
     }));
     return [...threads, ...(session ? conversationEntries(session) : []), ...actions, ...newIn, ...projectItems]
       .filter((entry) => !commandsOnly || !CONTENT_GROUPS.includes(entry.group))
+      /* Opened with nothing typed, the list is short; ">" lists every command, and typing finds any of them. */
+      .map((entry) => commandsOnly || entry.searchOnly || CONTENT_GROUPS.includes(entry.group) || opensWith(entry.id) ? entry : { ...entry, searchOnly: true })
       .sort((a, b) => groupRank(a.group) - groupRank(b.group));
   }
 
   function buildItems(): SearchDialogItem[] {
-    const ranked = rankPalette(buildEntries(), query, { limits: { "Recent conversations": 5, Conversations: 30, Projects: 20 }, content: CONTENT_GROUPS }) as Array<Entry & { matches: number[] }>;
+    const ranked = rankPalette(buildEntries(), query, { limits: { "Recent conversations": 8, Conversations: 30, Projects: 20 }, content: CONTENT_GROUPS }) as Array<Entry & { matches: number[] }>;
     const rows: SearchDialogItem[] = ranked.map((entry) => ({
       id: entry.id, label: entry.label, detail: entry.detail, meta: entry.meta, group: entry.group, icon: entry.icon, matches: entry.matches,
       shortcut: entry.command ? shortcutLabel(entry.command, keyBindings) : entry.shortcut, disabledReason: entry.disabledReason,
@@ -475,7 +489,7 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
     /* A hit opens its thread with find on the words, so it lands on the message rather than the top. */
     const messages: SearchDialogItem[] = messageSearch.messages.slice(0, 30).map((message) => ({
       id: `message-${message.id}`, label: message.sessionTitle, detail: message.excerpt, group: "Messages", icon: icon(SearchIcon),
-      onSelect: () => findInThread(message.projectId, message.sessionId, query),
+      onSelect: () => findInThread(message.projectId, message.sessionId, query, message.id),
     }));
     return [...rows, ...messages];
   }

@@ -2,7 +2,13 @@ import { applyAppearance } from "./appearance";
 import { CYCLE_FAVORITE_MODEL_EVENT, useFavoriteModels, useTurnMode } from "./turn-mode";
 import { ACT_ON_PLAN_PROMPT, agentEnabled, type TurnMode } from "@capsule/shared";
 import { RequestScope } from "./request-scope";
-import { resolveWorkspaceSelection } from "./workspace-selection";
+import { resolveWorkspaceSelection, selectionFor } from "./workspace-selection";
+import { requestsFor } from "./thread-waiting";
+import { discardWording } from "./discard";
+import { SingleFlight } from "./single-flight";
+import { projectForFolder } from "./paths";
+import { movePinned, oldestWaitingSession } from "./sidebar";
+import { DEFAULT_SIDEBAR_WIDTH, clampSidebarWidth } from "./panel-resize";
 import { HarnessStatusCache, harnessStatusIdentity } from "./harness-status-cache";
 import { batchRunFrames, mergeMessagePage, mergeRunEvents, mergeRuns } from "./run-updates";
 import { boundTranscript, retainRunReceipts } from "./transcript-window";
@@ -93,7 +99,7 @@ import { requestTerminalCommand } from "./terminal-requests";
 import { rememberLastAction } from "./project-actions";
 import { BROWSER_FIND_EVENT, FILES_FIND_EVENT } from "./browser-find";
 import { requestLabel, withSlowNotice } from "./slow-requests";
-import {
+import { MAX_PROMPT_STASH_ENTRIES,
   promptDraftKey,
   readPromptStash,
   recoverFailedPrompt,
@@ -109,7 +115,6 @@ export type View =
   | "project"
   | "runtimes"
   | "skills"
-  | "approvals"
   | "usage"
   | "settings"
   | "board";
@@ -131,7 +136,6 @@ const INSPECTOR_OPEN_KEY = "capsule.inspectorOpen";
 const TERMINAL_OPEN_KEY = "capsule.terminalOpen";
 const LAST_PROJECT_ID_KEY = "capsule.lastProjectId";
 const LAST_SESSION_ID_KEY = "capsule.lastSessionId";
-const DEFAULT_SIDEBAR_WIDTH = 264;
 
 function storedFlag(key: string, fallback = false): boolean {
   try {
@@ -263,6 +267,10 @@ export interface WorkspaceValue {
   sendPrompt: (text: string) => Promise<boolean>;
   removeAttachment: (path: string) => void;
   stashCurrentPrompt: () => void;
+  /** Empties the composer for text about to take its place, keeping what was there in Stash. True when there was something to keep. */
+  setAsideDraft: () => boolean;
+  /** The first message is with the agent, which is still starting: a follow-up can queue behind it. */
+  turnStarting: boolean;
   restorePromptStash: (id: string) => void;
   deletePromptStash: (id: string) => void;
   setPalette: (open: boolean) => void;
@@ -275,7 +283,8 @@ export interface WorkspaceValue {
   eventLoad?: { runId: string; state: "loading" | "loaded" | "error"; detail?: string };
   /** Start a conversation, in the given project or the selected one. */
   /** Opens a new conversation, in another project when one is named, optionally with a prompt waiting in its composer. */
-  createTask: (projectId?: string, initialPrompt?: string, options?: CreateTaskOptions) => Promise<void>;
+  /** Resolves false when nothing was started; either way the person is told why. */
+  createTask: (projectId?: string, initialPrompt?: string, options?: CreateTaskOptions) => Promise<boolean>;
   /** Start a new conversation from an agent profile, in the open project or the one named. */
   startWithProfile: (profileId: string, projectId?: string) => Promise<void>;
   /** Visited conversations, like a browser's history. */
@@ -298,7 +307,10 @@ export interface WorkspaceValue {
   files: FileEntry[];
   confirm?: ConfirmState;
   setConfirm: (value?: ConfirmState) => void;
+  /** Choose the folder a project works in, replacing the one it has. */
   pickProjectDirectory: (id?: string) => Promise<void>;
+  /** Choose a folder and open its project, adding one when no project has it. The open project keeps its folder. */
+  openFolder: () => Promise<void>;
   pickFilesToMention: () => Promise<void>;
   createProjectFromFolder: () => Promise<void>;
   cloneRepository: (input: CloneRepositoryInput) => Promise<void>;
@@ -371,8 +383,8 @@ export interface WorkspaceValue {
   filePicker: boolean;
   setFilePicker: (open: boolean) => void;
   pinSession: (id: string, pinned: boolean) => Promise<void>;
-  reorderPinnedSessions: (projectId: string, orderedIds: string[]) => Promise<void>;
-  regenerateTitle: (id: string) => Promise<void>;
+  /** Drop one pinned conversation onto another in the same project. */
+  movePinnedSession: (projectId: string, sourceId: string, targetId: string) => Promise<void>;
   setPermissionProfile: (profile: string) => Promise<void>;
   sendAndContinue: () => Promise<void>;
   checkoutBranch: (branch: string) => Promise<void>;
@@ -417,7 +429,9 @@ export interface WorkspaceValue {
   /** What find starts with when a search hit opened it. */
   threadFindQuery: string;
   /** Opens a thread with find seeded, as a message search hit does. */
-  findInThread: (projectId: string, sessionId: string, query: string) => void;
+  findInThread: (projectId: string, sessionId: string, query: string, messageId?: string) => void;
+  /** The message a search hit named, for find to open on. */
+  threadFindMessage?: string;
   /** The jump list of this conversation's prompts. */
   promptJump: boolean;
   setPromptJump: (open: boolean | ((current: boolean) => boolean)) => void;
@@ -435,7 +449,7 @@ export interface WorkspaceValue {
   /** A throttled background fetch; quiet whatever happens. */
   gitFetch: () => Promise<void>;
   gitCreatePullRequest: (input?: { title?: string; body?: string; }) => Promise<boolean>;
-  gitMergePullRequest: () => Promise<void>;
+  gitMergePullRequest: (shown?: Pick<NonNullable<GitStatus["pullRequest"]>, "url" | "headCommit">) => Promise<void>;
   gitMergePullRequestStack: (action: GitPullRequestStackAction) => Promise<boolean>;
   gitRebasePullRequestStack: (action: GitPullRequestStackAction) => Promise<boolean>;
   installSkill: (skill: Skill) => Promise<Skill>;
@@ -484,6 +498,12 @@ export function useWorkspace(): WorkspaceValue {
 
 /** The agent host's answer when a cancel went unacknowledged. */
 const UNCONFIRMED_STOP = /has not confirmed cancellation/i;
+
+/** The panels live beside the conversation, so on Settings or the board an open one is not on screen: its key shows it rather than closing it unseen. */
+const panelShowing = (view: View, open: boolean) => view === "chat" && open;
+
+/** How long a retry that went through still counts as the same press. */
+const RETRY_SETTLE_MS = 1_500;
 
 /** Files one message can carry. */
 const MAX_ATTACHMENTS = 8;
@@ -635,6 +655,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     }
   });
   const [busy, setBusy] = useScopedState(scope, false);
+  /* The conversation whose message the engine has been given and not yet reported as a turn. */
+  const [delivering, setDelivering] = useState<string>();
+  const turnStarting = delivering !== undefined && delivering === sessionId;
   const [agentCommandsOpen, setAgentCommandsOpen] = useScopedState(scope, false);
   const submissions = useRef(new Set<string>());
   const [palette, setPalette] = useState(false);
@@ -671,6 +694,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     const list = labels.length === 1 ? labels[0] : `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
     toasts.show({ key: "slow", tone: "info", title: `Still waiting on ${list}…`, detail: "This is taking longer than usual. The notice goes away when it finishes.", timeoutMs: 0 });
   };
+  /* For a failure away from the open thread, or behind a dialog; the thread's own notice would name the wrong one. */
+  const showFailure = (title: string, error: unknown) => showToast({ key: title, tone: "error", title, detail: formatUserError(error) });
+  const flights = useRef(new SingleFlight()).current;
   const archiving = useRef(new Set<string>());
   const restoring = useRef(new Set<string>());
   const currentSelection = useRef({ projectId, sessionId });
@@ -696,7 +722,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   const [inspectorOpen, setInspectorOpen] = useState(() => storedFlag(INSPECTOR_OPEN_KEY));
   const [terminalOpen, setTerminalOpen] = useState(() => storedFlag(TERMINAL_OPEN_KEY));
   const [sidebarWidth, setSidebarWidthState] = useState(() =>
-    Math.min(352, Math.max(220, storedNumber(SIDEBAR_WIDTH_KEY, DEFAULT_SIDEBAR_WIDTH))),
+    clampSidebarWidth(storedNumber(SIDEBAR_WIDTH_KEY, DEFAULT_SIDEBAR_WIDTH)),
   );
   const [skillId, setSkillValue] = useScopedState<string | undefined>(draftScope, undefined);
   const setSkillId = useCallback((id?: string) => { draftRevision.current++; setSkillValue(id); }, [setSkillValue]);
@@ -815,11 +841,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     (run) => run.sessionId === sessionId && ["running", "approval_required", "waiting"].includes(run.status),
   );
   const { turnMode, draftTurnMode, setTurnMode } = useTurnMode({ api, session, settings, setNotice });
-  const pendingApprovals = useMemo(() => approvals.filter(
-    (item) => item.status === "pending" && runs.some((run) => run.id === item.runId),
-  ), [approvals, runs]);
+  const pendingApprovals = useMemo(() => requestsFor(approvals, runs, sessionId), [approvals, runs, sessionId]);
   const pendingApproval = pendingApprovals[0];
   const loadGeneration = useRef(0);
+  /* What the menu bar, a notification and the tray run, from the newest render rather than the one that subscribed. */
+  const shellCommands = useRef<Pick<WorkspaceValue, "createTask" | "openFolder" | "createProjectFromFolder" | "pickFilesToMention"> & { openThread: (id: string) => Promise<void>; openWaitingThread: () => Promise<void> }>(undefined!);
   const liveRunState = useMemo(() => ({ runs: new Map<string, Run>(), events: new Map<string, RunEvent>(), eventBytes: 0, latest: undefined as Run | undefined, loadedOlder: false }), [scope]);
   const connected = status?.state === "connected" && status.kind === "openclaw";
   const selectedHarness = harnesses.find((item) => item.id === agentId);
@@ -976,6 +1002,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       setMessages((current) => mergeMessagePage(current, page.messages));
       setHasOlderMessages(page.hasMore);
       setTranscript((current) => ({ ...current, olderEvicted: false }));
+    } catch (error) {
+      if (current()) setNotice(`Older messages could not be loaded. ${formatUserError(error)}`);
     } finally {
       setLoadingOlder(false);
     }
@@ -1165,10 +1193,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
           if (target) void readHarnessStatus(target, true).catch(() => undefined);
         }
         if (command === "palette") setPalette(true);
-        if (command === "new-task") void createTask();
+        if (command === "new-task") void shellCommands.current.createTask();
         if (command === "skills") setView("skills");
         if (command === "about") setAboutOpen(true);
-        if (command === "approvals") setView("approvals");
+        // An older link to the list of requests: open the conversation that has waited longest.
+        if (command === "approvals") void shellCommands.current.openWaitingThread();
         /*
          * Opened from the menu bar, which lists the threads waiting on a
          * person. Landing on the thread is the whole point of the entry, so
@@ -1176,15 +1205,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
          */
         if (command === "open-session") {
           const target = (payload as { sessionId?: string }).sessionId;
-          if (target) {
-            setSessionId(target);
-            setView("chat");
-          }
+          if (target) void shellCommands.current.openThread(target);
         }
         if (command === "harness") setView("runtimes");
-        if (command === "new-project") void createProjectFromFolder();
-        if (command === "open-folder") void pickProjectDirectory();
-        if (command === "open-files") void pickFilesToMention();
+        if (command === "new-project") void shellCommands.current.createProjectFromFolder();
+        if (command === "open-folder") void shellCommands.current.openFolder();
+        if (command === "open-files") void shellCommands.current.pickFilesToMention();
         /*
          * The agent was refused the browser. The grant lives in the Browser
          * panel behind a small shield; offer it here, where the person is
@@ -1198,7 +1224,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
             key: `browser-access:${owner}`, tone: "info", timeoutMs: 0,
             title: "The agent wants to use the browser",
             detail: "Allowing opens this conversation's Browser panel. Access ends when you switch conversations or close the panel.",
-            action: { label: "Allow", run: () => { setInspectorTab("browser"); setInspectorOpen(true); requestBrowserCommand({ type: "allow-agent" }); } },
+            action: { label: "Allow", run: () => { openInspector("browser"); requestBrowserCommand({ type: "allow-agent" }); } },
           });
         }
         if (command === "open-browser") {
@@ -1245,6 +1271,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
 
   // Restore before the new composer can receive input. A passive effect can
   // otherwise overwrite the first keystroke after opening a project.
+  /* A queued message open for editing when the person moves away: a changed one goes to Stash, since the queue still holds the old text. */
+  const openEdit = useRef<{ edit?: { original: PromptDraft }; value: PromptDraft; keep: (value: PromptDraft) => boolean }>(undefined);
+  useLayoutEffect(() => () => {
+    const { edit, value, keep } = openEdit.current ?? {};
+    if (!edit || !value || !keep || (value.prompt === edit.original.prompt && value.attachments.length === edit.original.attachments.length && value.skillId === edit.original.skillId)) return;
+    if (keep(value)) showToast({ key: "queued-edit", tone: "info", title: "Your edit is in Stash", detail: "The queued message was not changed, because you left before saving." });
+  }, [currentDraftKey, showToast]);
+  useLayoutEffect(() => { openEdit.current = { edit: queuedEdit, value: { prompt: draft, attachments, skillId }, keep: keepInStash }; });
   useLayoutEffect(() => {
     skipDraftSave.current = true;
     try {
@@ -1339,7 +1373,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   }, [sessionId]);
 
   function setSidebarWidth(value: number) {
-    setSidebarWidthState(Math.min(352, Math.max(220, Math.round(value))));
+    setSidebarWidthState(clampSidebarWidth(value));
   }
 
   function applyProjectDefaults(nextProject: Project | undefined, nextHarnesses = harnesses) {
@@ -1393,13 +1427,25 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       .catch(() => setFiles([]));
   }, [api, scope, loadGit, gitFetch, projectId, project?.workingDirectory, sessionId, session?.workingDirectory, selectionExists]);
 
-  async function createTask(inProject?: string, initialPrompt?: string, options?: CreateTaskOptions) {
+  async function createTask(inProject?: string, initialPrompt?: string, options?: CreateTaskOptions): Promise<boolean> {
     if (api.isDesktop === false && api.remoteMode !== "control") {
       setNotice("This device can only read. Pair it with conversation control to start a conversation.");
-      return;
+      return false;
     }
     const targetProject = inProject ?? projectId ?? projects[0]?.id;
-    if (!targetProject) return;
+    if (!targetProject) return false;
+    return flights.run(JSON.stringify(["create", targetProject, initialPrompt, options]), async () => {
+      try {
+        await startConversation(targetProject, initialPrompt, options);
+        return true;
+      } catch (error) {
+        showFailure("Could not start a new conversation", error);
+        return false;
+      }
+    });
+  }
+
+  async function startConversation(targetProject: string, initialPrompt?: string, options?: CreateTaskOptions) {
     // Permission and workspace come from the target project's record and
     // settings files, which the engine reads; it also keeps a folder that is
     // not a Git repository local.
@@ -1432,16 +1478,50 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     }
     const targetProject = inProject ?? projectId ?? projects[0]?.id;
     if (!targetProject) return;
-    try {
-      const created = await api.createSession({ projectId: targetProject, profileId, title: "New conversation" });
-      if (!requests.isCurrent(scope)) return;
-      setProjectId(targetProject);
-      setSessionId(created.id);
-      setView("chat");
-      await refresh();
-    } catch (error) {
-      setNotice(formatUserError(error));
+    await flights.run(JSON.stringify(["profile", targetProject, profileId]), async () => {
+      try {
+        const created = await api.createSession({ projectId: targetProject, profileId, title: "New conversation" });
+        if (!requests.isCurrent(scope)) return;
+        setProjectId(targetProject);
+        setSessionId(created.id);
+        setView("chat");
+        await refresh();
+      } catch (error) {
+        showFailure("Could not start a new conversation", error);
+      }
+    });
+  }
+
+  /*
+   * Open a project, or one thread in it. The project's default agent applies
+   * only when the selection moves: opening the thread already on screen must
+   * not change the agent it is talking to.
+   */
+  function selectProject(id: string, nextSessionId?: string) {
+    const next = selectionFor(sessions, sessionId, id, nextSessionId);
+    if (next.projectId === projectId && next.sessionId === sessionId) return;
+    applyProjectDefaults(projects.find((item) => item.id === id));
+    setProjectId(next.projectId);
+    setSessionId(next.sessionId);
+  }
+
+  /* From a notification, or the menu bar, which know a thread only by its id. */
+  async function openThread(id: string) {
+    let target = sessions.find((item) => item.id === id);
+    if (!target) {
+      try {
+        target = (await api.listSessions()).find((item: Session) => item.id === id);
+      } catch (error) {
+        showFailure("Could not open that conversation", error);
+        return;
+      }
     }
+    if (!target) {
+      showToast({ key: "open-thread", tone: "info", title: "That conversation is no longer here", detail: "It may have been deleted." });
+      return;
+    }
+    selectProject(target.projectId, target.id);
+    setView("chat");
   }
 
   /*
@@ -1450,7 +1530,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
    * that is not on screen, or with the window closed; this mirrors the
    * selected conversation's and sends each change as one operation.
    */
-  const [followUps, setFollowUps] = useState<FollowUps>(EMPTY_FOLLOW_UPS);
+  const [followUps, setFollowUps] = useScopedState<FollowUps>(draftScope, EMPTY_FOLLOW_UPS);
   const queue = followUps.queue;
   useEffect(() => {
     setFollowUps(EMPTY_FOLLOW_UPS);
@@ -1483,7 +1563,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       }
     })();
     return () => { current = false; unsubscribe(); };
-  }, [api, sessionId]);
+  }, [api, sessionId, setFollowUps]);
   const changeFollowUps = async (op: FollowUpOp) => {
     if (!sessionId) return;
     try {
@@ -1497,10 +1577,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
    * on another thread, with the words that matched, as it selects that thread.
    * Moving to any other thread closes it.
    */
-  const [find, setFind] = useState<{ sessionId?: string; query: string }>();
+  const [find, setFind] = useState<{ sessionId?: string; query: string; messageId?: string }>();
   useEffect(() => { setFind((current) => current && current.sessionId !== sessionId ? undefined : current); }, [sessionId]);
   const threadFind = find !== undefined && find.sessionId === sessionId;
   const threadFindQuery = threadFind ? find.query : "";
+  const threadFindMessage = threadFind ? find.messageId : undefined;
   const setThreadFind = (open: boolean | ((current: boolean) => boolean)) => setFind((current) => {
     const here = currentSelection.current.sessionId;
     const showing = current !== undefined && current.sessionId === here;
@@ -1508,12 +1589,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     return !next ? undefined : showing ? current : { sessionId: here, query: "" };
   });
   /* Selects the thread and opens find on it, seeded with the query that found it. */
-  const findInThread = (targetProjectId: string, targetSessionId: string, query: string) => {
+  const findInThread = (targetProjectId: string, targetSessionId: string, query: string, messageId?: string) => {
     if (targetProjectId !== currentSelection.current.projectId) applyProjectDefaults(projects.find((item) => item.id === targetProjectId));
     setProjectId(targetProjectId);
     setSessionId(targetSessionId);
     setView("chat");
-    setFind({ sessionId: targetSessionId, query: query.trim() });
+    setFind({ sessionId: targetSessionId, query: query.trim(), messageId });
   };
   const [promptJump, setPromptJump] = useState(false);
   useEffect(() => { setPromptJump(false); }, [sessionId]);
@@ -1530,16 +1611,19 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   const retryPrompt = (prompt: string, runId?: string) => {
     if (!prompt.trim() || !sessionId) return;
     const threadId = sessionId;
+    const skill = runs.find((run) => run.id === runId)?.skillId;
     // Retry is the person asking for it now, so it goes first even past a held queue.
-    void (async () => {
+    void flights.run(JSON.stringify(["retry", threadId, runId ?? prompt]), async () => {
       try {
-        const added = await api.updateFollowUps(threadId, { type: "add", prompt: { content: prompt, attachments: runId ? attachmentsForRun(runId) : [] } });
+        const added = await api.updateFollowUps(threadId, { type: "add", prompt: { content: prompt, attachments: runId ? attachmentsForRun(runId) : [], ...(skill ? { skillId: skill } : {}) } });
         const id = added.queue.at(-1)?.id;
         setFollowUps(id ? await api.updateFollowUps(threadId, { type: "release", id }) : added);
+        // The button stays on screen until the new turn shows, so a second click must still find this one.
+        await new Promise((resolve) => setTimeout(resolve, RETRY_SETTLE_MS));
       } catch (error) {
         setNotice(formatUserError(error));
       }
-    })();
+    });
   };
 
   /*
@@ -1564,13 +1648,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       setNotice("Attachments are still being prepared. Wait for them before sending.");
       return false;
     }
-    const submissionKey = currentDraftKey;
+    const inTurn = Boolean(activeRun) || turnStarting;
+    // The first message holds its own key until the agent has started; a follow-up to it must not wait for that.
+    const submissionKey = currentDraftKey, guardKey = inTurn ? `follow-up:${submissionKey}` : submissionKey;
     const submittedRevision = draftRevision.current;
     const content = command ?? (draft.trim() || (skillId ? `Use the ${skills.find((item) => item.id === skillId)?.name ?? "selected"} skill.` : ""));
     const filesToSend = command ? [] : attachmentState.current.value;
     const promptSkill = command ? undefined : skillId;
-    if ((!content && filesToSend.length === 0) || busy || submissions.current.has(submissionKey)) return false;
-    if (activeRun) {
+    if ((!content && filesToSend.length === 0) || (busy && !inTurn) || submissions.current.has(guardKey)) return false;
+    if (inTurn) {
       // A read-only viewer would queue a prompt that can never be sent.
       if (api.isDesktop === false && api.remoteMode !== "control" && sendBlockReason) {
         setNotice(sendBlockReason);
@@ -1585,11 +1671,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
        * agent that cannot steer (direct mode) and a paired device queue
        * instead, quietly: for them that is the expected path, not a failure.
        */
-      const steerable = (followUp ?? settings?.followUpBehavior) === "steer" && Boolean(agent)
+      const steerable = (followUp ?? settings?.followUpBehavior) === "steer" && Boolean(agent) && Boolean(activeRun)
         && !command && filesToSend.length === 0 && !promptSkill
         && canSteerTurn({ harness: agent, session, status: harnessStatuses[threadId], desktop: api.isDesktop !== false });
       // Clear first and hold the key, so a second Enter cannot send the same text twice.
-      submissions.current.add(submissionKey);
+      submissions.current.add(guardKey);
       if (!command) {
         setDraft("");
         setAttachments([]);
@@ -1616,8 +1702,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
               setDraft(draft);
               setAttachments(filesToSend);
               setSkillId(promptSkill);
+              setNotice(formatUserError(error));
+            } else {
+              // The composer has moved on, so the refused message goes where it can be found again.
+              if (!command) keepInStash({ prompt: draft, attachments: filesToSend, ...(promptSkill ? { skillId: promptSkill } : {}) });
+              setNotice(command ? formatUserError(error) : `The message was not queued and is in Stash. ${formatUserError(error)}`);
             }
-            setNotice(formatUserError(error));
             return false;
           }
         }
@@ -1645,7 +1735,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         }
         return true;
       } finally {
-        submissions.current.delete(submissionKey);
+        submissions.current.delete(guardKey);
       }
     }
     if (sendBlockReason) {
@@ -1671,6 +1761,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       const location = recovery.persisted ? "saved in Stash" : "kept temporarily in Stash until the app closes; local storage could not save it";
       ui.setNotice(`The message was not sent and was ${location}. Your new draft is unchanged. ${formatUserError(error)}`);
     };
+    /* The person opened another conversation while this one was being set up. Its composer kept the text. */
+    const leftBeforeSending = () => showToast({ key: `unsent:${submissionKey}`, tone: "info", title: "Message not sent", detail: "You opened another conversation before it could go. The text is still in its composer." });
     // A first message that fails goes back into its new conversation's composer, or to Stash if that composer is in use.
     const giveBack = (error: unknown) => {
       const composer = latestDraft.current;
@@ -1699,7 +1791,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
           title: "New conversation",
           turnMode: draftTurnMode,
         });
-        if (!draftScopes.isCurrent(draftScope)) return false;
+        if (!draftScopes.isCurrent(draftScope)) { leftBeforeSending(); return false; }
         currentSessionId = created.id;
         /*
          * Open the new conversation now, not once the agent has started. The
@@ -1727,7 +1819,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         if (draftHarnessConfig.model) await api.setHarnessOption({ sessionId: currentSessionId, key: "model", value: draftHarnessConfig.model });
         for (const [id, value] of Object.entries(draftHarnessConfig.options)) await api.setHarnessConfig(currentSessionId, id, value);
         // A conversation this send opened keeps going if the person looks elsewhere.
-        if (!opened && !stillHere()) return false;
+        if (!opened && !stillHere()) { leftBeforeSending(); return false; }
         setDraftHarnessConfigs((current) => { const next = { ...current }; delete next[agentId]; return next; });
       }
       const optimisticId = `local-${Date.now()}`;
@@ -1750,6 +1842,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         setSkillId(undefined);
       }
       let clearedRevision = unchanged ? draftRevision.current : undefined;
+      setDelivering(currentSessionId);
       try {
         await api.sendMessage({
           sessionId: currentSessionId,
@@ -1826,12 +1919,23 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     } finally {
       submissions.current.delete(submissionKey);
       submissions.current.delete(shown.key);
+      setDelivering((current) => current === shown.sessionId ? undefined : current);
       setBusy(false);
       ui.setBusy(false);
     }
   }
 
+  /* What is in the composer while a queued message is edited, when it differs from that message. */
+  function unsavedQueuedEdit(): PromptDraft | undefined {
+    if (!queuedEdit) return undefined;
+    const { original } = queuedEdit;
+    const same = draft === original.prompt && skillId === original.skillId && attachments.length === original.attachments.length
+      && attachments.every((file, index) => file.path === original.attachments[index]!.path);
+    return same ? undefined : { prompt: draft, attachments, ...(skillId ? { skillId } : {}) };
+  }
+  const removedWhileEditing = useRef<string | undefined>(undefined);
   function removeQueued(id: string) {
+    removedWhileEditing.current = queuedEdit?.id === id ? id : undefined;
     void changeFollowUps({ type: "remove", id });
   }
   function moveQueued(id: string, direction: "up" | "down") {
@@ -1839,7 +1943,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   }
   function editQueued(id: string) {
     const item = queue.find((entry) => entry.id === id);
-    if (!item) return;
+    if (!item || queuedEdit?.id === id) return;
+    removedWhileEditing.current = undefined;
+    const unsaved = unsavedQueuedEdit();
+    if (unsaved && keepInStash(unsaved)) showToast({ key: "queued-edit", tone: "info", title: "Your other edit is in Stash", detail: "It was not saved to its queued message." });
     const original = { prompt: item.content, attachments: item.attachments, ...(item.skillId ? { skillId: item.skillId } : {}) };
     setQueuedEdit({ id, original, saved: queuedEdit?.saved ?? { prompt: draft, attachments, ...(skillId ? { skillId } : {}) } });
     setDraft(item.content);
@@ -1856,8 +1963,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     setQueuedEdit(undefined);
     restoreDraft(queuedEdit.saved);
   }
-  async function saveQueuedEdit(): Promise<boolean> {
+  function saveQueuedEdit(): Promise<boolean> {
+    return flights.run(`queued-edit:${queuedEdit?.id}`, commitQueuedEdit);
+  }
+  async function commitQueuedEdit(): Promise<boolean> {
     if (!queuedEdit || !sessionId) return false;
+    const revision = draftRevision.current;
     if (!draft.trim() && attachments.length === 0) {
       setNotice("A queued message needs text. Remove it from the queue instead.");
       return false;
@@ -1867,6 +1978,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     } catch (error) {
       setNotice(formatUserError(error));
       return false;
+    }
+    // More was typed while this saved: keep editing, with what was saved as the new starting point.
+    if (draftRevision.current !== revision) {
+      setQueuedEdit({ ...queuedEdit, original: { prompt: draft, attachments, ...(skillId ? { skillId } : {}) } });
+      return true;
     }
     cancelQueuedEdit();
     return true;
@@ -1879,18 +1995,21 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   useEffect(() => {
     if (!queuedEdit || queue.some((item) => item.id === queuedEdit.id)) return;
     setQueuedEdit(undefined);
-    const changed = draft !== queuedEdit.original.prompt || attachments.length !== queuedEdit.original.attachments.length || skillId !== queuedEdit.original.skillId;
-    if (!changed) { restoreDraft(queuedEdit.saved); return; }
-    const aside = queuedEdit.saved;
-    if (aside.prompt.trim() || aside.attachments.length || aside.skillId) {
-      const recovery = recoverFailedPrompt(localStorage, latestStashes.current, { ...aside, projectId });
-      latestStashes.current = recovery.entries;
-      setPromptStashes(recovery.entries);
+    const unsaved = unsavedQueuedEdit();
+    if (!unsaved) { restoreDraft(queuedEdit.saved); return; }
+    if (removedWhileEditing.current === queuedEdit.id) {
+      if (keepInStash(unsaved)) showToast({ key: "queued-edit", tone: "info", title: "Message removed", detail: "Your edit of it is in Stash." });
+      restoreDraft(queuedEdit.saved);
+      return;
     }
+    keepInStash(queuedEdit.saved);
     setNotice("That queued message was sent before your edit was saved. Your edit is still in the composer as a new message.");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queue, queuedEdit]);
-  async function steerQueued(id: string) {
+  function steerQueued(id: string): Promise<void> {
+    return flights.run(`steer:${id}`, () => steerQueuedOnce(id));
+  }
+  async function steerQueuedOnce(id: string) {
     const item = queue.find((entry) => entry.id === id);
     if (!item || !sessionId) return;
     try {
@@ -1905,29 +2024,54 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
 
   async function createProject() {
     if (!newProjectName.trim()) return;
-    const created = await api.createProject({ name: newProjectName.trim() });
-    setNewProjectName("");
-    setProjectId(created.id);
-    await refresh();
+    try {
+      const created = await api.createProject({ name: newProjectName.trim() });
+      setNewProjectName("");
+      setProjectId(created.id);
+      await refresh();
+    } catch (error) {
+      showFailure("Could not create the project", error);
+    }
   }
 
   function folderName(directory: string): string {
     return folderBasename(directory) || "Project";
   }
 
+  /* A folder is one project: choosing one that has a project opens it rather than adding a second. */
+  async function openFolderProject(directory: string, name = folderName(directory)) {
+    const existing = projectForFolder(projects, directory);
+    if (existing) selectProject(existing.id);
+    else {
+      const created = await api.createProject({ name, workingDirectory: directory });
+      setProjectId(created.id);
+    }
+    setView("chat");
+    setNotice(undefined);
+    await refresh();
+    if (existing) showToast({ key: `folder:${directory}`, tone: "info", title: `Opened “${existing.name}”`, detail: "That folder is already a project." });
+  }
+
+  async function openFolder() {
+    try {
+      const directory = await api.pickDirectory();
+      if (directory) await openFolderProject(directory);
+    } catch (error) {
+      showFailure("Could not open the folder", error);
+    }
+  }
+
   async function pickProjectDirectory(id = projectId) {
     try {
       const directory = await api.pickDirectory();
       if (!directory) return;
-      const name = folderName(directory);
       const target = id ?? projects[0]?.id;
       const current = projects.find((item) => item.id === target);
       if (!target || current?.name === "Inbox") {
-        const created = await api.createProject({ name, workingDirectory: directory });
-        setProjectId(created.id);
-      } else {
-        await api.updateProject(target, { workingDirectory: directory });
+        await openFolderProject(directory);
+        return;
       }
+      await api.updateProject(target, { workingDirectory: directory });
       setView("chat");
       setNotice(undefined);
       await refresh();
@@ -2059,7 +2203,29 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     setAttachments((current) => current.filter((item) => item.path !== filePath));
   }
 
+  /* Keeps a draft in Stash when something else is about to take the composer. */
+  function keepInStash(value: PromptDraft) {
+    if (!value.prompt.trim() && !value.attachments.length && !value.skillId) return false;
+    const recovery = recoverFailedPrompt(localStorage, latestStashes.current, { ...value, projectId });
+    latestStashes.current = recovery.entries;
+    setPromptStashes(recovery.entries);
+    return true;
+  }
+  function setAsideDraft() {
+    if (!keepInStash(latestDraft.current.value)) return false;
+    setDraft("");
+    setAttachments([]);
+    setSkillId(undefined);
+    return true;
+  }
+
   function stashCurrentPrompt() {
+    // The file would arrive in the emptied composer, apart from the text it belongs to.
+    if (preparingAttachments > 0) { setNotice("An attachment is still being added. Stash the prompt when it is ready."); return; }
+    if (promptStashes.length >= MAX_PROMPT_STASH_ENTRIES && (draft.trim() || attachments.length > 0 || skillId)) {
+      setNotice(`The stash is full at ${MAX_PROMPT_STASH_ENTRIES} prompts. Restore or delete one, then stash this one.`);
+      return;
+    }
     try {
       const next = stashPrompt(localStorage, promptStashes, {
         prompt: draft,
@@ -2111,17 +2277,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     try {
       const directory = await api.pickDirectory();
       if (!directory) return;
-      const name = newProjectName.trim() || folderName(directory);
-      const created = await api.createProject({
-        name,
-        workingDirectory: directory,
-      });
+      await openFolderProject(directory, newProjectName.trim() || undefined);
       setNewProjectName("");
-      setProjectId(created.id);
-      setView("chat");
-      await refresh();
     } catch (error) {
-      setNotice(formatUserError(error));
+      showFailure("Could not add the project", error);
     }
   }
 
@@ -2156,13 +2315,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       if (!directory || !id) return;
       const current = projects.find((item) => item.id === id);
       if (!current || current.name === "Inbox") {
-        const created = await api.createProject({
-          name: folderName(directory),
-          workingDirectory: directory,
-        });
-        setProjectId(created.id);
-        await refresh();
-        setView("chat");
+        await openFolderProject(directory);
         return;
       }
       await applyFolderPatch(id, addFolderToProject(current, directory));
@@ -2197,14 +2350,19 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     const target = projects.find((item) => item.id === id);
     setConfirm({
       title: `Delete “${target?.name ?? "project"}”?`,
-      detail: "Conversations, runs, and artifacts in this project are removed. The folder on disk is not deleted.",
+      detail: "Conversations, runs, and artifacts in this project are removed. The folder on disk is not deleted. Work saved for conversations that were set aside or paused is deleted too.",
       danger: true,
       confirmLabel: "Delete project",
       onConfirm: () => {
+        setConfirm(undefined);
         void (async () => {
-          await api.deleteProject(id);
-          if (projectId === id) setProjectId(undefined);
-          setConfirm(undefined);
+          try {
+            await api.deleteProject(id);
+          } catch (error) {
+            showFailure(`Could not delete “${target?.name ?? "project"}”`, error);
+            return;
+          }
+          if (currentSelection.current.projectId === id) setProjectId(undefined);
           await refresh();
         })();
       },
@@ -2234,19 +2392,21 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     const remove = async () => {
       try {
         await api.deleteSession(id);
-        if (sessionId === id) setSessionId(undefined);
-        setConfirm(undefined);
-        await refresh();
-      } catch (error) { setNotice(formatUserError(error)); }
+      } catch (error) {
+        showFailure(`Could not delete “${target?.title ?? "conversation"}”`, error);
+        return;
+      }
+      if (currentSelection.current.sessionId === id) setSessionId(undefined);
+      await refresh();
     };
     // Settings › General › Confirm before deleting. A project's deletion always asks: it takes every conversation with it.
     if (settings?.confirmDelete === false) { void remove(); return; }
     setConfirm({
       title: `Delete “${target?.title ?? "conversation"}”?`,
-      detail: "Messages and runs in this conversation are removed.",
+      detail: `Messages and runs in this conversation are removed.${target?.workspaceMode === "worktree" ? " Work saved when it was set aside or paused is deleted too." : ""}`,
       danger: true,
       confirmLabel: "Delete",
-      onConfirm: () => void remove(),
+      onConfirm: () => { setConfirm(undefined); void remove(); },
     });
   }
 
@@ -2383,7 +2543,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   }
 
   async function openPath(target: string) {
-    await api.openPath(target);
+    try {
+      await api.openPath(target);
+    } catch (error) {
+      showFailure("Could not open the folder", error);
+    }
   }
 
   function mentionFile(relative: string) {
@@ -2611,13 +2775,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     await refresh();
   }
 
-  async function reorderPinnedSessions(targetProjectId: string, orderedIds: string[]) {
-    await api.reorderPinnedSessions(targetProjectId, orderedIds);
-    await refresh();
-  }
-
-  async function regenerateTitle(id: string) {
-    await api.regenerateTitle(id);
+  async function movePinnedSession(targetProjectId: string, sourceId: string, targetId: string) {
+    const order = movePinned(sessions, targetProjectId, sourceId, targetId);
+    if (!order) return;
+    try {
+      await api.reorderPinnedSessions(targetProjectId, order);
+    } catch (error) {
+      showFailure("Could not reorder the pinned conversations", error);
+    }
     await refresh();
   }
 
@@ -2698,17 +2863,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   }
 
   function gitDiscard(relative: string) {
+    if (!projectId) return;
     setConfirm({
-      title: `Discard “${relative}”?`,
-      detail: "Uncommitted edits in this file are removed.",
+      ...discardWording(relative, git?.files?.find((file) => file.path === relative)?.code),
       danger: true,
-      confirmLabel: "Discard",
       onConfirm: () => {
-        void (async () => {
-          if (!projectId) return;
-          await performGit(() => api.gitDiscard(projectId, relative, sessionId));
-          setConfirm(undefined);
-        })();
+        setConfirm(undefined);
+        void performGit(() => api.gitDiscard(projectId, relative, sessionId));
       },
     });
   }
@@ -2736,8 +2897,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     return projectId ? performGit(() => api.gitCreatePullRequest(projectId, { ...input, sessionId })) : false;
   }
 
-  async function gitMergePullRequest() {
-    if (projectId) await performGit(() => api.gitMergePullRequest(projectId, sessionId, git?.pullRequest?.url));
+  async function gitMergePullRequest(shown: Pick<NonNullable<GitStatus["pullRequest"]>, "url" | "headCommit"> | undefined = git?.pullRequest) {
+    if (projectId) await performGit(() => api.gitMergePullRequest(projectId, sessionId, shown?.url, shown?.headCommit));
   }
 
   async function gitMergePullRequestStack(action: GitPullRequestStackAction) {
@@ -2806,13 +2967,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   const openSidebarThread = (id: string | undefined) => {
     const next = sessions.find((item) => item.id === id && item.state === "active");
     if (!next) return;
-    if (next.id !== sessionId) {
-      applyProjectDefaults(projects.find((item) => item.id === next.projectId));
-      setProjectId(next.projectId);
-      setSessionId(next.id);
-    }
+    selectProject(next.projectId, next.id);
     setView("chat");
   };
+  const openWaitingThread = async () => {
+    const waiting = oldestWaitingSession(approvals, sessions);
+    if (waiting) await openThread(waiting);
+    else showToast({ key: "nothing-waiting", tone: "info", title: "Nothing is waiting on you" });
+  };
+  shellCommands.current = { createTask, openThread, openWaitingThread, openFolder, createProjectFromFolder, pickFilesToMention };
   cycleSession.current = (step) => {
     const next = adjacentSession(sidebarOrder(), sessionId, step);
     if (next !== sessionId) openSidebarThread(next);
@@ -2870,10 +3033,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         setSidebarCollapsed((open) => !open);
         break;
       case "toggle-inspector":
-        setInspectorOpen((open) => !open);
+        setInspectorOpen(!panelShowing(view, inspectorOpen));
+        setView("chat");
         break;
       case "toggle-terminal":
-        setTerminalOpen((open) => !open);
+        setTerminalOpen(!panelShowing(view, terminalOpen));
+        setView("chat");
         break;
       case "history-back":
         goBack();
@@ -2885,7 +3050,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         // In the browser pane, ⌘F finds on the page rather than in the thread.
         if (document.activeElement?.closest(".panel-browser-pane")) window.dispatchEvent(new CustomEvent(BROWSER_FIND_EVENT));
         else if (document.activeElement?.closest(".panel-file-tree-pane")) window.dispatchEvent(new CustomEvent(FILES_FIND_EVENT));
-        else setThreadFind((open) => !open);
+        else {
+          // From elsewhere the key returns to an open find; from its field it closes it.
+          const field = document.querySelector<HTMLInputElement>(".thread-find input");
+          if (panelShowing(view, threadFind) && field && document.activeElement !== field) { field.focus(); field.select(); }
+          else setThreadFind(!panelShowing(view, threadFind));
+          setView("chat");
+        }
         break;
       case "jump-to-prompt":
         setView("chat");
@@ -2895,11 +3066,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       case "open-browser": {
         const tab = name === "open-review" ? "changes" : "browser";
         // Pressed again on its own surface, the key closes the panel.
-        if (inspectorOpen && inspectorTab === tab) setInspectorOpen(false);
-        else {
-          setInspectorTab(tab);
-          setInspectorOpen(true);
-        }
+        if (panelShowing(view, inspectorOpen && inspectorTab === tab)) setInspectorOpen(false);
+        else openInspector(tab);
         break;
       }
       case "stop-turn":
@@ -2943,6 +3111,19 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     }
   };
   const keyChordPending = useKeymap(keyBindings, runKeyAction);
+  /* ⌃` shows the terminal from anywhere but a text field, where it types, and the terminal itself. */
+  useEffect(() => {
+    if (api.isDesktop === false) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || !event.ctrlKey || (event.key !== "`" && event.code !== "Backquote")) return;
+      if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]")) return;
+      event.preventDefault();
+      setTerminalOpen(true);
+      setView("chat");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [api]);
 
   /* An agent turned off in Agents is hidden from every list but that one, where it can be turned back on. */
   const agentOverrides = settings?.agentOverrides;
@@ -3022,17 +3203,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       files,
       confirm,
       setConfirm,
-      setProjectId: (id: string, nextSessionId?: string) => {
-        applyProjectDefaults(projects.find((item) => item.id === id));
-        setProjectId(id);
-        if (nextSessionId) {
-          setSessionId(nextSessionId);
-          return;
-        }
-        if (sessions.find((item) => item.id === sessionId)?.projectId === id) return;
-        const first = sessions.find((item) => item.projectId === id && item.state === "active");
-        setSessionId(first?.id);
-      },
+      setProjectId: selectProject,
       setSessionId,
       canGoBack: navigationCanGoBack(navigation),
       canGoForward: navigationCanGoForward(navigation),
@@ -3049,6 +3220,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       sendPrompt: (text: string) => send(false, text),
       removeAttachment,
       stashCurrentPrompt,
+      setAsideDraft,
+      turnStarting,
       restorePromptStash,
       deletePromptStash,
       setPalette,
@@ -3064,6 +3237,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       sendFollowUp: (how: "steer" | "queue") => send(false, undefined, how),
       createProject,
       pickProjectDirectory,
+      openFolder,
       pickFilesToMention,
       createProjectFromFolder,
       cloneRepository,
@@ -3120,8 +3294,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       filePicker,
       setFilePicker,
       pinSession,
-      reorderPinnedSessions,
-      regenerateTitle,
+      movePinnedSession,
       setPermissionProfile,
       draftApproval,
       setDraftApproval,
@@ -3145,8 +3318,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       setInspectorTab,
       openFile: (path: string, root?: string) => {
         setRequestedFile({ path, root: root ?? session?.workingDirectory ?? project?.workingDirectory, projectId, sessionId });
-        setInspectorOpen(true);
-        setInspectorTab("files");
+        openInspector("files");
       },
       requestedFile,
       clearRequestedFile: () => setRequestedFile(undefined),
@@ -3167,6 +3339,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       threadFind,
       setThreadFind,
       threadFindQuery,
+      threadFindMessage,
       findInThread,
       promptJump,
       setPromptJump,
@@ -3265,6 +3438,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       startupError,
       sidebarCollapsed,
       inspectorOpen,
+      terminalOpen,
+      settingsTab,
+      aboutOpen,
+      draftHarnessConfig,
+      turnStarting,
       sidebarWidth,
       skillId,
       filePicker,
@@ -3275,6 +3453,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       queuedEdit,
       threadFind,
       threadFindQuery,
+      threadFindMessage,
       promptJump,
       pendingResume,
       navigation,

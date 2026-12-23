@@ -20,7 +20,8 @@ interface Task {
 /**
  * What is running for this conversation: the turn in flight and any project
  * action (a dev server, a watcher). Each row counts its own time, opens to
- * show its latest output, and can be stopped from here.
+ * show its latest output, and can be stopped from here. Nothing is drawn
+ * while there is nothing to list.
  */
 export function BackgroundTasks() {
   const { api, project, session, activeRun, runs, stopRun, setNotice } = useWorkspace();
@@ -69,10 +70,10 @@ export function BackgroundTasks() {
   const finished = runs.filter((run) => run.sessionId === session?.id && run.completedAt).length
     + actionRuns.filter((run) => run.status !== "running" && run.status !== "stopping").length;
 
+  if (tasks.length === 0 && finished === 0) return null;
   return (
     <section className="background-tasks">
       <h4>Background tasks</h4>
-      {tasks.length === 0 ? <p className="session-details-row faint">Nothing running</p> : null}
       {tasks.map((task) => {
         const expanded = open === task.key;
         const lines = task.output?.trimEnd().split("\n").slice(-OUTPUT_LINES).join("\n");

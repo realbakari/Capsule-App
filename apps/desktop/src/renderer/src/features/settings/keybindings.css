@@ -22,19 +22,6 @@
   cursor: text;
 }
 .keybindings-keysearch.capturing { box-shadow: 0 0 0 var(--ring-width) var(--ring); }
-.keybindings-keysearch kbd,
-.shortcut-keys kbd,
-.chord-hint kbd {
-  min-width: 1.35rem;
-  padding: 0 0.3rem;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-xs);
-  background: color-mix(in srgb, var(--text) 5%, transparent);
-  font: inherit;
-  font-size: var(--text-xs);
-  text-align: center;
-  color: var(--text-muted);
-}
 .keybindings-conflicts {
   margin: 0.6rem 0 0;
   padding: 0.5rem 0.7rem;
@@ -56,7 +43,6 @@
 }
 .shortcut-setting .setting-control { min-width: 0; gap: 0.4rem; align-items: center; }
 .keybindings-empty { margin: 0.75rem 0; font-size: var(--text-ui); }
-.keybindings-add { margin-top: 0.6rem; }
 .keybindings-add-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; margin-top: 0.6rem; }
 .keybindings-add-row select { flex: 1 1 10rem; min-width: 0; }
 .keybindings-note { margin: 0.6rem 0 0; font-size: var(--text-xs); }

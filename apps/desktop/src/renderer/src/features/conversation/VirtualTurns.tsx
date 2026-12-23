@@ -222,7 +222,7 @@ export function VirtualTurns({ turns, folded, scroller, stick, following: follow
         if (following) root.scrollTop = root.scrollHeight;
         else if (row && anchor) {
           const offset = list.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop;
-          if (anchor === landing.current) root.scrollTo({ top: Math.max(0, offset + row.top + anchor.offset), behavior: "smooth" });
+          if (anchor === landing.current) root.scrollTo({ top: Math.max(0, offset + row.top + anchor.offset), behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
           else root.scrollTop = offset + row.top + anchor.offset;
         }
       }

@@ -1,5 +1,6 @@
 import type { GitStatus } from "@capsule/shared";
 import { plural, pushBlocked, syncState } from "./git-plan";
+import { openPullRequest } from "./pull-requests";
 
 /** What a git palette row does; the palette maps each to its handler. */
 export type GitPaletteAction = "commit-menu" | "push" | "pull" | "rebase" | "pull-request" | "branch-menu";
@@ -42,7 +43,7 @@ export function gitPaletteRows(git: GitStatus | undefined, context: { hasProject
       disabledReason: blocked ?? (sync ? pushBlocked(sync) : undefined) },
     { id: "git-pull", label: pull.label, detail: pull.detail, keywords: "git pull rebase fetch update remote", action: pull.action, disabledReason: blocked ?? pull.reason },
     { id: "git-pull-request", label: "Create pull request", keywords: "git pr github open", action: "pull-request",
-      disabledReason: blocked ?? (git?.pullRequest ? `Pull request #${git.pullRequest.number} is already open.`
+      disabledReason: blocked ?? (openPullRequest(git?.pullRequest) ? `Pull request #${git!.pullRequest!.number} is already open.`
         : git?.ghAvailable === false ? "The GitHub CLI (gh) is not installed or not signed in." : undefined) },
     { id: "git-switch-branch", label: "Switch branch…", keywords: "git checkout branch remote", action: "branch-menu", disabledReason: blocked },
     { id: "git-create-branch", label: "Create branch…", keywords: "git new branch", action: "branch-menu", disabledReason: blocked },

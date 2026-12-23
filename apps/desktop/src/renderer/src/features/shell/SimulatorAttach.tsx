@@ -51,7 +51,7 @@ export function SimulatorAttach({ device, devices, supported, agentAccess, busy,
     <div className="simulator-attach">
       <div className="simulator-attach-intro">
         <span className="simulator-attach-icon"><SmartphoneIcon size={28} /></span>
-        <h3>{agentAccess ? "Let this thread’s agent control the simulator?" : "Attach this simulator?"}</h3>
+        <h3>{agentAccess ? "Let this conversation’s agent control the simulator?" : "Attach this simulator?"}</h3>
         {devices.length > 1 ? (
           <button type="button" className="simulator-attach-device simulator-attach-more" aria-label={`Choose another simulator, current device ${device.name}, ${device.runtime}`}
             aria-haspopup="menu" aria-expanded={menuOpen} disabled={busy} onClick={onToggleMenu}>
@@ -75,9 +75,9 @@ export function SimulatorAttach({ device, devices, supported, agentAccess, busy,
           ) : <li><span><MousePointerClickIcon size={16} /></span>Touch input available</li>}
         </ul>
         <details>
-          <summary className="simulator-disclosure">Connection details <ChevronDownIcon size={13} /></summary>
+          <summary className="simulator-disclosure">Connection details <ChevronDownIcon size={14} /></summary>
           <p>{supported && "Xcode and Simulator installed. "}{touchOk && !starting && "Touch input available. "}
-            Capsule remembers this device for this thread. Choose Device → Detach simulator to disconnect.
+            Capsule remembers this device for this conversation. Choose Device → Detach simulator to disconnect.
           </p>
         </details>
       </div>

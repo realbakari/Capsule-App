@@ -24,6 +24,11 @@ describe("follow latest", () => {
     expect(shouldFollowLatest({ following: true, distanceFromBottom: 40, scrollDelta: -40 })).toBe(false);
   });
 
+  it("stays at the live edge when new content grows under a still or following view", () => {
+    expect(shouldFollowLatest({ following: true, distanceFromBottom: 402, scrollDelta: 0 })).toBe(true);
+    expect(shouldFollowLatest({ following: true, distanceFromBottom: 402, scrollDelta: 53 })).toBe(true);
+  });
+
   it("does not rejoin just because rest changed layout height", () => {
     expect(shouldFollowLatest({ following: false, distanceFromBottom: 0, scrollDelta: 0 })).toBe(false);
     expect(shouldFollowLatest({ following: false, distanceFromBottom: 8, scrollDelta: -2 })).toBe(false);
@@ -36,12 +41,13 @@ describe("follow latest", () => {
 });
 
 describe("composer placeholder", () => {
-  it("keeps an idle prompt brief", () => {
-    expect(composerPlaceholder({ running: false })).toBe("Ask anything");
+  it("asks for the work, then for what follows", () => {
+    expect(composerPlaceholder({ running: false })).toBe("Describe the work, in a line or a page");
+    expect(composerPlaceholder({ running: false, started: true })).toBe("What’s next?");
   });
   it("says what a message does to a running turn, without key glyphs", () => {
-    expect(composerPlaceholder({ running: true })).toBe("Queue a follow-up");
-    expect(composerPlaceholder({ running: true, steer: true })).toBe("Steer this turn");
+    expect(composerPlaceholder({ running: true, started: true })).toBe("What should happen after this?");
+    expect(composerPlaceholder({ running: true, steer: true })).toBe("What should change now?");
   });
 });
 

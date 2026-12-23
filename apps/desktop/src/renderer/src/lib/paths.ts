@@ -170,3 +170,18 @@ export function toWorkspaceRelative(
   }
   return relative;
 }
+
+/** Whether two paths name one folder, whatever their separators, trailing slash or macOS /private prefix. */
+export function sameFolder(left: string | undefined, right: string | undefined): boolean {
+  if (!left?.trim() || !right?.trim()) return false;
+  const normal = (value: string) => {
+    const path = canonicalizeWindowsDrivePath(normalizeSeparators(value.trim())).replace(/\/+$/, "").replace(/^\/private(?=\/)/, "");
+    return /^[A-Za-z]:/.test(path) ? path.toLowerCase() : path;
+  };
+  return normal(left) === normal(right);
+}
+
+/** The project that already works in `folder`, so opening it twice does not make a second one. */
+export function projectForFolder<T extends { workingDirectory?: string }>(projects: readonly T[], folder: string): T | undefined {
+  return projects.find((project) => sameFolder(project.workingDirectory, folder));
+}

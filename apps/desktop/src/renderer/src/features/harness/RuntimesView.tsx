@@ -12,6 +12,7 @@ import { GatewayBanner } from "../shell/GatewayBanner";
 import { Switch } from "../settings/controls";
 import { useWorkspace } from "../../lib/workspace";
 import { HarnessSessionDiagnostics } from "./HarnessSessionDiagnostics";
+import { formatUserError } from "../../lib/errors";
 import { harnessStatusIdentity } from "../../lib/harness-status-cache";
 
 /** Said per route: direct mode has no Gateway to blame for an empty list. */
@@ -71,8 +72,10 @@ export function RuntimesView() {
     refreshHarnessStatus,
     connected,
     settings,
+    setNotice,
     api,
   } = useWorkspace();
+  const say = (work: Promise<unknown>) => { void work.catch((error: unknown) => setNotice(formatUserError(error))); };
   const [showAll, setShowAll] = useState(false);
   const [selectedHarnessId, setSelectedHarnessId] = useState<string>();
   const [configuredSessionId, setConfiguredSessionId] = useState<string>();
@@ -140,7 +143,8 @@ export function RuntimesView() {
           </p>
         </div>
         {needsGateway && <GatewayBanner />}
-        {blockReason && <p className="notice">{blockReason}</p>}
+        {/* The banner already says the Gateway is missing. */}
+        {blockReason && !(needsGateway && !connected) && <p className="notice">{blockReason}</p>}
 
         <div className="harness-workspace">
           <aside className="harness-catalog" aria-label="Available agents">
@@ -178,10 +182,11 @@ export function RuntimesView() {
               }
               connected={connected}
               onDoctor={() => void doctorHarness(selectedHarness.id)}
+              dedicateBlocked={api.isDesktop === false ? "Change this on the desktop." : !projectId ? "Open a project first." : undefined}
               onDedicatedChange={(value) =>
-                value ? void dedicateHarness(selectedHarness.id) : void undedicateHarness()
+                say(value ? dedicateHarness(selectedHarness.id) : undedicateHarness())
               }
-              onConnect={() => void api.connectGateway()}
+              onConnect={() => say(api.connectGateway())}
               onSignIn={api.isDesktop === false ? undefined : () => setSignInId(selectedHarness.id)}
               onSpawn={() => void spawnHarness(selectedHarness.id)}
               onOpen={(id) => {
@@ -190,7 +195,7 @@ export function RuntimesView() {
               }}
               onStatus={(id) => {
                 setConfiguredSessionId(id);
-                void refreshHarnessStatus(id);
+                say(refreshHarnessStatus(id));
               }}
               onCancel={(id) => void cancelHarness(id)}
               onClose={(id) => void closeHarness(id)}
@@ -218,6 +223,7 @@ function HarnessDetail({
   canSpawnNow,
   connected,
   onDoctor,
+  dedicateBlocked,
   onDedicatedChange,
   onConnect,
   onSignIn,
@@ -236,6 +242,8 @@ function HarnessDetail({
   canSpawnNow: boolean;
   connected: boolean;
   onDoctor: () => void;
+  /** Why the project's agent cannot be changed here. */
+  dedicateBlocked?: string;
   onDedicatedChange: (value: boolean) => void;
   onConnect: () => void;
   /** Absent on a paired device: signing in runs programs on the host. */
@@ -281,6 +289,8 @@ function HarnessDetail({
         <div className="setting-control">
           <Switch
             checked={dedicated}
+            disabled={Boolean(dedicateBlocked)}
+            title={dedicateBlocked}
             onChange={onDedicatedChange}
             label={`Use ${harness.name} for this project`}
           />

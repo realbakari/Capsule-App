@@ -9,7 +9,7 @@ import { toWorkspaceRelative } from "./paths.js";
  * agent", …) advanced on Capsule's own lifecycle events and told you nothing
  * about the run.
  */
-const ACTIVITY_LABELS: Record<string, string> = {
+export const ACTIVITY_LABELS: Record<string, string> = {
   thinking: "Thinking",
   plan: "Planning",
   tool: "Running tools",

@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { formatUserError } from "../../lib/errors";
+import { captureOpener, returnFocus } from "../../lib/focus-return";
 import { highlightRuns } from "../../lib/palette";
 import { ArrowLeftIcon, ChevronRightIcon, SearchIcon, XIcon } from "./icons";
 
@@ -17,11 +18,13 @@ export interface SearchDialogItem {
   matches?: readonly number[];
   /** Selecting it changes what the dialog shows rather than closing it. */
   keepOpen?: boolean;
+  /** The row's full name, for its tooltip and a screen reader, when the label leaves something out. */
+  name?: string;
   onSelect: () => unknown;
 }
 
 /** Shared keyboard, focus and result geometry for command and file discovery. */
-export function SearchDialog({ title, placeholder, query, onQueryChange, items, status, error, onRetry, empty, onClose, selectLabel = "Open", className, onBack }: {
+export function SearchDialog({ title, placeholder, query, onQueryChange, items, status, error, onRetry, empty, onClose, selectLabel = "Open", className, onBack, summary }: {
   title: string;
   placeholder: string;
   query: string;
@@ -34,8 +37,10 @@ export function SearchDialog({ title, placeholder, query, onQueryChange, items, 
   onClose: () => void;
   selectLabel?: string;
   className?: string;
-  /** The way back from a nested page: a button in place of the search glyph, and Backspace in an empty field. */
+  /** The way back from a nested page: a button in place of the search glyph, Escape, and Backspace in an empty field. */
   onBack?: () => void;
+  /** What the list holds, at the end of the footer once nothing is pending. */
+  summary?: string;
 }) {
   const id = useId();
   const dialog = useRef<HTMLDivElement>(null);
@@ -51,14 +56,13 @@ export function SearchDialog({ title, placeholder, query, onQueryChange, items, 
 
   useEffect(() => {
     alive.current = true;
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
     const node = dialog.current;
+    const opener = captureOpener(node);
     input.current?.focus();
     return () => {
       alive.current = false;
       // Do not steal focus from a new dialog or a destination that focused itself.
-      if (previous?.isConnected && !previous.closest("[inert]") &&
-        (node?.contains(document.activeElement) || document.activeElement === document.body)) previous.focus();
+      returnFocus(opener, node);
     };
   }, []);
 
@@ -95,7 +99,7 @@ export function SearchDialog({ title, placeholder, query, onQueryChange, items, 
     <div ref={dialog} className={`palette search-dialog${className ? ` ${className}` : ""}`} role="dialog" aria-modal="true" aria-label={title} data-keymap-context="palette"
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing) return;
-        if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(); }
+        if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); if (onBack) { onBack(); input.current?.focus(); } else onClose(); }
         if (event.key !== "Tab") return;
         const controls = Array.from(dialog.current!.querySelectorAll<HTMLElement>('input:not(:disabled), button:not(:disabled):not([tabindex="-1"])'));
         const first = controls[0], last = controls.at(-1);
@@ -112,7 +116,7 @@ export function SearchDialog({ title, placeholder, query, onQueryChange, items, 
           onChange={(event) => { setActionError(undefined); onQueryChange(event.target.value); }}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing) return;
-            if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key) && !event.metaKey && !event.ctrlKey) {
+            if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key) && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
               event.preventDefault();
               if (!items.length) return;
               const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1
@@ -122,7 +126,7 @@ export function SearchDialog({ title, placeholder, query, onQueryChange, items, 
             if (event.key === "Enter" && items[index]) { event.preventDefault(); void select(items[index]!); }
             if (event.key === "Backspace" && !query && onBack) { event.preventDefault(); onBack(); }
           }} />
-        <button type="button" className="search-dialog-close" aria-label={`Close ${title.toLowerCase()}`} onClick={onClose}><XIcon size={15} /></button>
+        <button type="button" className="search-dialog-close" aria-label={`Close ${title.toLowerCase()}`} onClick={onClose}><XIcon size={16} /></button>
       </div>
       {(error || actionError) && <div className="search-dialog-feedback" role="alert">
         <span>{actionError ?? error}</span>
@@ -137,7 +141,8 @@ export function SearchDialog({ title, placeholder, query, onQueryChange, items, 
           <button type="button" role="option" id={`${id}-option-${itemIndex}`} tabIndex={-1}
             aria-selected={index === itemIndex} aria-disabled={Boolean(item.disabledReason) || busy}
             className={`search-dialog-item${index === itemIndex ? " active" : ""}`}
-            title={item.disabledReason ?? [item.label, item.detail].filter(Boolean).join(" — ")}
+            aria-label={item.name}
+            title={item.disabledReason ?? (`${item.label}${item.detail ?? ""}`.length > 72 ? item.name ?? [item.label, item.detail].filter(Boolean).join(" — ") : undefined)}
             onPointerDown={(event) => event.preventDefault()}
             onPointerMove={(event) => {
               // Scrolling and resizing can move a row beneath a stationary
@@ -156,8 +161,9 @@ export function SearchDialog({ title, placeholder, query, onQueryChange, items, 
         </div>)}
       </div>
       <div className="palette-hints">
-        <span aria-hidden><kbd>↑</kbd><kbd>↓</kbd> Navigate</span><span aria-hidden><kbd>Enter</kbd> {selectLabel}</span>{onBack && <span aria-hidden><kbd>⌫</kbd> Back</span>}<span aria-hidden><kbd>Esc</kbd> Close</span>
+        <span aria-hidden><kbd>↑</kbd><kbd>↓</kbd> Navigate</span><span aria-hidden><kbd>Enter</kbd> {selectLabel}</span><span aria-hidden><kbd>Esc</kbd> {onBack ? "Back" : "Close"}</span>
         {status && items.length > 0 && <span className="search-dialog-pending" role="status">{status}</span>}
+        {!status && summary && items.length > 0 && <span className="search-dialog-pending" role="status">{summary}</span>}
       </div>
     </div>
   </div>;

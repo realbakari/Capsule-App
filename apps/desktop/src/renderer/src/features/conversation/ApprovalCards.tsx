@@ -1,12 +1,16 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ApprovalRequest, Session } from "@capsule/shared";
 import { formatUserError } from "../../lib/errors";
 import { harnessDisplayName } from "../../lib/harness";
 import { useWorkspace } from "../../lib/workspace";
-import { AlwaysAllow } from "../customization/AlwaysAllow";
-import { ApprovalDetails, approvalPrompt, APPROVE_ONCE_UNAVAILABLE } from "../harness/ApprovalDetails";
+import { copyAnchor, type ActionMenuItem, type MenuAnchor } from "../../lib/action-menu";
+import { useWiderAnswers } from "../customization/AlwaysAllow";
+import { requestPlace, requestRisks, summarizeRequest } from "../../lib/request-summary";
+import { ApprovalDetails, APPROVE_ONCE_UNAVAILABLE, RequestSentence, requestReason, VisibleText } from "../harness/ApprovalDetails";
 import { QuestionCard } from "../questions/QuestionCard";
-import { ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, MoreHorizontalIcon, ShieldIcon } from "../shell/icons";
+import { useArrivalGuard } from "../harness/use-arrival-guard";
+import { ActionMenu } from "../shell/ActionMenu";
+import { AlertTriangleIcon, MoreHorizontalIcon } from "../shell/icons";
 import "./approval-cards.css";
 
 const focusComposer = () => document.querySelector<HTMLTextAreaElement>(".composer-dock textarea.composer-field")?.focus();
@@ -17,67 +21,46 @@ interface CardProps {
   onReply?: () => void;
 }
 
-/** The inbox lists every request. Chat reserves one place above the draft,
- * retaining question drafts and in-flight decisions when paging. */
-export function ApprovalCards({ requests, docked = false, ...props }: CardProps & {
-  requests: readonly ApprovalRequest[];
-  docked?: boolean;
-}) {
-  const [selected, select] = useState<string>();
-  const [collapsed, setCollapsed] = useState(false);
-  const dock = useRef<HTMLDivElement>(null);
-  const paging = useRef<"previous" | "next" | null>(null);
+/** Every request that waits, at the end of the conversation, in the order they arrived here. */
+export function ApprovalCards({ requests, ...props }: CardProps & { requests: readonly ApprovalRequest[] }) {
+  const list = useRef<HTMLDivElement>(null);
+  const seen = useRef<string[]>([]);
+  const answering = useRef(false);
+  /* A late one goes last, so the cards already here never move under the pointer. */
+  const known = seen.current.flatMap((id) => requests.find((item) => item.id === id) ?? []);
+  const shown = [...known, ...requests.filter((item) => !known.includes(item)).sort((left, right) => left.createdAt < right.createdAt ? -1 : 1)];
+  const ids = shown.map((item) => item.id).join("\n");
+  const guard = useArrivalGuard(ids);
   useLayoutEffect(() => {
-    if (!paging.current) return;
-    dock.current?.querySelector<HTMLButtonElement>(`.approval-slot:not([hidden]) [data-page="${paging.current}"]`)?.focus({ preventScroll: true });
-    paging.current = null;
-  }, [selected]);
-  if (!requests.length) return null;
-  const index = Math.max(0, requests.findIndex(item => item.id === selected));
-  const advance = (by: number) => {
-    paging.current = by < 0 ? "previous" : "next";
-    select(requests[(index + by + requests.length) % requests.length]!.id);
-  };
-  const controls = docked && <div className="approval-pager">
-    {requests.length > 1 && <>
-      <button type="button" data-page="previous" aria-label="Previous request" onClick={() => advance(-1)}><ChevronRightIcon size={15} /></button>
-      <span aria-live="polite">{index + 1} of {requests.length}</span>
-      <button type="button" data-page="next" aria-label="Next request" onClick={() => advance(1)}><ChevronRightIcon size={15} /></button>
-    </>}
-    <button type="button" aria-label={collapsed ? "Expand request" : "Collapse request"} aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>
-      {collapsed ? <ChevronUpIcon size={16} /> : <ChevronDownIcon size={16} />}
-    </button>
-  </div>;
-  return <div ref={dock} className={docked ? "conversation-requests approval-dock" : "conversation-requests"}>
-    {requests.map((request, i) => <div className="approval-slot" key={request.id} hidden={docked && index !== i}>
-      {request.details?.questions?.length ? <>
-        {docked && <div className="approval-heading"><strong>Question waiting</strong>{controls}</div>}
-        <div hidden={collapsed}><QuestionCard approval={request} compact={docked} /></div>
-      </> : <ApprovalCard {...props} approval={request} collapsed={collapsed}>{controls}</ApprovalCard>}
-    </div>)}
+    seen.current = ids.split("\n");
+    /* The answered card took the keyboard's place with it. The next card holds
+       it, not one of its buttons, so a repeated key answers nothing. */
+    if (answering.current && (!document.activeElement || document.activeElement === document.body)) {
+      list.current?.querySelector<HTMLElement>("[data-request]")?.focus({ preventScroll: true });
+    }
+    answering.current = false;
+  }, [ids]);
+  if (!shown.length) return null;
+  return <div ref={list} className="conversation-requests" {...guard}
+    onClick={() => { answering.current = true; }} onSubmit={() => { answering.current = true; }}>
+    {shown.map((request) => request.details?.questions?.length
+      ? <QuestionCard key={request.id} approval={request} />
+      : <ApprovalCard {...props} key={request.id} approval={request} />)}
   </div>;
 }
 
-function ApprovalCard({ approval, session, readOnly, onReply = focusComposer, children, collapsed }: CardProps & {
-  approval: ApprovalRequest;
-  children: ReactNode;
-  collapsed: boolean;
-}) {
-  const { api, harnesses } = useWorkspace();
+function ApprovalCard({ approval, session, readOnly, onReply = focusComposer }: CardProps & { approval: ApprovalRequest }) {
+  const { api, harnesses, projects } = useWorkspace();
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const [more, setMore] = useState(false);
-  const moreId = useId();
-  const trigger = useRef<HTMLButtonElement>(null);
+  const [menu, setMenu] = useState<{ anchor: MenuAnchor; keyboard: boolean }>();
   const failureNote = useRef<HTMLParagraphElement>(null);
+  const title = useId();
+  const wider = useWiderAnswers({ approval, projectId: session?.projectId, direct: !!session?.openclawSessionKey?.startsWith("direct:") });
   useEffect(() => {
     if (error) failureNote.current?.scrollIntoView({ block: "nearest" });
   }, [error]);
   const locked = useRef(false);
-  const options = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (more && !collapsed) options.current?.scrollIntoView({ block: "nearest" });
-  }, [more, collapsed]);
   const decide = async (label: string, send: () => Promise<unknown>) => {
     if (locked.current || readOnly) return;
     locked.current = true;
@@ -97,39 +80,39 @@ function ApprovalCard({ approval, session, readOnly, onReply = focusComposer, ch
     await api.resolveApproval(approval.id, "denied");
     if (reply) onReply();
   });
+  const place = requestPlace(session, projects?.find((project) => project.id === session?.projectId), api.homeDir);
+  const summary = summarizeRequest(approval, place);
+  const risks = requestRisks(approval, place);
+  const reasons = requestReason(approval, summary);
   const unavailable = approval.details?.canApproveOnce === false;
-  return <div className="conversation-approval" role="group" aria-label="Approval required"
-    onKeyDown={event => {
-      if (event.key === "Escape" && more) {
-        event.stopPropagation();
-        setMore(false);
-        trigger.current?.focus();
-      }
-    }}>
-    <div className="approval-heading">
-      <ShieldIcon size={17} aria-hidden />
-      <strong>{approvalPrompt(approval)}</strong>
-      <bdi>{harnessDisplayName(harnesses, approval.agentName, approval.agentName)}</bdi>
-      {children}
+  const items: ActionMenuItem[] = [...wider.items, { id: "reply", label: "Deny and reply", separatorBefore: wider.items.length > 0 }];
+  return <div className={`conversation-approval${risks.length ? " risky" : ""}`} role="group" aria-label="Approval required" aria-describedby={title} data-request tabIndex={-1}>
+    <div id={title} className="approval-heading">
+      {risks.length > 0 && <p className="approval-risk"><AlertTriangleIcon size={14} aria-hidden />{risks.join(" · ")}</p>}
+      <strong><RequestSentence summary={summary} /></strong>
     </div>
-    {!collapsed && <>
-      <div className="approval-body"><ApprovalDetails approval={approval} /></div>
-      {readOnly ? <p className="approval-readonly">This device can only read. Answer on the computer running Capsule.</p> :
-        <fieldset className="approval-decisions" disabled={!!busy}>
-          <div className="approval-buttons">
-            <span role="status">{busy}</span>
-            <button type="button" onClick={() => deny(false)}>Deny</button>
-            <button type="button" className="approval-once" disabled={unavailable} title={unavailable ? APPROVE_ONCE_UNAVAILABLE : undefined}
-              onClick={() => decide("Approving…", () => api.resolveApproval(approval.id, "approved_once"))}>Approve once</button>
-            <button type="button" ref={trigger} aria-controls={more ? moreId : undefined} aria-expanded={more} aria-label="More approval options" title="More approval options"
-              onClick={() => setMore(!more)}><MoreHorizontalIcon size={17} aria-hidden /></button>
-          </div>
-          {more && <div className="approval-more" id={moreId} ref={options}>
-            <button type="button" onClick={() => deny(true)}>Deny and reply</button>
-            <AlwaysAllow approval={approval} projectId={session?.projectId} direct={!!session?.openclawSessionKey?.startsWith("direct:")} decide={decide} />
-          </div>}
-          {error && <p ref={failureNote} role="alert" className="approval-error">{error}</p>}
-        </fieldset>}
-    </>}
+    <ApprovalDetails approval={approval} summary={summary} />
+    {error && <p ref={failureNote} role="alert" className="approval-error">{error}</p>}
+    <div className="approval-foot">
+    <p className="approval-asker"><bdi>{harnessDisplayName(harnesses, approval.agentName, approval.agentName)}</bdi>{reasons.map((text) => <span key={text}><VisibleText text={text} /></span>)}</p>
+    {readOnly
+      ? <p className="approval-readonly">This device can only read. Answer on the computer running Capsule.</p>
+      : <fieldset className="approval-buttons" disabled={!!busy}>
+        <span role="status">{busy}</span>
+        <button type="button" onClick={() => deny(false)}>Deny</button>
+        <button type="button" className="approval-once" disabled={unavailable} title={unavailable ? APPROVE_ONCE_UNAVAILABLE : undefined}
+          onClick={() => decide("Approving…", () => api.resolveApproval(approval.id, "approved_once"))}>Approve once</button>
+        <button type="button" className="approval-options" aria-label="More options" title="More options" aria-haspopup="menu" aria-expanded={!!menu}
+          onClick={(event) => setMenu({ anchor: copyAnchor(event.currentTarget.getBoundingClientRect()), keyboard: event.detail === 0 })}><MoreHorizontalIcon size={15} /></button>
+      </fieldset>}
+    </div>
+    {menu && <ActionMenu items={items} point={{ x: menu.anchor.right, y: menu.anchor.top }} anchor={menu.anchor} keyboard={menu.keyboard}
+      onClose={() => setMenu(undefined)}
+      onSelect={(id) => {
+        setMenu(undefined);
+        const answer = wider.choose(id);
+        if (answer) void decide(...answer);
+        else if (id === "reply") void deny(true);
+      }} />}
   </div>;
 }

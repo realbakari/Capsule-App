@@ -11,15 +11,9 @@ import { GitPullRequestIcon } from "./icons";
  * Lists read this session, by project. Opening a list asks GitHub (behind the
  * main process's own short cache); the count on the row shows only once a
  * list is known, so the sidebar never asks GitHub about every project at once.
+ * The list carries no reviews or checks; Review reads those for one at a time.
  */
 const known = new Map<string, GitPullRequest[]>();
-
-function status(pullRequest: GitPullRequest): { label: string; tone: string } {
-  if (pullRequest.isDraft) return { label: "Draft", tone: "draft" };
-  if (pullRequest.reviewDecision === "CHANGES_REQUESTED") return { label: "Changes requested", tone: "changes" };
-  if (pullRequest.reviewDecision === "APPROVED") return { label: "Approved", tone: "ready" };
-  return { label: "Ready", tone: "ready" };
-}
 
 /** A project's open pull requests, from its sidebar row. */
 export function ProjectPullRequests({ projectId, projectName }: { projectId: string; projectName: string }) {
@@ -35,6 +29,7 @@ export function ProjectPullRequests({ projectId, projectName }: { projectId: str
     if (!open) return;
     let current = true;
     setError(undefined);
+    panel.current?.focus({ preventScroll: true });
     void api.listPullRequests(projectId).then((result: { items?: GitPullRequest[]; error?: string }) => {
       if (!current) return;
       if (result.items) { known.set(projectId, result.items); setItems(result.items); }
@@ -76,16 +71,16 @@ export function ProjectPullRequests({ projectId, projectName }: { projectId: str
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => { event.stopPropagation(); setOpen((value) => !value); }}
     >
-      <GitPullRequestIcon size={13} />
+      <GitPullRequestIcon size={14} />
       {count ? <span className="project-pulls-count">{count}</span> : null}
     </button>
     {open && createPortal(
-      <div ref={panel} className="project-pulls-popover" style={position} role="dialog" aria-label={`Open pull requests in ${projectName}`}>
+      <div ref={panel} className="project-pulls-popover" style={position} role="dialog" tabIndex={-1} aria-label={`Open pull requests in ${projectName}`}>
         {!items && !error ? <p className="project-pulls-note">Loading pull requests…</p> : null}
         {error ? <p className="project-pulls-note">{error}</p> : null}
         {items && items.length === 0 && !error ? <p className="project-pulls-note">No open pull requests.</p> : null}
         {items?.map((pullRequest) => {
-          const state = status(pullRequest);
+          const state = pullRequest.isDraft ? { label: "Draft", tone: "draft" } : { label: "Open", tone: "ready" };
           return (
             <button key={pullRequest.number} type="button" className="project-pulls-row" onClick={() => show(pullRequest)}>
               <span className="project-pulls-title">{pullRequest.title}</span>
@@ -93,7 +88,6 @@ export function ProjectPullRequests({ projectId, projectName }: { projectId: str
                 <span className={`project-pulls-state is-${state.tone}`}><GitPullRequestIcon size={12} />{state.label}</span>
                 <span aria-hidden>·</span>
                 <span>#{pullRequest.number}</span>
-                {pullRequest.checks === "failure" ? <><span aria-hidden>·</span><span className="project-pulls-failing">Checks failing</span></> : null}
               </span>
             </button>
           );

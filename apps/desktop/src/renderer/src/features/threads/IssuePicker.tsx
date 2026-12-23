@@ -42,7 +42,7 @@ export function IssuePicker({ projectId, onClose }: { projectId: string; onClose
         label: `#${issue.number} ${issue.title}`,
         detail: [issue.labels.join(", "), issueBranchName(issue)].filter(Boolean).join(" · "),
         group: project ? `Open issues · ${project.name}` : "Open issues",
-        icon: <GitBranchIcon size={15} />,
+        icon: <GitBranchIcon size={16} />,
         onSelect: () => start(issue),
       }));
   }, [listing, query, project, start]);

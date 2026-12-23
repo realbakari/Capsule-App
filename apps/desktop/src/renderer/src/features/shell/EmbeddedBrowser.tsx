@@ -3,6 +3,7 @@ import { useWorkspace } from "../../lib/workspace";
 import { useToasts } from "../../lib/toasts";
 import { formatUserError } from "../../lib/errors";
 import { BROWSER_FIND_EVENT } from "../../lib/browser-find";
+import { TabNavigations } from "../../lib/browser-tabs";
 import { BrowserFindBar } from "./BrowserFindBar";
 import { useCallback, useContext, useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
@@ -158,6 +159,10 @@ export function EmbeddedBrowser({
    */
   const [tabs, setTabs] = useState<BrowserTab[]>(() => [{ id: newTabId(), url: initialUrl ?? "", title: "" }]);
   const [activeTab, setActiveTab] = useState(() => tabs[0]!.id);
+  const front = useRef(activeTab);
+  front.current = activeTab;
+  const navigations = useRef(new TabNavigations()).current;
+  const patchTab = useCallback((id: string, patch: Partial<BrowserTab>) => setTabs((current) => current.map((tab) => tab.id === id ? { ...tab, ...patch } : tab)), []);
   const headSlot = useContext(InspectorHeadSlot);
   const [deviceId, setDeviceId] = useState<BrowserDeviceId>("responsive");
   const [deviceMenuOpen, setDeviceMenuOpen] = useState(false);
@@ -172,6 +177,8 @@ export function EmbeddedBrowser({
   const [canGoBack, setCanGoBack] = useState(false);
   const [canGoForward, setCanGoForward] = useState(false);
   const [error, setError] = useState<string>();
+  /* The address that did not load, which never became the page's own; Reload asks for it again. */
+  const [failedUrl, setFailedUrl] = useState<string>();
   const [pickActive, setPickActive] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [devToolsOpen, setDevToolsOpen] = useState(false);
@@ -271,25 +278,38 @@ export function EmbeddedBrowser({
     };
   }, [moreMenuOpen]);
 
+  const loadPage = useCallback((view: WebviewTag, url: string) => {
+    void view.loadURL(url).catch((error) => {
+      const reason = formatUserError(error);
+      // Another load took this one's place, here or in another tab: nothing failed.
+      if (/ERR_ABORTED|\(-3\)/.test(reason) || normalizedBrowserUrl(publishedAddress.current) !== url) return;
+      setFailedUrl(url);
+      setError(describeLoadFailure(/ERR_[A-Z0-9_]+/.exec(reason)?.[0] ?? reason, url));
+    });
+  }, []);
+
   useEffect(() => {
     if (address === publishedAddress.current) return;
     publishedAddress.current = address;
     const next = normalizedBrowserUrl(address);
     if (!next || next === currentUrl) return;
     setError(undefined);
-    if (webviewRef.current) void webviewRef.current.loadURL(next).catch((error) => setError(formatUserError(error)));
-    else { setGuestUrl(next); setCurrentUrl(next); }
-  }, [address, currentUrl]);
+    if (webviewRef.current) loadPage(webviewRef.current, next);
+    else { setGuestUrl(next); setCurrentUrl(next); patchTab(front.current, { url: next }); }
+  }, [address, currentUrl, loadPage, patchTab]);
 
   const rememberCurrentPage = () => {
     const view = webviewRef.current;
     if (!view) return;
     const url = view.getURL();
     if (!normalizedBrowserUrl(url)) return;
-    setPageTitle(view.getTitle().trim() || undefined);
+    const title = view.getTitle().trim();
+    const owner = navigations.owner(front.current);
+    if (owner === front.current) setPageTitle(title || undefined);
+    if (title) patchTab(owner, { title });
     const entry: BrowserRecent = {
       url,
-      title: view.getTitle().trim() || new URL(url).hostname,
+      title: title || new URL(url).hostname,
       lastUsedAt: new Date().toISOString(),
     };
     setRecents((current) => {
@@ -322,6 +342,7 @@ export function EmbeddedBrowser({
     const view = mountedView;
     if (!view) return undefined;
     const started = () => {
+      setFailedUrl(undefined);
       setPickActive(false);
       setLoading(true);
       setError(undefined);
@@ -331,11 +352,16 @@ export function EmbeddedBrowser({
       syncNavigation();
       rememberCurrentPage();
     };
+    const began = (event: Event) => {
+      const detail = event as Event & { url?: string; isMainFrame?: boolean };
+      if (detail.url && detail.isMainFrame !== false) navigations.started(detail.url, front.current);
+    };
     const navigated = (event: Event) => {
       const next = (event as Event & { url?: string }).url;
       if (next && (event as Event & { isMainFrame?: boolean }).isMainFrame !== false) {
-        setCurrentUrl(next);
-        publishAddress(next);
+        const owner = navigations.committed(front.current);
+        patchTab(owner, { url: next });
+        if (owner === front.current) { setCurrentUrl(next); publishAddress(next); }
       }
       syncNavigation();
     };
@@ -343,9 +369,11 @@ export function EmbeddedBrowser({
       const detail = event as Event & { errorCode?: number; errorDescription?: string; isMainFrame?: boolean };
       if (detail.errorCode === -3 || detail.isMainFrame === false) return;
       setLoading(false);
-      setError(describeLoadFailure(detail.errorDescription, (event as Event & { validatedURL?: string }).validatedURL || view.getURL()));
+      const url = (event as Event & { validatedURL?: string }).validatedURL || view.getURL();
+      setFailedUrl(normalizedBrowserUrl(url) || undefined);
+      setError(describeLoadFailure(detail.errorDescription, url));
     };
-    const crashed = () => { setLoading(false); setReady(false); setError("The page process stopped. Reload to recover it."); };
+    const crashed = () => { setFailedUrl(undefined); setLoading(false); setReady(false); setError("The page process stopped. Reload to recover it."); };
     view.addEventListener("render-process-gone", crashed);
     view.addEventListener("did-start-loading", started);
     view.addEventListener("did-stop-loading", stopped);
@@ -365,6 +393,7 @@ export function EmbeddedBrowser({
     const onReady = () => register(true);
     view.addEventListener("dom-ready", onReady);
     register();
+    view.addEventListener("did-start-navigation", began);
     view.addEventListener("did-navigate", navigated);
     view.addEventListener("did-navigate-in-page", navigated);
     view.addEventListener("page-title-updated", rememberCurrentPage);
@@ -376,18 +405,16 @@ export function EmbeddedBrowser({
       view.removeEventListener("dom-ready", onReady);
       setReady(false);
       void api.registerBrowserView?.(undefined, ownerId).catch(() => undefined);
+      navigations.reset();
+      view.removeEventListener("did-start-navigation", began);
       view.removeEventListener("did-navigate", navigated);
       view.removeEventListener("did-navigate-in-page", navigated);
       view.removeEventListener("page-title-updated", rememberCurrentPage);
       view.removeEventListener("did-fail-load", failed);
     };
-  }, [mountedView, api, publishAddress, ownerId]);
+  }, [mountedView, api, publishAddress, ownerId, navigations, patchTab]);
 
-  useEffect(() => {
-    setTabs((current) => current.map((tab) => tab.id === activeTab ? { ...tab, url: currentUrl ?? "", title: pageTitle ?? (currentUrl ? tab.title : "") } : tab));
-  }, [activeTab, currentUrl, pageTitle]);
-
-  /* "Send selection to thread": the page's selected text and where it came from. The guest keeps its selection while the palette has focus. */
+  /* "Send selection to conversation": the page's selected text and where it came from. The guest keeps its selection while the palette has focus. */
   const attachRef = useRef(attachContext);
   attachRef.current = attachContext;
   const readPageSelection = useCallback(async () => {
@@ -409,7 +436,7 @@ export function EmbeddedBrowser({
       const rect = view.getBoundingClientRect();
       void showNativeContextMenu([
         { id: "copy", label: "Copy" },
-        { id: "send", label: "Send selection to thread" },
+        { id: "send", label: "Send selection to conversation" },
       ], { x: rect.left + params.x, y: rect.top + params.y }).then((picked) => {
         if (picked === "copy") void navigator.clipboard.writeText(text);
         if (picked === "send") void attachRef.current(selectionContext({ origin: "browser", text, url: view.getURL(), title: view.getTitle() }));
@@ -422,6 +449,7 @@ export function EmbeddedBrowser({
 
   const showTab = (tab: BrowserTab) => {
     setActiveTab(tab.id);
+    front.current = tab.id;
     setPageTitle(tab.title || undefined);
     setError(undefined);
     if (tab.url) navigate(tab.url);
@@ -449,8 +477,9 @@ export function EmbeddedBrowser({
     }
     setError(undefined);
     publishAddress(next);
-    if (webviewRef.current) void webviewRef.current.loadURL(next).catch((error) => setError(formatUserError(error)));
-    else { setGuestUrl(next); setCurrentUrl(next); }
+    navigations.request(front.current, next);
+    if (webviewRef.current) loadPage(webviewRef.current, next);
+    else { setGuestUrl(next); setCurrentUrl(next); patchTab(front.current, { url: next }); }
   };
 
   const cancelPick = useCallback(() => {
@@ -616,13 +645,13 @@ export function EmbeddedBrowser({
         {tabs.map((tab) => (
           <span key={tab.id} className="browser-head-tab" role="presentation" data-active={tab.id === activeTab || undefined}>
             <button type="button" role="tab" aria-selected={tab.id === activeTab} className="browser-tab-select" title={tab.url || "New tab"} onClick={() => { if (tab.id !== activeTab) showTab(tab); }}>
-              <GlobeIcon size={13} />
+              <GlobeIcon size={14} />
               <span className="truncate">{tabLabel(tab)}</span>
             </button>
-            <button type="button" className="browser-tab-close" aria-label={`Close ${tabLabel(tab)}`} title="Close tab" onClick={() => closeTab(tab.id)}><XIcon size={11} /></button>
+            <button type="button" className="browser-tab-close" aria-label={`Close ${tabLabel(tab)}`} title="Close tab" onClick={() => closeTab(tab.id)}><XIcon size={12} /></button>
           </span>
         ))}
-        <button type="button" className="icon-btn browser-tab-new" aria-label="New tab" title="New tab" onClick={openTab}><PlusIcon size={13} /></button>
+        <button type="button" className="icon-btn browser-tab-new" aria-label="New tab" title="New tab" onClick={openTab}><PlusIcon size={14} /></button>
       </div>
         <div className="preview-actions-cluster">
         <BrowserControls allowed={agentControl} disabled={!ownerId || controlBusy || browserCapability.state === "unavailable"}
@@ -738,7 +767,7 @@ export function EmbeddedBrowser({
                     onClick={handleZoomOut}
                     disabled={zoomFactor <= 0.5}
                   >
-                    <MinusIcon size={11} />
+                    <MinusIcon size={12} />
                   </button>
                   <button
                     type="button"
@@ -758,7 +787,7 @@ export function EmbeddedBrowser({
                     onClick={handleZoomIn}
                     disabled={zoomFactor >= 3.0}
                   >
-                    <PlusIcon size={11} />
+                    <PlusIcon size={12} />
                   </button>
                 </div>
               </div>
@@ -825,7 +854,7 @@ export function EmbeddedBrowser({
             disabled={!currentUrl}
             onClick={() => (loading ? webviewRef.current?.stop() : webviewRef.current?.reload())}
           >
-            <RefreshIcon size={13} className={loading ? "preview-spin-icon" : ""} />
+            <RefreshIcon size={14} className={loading ? "preview-spin-icon" : ""} />
           </button>
         </div>
 
@@ -869,7 +898,7 @@ export function EmbeddedBrowser({
         {loading && <div className="preview-loading-bar" />}
       </div>
 
-      {error ? <div className="browser-error" role="alert"><span>{error}</span>{currentUrl && <button type="button" className="chip" onClick={() => navigate(currentUrl)}>Reload</button>}</div> : null}
+      {error ? <div className="browser-error" role="alert"><span>{error}</span>{(failedUrl ?? currentUrl) && <button type="button" className="chip" onClick={() => navigate((failedUrl ?? currentUrl)!)}>Reload</button>}</div> : null}
 
       {finding && currentUrl ? <BrowserFindBar view={mountedView} onClose={() => { setFinding(false); mountedView?.focus(); }} /> : null}
       {currentUrl ? (

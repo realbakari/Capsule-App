@@ -5,6 +5,7 @@ import {
   estimateMenuSize,
   nextSelectableIndex,
   placeActionMenu,
+  scrollMovesAnchor,
   selectableMenuItems,
   typeaheadMenuIndex,
 } from "./action-menu.js";
@@ -15,7 +16,6 @@ describe("buildSessionActionMenuItems", () => {
     expect(items.map((item) => item.id)).toEqual([
       "rename",
       "pin",
-      "generate-title",
       "copy-markdown",
       "archive",
       "delete",
@@ -25,7 +25,6 @@ describe("buildSessionActionMenuItems", () => {
     ).toEqual([
       "rename",
       "pin",
-      "generate-title",
       "copy-markdown",
       "open-folder",
       "copy-path",
@@ -163,4 +162,13 @@ describe("placeActionMenu", () => {
     expect(size.width).toBeGreaterThan(160);
     expect(size.height).toBeGreaterThan(100);
   });
+});
+
+it("closes for a scroll that moves its trigger, not for one elsewhere", () => {
+  const transcript = { left: 264, right: 1000, top: 52, bottom: 700 };
+  const anchor = { left: 200, right: 220, top: 100, bottom: 120 };
+  expect(scrollMovesAnchor(transcript, { x: 210, y: 130 }, anchor as never)).toBe(false);
+  expect(scrollMovesAnchor({ left: 0, right: 264, top: 52, bottom: 700 }, { x: 210, y: 130 }, anchor as never)).toBe(true);
+  expect(scrollMovesAnchor(transcript, { x: 400, y: 300 })).toBe(true);
+  expect(scrollMovesAnchor(undefined, { x: 0, y: 0 })).toBe(true);
 });

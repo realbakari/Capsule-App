@@ -23,6 +23,24 @@ import { ALERT_MARKER, ALERT_PREFIX, TASK_MARKER, firstInline, markdownRuns, tok
  */
 
 /** One occurrence of the query, located in a message's rendered blocks. */
+/** The match find is on: a whole one once chosen, or only its message when a search hit opened find. */
+export type FindTarget = Pick<FindMatch, "messageId"> & Partial<Pick<FindMatch, "segment" | "start">>;
+
+/**
+ * Where the chosen match is now. Older messages and streamed text add matches
+ * around it, so its number moves while the match does not. A message that is
+ * not loaded yet falls back until it is.
+ */
+export function targetIndex(matches: readonly FindMatch[], target: FindTarget | undefined, fallback: number): number {
+  const last = Math.max(0, matches.length - 1);
+  if (!target) return Math.min(fallback, last);
+  const exact = target.start === undefined ? -1
+    : matches.findIndex((match) => match.messageId === target.messageId && match.segment === target.segment && match.start === target.start);
+  if (exact >= 0) return exact;
+  const inMessage = matches.findIndex((match) => match.messageId === target.messageId);
+  return inMessage >= 0 ? inMessage : Math.min(fallback, last);
+}
+
 export interface FindMatch {
   turnId: string;
   messageId: string;

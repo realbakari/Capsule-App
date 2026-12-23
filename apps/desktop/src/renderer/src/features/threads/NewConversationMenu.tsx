@@ -40,9 +40,9 @@ export function NewConversationButton({ onNew }: { onNew: () => void }) {
   return (
     <>
       <button type="button" className="icon-btn sidebar-new" aria-label={label}
-        title={`${label}\nRight-click for a temporary one or one from a GitHub issue`}
+        title={label}
         onClick={onNew} onContextMenu={(event) => void openMenu(event)}>
-        <SquarePenIcon size={15} />
+        <SquarePenIcon size={16} />
       </button>
       {menu && (
         <ActionMenu items={items} point={menu} keyboard={menu.keyboard} onClose={() => setMenu(undefined)} onSelect={pick} />

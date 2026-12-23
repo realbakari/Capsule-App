@@ -6,8 +6,8 @@ export const SLOW_REQUEST_MS = 8_000;
  * or that show their own progress. A notice for them would be noise.
  */
 const WAITS_ON_PERSON = new Set([
-  "on", "pickDirectory", "pickFiles", "showContextMenu", "addOpenInApp", "listenPetCommand", "finishPetCommand",
-  "startDictation", "finishDictation", "checkForUpdates", "downloadUpdate", "installUpdate", "rendererReady",
+  "on", "pickDirectory", "pickFiles", "showContextMenu", "addOpenInApp",
+  "startDictation", "finishDictation", "checkForUpdates", "usageSummary", "downloadUpdate", "installUpdate", "rendererReady",
 ]);
 
 /*
@@ -25,8 +25,8 @@ const BACKGROUND = new Set(["gitStatus"]);
 const WAITING_ON: ReadonlyArray<readonly [RegExp, string]> = [
   [/^git|Branch|Commit|Hunk|turnDiff|Worktree|sourceControl/, "Git"],
   [/PullRequest|Github/, "GitHub"],
-  [/Harness|^sendMessage$|^startRun$|^stopRun$|Approval|AgentQuestion|^listAgents$/, "the agent"],
-  [/Session|Message|Run|Artifact|FollowUps|regenerateTitle|Verification/, "the conversation"],
+  [/Harness|^sendMessage$|^stopRun$|Approval|AgentQuestion|^listAgents$/, "the agent"],
+  [/Session|Message|Run|Artifact|FollowUps|Verification/, "the conversation"],
   [/Gateway|^getStatus$|Subsystem/, "the Gateway"],
   [/Browser/, "the browser"],
   [/Simulator/, "the simulator"],

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { parsePermissionRule, type PermissionList, type Provenance } from "@capsule/shared";
 import { shortConfigPath } from "../../lib/config-view";
 import { formatUserError } from "../../lib/errors";
+import { FoldedSection } from "../settings/controls";
 import { useWorkspace } from "../../lib/workspace";
 import "./customization.css";
 
@@ -56,12 +57,8 @@ export function PermissionRulesCard() {
   }
 
   return (
-    <div className="card permission-rules">
-      <details>
-        <summary>
-          <h3>Permission rules</h3>
-          <span className="permission-rules-count">{diagnostics?.safeMode ? "Off in safe mode" : total === 0 ? "None" : `${total} ${total === 1 ? "rule" : "rules"}`}</span>
-        </summary>
+    <FoldedSection title="Permission rules" summary={diagnostics?.safeMode ? "Off in safe mode" : total === 0 ? "None" : `${total} ${total === 1 ? "rule" : "rules"}`}>
+      <div className="card permission-rules">
         <p className="muted">
           Rules answer an agent's permission requests before they reach you, for every agent Capsule drives. Deny wins over ask, and ask over allow.
           Each answer is noted in the turn's work log.
@@ -125,7 +122,7 @@ export function PermissionRulesCard() {
           </form>
         )}
         {error && <div className="notice" role="alert">{error}</div>}
-      </details>
-    </div>
+      </div>
+    </FoldedSection>
   );
 }

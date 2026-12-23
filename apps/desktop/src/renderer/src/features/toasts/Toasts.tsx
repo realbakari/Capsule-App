@@ -66,6 +66,11 @@ export function Toasts() {
     }, EXIT_MS);
     exits.current.add(timer);
   }, [toasts]);
+  /* A toast that goes while it holds focus or the pointer sends no blur or leave, and would hold the others' timers for good. */
+  const stack = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (stack.current && !stack.current.matches(":hover") && !stack.current.contains(document.activeElement)) setEngaged(false);
+  }, [toasts, leaving]);
   useEffect(() => () => { for (const timer of exits.current) clearTimeout(timer); }, []);
 
   useEffect(() => {
@@ -84,6 +89,7 @@ export function Toasts() {
 
   return (
     <section
+      ref={stack}
       className="toast-stack"
       aria-label="Notifications"
       onPointerEnter={() => setEngaged(true)}

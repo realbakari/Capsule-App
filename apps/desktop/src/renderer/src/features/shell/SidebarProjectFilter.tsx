@@ -82,10 +82,10 @@ export function ProjectFilterSummary({ projects, onOpen, onClear }: {
   const names = projects.map((p) => p.name).join(", ");
   return <div className="sidebar-project-summary">
     <button type="button" onClick={onOpen} aria-label={`Filter projects, showing ${names}`} title={names}>
-      <FolderIcon size={15} />
+      <FolderIcon size={16} />
       <span className="truncate">{projects.length === 1 ? names : `${projects.length} projects`}</span>
       <ChevronDownIcon size={12} />
     </button>
-    <button type="button" aria-label="Clear project filter" title="Show all projects" onClick={onClear}><XIcon size={13} /></button>
+    <button type="button" aria-label="Clear project filter" title="Show all projects" onClick={onClear}><XIcon size={14} /></button>
   </div>;
 }

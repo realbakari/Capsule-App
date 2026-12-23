@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
+import { openPullRequest } from "../../lib/pull-requests";
 import type { GitChange, GitCommitScope, GitStatus } from "@capsule/shared";
 
 import { useWorkspace } from "../../lib/workspace";
 import { commitPlan, plural, pushBlocked, syncState, type SyncState } from "../../lib/git-plan";
-import { ArrowDownIcon, ArrowUpIcon, ChevronDownIcon, CloudUploadIcon, GitCommitIcon, GitPullRequestIcon } from "./icons";
+import { ArrowDownIcon, ArrowUpIcon, CheckIcon, ChevronDownIcon, CloudUploadIcon, GitCommitIcon, GitPullRequestIcon } from "./icons";
 import { HeaderPopover } from "./HeaderPopover";
 import { useGitActions, type GitRunner } from "./use-git-actions";
 
@@ -95,27 +96,27 @@ export function CommitControl({ startOpen = false }: { startOpen?: boolean }) {
         aria-expanded={open}
         title={triggerTitle(git, sync)}
       >
-        {sync.kind === "behind" && !git.dirty ? <ArrowDownIcon size={14} /> : <CloudUploadIcon size={14} />}
+        {git.dirty ? <CloudUploadIcon size={14} /> : sync.kind === "behind" ? <ArrowDownIcon size={14} /> : sync.kind === "synced" ? <CheckIcon size={14} /> : <CloudUploadIcon size={14} />}
         <span>{triggerLabel(git, sync)}</span>
         <ChevronDownIcon size={12} />
       </button>
       {open && (
         <HeaderPopover anchor={anchor} label="Commit changes" className="commit-menu" onClose={() => setOpen(false)}>
-          <textarea
+          {plan.kind !== "clean" ? <textarea
             className="commit-menu-message"
             placeholder="Commit message"
             aria-label="Commit message"
             title="The first line is the subject. ⌘Return commits."
             rows={2}
             value={message}
-            disabled={plan.kind === "clean" || Boolean(busy)}
+            disabled={Boolean(busy)}
             onChange={(event) => setMessage(event.target.value)}
             onKeyDown={(event) => {
               if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
               event.preventDefault();
               commit();
             }}
-          />
+          /> : null}
           {plan.kind === "staged" && plan.count < git.files.length ? (
             <p className="commit-menu-note">Only staged changes are committed. The rest stay in the working tree.</p>
           ) : null}
@@ -132,6 +133,7 @@ export function CommitControl({ startOpen = false }: { startOpen?: boolean }) {
               <FileChecks heading="Untracked" files={plan.untracked} excluded={excluded} disabled={Boolean(busy)} onToggle={toggle} />
             </div>
           ) : null}
+          {plan.kind !== "clean" ? <>
           <button type="button" disabled={!ready} onClick={commit}>
             <GitCommitIcon size={14} />
             {commitLabel}
@@ -145,6 +147,7 @@ export function CommitControl({ startOpen = false }: { startOpen?: boolean }) {
             <CloudUploadIcon size={14} />
             {sync.kind === "publish" ? "Commit and publish" : "Commit and push"}
           </button>
+          </> : null}
           {sync.kind === "behind" ? (
             <button type="button" disabled={Boolean(busy)} onClick={() => void runner("Pulling…", close)(() => gitPull("ff-only"))}>
               <ArrowDownIcon size={14} />
@@ -174,11 +177,11 @@ export function CommitControl({ startOpen = false }: { startOpen?: boolean }) {
           {blocked && sync.kind !== "synced" ? <p className="commit-menu-note">{blocked}</p> : null}
           {/* Only where `gh` can actually open one: the alternative is a
               button that exists to explain why it does not work. */}
-          {git.ghAvailable && !git.pullRequest && (
+          {git.ghAvailable && !openPullRequest(git.pullRequest) && (
             <button
               type="button"
               disabled={Boolean(busy)}
-              onClick={() => void actions.createPullRequest(text || undefined, runner("Opening pull request…", finished))}
+              onClick={() => void actions.createPullRequest((plan.kind !== "clean" && text) || undefined, runner("Opening pull request…", finished))}
             >
               <GitPullRequestIcon size={14} />
               Create pull request
@@ -186,7 +189,7 @@ export function CommitControl({ startOpen = false }: { startOpen?: boolean }) {
           )}
           {git.pullRequest && (
             <div className="commit-menu-note">
-              Pull request #{git.pullRequest.number} is open.
+              Pull request #{git.pullRequest.number} is {git.pullRequest.state.toLowerCase()}.
             </div>
           )}
           {busy ? <p className="commit-menu-status" role="status">{busy}</p> : null}
@@ -219,13 +222,14 @@ function FileChecks({ heading, files, excluded, disabled, onToggle }: {
 }
 
 function triggerLabel(git: GitStatus, sync: SyncState): string {
-  if (git.dirty) return "Commit & push";
+  if (git.dirty) return sync.kind === "no-remote" || sync.kind === "detached" ? "Commit" : "Commit & push";
   switch (sync.kind) {
     case "behind": return `Pull ${plural(sync.behind, "commit")}`;
     case "ahead": return `Push ${plural(sync.ahead, "commit")}`;
     case "diverged": return "Pull & push";
     case "publish": return "Publish branch";
-    default: return "Commit & push";
+    case "synced": return "Up to date";
+    default: return "Nothing to commit";
   }
 }
 
@@ -236,6 +240,7 @@ function triggerTitle(git: GitStatus, sync: SyncState): string {
     case "ahead": return `${plural(sync.ahead, "commit")} to push`;
     case "diverged": return `${sync.ahead} ahead of ${sync.upstream}, ${sync.behind} behind`;
     case "publish": return `This branch is not on ${sync.remote} yet`;
+    case "synced": return `Nothing to commit, and ${sync.upstream} has every commit.`;
     default: return "Nothing to commit. The working tree is clean.";
   }
 }
