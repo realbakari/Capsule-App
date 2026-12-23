@@ -24,6 +24,7 @@ export async function runSidebarNavigationRegressions(host: HTMLElement, base: R
   const previous = window.testWorkspace;
   const saved = KEYS.map((key) => localStorage.getItem(key));
   for (const key of KEYS) localStorage.removeItem(key);
+  localStorage.setItem(SIDEBAR_GROUPING_KEY, "project");
   const root = createRoot(host);
   const calls: string[] = [];
   const notices: string[] = [];

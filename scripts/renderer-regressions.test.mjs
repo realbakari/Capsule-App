@@ -6,7 +6,7 @@ import { build } from "esbuild";
 import { expect, it } from "vitest";
 import { resolveElectronBinary } from "./electron-path.mjs";
 
-it("keeps renderer interactions recoverable and companion motion accessible", { timeout: 180_000 }, async () => {
+it("keeps renderer interactions recoverable", { timeout: 180_000 }, async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "capsule-renderer-regressions-"));
   try {
     const bundle = await build({
@@ -21,11 +21,10 @@ it("keeps renderer interactions recoverable and companion motion accessible", { 
     });
     const script = path.join(directory, "test.js");
     await writeFile(script, bundle.outputFiles[0].text);
-    const petStyles = await readFile("apps/desktop/src/renderer/src/features/pet/pet.css", "utf8");
     const composerStyles = (await readFile("packages/ui/src/tokens.css", "utf8")) + (await readFile("apps/desktop/src/renderer/src/styles.css", "utf8")).replace('@import "@capsule/ui/tokens.css";', "") + (await readFile("apps/desktop/src/renderer/src/features/open-in/open-in.css", "utf8")) + (await readFile("apps/desktop/src/renderer/src/features/channels/channels.css", "utf8")) + (await readFile("apps/desktop/src/renderer/src/features/landing/landing.css", "utf8")) + (await readFile("apps/desktop/src/renderer/src/features/review/review.css", "utf8")) + (await readFile("apps/desktop/src/renderer/src/features/conversation/plan-mode.css", "utf8")) + (await readFile("apps/desktop/src/renderer/src/features/conversation/turn-minimap.css", "utf8")) + (await readFile("apps/desktop/src/renderer/src/features/appearance/backdrop.css", "utf8")) + (await readFile("apps/desktop/src/renderer/src/features/toasts/toasts.css", "utf8"));
     const panelStyles = await Promise.all(["conversation/approval-cards", "conversation/stash-panel", "shell/sidebar-project-filter"].map(name =>
       readFile(`apps/desktop/src/renderer/src/features/${name}.css`, "utf8")));
-    await writeFile(path.join(directory, "index.html"), '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src \'self\' data:"><style id="pet-test-styles">' + petStyles + '</style><style id="composer-test-styles" media="not all">' + composerStyles + panelStyles.join("\n") + '</style><div id="root"></div>');
+    await writeFile(path.join(directory, "index.html"), '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src \'self\' data:"><style id="composer-test-styles" media="not all">' + composerStyles + panelStyles.join("\n") + '</style><div id="root"></div>');
     const env = { ...process.env };
     delete env.ELECTRON_RUN_AS_NODE;
     const result = await new Promise((resolve, reject) => {
@@ -45,8 +44,6 @@ it("keeps renderer interactions recoverable and companion motion accessible", { 
       child.on("exit", (code, signal) => { clearTimeout(timer); resolve({ code, output: `${output}\nExit signal: ${signal ?? "none"}` }); });
     });
     expect(result.code, result.output).toBe(0);
-    expect(result.output).toContain("Companion regressions passed (reduce)");
-    expect(result.output).toContain("Companion regressions passed (no-preference)");
     expect(result.output).toContain("Board regressions passed");
     expect(result.output).toContain("Best-of-N regressions passed");
     expect(result.output).toContain("Feature review regressions passed");

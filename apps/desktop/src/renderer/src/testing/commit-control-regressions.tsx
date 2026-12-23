@@ -2,6 +2,7 @@ import { createRoot } from "react-dom/client";
 import type { GitCommitScope, GitStatus } from "@capsule/shared";
 import type { ConfirmState } from "../lib/workspace";
 import { CommitControl } from "../features/shell/CommitControl";
+import { ReviewGitActions } from "../features/shell/ReviewGitActions";
 import { Palette } from "../features/shell/Palette";
 import { OPEN_GIT_MENU_EVENT } from "../lib/git-palette";
 
@@ -95,6 +96,35 @@ export async function runCommitControlRegressions(host: HTMLElement) {
     await until(() => calls.some(([name, mode]) => name === "pull" && mode === "ff-only"));
     root.unmount();
 
+    // Clean and level with its remote: the button says so, and the menu has no commit form to fill in.
+    calls.length = 0;
+    root = await show({ ...base, dirty: false, changed: 0, files: [], ghAvailable: true });
+    assert(host.querySelector(".session-details-action")?.textContent === "Up to date", `A clean, synced branch says ${host.querySelector(".session-details-action")?.textContent}`);
+    assert(!document.querySelector(".commit-menu textarea") && !menuButton("Commit"), "A clean tree offers a commit");
+    menuButton("Create pull request")!.click();
+    await until(() => calls.some(([name]) => name === "pr"));
+    root.unmount();
+
+    // Clean with nowhere to push: there is no remote to be level with.
+    root = await show({ ...base, dirty: false, changed: 0, files: [], upstream: undefined, pushRemote: undefined });
+    assert(host.querySelector(".session-details-action")?.textContent === "Nothing to commit", "A branch without a remote claims to be up to date or offers a push");
+    root.unmount();
+
+    // Changes with nowhere to push them can only be committed; so can a detached head's.
+    for (const nowhere of [{ upstream: undefined, pushRemote: undefined }, { branch: "HEAD", upstream: undefined }]) {
+      root = await show({ ...base, ...nowhere });
+      assert(host.querySelector(".session-details-action")?.textContent === "Commit", `A branch that cannot be pushed offers ${host.querySelector(".session-details-action")?.textContent}`);
+      root.unmount();
+    }
+
+    // A merged pull request is not open, and does not stop the next one.
+    calls.length = 0;
+    const merged = { number: 41, title: "Earlier work", url: "https://github.com/example/repo/pull/41", isDraft: false, state: "MERGED" };
+    root = await show({ ...base, dirty: false, files: [], ahead: 1, ghAvailable: true, pullRequest: merged });
+    assert(menuButton("Create pull request"), "A merged pull request blocks creating the next one");
+    assert(!document.querySelector(".commit-menu")?.textContent?.includes("#41 is open"), "A merged pull request is called open");
+    root.unmount();
+
     // Diverged: rebase is offered by name.
     calls.length = 0;
     root = await show({ ...base, dirty: false, files: [], ahead: 1, behind: 1 });
@@ -121,6 +151,60 @@ export async function runCommitControlRegressions(host: HTMLElement) {
     root.unmount();
     return "Commit control regressions passed";
   } finally {
+    (window as unknown as { testWorkspace?: unknown }).testWorkspace = previous;
+  }
+}
+
+/** Review's merge asks first, and says what goes where and how. */
+export async function runMergeRegressions(host: HTMLElement) {
+  const previous = (window as unknown as { testWorkspace?: Record<string, unknown> }).testWorkspace;
+  const root = createRoot(host);
+  const seen: { confirm?: ConfirmState } = {};
+  const merges: unknown[] = [];
+  let finish = () => {};
+  let readable = true;
+  const pullRequest = { number: 42, title: "Improve file search", url: "https://github.com/example/repo/pull/42", isDraft: false, state: "OPEN", headCommit: "a".repeat(40) };
+  const chip = (text: string) => Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find((item) => item.textContent === text);
+  const workspace = {
+    projectId: "p", project: { id: "p" }, session: { id: "s" }, git: { ...base, dirty: false, files: [], pullRequest },
+    settings: { prMergeMethod: "merge", prAutoMerge: false }, projectSettings: { prMergeMethod: "squash", prAutoMerge: false },
+    setConfirm: (value?: ConfirmState) => { seen.confirm = value; },
+    gitMergePullRequest: (shown: unknown) => { merges.push(shown); return new Promise<void>((resolve) => { finish = resolve; }); },
+    api: { isDesktop: true, getPullRequest: async () => { if (!readable) throw new Error("offline"); return { ...pullRequest, baseRefName: "release", headCommit: "b".repeat(40), checks: "failure", mergeState: "BLOCKED" }; } },
+  };
+  try {
+    (window as unknown as { testWorkspace: unknown }).testWorkspace = workspace;
+    root.render(<ReviewGitActions />);
+    await until(() => chip("Merge #42") ?? chip("Merge PR"));
+    (chip("Merge #42") ?? chip("Merge PR"))!.click();
+    await until(() => seen.confirm || merges.length);
+    const confirm = seen.confirm;
+    assert(!merges.length && confirm, "One click merged the pull request");
+    assert(confirm.title === "Merge #42 into release?" && confirm.confirmLabel === "Squash and merge", `The question does not name the base and method: ${confirm.title} / ${confirm.confirmLabel}`);
+    assert(confirm.detail.includes("Improve file search") && confirm.detail.includes("Checks are failing"), `The question leaves out the pull request or its checks: ${confirm.detail}`);
+    assert(confirm.detail.includes("New commits"), `Commits that arrived since Review read it go unsaid: ${confirm.detail}`);
+    // What was asked about is what merges, whatever the branch does while the question is open.
+    (window as unknown as { testWorkspace: unknown }).testWorkspace = { ...workspace, git: { ...workspace.git, pullRequest: { ...pullRequest, headCommit: "c".repeat(40) } } };
+    root.render(<ReviewGitActions />);
+    confirm.onConfirm();
+    await until(() => chip("Merging…")?.disabled);
+    assert(JSON.stringify(merges[0]) === JSON.stringify({ url: pullRequest.url, headCommit: "b".repeat(40) }), `Merged ${JSON.stringify(merges[0])}`);
+    assert(merges.length === 1 && !seen.confirm, "Confirming did not merge once and close the question");
+    finish();
+    await until(() => chip("Merge #42") && !chip("Merge #42")!.disabled);
+
+    // Without details from GitHub it still asks, and does not guess the base.
+    readable = false;
+    (window as unknown as { testWorkspace: unknown }).testWorkspace = { ...workspace, projectSettings: { prMergeMethod: "rebase", prAutoMerge: true } };
+    const earlier = chip("Merge #42");
+    root.render(<ReviewGitActions key="offline" />);
+    await until(() => chip("Merge #42") && chip("Merge #42") !== earlier);
+    chip("Merge #42")!.click();
+    const unread = await until(() => seen.confirm).then(() => seen.confirm!);
+    assert(unread.title === "Merge #42?" && unread.detail.includes("could not be read") && unread.detail.includes("once its requirements are met"), `An unread pull request was described as known: ${unread.title} ${unread.detail}`);
+    return "Merge regressions passed";
+  } finally {
+    root.unmount();
     (window as unknown as { testWorkspace?: unknown }).testWorkspace = previous;
   }
 }

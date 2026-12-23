@@ -18,14 +18,15 @@ import { ContentSearch } from "../features/shell/ContentSearch";
 import { TurnOutcome } from "../features/conversation/TurnOutcome";
 import { RunEventLog } from "../features/conversation/RunEventLog";
 import { TurnVerification } from "../features/conversation/TurnVerification";
-import { Pet } from "../features/pet/Pet";
 import { runUiPolishRegressions } from "./ui-polish-regressions";
-import { runCommitControlRegressions, runGitPaletteRegressions } from "./commit-control-regressions";
+import { runCommitControlRegressions, runGitPaletteRegressions, runMergeRegressions } from "./commit-control-regressions";
 import { runOwnershipRegressions } from "./ownership-regressions";
 import { runScreenshotRegressions } from "./screenshot-regressions";
 import { runRuntimeExtensionRegressions } from "./runtime-extension-regressions";
 import { runInterfaceRegressions } from "./interface-regressions";
 import { runPanelRegressions } from "./panel-regressions";
+import { runChatRecoveryRegressions } from "./chat-recovery-regressions";
+import { runShellRecoveryRegressions } from "./shell-recovery-regressions";
 import { runSidebarNavigationRegressions } from "./sidebar-navigation-regressions";
 import { runActivityRegressions, renderActivityPreview } from "./activity-regressions";
 import { runNoticeRegressions } from "./notice-regressions";
@@ -73,13 +74,12 @@ import { ThreadAgents } from "../features/shell/ThreadAgents";
 import { GATEWAY_CONNECTION_REQUIRED } from "../lib/harness-preflight";
 import { WorkspaceProvider, useWorkspace as useRealWorkspace } from "../lib/workspace.js";
 import { appearanceCssVars, modelFavoriteKey, DEFAULT_DARK_PALETTE, DEFAULT_LIGHT_PALETTE, DEFAULT_CAPSULE_SETTINGS, PRESET_HARNESSES, type Session, type Run, type RunEvent, type ChatMessage, type DiffFile } from "@capsule/shared";
-import type { Skill, Agent, HarnessStatus, AttentionState } from "@capsule/shared";
+import type { Skill, Agent, HarnessStatus } from "@capsule/shared";
 
 declare global {
   interface Window {
     runLandingRegressions: typeof runLandingRegressions;
     testWorkspace: Record<string, unknown>;
-    runPetRegressions: (motion: "reduce" | "no-preference") => Promise<string>;
     runRendererRegressions: () => Promise<string>;
     runSurfaceRegressions: typeof runSurfaceRegressions;
     renderComposerPreview: (resting: boolean, theme?: "dark" | "light") => Promise<void>;
@@ -150,212 +150,6 @@ function ComposerContextFixture({ base }: { base: Record<string, unknown> }) {
   };
   return <Composer />;
 }
-
-window.runPetRegressions = async (motion) => {
-  const reduced = motion === "reduce";
-  // Check the browser's actual media query, not a matchMedia mock: the CSS
-  // engine must see the same preference as the assertions.
-  assert(matchMedia(`(prefers-reduced-motion: ${motion})`).matches, `Companion motion preference was not emulated: ${motion}`);
-  const root = createRoot(document.getElementById("root")!);
-  const petApi = window.capsule;
-  const animation = (selector: string, name: string) => {
-    const element = document.querySelector(selector);
-    assert(element, `Missing companion part: ${selector}`);
-    const actual = getComputedStyle(element!).animationName;
-    assert(actual === name, `${selector}: expected animation ${name}, got ${actual} (motion: ${motion})`);
-  };
-  // Reduced motion stills everything in the window; Pause motion stills the mascot.
-  const still = (scope = ".pet *") => {
-    for (const element of Array.from(document.querySelectorAll(scope))) {
-      assert(getComputedStyle(element).animationName === "none", `Companion part still animated: ${element.getAttribute("class")} (motion: ${motion})`);
-    }
-  };
-  const transformAt = (selector: string, time: number) => {
-    const part = document.querySelector(selector)!;
-    const track = part.getAnimations().find((item) => item instanceof CSSAnimation)!;
-    track.pause(); track.currentTime = time;
-    const value = getComputedStyle(part).transform;
-    return { value, resume: () => track.play() };
-  };
-  const armAngle = (side: "left" | "right") => {
-    const matrix = new DOMMatrix(getComputedStyle(document.querySelector(`.capsule-arm--${side}`)!).transform);
-    return Math.atan2(matrix.b, matrix.a) * 180 / Math.PI;
-  };
-  const move = (target: Element) => target.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: 10, clientY: 10 }));
-  localStorage.removeItem("capsule.pet.paused");
-  let petReadFails = true;
-  let petFocus = "";
-  let petState: AttentionState | undefined = "running";
-  let refreshPet = () => {};
-  let voiceEvent: (payload: unknown) => void = () => {};
-  let completeVoice: (text: string | undefined) => void = () => {};
-  let spokenStatuses = 0;
-  let cancelledVoice = 0;
-  const expandedPet: boolean[] = [];
-  const passthrough: boolean[] = [];
-  window.capsule = {
-    getPetState: async () => {
-      if (petReadFails) throw new Error("offline");
-      return { visible: true, summary: { state: petState, items: petState ? [{ sessionId: "pet-thread", title: "Example task", state: petState }] : [], counts: { running: 0, ready: 0, blocked: 0, "needs-input": 0, ...(petState ? { [petState]: 1 } : {}) } } };
-    },
-    on: (event: string, listener: (payload?: unknown) => void) => { if (event === "state") refreshPet = listener; if (event === "petVoice") voiceEvent = listener; return () => {}; }, rendererReady: async () => {},
-    getPetVoiceStatus: async () => ({ inputAvailable: true, outputAvailable: true }),
-    listenPetCommand: () => new Promise<string | undefined>(resolve => { completeVoice = resolve; voiceEvent({ phase: "listening" }); }),
-    finishPetCommand: async () => {}, cancelPetVoice: async () => { cancelledVoice++; },
-    speakPetStatus: async () => { spokenStatuses++; },
-    setPetExpanded: async (value: boolean) => { expandedPet.push(value); },
-    setPetPassthrough: async (value: boolean) => { passthrough.push(value); },
-    focusSession: async (id: string) => { petFocus = id; }, togglePet: async () => false,
-  } as unknown as typeof window.capsule;
-  try {
-    root.render(<Pet />);
-    await until(() => document.body.textContent?.includes("Status unavailable"));
-    (document.querySelector(".pet-body") as HTMLButtonElement).click();
-    await until(() => expandedPet.includes(true));
-    petReadFails = false; button("Retry status").click();
-    await until(() => document.body.textContent?.includes("Example task"));
-    for (const [selector, name] of [
-      [".capsule-motion", "petFloat"], [".capsule-shadow", "petFloatShadow"],
-      [".capsule-breathe", "petBreathe"], [".capsule-eyes", "petBlink"],
-      [".capsule-arm-idle", "petTap"], [".capsule-scan", "petScan"], [".capsule-glyph--spin", "petSpin"],
-    ] as const) {
-      animation(selector, reduced ? "none" : name);
-    }
-    if (reduced) still();
-    assert(!document.querySelector(".pet-tail, .pet-ear, .pet-leg"), "Animal parts remain in the capsule mascot");
-    // Working has its own silhouette: arms in, a light band and a spinner.
-    await until(() => armAngle("left") > 30);
-    if (!reduced) {
-      for (const [selector, a, b] of [[".capsule-motion", 0, 3650], [".capsule-breathe", 0, 1400], [".capsule-arm-idle", 0, 430]] as const) {
-        const first = transformAt(selector, a);
-        const second = transformAt(selector, b);
-        assert(first.value !== second.value, `${selector} has no rendered motion`);
-        second.resume();
-      }
-    }
-    const originalMascot = document.querySelector(".pet-capsule");
-    const eyes = document.querySelector(".capsule-eyes")!;
-    const blink = eyes.getAnimations()[0];
-    if (blink) { blink.pause(); blink.currentTime = 1000; }
-    button("Greet").click();
-    await until(() => document.querySelector(".pet--greeting"));
-    animation(".capsule-reaction", reduced ? "none" : "petPlayGreet");
-    animation(".capsule-shadow-reaction", reduced ? "none" : "petPlayGreetShadow");
-    animation(".capsule-arm--right .capsule-arm-play", reduced ? "none" : "petPlayWave");
-    // A gesture is a layer over the idle rig, not a replacement for it.
-    animation(".capsule-breathe", reduced ? "none" : "petBreathe");
-    if (reduced) still();
-    button("Roll").click();
-    await until(() => document.querySelector(".pet--roll"));
-    animation(".capsule-reaction", reduced ? "none" : "petPlayRoll");
-    animation(".capsule-shadow-reaction", reduced ? "none" : "petPlayRollShadow");
-    const roll = document.querySelector(".capsule-reaction")!.getAnimations()[0];
-    if (roll) roll.currentTime = 900;
-    button("Roll").click();
-    if (roll) await until(() => Number(roll.currentTime) < 300);
-    assert(document.querySelector(".pet-capsule") === originalMascot, "Replaying a gesture replaced the mascot");
-    assert(document.querySelector(".capsule-eyes") === eyes, "Replaying a gesture replaced the eyes");
-    if (blink) assert(eyes.getAnimations()[0] === blink && blink.currentTime === 1000, "Gesture reset the blink phase");
-    animation(".capsule-reaction", reduced ? "none" : "petPlayRoll");
-    if (reduced) still();
-    button("Bounce").click();
-    await until(() => document.querySelector(".pet--bounce"));
-    animation(".capsule-reaction", reduced ? "none" : "petPlayHop");
-    animation(".capsule-shadow-reaction", reduced ? "none" : "petPlayHopShadow");
-    if (!reduced) {
-      const shadow = document.querySelector(".capsule-shadow-reaction")!;
-      const track = shadow.getAnimations()[0]!;
-      track.pause(); track.currentTime = 180;
-      const grounded = Number(getComputedStyle(shadow).opacity);
-      track.currentTime = 480;
-      assert(Number(getComputedStyle(shadow).opacity) < grounded, "Jump shadow does not lighten at the apex");
-      track.play();
-    }
-    if (reduced) still();
-    button("Dance").click();
-    await until(() => document.querySelector(".pet--dance"));
-    animation(".capsule-reaction", reduced ? "none" : "petPlayDance");
-    animation(".capsule-shadow-reaction", reduced ? "none" : "petPlayDanceShadow");
-    animation(".capsule-arm--left .capsule-arm-play", reduced ? "none" : "petPlayDanceLeft");
-    animation(".capsule-arm--right .capsule-arm-play", reduced ? "none" : "petPlayDanceRight");
-    if (!reduced) {
-      const dancer = document.querySelector(".capsule-reaction")!;
-      const track = dancer.getAnimations()[0]!;
-      track.pause(); track.currentTime = 450;
-      const left = getComputedStyle(dancer).transform;
-      track.currentTime = 900;
-      assert(getComputedStyle(dancer).transform !== left, "Dance does not alternate its pose");
-      track.play();
-    } else still();
-    (document.querySelector(".pet-voice summary") as HTMLElement).click();
-    button("Talk").click();
-    await until(() => document.body.textContent?.includes("Microphone on"));
-    completeVoice("roll");
-    await until(() => document.querySelector(".pet--roll"));
-    await until(() => button("Talk"));
-    button("Talk").click();
-    await until(() => document.body.textContent?.includes("Microphone on"));
-    completeVoice("write code and push it");
-    await until(() => document.body.textContent?.includes("Try “dance”"));
-    button("Read status").click();
-    await until(() => spokenStatuses === 1);
-    await until(() => !button("Talk").disabled);
-    button("Talk").click();
-    await until(() => document.body.textContent?.includes("Microphone on"));
-    button("Stop").click();
-    await until(() => cancelledVoice > 0);
-    completeVoice("dance");
-    await new Promise(resolve => setTimeout(resolve, 30));
-    assert(!document.querySelector(".pet--dance"), "A cancelled command still triggered a gesture");
-    button("Pause motion").click();
-    await until(() => document.querySelector(".pet--paused"));
-    still(".pet-capsule, .pet-capsule *");
-    button("Resume motion").click();
-    await until(() => !document.querySelector(".pet--paused"));
-    animation(".capsule-glyph--spin", reduced ? "none" : "petSpin");
-    if (reduced) still();
-    (document.querySelector(".pet-tray-title")?.closest("button") as HTMLButtonElement).click();
-    await until(() => petFocus === "pet-thread" && expandedPet.at(-1) === false);
-    await until(() => !document.querySelector(".pet--bounce"));
-    // With the tray closed, only the capsule and its controls take clicks.
-    move(document.querySelector(".pet")!);
-    await until(() => passthrough.at(-1) === true);
-    move(document.querySelector(".pet-body")!);
-    await until(() => passthrough.at(-1) === false);
-    const expressions = new Set<string | null>();
-    for (const state of [undefined, "running", "ready", "needs-input", "blocked"] as const) {
-      petState = state; refreshPet();
-      await until(() => document.querySelector(`.pet--${state ?? "idle"}`));
-      expressions.add(document.querySelector(".capsule-mouth")!.getAttribute("d"));
-      if (state && state !== "running") {
-        await until(() => getComputedStyle(document.querySelector(".pet-caption")!).opacity === "1");
-      }
-    }
-    assert(expressions.size === 5, "Attention states have indistinguishable expressions");
-    // Needs you names the thread, and the caption opens it in one click.
-    petState = "needs-input"; refreshPet();
-    await until(() => document.querySelector(".pet--needs-input"));
-    await until(() => armAngle("right") < -120);
-    petFocus = "";
-    const caption = document.querySelector<HTMLButtonElement>("button.pet-caption")!;
-    assert(caption?.textContent?.includes("Needs you") && caption.textContent.includes("Example task"), "Needs you caption does not name the thread");
-    caption.click();
-    await until(() => petFocus === "pet-thread");
-    const body = document.querySelector<HTMLButtonElement>(".pet-body")!;
-    body.focus();
-    await until(() => getComputedStyle(document.querySelector(".pet-chrome")!).opacity === "1");
-    assert(getComputedStyle(button("Greet")).pointerEvents === "auto", "Keyboard focus does not reveal controls");
-    body.click();
-    await until(() => document.querySelector(".pet--open"));
-    button("Greet").focus();
-    button("Greet").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    await until(() => !document.querySelector(".pet--open"));
-    assert(document.activeElement === body, "Escape did not restore mascot focus");
-    return `Companion regressions passed (${motion})`;
-  } finally {
-    root.unmount(); window.capsule = petApi; localStorage.clear();
-  }
-};
 
 window.runRendererRegressions = async () => {
   const startedAt = performance.now();
@@ -767,6 +561,13 @@ window.runRendererRegressions = async () => {
   remounted.dispatchEvent(Object.assign(new Event("did-navigate"), { url: "https://example.test/returned", isMainFrame: true }));
   await until(() => registered.includes(2) && document.querySelector<HTMLInputElement>('.preview-address-input')?.value === "https://example.test/returned");
   assert(registered.includes(undefined), "Browser home retained the old guest registration");
+  // Moving on before a tab has loaded leaves that tab its own address.
+  Object.assign(remounted, { loadURL: async () => {} });
+  const browserTabs = () => Array.from(document.querySelectorAll<HTMLButtonElement>(".browser-tab-select"));
+  assert(browserTabs().map((tab) => tab.title).join() === "https://example.test/committed,https://example.test/returned", `Browser tabs hold ${browserTabs().map((tab) => tab.title).join()}`);
+  browserTabs()[0]!.click(); await until(() => browserTabs()[0]!.getAttribute("aria-selected") === "true");
+  browserTabs()[1]!.click(); await until(() => browserTabs()[1]!.getAttribute("aria-selected") === "true");
+  assert(browserTabs()[0]!.title === "https://example.test/committed", `A tab left before it loaded now holds ${browserTabs()[0]!.title}`);
   root.unmount();
   assert(browserGrants.some(([id, allowed]) => id === "browser-a" && !allowed), "Closing the Browser left agent control enabled");
   root = createRoot(host);
@@ -828,6 +629,9 @@ window.runRendererRegressions = async () => {
   }
   const plan = [{ id: "task", content: "An unfinished task", status: "inProgress" as const }];
   root.render(<ComposerTasks tasks={plan} running />);
+  await until(() => document.querySelector(".composer-tasks-toggle"));
+  assert(!document.querySelector(".composer-tasks-list") && document.querySelector(".composer-tasks-current")?.textContent === "An unfinished task", "The task list opened by itself, or its closed line does not name the current step");
+  document.querySelector<HTMLButtonElement>(".composer-tasks-toggle")!.click();
   await until(() => document.querySelector(".composer-tasks-list")?.textContent?.includes("Running"));
   root.render(<ComposerTasks tasks={plan} running={false} />);
   await until(() => document.querySelector(".composer-tasks-list")?.textContent?.includes("Incomplete"));
@@ -862,13 +666,13 @@ window.runRendererRegressions = async () => {
   assert(!document.body.textContent?.includes("No matches"), "Search failure claimed no matches");
   button("Retry").focus();
   button("Retry").click();
-  await until(() => document.body.textContent?.includes("result.ts:17"));
+  await until(() => document.querySelector('[aria-label="result.ts, line 17: the match"]'));
   const searchInput = document.querySelector<HTMLInputElement>('input[aria-label="Search in files"]')!;
   assert(document.activeElement === searchInput, "Retry lost keyboard focus");
   const pressSearchKey = (key: string, isComposing = false) =>
     searchInput.dispatchEvent(new KeyboardEvent("keydown", { key, isComposing, bubbles: true, cancelable: true }));
   pressSearchKey("End");
-  await until(() => document.querySelector('[aria-selected="true"]')?.textContent?.includes("result.ts:76"));
+  await until(() => document.querySelector('[aria-selected="true"]')?.getAttribute("aria-label")?.startsWith("result.ts, line 76:"));
   const results = document.querySelector('[role="listbox"]')!;
   const lastHit = results.querySelector('[aria-selected="true"]')!;
   assert(results.scrollTop > 0 && lastHit.getBoundingClientRect().bottom <= results.getBoundingClientRect().bottom + 1, "Keyboard selection scrolled out of view");
@@ -895,7 +699,6 @@ window.runRendererRegressions = async () => {
   await until(() => document.querySelector('[role="alert"]'));
   button("Retry").click(); await until(() => document.body.textContent?.includes("saved.ts"));
   assert(!document.querySelector('[role="alert"]'), "Saved-diff Retry retained the old error");
-  (document.getElementById("pet-test-styles") as HTMLStyleElement).media = "not all";
   (document.getElementById("composer-test-styles") as HTMLStyleElement).media = "all";
   const fileList = document.querySelector<HTMLDetailsElement>('.changed-files details')!;
   assert(!fileList.open && document.querySelector(".changed-files-diff"), "File details opened without asking or the saved diff shortcut is missing");
@@ -1277,7 +1080,6 @@ window.runRendererRegressions = async () => {
     git: { isRepo: true, branch: "feature/a-deliberately-long-branch-name", branches: ["main", "feature/a-deliberately-long-branch-name"], dirty: true },
   };
   root.unmount(); root = createRoot(host);
-  (document.getElementById("pet-test-styles") as HTMLStyleElement).media = "not all";
   (document.getElementById("composer-test-styles") as HTMLStyleElement).media = "all";
   host.style.width = "360px";
   root.render(<Composer />);
@@ -1814,6 +1616,7 @@ window.runRendererRegressions = async () => {
   phase("UI polish");
   await runUiPolishRegressions(host);
   await runCommitControlRegressions(host);
+  await runMergeRegressions(host);
   phase("screenshots");
   await runScreenshotRegressions(host);
   phase("ownership");
@@ -1827,10 +1630,14 @@ window.runRendererRegressions = async () => {
   await runGitPaletteRegressions(host, contextBase);
   phase("sidebar navigation");
   await runSidebarNavigationRegressions(host, contextBase);
+  phase("shell recovery");
+  await runShellRecoveryRegressions(host, contextBase);
   phase("simulator");
   await runSimulatorRegressions(host, contextBase);
   phase("follow-ups");
   await runFollowupRegressions(host, contextBase);
+  phase("chat recovery");
+  await runChatRecoveryRegressions(host, contextBase);
   phase("board");
   await runBoardRegressions(host, contextBase);
   await runBestOfNRegressions(host, contextBase);

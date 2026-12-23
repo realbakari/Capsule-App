@@ -236,18 +236,13 @@ export async function runInterfaceRegressions(host: HTMLElement, base: Record<st
 
     update = { state: "unreachable", current: "0.13.0", development: true, detail: "This is a development build." };
     updateEvent({ command: "update-status" });
-    await until(() => updateButton()?.getAttribute("aria-disabled") === "true");
-    assert(updateButton()!.title === "Updates unavailable: This is a development build.", "Development build did not explain the disabled control");
-    updateButton()!.click();
-    await settle();
-    assert(checks === 0, "Disabled update control still started a check");
+    await until(() => !updateButton());
+    assert(checks === 0, "A development build started a check");
 
     update = { state: "up-to-date", current: "0.13.0" };
     updateEvent({ command: "update-status" });
-    await until(() => updateButton()?.dataset.updateState === "idle" && !updateButton()!.hasAttribute("aria-disabled"));
-    updateButton()!.click();
-    await until(() => toasts.some((toast) => toast.title === "You’re up to date"));
-    assert(Number(checks) === 1, "Check for updates did not run");
+    await settle();
+    assert(!updateButton(), "An idle update control took a place in the footer");
 
     renderUpdates(false);
     await until(() => document.querySelector(".sidebar-footer") && !updateButton()).catch(() => undefined);
@@ -277,7 +272,7 @@ export async function runInterfaceRegressions(host: HTMLElement, base: Record<st
     toasts = [];
     updateRow()!.click();
     await until(() => toasts.some((toast) => toast.title === "You’re up to date"));
-    assert(Number(checks) === 2, "The palette's Check for updates did not start a check");
+    assert(Number(checks) === 1, "The palette's Check for updates did not start a check");
     fill('[role="combobox"]', "archived");
     const archivedRow = () => Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find((option) => option.textContent?.startsWith("Archived conversations"));
     await until(archivedRow);

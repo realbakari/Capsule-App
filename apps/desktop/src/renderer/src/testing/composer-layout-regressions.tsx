@@ -97,11 +97,11 @@ export async function runComposerLayoutRegressions(host: HTMLElement, base: Reco
             const ring = host.querySelector<HTMLElement>(".context-meter-ring");
             assert(scenario === "resting" || (ring && ring.getBoundingClientRect().width > 0), `${label}: the context ring is missing while the agent reports usage`);
             if (!["running", "queue", "stopping", "resting", "dictating"].includes(scenario)) {
-              assert(field.placeholder === "Ask anything", `${label}: idle placeholder is "${field.placeholder}"`);
+              assert(field.placeholder.startsWith("Describe the work") || field.placeholder === "What’s next?", `${label}: idle placeholder is "${field.placeholder}"`);
             }
             if (scenario === "running") {
               assert(host.querySelector('[aria-label="Stop"]') && !host.querySelector('[aria-label="Send message"]'), `${label}: an empty draft during a turn does not offer Stop`);
-              assert(field.placeholder === "Queue a follow-up", `${label}: running placeholder is "${field.placeholder}"`);
+              assert(field.placeholder === "What should happen after this?", `${label}: running placeholder is "${field.placeholder}"`);
             }
             if (scenario === "queue") {
               assert(host.querySelector('[aria-label="Queue follow-up"]') && !host.querySelector('[aria-label="Stop"]'), `${label}: a draft during a turn does not keep Send`);

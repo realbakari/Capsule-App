@@ -58,7 +58,7 @@ export async function runNoticeRegressions(host: HTMLElement) {
     await render({ projectRuns: [{ id: "r1", sessionId: "other", status: "completed" }, { id: "r2", sessionId: "open", status: "failed", error: "Tests failed" }] as Run[] });
     await new Promise((resolve) => setTimeout(resolve, 50));
     // Counting toasts on their way out too: one shown and swept away is still a flash about the thread you are reading.
-    assert(!Array.from(container.querySelectorAll(".toast")).some((toast) => toast.textContent?.includes("Open thread")), "The thread on screen got a toast about itself");
+    assert(!Array.from(container.querySelectorAll(".toast")).some((toast) => toast.textContent?.includes("Open conversation")), "The thread on screen got a toast about itself");
 
     await render({ projectRuns: [{ id: "r3", sessionId: "other", status: "failed", completedAt: later(), error: "npm test exited with code 1\nat …" }, { id: "r2", sessionId: "open", status: "failed" }] as Run[] });
     await until(() => toastTexts(container).some((text) => text.includes("“Login fix” failed") && text.includes("npm test exited with code 1")), "failure toast with its reason");
@@ -84,7 +84,7 @@ export async function runNoticeRegressions(host: HTMLElement) {
     assert(!announced().includes("Snoozed fix"), "A snoozed thread was announced");
     await render({ sessions, projectRuns: [{ id: "r8", sessionId: "open", status: "completed", completedAt: later() }] as Run[] });
     await new Promise((resolve) => setTimeout(resolve, 50));
-    assert(!announced().includes("Open thread"), "The background announcer spoke for the thread on screen");
+    assert(!announced().includes("Open conversation"), "The background announcer spoke for the thread on screen");
 
     // "Only in the app" turns every desktop notification off; toasts stay.
     await render({ settings: { ...DEFAULT_CAPSULE_SETTINGS, notifyRunComplete: false, notifyApprovals: false, notifyLongCommands: false }, projectRuns: [{ id: "r6", sessionId: "other", status: "completed", completedAt: later() }] as Run[] });

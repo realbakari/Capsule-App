@@ -3,7 +3,7 @@ import type { HunkApply } from "@capsule/shared";
 import { ReviewDiff } from "../features/review/ReviewDiff";
 import { SavedTurnDiff } from "../features/conversation/SavedTurnDiff";
 import { Palette } from "../features/shell/Palette";
-import { reviewScope, setReviewScope } from "../lib/review-scope";
+import { ignoreWhitespaceFor, reviewScope, setReviewScope, useReviewChoices } from "../lib/review-scope";
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
 async function until(check: () => unknown) {
@@ -21,6 +21,13 @@ const PATCHES = { uncommitted: head + stagedHunk + unstagedHunk, staged: head + 
 
 function press(target: Element, key: string) {
   target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+}
+const viewTrigger = () => document.querySelector<HTMLButtonElement>(".review-diff-bar .review-view-trigger")!;
+const viewOption = (label: string) => Array.from(document.querySelectorAll<HTMLLabelElement>('[role="dialog"][aria-label="Diff view"] label')).find((item) => item.textContent?.startsWith(label))?.querySelector("input");
+/** Review as the panel hosts it: the whitespace choice comes from the conversation's own record. */
+function ChoosingReview({ thread }: { thread: string }) {
+  useReviewChoices();
+  return <ReviewDiff projectId="review-fixture" sessionId="review-thread" thread={thread} selection={{ kind: "uncommitted" }} ignoreWhitespace={ignoreWhitespaceFor(thread, false)} onShowAll={() => {}} />;
 }
 const heads = () => Array.from(document.querySelectorAll<HTMLElement>(".review-diff [data-hunk]"));
 
@@ -77,14 +84,42 @@ export async function runReviewHunkRegressions(host: HTMLElement, base: Record<s
     assert(heads()[1]!.contains(document.querySelector(".hunk-error")), "The refusal is not shown on the hunk that failed");
     assert(reads === afterKeep && applied.length === 1, "A refused action reloaded or applied anyway");
 
-    const viewButton = (label: string) => Array.from(document.querySelectorAll<HTMLButtonElement>(".review-diff-view button")).find((item) => item.textContent === label)!;
-    viewButton("Split").click();
+    // Totals, progress and tools share one row; how the diff reads is in one menu.
+    const bar = document.querySelector<HTMLElement>(".review-diff-bar")!;
+    assert(bar.querySelector(".diff-viewed-count")?.textContent === "0 of 1 viewed" && !document.querySelector(".review-diff .diff-list-controls"), "Review still splits its controls over two rows");
+    const barItems = Array.from(bar.children).filter((item) => !item.classList.contains("sr-only")).map((item) => item.getBoundingClientRect());
+    assert(barItems.every((item) => item.top < barItems[0]!.bottom && item.right <= host.getBoundingClientRect().right + 0.5), "Review's controls wrap or overflow at 340px");
+    viewTrigger().focus();
+    viewTrigger().click();
+    await until(() => viewOption("Side by side"));
+    assert(document.activeElement?.closest('[role="dialog"]'), "The View menu did not take focus");
+    assert(viewOption("Wrap long lines")?.checked && viewOption("Ignore whitespace") && !viewOption("Side by side")!.checked, "The View menu lost an option or its state");
+    viewOption("Side by side")!.click();
     await until(() => document.querySelector(".review-diff .file-diff-body.is-split"));
-    assert(heads().length === 2 && viewButton("Split").getAttribute("aria-pressed") === "true", "Split lost the hunk controls or its pressed state");
-    viewButton("Wrap").click();
+    assert(heads().length === 2 && viewOption("Side by side")?.checked, "Side by side lost the hunk controls or its state");
+    viewOption("Wrap long lines")!.click();
     await until(() => document.querySelector(".review-diff .file-diff-body.is-scrollable"));
-    viewButton("Unified").click();
+    viewOption("Side by side")!.click();
     await until(() => document.querySelector(".review-diff .file-diff-body.is-unified"));
+    press(document.activeElement!, "Escape");
+    await until(() => !viewOption("Side by side") && document.activeElement === viewTrigger());
+
+    const previousTrigger = viewTrigger();
+    root.render(<ChoosingReview key="whitespace" thread="review-whitespace" />);
+    await until(() => viewTrigger() !== previousTrigger && heads().length === 2);
+    assert(viewTrigger().getAttribute("aria-label") === "View", "View reports something hidden when nothing is");
+    viewTrigger().click();
+    await until(() => viewOption("Ignore whitespace"));
+    viewOption("Ignore whitespace")!.click();
+    await until(() => ignoreWhitespaceFor("review-whitespace", false) && viewTrigger().getAttribute("aria-label") === "View. Whitespace changes hidden");
+    await until(() => document.querySelector(".review-diff .file-diff") && !document.querySelector(".hunk-action"));
+    viewOption("Ignore whitespace")!.click();
+    await until(() => !ignoreWhitespaceFor("review-whitespace", false) && document.querySelector(".hunk-action"));
+
+    window.testWorkspace = { ...workspace, api: { ...api, gitScopedDiff: async () => ({ patch: PATCHES.uncommitted, base: "main" }) } };
+    root.render(<ReviewDiff key="branch" projectId="review-fixture" sessionId="review-thread" thread="review-thread" selection={{ kind: "branch" }} ignoreWhitespace={false} onShowAll={() => {}} />);
+    await until(() => document.querySelector(".review-diff")?.textContent?.includes("Since this branch left main."));
+    assert(!document.querySelector(".review-diff")?.textContent?.includes("Read only") && !document.querySelector(".hunk-action"), "A branch diff repeats that it is read only, or offers hunk actions");
 
     window.testWorkspace = { ...workspace, api: { ...api, gitScopedDiff: async () => { throw new Error("Error invoking remote method 'capsule:gitScopedDiff': Error: `git diff` took longer than 30 seconds and was stopped."); } } };
     root.render(<ReviewDiff key="failing" projectId="review-fixture" sessionId="review-thread" thread="review-thread" selection={{ kind: "uncommitted" }} ignoreWhitespace={false} onShowAll={() => {}} />);
@@ -155,12 +190,16 @@ export async function runReviewHunkRegressions(host: HTMLElement, base: Record<s
     document.querySelector<HTMLButtonElement>('[aria-label="Open app.ts in editor"]')!.focus();
     await until(() => getComputedStyle(headRow.querySelector(".file-diff-head-actions")!).opacity === "1");
 
-    const hideTests = Array.from(document.querySelectorAll<HTMLButtonElement>(".review-diff-bar button")).find((item) => item.textContent === "Hide tests")!;
-    hideTests.click();
+    viewTrigger().click();
+    await until(() => viewOption("Hide test files"));
+    viewOption("Hide test files")!.click();
     await until(() => !Array.from(document.querySelectorAll(".review-diff .file-diff-head")).some((item) => item.textContent?.includes("app.test.ts")));
     assert(document.querySelector(".review-diff")?.textContent?.includes("1 test file hidden."), "Hidden tests are not counted");
-    hideTests.click();
+    assert(viewTrigger().getAttribute("aria-label") === "View. 1 test file hidden", "The View button does not mark that something is hidden");
+    viewOption("Hide test files")!.click();
     await until(() => Array.from(document.querySelectorAll(".review-diff .file-diff-head")).some((item) => item.textContent?.includes("app.test.ts")));
+    press(document.activeElement!, "Escape");
+    await until(() => !viewOption("Hide test files"));
 
     // A note on a line goes to the composer as one block, after it can be edited.
     const inserted = Array.from(document.querySelectorAll<HTMLElement>(".review-diff .diff-row--add")).find((row) => row.textContent?.includes("inserted"))!;
@@ -189,13 +228,83 @@ export async function runReviewHunkRegressions(host: HTMLElement, base: Record<s
     if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard); else delete (navigator as { clipboard?: unknown }).clipboard;
     window.testWorkspace = workspace;
 
+    // Half-written notes outlive another +, a folded file and a closed panel, and stay with their line's text.
+    let noted = PATCHES.uncommitted;
+    draft = "";
+    window.testWorkspace = { ...workspace, settings: {}, setDraft: (value: string | ((current: string) => string)) => { draft = typeof value === "function" ? value(draft) : value; },
+      api: { ...api, gitScopedDiff: async (_project: string, scope: keyof typeof PATCHES) => ({ patch: scope === "uncommitted" ? noted : PATCHES[scope] }) } };
+    const showNotes = (key: string) => root.render(<ReviewDiff key={key} projectId="review-fixture" sessionId="review-thread" thread="review-notes" selection={{ kind: "uncommitted" }} ignoreWhitespace={false} onShowAll={() => {}} />);
+    const addOn = (text: string) => Array.from(host.querySelectorAll<HTMLElement>(".review-diff .diff-row")).find((row) => row.querySelector(".diff-text")?.textContent?.includes(text))!.querySelector<HTMLButtonElement>(".diff-gutter-add-btn")!.click();
+    const editor = (line: number) => host.querySelector<HTMLTextAreaElement>(`.diff-line-note textarea[aria-label="Note on app.ts line ${line}"]`);
+    const write = (target: HTMLTextAreaElement, text: string) => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(target, text);
+      target.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const noteButton = (scope: ParentNode, label: string) => Array.from(scope.querySelectorAll<HTMLButtonElement>("button")).find((item) => item.textContent === label)!;
+    showNotes("notes");
+    await until(() => heads().length === 2 && !host.querySelector(".review-omitted"));
+    addOn("inserted");
+    await until(() => editor(22));
+    write(editor(22)!, "half a thought");
+    addOn("twenty-one");
+    await until(() => editor(21));
+    assert(editor(22)?.value === "half a thought", "+ on another line threw away a half-written note");
+    noteButton(editor(21)!.closest(".review-note-editor")!, "Cancel").click();
+    await until(() => !editor(21));
+    host.querySelector<HTMLButtonElement>(".review-diff .file-diff-head")!.click();
+    await until(() => !editor(22));
+    host.querySelector<HTMLButtonElement>(".review-diff .file-diff-head")!.click();
+    await until(() => editor(22));
+    assert(editor(22)!.value === "half a thought", "Folding the file threw away a half-written note");
+    showNotes("notes-again");
+    await until(() => editor(22)?.value === "half a thought");
+    noteButton(editor(22)!.closest(".review-note-editor")!, "Add note").click();
+    await until(() => host.querySelector(".diff-line-note .review-note p")?.textContent === "half a thought");
+
+    // An edit above moves line 22: the note does not settle on whatever is there now.
+    noted = head + "@@ -20,3 +20,4 @@\n twenty\n twenty-one\n+something else\n twenty-two\n";
+    showNotes("notes-moved");
+    await until(() => host.textContent?.includes("something else"));
+    assert(!host.querySelector(".diff-line-note"), "A note moved to a different line that has the same number");
+    assert(host.querySelector(".review-notes-tray")?.textContent?.includes("1 note"), "A note whose line is gone left the tray");
+    noteButton(host.querySelector(".review-notes-tray")!, "1 note").click();
+    await until(() => host.querySelector(".review-notes-tray")?.textContent?.includes("Not in this diff"));
+    noteButton(host.querySelector(".review-notes-tray")!, "Add to message").click();
+    await until(() => draft);
+    assert(draft === 'Review comments:\n- app.ts:22 ("inserted") — half a thought', `A moved note does not say which line it was about: ${JSON.stringify(draft)}`);
+
+    // Side by side, an unchanged line is the same line from either column, not a removed one.
+    noted = PATCHES.uncommitted;
+    draft = "";
+    showNotes("notes-split");
+    await until(() => heads().length === 2);
+    viewTrigger().click();
+    await until(() => viewOption("Side by side"));
+    viewOption("Side by side")!.click();
+    await until(() => host.querySelector(".file-diff-body.is-split"));
+    press(document.activeElement!, "Escape");
+    Array.from(host.querySelectorAll<HTMLElement>(".diff-split-row")).find((row) => row.textContent?.includes("twenty-two"))!.querySelector<HTMLButtonElement>(".diff-gutter-add-btn")!.click();
+    await until(() => host.querySelector(".diff-line-note textarea"));
+    write(host.querySelector<HTMLTextAreaElement>(".diff-line-note textarea")!, "unchanged");
+    await until(() => !noteButton(host.querySelector(".diff-line-note")!, "Add note").disabled);
+    noteButton(host.querySelector(".diff-line-note")!, "Add note").click();
+    await until(() => host.querySelector(".review-notes-tray"));
+    noteButton(host.querySelector(".review-notes-tray")!, "Add to message").click();
+    await until(() => draft);
+    assert(draft === "Review comments:\n- app.ts:23 — unchanged", `A note on an unchanged line reads as removed: ${JSON.stringify(draft)}`);
+    window.testWorkspace = workspace;
+
     // A historical diff can span several pages even with a clean working tree.
     const changes = Array.from({ length: 12 }, (_, i) => head.replaceAll("app.ts", `src/module-${i}/app.ts`) + stagedHunk).join("");
     window.testWorkspace = { ...workspace, api: { ...api, isDesktop: false, turnDiff: async () => ({ patch: changes }) } };
     root.render(<ReviewDiff key="finder" projectId="review-fixture" sessionId="review-thread" thread="review-finder"
       selection={{ kind: "turn", runId: "saved" }} ignoreWhitespace={false} onShowAll={() => {}} />);
-    const toggleFinder = () => host.querySelector<HTMLButtonElement>(".diff-list-controls button[aria-expanded]");
+    const toggleFinder = () => host.querySelector<HTMLButtonElement>('.review-diff-bar [aria-label="Jump to file"]');
     await until(() => host.querySelector('[data-review-file="src/module-0/app.ts"]') && toggleFinder());
+    const foldAll = () => host.querySelector<HTMLButtonElement>('.review-diff-bar [aria-label$=" page"]')!;
+    assert(foldAll().getAttribute("aria-label") === "Collapse page", "The fold control is unnamed or ignores paging");
+    foldAll().click();
+    await until(() => !host.querySelector(".file-diff-body") && foldAll().getAttribute("aria-label") === "Expand page");
     toggleFinder()!.click();
     const finderField = () => host.querySelector<HTMLInputElement>(".review-finder input");
     await until(() => finderField() && document.activeElement === finderField());

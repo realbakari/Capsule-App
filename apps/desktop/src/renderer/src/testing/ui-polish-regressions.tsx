@@ -1,7 +1,11 @@
 import { createRoot } from "react-dom/client";
-import type { GitPullRequest } from "@capsule/shared";
+import { parseUnifiedDiff, type GitPullRequest } from "@capsule/shared";
 import { PullRequestList } from "../features/shell/PullRequestList";
 import { GitPullRequestDetail } from "../features/shell/PullRequestDetail";
+import { FileDiff } from "../features/shell/FileDiff";
+import { ProjectPullRequests } from "../features/shell/ProjectPullRequests";
+import { ToastProvider } from "../lib/toasts";
+import { Toasts } from "../features/toasts/Toasts";
 import { ReviewCommitForm } from "../features/shell/ReviewCommitForm";
 import { HarnessCatalogRow } from "../features/harness/HarnessCatalogRow";
 import { ContextWindowMeter } from "../features/conversation/ContextWindowMeter";
@@ -28,11 +32,34 @@ export async function runUiPolishRegressions(host: HTMLElement) {
   const root = createRoot(host);
   const originalTheme = document.documentElement.getAttribute("data-theme");
   const pullRequest: GitPullRequest = { number: 42, title: "Improve file search", url: "https://example.test/pull/42", state: "OPEN", isDraft: false, author: "contributor" };
+  const pullRequests = Array.from({ length: 9 }, (_, index) => index ? { ...pullRequest, number: 100 + index, title: `Other work ${index}` } : pullRequest);
   let commits = 0;
   const changed = [{ path: "src/search.ts", code: " M" }];
   let completeCommit: (value: boolean) => void = () => {};
   const commit = () => { commits++; return new Promise<boolean>((resolve) => { completeCommit = resolve; }); };
   try {
+    // The list is one closed row; a short list has nothing to search or sort.
+    root.render(<PullRequestList items={pullRequests.slice(0, 8)} loading={false} onRefresh={() => {}} onSelect={() => {}} />);
+    await until(() => document.querySelector(".panel-pr-list"));
+    const fold = document.querySelector<HTMLDetailsElement>("details.panel-pr-fold");
+    assert(fold && !fold.open, "Open pull requests do not start folded to one row");
+    assert(fold.querySelector("summary")!.textContent?.includes("Open pull requests (8)"), "The folded row does not count its pull requests");
+    fold.querySelector("summary")!.click();
+    await until(() => document.querySelector(".panel-pr-row")!.getBoundingClientRect().height > 0);
+    assert(!document.querySelector(".pr-search-field") && !document.querySelector('[aria-label="Sort pull requests"]'), "Eight pull requests show search and sort");
+    root.render(<PullRequestList items={[]} loading={false} error="This folder has no GitHub remote." onRefresh={() => {}} onSelect={() => {}} />);
+    await until(() => document.querySelector(".panel-pr-fold summary")?.textContent?.includes("No GitHub remote"));
+    assert(!document.querySelector('[role="alert"]'), "A folder without a GitHub remote reads as a failure");
+    root.render(<PullRequestList items={pullRequests} loading={false} error="Could not reach GitHub." onRefresh={() => {}} onSelect={() => {}} />);
+    await until(() => document.querySelector('.panel-pr-list [role="alert"]'));
+    document.querySelector<HTMLElement>(".panel-pr-fold summary")!.click();
+    await until(() => !document.querySelector<HTMLDetailsElement>(".panel-pr-fold")!.open);
+    assert(document.querySelector('.panel-pr-list [role="alert"]')!.getBoundingClientRect().height > 0, "A failed read is hidden by the fold");
+    const retry = Array.from(document.querySelectorAll<HTMLButtonElement>(".panel-pr-list button")).filter((item) => item.textContent?.includes("Retry"));
+    assert(retry.length === 1 && retry[0]!.getBoundingClientRect().height > 0, "A failed read cannot be retried while the list is folded");
+    document.querySelector<HTMLElement>(".panel-pr-fold summary")!.click();
+    await until(() => document.querySelector<HTMLDetailsElement>(".panel-pr-fold")!.open);
+
     // The same typography and control geometry must survive both themes and narrow inspectors.
     for (const theme of ["dark", "light"]) {
       document.documentElement.setAttribute("data-theme", theme);
@@ -40,7 +67,7 @@ export async function runUiPolishRegressions(host: HTMLElement) {
         document.documentElement.style.fontSize = `${fontSize}px`;
         for (const width of [320, 560, 900]) {
           root.render(<div style={{ width }} data-review-fixture>
-            <PullRequestList items={[pullRequest]} loading={false} onRefresh={() => {}} onSelect={() => {}} />
+            <PullRequestList items={pullRequests} loading={false} onRefresh={() => {}} onSelect={() => {}} />
             <ReviewCommitForm files={changed} onCommit={commit} />
           </div>);
           await until(() => document.querySelector<HTMLElement>("[data-review-fixture]")?.style.width === `${width}px`);
@@ -61,7 +88,7 @@ export async function runUiPolishRegressions(host: HTMLElement) {
     fill('[aria-label="Filter pull requests"]', "missing");
     await until(() => document.body.textContent?.includes("No loaded pull requests match"));
     fill('[aria-label="Filter pull requests"]', "42");
-    await until(() => document.querySelector(".panel-pr-row"));
+    await until(() => document.querySelectorAll(".panel-pr-row").length === 1);
 
     fill('[aria-label="Commit message"]', "Keep this draft");
     await until(() => !document.querySelector<HTMLButtonElement>(".review-commit-button")!.disabled);
@@ -130,12 +157,53 @@ export async function runUiPolishRegressions(host: HTMLElement) {
     await until(() => document.querySelector('[role="dialog"][aria-label="Pull request actions"]'));
     const menu = document.querySelector<HTMLElement>(".pr-action-menu")!;
     assert(menu.parentElement === document.body, "PR action menu is still clipped by the inspector");
-    assert(menu.querySelectorAll("button > svg").length === 5, "PR menu does not use consistent vector icons");
+    assert(menu.querySelectorAll("button > svg").length === 4, "PR menu does not use consistent vector icons");
     assert(!/\p{Extended_Pictographic}/u.test(menu.textContent ?? ""), "PR menu still contains emoji icons");
     assert(menu.contains(document.activeElement), "Opening the PR menu did not move keyboard focus inside");
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await until(() => !document.querySelector(".pr-action-menu"));
     assert(document.activeElement === trigger, "Closing PR actions lost focus");
+
+    // A prompt that could not be copied is a failure, and says so as one.
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async () => { throw new Error("denied"); } } });
+    try {
+      root.render(<ToastProvider><GitPullRequestDetail summary={pullRequest} loading={false} onRefresh={() => {}}
+        onLoadCommitDiff={async () => ""} onBack={() => {}} onOpenBrowser={() => {}} onOpenUrl={() => {}} /><Toasts /></ToastProvider>);
+      await until(() => { const next = document.querySelector('[aria-label="More pull request options"]'); return next && next !== trigger; });
+      document.querySelector<HTMLButtonElement>('[aria-label="More pull request options"]')!.click();
+      await until(() => document.querySelector(".pr-action-menu"));
+      Array.from(document.querySelectorAll<HTMLButtonElement>(".pr-action-item")).find((item) => item.textContent?.includes("Explain"))!.click();
+      await until(() => document.querySelector(".toast"));
+      const toast = document.querySelector(".toast")!;
+      assert(toast.textContent?.includes("Could not prepare the prompt") && toast.matches(".toast-error"), `A failed copy reads as a success: ${toast.className}`);
+    } finally {
+      if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard); else delete (navigator as { clipboard?: unknown }).clipboard;
+    }
+
+    // Side by side, an unchanged line is noted as the new file's line from either column.
+    const noted: unknown[] = [];
+    const file = parseUnifiedDiff("diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1,2 +1,3 @@\n+first\n keep\n-old\n+new\n")[0]!;
+    root.render(<FileDiff file={file} split expanded onAddComment={(...line) => noted.push(line)} />);
+    await until(() => document.querySelector(".file-diff-body.is-split .diff-gutter-add-btn"));
+    const row = Array.from(document.querySelectorAll(".diff-split-row")).find((item) => item.textContent?.includes("keep"))!;
+    for (const add of Array.from(row.querySelectorAll<HTMLButtonElement>(".diff-gutter-add-btn"))) add.click();
+    assert(JSON.stringify(noted) === JSON.stringify([["a.ts", 2, "right"], ["a.ts", 2, "right"]]), `An unchanged line was noted as ${JSON.stringify(noted)}`);
+
+    // The sidebar's list reads no reviews or checks, so it cannot call a pull request ready.
+    const workspace = (window as unknown as { testWorkspace?: unknown }).testWorkspace;
+    try {
+      (window as unknown as { testWorkspace: unknown }).testWorkspace = { api: { listPullRequests: async () => ({ items: [pullRequest, { ...pullRequest, number: 43, isDraft: true }] }) } };
+      root.render(<ProjectPullRequests projectId="polish" projectName="Fixture" />);
+      await until(() => document.querySelector(".project-pulls"));
+      document.querySelector<HTMLButtonElement>(".project-pulls")!.click();
+      await until(() => document.querySelectorAll(".project-pulls-row").length === 2);
+      const states = Array.from(document.querySelectorAll(".project-pulls-state")).map((item) => item.textContent);
+      assert(states.join("|") === "Open|Draft", `The project's list says ${states.join("|")}`);
+    } finally {
+      root.render(null);
+      (window as unknown as { testWorkspace?: unknown }).testWorkspace = workspace;
+    }
   } finally {
     root.unmount();
     document.documentElement.style.removeProperty("font-size");

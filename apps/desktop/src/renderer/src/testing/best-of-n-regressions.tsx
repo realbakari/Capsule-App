@@ -41,7 +41,6 @@ export async function runBestOfNRegressions(host: HTMLElement, base: Record<stri
     listThreadGroups: async () => [current.group],
     compareThreadGroup: async () => current,
     keepCandidate: async (groupId: string, sessionId: string): Promise<ApplyResult> => { calls.push(`keep:${groupId}:${sessionId}`); current = comparison(sessionId); return { applied: true, files: ["src/login.ts"], conflicts: [] }; },
-    rateRun: async (runId: string, value: number) => { calls.push(`rate:${runId}:${value}`); },
     gitScopedDiff: async (_project: string, _scope: string, relative: string, sessionId: string) => ({ patch: `diff --git a/${relative} b/${relative}\n--- a/${relative}\n+++ b/${relative}\n@@ -1 +1 @@\n-old ${sessionId}\n+new ${sessionId}\n` }),
   };
   let confirmed: { title: string } | undefined;
@@ -65,10 +64,9 @@ export async function runBestOfNRegressions(host: HTMLElement, base: Record<stri
     assert(button(card("grok"), "Keep this one")?.disabled, "A working candidate can be kept");
     assert(button(card("codex"), "Keep this one")?.disabled && card("codex")?.textContent?.includes("This candidate changed no files."), "A candidate with nothing to keep does not say why");
 
-    card("claude")!.querySelector<HTMLButtonElement>("[aria-label=\"Good result\"]")!.click(); await settle();
     button(card("claude"), "Keep this one")!.click();
     await until(() => card("claude")?.textContent?.includes("Kept"));
-    assert(calls.join(" ") === "rate:ra:1 keep:g:a", `Compare sent ${calls.join(" ")}`);
+    assert(calls.join(" ") === "keep:g:a", `Compare sent ${calls.join(" ")}`);
     button(host, "Set aside the others")!.click(); await settle();
     assert(confirmed?.title === "Set aside the other 2 candidates?", `Setting aside did not ask first: ${confirmed?.title}`);
 
@@ -84,7 +82,7 @@ export async function runBestOfNRegressions(host: HTMLElement, base: Record<stri
 
     window.testWorkspace = { ...workspace, session: { ...sessions[0], groupId: undefined } } as never;
     root.render(<BestOfNProvider key="empty"><ComparePane /></BestOfNProvider>);
-    await until(() => host.textContent?.includes("This thread is not part of a comparison."));
+    await until(() => host.textContent?.includes("This conversation is not part of a comparison."));
     console.log("Best-of-N regressions passed");
   } finally {
     root.unmount();

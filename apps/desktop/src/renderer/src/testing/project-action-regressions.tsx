@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import type { ProjectAction } from "@capsule/shared";
+import type { ConfirmState } from "../lib/workspace";
 import { PersistentTerminals } from "../features/terminal/TerminalDock";
 import { ProjectActionsControl } from "../features/shell/ProjectActionsControl";
 import { requestTerminalCommand } from "../lib/terminal-requests";
@@ -27,12 +28,16 @@ export async function runProjectActionRegressions(host: HTMLElement) {
     const shells: string[] = [];
     const inputs: Array<[string, string]> = [];
     const idle = new Set<string>();
-    window.testWorkspace = { api: {
-      on: () => () => {},
+    const stopped: string[] = [];
+    let asked: ConfirmState | undefined;
+    const exits = new Set<(payload: unknown) => void>();
+    window.testWorkspace = { setConfirm: (value?: ConfirmState) => { asked = value; }, api: {
+      platform: "darwin",
+      on: (event: string, listener: (payload: unknown) => void) => { if (event === "terminalExit") exits.add(listener); return () => { exits.delete(listener); }; },
       terminalStart: async () => { const id = `shell-${shells.length + 1}`; shells.push(id); return { id, cwd: "/fixture/app", pid: 1 }; },
       terminalInput: async (id: string, data: string) => { inputs.push([id, data]); },
       terminalIdle: async (id: string) => idle.has(id),
-      terminalStop: async () => {}, terminalResize: async () => {},
+      terminalStop: async (id: string) => { stopped.push(id); }, terminalResize: async () => {},
     } };
     const tabs = () => Array.from(container.querySelectorAll<HTMLElement>(".terminal-tab")).map((tab) => tab.textContent ?? "");
     const activeTab = () => container.querySelector(".terminal-tab.active")?.textContent ?? "";
@@ -60,6 +65,47 @@ export async function runProjectActionRegressions(host: HTMLElement) {
     requestTerminalCommand({ kind: "type", command: "codex login" });
     await until(() => sent("shell-4").length === 1 && tabs().length === 4, "a typed command did not get a fresh shell");
     assert(sent("shell-4")[0] === "codex login" && tabs().at(-1) === "Terminal 1", `A typed command ran, or its tab was misnamed: ${tabs().join()}`);
+
+    // Resizing the dock, or another tab ending, leaves the keyboard where the person is typing.
+    const composer = container.parentElement!.appendChild(document.createElement("textarea"));
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 80));
+    await settled();
+    assert(document.activeElement?.closest(".terminal-dock"), "A shell opened on request did not take the keyboard");
+    composer.focus();
+    const dockRail = container.querySelector<HTMLElement>('[aria-label="Resize terminal"]')!;
+    dockRail.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }));
+    await settled();
+    assert(document.activeElement === composer, "Resizing the terminal took the keyboard");
+    for (const listener of [...exits]) listener({ id: "shell-4", code: 1 });
+    await until(() => tabs().at(-1)?.includes("exited 1"), "a failed shell was not marked");
+    await settled();
+    assert(document.activeElement === composer, "Another tab ending took the keyboard");
+    container.querySelectorAll<HTMLButtonElement>(".terminal-tab > button:first-child")[0]!.click();
+    await settled();
+    assert(document.activeElement?.closest(".terminal-pane.active"), "Choosing a tab did not give its shell the keyboard");
+    composer.remove();
+
+    // Closing a tab asks only while something holds its shell; an idle one closes at once.
+    const close = (label: string) => container.querySelector<HTMLButtonElement>(`[aria-label="Close ${label}"]`)!.click();
+    idle.delete("shell-2");
+    close("dev 2");
+    await until(() => asked, "a busy shell closed without asking");
+    assert(asked!.title === "Close dev 2?" && asked!.danger && !stopped.includes("shell-2") && tabs().length === 4, `The question was wrong, or the shell stopped before the answer: ${asked!.title}`);
+    asked!.onConfirm();
+    await until(() => stopped.includes("shell-2") && tabs().length === 3, "confirming did not close the tab");
+    assert(!asked, "The question stayed open after its answer");
+    await until(() => document.activeElement?.closest(".terminal-pane.active"), "closing a tab left the keyboard nowhere");
+    idle.add("shell-3");
+    close("test");
+    await until(() => stopped.includes("shell-3") && tabs().length === 2, "an idle shell did not close");
+    assert(!asked, "An idle shell asked before closing");
+    // Windows cannot tell an idle shell from a busy one, so it never asks.
+    (window.testWorkspace as { api: { platform: string } }).api.platform = "win32";
+    requestTerminalCommand({ kind: "type", command: "claude login" });
+    await until(() => sent("shell-5").length === 1 && tabs().length === 3, "a Windows shell did not open");
+    close("Terminal 2");
+    await until(() => stopped.includes("shell-5") && tabs().length === 2, "a Windows shell did not close");
+    assert(!asked, "A Windows shell asked without knowing whether anything runs");
     root.render(<></>);
 
     const ran: string[] = [];

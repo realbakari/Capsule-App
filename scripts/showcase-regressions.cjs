@@ -83,7 +83,7 @@ app.whenReady().then(async () => {
     assert.ok(sample.changed > 0, "The opened sample thread has no changes to review");
     assert.deepEqual(sample.filesWithoutPatch, [], "A changed file in the sample has no diff of its own");
     await waitFor(`document.querySelector('.site-preview')?.contentDocument?.body?.textContent?.includes(${JSON.stringify(sample.replyStart)})`);
-    assert.ok(await evaluate("new Set([...document.querySelector('.site-preview').contentDocument.querySelectorAll('.thread-agent')].map((node) => node.title)).size") >= 2, "The sample sidebar shows only one agent");
+    assert.ok(await evaluate("new Set([...document.querySelector('.site-preview').contentDocument.querySelectorAll('.thread-agent')].map((node) => node.innerHTML)).size") >= 2, "The sample sidebar shows only one agent");
     await capture("public-desktop-preview");
     await evaluate("document.querySelector('.site').scrollTo({top:0,behavior:'instant'})");
     await capture("public-desktop");
