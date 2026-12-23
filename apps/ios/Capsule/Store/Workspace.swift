@@ -26,15 +26,31 @@ final class Workspace {
     private(set) var lastSynced: Date?
     private(set) var isSyncing = false
     var syncError: String?
+    /// Why a pin, rename or archive didn't happen; shown over the thread list.
+    var actionError: String?
 
     /// Threads on screen, one per window, so notifications skip what the user is reading.
     private(set) var visibleThreadIDs: Set<String> = []
-    func isVisible(_ threadID: String?) -> Bool { threadID.map(visibleThreadIDs.contains) ?? false }
+    /// False once the app leaves the screen or the phone locks: an open thread isn't being read then.
+    @ObservationIgnored private(set) var isForeground = false
+    func isVisible(_ threadID: String?) -> Bool { isForeground && threadID.map(visibleThreadIDs.contains) == true }
+    /// Coming back shows the open threads again, so what they did meanwhile is read.
+    func setForeground(_ foreground: Bool) {
+        if foreground, !isForeground { returned = .now }
+        isForeground = foreground
+        if foreground { markVisibleViewed() }
+    }
+    private func markVisibleViewed() {
+        // One marked unread by hand stays so until it's opened again.
+        for id in visibleThreadIDs where isVisible(id) && lastViewed[id] != Self.markedUnread && latestRuns[id]?.status.isLive == false { markViewed(id) }
+    }
     func show(_ threadID: String) { visibleThreadIDs.insert(threadID) }
     func hide(_ threadID: String) { visibleThreadIDs.remove(threadID) }
     private(set) var lastViewed: [String: String] = [:]
     /// Set when the "while you were away" brief is dismissed; cleared when the app leaves again.
     var briefDismissed = false
+    /// When the app last came back on screen; the brief stops there.
+    @ObservationIgnored private(set) var returned: Date?
 
     @ObservationIgnored private var connection: Connection?
     @ObservationIgnored private var listener: Task<Void, Never>?
@@ -45,18 +61,21 @@ final class Workspace {
     @ObservationIgnored let notifier = Notifier()
     @ObservationIgnored let liveActivities = LiveActivities()
     @ObservationIgnored let widgetPublisher = WidgetPublisher()
+    /// Disconnects some time after the app leaves; cancelled when it comes back.
+    @ObservationIgnored var graceTimer: Task<Void, Never>?
     /// The latest step of each live turn, for the Live Activity, whether or not its thread is open.
     @ObservationIgnored var liveSteps: [String: String] = [:]
 
     init(preview: Bool = false) {
         guard !preview else { return }
         hosts = Persistence.loadHosts()
+        RetiredPreferences.clear()
         activeHostID = Persistence.activeHostID().flatMap { id in hosts.first { $0.id == id }?.id } ?? hosts.first?.id
         lastViewed = Persistence.lastViewed()
         restoreSnapshot()
         pathMonitor.pathUpdateHandler = { [weak self] path in
             guard path.status == .satisfied else { return }
-            Task { @MainActor in await self?.connection?.reconnectNow() }
+            Task { @MainActor in await self?.checkConnections() }
         }
         pathMonitor.start(queue: .global(qos: .utility))
     }
@@ -65,6 +84,8 @@ final class Workspace {
 
     var activeHost: PairedHost? { hosts.first { $0.id == activeHostID } }
     var isConnected: Bool { if case .ready = connectionState { true } else { false } }
+    /// Trying and failing, not just between connections: what was running may have ended since.
+    var isOutOfTouch: Bool { !isSample && !isConnected && (lastConnectionProblem != nil || connectionState == .unauthorized) }
     /// Whether this pairing may send, stop and answer, connected or not. The
     /// message box stays usable on it while the connection comes back.
     var mayControl: Bool {
@@ -81,6 +102,9 @@ final class Workspace {
     private(set) var isSample = false
 
     func startSample() {
+        // Nothing from a paired computer may land among the made-up conversations.
+        let old = dropConnection()
+        Task { await old?.stop(); await stopWatchers() }
         clearData()
         isSample = true
         projects = SampleData.projects
@@ -94,10 +118,102 @@ final class Workspace {
         publishWidget()
     }
 
+    #if DEBUG
+    /// States for checking screens. In memory: nothing is saved, and nothing is contacted.
+    func showFixture(_ name: String) {
+        let model = model(for: SampleData.testsThread)
+        switch name {
+        case "question":
+            var question = SampleData.approval
+            question.details = .object(["questions": .array([
+                .object(["id": .string("zone"), "header": .string("Time zones"), "question": .string("Which time zone should the date tests use?"), "allowOther": .bool(true),
+                         "options": .array([.object(["label": .string("UTC"), "description": .string("The same everywhere, on every machine.")]),
+                                            .object(["label": .string("The device's own"), "description": .string("Closer to what people see.")])])]),
+                .object(["id": .string("scope"), "question": .string("Which suites should change?"), "multiSelect": .bool(true), "allowOther": .bool(true),
+                         "options": .array([.object(["label": .string("DateTests")]), .object(["label": .string("ForecastTests")])])]),
+            ])])
+            pendingApprovals = [question]
+        case "risky":
+            var risky = SampleData.approval
+            risky.reason = "The cache is stale."
+            risky.details = .object(["kind": .string("execute"), "rawInput": .object(["command": .string("sudo rm -rf ~/Library/Caches/weather-app")])])
+            pendingApprovals = [risky]
+        case "many":
+            // Two requests at once, one of them long, beside a failure and a running turn.
+            var long = SampleData.approval
+            long.details = .object(["kind": .string("execute"), "rawInput": .object(["command": .string(
+                (1...16).map { "npm test -- dates --shard=\($0)/16 --reporter=verbose" }.joined(separator: " &&\n"))])])
+            var edit = Approval(id: "sample-second", runId: long.runId, agentId: "claude", agentName: "Claude Code", action: "Edit a file",
+                                target: "~/Projects/weather-app/Sources/Dates/DayBoundary.swift", reason: "", status: .pending, createdAt: long.createdAt)
+            edit.createdAt = Date.now.formatted(.iso8601)
+            edit.details = .object(["kind": .string("edit")])
+            pendingApprovals = [edit, long]
+            latestRuns[SampleData.docsThread]?.status = .failed
+            latestRuns[SampleData.docsThread]?.error = "The agent lost its connection to the provider."
+            latestRuns[SampleData.weatherThread]?.status = .running
+        case "working":
+            loadSample(model)
+            remember(SampleData.approval, .once)
+            pendingApprovals = []
+            if var run = latestRuns[model.threadID] {
+                run.status = .running
+                run.updatedAt = Date.now.formatted(.iso8601)
+                latestRuns[model.threadID] = run
+                model.apply(run: run)
+                model.apply(event: RunEvent(id: "sample-running", runId: run.id, timestamp: "t9", type: "tool", message: "",
+                                            data: .object(["toolCallId": .string("sample-running"), "status": .string("in_progress"), "kind": .string("execute"),
+                                                           "title": .string("npm test -- dates --reporter=verbose --coverage")])))
+            }
+        case "held":
+            model.apply(followUps: FollowUps(queue: [QueuedPrompt(id: "q1", content: "Then update the changelog.", createdAt: SampleData.approval.createdAt),
+                                                     QueuedPrompt(id: "q2", content: "And run the full suite once more.", createdAt: SampleData.approval.createdAt)],
+                                             held: "Paused after the turn was stopped."))
+            pendingApprovals = []
+            if var run = latestRuns[model.threadID] { run.status = .cancelled; run.completedAt = run.updatedAt; latestRuns[model.threadID] = run }
+        case "links":
+            let thread = SampleData.docsThread
+            loadSample(self.model(for: thread))
+            self.model(for: thread).apply(message: ChatMessage(id: "links", sessionId: thread, role: .assistant, content:
+                "[Preview the page](http://localhost:3000/)\n\n[See the docs](shortcuts://run-shortcut?name=Example)", createdAt: Date.now.formatted(.iso8601)))
+        case "computers":
+            isSample = false
+            func paired(_ name: String, _ address: String, days: Double, scopes: [String] = ["control"]) -> PairedHost {
+                PairedHost(id: UUID(), name: name, host: address, port: 51102, fingerprint: "sample", usesTLS: true, scopes: scopes,
+                           pairedAt: .now.addingTimeInterval(-20 * 86_400), expiresAt: .now.addingTimeInterval(days * 86_400))
+            }
+            hosts = [paired("Old laptop", "192.168.1.31", days: -2), paired("Travel laptop", "192.168.1.22", days: 3, scopes: ["read"]),
+                     paired("Office", "192.168.1.40", days: -9), paired("Studio", "192.168.1.20", days: 60)]
+            activeHostID = hosts[3].id
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                computerVersion = "0.16.0"
+                connectionState = .ready(scopes: ["control"])
+            }
+        case "untrusted", "network":
+            isSample = false
+            hosts = [PairedHost(id: UUID(), name: "Studio", host: "192.168.1.20", port: 51102, fingerprint: "sample", usesTLS: true, scopes: ["control"],
+                                pairedAt: .now, expiresAt: .now.addingTimeInterval(86_400))]
+            activeHostID = hosts[0].id
+            Task {
+                // After the app's own attempt, which finds no token and stops.
+                try? await Task.sleep(for: .seconds(2))
+                lastConnectionProblem = "Your computer didn't answer."
+                localNetworkBlocked = name == "network"
+                connectionState = name == "network" ? .waiting(retryAt: .now.addingTimeInterval(60), reason: "Your computer didn't answer.") : .untrusted
+            }
+        default: break
+        }
+    }
+    #endif
+
     func endSample() {
+        guard isSample else { return }
         isSample = false
         clearData()
         restoreSnapshot()
+        reconcileActivities()
+        publishWidget(now: true)
+        connect()
     }
 
     private func loadSample(_ model: ThreadModel) {
@@ -109,44 +225,6 @@ final class Workspace {
 
     func project(_ id: String) -> Project? { projects.first { $0.id == id } }
 
-    // MARK: Backdrop
-
-    /// The conversation backdrop the computer's theme sets, per appearance.
-    private(set) var backdrops = BackdropPair()
-
-    /// Whether to draw it; Settings → Display → Backdrop.
-    var showsBackdrop: Bool {
-        get { UserDefaults.standard.object(forKey: "display.backdrop") as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: "display.backdrop"); backdropToggled.toggle() }
-    }
-    /// Observed stand-in for the defaults key above.
-    private(set) var backdropToggled = false
-
-    func backdrop(for scheme: ColorScheme) -> Backdrop? {
-        _ = backdropToggled
-        guard showsBackdrop else { return nil }
-        return scheme == .dark ? backdrops.dark : backdrops.light
-    }
-
-    /// Reads `themes.backdrop` from the computer's config. Older computers don't
-    /// have the channel; the last copy (or nothing) stays.
-    func refreshBackdrop() async {
-        guard let connection, isConnected, let hostID = activeHostID else { return }
-        guard let slice = try? await connection.call("configGetEffective", as: ConfigSnapshotSlice.self) else { return }
-        backdrops = slice.backdrops
-        UserDefaults.standard.set(try? JSONEncoder().encode(backdrops), forKey: "backdrop.\(hostID.uuidString)")
-    }
-
-    func restoreBackdrop() {
-        guard let hostID = activeHostID, let data = UserDefaults.standard.data(forKey: "backdrop.\(hostID.uuidString)"),
-              let saved = try? JSONDecoder().decode(BackdropPair.self, from: data) else { backdrops = BackdropPair(); return }
-        backdrops = saved
-    }
-
-    #if DEBUG
-    func debugSetBackdrop(_ pair: BackdropPair) { backdrops = pair }
-    #endif
-
     /// The agent's last reply in a run, from the open thread or the saved copy.
     func cachedReply(threadID: String, runID: String) -> String? {
         let live = threadModels[threadID]?.messages ?? []
@@ -154,6 +232,18 @@ final class Workspace {
         return messages.last { $0.role == .assistant && ($0.runId == runID || $0.runId == nil) }?.content
     }
     func thread(_ id: String) -> ChatThread? { threads.first { $0.id == id } }
+
+    /// The request a conversation has waited on longest.
+    func request(from thread: ChatThread) -> Approval? {
+        guard let run = latestRuns[thread.id] else { return nil }
+        return pendingApprovals.filter { $0.runId == run.id }.min { $0.createdAt < $1.createdAt }
+    }
+
+    /// What a row says under its title when the thread wants you.
+    func news(of thread: ChatThread) -> ThreadNews? {
+        guard let run = latestRuns[thread.id] else { return nil }
+        return ThreadNews.of(pendingApprovals.filter { $0.runId == run.id }, failure: status(of: thread) == .failed ? run.error : nil)
+    }
 
     func status(of thread: ChatThread) -> ThreadStatus {
         let run = latestRuns[thread.id]
@@ -164,6 +254,7 @@ final class Workspace {
         switch run.status {
         case .approvalRequired: return .needsApproval
         case .queued, .running, .waiting: return .working
+        case .unknown: return .idle
         case .cancelled: return .stopped
         case .failed, .blocked, .completed:
             let finished = run.completedAt ?? run.updatedAt
@@ -176,19 +267,20 @@ final class Workspace {
         }
     }
 
+    /// Oldest first, so a late request goes last and nothing moves under a finger.
     func approvals(for model: ThreadModel) -> [Approval] {
         pendingApprovals.filter { model.runs[$0.runId] != nil || latestRuns[model.threadID]?.id == $0.runId }
+            .sorted { $0.createdAt < $1.createdAt }
     }
 
     // MARK: Pairing
 
     func pair(with link: PairingLink) async throws {
-        let (host, token) = try await Pairing.exchange(link, label: Pairing.deviceLabel)
+        let (paired, token) = try await Pairing.exchange(link, label: Pairing.deviceLabel)
+        let (host, replaced) = paired.joining(hosts)
         try Keychain.save(token, account: host.id.uuidString)
-        // Pairing the same computer again replaces the old pairing. A pinned
-        // computer is the same computer at any address; others match by address.
-        for old in hosts where (host.fingerprint != nil && old.fingerprint == host.fingerprint)
-            || (old.host == host.host && old.port == host.port) { forgetLocally(old) }
+        for old in replaced { forgetLocally(old) }
+        hosts.removeAll { $0.id == host.id }
         hosts.append(host)
         Persistence.saveHosts(hosts)
         await activate(host.id)
@@ -198,11 +290,13 @@ final class Workspace {
     func activate(_ id: UUID) async {
         guard hosts.contains(where: { $0.id == id }) else { return }
         await disconnect()
-        if activeHostID != id {
+        if activeHostID != id || isSample {
+            isSample = false
             activeHostID = id
             Persistence.setActiveHostID(id)
             clearData()
             restoreSnapshot()
+            publishWidget(now: true)
         }
         connect()
     }
@@ -213,7 +307,7 @@ final class Workspace {
     private(set) var watchers: [UUID: HostWatcher] = [:]
 
     func syncWatchers() {
-        notifier.hostName = { [weak self] id in self?.hosts.first { $0.id == id }?.name }
+        notifier.hostName = { [weak self] id in id == self?.activeHostID ? nil : self?.hosts.first { $0.id == id }?.name }
         let wanted = isSample ? [] : hosts.filter { $0.id != activeHostID && !$0.isExpired }.prefix(3)
             .filter { Keychain.read(account: $0.id.uuidString) != nil }
         let wantedIDs = Set(wanted.map(\.id))
@@ -223,8 +317,12 @@ final class Workspace {
         }
         for host in wanted where watchers[host.id] == nil {
             guard let token = Keychain.read(account: host.id.uuidString) else { continue }
+            let id = host.id
             let watcher = HostWatcher(host: host, token: token, notifier: notifier)
-            watchers[host.id] = watcher
+            watcher.onRenewed = { [weak self] expires in self?.updateHost(id) { $0.expiresAt = expires } }
+            watcher.onUnreachable = { [weak self] in self?.rediscover(id) }
+            watcher.onChange = { [weak self] watcher, threadID in self?.updateActivity(threadID: threadID, from: watcher) }
+            watchers[id] = watcher
             watcher.start()
         }
     }
@@ -249,9 +347,18 @@ final class Workspace {
             restoreSnapshot()
             if activeHostID != nil { connect() }
         }
+        syncWatchers()
+        liveActivities.end(hostID: host.id)
+        publishWidget(now: true)
     }
 
     private func forgetLocally(_ host: PairedHost) {
+        // What was typed and read there, and notifications whose buttons lead nowhere now.
+        let known = host.id == activeHostID && !isSample ? threads : Persistence.loadSnapshot(host.id)?.threads ?? []
+        for thread in known { Drafts.save("", for: thread.id); lastViewed[thread.id] = nil }
+        for project in Set(known.map(\.projectId)) { Drafts.save("", for: Drafts.newThread(in: project)) }
+        Persistence.setLastViewed(lastViewed)
+        notifier.removeAll(from: host.id)
         Keychain.delete(account: host.id.uuidString)
         Persistence.deleteSnapshot(host.id)
         hosts.removeAll { $0.id == host.id }
@@ -278,34 +385,54 @@ final class Workspace {
         Task { await connection.start() }
     }
 
-    func disconnect() async {
+    func disconnect() async { await dropConnection()?.stop() }
+
+    /// Lets go of the connection at once, so one made meanwhile is never the one that's stopped.
+    private func dropConnection() -> Connection? {
         listener?.cancel()
         listener = nil
-        await connection?.stop()
+        noteInterruption()
+        // What's on screen was right until now.
+        if isConnected { lastSynced = .now }
+        let old = connection
         connection = nil
         if connectionState != .unauthorized { connectionState = .idle }
         grantedScopes = []
+        return old
     }
 
+    /// Steps of the turns running now may be missed from here until the next load.
+    private func noteInterruption() { for model in threadModels.values { model.noteInterruption() } }
+
     func retryNow() async {
-        if connection == nil { connect() } else { await connection?.reconnectNow() }
+        if connection == nil { connect() } else { await connection?.checkNow() }
+    }
+
+    /// Finds out at once whether the open connections still work.
+    func checkConnections() async {
+        for watcher in watchers.values { Task { await watcher.checkNow() } }
+        await connection?.checkNow()
     }
 
     private func handle(_ signal: Signal) async {
         switch signal {
         case .renewed(let expires):
-            updateActiveHost { $0.expiresAt = expires }
+            if let activeHostID { updateHost(activeHostID) { $0.expiresAt = expires } }
         case .unreachable:
-            await rediscover()
+            if let activeHostID { rediscover(activeHostID) }
         case .hello(let version, let protocolVersion):
             computerVersion = version
             computerProtocol = protocolVersion
         case .state(let state):
+            if isConnected, state != connectionState { lastSynced = .now }
             connectionState = state
+            if !isConnected { noteInterruption() }
             if case .waiting(_, let reason) = state { lastConnectionProblem = reason }
+            if state == .untrusted { lastConnectionProblem = String(localized: "Couldn't verify your computer's identity.") }
             if case .ready(let scopes) = state {
                 lastConnected = .now
                 lastConnectionProblem = nil
+                localNetworkBlocked = false
                 grantedScopes = scopes
                 await refresh()
             }
@@ -327,6 +454,9 @@ final class Workspace {
     }
 
     func providerUsage() async -> ProviderUsageSnapshot? {
+        #if DEBUG
+        if UserDefaults.standard.string(forKey: "CapsuleFixture") == "computers" { return SampleData.usage }
+        #endif
         guard let connection, isConnected else { return nil }
         return try? await connection.call("providerUsage", as: ProviderUsageSnapshot.self)
     }
@@ -340,42 +470,41 @@ final class Workspace {
 
     // MARK: Address
 
-    @ObservationIgnored private var lastDiscovery: Date?
-    private(set) var isDiscovering = false
+    @ObservationIgnored private let rediscovery = Rediscovery()
+    /// iOS keeps the app off the local network, found out while looking for a computer.
+    private(set) var localNetworkBlocked = false
 
-    /// Looks for the computer on the local network when its address stops
-    /// answering. Throttled: an unreachable computer is retried by backoff,
-    /// not by browsing on every attempt.
-    private func rediscover() async {
-        guard let host = activeHost, let fingerprint = host.fingerprint, !isDiscovering else { return }
-        if let last = lastDiscovery, Date.now.timeIntervalSince(last) < 30 { return }
-        lastDiscovery = .now
-        isDiscovering = true
-        defer { isDiscovering = false }
-        guard let found = await Discovery.find(fingerprint: fingerprint),
-              found.host != host.host || found.port != host.port,
-              activeHostID == host.id else { return }
-        await moveActiveHost(to: found.host, port: found.port)
-    }
-
-    /// Changes where the active computer is reached, keeping its pairing.
-    func moveActiveHost(to address: String, port: Int) async {
-        updateActiveHost { $0.host = address; $0.port = port }
-        if let host = activeHost { await connection?.relocate(to: host) }
-    }
-
-    func updateAddress(of id: UUID, host address: String, port: Int) async {
-        if id == activeHostID {
-            await moveActiveHost(to: address, port: port)
-        } else if let index = hosts.firstIndex(where: { $0.id == id }) {
-            hosts[index].host = address
-            hosts[index].port = port
-            Persistence.saveHosts(hosts)
+    /// Looks for the computer on the local network when its address stops answering.
+    private func rediscover(_ id: UUID) {
+        guard let host = hosts.first(where: { $0.id == id }), let fingerprint = host.fingerprint else { return }
+        rediscovery.start(id) { [weak self] in
+            let outcome = await Discovery.find(fingerprint: fingerprint)
+            guard let self else { return }
+            localNetworkBlocked = outcome == .blocked
+            // Reached, forgotten or given another address meanwhile: that stands.
+            guard case .found(let found) = outcome, !isReached(id),
+                  let current = hosts.first(where: { $0.id == id }), current.host == host.host, current.port == host.port,
+                  found.host != host.host || found.port != host.port else { return }
+            await updateAddress(of: id, host: found.host, port: found.port)
         }
     }
 
-    private func updateActiveHost(_ change: (inout PairedHost) -> Void) {
-        guard let index = hosts.firstIndex(where: { $0.id == activeHostID }) else { return }
+    private func isReached(_ id: UUID) -> Bool { id == activeHostID ? isConnected : watchers[id]?.isConnected == true }
+
+    /// Changes where a computer is reached, keeping its pairing. False, and nothing
+    /// saved, when the address can't be one.
+    @discardableResult
+    func updateAddress(of id: UUID, host address: String, port: Int) async -> Bool {
+        let pinned = hosts.first { $0.id == id }?.fingerprint != nil
+        guard let address = HostAddress.settable(address, pinned: pinned), (1...65535).contains(port) else { return false }
+        updateHost(id) { $0.host = address; $0.port = port }
+        guard let host = hosts.first(where: { $0.id == id }) else { return false }
+        if id == activeHostID { await connection?.relocate(to: host) } else { await watchers[id]?.relocate(to: host) }
+        return true
+    }
+
+    private func updateHost(_ id: UUID, _ change: (inout PairedHost) -> Void) {
+        guard let index = hosts.firstIndex(where: { $0.id == id }) else { return }
         var host = hosts[index]
         change(&host)
         guard host != hosts[index] else { return }
@@ -383,14 +512,17 @@ final class Workspace {
         Persistence.saveHosts(hosts)
     }
 
+    /// The computer a notification about this workspace belongs to.
+    var notificationHost: UUID? { isSample ? nil : activeHostID }
+
     private func apply(_ event: ServerEvent) {
         switch event {
         case .run(let run):
             let previous = latestRuns[run.sessionId]
-            if previous == nil || previous!.createdAt <= run.createdAt { latestRuns[run.sessionId] = run }
-            threadModels[run.sessionId]?.apply(run: run)
+            if run.supersedes(previous) { latestRuns[run.sessionId] = run }
+            threadModels[run.sessionId]?.apply(run: run, watching: isVisible(run.sessionId))
             if previous?.status.isLive == true, !run.status.isLive {
-                notifier.runSettled(run, thread: thread(run.sessionId), visible: isVisible(run.sessionId))
+                notifier.runSettled(run, thread: thread(run.sessionId), visible: isVisible(run.sessionId), hostID: notificationHost)
                 if isVisible(run.sessionId) { Self.announce(Self.settledPhrase(run.status), urgent: run.status != .completed) }
                 // Watching it finish is reading it.
                 if isVisible(run.sessionId) { markViewed(run.sessionId) }
@@ -408,10 +540,11 @@ final class Workspace {
             touchThread(message.sessionId, at: message.createdAt)
         case .approval(let approval):
             pendingApprovals.removeAll { $0.id == approval.id }
+            if approval.status != .pending { notifier.approvalSettled(approval.id); forgetAnswer(approval.id) }
             if approval.status == .pending {
                 pendingApprovals.append(approval)
                 let sessionID = sessionID(forRun: approval.runId)
-                notifier.approvalRequested(approval, thread: sessionID.flatMap(thread), visible: isVisible(sessionID))
+                notifier.approvalRequested(approval, thread: sessionID.flatMap(thread), visible: isVisible(sessionID), hostID: notificationHost)
                 if isVisible(sessionID) {
                     Self.announce(approval.isQuestion ? String(localized: "The agent has a question: \(approval.headline)")
                                                       : String(localized: "Approval needed: \(approval.action)"), urgent: true)
@@ -460,13 +593,13 @@ final class Workspace {
         guard let connection, isConnected else { return }
         isSyncing = true
         defer { isSyncing = false }
-        Task { await refreshBackdrop() }
         do {
             async let projects = connection.call("listProjects", as: [Project].self)
             async let threads = connection.call("listSessions", as: [ChatThread].self)
             async let runs = connection.call("listLatestRuns", as: [Run].self)
             async let approvals = connection.call("listApprovals", [.string("pending")], as: [Approval].self)
             let (p, t, r, a) = try await (projects, threads, runs, approvals)
+            guard connection === self.connection else { return }
             self.projects = p
             self.threads = t
             self.latestRuns = Dictionary(r.map { ($0.sessionId, $0) }, uniquingKeysWith: { $0.createdAt >= $1.createdAt ? $0 : $1 })
@@ -474,10 +607,20 @@ final class Workspace {
             lastSynced = .now
             syncError = nil
             for model in threadModels.values { Task { await load(model) } }
+            markVisibleViewed()
+            // Turns may have ended, or asked something, while nothing was listening.
+            reconcileActivities()
             scheduleSave()
         } catch {
-            syncError = error.localizedDescription
+            if connection === self.connection { syncError = error.localizedDescription }
         }
+    }
+
+    /// Refresh, asked for by hand: reconnects first when there's no connection to ask over.
+    func refreshNow() async {
+        guard !isSample, !isConnected else { await refresh(); return }
+        await retryNow()
+        for _ in 0..<20 where !isConnected { try? await Task.sleep(for: .milliseconds(250)) }
     }
 
     private func refreshThreads() async {
@@ -517,12 +660,13 @@ final class Workspace {
             async let runs = connection.call("listRuns", [.string(model.threadID)], as: [Run].self)
             async let queued = try? connection.call("getFollowUps", [.string(model.threadID)], as: FollowUps.self)
             let (p, r, q) = try await (page, runs, queued)
+            guard connection === self.connection else { return }
             if let q { model.apply(followUps: q) }
             model.replaceMessages(p)
             model.apply(runs: r)
             model.loadError = nil
             cachedMessages[model.threadID] = Array(p.messages.suffix(60))
-            if let live = model.liveRun { await loadEvents(for: live.id, in: model) }
+            for id in model.runsToReload { await loadEvents(for: id, in: model) }
             scheduleSave()
         } catch {
             model.loadError = error.localizedDescription
@@ -540,14 +684,17 @@ final class Workspace {
         ])
         do {
             model.prependOlder(try await connection.call("listMessagePage", [.string(model.threadID), options], as: MessagePage.self))
-            model.loadError = nil
+            model.olderError = nil
         } catch {
-            model.loadError = error.localizedDescription
+            model.olderError = error.localizedDescription
         }
     }
 
     func loadEvents(for runID: String, in model: ThreadModel) async {
-        guard let connection, isConnected else { return }
+        guard let connection, isConnected else {
+            if !isSample, model.logs[runID]?.loaded == false { model.logs[runID]?.fail(RemoteError.notConnected.message) }
+            return
+        }
         do {
             model.setEvents(try await connection.call("listRunEventPage", [.string(runID)], as: RunEventPage.self), for: runID)
         } catch {
@@ -593,46 +740,61 @@ final class Workspace {
     }
 
     /// Files whose names match, anywhere in the project (the computer searches).
-    func searchFiles(projectID: String, query: String) async throws -> [FileEntry] {
-        if isSample { return [] }
-        return try await live().call("searchFiles", [.string(projectID), .string(query)], as: [FileEntry].self)
+    func searchFiles(projectID: String, query: String, root: String? = nil) async throws -> [FileEntry] {
+        if isSample { return SampleProject.search(query) }
+        return try await live().call("searchFiles", [.string(projectID), .string(query)] + Self.rootArgument(root), as: [FileEntry].self)
     }
+
+    /// The thread's own folder, when it works in a worktree. The computer checks it belongs to the project.
+    func ownFolder(threadID: String?) -> String? {
+        guard let thread = threadID.flatMap(thread), let folder = thread.workingDirectory, !folder.isEmpty,
+              folder != project(thread.projectId)?.workingDirectory else { return nil }
+        return folder
+    }
+
+    nonisolated private static func rootArgument(_ root: String?) -> [JSONValue] { root.map { [.string($0)] } ?? [] }
 
     /// Text to drop into a thread's message box, from elsewhere in the app ("Ask about this file").
     var pendingInsert: (threadID: String, text: String)?
 
-    /// Notes left on diff lines, per thread, until they go to the message box.
-    var reviewComments: [String: [ReviewComment]] = [:]
+    /// Notes left on diff lines, per turn, until they go to the message box. Another turn's
+    /// diff has other lines under the same numbers.
+    var reviewComments: [ReviewScope: [ReviewComment]] = [:]
 
-    func listFiles(projectID: String, folder: String?) async throws -> [FileEntry] {
-        var args: [JSONValue] = [.string(projectID)]
-        if let folder { args.append(.string(folder)) }
-        return try await live().call("listFiles", args, as: [FileEntry].self)
+    func listFiles(projectID: String, folder: String?, root: String? = nil) async throws -> [FileEntry] {
+        if isSample { return SampleProject.files(in: folder) }
+        return try await live().call("listFiles", [.string(projectID), .string(folder ?? ".")] + Self.rootArgument(root), as: [FileEntry].self)
     }
 
-    func previewFile(projectID: String, path: String) async throws -> FilePreview {
-        try await live().call("previewFile", [.string(projectID), .string(path)], as: FilePreview.self)
+    func previewFile(projectID: String, path: String, root: String? = nil) async throws -> FilePreview {
+        if isSample { return SampleProject.preview(path) }
+        return try await live().call("previewFile", [.string(projectID), .string(path)] + Self.rootArgument(root), as: FilePreview.self)
     }
 
     func gitStatus(projectID: String, threadID: String?) async throws -> GitStatus {
-        try await live().call("gitStatus", [.string(projectID)] + (threadID.map { [.string($0)] } ?? []), as: GitStatus.self)
+        if isSample { return SampleProject.status }
+        return try await live().call("gitStatus", [.string(projectID)] + (threadID.map { [.string($0)] } ?? []), as: GitStatus.self)
     }
 
     func gitDiff(projectID: String, path: String, threadID: String?) async throws -> String {
-        try await live().call("gitDiff", [.string(projectID), .string(path)] + (threadID.map { [.string($0)] } ?? []), as: String.self, timeout: .seconds(45))
+        if isSample { return SampleData.patch(for: path) }
+        return try await live().call("gitDiff", [.string(projectID), .string(path)] + (threadID.map { [.string($0)] } ?? []), as: String.self, timeout: .seconds(45))
     }
 
     func pullRequests(projectID: String, threadID: String?) async throws -> PullRequestList {
-        try await live().call("listPullRequests", [.string(projectID)] + (threadID.map { [.string($0)] } ?? []), as: PullRequestList.self, timeout: .seconds(45))
+        if isSample { return SampleProject.pullRequests }
+        return try await live().call("listPullRequests", [.string(projectID)] + (threadID.map { [.string($0)] } ?? []), as: PullRequestList.self, timeout: .seconds(45))
     }
 
     func pullRequest(projectID: String, number: Int, threadID: String?) async throws -> PullRequestDetail {
-        try await live().call("getPullRequest", [.string(projectID), .number(Double(number))] + (threadID.map { [.string($0)] } ?? []),
+        if isSample { return SampleProject.pullRequest }
+        return try await live().call("getPullRequest", [.string(projectID), .number(Double(number))] + (threadID.map { [.string($0)] } ?? []),
                               as: PullRequestDetail.self, timeout: .seconds(45))
     }
 
     func agents() async throws -> [AgentInfo] {
-        try await live().call("listAgents", as: [AgentInfo].self).filter { $0.kind != "system" }
+        if isSample { return SampleData.agents }
+        return try await live().call("listAgents", as: [AgentInfo].self).filter { $0.kind != "system" }
     }
 
     @ObservationIgnored private var commandCache: [String: (list: [AgentCommandInfo], at: Date)] = [:]
@@ -657,8 +819,8 @@ final class Workspace {
         // Asking for status reaches the agent, so keep the answer a few minutes.
         if let cached = commandCache[threadID], cached.at.timeIntervalSinceNow > -300 { return cached.list }
         guard let connection, isConnected else { return [] }
-        let status = try? await connection.call("harnessStatus", [.string(threadID)], as: HarnessStatusInfo.self)
-        let list = (status?.parsed?.availableCommands ?? []).sorted { $0.name < $1.name }
+        guard let status = try? await connection.call("harnessStatus", [.string(threadID)], as: HarnessStatusInfo.self) else { return [] }
+        let list = (status.parsed?.availableCommands ?? []).sorted { $0.name < $1.name }
         commandCache[threadID] = (list, .now)
         return list
     }
@@ -710,10 +872,14 @@ final class Workspace {
     func open(threadLink url: URL) async -> String? {
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         guard let id = items.first(where: { $0.name == "id" })?.value, !id.isEmpty else { return nil }
-        if let prefix = items.first(where: { $0.name == "fp" })?.value,
-           let host = hosts.first(where: { $0.fingerprint?.hasPrefix(prefix) == true }), host.id != activeHostID {
-            await activate(host.id)
-        }
+        let hostID = items.first { $0.name == "host" }?.value, prefix = items.first { $0.name == "fp" }?.value
+        guard hostID != nil || prefix != nil else { return id }
+        // A thread id means nothing on another computer: one that isn't paired here opens nothing.
+        guard let host = hosts.first(where: { host in
+            if let hostID { return host.id.uuidString == hostID }
+            return prefix.map { !$0.isEmpty && host.fingerprint?.hasPrefix($0) == true } == true
+        }) else { return nil }
+        if host.id != activeHostID || isSample { await activate(host.id) }
         return id
     }
 
@@ -728,6 +894,12 @@ final class Workspace {
 
     func rename(_ thread: ChatThread, to title: String) async throws {
         try await updateThread("renameSession", [.string(thread.id), .string(title)])
+    }
+
+    /// Not while an agent is working or waiting for an answer: archiving hides the thread
+    /// and stops nothing.
+    func mayArchive(_ thread: ChatThread) -> Bool {
+        thread.isArchived || ![.working, .needsApproval].contains(status(of: thread))
     }
 
     func setArchived(_ thread: ChatThread, _ archived: Bool) async throws {
@@ -751,6 +923,7 @@ final class Workspace {
         }
         guard let connection, canControl else { throw RemoteError.notConnected }
         let data = try await connection.call(channel, args)
+        guard connection === self.connection else { return }
         if let updated = try? JSONDecoder().decode(ChatThread.self, from: data),
            let index = threads.firstIndex(where: { $0.id == updated.id }) {
             threads[index] = updated
@@ -802,26 +975,61 @@ final class Workspace {
         let result = try await connection.call("sendMessage", [input], as: SendResult.self)
         model.apply(message: result.userMessage)
         model.apply(run: result.run)
-        latestRuns[model.threadID] = result.run
+        // A quick turn can end before this answer arrives.
+        if connection === self.connection, result.run.supersedes(latestRuns[model.threadID]) { latestRuns[model.threadID] = result.run }
     }
 
     /// Queues a message behind the running turn. Sent once; never replayed.
-    func queue(_ text: String, in model: ThreadModel, attachments: [MessageAttachment] = []) async throws {
+    func queue(_ text: String, in model: ThreadModel, skillID: String? = nil, attachments: [MessageAttachment] = []) async throws {
+        if isSample {
+            let waiting = QueuedPrompt(id: UUID().uuidString, content: text, createdAt: Date.now.formatted(.iso8601))
+            model.apply(followUps: FollowUps(queue: model.followUps.queue + [waiting], blocked: nil))
+            return
+        }
+        try await changeFollowUps(model, Self.queueRequest(text, skillID: skillID, attachments: attachments))
+    }
+
+    nonisolated static func queueRequest(_ text: String, skillID: String?, attachments: [MessageAttachment]) -> JSONValue {
         var prompt: [String: JSONValue] = ["content": .string(text)]
+        if let skillID { prompt["skillId"] = .string(skillID) }
         if !attachments.isEmpty {
             prompt["attachments"] = .array(attachments.compactMap { file in
                 file.path.map { .object(["path": .string($0), "name": .string(file.name), "size": .number(file.size ?? 0)]) }
             })
         }
-        try await changeFollowUps(model, .object(["type": .string("add"), "prompt": .object(prompt)]))
+        return .object(["type": .string("add"), "prompt": .object(prompt)])
     }
 
     func removeQueued(_ id: String, in model: ThreadModel) async throws {
+        if isSample {
+            model.apply(followUps: FollowUps(queue: model.followUps.queue.filter { $0.id != id }, blocked: nil))
+            return
+        }
         try await changeFollowUps(model, .object(["type": .string("remove"), "id": .string(id)]))
     }
 
     func moveQueued(_ id: String, up: Bool, in model: ThreadModel) async throws {
+        if isSample {
+            var queue = model.followUps.queue
+            guard let from = queue.firstIndex(where: { $0.id == id }), queue.indices.contains(from + (up ? -1 : 1)) else { return }
+            queue.swapAt(from, from + (up ? -1 : 1))
+            model.apply(followUps: FollowUps(queue: queue, blocked: nil))
+            return
+        }
         try await changeFollowUps(model, .object(["type": .string("move"), "id": .string(id), "direction": .string(up ? "up" : "down")]))
+    }
+
+    /// Lets go of a queue the computer holds after a stopped or failed turn.
+    func releaseQueue(in model: ThreadModel) async throws {
+        try await changeFollowUps(model, .object(["type": .string("release")]))
+    }
+
+    /// A made-up turn ended: its queued messages go, as the computer would send them.
+    private func sendSampleQueue(_ threadID: String) {
+        guard let model = threadModels[threadID], !model.followUps.queue.isEmpty else { return }
+        let waiting = model.followUps.queue
+        model.apply(followUps: FollowUps(queue: [], blocked: nil))
+        Task { for item in waiting { try? await send(item.content, to: model) } }
     }
 
     private func changeFollowUps(_ model: ThreadModel, _ op: JSONValue) async throws {
@@ -844,20 +1052,37 @@ final class Workspace {
             var stopped = run
             stopped.status = .cancelled
             stopped.completedAt = Date.now.formatted(.iso8601)
-            threadModels[run.sessionId]?.apply(run: stopped)
+            threadModels[run.sessionId]?.apply(run: stopped, watching: isVisible(run.sessionId))
             latestRuns[run.sessionId] = stopped
+            pendingApprovals.removeAll { $0.runId == run.id }
+            supervise(.run(stopped))
+            sendSampleQueue(run.sessionId)
             return
         }
         guard let connection, canControl else { throw RemoteError.notConnected }
         let stopped = try await connection.call(channel, [.string(run.id)], as: Run.self)
-        threadModels[run.sessionId]?.apply(run: stopped)
-        latestRuns[run.sessionId] = stopped
+        guard connection === self.connection else { return }
+        threadModels[run.sessionId]?.apply(run: stopped, watching: isVisible(run.sessionId))
+        if stopped.supersedes(latestRuns[run.sessionId]) { latestRuns[run.sessionId] = stopped }
     }
 
-    /// Sends a failed turn's prompt again. Files sent with it stay on the computer and aren't re-attached.
+    /// Sends a failed turn's message again, with its files. The computer takes back only files a
+    /// phone sent it; if any can't go, nothing is sent, so the agent never gets half a message.
     func retry(_ run: Run, in model: ThreadModel) async throws {
-        guard let prompt = run.prompt?.trimmingCharacters(in: .whitespacesAndNewlines), !prompt.isEmpty else { return }
-        try await send(prompt, to: model)
+        let original = model.messages.last { $0.role == .user && $0.runId == run.id }
+        let files = original?.attachments ?? []
+        // A long message is cut short for the phone; the run holds all of it.
+        let content = original?.contentTruncated == true ? run.prompt ?? "" : original?.content ?? run.prompt ?? ""
+        let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty || !files.isEmpty else { return }
+        guard files.allSatisfy({ $0.path != nil }) else {
+            throw RemoteError(message: String(localized: "The files sent with this message are on your computer. Try it again there."))
+        }
+        do {
+            try await send(text, to: model, attachments: files)
+        } catch where Uploads.wereForgotten(error) {
+            throw RemoteError(message: String(localized: "The files sent with this message are on your computer. Try it again there."))
+        }
     }
 
     /// Plan or Act for the thread's next message; the thread keeps it.
@@ -882,7 +1107,7 @@ final class Workspace {
     /// Whether this pairing may allow for a whole thread (pinned phones only).
     var canAllowForThread: Bool { mayControl && (isSample || activeHost?.fingerprint != nil) }
 
-    /// "Allow for this thread", where the computer would accept it: a pinned phone,
+    /// "Allow for this conversation", where the computer would accept it: a pinned phone,
     /// on a thread whose agent remembers the answer (the direct route asks every time).
     func offersAllowForThread(_ approval: Approval) -> Bool {
         guard canAllowForThread else { return false }
@@ -898,37 +1123,67 @@ final class Workspace {
 
     /// Answers an agent's question: question id to the chosen labels and any typed answer.
     func answer(_ approval: Approval, _ answers: [String: [String]]) async throws {
-        if isSample { pendingApprovals.removeAll { $0.id == approval.id }; return }
+        if isSample { pendingApprovals.removeAll { $0.id == approval.id }; forgetAnswer(approval.id); return }
         guard let connection, canControl else { throw RemoteError.notConnected }
         let payload = JSONValue.object(answers.mapValues { .array($0.map(JSONValue.string)) })
         _ = try await connection.call("answerAgentQuestion", [.string(approval.id), payload])
-        pendingApprovals.removeAll { $0.id == approval.id }
+        if connection === self.connection { answered(approval.id) }
+    }
+
+    private func forgetAnswer(_ approvalID: String) { for model in threadModels.values { model.answersInProgress[approvalID] = nil } }
+
+    /// The computer took an answer. The turn carries on until its next event says otherwise.
+    private func answered(_ approvalID: String) {
+        let runID = pendingApprovals.first { $0.id == approvalID }?.runId
+        pendingApprovals.removeAll { $0.id == approvalID }
+        forgetAnswer(approvalID)
+        guard let runID, let threadID = sessionID(forRun: runID) else { return }
+        if var run = latestRuns[threadID], run.id == runID, run.status == .approvalRequired, !pendingApprovals.contains(where: { $0.runId == runID }) {
+            run.status = .running
+            latestRuns[threadID] = run
+        }
+        updateActivity(threadID: threadID)
+        scheduleSave()
+    }
+
+    /// Kept once the computer has taken the answer, never before.
+    private func remember(_ approval: Approval?, _ decision: Decision) {
+        guard let approval, !approval.isQuestion, let threadID = sessionID(forRun: approval.runId) else { return }
+        let project = thread(threadID).flatMap { self.project($0.projectId) }
+        model(for: threadID).answered[approval.runId] = AnsweredRequest(request: RequestSummary(approval, project: project).text, decision: decision)
     }
 
     func resolve(approvalID: String, _ decision: Decision) async throws {
+        let approval = pendingApprovals.first { $0.id == approvalID }
         if isSample {
+            remember(approval, decision)
             pendingApprovals.removeAll { $0.id == approvalID }
             if var run = latestRuns[SampleData.testsThread] {
                 run.status = decision == .deny ? .cancelled : .completed
                 run.completedAt = Date.now.formatted(.iso8601)
                 run.updatedAt = run.completedAt!
                 latestRuns[SampleData.testsThread] = run
+                if isVisible(SampleData.testsThread) { markViewed(SampleData.testsThread) }
                 threadModels[SampleData.testsThread]?.apply(run: run)
                 supervise(.run(run))
                 threadModels[SampleData.testsThread]?.apply(message: ChatMessage(
                     id: UUID().uuidString, sessionId: SampleData.testsThread, role: .assistant,
                     content: decision == .deny ? SampleData.deniedReply : SampleData.approvedReply,
                     runId: run.id, createdAt: run.completedAt ?? Date.now.formatted(.iso8601)))
+                sendSampleQueue(SampleData.testsThread)
             }
             return
         }
         guard let connection, canControl else { throw RemoteError.notConnected }
         _ = try await connection.call("resolveApproval", [.string(approvalID), .string(decision.rawValue)])
-        pendingApprovals.removeAll { $0.id == approvalID }
+        if connection === self.connection { remember(approval, decision); answered(approvalID) }
     }
 
     /// From a notification action: connect if needed, decide once, never retry.
     func resolveFromNotification(approvalID: String, _ decision: Decision, hostID: UUID? = nil) async -> Bool {
+        // A real request answered from outside the app ends the sample; its own is answered in it.
+        if isSample, approvalID != SampleData.approvalID { endSample() }
+        defer { if !isForeground { Task { await enterBackground() } } }
         if let hostID, hostID != activeHostID {
             syncWatchers()
             guard let watcher = watchers[hostID] else { return false }
@@ -936,7 +1191,7 @@ final class Workspace {
             return await watcher.resolve(approvalID: approvalID, decision)
         }
         if !isSample {
-            connect()
+            await retryNow()
             for _ in 0..<40 where !isConnected {
                 try? await Task.sleep(for: .milliseconds(250))
             }
@@ -949,11 +1204,11 @@ final class Workspace {
         }
     }
 
-    func createThread(in projectID: String, title: String?, agentID: String? = nil) async throws -> ChatThread {
+    func createThread(in projectID: String, agentID: String? = nil) async throws -> ChatThread {
         if isSample {
             let now = Date.now.formatted(.iso8601)
             let thread = ChatThread(id: UUID().uuidString, projectId: projectID, agentId: agentID ?? "claude",
-                                    title: title?.isEmpty == false ? title! : String(localized: "New thread"),
+                                    title: String(localized: "New conversation"),
                                     createdAt: now, updatedAt: now)
             threads.insert(thread, at: 0)
             return thread
@@ -961,9 +1216,8 @@ final class Workspace {
         guard let connection, canControl else { throw RemoteError.notConnected }
         var input: [String: JSONValue] = ["projectId": .string(projectID)]
         if let agentID { input["agentId"] = .string(agentID) }
-        if let title, !title.isEmpty { input["title"] = .string(title) }
         let thread = try await connection.call("createSession", [.object(input)], as: ChatThread.self)
-        threads.insert(thread, at: 0)
+        if connection === self.connection, !threads.contains(where: { $0.id == thread.id }) { threads.insert(thread, at: 0) }
         return thread
     }
 
@@ -974,10 +1228,11 @@ final class Workspace {
         pendingJump = nil
         projects = []; threads = []; latestRuns = [:]; pendingApprovals = []
         threadModels = [:]; cachedMessages = [:]; lastSynced = nil; grantedScopes = []
+        syncError = nil; actionError = nil; liveSteps = [:]
+        lastConnected = nil; lastConnectionProblem = nil; computerVersion = nil; computerProtocol = 0
     }
 
     private func restoreSnapshot() {
-        restoreBackdrop()
         guard let id = activeHostID, let snapshot = Persistence.loadSnapshot(id) else { return }
         projects = snapshot.projects
         threads = snapshot.threads
@@ -1005,6 +1260,6 @@ final class Workspace {
     }
 }
 
-enum ThreadStatus: Equatable {
+nonisolated enum ThreadStatus: Equatable {
     case idle, working, needsApproval, failed, stopped, unread
 }

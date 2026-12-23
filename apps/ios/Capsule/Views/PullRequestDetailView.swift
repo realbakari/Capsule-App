@@ -28,6 +28,53 @@ nonisolated struct PullRequestDetail: Decodable, Sendable {
     var files: [File]?
     var activity: [Activity]?
     var diff: String?
+    /// Why there's no diff, in the computer's words.
+    var diffUnavailable: String?
+    var mergeState: String?
+
+    /// What a reader needs first: is it passing, who is it waiting on, can it merge.
+    var checksSummary: String? {
+        let counted = (checkRuns ?? []).filter { !["skipped", "neutral"].contains($0.state) }
+        guard !counted.isEmpty else { return nil }
+        let failing = counted.count { $0.state == "failure" }, passed = counted.count { $0.state == "success" }
+        if failing > 0 {
+            return failing == 1 ? String(localized: "1 check failing, \(passed) of \(counted.count) passed")
+                                : String(localized: "\(failing) checks failing, \(passed) of \(counted.count) passed")
+        }
+        return passed == counted.count ? String(localized: "All checks passed") : String(localized: "\(passed) of \(counted.count) checks passed")
+    }
+
+    var reviewSummary: String? {
+        guard state.uppercased() == "OPEN" else { return nil }
+        switch reviewDecision {
+        case "APPROVED": return String(localized: "Approved")
+        case "CHANGES_REQUESTED": return String(localized: "Changes requested")
+        default:
+            if let reviewers, !reviewers.isEmpty { return String(localized: "Waiting on \(reviewers.formatted(.list(type: .and)))") }
+            return reviewDecision == "REVIEW_REQUIRED" ? String(localized: "Needs a review") : nil
+        }
+    }
+
+    var hasConflicts: Bool { state.uppercased() == "OPEN" && mergeState == "DIRTY" }
+
+    /// Words, and verdicts given without any.
+    var conversation: [Activity] {
+        (activity ?? []).filter {
+            !$0.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                || ($0.kind == "review" && ["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].contains($0.state))
+        }
+    }
+
+    static func word(forCheck state: String) -> String {
+        switch state {
+        case "success": String(localized: "Passed")
+        case "failure": String(localized: "Failed")
+        case "pending": String(localized: "Running")
+        case "cancelled": String(localized: "Cancelled")
+        case "skipped", "neutral": String(localized: "Skipped")
+        default: state.capitalized
+        }
+    }
 }
 
 struct PullRequestDetailView: View {
@@ -42,7 +89,7 @@ struct PullRequestDetailView: View {
                 header(pr)
                 if !pr.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Section("Description") {
-                        MarkdownView(text: pr.body).modifier(ReadingFont())
+                        MarkdownView(text: pr.body)
                     }
                 }
                 checks(pr)
@@ -53,6 +100,7 @@ struct PullRequestDetailView: View {
             .scrollContentBackground(.hidden)
             .background(Color.screen)
         }
+        .modifier(TextLinks())
         .navigationTitle(Text(verbatim: "#\(number)"))
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -66,6 +114,19 @@ struct PullRequestDetailView: View {
                     if let author = pr.author { Text(author).foregroundStyle(Color.textSecondary) }
                 }
                 .font(.footnote)
+                VStack(alignment: .leading, spacing: 4) {
+                    if let checks = pr.checksSummary {
+                        let failing = pr.checkRuns?.contains { $0.state == "failure" } == true
+                        summaryLine(checks, failing ? "xmark.circle.fill" : pr.checkRuns?.contains { $0.state == "pending" } == true ? "clock" : "checkmark.circle.fill",
+                                    failing ? .failure : .textSecondary)
+                    }
+                    if let review = pr.reviewSummary {
+                        summaryLine(review, "person.crop.circle", pr.reviewDecision == "CHANGES_REQUESTED" ? .attention : .textSecondary)
+                    }
+                    if pr.hasConflicts {
+                        summaryLine(String(localized: "Conflicts with \(pr.baseRefName ?? "main")"), "exclamationmark.triangle.fill", .attention)
+                    }
+                }
                 if let head = pr.headRefName {
                     Text(verbatim: "\(pr.baseRefName ?? "main") ← \(head)")
                         .font(.caption.monospaced()).foregroundStyle(Color.textMuted).lineLimit(1).truncationMode(.middle)
@@ -98,6 +159,11 @@ struct PullRequestDetailView: View {
         .listRowBackground(Color.card)
     }
 
+    private func summaryLine(_ text: String, _ symbol: String, _ tint: Color) -> some View {
+        Label { Text(text).foregroundStyle(Color.textPrimary) } icon: { Image(systemName: symbol).foregroundStyle(tint) }
+            .font(.subheadline)
+    }
+
     private func stateBadge(_ pr: PullRequestDetail) -> some View {
         let (text, tint): (LocalizedStringResource, Color) = switch (pr.state.uppercased(), pr.isDraft) {
         case ("MERGED", _): ("Merged", .textPrimary)
@@ -115,13 +181,21 @@ struct PullRequestDetailView: View {
             Section("Checks") {
                 // Failures first: that's what you opened this for.
                 ForEach(runs.sorted { Self.rank($0.state) < Self.rank($1.state) }, id: \.self) { check in
-                    HStack(spacing: 10) {
+                    let row = HStack(spacing: 10) {
                         Image(systemName: Self.symbol(check.state)).foregroundStyle(Self.tint(check.state))
-                            .accessibilityLabel(Text(check.state))
+                            .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(check.name).font(.subheadline).foregroundStyle(Color.textPrimary).lineLimit(1)
                             if let workflow = check.workflow { Text(workflow).font(.caption).foregroundStyle(Color.textMuted).lineLimit(1) }
                         }
+                        Spacer(minLength: 4)
+                        Text(PullRequestDetail.word(forCheck: check.state)).font(.footnote).foregroundStyle(Color.textMuted)
+                    }
+                    .accessibilityElement(children: .combine)
+                    if let url = check.url.flatMap(URL.init(string:)), LinkRule.of(url) == .open {
+                        Link(destination: url) { row }.accessibilityHint(Text("Opens its page on the web."))
+                    } else {
+                        row
                     }
                 }
             }
@@ -136,14 +210,14 @@ struct PullRequestDetailView: View {
                 ForEach(files, id: \.self) { file in
                     let patch = patches.first { $0.path == file.path }
                     NavigationLink {
-                        if let patch {
+                        if let patch, !patch.lines.isEmpty {
                             PatchLines(file: patch)
                                 .background(Color.screen)
                                 .navigationTitle((file.path as NSString).lastPathComponent)
                                 .navigationSubtitle((file.path as NSString).deletingLastPathComponent)
                                 .navigationBarTitleDisplayMode(.inline)
                         } else {
-                            ContentUnavailableView("No patch here", systemImage: "doc", description: Text("This file's change is too large to show on the phone."))
+                            ContentUnavailableView("No patch here", systemImage: "doc", description: Text(pr.diffUnavailable ?? Self.missingPatch(patch, diff: pr.diff)))
                         }
                     } label: {
                         ChangedFileRow(path: file.path, status: patch.map { $0.status ?? .modified }, added: file.additions, removed: file.deletions,
@@ -156,7 +230,8 @@ struct PullRequestDetailView: View {
     }
 
     @ViewBuilder private func activity(_ pr: PullRequestDetail) -> some View {
-        if let items = pr.activity?.filter({ !$0.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }), !items.isEmpty {
+        let items = pr.conversation
+        if !items.isEmpty {
             Section("Conversation") {
                 ForEach(items) { item in
                     VStack(alignment: .leading, spacing: 4) {
@@ -170,13 +245,21 @@ struct PullRequestDetailView: View {
                                 Text(date, format: .relative(presentation: .named)).font(.caption).foregroundStyle(Color.textTertiary)
                             }
                         }
-                        MarkdownView(text: item.body).font(.subheadline)
+                        if !item.body.isEmpty { MarkdownView(text: item.body).font(.subheadline) }
                     }
                     .padding(.vertical, 4)
                 }
             }
             .listRowBackground(Color.card)
         }
+    }
+
+    /// Why a file has no lines to show.
+    static func missingPatch(_ patch: UnifiedDiff.FilePatch?, diff: String?) -> String {
+        if patch?.isBinary == true { return String(localized: "Binary changes can't be shown as text.") }
+        if patch != nil { return String(localized: "Only the file's mode or name changed.") }
+        if diff?.isEmpty != false { return String(localized: "Your computer couldn't load this pull request's changes. Open it on the web to see them.") }
+        return String(localized: "This file's change was left out because the pull request is large. Open it on the web to see it.")
     }
 
     static func rank(_ state: String) -> Int {

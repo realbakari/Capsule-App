@@ -26,11 +26,26 @@ nonisolated struct CapsuleActivityAttributes: ActivityAttributes, Sendable {
         var isQuestion: Bool? = nil
         /// The agent offered no "allow once"; only Deny is shown.
         var denyOnly: Bool? = nil
+        /// When the app last heard this, for an activity it can no longer keep up to date.
+        var updatedAt: Date? = nil
     }
 
     var threadID: String
     var threadTitle: String
     var projectName: String
+    /// Which paired computer the turn runs on, so an answer goes to it after switching computers.
+    var hostID: String? = nil
+}
+
+/// `capsule://thread?id=…&host=…`: a thread on one of this phone's paired computers.
+nonisolated enum ThreadLink {
+    static func url(threadID: String, hostID: String?) -> URL? {
+        var components = URLComponents()
+        components.scheme = "capsule"
+        components.host = "thread"
+        components.queryItems = [URLQueryItem(name: "id", value: threadID)] + (hostID.map { [URLQueryItem(name: "host", value: $0)] } ?? [])
+        return components.url
+    }
 }
 
 /// What the Home Screen widget shows. Written by the app, read by the widget.
@@ -42,6 +57,8 @@ nonisolated struct WidgetSnapshot: Codable, Sendable, Equatable {
         var needsYou: Bool
     }
     var computerName: String
+    /// Whose threads these are; the app may show another computer by the time one is tapped.
+    var hostID: String? = nil
     var needsYou: Int
     var working: Int
     var items: [Item]
@@ -59,6 +76,8 @@ nonisolated struct WidgetSnapshot: Codable, Sendable, Equatable {
         SharedStore.defaults?.set(try? JSONEncoder().encode(self), forKey: Self.key)
     }
 
+    static func clear() { SharedStore.defaults?.removeObject(forKey: key) }
+
     static let placeholder = WidgetSnapshot(computerName: "Capsule", needsYou: 1, working: 1, items: [
         Item(id: "a", title: "Fix the flaky date tests", project: "weather-app", needsYou: true),
         Item(id: "b", title: "Show the hourly forecast as a chart", project: "weather-app", needsYou: false),
@@ -68,11 +87,12 @@ nonisolated struct WidgetSnapshot: Codable, Sendable, Equatable {
 /*
  * Allow once and Deny on the Live Activity. They run in the app's process,
  * after the person unlocks the phone, and answer at most once: perform() can
- * be re-run by the system, so a decision already sent is not sent again.
+ * be re-run by the system, so a decision already sent is not sent again. One
+ * that couldn't be confirmed can be pressed again.
  */
 nonisolated enum ApprovalHandling {
     /// Set by the app at launch; the widget extension never sets it.
-    nonisolated(unsafe) static var answer: (@MainActor (String, Bool) async -> Bool)?
+    nonisolated(unsafe) static var answer: (@MainActor (_ approvalID: String, _ hostID: String?, _ allow: Bool) async -> Bool)?
 }
 
 struct AllowOnceIntent: LiveActivityIntent {
@@ -81,12 +101,13 @@ struct AllowOnceIntent: LiveActivityIntent {
     static let isDiscoverable = false
 
     @Parameter(title: "Approval") var approvalID: String
+    @Parameter(title: "Computer") var hostID: String?
 
     init() {}
-    init(approvalID: String) { self.approvalID = approvalID }
+    init(approvalID: String, hostID: String?) { self.approvalID = approvalID; self.hostID = hostID }
 
     @MainActor func perform() async throws -> some IntentResult {
-        _ = await ApprovalHandling.answer?(approvalID, true)
+        _ = await ApprovalHandling.answer?(approvalID, hostID, true)
         return .result()
     }
 }
@@ -97,12 +118,13 @@ struct DenyIntent: LiveActivityIntent {
     static let isDiscoverable = false
 
     @Parameter(title: "Approval") var approvalID: String
+    @Parameter(title: "Computer") var hostID: String?
 
     init() {}
-    init(approvalID: String) { self.approvalID = approvalID }
+    init(approvalID: String, hostID: String?) { self.approvalID = approvalID; self.hostID = hostID }
 
     @MainActor func perform() async throws -> some IntentResult {
-        _ = await ApprovalHandling.answer?(approvalID, false)
+        _ = await ApprovalHandling.answer?(approvalID, hostID, false)
         return .result()
     }
 }

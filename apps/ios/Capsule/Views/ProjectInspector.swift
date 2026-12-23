@@ -13,6 +13,8 @@ struct ProjectInspector: View {
     let threadID: String?
     /// Set when shown as an inspector column, which `dismiss` doesn't close.
     var close: (() -> Void)? = nil
+    /// After "Ask about this file", for a list that still has to open the thread.
+    var onAsked: (() -> Void)? = nil
     @State private var tab: Tab = .changes
 
     enum Tab: Hashable { case changes, files, pullRequests }
@@ -26,6 +28,16 @@ struct ProjectInspector: View {
                 case .pullRequests: PullRequestsView(projectID: projectID, threadID: threadID)
                 }
             }
+            #if DEBUG
+            .onAppear {
+                switch UserDefaults.standard.string(forKey: "CapsuleSheet") {
+                case "pulls": tab = .pullRequests
+                case "files": tab = .files
+                default: break
+                }
+            }
+            #endif
+            .environment(\.fileAsked, FileAsked { if let close { close() } else { dismiss() }; onAsked?() })
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.screen)
             .navigationTitle(projectName)
@@ -42,23 +54,43 @@ struct ProjectInspector: View {
                 .background(Color.screen)
             }
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { if let close { close() } else { dismiss() } }.keyboardShortcut(.cancelAction) }
+                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { if let close { close() } else { dismiss() } }.keyboardShortcut(.cancelAction) }
             }
         }
     }
 }
 
-/// Loads once, shows a spinner, an error with a retry, or the content.
+/// Shows a spinner, an error with a retry, or the content. Loads again when pulled, and when the
+/// connection comes back; what's already here stays if that fails.
 struct Loadable<Value: Sendable, Content: View>: View {
     let load: () async throws -> Value
     @ViewBuilder let content: (Value) -> Content
+    @Environment(Workspace.self) private var workspace
     @State private var value: Value?
     @State private var error: String?
+    @State private var attempt = 0
 
     var body: some View {
         Group {
             if let value {
                 content(value)
+                    // Its own task: redrawing while it runs must not cancel it.
+                    .refreshable { await Task { await run() }.value }
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        if let error {
+                            HStack(spacing: 8) {
+                                Text("Couldn't refresh. \(error)").foregroundStyle(Color.textSecondary).lineLimit(3)
+                                Spacer(minLength: 0)
+                                Button("Try again") { Task { await run() } }
+                                    .fontWeight(.medium).foregroundStyle(Color.textPrimary)
+                                    .frame(minHeight: 44).contentShape(.rect)
+                            }
+                            .font(.footnote)
+                            .buttonStyle(.plain)
+                            .padding(.horizontal, 16)
+                            .background(Color.card)
+                        }
+                    }
             } else if let error {
                 ContentUnavailableView {
                     Label("Couldn't load", systemImage: "exclamationmark.triangle")
@@ -71,12 +103,25 @@ struct Loadable<Value: Sendable, Content: View>: View {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .task { await run() }
+        .task(id: workspace.isConnected) {
+            // Losing the connection is no reason to ask again.
+            if value == nil || workspace.isConnected { await run() }
+        }
     }
 
     private func run() async {
-        error = nil
-        do { value = try await load() } catch { self.error = error.localizedDescription }
+        attempt += 1
+        let mine = attempt
+        if value == nil { error = nil }
+        do {
+            let loaded = try await load()
+            guard mine == attempt else { return }
+            value = loaded
+            error = nil
+        } catch {
+            guard mine == attempt, !Task.isCancelled else { return }
+            self.error = error.localizedDescription
+        }
     }
 }
 
@@ -95,27 +140,10 @@ struct GitChangesView: View {
             } else {
                 List {
                     Section {
-                        HStack(spacing: 10) {
-                            IconTile(symbol: "arrow.triangle.branch", tint: .textSecondary, size: 30)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(status.branch ?? String(localized: "Detached")).font(.body.weight(.medium).monospaced())
-                                Text(syncLine(status)).font(.subheadline).foregroundStyle(Color.textMuted)
-                            }
-                            Spacer()
-                            if status.changed > 0 {
-                                ChangeBar(added: status.added ?? 0, removed: status.removed ?? 0)
-                            }
-                        }
-                        .accessibilityElement(children: .combine)
+                        BranchSummary(status: status)
                     }
                     .listRowBackground(Color.card)
-                    if status.files.isEmpty {
-                        Section {
-                            Label("Working tree clean", systemImage: "checkmark.circle")
-                                .foregroundStyle(Color.textMuted)
-                        }
-                        .listRowBackground(Color.card)
-                    } else {
+                    if !status.files.isEmpty {
                         let grouping = FolderGrouping(status.files, path: \.path)
                         ForEach(grouping.groups) { group in
                             Section {
@@ -127,18 +155,7 @@ struct GitChangesView: View {
                                     }
                                 }
                             } header: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    if group.id == grouping.groups.first?.id {
-                                        Text(status.files.count == 1 ? String(localized: "1 changed file") : String(localized: "\(status.files.count) changed files"))
-                                        if !grouping.common.isEmpty {
-                                            Text(grouping.common).font(.caption.monospaced()).foregroundStyle(Color.textMuted)
-                                                .lineLimit(1).truncationMode(.middle).textCase(nil)
-                                        }
-                                    }
-                                    if grouping.groups.count > 1 || !group.folder.isEmpty {
-                                        FolderHeader(folder: group.folder.isEmpty ? String(localized: "Top level") : group.folder)
-                                    }
-                                }
+                                FolderHeader(folder: Self.heading(group.folder, under: grouping.common))
                             }
                             .listRowBackground(Color.card)
                         }
@@ -149,12 +166,50 @@ struct GitChangesView: View {
         }
     }
 
-    private func syncLine(_ status: GitStatus) -> String {
+    /// The whole path, so a header stands on its own.
+    static func heading(_ folder: String, under common: String) -> String {
+        let path = [common, folder].filter { !$0.isEmpty }.joined(separator: "/")
+        return path.isEmpty ? String(localized: "Top level") : path
+    }
+}
+
+/// The branch, what's uncommitted on it, and how it stands against its remote, in words.
+struct BranchSummary: View {
+    let status: GitStatus
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "arrow.triangle.branch").font(.body).foregroundStyle(Color.textMuted).accessibilityHidden(true)
+                Text(verbatim: status.branch ?? String(localized: "No branch")).font(.title3.weight(.semibold)).foregroundStyle(Color.textPrimary)
+                    .lineLimit(2).truncationMode(.middle)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(Self.changes(status)).foregroundStyle(Color.textPrimary)
+                    if status.changed > 0, status.added != nil || status.removed != nil { LineCounts(added: status.added, removed: status.removed) }
+                }
+                if let remote = Self.remote(status) { Text(remote).foregroundStyle(Color.textMuted) }
+            }
+            .font(.subheadline)
+        }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
+    }
+
+    static func changes(_ status: GitStatus) -> String {
+        let count = max(status.changed, status.files.count)
+        if count == 0 { return status.dirty ? String(localized: "Uncommitted changes") : String(localized: "Nothing uncommitted") }
+        return count == 1 ? String(localized: "1 file changed") : String(localized: "\(count) files changed")
+    }
+
+    /// Nil when nothing was compared, which isn't the same as being up to date.
+    static func remote(_ status: GitStatus) -> String? {
+        guard status.ahead != nil || status.behind != nil else { return nil }
         var parts: [String] = []
-        if let ahead = status.ahead, ahead > 0 { parts.append(String(localized: "\(ahead) ahead")) }
-        if let behind = status.behind, behind > 0 { parts.append(String(localized: "\(behind) behind")) }
-        if parts.isEmpty { parts.append(status.dirty ? String(localized: "Uncommitted changes") : String(localized: "Up to date")) }
-        return parts.joined(separator: " · ")
+        if let ahead = status.ahead, ahead > 0 { parts.append(ahead == 1 ? String(localized: "1 commit to push") : String(localized: "\(ahead) commits to push")) }
+        if let behind = status.behind, behind > 0 { parts.append(behind == 1 ? String(localized: "1 commit to pull") : String(localized: "\(behind) commits to pull")) }
+        return parts.isEmpty ? String(localized: "Up to date with the remote") : parts.joined(separator: " · ")
     }
 }
 
@@ -173,7 +228,7 @@ struct WorkingTreePatchView: View {
                 PatchLines(file: file)
             } else {
                 ContentUnavailableView("No line changes", systemImage: "doc.text",
-                                       description: Text("This file is new and untracked, binary, or only its mode changed."))
+                                       description: Text("This file is binary or empty, or only its mode or name changed."))
             }
         }
         .background(Color.screen)
@@ -191,18 +246,27 @@ struct FilesRoot: View {
     let projectID: String
     let threadID: String?
     @State private var query = ""
-    @State private var hits: [FileEntry] = []
-    @State private var searching = false
+    @State private var answer: (query: String, hits: [FileEntry], error: String?, capped: Bool)?
+    @State private var retry = 0
+
+    private struct Request: Equatable { let query: String; let retry: Int }
+    private var trimmed: String { query.trimmingCharacters(in: .whitespaces) }
 
     var body: some View {
+        // Until this very query has an answer it's still being searched, typing pause included.
+        let searching = answer?.query != trimmed
+        let hits = answer?.hits ?? []
         Group {
-            if query.trimmingCharacters(in: .whitespaces).count >= 2 {
-                if hits.isEmpty && !searching {
+            if trimmed.count >= 2 {
+                if !searching, let error = answer?.error {
+                    LoadFailure(title: "Couldn't search files", error: error) { answer = nil; retry += 1 }
+                } else if hits.isEmpty && !searching {
                     ContentUnavailableView.search(text: query)
                 } else {
-                    List(hits) { entry in
+                    List {
+                        ForEach(hits) { entry in
                         NavigationLink {
-                            FilePreviewView(projectID: projectID, path: entry.path, threadID: threadID)
+                            FilePreviewView(projectID: projectID, path: entry.path, threadID: threadID, root: workspace.ownFolder(threadID: threadID))
                         } label: {
                             HStack(spacing: 12) {
                                 FileGlyph(path: entry.name, size: 28)
@@ -214,6 +278,12 @@ struct FilesRoot: View {
                             }
                         }
                         .listRowBackground(Color.card)
+                        }
+                        // The computer stops at 80, folders included.
+                        if answer?.capped == true {
+                            Text("Showing the first matches. Type more to narrow them.")
+                                .font(.footnote).foregroundStyle(Color.textMuted).listRowBackground(Color.clear)
+                        }
                     }
                     .scrollContentBackground(.hidden)
                     .overlay { if searching && hits.isEmpty { ProgressView() } }
@@ -222,15 +292,20 @@ struct FilesRoot: View {
                 FolderView(projectID: projectID, folder: nil, threadID: threadID)
             }
         }
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Find a file"))
-        .task(id: query) {
-            let trimmed = query.trimmingCharacters(in: .whitespaces)
-            guard trimmed.count >= 2 else { hits = []; return }
+        .searchable(text: $query, prompt: Text("Find a file"))
+        .task(id: Request(query: trimmed, retry: retry)) {
+            let asked = trimmed
+            guard asked.count >= 2 else { answer = nil; return }
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled else { return }
-            searching = true
-            defer { searching = false }
-            hits = Array(((try? await workspace.searchFiles(projectID: projectID, query: trimmed)) ?? []).filter { !$0.isDirectory }.prefix(200))
+            do {
+                let found = try await workspace.searchFiles(projectID: projectID, query: asked, root: workspace.ownFolder(threadID: threadID))
+                guard !Task.isCancelled else { return }
+                answer = (asked, Array(found.filter { !$0.isDirectory }.prefix(200)), nil, found.count >= 80)
+            } catch {
+                guard !Task.isCancelled else { return }
+                answer = (asked, [], error.localizedDescription, false)
+            }
         }
     }
 }
@@ -242,7 +317,7 @@ struct FolderView: View {
     var threadID: String? = nil
 
     var body: some View {
-        Loadable(load: { try await workspace.listFiles(projectID: projectID, folder: folder) }) { entries in
+        Loadable(load: { try await workspace.listFiles(projectID: projectID, folder: folder, root: workspace.ownFolder(threadID: threadID)) }) { entries in
             let sorted = entries.sorted { ($0.isDirectory ? 0 : 1, $0.name.lowercased()) < ($1.isDirectory ? 0 : 1, $1.name.lowercased()) }
             if sorted.isEmpty {
                 ContentUnavailableView("Empty folder", systemImage: "folder")
@@ -252,7 +327,7 @@ struct FolderView: View {
                         if entry.isDirectory {
                             FolderView(projectID: projectID, folder: entry.path, threadID: threadID)
                         } else {
-                            FilePreviewView(projectID: projectID, path: entry.path, threadID: threadID)
+                            FilePreviewView(projectID: projectID, path: entry.path, threadID: threadID, root: workspace.ownFolder(threadID: threadID))
                         }
                     } label: {
                         HStack(spacing: 12) {
@@ -275,18 +350,22 @@ struct FolderView: View {
 
 struct FilePreviewView: View {
     @Environment(Workspace.self) private var workspace
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.fileAsked) private var fileAsked
     let projectID: String
     let path: String
     var threadID: String? = nil
+    /// The thread's own folder, when the file is read from there.
+    var root: String? = nil
     /// The line a reply pointed at; the code view opens there.
     var line: Int? = nil
-    @State private var rendered = true
+    /// Formatted unless asked otherwise; a line only exists in the source, so a link to one opens that.
+    @State private var renderedChoice: Bool?
+    private var rendered: Bool { renderedChoice ?? (line == nil) }
 
     private var isMarkdown: Bool { ["md", "mdx", "markdown"].contains((path as NSString).pathExtension.lowercased()) }
 
     var body: some View {
-        Loadable(load: { try await workspace.previewFile(projectID: projectID, path: path) }) { preview in
+        Loadable(load: { try await workspace.previewFile(projectID: projectID, path: path, root: root) }) { preview in
             switch preview.kind {
             case "image":
                 if let image = ProjectIconCache.image(for: preview.dataUrl) {
@@ -297,10 +376,14 @@ struct FilePreviewView: View {
                     ContentUnavailableView("Can't show this image", systemImage: "photo")
                 }
             case "text":
-                if isMarkdown && rendered && line == nil {
+                if isMarkdown && rendered {
                     ScrollView {
-                        MarkdownView(text: preview.contents ?? "")
-                            .modifier(ReadingFont())
+                        VStack(alignment: .leading, spacing: 16) {
+                            MarkdownView(text: preview.contents ?? "")
+                            if preview.truncated {
+                                Text("The rest of this file is on your computer.").font(.footnote).foregroundStyle(Color.textMuted)
+                            }
+                        }
                             .padding(16)
                             .frame(maxWidth: 760, alignment: .leading)
                             .frame(maxWidth: .infinity)
@@ -313,6 +396,7 @@ struct FilePreviewView: View {
                                        description: Text(preview.detail ?? String(localized: "Open it on your computer.")))
             }
         }
+        .modifier(TextLinks())
         .background(Color.screen)
         .navigationTitle((path as NSString).lastPathComponent)
         .navigationBarTitleDisplayMode(.inline)
@@ -320,12 +404,14 @@ struct FilePreviewView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     if isMarkdown {
-                        Button(rendered ? "Show source" : "Show formatted", systemImage: rendered ? "chevron.left.forwardslash.chevron.right" : "doc.richtext") { rendered.toggle() }
+                        Button(rendered ? "Show source" : "Show formatted", systemImage: rendered ? "chevron.left.forwardslash.chevron.right" : "doc.richtext") { renderedChoice = !rendered }
                     }
                     if let threadID, workspace.canControl {
                         Button("Ask about this file", systemImage: "text.bubble") {
                             workspace.pendingInsert = (threadID, "`\(path)` ")
                             Haptics.success()
+                            // The message box is behind this.
+                            fileAsked?()
                         }
                     }
                     Button("Copy path", systemImage: "link") { UIPasteboard.general.string = path; Haptics.tap() }
@@ -400,18 +486,24 @@ struct PullRequestsView: View {
 
     var body: some View {
         Loadable(load: { try await workspace.pullRequests(projectID: projectID, threadID: threadID) }) { list in
-            if let error = list.error {
+            if let error = list.error, (list.items ?? []).isEmpty {
                 ContentUnavailableView("Pull requests unavailable", systemImage: "arrow.triangle.pull", description: Text(error))
             } else if (list.items ?? []).isEmpty {
                 ContentUnavailableView("No open pull requests", systemImage: "arrow.triangle.pull")
             } else {
-                List(list.items ?? []) { pr in
-                    NavigationLink {
-                        PullRequestDetailView(projectID: projectID, threadID: threadID, number: pr.number)
-                    } label: {
-                        PullRequestRow(pr: pr)
+                List {
+                    // The last list that loaded, and why it isn't newer.
+                    if let error = list.error {
+                        Text("Couldn't refresh. \(error)").font(.footnote).foregroundStyle(Color.textSecondary).listRowBackground(Color.card)
                     }
-                    .listRowBackground(Color.card)
+                    ForEach(list.items ?? []) { pr in
+                        NavigationLink {
+                            PullRequestDetailView(projectID: projectID, threadID: threadID, number: pr.number)
+                        } label: {
+                            PullRequestRow(pr: pr)
+                        }
+                        .listRowBackground(Color.card)
+                    }
                 }
                 .scrollContentBackground(.hidden)
             }
@@ -419,31 +511,50 @@ struct PullRequestsView: View {
     }
 }
 
-private struct PullRequestRow: View {
+struct PullRequestRow: View {
     let pr: GitPullRequest
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            IconTile(symbol: pr.isDraft ? "circle.dashed" : "arrow.triangle.pull",
-                     tint: pr.isDraft ? .textMuted : .success, size: 28)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(pr.title).font(.body).foregroundStyle(Color.textPrimary).lineLimit(2)
-                HStack(spacing: 6) {
-                    Text(verbatim: "#\(pr.number)").font(.subheadline.monospacedDigit())
-                    if let author = pr.author { Text(author).font(.subheadline) }
-                    if let branch = pr.headRefName { Text(branch).font(.subheadline.monospaced()).lineLimit(1) }
+        let large = typeSize.isAccessibilitySize
+        VStack(alignment: .leading, spacing: 4) {
+            Text(pr.title).font(.body.weight(.medium)).foregroundStyle(Color.textPrimary).lineLimit(large ? 4 : 2)
+            if let standing = Self.standing(pr) {
+                // Not a Label: a list spaces those for a column of icons.
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: standing.symbol).imageScale(.small).accessibilityHidden(true)
+                    Text(standing.text)
                 }
-                .foregroundStyle(Color.textMuted)
+                .font(.subheadline)
+                .foregroundStyle(standing.color)
             }
-            Spacer(minLength: 4)
-            if let checks = pr.checks, checks != "none" {
-                Image(systemName: checks == "success" ? "checkmark.circle.fill" : checks == "failure" ? "xmark.circle.fill" : "clock")
-                    .foregroundStyle(checks == "success" ? Color.success : checks == "failure" ? Color.failure : Color.attention)
-                    .accessibilityLabel(Text(pr.checksSummary ?? checks))
-            }
+            Text(verbatim: ["#\(pr.number)", pr.author, pr.headRefName].compactMap(\.self).joined(separator: " · "))
+                .font(.footnote).foregroundStyle(Color.textMuted).lineLimit(large ? 3 : 1).truncationMode(.middle)
         }
+        .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
     }
+
+    /// The one thing to know, worst first.
+    static func standing(_ pr: GitPullRequest) -> (text: String, symbol: String, color: Color)? {
+        if pr.checks == "failure" { return (String(localized: "Checks failing"), "xmark.circle.fill", .failure) }
+        if pr.reviewDecision == "CHANGES_REQUESTED" { return (String(localized: "Changes requested"), "arrow.uturn.backward.circle.fill", .attention) }
+        if pr.isDraft { return (String(localized: "Draft"), "circle.dashed", .textMuted) }
+        if pr.checks == "pending" { return (String(localized: "Checks running"), "clock", .textSecondary) }
+        if pr.reviewDecision == "APPROVED" { return (String(localized: "Approved"), "checkmark.circle.fill", .success) }
+        if pr.checks == "success" { return (String(localized: "Checks passed"), "checkmark.circle.fill", .success) }
+        return nil
+    }
+}
+
+/// Closes whatever covers the message box once a file was added to it.
+struct FileAsked {
+    let action: () -> Void
+    func callAsFunction() { action() }
+}
+
+extension EnvironmentValues {
+    @Entry var fileAsked: FileAsked? = nil
 }
 
 /// Subfolders take their own name as the title; the root keeps the project's.

@@ -54,16 +54,18 @@ nonisolated enum SharedInbox {
     }
 
     /// The oldest waiting share, dropping any that have expired.
-    static func next() -> SharedItem? {
+    static func next(in root: URL? = root, skipping postponed: Set<String> = []) -> SharedItem? {
         guard let root, let folders = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { return nil }
         let items = folders.compactMap { folder -> SharedItem? in
             guard let data = try? Data(contentsOf: folder.appending(path: "item.json")),
                   let item = try? JSONDecoder().decode(SharedItem.self, from: data) else {
-                try? FileManager.default.removeItem(at: folder)
+                // The note is written last: a new folder without one is a share still being saved.
+                let made = try? folder.resourceValues(forKeys: [.creationDateKey]).creationDate
+                if (made ?? .distantPast).timeIntervalSinceNow < -3600 { try? FileManager.default.removeItem(at: folder) }
                 return nil
             }
-            if item.createdAt.timeIntervalSinceNow < -expiry { remove(item.id); return nil }
-            return item
+            if item.createdAt.timeIntervalSinceNow < -expiry { try? FileManager.default.removeItem(at: folder); return nil }
+            return postponed.contains(item.id) ? nil : item
         }
         return items.min { $0.createdAt < $1.createdAt }
     }
@@ -71,6 +73,15 @@ nonisolated enum SharedInbox {
     static func imageData(_ item: SharedItem) -> [Data] {
         guard let folder = folder(item.id) else { return [] }
         return item.images.compactMap { try? Data(contentsOf: folder.appending(path: $0)) }
+    }
+
+    /// Keeps a share as it was edited, its photos untouched.
+    static func rewrite(_ item: SharedItem, message: String, in root: URL? = root) {
+        guard let file = root?.appending(path: item.id, directoryHint: .isDirectory).appending(path: "item.json") else { return }
+        var kept = item
+        kept.text = message
+        kept.url = nil
+        try? JSONEncoder().encode(kept).write(to: file, options: .atomic)
     }
 
     static func remove(_ id: String) {

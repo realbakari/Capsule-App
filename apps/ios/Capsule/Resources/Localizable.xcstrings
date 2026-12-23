@@ -7,10 +7,22 @@
     "%@" : {
 
     },
+    "%@\n\nIt opens something other than a web page." : {
+
+    },
+    "%@\n\nOpen it in a browser there." : {
+
+    },
+    "%@ Tap to try again, or remove it to send without it." : {
+
+    },
     "%@ asks" : {
 
     },
     "%@ is outside this conversation's project, so it can't be opened from your phone." : {
+
+    },
+    "%@ needs your approval" : {
 
     },
     "%@ · %lld unviewed" : {
@@ -26,42 +38,12 @@
     "%@ · all viewed" : {
 
     },
-    "%@%@%@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@%2$@%3$@"
-          }
-        }
-      }
-    },
     "%@, %@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@, %2$@"
-          }
-        }
-      }
-    },
-    "%@, %lld lines added, %lld removed" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@, %2$lld lines added, %3$lld removed"
-          }
-        }
-      }
-    },
-    "%@: %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@: %2$@"
           }
         }
       }
@@ -93,6 +75,16 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "%lld checks failing, %lld of %lld passed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld checks failing, %2$lld of %3$lld passed"
           }
         }
       }
@@ -131,6 +123,9 @@
     "%lld lines added" : {
 
     },
+    "%lld lines removed" : {
+
+    },
     "%lld min ago" : {
 
     },
@@ -166,16 +161,26 @@
         }
       }
     },
+    "%lld of %lld checks passed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld checks passed"
+          }
+        }
+      }
+    },
     "%lld queued" : {
 
     },
-    "%lld removed" : {
+    "%lld steps so far" : {
 
     },
-    "%lld threads finished" : {
+    "%lld conversations finished" : {
 
     },
-    "%lld threads need you" : {
+    "%lld conversations need you" : {
 
     },
     "%lld working" : {
@@ -209,11 +214,18 @@
     "%lldm" : {
 
     },
-    "+%lld" : {
-
-    },
     "1 changed file" : {
 
+    },
+    "1 check failing, %lld of %lld passed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "1 check failing, %1$lld of %2$lld passed"
+          }
+        }
+      }
     },
     "1 comment" : {
 
@@ -221,10 +233,25 @@
     "1 file" : {
 
     },
+    "1 line added" : {
+
+    },
+    "1 line removed" : {
+
+    },
     "1 queued" : {
 
     },
-    "1 thread needs you" : {
+    "1 step so far" : {
+
+    },
+    "1 conversation needs you" : {
+
+    },
+    "A link opened this. Pair only if you just created it on your own computer; the name is what the link says." : {
+
+    },
+    "A message can carry %lld files." : {
 
     },
     "A phone code from your computer is encrypted and lets you send messages and answer approvals. A browser link over plain HTTP only lets you read." : {
@@ -248,9 +275,6 @@
     "Add 1 comment to message" : {
 
     },
-    "Add a skill" : {
-
-    },
     "Add to message" : {
 
     },
@@ -264,9 +288,6 @@
         }
       }
     },
-    "Added: %@" : {
-
-    },
     "Address" : {
 
     },
@@ -279,10 +300,10 @@
     "Agent is replying: %@" : {
 
     },
-    "Agent: %@" : {
+    "All" : {
 
     },
-    "All" : {
+    "All checks passed" : {
 
     },
     "All files viewed" : {
@@ -294,16 +315,13 @@
     "All skills" : {
 
     },
-    "Allow for this thread" : {
+    "Allow for this conversation" : {
 
     },
     "Allow once" : {
 
     },
     "Allow the microphone for Capsule in Settings to dictate." : {
-
-    },
-    "Allows this kind of request until the agent session ends." : {
 
     },
     "Another computer needs you" : {
@@ -324,6 +342,9 @@
     "Approval" : {
 
     },
+    "Approval closed" : {
+
+    },
     "Approval needed: %@" : {
 
     },
@@ -331,6 +352,9 @@
 
     },
     "Approvals" : {
+
+    },
+    "Approved" : {
 
     },
     "Archive" : {
@@ -364,19 +388,13 @@
     "Ask about this file" : {
 
     },
-    "Ask about this line" : {
-
-    },
-    "Attach" : {
+    "Attach to next message" : {
 
     },
     "Attached" : {
 
     },
     "Back" : {
-
-    },
-    "Backdrop from your computer" : {
 
     },
     "Binary changes can't be shown as text." : {
@@ -403,10 +421,16 @@
     "Cancel" : {
 
     },
+    "Cancelled" : {
+
+    },
     "Capsule" : {
 
     },
-    "Capsule couldn't save the pairing securely on this device (%d)." : {
+    "Capsule can offer it again the next time you open the app." : {
+
+    },
+    "Capsule can't use the camera. Allow it in iOS Settings to scan the code, or paste the link below." : {
 
     },
     "Capsule couldn't save the pairing securely on this device (error %@)." : {
@@ -418,10 +442,10 @@
     "Capsule on your computer" : {
 
     },
-    "Capsule talks only to the computers you pair. Conversations stay between this device and your computer; nothing is sent to any other server." : {
+    "Capsule switches to it from %@, which stays paired." : {
 
     },
-    "Capsule version" : {
+    "Capsule talks only to the computers you pair. Conversations stay between this device and your computer; nothing is sent to any other server." : {
 
     },
     "Changes" : {
@@ -430,16 +454,25 @@
     "Changes aren't available" : {
 
     },
+    "Changes requested" : {
+
+    },
     "Checks" : {
+
+    },
+    "Choose Pair a phone to show the code." : {
 
     },
     "Choose a project" : {
 
     },
-    "Choose a thread" : {
+    "Choose a conversation" : {
 
     },
     "Choose an answer, or type one." : {
+
+    },
+    "Clear filters" : {
 
     },
     "Clear saved copy" : {
@@ -451,6 +484,9 @@
     "Coding agent" : {
 
     },
+    "Collection" : {
+
+    },
     "Comment" : {
 
     },
@@ -460,7 +496,13 @@
     "Compacting context" : {
 
     },
+    "Computer" : {
+
+    },
     "Computers" : {
+
+    },
+    "Conflicts with %@" : {
 
     },
     "Connect" : {
@@ -502,10 +544,10 @@
     "Copy" : {
 
     },
-    "Copy code" : {
+    "Copy address" : {
 
     },
-    "Copy its link and paste it below." : {
+    "Copy code" : {
 
     },
     "Copy link" : {
@@ -514,7 +556,7 @@
     "Copy path" : {
 
     },
-    "Copy thread title" : {
+    "Copy conversation title" : {
 
     },
     "Couldn't confirm your answer" : {
@@ -532,6 +574,9 @@
     "Couldn't load the image" : {
 
     },
+    "Couldn't load the image. Try again" : {
+
+    },
     "Couldn't load this file" : {
 
     },
@@ -541,7 +586,34 @@
     "Couldn't read that file." : {
 
     },
+    "Couldn't read that photo." : {
+
+    },
+    "Couldn't refresh. %@" : {
+
+    },
+    "Couldn't search files" : {
+
+    },
+    "Couldn't update this conversation · Try again" : {
+
+    },
+    "Couldn't verify" : {
+
+    },
+    "Couldn't verify your computer" : {
+
+    },
     "Couldn't verify your computer's identity." : {
+
+    },
+    "Couldn’t load conversation" : {
+
+    },
+    "Couldn’t locate that message" : {
+
+    },
+    "Couldn’t search messages. Try again" : {
 
     },
     "Dark" : {
@@ -550,19 +622,25 @@
     "Delete comment" : {
 
     },
-    "Denies this request, then lets you tell the agent what to do instead." : {
-
-    },
     "Deny" : {
 
     },
     "Deny and reply" : {
 
     },
+    "Deny and reply, or allow this kind of request until the agent session ends." : {
+
+    },
+    "Deny, then tell the agent what to do instead." : {
+
+    },
     "Description" : {
 
     },
     "Detached" : {
+
+    },
+    "Details for %@" : {
 
     },
     "Dictate" : {
@@ -574,7 +652,10 @@
     "Dictation isn't available in your language on this device." : {
 
     },
-    "Dictation stopped." : {
+    "Dictation stopped. What was heard is in the message box." : {
+
+    },
+    "Discard" : {
 
     },
     "Discard comments" : {
@@ -625,9 +706,6 @@
     "Encrypted (HTTPS)" : {
 
     },
-    "Encrypted to your computer, verified by its code" : {
-
-    },
     "Encrypted with the computer's HTTPS certificate." : {
 
     },
@@ -646,19 +724,25 @@
     "Ends the agent running this turn on your computer." : {
 
     },
-    "Error" : {
+    "Enter only a name or IP address, such as studio.local or 192.168.1.20, without http:// or a path. The port goes below it." : {
 
     },
-    "Every turn's changes, file by file" : {
+    "Enter your computer's IP address, such as 192.168.1.20. It doesn't answer to a name. The port goes below it." : {
+
+    },
+    "Error" : {
 
     },
     "Exit" : {
 
     },
+    "Exit sample workspace" : {
+
+    },
     "Expired" : {
 
     },
-    "Explore Capsule with made-up threads. Nothing is sent anywhere." : {
+    "Explore Capsule with made-up conversations. Nothing is sent anywhere." : {
 
     },
     "Failed" : {
@@ -691,6 +775,9 @@
     "Finished turns" : {
 
     },
+    "Follow your agents, review changes and approve work from your phone." : {
+
+    },
     "Force stop" : {
 
     },
@@ -718,9 +805,6 @@
     "Group by project" : {
 
     },
-    "Has the agent plan first, without changing files." : {
-
-    },
     "Hide viewed files" : {
 
     },
@@ -736,9 +820,6 @@
     "Hides the reasoning." : {
 
     },
-    "Hides the steps." : {
-
-    },
     "Hides the work." : {
 
     },
@@ -751,13 +832,22 @@
     "Image %@" : {
 
     },
+    "In Settings, open Devices & access." : {
+
+    },
     "In messages" : {
 
     },
     "In progress" : {
 
     },
+    "Including archived" : {
+
+    },
     "Input" : {
+
+    },
+    "Installed" : {
 
     },
     "Interrupted" : {
@@ -769,10 +859,16 @@
     "It expired or was removed on your computer. Pair again to see live updates." : {
 
     },
-    "Just looking around" : {
+    "It replaces %@, which was paired at the same address." : {
 
     },
-    "Know when an agent needs you, while Capsule is open" : {
+    "Keep attached" : {
+
+    },
+    "Keep for later" : {
+
+    },
+    "Keep what you shared?" : {
 
     },
     "Last connected" : {
@@ -822,16 +918,22 @@
     "Live Activities" : {
 
     },
+    "Live Activities for Capsule are turned off in iOS Settings, so none appear." : {
+
+    },
+    "Loading conversation…" : {
+
+    },
     "Loading steps…" : {
 
     },
     "Loads the image from the internet." : {
 
     },
-    "Lost the connection to your computer. Check the thread before trying again — the request may have gone through." : {
+    "Local Network is off" : {
 
     },
-    "Made-up threads to explore. Nothing is sent anywhere." : {
+    "Lost the connection to your computer. Check the conversation before trying again — the request may have gone through." : {
 
     },
     "Mark all as unviewed" : {
@@ -867,25 +969,31 @@
     "More" : {
 
     },
+    "More choices" : {
+
+    },
     "Move down" : {
 
     },
     "Move up" : {
 
     },
+    "Needs a review" : {
+
+    },
     "Needs you" : {
+
+    },
+    "Needs your approval" : {
 
     },
     "New" : {
 
     },
-    "New thread" : {
+    "New conversation" : {
 
     },
-    "New thread in" : {
-
-    },
-    "New thread in %@" : {
+    "New conversation in" : {
 
     },
     "Next" : {
@@ -894,13 +1002,16 @@
     "Next file" : {
 
     },
-    "No computer paired" : {
+    "No description available." : {
 
     },
     "No file changes" : {
 
     },
     "No line changes" : {
+
+    },
+    "No matching skills. Try another name or collection." : {
 
     },
     "No messages match." : {
@@ -924,10 +1035,10 @@
     "No project" : {
 
     },
-    "No threads match this filter." : {
+    "No conversations match this filter." : {
 
     },
-    "No threads yet" : {
+    "No conversations yet" : {
 
     },
     "No tool steps were recorded." : {
@@ -937,6 +1048,9 @@
 
     },
     "Not a Git repository" : {
+
+    },
+    "Not compared with a remote" : {
 
     },
     "Not connected" : {
@@ -951,6 +1065,9 @@
     "Not encrypted — reading only" : {
 
     },
+    "Not finished" : {
+
+    },
     "Not in use" : {
 
     },
@@ -960,10 +1077,16 @@
     "Not responding to Stop" : {
 
     },
+    "Not verified" : {
+
+    },
     "Nothing here" : {
 
     },
     "Notifications" : {
+
+    },
+    "Notifications for Capsule are turned off in iOS Settings, so none arrive." : {
 
     },
     "OK" : {
@@ -978,25 +1101,31 @@
     "Offline · retrying" : {
 
     },
+    "Offline. Retrying." : {
+
+    },
     "On" : {
 
     },
-    "On your computer, open Capsule → Settings → Devices & access." : {
+    "On this device" : {
 
     },
-    "On your computer, open Capsule → Settings → General → Browser access." : {
+    "On your computer, open Capsule → Settings → Devices & access, set Who can reach it to This network, then choose Pair a phone." : {
 
     },
-    "On your computer: Settings → Devices & access → Pair a phone." : {
-
-    },
-    "On your computer: Settings → General → Browser access → Pair a phone." : {
+    "On your computer: %@" : {
 
     },
     "On your other computers" : {
 
     },
     "Only failures" : {
+
+    },
+    "Only part of this request is shown." : {
+
+    },
+    "Only the file's mode or name changed, or the file is empty." : {
 
     },
     "Only the file's mode or name changed." : {
@@ -1008,19 +1137,25 @@
     "Only whitespace changed" : {
 
     },
-    "Open" : {
-
-    },
     "Open %@" : {
 
     },
     "Open Capsule on your computer and keep this device on the same network." : {
 
     },
+    "Open Capsule on your computer." : {
+
+    },
     "Open Capsule to check the approval before answering again." : {
 
     },
+    "Open Settings" : {
+
+    },
     "Open file" : {
+
+    },
+    "Open iOS Settings" : {
 
     },
     "Open in New Window" : {
@@ -1035,7 +1170,10 @@
     "Opens a larger view." : {
 
     },
-    "Opens the thread." : {
+    "Opens its page on the web." : {
+
+    },
+    "Opens the conversation." : {
 
     },
     "Options for queued message %lld" : {
@@ -1068,6 +1206,15 @@
     "Pair another computer" : {
 
     },
+    "Pair this computer again?" : {
+
+    },
+    "Pair this device again to see your conversations." : {
+
+    },
+    "Pair with this computer?" : {
+
+    },
     "Pair with your computer" : {
 
     },
@@ -1083,22 +1230,22 @@
     "Pairing ended. Pair again to reconnect." : {
 
     },
-    "Pairing ends %@" : {
-
-    },
-    "Pairing expired — pair again" : {
-
-    },
     "Pairing link" : {
 
     },
-    "Paste" : {
+    "Passed" : {
+
+    },
+    "Paused" : {
 
     },
     "Photo %lld" : {
 
     },
     "Photo library" : {
+
+    },
+    "Photos can't be sent over this pairing. Pair with a phone code to send them, or start without them." : {
 
     },
     "Pin" : {
@@ -1137,6 +1284,9 @@
     "Pull requests unavailable" : {
 
     },
+    "Question" : {
+
+    },
     "Question waiting" : {
 
     },
@@ -1152,9 +1302,6 @@
     "Read" : {
 
     },
-    "Read aloud" : {
-
-    },
     "Read only" : {
 
     },
@@ -1164,19 +1311,10 @@
     "Reading" : {
 
     },
-    "Reading text" : {
-
-    },
-    "Reading text sets how agent replies are set. Code, tables and the rest of the app always use the system font." : {
-
-    },
-    "Reading text sets how agent replies are set. Code, tables and the rest of the app always use the system font. The backdrop is the scene your computer's theme draws behind conversations; images stay on the computer." : {
-
-    },
     "Recent" : {
 
     },
-    "Recent threads kept on this device for when your computer can't be reached." : {
+    "Recent conversations kept on this device for when your computer can't be reached." : {
 
     },
     "Reconnect" : {
@@ -1194,6 +1332,9 @@
     "Remove %@" : {
 
     },
+    "Remove photos" : {
+
+    },
     "Remove skill" : {
 
     },
@@ -1207,16 +1348,13 @@
         }
       }
     },
-    "Removed: %@" : {
-
-    },
     "Removes the skill." : {
 
     },
     "Rename" : {
 
     },
-    "Rename thread" : {
+    "Rename conversation" : {
 
     },
     "Renamed" : {
@@ -1225,10 +1363,16 @@
     "Renamed from %@" : {
 
     },
+    "Replace attached skill" : {
+
+    },
     "Reply" : {
 
     },
     "Reply to %@" : {
+
+    },
+    "Reset %@, after this report" : {
 
     },
     "Resets %@" : {
@@ -1243,16 +1387,13 @@
     "Restored" : {
 
     },
+    "Results" : {
+
+    },
     "Retry" : {
 
     },
     "Retry now" : {
-
-    },
-    "Retrying automatically." : {
-
-    },
-    "Rounded" : {
 
     },
     "Running" : {
@@ -1273,9 +1414,6 @@
     "Scan pairing code" : {
 
     },
-    "Scan the code it shows, or paste its link below." : {
-
-    },
     "Scroll to end" : {
 
     },
@@ -1285,7 +1423,7 @@
     "Search skills" : {
 
     },
-    "Search threads and messages" : {
+    "Search titles and messages" : {
 
     },
     "Searched" : {
@@ -1297,16 +1435,22 @@
     "Searching messages needs your computer. Showing title matches only." : {
 
     },
+    "Searching messages…" : {
+
+    },
     "Section" : {
 
     },
-    "Section %@" : {
+    "Selects the line, to ask about it or comment." : {
 
     },
     "Send" : {
 
     },
     "Send answer" : {
+
+    },
+    "Send now" : {
 
     },
     "Send the first message below." : {
@@ -1318,28 +1462,22 @@
     "Sends after the current turn finishes." : {
 
     },
+    "Sends the first queued message; the rest follow in order." : {
+
+    },
     "Sends the same message again." : {
 
     },
     "Sent %@" : {
 
     },
-    "Sent by this device from what it sees while connected, and from occasional background checks. Notifications show thread titles, never message contents." : {
-
-    },
-    "Serif" : {
+    "Sent by this device from what it sees while connected, and from occasional background checks. Notifications show conversation titles, never message contents." : {
 
     },
     "Session window" : {
 
     },
-    "Set the reach to This network, then choose Pair a phone." : {
-
-    },
     "Settings" : {
-
-    },
-    "Share" : {
 
     },
     "Shortened by your computer." : {
@@ -1349,6 +1487,9 @@
 
     },
     "Show %lld more" : {
+
+    },
+    "Show all" : {
 
     },
     "Show all %lld lines" : {
@@ -1378,19 +1519,16 @@
     "Show viewed files" : {
 
     },
+    "Showing the first matches. Type more to narrow them." : {
+
+    },
     "Showing what was saved %@." : {
 
     },
     "Shows each step." : {
 
     },
-    "Shows less." : {
-
-    },
     "Shows the queued messages." : {
-
-    },
-    "Shows the whole command." : {
 
     },
     "Shows what it ran and returned." : {
@@ -1402,10 +1540,16 @@
     "Skill" : {
 
     },
+    "Skill details" : {
+
+    },
     "Skill: %@" : {
 
     },
     "Skills" : {
+
+    },
+    "Skipped" : {
 
     },
     "Someone" : {
@@ -1426,16 +1570,13 @@
     "Stop" : {
 
     },
-    "Stop reading" : {
-
-    },
     "Stop the running turn" : {
 
     },
     "Stopped" : {
 
     },
-    "Switches to %@ and opens the thread." : {
+    "Switches to %@ and opens the conversation." : {
 
     },
     "System" : {
@@ -1456,9 +1597,6 @@
     "That isn't a Capsule pairing code. On your computer, open Settings → Devices & access and create a new one." : {
 
     },
-    "That isn't a Capsule pairing code. On your computer, open Settings → General → Browser access and create a new one." : {
-
-    },
     "The agent" : {
 
     },
@@ -1477,13 +1615,16 @@
     "The agent has a question: %@" : {
 
     },
-    "The agent plans before it changes any files. You can turn this off in the thread." : {
-
-    },
-    "The agent plans first, without changing files. Turns it off." : {
-
-    },
     "The computer's security certificate doesn't match the pairing code. Nothing was sent. Create a new code on your computer." : {
+
+    },
+    "The files sent with this message are on your computer. Try it again there." : {
+
+    },
+    "The image is no longer on your computer." : {
+
+    },
+    "The message may have been removed or be outside the loaded history. You can still read this conversation." : {
 
     },
     "The pairing code doesn't include a valid computer address." : {
@@ -1501,13 +1642,16 @@
     "The rest of this file's change is on your computer." : {
 
     },
+    "The conversation is in your list, but the message didn't go. %@" : {
+
+    },
     "Theme" : {
 
     },
-    "These threads are made up, and nothing you do here is sent anywhere." : {
+    "Thinking" : {
 
     },
-    "Thinking" : {
+    "This address is on your computer" : {
 
     },
     "This agent didn't offer Allow once. Deny, or change the agent's settings on your computer." : {
@@ -1516,10 +1660,13 @@
     "This change is large; some files are shown on your computer only." : {
 
     },
-    "This conversation loads when your computer is connected." : {
+    "This code points to %@, the address a device uses for itself, so this device can't reach your computer with it. On your computer, under Remote access, set Who can reach it to This network, then create a new code." : {
 
     },
-    "This device can" : {
+    "This computer's address isn't valid. Edit it in Settings." : {
+
+    },
+    "This conversation loads when your computer is connected." : {
 
     },
     "This device fell behind; refreshing." : {
@@ -1528,10 +1675,22 @@
     "This device stops connecting and deletes its saved copy. To cut off access on the computer too, choose Revoke under Paired devices there." : {
 
     },
-    "This file is new and untracked, binary, or only its mode changed." : {
+    "This file is binary or empty, or only its mode or name changed." : {
 
     },
-    "This file's change is too large to show on the phone." : {
+    "This file isn't part of the sample." : {
+
+    },
+    "This file's change is on your computer." : {
+
+    },
+    "This file's change was left out because the pull request is large. Open it on the web to see it." : {
+
+    },
+    "This image can't be loaded here." : {
+
+    },
+    "This link wasn't opened" : {
 
     },
     "This pairing code expired. Codes last five minutes — create a new one on your computer." : {
@@ -1549,9 +1708,6 @@
     "This project's folder isn't tracked by Git." : {
 
     },
-    "This session" : {
-
-    },
     "This turn" : {
 
     },
@@ -1564,16 +1720,13 @@
     "This turn's saved snapshots are missing on your computer." : {
 
     },
-    "This week" : {
-
-    },
     "Thought" : {
 
     },
-    "Thread" : {
+    "Conversation" : {
 
     },
-    "Threads" : {
+    "Conversations" : {
 
     },
     "Title" : {
@@ -1588,10 +1741,16 @@
     "Today" : {
 
     },
+    "Too big to show here" : {
+
+    },
     "Too many requests are waiting. Try again in a moment." : {
 
     },
     "Top level" : {
+
+    },
+    "Touch and hold to choose the project." : {
 
     },
     "Transcribed on this device. The words go in the message box; nothing is sent." : {
@@ -1601,6 +1760,9 @@
 
     },
     "Try again" : {
+
+    },
+    "Try loading this conversation again." : {
 
     },
     "Try the sample workspace" : {
@@ -1624,16 +1786,19 @@
     "Turns" : {
 
     },
-    "Type the answer; it isn't kept in the thread" : {
+    "Turns off plan mode." : {
+
+    },
+    "Type at least two characters to search messages." : {
+
+    },
+    "Type the answer; it isn't kept in the conversation" : {
 
     },
     "Type your answer" : {
 
     },
     "Uncommitted changes" : {
-
-    },
-    "Under Remote access, set Who can reach it to This network, then choose Pair a phone." : {
 
     },
     "Undo" : {
@@ -1645,7 +1810,7 @@
     "Unpinned" : {
 
     },
-    "Untitled thread" : {
+    "Untitled conversation" : {
 
     },
     "Unviewed" : {
@@ -1655,6 +1820,12 @@
 
     },
     "Update Capsule on your computer for everything in this app to work." : {
+
+    },
+    "Updating…" : {
+
+    },
+    "Upload %@ again" : {
 
     },
     "Usage limits" : {
@@ -1669,16 +1840,31 @@
     "Viewed" : {
 
     },
+    "Waiting" : {
+
+    },
     "Waiting for you" : {
 
     },
     "Waiting for your computer" : {
 
     },
+    "Waiting for your computer. What you type is kept." : {
+
+    },
     "Waiting for your computer…" : {
 
     },
+    "Waiting on %@" : {
+
+    },
+    "Was working" : {
+
+    },
     "Weekly window" : {
+
+    },
+    "What answered at its address isn't the computer you paired, so nothing was sent. If you reset Capsule there, pair again." : {
 
     },
     "What should change here?" : {
@@ -1717,16 +1903,25 @@
     "You: %@" : {
 
     },
-    "Your coding agents, in your pocket. Follow threads as they stream, review every change, and answer approvals while the work runs on your computer." : {
-
-    },
     "Your computer closed the connection." : {
 
     },
-    "Your computer couldn't load threads" : {
+    "Your computer couldn't load this pull request's changes. Open it on the web to see them." : {
+
+    },
+    "Your computer couldn't load conversations" : {
 
     },
     "Your computer didn't accept this pairing code. Create a new one and try again." : {
+
+    },
+    "Your computer didn't answer." : {
+
+    },
+    "Your computer didn't confirm the message in time. It may have arrived: check the conversation before sending it again." : {
+
+    },
+    "Your computer didn't confirm this in time. It may have gone through: check before trying again." : {
 
     },
     "Your computer sent a reply this app doesn't understand. Update Capsule on your computer." : {
@@ -1738,22 +1933,19 @@
     "Your computer took too long to answer. Try again." : {
 
     },
+    "Your workspace in your pocket" : {
+
+    },
     "added" : {
 
     },
-    "an untitled thread" : {
+    "an untitled conversation" : {
 
     },
     "capsule://pair?…" : {
 
     },
     "code" : {
-
-    },
-    "connected" : {
-
-    },
-    "connecting" : {
 
     },
     "deleted" : {
@@ -1772,6 +1964,12 @@
 
     },
     "hit a usage limit" : {
+
+    },
+    "iOS is keeping Capsule off your local network. In iOS Settings, turn on Local Network for Capsule, then try again." : {
+
+    },
+    "iOS is keeping Capsule off your local network. Turn on Local Network for Capsule in iOS Settings." : {
 
     },
     "less than a minute ago" : {
@@ -1796,16 +1994,7 @@
     "needs your approval" : {
 
     },
-    "not connected" : {
-
-    },
     "now" : {
-
-    },
-    "offline" : {
-
-    },
-    "pairing ended" : {
 
     },
     "renamed" : {
@@ -1823,16 +2012,10 @@
     "wants to" : {
 
     },
-    "· %@" : {
-
-    },
     "… %@ lines not kept …" : {
 
     },
     "… 1 line not kept …" : {
-
-    },
-    "−%lld" : {
 
     }
   },

@@ -20,9 +20,34 @@ desktop owns execution exactly as it does for the browser workspace.
 
 Use the supplied command preview before a generic target. Mark a truncated
 preview. Keep the provider’s question intact and show the agent separately.
-While a decision is visible, hide the redundant jump action. Show the waiting
-state in the work log. On a load error, offer retry without resending a decision.
-The native UI test opens the sample approval twice and checks both decision targets.
+While a decision is visible, hide the redundant jump action. The transcript marks a decision once, with the card; the work log says
+"Waiting for you" only when there is no card to show. The subtitle carries the
+turn's state on this screen ("Needs you", "Working", "Queued", "Was working"), drawn in a
+`.subtitle` toolbar item because `navigationSubtitle` drops colour. The answer
+stays as `AnsweredRow`: the latest one per turn given on this device, in memory,
+recorded only after the computer accepted it, above the current step while the turn runs and
+under its fold afterwards. `CappedHeight` keeps the
+command to about ten lines, scrolling inside the card, so the buttons stay on
+screen. On a load error, offer retry without resending a decision.
+An approval and a question share `decisionCard()`: flat, hairline, no shadow,
+26 pt corners with capsule buttons. One
+sentence says what would happen (`RequestSummary`: verb, the command or file when
+it fits in 60 characters, and the project when the request is known to stay in
+it), then `RequestRisks` in red with a red edge, then the agent and its reason. A
+request that doesn't fit is shown whole in an inset well, never shortened. The
+risk patterns and labels mirror the desktop's `requestRisks`: change both
+together. They only warn; no wording may call a request safe. Every answer is on one row: Deny, Allow
+once and a "…" menu (**More choices**) with Allow for this thread and Deny and
+reply. They stack only at accessibility text sizes. Several requests show oldest
+first. A card ignores answers for 0.6 s after it appears (`ApprovalCard.accepts`),
+so a tap meant for what was there before can't answer it. `showingHidden` spells
+out control and format characters in a request as `[U+202E]`.
+A running turn is one outlined chip with its current step and time; tapped, it
+says "Working" and lists the steps. Stop takes Send's place in the message box
+while the box is empty and sits beside it otherwise. It ignores taps for 0.6 s
+after the two trade places, so a double tap on Send can't stop a turn. The strip
+above the box appears only when Stop went unanswered, with Force stop.
+The native UI test opens the sample approval twice and checks both decision targets, then allows it and checks the answer stays.
 
 ## Protocol
 
@@ -95,6 +120,16 @@ configured. It is described below.
   - An advert is only a hint: the pinned certificate still has to match
     before the token is sent.
   - Users can also set an address by hand (Settings → Edit address).
+    `HostAddress.normalized` accepts a name, IPv4 or IPv6 without a zone and
+    refuses anything else before it is saved. An invalid address already
+    stored has no URL: `Connection` reports it, retries every 30 s and lets
+    rediscovery replace it.
+  - `Rediscovery` runs each search in its own task, so the connection's own
+    signals never wait behind it. A result is dropped when the computer was
+    reached, forgotten or given another address meanwhile. A browser refused by
+    iOS (`kDNSServiceErr_PolicyDenied`) shows **Local Network is off**.
+  - The other computers' watchers use the same rediscovery and take over a
+    new address or pairing end as the active one does.
   - Pairings are deduplicated by fingerprint, so pairing a computer again at
     a new address replaces the old pairing rather than adding one.
 - **Scope.** Phone codes grant `read` + `control`. Control is the same paired
@@ -168,8 +203,8 @@ control channel; a control channel without rules there is refused.
   "Don't answer" sends `resolveApproval(id, "denied")`. Its notification uses
   the `capsule.question` category with no actions (tap opens the thread), and
   its Live Activity shows the question with no intent buttons.
-- **Plan.** The composer's **Plan** chip and the new-thread **Plan first**
-  toggle call `setSessionTurnMode`; the thread's `turnMode` drives the chip.
+- **Plan.** **Plan first** in the composer's add menu and the **Plan** chip
+  call `setSessionTurnMode`; the thread's `turnMode` drives both.
   The old five-mode picker and the `mode` field on `sendMessage` are gone.
 - **Force stop.** Eight seconds after Stop with the run still live, the strip
   reads "Not responding to Stop" and offers a confirmed **Force stop**.
@@ -231,7 +266,9 @@ background grace period, and `BGAppRefreshTask`. The welcome screen covers pairi
 `Workspace.startSample()` loads them with no connection. Approval and question
 cards use `canControl` for their waiting state so sample actions remain local
 and available. At larger sizes, approval actions and work summaries stack.
-Sample network requests return local data.
+Sample network requests return local data. Starting the sample drops every
+live connection; leaving it, switching computer, or answering a real request
+from a notification clears the sample and reconnects.
 - **Sending** appends the user message and a fixed reply.
 - **Approving** settles the sample run.
 - **Thread actions** edit the fixtures.
@@ -255,7 +292,8 @@ trying the app before installing the desktop. The App Review notes in
 Rules the code keeps:
 
 - **Never replay a write.** A call in flight when the socket drops fails with
-  "check before trying again". The composer keeps its text, approval cards
+  "check before trying again", and a write that times out says it may have
+  arrived (`RemoteError.timedOut`). The composer keeps its text, approval cards
   re-enable, and a notification action that can't confirm posts "Couldn't
   confirm your answer" instead of retrying.
 - **Queue, don't block.** While a turn runs, the composer queues through
@@ -283,13 +321,62 @@ Rules the code keeps:
   resets, for a question the question. A stopped turn posts nothing. Turn
   endings within a second of each other post as one notification ("2 threads
   need you") that opens the most urgent; approvals and questions post alone
-  because each carries its own answer. Replies are never shown. Remote push
+  because each carries its own answer, and once each: `AnnouncedApprovals`
+  remembers the last 200 across reconnects. A thread on screen is skipped only
+  while the app is in the foreground. Replies are never shown. Remote push
   would need a relay service and is not implemented.
 - **Editable while reconnecting.** `Workspace.mayControl` follows the
   pairing's scope even while the socket is down; `canControl` adds "connected
   now". The composer, approval and question cards stay on screen with
   `mayControl` and only their send buttons wait for `canControl`. Nothing is
   queued on the phone: a draft is text in the box, never a pending write.
+  `ThreadModel.draft` holds it, so it belongs to the thread rather than the
+  view. A send removes only what was sent; text typed meanwhile stays. An
+  attachment that failed to upload blocks Send until retried or removed.
+- **Reloads.** `replaceMessages` keeps earlier pages when the new page overlaps
+  what is held, and drops them when it doesn't, so a gap never looks complete.
+  `ThreadModel.noteInterruption` marks turns that were live when the connection
+  dropped; the next load fetches their steps again, even if they have ended.
+- **Which computer.** Every notification carries its computer's id, the active
+  one included. Only another computer is named in the subtitle.
+  Live Activity and widget links carry `host=<id>`; a computer that isn't
+  paired opens nothing. Pairing the same fingerprint again keeps the host's id
+  (`PairedHost.joining`).
+- **Uploads.** The host remembers uploaded files only while it runs.
+  `Uploads.send` recognises its refusal, uploads the kept data again and
+  resends once. The refusal comes before anything is recorded.
+- **Activity age.** `LiveActivities.heard` stamps an activity with when its own
+  computer was last heard, so a saved copy never looks current. The widget
+  stops presenting its counts as current after 15 minutes.
+- **Sample project.** `SampleProject` fills the project sheet. In debug builds,
+  `-CapsuleFixture question|held|links|pair|untrusted|network` with
+  `-CapsuleSample YES` opens states the sample doesn't reach by itself.
+- **Links.** `TextLinks` handles taps in replies, Markdown files and pull
+  requests. `LinkRule` opens http, https and mailto; anything else shows its
+  address. Scheme-less links are read as files.
+- **Worktrees.** Files, file search and file links pass the thread's
+  `workingDirectory` as the root when it differs from the project's. The host
+  checks that it belongs to the project.
+- **Held queues.** `FollowUps.held` is shown with **Send now**, which sends
+  `{type: "release"}`.
+- **Refreshing.** `Loadable` loads again on pull and on reconnect, and keeps
+  what it has when that fails.
+- **Checking a socket.** After a network change or a return to the app,
+  `Connection.checkNow` pings with 3 s of patience and starts over when nothing
+  answers, instead of waiting for the next 25 s keep-alive.
+- **Another certificate.** `PinnedTrust` records a refused certificate, and the
+  connection reports `.untrusted` rather than an ordinary retry. It tries again
+  every 30 s and looks for the computer elsewhere on the network.
+- **Links from outside.** `PairingView(initialLink:)` shows a
+  `PairingProposal` and contacts nothing until Pair is tapped. The token is
+  never shown.
+- **Newer values.** Roles, run statuses and approval statuses are `OpenEnum`s:
+  a value this version doesn't know decodes as `unknown`, not as a failed list.
+- **Out-of-order runs.** `Run.supersedes` keeps an older live copy of a turn,
+  such as a late `sendMessage` result, from replacing its finished one.
+- **Replies in parts.** Each saved assistant message ends one `LiveReply`; the
+  next chunk starts another below it. A snapshot chunk that repeats the saved
+  part shows only what follows it.
 - **Status after reading.** A failed turn counts toward **Needs you** (and the
   widget) only until the thread is opened after it ended.
 
@@ -311,21 +398,32 @@ carries. No server is involved.
   at once and coalesces step changes to one update per 2 s.
 - **Activities aren't Sendable.** The controller stores activity ids and
   looks each activity up again inside a detached task to update or end it.
-- **Leftovers.** At launch, `installApprovalHandling()` ends any activity
-  whose thread no longer has a live run in the offline copy, and adopts the
-  rest.
+- **Reconciling.** `reconcileActivities()` runs at launch and after every
+  refresh. It adopts the activities on screen, ends those whose turn finished
+  while nothing was listening with their final state, and removes those of
+  unknown threads and forgotten computers.
+- **Going stale.** Content carries a stale date 15 minutes out, renewed every
+  5 minutes while connected. When the background grace period ends it drops to
+  one minute. A stale working activity shows when it was last heard from
+  instead of a running clock.
+- **Handlers.** `installHandlers()` runs in the app's `init`, because iOS starts
+  the app without a window to run an intent or a notification action. A thread to
+  open waits in `Router.pendingThread` for the first window.
 - **Allow once / Deny.** `AllowOnceIntent` and `DenyIntent` are
   `LiveActivityIntent`s with `authenticationPolicy = .requiresAuthentication`.
   The system runs `perform()` in the app's process (verified in the
   simulator's AppIntents log), where `ApprovalHandling.answer` routes to
   `resolveFromNotification`, the same never-retry path as notification
-  actions. `perform()` can be re-run, so `LiveActivities.claim` lets each
-  approval id through once.
+  actions. `perform()` can be re-run, so `AnswerClaims` lets each approval id
+  through once and releases it only when the answer couldn't be confirmed; that
+  also posts "Couldn't confirm your answer". The activity's `hostID` sends the
+  answer to the computer that asked, after switching to another one.
 - **Widget data.** After each offline-copy save, `publishWidget()` writes a
   `WidgetSnapshot` (counts and up to four threads) to the App Group
   `group.dev.capsule.mobile.shared` and reloads the `CapsuleStatus` timeline. It
   skips unchanged snapshots and reloads at most every 30 s, except when the
-  "needs you" count changes. Both privacy manifests declare App Group
+  "needs you" count changes; a change inside that window reloads at its end.
+  Switching computer publishes at once, and forgetting the last one clears it. Both privacy manifests declare App Group
   defaults (`1C8F.1`).
 - **Opening.** Both surfaces open threads through `capsule://thread?id=`,
   the same route as thread links and quick actions.
@@ -334,23 +432,59 @@ carries. No server is involved.
 
 ## Design
 
-- **Palette.** A warm paper canvas (`Screen`) in light mode and warm
-  near-black in dark mode.
+- **Palette.** A warm paper canvas (`Screen`) in light mode; in dark mode the
+  desktop's warm graphite (`#1A1917`), with cards and bubbles a step above it.
 - **Graphite.** Graphite is the primary action colour in both appearances.
   The launch screen uses graphite. Welcome follows the selected theme,
   with a serif heading, pairing steps and an inverted pairing button.
-- **Messages.** User messages use a warm tint and replies use a neutral
-  background. A conversation starting today skips its first date label.
+- **Messages.** Your messages sit in a neutral bubble; replies are plain text
+  on the screen colour, streaming and settled alike. A conversation starting
+  today skips its first date label.
   The transcript keeps separators at midnight.
-  Agent prose defaults to the system font and respects saved typeface choices.
-  Code, tables, tool steps and all chrome stay in SF.
-- **Thread list.** The list is flat, in sections by status (Needs you,
-  Working, Pinned, Recent). Each row has two lines: the project, with its own
-  icon and the agent, then the title.
+  Everything uses the system font.
+- **Conversation list.** "Waiting on you" leads, longest wait first, as cards that
+  carry the whole `RequestSummary` or question. `QuickAnswer.offered`
+  decides whether Deny and Allow once are on the card: the sentence holds the
+  whole request, nothing was flagged, it isn't truncated and a one-time yes is
+  accepted. Otherwise the button only opens the conversation. Answers are
+  ignored for 0.6 s after the card appears, its request changes, or it moves
+  without being scrolled, so an answer can't land on the card that took its
+  place. "While you were away" follows as ordinary rows, and those conversations
+  are left out of "Recent": failed and unopened, then pinned, then latest
+  activity. The "Recent" heading goes when it is alone. **Group by project** splits that part by
+  project. `RowStatus` picks the
+  symbol and word that open a row's second line, and `Workspace.outcome(of:)`
+  what follows. The header counts `needsApproval` and `working` conversations. `-CapsuleFixture risky` shows a
+  request with warnings, and `-CapsuleSheet settings|new` opens those sheets.
+- **New conversation** (`Views/NewThreadView.swift`). Where it runs is a card of
+  `PlaceRow` menus; a lone project isn't a menu. The message box matches the
+  conversation's and shares `DictationControls`. No title is sent, so the engine
+  names the conversation from the first message. Once a try has made the
+  conversation, the card locks and Send retries into it.
+- **Settings** (`Views/SettingsView.swift`, `Views/ComputerSettings.swift`).
+  `ComputerList` orders pairings and folds ended ones; `ComputerStanding` is the
+  only place a computer's state gets its words and colour. The
+  `-CapsuleFixture computers` launch argument shows sample ones.
+- **Pairing** (`Views/PairingView.swift`). The camera, the steps and a link box;
+  a link from outside shows the confirmation instead. The simulator has no
+  camera, so `-CapsuleSheet pairing -CapsuleCamera ready|live|denied` shows
+  those layouts in debug builds. `WideButton` is the one full-width action,
+  shared with a computer's page.
+- **Project** (`Views/ProjectInspector.swift`). `BranchSummary` puts the branch's
+  state in words and says nothing about a remote it wasn't compared with.
+  `PullRequestRow.standing` picks one status, worst first. Every sheet closes
+  with the same button at the leading edge. In debug builds `-CapsuleOpen <thread>
+  -CapsuleSheet project|files|pulls` opens a tab.
+- **Finished work.** "Worked for 2m" has no icon and a hairline under it; only a
+  failure or work in progress carries a mark.
+- **Same-named computers.** `PairedHost.distinguisher(among:)` adds the address or
+  port in Settings and the computer menu.
 - **Navigation.** iPhone uses a `NavigationStack` path; iPad uses a split
-  view. Search and compose sit in the bottom toolbar. The center toolbar
-  button opens the project. The trailing menu includes thread identity,
-  copy actions and the sample exit. Leaving the sample clears both the
+  view. Search and compose sit in the bottom toolbar; compose opens the form in
+  the latest project and lists projects on touch and hold. A thread's title and
+  project are the system title and subtitle, with rename, pin, unread and
+  archive in the title menu. The trailing menu holds the project, copy actions
+  and the sample exit. Leaving the sample clears both the
   selection and navigation path. The thread list keeps Exit in its toolbar.
 - **Deployment target.** iOS 26, for Liquid Glass, toolbar spacers and the
   bottom search item.
@@ -375,7 +509,8 @@ carries. No server is involved.
   computers besides the active one keep their own `Connection` and load only
   threads, latest runs and pending approvals. They notify (the notification's
   `hostID` names the computer), answer approvals directly, and stop with the
-  active connection when the app goes to the background. Opening one of their
+  active connection 25 s after the app goes to the background, unless it came
+  back first. Opening one of their
   threads activates that computer. No protocol change.
 - **Inspector.** At regular width, changes and the project open with
   `.inspector`, and `SidebarRoom` hides the split view's sidebar while one is
@@ -388,7 +523,11 @@ carries. No server is involved.
   `SharedItem` JSON and reduced JPEGs to `Inbox/<id>/` in the App Group. An
   extension can't open its app without private API, so the app checks the
   inbox when it becomes active and presents `NewThreadView` prefilled. Items
-  expire after a week; starting or cancelling removes them.
+  expire after a week. Starting one or choosing Discard removes it; keeping it
+  for later, or swiping the sheet down, offers it again after the app has been
+  away. If its photos can't be sent the sheet stays open, and trying again uses
+  the thread already created. A share waits while there is no paired computer
+  or the sample is open.
 - **Ask about lines.** `PatchLines` takes an `ask` closure; tapped lines form
   a range and `PatchLines.quote` writes `path` lines N–M plus a diff block
   into `pendingInsert`.
@@ -403,10 +542,12 @@ carries. No server is involved.
   `gitDiff`). Branch scope is not offered: no read channel returns a branch
   comparison's file list. The parser turns `@@` headers into
   `UnifiedDiff.Hunk` ("Lines 26–32") and `new file` / `deleted file` /
-  `rename from` into the patch's `status` and `oldPath` instead of rows.
+  `rename from` into the patch's `status` and `oldPath` instead of rows. File
+  headers are read only before a file's first `@@`, so a removed `-- comment`
+  stays a line; quoted and spaced paths are decoded.
   Wrap, Hide whitespace and the one-time tap hint are `@AppStorage`.
 - **Review comments.** Notes on selected lines are `ReviewComment` values in
-  `Workspace.reviewComments`, per thread, in memory only (a draft, as on the
+  `Workspace.reviewComments`, per turn, in memory only (a draft, as on the
   desktop). **Add to message** writes `ReviewComment.block`, the desktop's
   "Review comments:" format, into `pendingInsert`; nothing is sent.
 - **File kinds** (`Model/FileKind.swift`). One table, mirroring the desktop's
@@ -426,23 +567,13 @@ carries. No server is involved.
   strings, build and run `xcstringstool sync` with the targets'
   `.stringsdata`, as the catalogs aren't synced by command-line builds.
 - **Theme.** `display.theme` (system, light, dark) through
-  `preferredColorScheme`, and `display.typeface` (serif, system, rounded),
-  named as on the desktop's Appearance settings.
-- **Backdrop** (`Model/Backdrop.swift`, `Views/BackdropView.swift`). After
-  each refresh the phone reads `configGetEffective` (a read channel) and
-  decodes only `themes.backdrop.{light,dark}`; `imageUrl` is desktop-only
-  and ignored. The five scenes (grain, mesh, night, dots, paper) are drawn
-  natively behind the transcript and composer, mirroring `backdrop.css`, at
-  no more than each scene's ink from `SCENE_INK`. `Backdrop.scrim` ports
-  `backdropScrim`: a veil of the page colour, never below `dim`, enough for
-  4.5:1 over the scene's worst colour. Opacity and blur apply; `fit` is for
-  images. The last copy is kept per computer for offline use. Settings →
-  Display → **Backdrop from your computer** turns it off. Older computers
-  without the channel draw nothing. Debug: `-CapsuleBackdrop <scene>`.
-
+  `preferredColorScheme`. The reading font and the computer's backdrop are no
+  longer options on the phone; `RetiredPreferences` drops what earlier versions
+  stored for them.
 - **While you were away** (`Store/Workspace+Brief.swift`). `awaySince` is
   set when the app goes to the background; `brief()` lists latest runs that
-  settled after it, plus runs waiting on an approval, each with
+  settled between then and the return to the app and that haven't been read
+  since, each with
   `Brief.headline` of the agent's last reply (first prose sentence, openers
   like "Done." skipped). Built from data the list already has; no new call.
 - **Harness marks** (`Views/HarnessMark.swift`). The desktop's marks: the

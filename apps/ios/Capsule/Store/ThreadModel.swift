@@ -31,9 +31,25 @@ final class ThreadModel {
     var loadError: String?
     /// Settled turns whose folded work is open.
     var openFolds: Set<String> = []
+    /// The message box. Kept here, not in the view, so it can't follow the view to another thread.
+    var draft: String { didSet { if draft != oldValue { Drafts.save(draft, for: threadID) } } }
+    /// Files and the skill going with it. In memory: they last as long as the app does.
+    var attachments: [PendingAttachment] = []
+    var skill: SkillInfo?
+    /// Why the page before the first message didn't load. `loadError` is about the thread itself.
+    var olderError: String?
+    /// Questions half answered, by approval. In memory only: an answer can be a secret.
+    var answersInProgress: [String: QuestionCard.Progress] = [:]
+    /// The last request answered from this device in each turn, so its card leaves a trace. In memory only.
+    var answered: [String: AnsweredRequest] = [:]
+    /// A message is on its way to the computer.
+    var isSending = false
+    /// Why the last message didn't go, shown over the message box.
+    var sendError: String?
 
     init(threadID: String) {
         self.threadID = threadID
+        draft = Drafts.load(threadID)
     }
 
     var liveRun: Run? {
@@ -46,8 +62,16 @@ final class ThreadModel {
         // Keep anything that arrived live while the page was in flight.
         let ids = Set(page.messages.map(\.id))
         let newer = messages.filter { !ids.contains($0.id) && $0.createdAt >= (page.messages.last?.createdAt ?? "") }
-        messages = page.messages + newer
-        hasOlder = page.hasMore
+        // Earlier pages stay, unless something is missing between them and this one.
+        let first = page.messages.first?.createdAt ?? ""
+        let older = page.hasMore && messages.contains { ids.contains($0.id) }
+            ? messages.filter { !ids.contains($0.id) && $0.createdAt < first } : []
+        messages = older + page.messages + newer
+        if older.isEmpty { hasOlder = page.hasMore }
+        // A reply saved while its event was missed would otherwise show twice.
+        for message in page.messages where message.role == .assistant {
+            if let runID = message.runId, let reply = replies[runID], message.content.hasPrefix(reply.text) { replies[runID] = nil }
+        }
     }
 
     func prependOlder(_ page: MessagePage) {
@@ -76,7 +100,18 @@ final class ThreadModel {
         for run in list { apply(run: run) }
     }
 
-    func apply(run: Run) {
+    /// Turns running when the connection dropped, whose steps have a hole in them.
+    @ObservationIgnored private var interrupted: Set<String> = []
+
+    func noteInterruption() { interrupted.formUnion(runs.values.lazy.filter(\.status.isLive).map(\.id)) }
+
+    var runsToReload: [String] { interrupted.union(liveRun.map { [$0.id] } ?? []).filter { runs[$0] != nil }.sorted() }
+
+    /// `watching`: the thread is on screen.
+    func apply(run: Run, watching: Bool = false) {
+        guard run.supersedes(runs[run.id]) else { return }
+        // Stopped or failed while being read: what was on screen stays open.
+        if watching, runs[run.id]?.status.isLive == true, [.cancelled, .failed, .blocked].contains(run.status) { openFolds.insert(run.id) }
         if runs[run.id] != run { runs[run.id] = run }
         if logs[run.id] == nil { logs[run.id] = RunLog(runID: run.id) }
         if !run.status.isLive, messages.contains(where: { $0.runId == run.id && $0.role == .assistant }) {
@@ -94,6 +129,7 @@ final class ThreadModel {
 
     func setEvents(_ page: RunEventPage, for runID: String) {
         let log = log(for: runID)
+        interrupted.remove(runID)
         log.replace(with: page.events)
         log.setEarlier(page)
     }
@@ -103,9 +139,11 @@ final class ThreadModel {
             if let reply = replies[event.runId] {
                 reply.append(event.message)
             } else {
-                let reply = LiveReply()
+                // The next part of a reply, after an earlier part was saved.
+                let saved = messages.last { $0.runId == event.runId && $0.role == .assistant }?.content ?? ""
+                let reply = LiveReply(after: saved)
                 reply.append(event.message)
-                replies[event.runId] = reply
+                if !reply.text.isEmpty { replies[event.runId] = reply }
             }
             return
         }
@@ -118,6 +156,21 @@ final class ThreadModel {
         let log = RunLog(runID: runID)
         logs[runID] = log
         return log
+    }
+}
+
+/// What you decided, in the words the card used.
+nonisolated struct AnsweredRequest: Equatable {
+    let request: String
+    let decision: Workspace.Decision
+
+    var allowed: Bool { decision != .deny }
+    var outcome: String {
+        switch decision {
+        case .once: String(localized: "Allowed once")
+        case .thread: String(localized: "Allowed for this conversation")
+        case .deny: String(localized: "Denied")
+        }
     }
 }
 
@@ -157,7 +210,8 @@ final class RunLog {
 
     func prepend(_ page: RunEventPage) {
         let ids = Set(events.map(\.id))
-        events = page.events.filter { !ids.contains($0.id) } + events
+        // By time: steps missed while away can be older than ones already here.
+        events = (page.events.filter { !ids.contains($0.id) } + events).sorted { $0.timestamp < $1.timestamp }
         setEarlier(page)
     }
 
@@ -171,9 +225,13 @@ final class RunLog {
 @Observable
 final class LiveReply {
     private(set) var text = ""
+    @ObservationIgnored private let saved: String
+
+    init(after saved: String = "") { self.saved = saved }
 
     /// Some agents send the whole reply so far, others only the new part.
     func append(_ chunk: String) {
+        let chunk = !saved.isEmpty && chunk.hasPrefix(saved) ? String(chunk.dropFirst(saved.count).drop(while: \.isNewline)) : chunk
         text = chunk.hasPrefix(text) ? chunk : text + chunk
     }
 }

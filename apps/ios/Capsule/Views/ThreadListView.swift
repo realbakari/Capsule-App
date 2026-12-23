@@ -1,9 +1,9 @@
 import SwiftUI
 
 /*
- * One flat list. Status decides the section — what needs you, what's
- * working, then everything else newest first — and the project rides on
- * each row, so a busy project never pushes a waiting approval off screen.
+ * What needs you, then what happened while you were away, then the rest. A
+ * conversation is in one place only. The project rides on each row, and a row
+ * that wants you says what for, so nothing has to be opened to find out.
  */
 struct ThreadListView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -21,6 +21,10 @@ struct ThreadListView: View {
     @State private var undo: UndoToast.Action?
     @State private var searchResponse: (request: MessageQuery, hits: [SearchResults.MessageHit], failed: Bool)?
     @State private var retry = 0
+    /// All of "While you were away", not only its first rows.
+    @State private var wholeBrief = false
+    /// The list is moving because a finger moved it, not because its rows changed.
+    @State private var scrolling = false
 
     private struct MessageQuery: Equatable {
         let host: UUID?
@@ -61,12 +65,6 @@ struct ThreadListView: View {
                 .font(.subheadline).foregroundStyle(Color.textSecondary)
                 .listRowBackground(Color.screen)
             }
-            if request.text.isEmpty, projectFilter == nil, let brief = workspace.brief() {
-                BriefCard(brief: brief, open: { id in selection = id }, dismiss: { withAnimation(reduceMotion ? nil : .smooth(duration: 0.26)) { workspace.dismissBrief() } })
-                    .listRowInsets(EdgeInsets(top: 8, leading: WorkspaceLayout.gutter, bottom: 8, trailing: WorkspaceLayout.gutter))
-                    .listRowBackground(Color.screen)
-                    .listRowSeparator(.hidden)
-            }
             if request.text.isEmpty && projectFilter == nil {
                 OtherComputersSection(open: { hostID, threadID in
                     Task {
@@ -75,14 +73,19 @@ struct ThreadListView: View {
                     }
                 })
             }
-            // Labels are rows, not section headers: a plain list pins headers and paints
-            // a band behind them as the list scrolls under the top bar.
-            ForEach(sections) { section in
-                Section {
-                    SectionDivider(label: section.title).listDividerRow()
-                    ForEach(section.threads) { thread in row(thread) }
+            if let error = workspace.syncError, workspace.isConnected, !workspace.threads.isEmpty {
+                // The list below is from the last refresh that worked.
+                HStack(spacing: 10) {
+                    Text("Couldn't refresh. \(error)").font(.footnote).foregroundStyle(Color.textSecondary)
+                    Spacer(minLength: 0)
+                    Button("Try again") { Task { await workspace.refresh() } }
+                        .font(.footnote.weight(.semibold)).buttonStyle(.borderless).frame(minHeight: 44)
                 }
+                .listRowInsets(EdgeInsets(top: 4, leading: WorkspaceLayout.gutter, bottom: 4, trailing: WorkspaceLayout.gutter))
+                .listRowBackground(Color.screen)
+                .listRowSeparator(.hidden)
             }
+            conversationRows
             // Nothing matched anywhere: the full-screen "No Results" says it alone.
             let nothingAnywhere = visible.isEmpty && messageHits.isEmpty && !searchingMessages && !searchFailed && request.canSearch
             if !request.text.isEmpty, !nothingAnywhere, !workspace.threads.isEmpty {
@@ -133,6 +136,7 @@ struct ThreadListView: View {
         }
         .onChange(of: workspace.activeHostID) { projectFilter = nil; showArchived = false }
         .listStyle(.plain)
+        .onScrollPhaseChange { _, phase in scrolling = phase != .idle }
         .scrollContentBackground(.hidden)
         .contentMargins(.top, 0, for: .scrollContent)
         .background(Color.screen)
@@ -140,11 +144,16 @@ struct ThreadListView: View {
         .scrollEdgeEffectHidden(true, for: .top)
         .safeAreaInset(edge: .top, spacing: 0) { CoveredBanner() }
         .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: workspace.connectionState)
-        .searchable(text: $query, isPresented: $searchFocused, prompt: Text("Search threads and messages"))
+        .searchable(text: $query, isPresented: $searchFocused, prompt: Text("Search titles and messages"))
         .background {
-            // Keyboard shortcuts with no visible button: ⌘F to search, ⌘1–9 to open a thread.
+            // Keyboard shortcuts with no visible button of their own.
             Group {
                 Button("Search") { searchFocused = true }.keyboardShortcut("f", modifiers: .command)
+                Button("Refresh") { Task { await workspace.refreshNow() } }.keyboardShortcut("r", modifiers: .command)
+                Button("Settings") { showSettings = true }.keyboardShortcut(",", modifiers: .command)
+                if workspace.canControl, let startProject {
+                    Button("New conversation") { newThreadProject = startProject }.keyboardShortcut("n", modifiers: .command)
+                }
                 ForEach(Array(sections.flatMap(\.threads).prefix(9).enumerated()), id: \.element.id) { index, thread in
                     Button("Open \(thread.title)") { selection = thread.id }
                         .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
@@ -153,17 +162,33 @@ struct ThreadListView: View {
             .opacity(0)
             .accessibilityHidden(true)
         }
-        .refreshable { await workspace.refresh() }
-        .navigationTitle("Threads")
+        .refreshable { await workspace.refreshNow() }
+        .navigationTitle("Conversations")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(removing: .title)
         .toolbar { toolbarContent }
         .modifier(MinimizeOnScroll())
         .sheet(isPresented: $showSettings) { SettingsView() }
-        .overlay(alignment: .bottom) {
-            UndoToast(action: $undo).padding(.bottom, 80)
+        #if DEBUG
+        // `-CapsuleSheet settings|pairing|new` opens that sheet over the list.
+        .task {
+            let sheet = UserDefaults.standard.string(forKey: "CapsuleSheet")
+            if sheet == "settings" || sheet == "pairing" { showSettings = true }
+            if sheet == "new" { try? await Task.sleep(for: .milliseconds(500)); newThreadProject = startProject }
         }
-        .alert("Rename thread", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+        #endif
+        .overlay(alignment: .bottom) {
+            VStack(spacing: 8) {
+                if let error = workspace.actionError {
+                    ErrorStrip(message: error) { workspace.actionError = nil }
+                        .padding(.horizontal, WorkspaceLayout.gutter)
+                }
+                UndoToast(action: $undo, failed: { workspace.actionError = $0.localizedDescription })
+            }
+            .padding(.bottom, 80)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: workspace.actionError)
+        }
+        .alert("Rename conversation", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Title", text: $renameText)
             Button("Cancel", role: .cancel) { renaming = nil }
             Button("Rename") {
@@ -178,7 +203,7 @@ struct ThreadListView: View {
         .sheet(item: $inspectProject) { thread in
             ProjectInspector(projectID: thread.projectId,
                              projectName: workspace.project(thread.projectId)?.name ?? String(localized: "Project"),
-                             threadID: thread.id)
+                             threadID: thread.id, onAsked: { selection = thread.id })
         }
         .sheet(item: $newThreadProject) { project in
             NewThreadView(project: project) { thread in selection = thread.id }
@@ -188,28 +213,77 @@ struct ThreadListView: View {
         }
     }
 
-    private func row(_ thread: ChatThread) -> some View {
+    // Labels are rows, not section headers: a plain list pins headers and paints
+    // a band behind them as the list scrolls under the top bar.
+    private var conversationRows: some View {
+        ForEach(sections) { section in
+            Section { rows(of: section) }
+        }
+    }
+
+    @ViewBuilder private func rows(of section: ListSection) -> some View {
+        let away = section.id == Self.awayID
+        if let title = section.title {
+            divider(title, section: section, away: away)
+        }
+        ForEach(section.threads) { thread in
+            row(thread, away: away)
+        }
+        if section.hidden > 0 { showMore(section.hidden) }
+    }
+
+    private func divider(_ title: LocalizedStringResource, section: ListSection, away: Bool) -> some View {
+        let dismiss: (() -> Void)? = away ? { dismissBrief() } : nil
+        return SectionDivider(label: title, detail: section.detail, dismiss: dismiss).listDividerRow()
+    }
+
+    private func showMore(_ count: Int) -> some View {
+        Button("Show \(count) more") {
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.26)) { wholeBrief = true }
+        }
+        .font(.footnote.weight(.semibold))
+        .foregroundStyle(Color.textSecondary)
+        .buttonStyle(.borderless)
+        .frame(minHeight: 44)
+        .listRowInsets(EdgeInsets(top: 0, leading: WorkspaceLayout.gutter, bottom: 0, trailing: WorkspaceLayout.gutter))
+        .listRowBackground(Color.screen)
+        .listRowSeparator(.hidden)
+    }
+
+    private func dismissBrief() {
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.26)) { workspace.dismissBrief(); wholeBrief = false }
+    }
+
+    private func row(_ thread: ChatThread, away: Bool = false) -> some View {
         let project = workspace.project(thread.projectId)
         let status = workspace.status(of: thread)
         let selected = selection == thread.id && horizontalSize == .regular
-        return Button {
-            selection = thread.id
-        } label: {
-            ThreadRow(
-                title: thread.title,
-                project: project?.name,
-                projectIcon: project?.iconDataUrl,
-                agent: AgentName.display(thread.harnessId ?? thread.agentId),
-                harness: Harness(thread.harnessId ?? thread.agentId),
-                updatedAt: thread.updatedAt,
-                pinned: thread.pinned == true,
-                archived: thread.isArchived,
-                status: status
-            )
+        let asks = workspace.request(from: thread)
+        return Group {
+            if status == .needsApproval {
+                WaitingCard(thread: thread, project: project, approval: asks, news: workspace.news(of: thread), scrolling: scrolling) { selection = thread.id }
+            } else {
+                Button { selection = thread.id } label: {
+                    ThreadRow(
+                        title: thread.title,
+                        project: project?.name,
+                        projectIcon: project?.iconDataUrl,
+                        agent: AgentName.display(thread.harnessId ?? thread.agentId),
+                        harness: Harness(thread.harnessId ?? thread.agentId),
+                        updatedAt: thread.updatedAt,
+                        pinned: thread.pinned == true,
+                        archived: thread.isArchived,
+                        status: status,
+                        run: workspace.latestRuns[thread.id],
+                        outcome: workspace.outcome(of: thread),
+                        away: away,
+                        outOfTouch: workspace.isOutOfTouch
+                    )
+                }
+                .buttonStyle(RowButtonStyle())
+            }
         }
-        .buttonStyle(RowButtonStyle())
         .contextMenu {
-            Button("Open", systemImage: "arrow.up.right") { selection = thread.id }
             if UIApplication.shared.supportsMultipleScenes {
                 Button("Open in New Window", systemImage: "macwindow.badge.plus") { openWindow(id: "thread", value: thread.id) }
             }
@@ -229,9 +303,11 @@ struct ThreadListView: View {
             }
         }
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .listRowInsets(EdgeInsets(top: 14, leading: WorkspaceLayout.gutter, bottom: 14, trailing: WorkspaceLayout.gutter))
+        .listRowInsets(status == .needsApproval
+            ? EdgeInsets(top: 4, leading: WorkspaceLayout.gutter, bottom: 4, trailing: WorkspaceLayout.gutter)
+            : EdgeInsets(top: 0, leading: WorkspaceLayout.gutter, bottom: 0, trailing: WorkspaceLayout.gutter))
         .listRowBackground(selected ? Color.subtleStrong : Color.screen)
-        .listRowSeparatorTint(Color.hairline)
+        .listRowSeparator(.hidden)
         .swipeActions(edge: .leading) {
             readToggle(thread, status).tint(Color.unreadDot)
             if workspace.canControl {
@@ -243,7 +319,7 @@ struct ThreadListView: View {
             }
         }
         .swipeActions(edge: .trailing) {
-            if workspace.canControl {
+            if workspace.canControl, workspace.mayArchive(thread) {
                 Button(thread.isArchived ? "Restore" : "Archive", systemImage: thread.isArchived ? "tray.and.arrow.up" : "archivebox") {
                     act(thread.isArchived ? "Restored" : "Archived") { try await workspace.setArchived(thread, !thread.isArchived) }
                         undo: { try await workspace.setArchived(thread, thread.isArchived) }
@@ -261,16 +337,17 @@ struct ThreadListView: View {
         }
     }
 
-    /// Runs a reversible thread action and offers Undo for five seconds.
+    /// Runs a reversible thread action and offers Undo for a few seconds.
     private func act(_ done: LocalizedStringResource, _ action: @escaping () async throws -> Void,
                      undo reverse: @escaping () async throws -> Void) {
+        workspace.actionError = nil
         Task {
             do {
                 try await action()
                 Haptics.success()
                 undo = UndoToast.Action(label: done, reverse: reverse)
             } catch {
-                workspace.syncError = error.localizedDescription
+                workspace.actionError = error.localizedDescription
                 Haptics.warning()
             }
         }
@@ -311,11 +388,6 @@ struct ThreadListView: View {
             }
             Toggle(isOn: $showArchived) { Label("Show archived", systemImage: "archivebox") }
             Toggle(isOn: $groupByProject) { Label("Group by project", systemImage: "rectangle.3.group") }
-            Divider()
-            Button("Refresh", systemImage: "arrow.clockwise") { Task { await workspace.refresh() } }
-                .keyboardShortcut("r", modifiers: .command)
-            Button("Settings", systemImage: "gearshape") { showSettings = true }
-                .keyboardShortcut(",", modifiers: .command)
         } label: {
             Label("More", systemImage: projectFilter == nil && !showArchived ? "ellipsis" : "line.3.horizontal.decrease")
         }
@@ -323,33 +395,40 @@ struct ThreadListView: View {
 
     private var newThreadMenu: some View {
         Menu {
-            Section("New thread in") {
+            Section("New conversation in") {
                 ForEach(workspace.projects) { project in
                     Button(project.name) { newThreadProject = project }
                 }
             }
-            if let recent = recentProject {
-                Divider()
-                Button("New thread in \(recent.name)", systemImage: "square.and.pencil") { newThreadProject = recent }
-                    .keyboardShortcut("n", modifiers: .command)
-            }
         } label: {
-            Label("New thread", systemImage: "square.and.pencil")
+            Label("New conversation", systemImage: "square.and.pencil")
+        } primaryAction: {
+            newThreadProject = startProject
         }
+        .accessibilityHint(Text("Touch and hold to choose the project."))
     }
 
     // MARK: Data
 
-    /// The project of the most recently active thread: where ⌘N starts.
-    private var recentProject: Project? {
-        workspace.threads.max { $0.updatedAt < $1.updatedAt }.flatMap { workspace.project($0.projectId) }
+    /// Where a new thread starts: the project the list is filtered to, else the most recently active one.
+    private var startProject: Project? {
+        projectFilter.flatMap { workspace.project($0) }
+            ?? workspace.threads.max { $0.updatedAt < $1.updatedAt }.flatMap { workspace.project($0.projectId) }
+            ?? workspace.projects.first
     }
 
     private struct ListSection: Identifiable {
         let id: String
-        let title: LocalizedStringResource
+        /// Nil in the plain list, whose order speaks for itself.
+        let title: LocalizedStringResource?
+        var detail: String? = nil
         let threads: [ChatThread]
+        /// Left out until asked for.
+        var hidden = 0
     }
+
+    private static let awayID = "away"
+    private static let awayRows = 4
 
     private var visible: [ChatThread] {
         let trimmed = request.text
@@ -365,14 +444,34 @@ struct ThreadListView: View {
         groupByProject ? projectSections : statusSections
     }
 
-    /// One section per project, most recently active first; what needs you still leads.
+    /// What waits on you, longest first, above everything: an agent has stopped until you answer.
+    private var waiting: [ChatThread] {
+        visible.filter { workspace.status(of: $0) == .needsApproval }
+            .sorted { (workspace.request(from: $0)?.createdAt ?? $0.updatedAt) < (workspace.request(from: $1)?.createdAt ?? $1.updatedAt) }
+    }
+
+    /// What happened since you left. These rows aren't repeated further down.
+    private var brief: Brief? { request.text.isEmpty && projectFilter == nil ? workspace.brief() : nil }
+
+    private func awaySection(_ brief: Brief?) -> ListSection {
+        let threads = (brief?.items ?? []).compactMap { workspace.thread($0.threadID) }
+        let shown = wholeBrief || threads.count <= Self.awayRows + 1 ? threads : Array(threads.prefix(Self.awayRows))
+        return ListSection(id: Self.awayID, title: "While you were away", detail: brief?.summary, threads: shown, hidden: threads.count - shown.count)
+    }
+
+    private func quiet(without brief: Brief?) -> [ChatThread] {
+        let told = Set(brief?.items.map(\.threadID) ?? [])
+        return visible.filter { workspace.status(of: $0) != .needsApproval && !told.contains($0.id) }.sorted { $0.updatedAt > $1.updatedAt }
+    }
+
+    private var waitingSection: ListSection { ListSection(id: "waiting", title: "Waiting on you", threads: waiting) }
+
+    /// One section per project, most recently active first.
     private var projectSections: [ListSection] {
-        let sorted = visible.sorted { $0.updatedAt > $1.updatedAt }
-        let attention = sorted.filter { [.needsApproval, .failed].contains(workspace.status(of: $0)) }
-        let rest = sorted.filter { ![.needsApproval, .failed].contains(workspace.status(of: $0)) }
+        let brief = brief
         var order: [String] = []
         var byProject: [String: [ChatThread]] = [:]
-        for thread in rest {
+        for thread in quiet(without: brief) {
             if byProject[thread.projectId] == nil { order.append(thread.projectId) }
             byProject[thread.projectId, default: []].append(thread)
         }
@@ -380,34 +479,27 @@ struct ThreadListView: View {
             ListSection(id: "project-\(id)", title: "\(workspace.project(id)?.name ?? String(localized: "Other"))",
                         threads: byProject[id] ?? [])
         }
-        return ([ListSection(id: "attention", title: "Needs you", threads: attention)] + projects).filter { !$0.threads.isEmpty }
+        return ([waitingSection, awaySection(brief)] + projects).filter { !$0.threads.isEmpty }
     }
 
     private var statusSections: [ListSection] {
-        var attention: [ChatThread] = [], working: [ChatThread] = [], pinned: [ChatThread] = [], rest: [ChatThread] = []
-        for thread in visible.sorted(by: { $0.updatedAt > $1.updatedAt }) {
-            switch workspace.status(of: thread) {
-            case .needsApproval, .failed: attention.append(thread)
-            case .working: working.append(thread)
-            default:
-                if thread.pinned == true { pinned.append(thread) } else { rest.append(thread) }
-            }
-        }
-        pinned.sort { ($0.pinOrder ?? 0) < ($1.pinOrder ?? 0) }
-        return [
-            ListSection(id: "attention", title: "Needs you", threads: attention),
-            ListSection(id: "working", title: "Working", threads: working),
-            ListSection(id: "pinned", title: "Pinned", threads: pinned),
-            ListSection(id: "recent", title: "Recent", threads: rest),
-        ].filter { !$0.threads.isEmpty }
+        let brief = brief
+        let quiet = quiet(without: brief)
+        let failed = quiet.filter { workspace.status(of: $0) == .failed }
+        let others = quiet.filter { workspace.status(of: $0) != .failed }
+        let pinned = others.filter { $0.pinned == true }.sorted { ($0.pinOrder ?? 0) < ($1.pinOrder ?? 0) }
+        let rest = failed + pinned + others.filter { $0.pinned != true }
+        // Alone, the plain list needs no label: its order speaks for itself.
+        let recent = ListSection(id: "all", title: waiting.isEmpty && brief == nil ? nil : "Recent", threads: rest)
+        return [waitingSection, awaySection(brief), recent].filter { !$0.threads.isEmpty }
     }
 
     @ViewBuilder private var emptyState: some View {
         if workspace.threads.isEmpty {
             if let error = workspace.syncError, workspace.isConnected {
-                // Connected, but the computer couldn't answer: say so rather than "no threads".
+                // Connected, but the computer couldn't answer: say so rather than "no conversations".
                 ContentUnavailableView {
-                    Label("Your computer couldn't load threads", systemImage: "exclamationmark.triangle")
+                    Label("Your computer couldn't load conversations", systemImage: "exclamationmark.triangle")
                 } description: {
                     Text(error)
                 } actions: {
@@ -415,8 +507,11 @@ struct ThreadListView: View {
                         .buttonStyle(.bordered)
                 }
             } else if workspace.isConnected && !workspace.isSyncing {
-                ContentUnavailableView("No threads yet", systemImage: "bubble.left.and.bubble.right",
+                ContentUnavailableView("No conversations yet", systemImage: "bubble.left.and.bubble.right",
                                        description: Text("Start a conversation in Capsule on your computer and it appears here."))
+            } else if workspace.connectionState == .unauthorized {
+                ContentUnavailableView("Pairing ended", systemImage: "lock.slash",
+                                       description: Text("Pair this device again to see your conversations."))
             } else if !workspace.isConnected {
                 ContentUnavailableView("Waiting for your computer", systemImage: "desktopcomputer",
                                        description: Text("Open Capsule on your computer and keep this device on the same network."))
@@ -426,7 +521,7 @@ struct ThreadListView: View {
         } else if visible.isEmpty {
             if request.text.isEmpty {
                 ContentUnavailableView("Nothing here", systemImage: "line.3.horizontal.decrease",
-                                       description: Text("No threads match this filter."))
+                                       description: Text("No conversations match this filter."))
             } else if request.canSearch && messageHits.isEmpty && !searchingMessages && !searchFailed {
                 ContentUnavailableView.search(text: query)
             }
@@ -434,22 +529,42 @@ struct ThreadListView: View {
     }
 }
 
-/// A section label with a hairline running to the trailing edge.
+/// A section label with a hairline running to the trailing edge, or to the button that clears the section.
 struct SectionDivider: View {
     let label: LocalizedStringResource
+    var detail: String? = nil
+    var dismiss: (() -> Void)? = nil
     @Environment(\.displayScale) private var scale
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         HStack(spacing: 10) {
-            Text(label)
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(Color.textTertiary)
-                .textCase(nil)
-            Rectangle().fill(Color.hairline).frame(height: 1 / scale)
+            let large = typeSize.isAccessibilitySize
+            let line = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 6))
+            line {
+                Text(label).font(.footnote.weight(.semibold)).foregroundStyle(Color.textSecondary)
+                if let detail { Text(verbatim: detail).font(.footnote).foregroundStyle(Color.textMuted).lineLimit(large ? nil : 1) }
+            }
+            .textCase(nil)
+            .layoutPriority(1)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            Rectangle().fill(Color.hairline).frame(height: 1 / scale).accessibilityHidden(true)
+            if let dismiss {
+                Button(action: dismiss) {
+                    Image(systemName: "xmark").font(.caption2.weight(.bold)).foregroundStyle(Color.textMuted)
+                        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                        .frame(width: 24, height: 24).background(Color.subtle, in: .circle)
+                        .frame(width: 44, height: 44).contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Dismiss summary"))
+                // Full-size target around the circle, without making the row taller.
+                .padding(-10)
+            }
         }
         .padding(.top, 6)
         .padding(.bottom, 2)
-        .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -462,6 +577,129 @@ extension View {
     }
 }
 
+/*
+ * A conversation whose agent has stopped for you, with the request in full.
+ *
+ * A request can be answered here only when the card shows all of it and nothing
+ * in it needs a second look (`QuickAnswer`); anything else opens the conversation.
+ */
+struct WaitingCard: View {
+    @Environment(Workspace.self) private var workspace
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let thread: ChatThread
+    let project: Project?
+    /// Nil when the turn waits but its request hasn't arrived.
+    let approval: Approval?
+    let news: ThreadNews?
+    let scrolling: Bool
+    let open: () -> Void
+    @State private var sending: Workspace.Decision?
+    /// When the card came to rest where it is: a tap meant for what was there before must not answer it.
+    @State private var settled = Date.now
+
+    private var large: Bool { typeSize.isAccessibilitySize }
+    private var name: String { thread.title.isEmpty ? String(localized: "Untitled conversation") : thread.title }
+
+    var body: some View {
+        let summary = approval.flatMap { $0.isQuestion ? nil : RequestSummary($0, project: project) }
+        VStack(alignment: .leading, spacing: 12) {
+            Button(action: open) { words(summary) }
+                .buttonStyle(RowButtonStyle())
+                .accessibilityHint(Text("Opens the conversation."))
+            if workspace.mayControl { answers(summary) }
+        }
+        .decisionCard(edge: summary?.risks.isEmpty == false ? Color.failure.opacity(0.45) : .hairline)
+        .onAppear { settled = .now }
+        .onChange(of: approval?.id) { settled = .now; sending = nil }
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { _ in if !scrolling { settled = .now } }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func words(_ summary: RequestSummary?) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(name).font(.subheadline).foregroundStyle(Color.textMuted).lineLimit(large ? nil : 1)
+                Spacer(minLength: 0)
+                Group {
+                    if let more = news?.more, more > 0 { Text("\(more) more") }
+                    Text((approval?.createdAt ?? thread.updatedAt).relativeTime)
+                }
+                .font(.caption.monospacedDigit()).foregroundStyle(Color.textMuted).fixedSize()
+            }
+            if let summary {
+                RequestSentence(summary: summary, font: .body)
+                if let body = summary.body {
+                    Text(verbatim: body.showingHidden).font(.footnote.monospaced()).foregroundStyle(Color.textSecondary).lineLimit(large ? 6 : 3)
+                }
+                RequestRisks(risks: summary.risks)
+            } else if let news {
+                Text(verbatim: news.text).font(.body.weight(.medium)).foregroundStyle(Color.textPrimary).lineLimit(large ? 8 : 3)
+            } else {
+                Text("Needs your approval").font(.body.weight(.medium)).foregroundStyle(Color.textPrimary)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                let id = thread.harnessId ?? thread.agentId
+                if let harness = Harness(id) { HarnessMark(harness, size: 12).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }.accessibilityHidden(true) }
+                Text(verbatim: origin(summary, agent: AgentName.display(id))).lineLimit(large ? nil : 2)
+            }
+            .font(.footnote)
+            .foregroundStyle(Color.textMuted)
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Who asks and why; the project too, unless the sentence names it.
+    private func origin(_ summary: RequestSummary?, agent: String?) -> String {
+        let who = [agent, summary?.place == nil ? project?.name ?? String(localized: "No project") : nil].compactMap(\.self).joined(separator: " · ")
+        guard let approval, !approval.isQuestion, let reason = ApprovalCard.reason(approval) else { return who }
+        return who.isEmpty ? reason.showingHidden : "\(who): \(reason.showingHidden)"
+    }
+
+    @ViewBuilder private func answers(_ summary: RequestSummary?) -> some View {
+        if let approval, let summary, QuickAnswer.offered(approval, summary) {
+            let line = large ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+            line {
+                DecisionButton(title: "Deny", busy: sending == .deny, prominent: false) { decide(approval, .deny) }
+                DecisionButton(title: "Allow once", busy: sending == .once, prominent: true) { decide(approval, .once) }
+            }
+            .disabled(sending != nil || !workspace.canControl)
+            .opacity(workspace.canControl ? 1 : 0.5)
+        } else {
+            DecisionButton(title: approval?.isQuestion == true ? "Answer" : "Review", busy: false, prominent: false, action: open)
+        }
+    }
+
+    private func decide(_ approval: Approval, _ decision: Workspace.Decision) {
+        guard ApprovalCard.accepts(tapAt: .now, arrived: settled) else { return }
+        sending = decision
+        workspace.actionError = nil
+        Haptics.tap()
+        Task {
+            do {
+                try await workspace.resolve(approval, decision)
+                Haptics.success()
+            } catch {
+                workspace.actionError = error.localizedDescription
+                Haptics.warning()
+            }
+            sending = nil
+        }
+    }
+}
+
+/// Whether a request may be answered without opening its conversation.
+nonisolated enum QuickAnswer {
+    /// Only when the sentence holds the whole request, nothing in it was flagged, and the computer takes a one-time yes.
+    static func offered(_ approval: Approval, _ summary: RequestSummary) -> Bool {
+        !approval.isQuestion && approval.canApproveOnce && summary.code != nil && summary.body == nil && summary.risks.isEmpty
+            && approval.details?["truncated"]?.bool != true
+    }
+}
+
+/// Any other conversation: its title, and a second line only when there's news.
 struct ThreadRow: View {
     let title: String
     let project: String?
@@ -472,78 +710,154 @@ struct ThreadRow: View {
     let pinned: Bool
     let archived: Bool
     let status: ThreadStatus
+    var run: Run? = nil
+    /// How the last turn ended, in the agent's words or the error's.
+    var outcome: String? = nil
+    /// Listed under "While you were away", where a stopped turn is news too.
+    var away = false
+    /// No connection: a turn that was running may have ended since.
+    var outOfTouch = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    private var large: Bool { typeSize.isAccessibilitySize }
+    /// Weight carries what's new: read conversations step back.
+    private var emphasised: Bool { away || [.unread, .failed].contains(status) }
+    private var name: String { title.isEmpty ? String(localized: "Untitled conversation") : title }
+    private var origin: String { [project ?? String(localized: "No project"), agent].compactMap(\.self).joined(separator: ", ") }
+
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            ProjectIcon(name: project ?? "?", dataURL: projectIcon, size: 38)
-                .padding(.top, 2)
-                .overlay(alignment: .topTrailing) {
-                    if status == .unread {
-                        Circle().fill(Color.unreadDot)
-                            .frame(width: 10, height: 10)
-                            .overlay(Circle().stroke(Color.screen, lineWidth: 2))
-                            .offset(x: 2, y: -1)
-                            .accessibilityLabel(Text("New"))
-                    }
+        let line = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
+        line {
+            // Centred on the title's own line, however many lines follow.
+            ProjectIcon(name: project ?? "?", dataURL: projectIcon, size: 20).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 4 }
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    heading
+                    if !large { Spacer(minLength: 0); when }
                 }
-            VStack(alignment: .leading, spacing: 5) {
-                Text(title.isEmpty ? String(localized: "Untitled thread") : title)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Color.textPrimary)
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                    .lineSpacing(1)
-                let meta = typeSize.isAccessibilitySize
-                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-                    : AnyLayout(HStackLayout(spacing: 8))
-                meta {
-                    Text(project ?? String(localized: "No project"))
-                        .font(.subheadline.weight(.medium))
-                        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-                    if let agent {
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 4) {
-                                if let harness { HarnessMark(harness, size: 15) }
-                                Text(agent).font(.footnote)
-                            }.fixedSize()
-                            if let harness {
-                                HarnessMark(harness, size: 16).accessibilityLabel(Text(agent))
-                            } else {
-                                Text(agent).font(.footnote).lineLimit(1)
-                            }
-                        }
-                    }
-                    if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-                    if pinned {
-                        Image(systemName: "pin.fill").font(.caption2).accessibilityLabel(Text("Pinned"))
-                    }
-                    trailing.fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true).layoutPriority(1)
-                }
-                .foregroundStyle(Color.textSecondary)
-                if archived {
-                    Label("Archived", systemImage: "archivebox").font(.footnote).foregroundStyle(Color.textMuted)
-                }
+                news
+                if large { when }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+        .foregroundStyle(Color.textMuted)
+        .padding(.vertical, 11)
+        .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder private var trailing: some View {
-        if let label = status.label, status != .unread, status != .stopped {
-            HStack(spacing: 4) {
-                if status == .working { WorkingPulse() }
-                Text(label)
+    private var heading: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            // Marked unread by hand: "Done" says it for a turn that finished.
+            if status == .unread, run?.status != .completed {
+                Circle().fill(Color.textPrimary).frame(width: 7, height: 7).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 2 }.accessibilityLabel(Text("New"))
             }
-            .font(.footnote.weight(.medium))
-            .foregroundStyle(status.tint)
-        } else {
-            Text(updatedAt.relativeTime)
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(Color.textMuted)
+            Text(name)
+                .font(.body.weight(emphasised ? .semibold : .regular))
+                .foregroundStyle(emphasised ? Color.textPrimary : Color.textSecondary)
+                .lineLimit(large ? nil : emphasised ? 2 : 1)
+                .multilineTextAlignment(.leading)
+                .accessibilityLabel(Text(verbatim: "\(name), \(origin)"))
+            if pinned { Image(systemName: "pin.fill").font(.caption2).accessibilityLabel(Text("Pinned")) }
+            if archived { Image(systemName: "archivebox").font(.caption).accessibilityLabel(Text("Archived")) }
         }
+    }
+
+    private var when: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            // A running turn's own clock is under its title.
+            if status != .working { Text(updatedAt.relativeTime).font(.caption.monospacedDigit()) }
+            if let harness { HarnessMark(harness, size: 13).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }.accessibilityHidden(true) }
+        }
+        .fixedSize()
+        .layoutPriority(1)
+    }
+
+    @ViewBuilder private var news: some View {
+        if status == .working, outOfTouch {
+            Text("Was working").font(.footnote.weight(.medium))
+        } else if status == .working {
+            // Minutes are enough here; the conversation itself counts seconds.
+            TimelineView(.everyMinute) { context in
+                HStack(spacing: 6) {
+                    WorkingPulse()
+                    Text("Working").fontWeight(.medium)
+                    if let start = run.flatMap({ Timestamp.date($0.createdAt) }), let elapsed = RowStatus.elapsed(from: start, to: context.date) {
+                        Text(elapsed).monospacedDigit()
+                    }
+                }
+                .font(.footnote)
+                .foregroundStyle(Color.textSecondary)
+            }
+        } else if let shown = RowStatus.of(status, run: run?.status, away: away) {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Image(systemName: shown.symbol).imageScale(.small).foregroundStyle(shown.tint).accessibilityHidden(true)
+                let word = Text(verbatim: shown.text).fontWeight(.medium).foregroundStyle(shown.tint)
+                (outcome.map { Text("\(word) · \($0)") } ?? word)
+                    .lineLimit(large ? 4 : 2)
+                    .multilineTextAlignment(.leading)
+            }
+            .font(.footnote)
+        }
+    }
+}
+
+/// "Run `npm test` in weather-app", with the command itself set apart.
+struct RequestSentence: View {
+    let summary: RequestSummary
+    var font: Font = .headline
+
+    var body: some View {
+        sentence
+            .foregroundStyle(Color.textPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel(Text(verbatim: summary.text))
+    }
+
+    private var sentence: Text {
+        let verb = Text(verbatim: summary.verb).font(font.weight(.semibold))
+        let what = summary.code.map { Text(verbatim: $0).font(font.monospaced()) } ?? summary.noun.map { Text(verbatim: $0).font(font) }
+        let action = what.map { Text("\(verb) \($0)") } ?? verb
+        return summary.place.map { Text("\(action) \(Text("in \($0)").font(font).foregroundStyle(Color.textMuted))") } ?? action
+    }
+}
+
+/// What to look twice at, in words as well as colour.
+struct RequestRisks: View {
+    let risks: [String]
+
+    var body: some View {
+        if !risks.isEmpty {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: "exclamationmark.triangle.fill").imageScale(.small).accessibilityHidden(true)
+                Text(verbatim: risks.joined(separator: " · "))
+            }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Color.failure)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// The symbol and word that open a row's second line.
+nonisolated enum RowStatus {
+    static func of(_ status: ThreadStatus, run: RunStatus?, away: Bool = false) -> (symbol: String, text: String, tint: Color)? {
+        switch status {
+        case .failed: ("exclamationmark.triangle.fill", String(localized: "Failed"), .failure)
+        // Marked unread by hand while nothing finished: the dot says it.
+        case .unread: run == .completed ? ("checkmark", String(localized: "Done"), .success) : nil
+        case .stopped: away ? ("stop.fill", String(localized: "Stopped"), .textMuted) : nil
+        // A finished turn can already be read and still be in the summary.
+        case .idle: away && run == .completed ? ("checkmark", String(localized: "Done"), .success) : nil
+        // The card and the running clock say these.
+        case .needsApproval, .working: nil
+        }
+    }
+
+    /// Whole minutes, once there is one.
+    static func elapsed(from start: Date, to now: Date) -> String? {
+        let minutes = Int(now.timeIntervalSince(start) / 60)
+        return minutes < 1 ? nil : TurnLabel.duration(TimeInterval(minutes * 60))
     }
 }
 
@@ -597,8 +911,10 @@ struct HostMenu: View {
                             Label(host.name, systemImage: "checkmark")
                         } else {
                             Text(host.name)
-                            if let watcher = workspace.watchers[host.id] { Text(Self.summary(watcher)) }
                         }
+                        let state = host.isExpired ? String(localized: "Pairing ended") : workspace.watchers[host.id].map(Self.summary)
+                        let detail = [host.distinguisher(among: workspace.hosts), state].compactMap(\.self)
+                        if !detail.isEmpty { Text(verbatim: detail.joined(separator: " · ")) }
                     }
                 }
             }
@@ -639,11 +955,27 @@ struct HostMenu: View {
     }
 
     static func summary(_ watcher: HostWatcher) -> String {
-        guard watcher.isConnected else { return String(localized: "Not connected") }
-        if watcher.needsYou > 0 { return String(localized: "\(watcher.needsYou) need you") }
-        if watcher.working > 0 { return String(localized: "\(watcher.working) working") }
-        return String(localized: "Connected")
+        switch watcher.state {
+        case .ready: break
+        case .connecting: return String(localized: "Connecting…")
+        case .waiting: return String(localized: "Offline · retrying")
+        case .untrusted: return String(localized: "Couldn't verify")
+        case .unauthorized: return String(localized: "Pairing ended")
+        case .idle: return String(localized: "Not connected")
+        }
+        return activity(needsYou: watcher.needsYou, working: watcher.working) ?? String(localized: "Connected")
     }
+
+    /// "1 needs you · 2 working"; nil when nothing is going on.
+    nonisolated static func activity(needsYou: Int, working: Int) -> String? {
+        var parts: [String] = []
+        if needsYou > 0 { parts.append(String(localized: "\(needsYou) need you")) }
+        if working > 0 { parts.append(String(localized: "\(working) working")) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private func count(_ status: ThreadStatus) -> Int { workspace.threads.count { !$0.isArchived && workspace.status(of: $0) == status } }
+    private var activity: String? { Self.activity(needsYou: count(.needsApproval), working: count(.working)) }
 
     private var title: String {
         if workspace.isSample { return String(localized: "Sample workspace") }
@@ -652,20 +984,23 @@ struct HostMenu: View {
 
     /// Quiet when all is well; coloured only when something needs attention.
     private var statusColor: Color {
-        if workspace.isSample { return .textMuted }
+        let calm: Color = count(.needsApproval) > 0 ? .attention : .textMuted
+        if workspace.isSample { return calm }
         return switch workspace.connectionState {
+        case .ready: calm
         case .waiting: .attention
-        case .unauthorized: .failure
+        case .unauthorized, .untrusted: .failure
         default: .textMuted
         }
     }
 
     private var statusLine: String {
-        if workspace.isSample { return String(localized: "On this device") }
+        if workspace.isSample { return activity ?? String(localized: "On this device") }
         return switch workspace.connectionState {
-        case .ready: String(localized: "Connected")
+        case .ready: activity ?? String(localized: "Connected")
         case .connecting: String(localized: "Connecting…")
         case .waiting: String(localized: "Offline · retrying")
+        case .untrusted: String(localized: "Couldn't verify")
         case .unauthorized: String(localized: "Pairing ended")
         case .idle: String(localized: "Not connected")
         }
@@ -704,6 +1039,7 @@ struct UndoToast: View {
         let reverse: () async throws -> Void
     }
     @Binding var action: Action?
+    let failed: (Error) -> Void
 
     var body: some View {
         if let current = action {
@@ -712,21 +1048,23 @@ struct UndoToast: View {
                 Button("Undo") {
                     let reverse = current.reverse
                     action = nil
-                    Task { try? await reverse(); Haptics.tap() }
+                    Task {
+                        do { try await reverse(); Haptics.tap() } catch { failed(error); Haptics.warning() }
+                    }
                 }
                 .font(.subheadline.weight(.semibold))
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(.rect)
                 .foregroundStyle(Color.unreadDot)
             }
             .padding(.horizontal, 18)
-            .padding(.vertical, 12)
             .glassSurface(cornerRadius: 22)
             .transition(.move(edge: .bottom).combined(with: .opacity))
             .task(id: current.id) {
                 do { try await Task.sleep(for: .seconds(7)) } catch { return }
                 if action?.id == current.id { withAnimation(reduceMotion ? nil : .smooth(duration: 0.26)) { action = nil } }
             }
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isStaticText)
+            .accessibilityElement(children: .contain)
             .onAppear { AccessibilityNotification.Announcement(String(localized: current.label)).post() }
         }
     }
@@ -796,9 +1134,9 @@ private struct OtherComputersSection: View {
                             Image(systemName: "hand.raised.fill").font(.subheadline).foregroundStyle(Color.attention)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(item.host.name).font(.subheadline.weight(.medium)).foregroundStyle(Color.textMuted)
-                                Text(item.thread.title.isEmpty ? String(localized: "Untitled thread") : item.thread.title)
+                                Text(item.thread.title.isEmpty ? String(localized: "Untitled conversation") : item.thread.title)
                                     .font(.body.weight(.medium)).foregroundStyle(Color.textPrimary).lineLimit(2)
-                                Text(item.approval.headline).font(.subheadline).foregroundStyle(Color.textSecondary).lineLimit(1)
+                                Text(verbatim: item.approval.isQuestion ? item.approval.headline : RequestSummary(item.approval).text).font(.subheadline).foregroundStyle(Color.textSecondary).lineLimit(1)
                             }
                             Spacer(minLength: 0)
                             Image(systemName: "arrow.left.arrow.right").font(.caption).foregroundStyle(Color.textTertiary)
@@ -807,7 +1145,7 @@ private struct OtherComputersSection: View {
                         .contentShape(.rect)
                     }
                     .buttonStyle(RowButtonStyle())
-                    .accessibilityHint(Text("Switches to \(item.host.name) and opens the thread."))
+                    .accessibilityHint(Text("Switches to \(item.host.name) and opens the conversation."))
                     .listRowInsets(EdgeInsets(top: 14, leading: WorkspaceLayout.gutter, bottom: 14, trailing: WorkspaceLayout.gutter))
                     .listRowBackground(Color.screen)
                     .listRowSeparatorTint(Color.hairline)

@@ -1,4 +1,3 @@
-import AVFoundation
 import SwiftUI
 
 struct MessageView: View {
@@ -33,38 +32,29 @@ struct MessageView: View {
             }
         case .assistant:
             VStack(alignment: .leading, spacing: 6) {
-                MarkdownView(text: message.content).replySurface()
+                MarkdownView(text: message.content)
                 if message.contentTruncated == true {
                     Label("Shortened here. Open it on your computer for the full reply.", systemImage: "text.append")
                         .font(.caption)
                         .foregroundStyle(Color.textTertiary)
                 }
                 if actions, !message.content.isEmpty {
-                    ReplyActions(text: message.content)
+                    CopyReply(text: message.content)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contextMenu {
                 Text(String(localized: "Sent \(message.createdAt.messageTime)"))
                 CopyButton(text: message.content)
+                ShareLink(item: message.content)
             }
-        case .system:
+        case .system, .unknown:
             Text(message.content)
                 .font(.footnote)
                 .foregroundStyle(Color.textTertiary)
                 .frame(maxWidth: .infinity)
                 .multilineTextAlignment(.center)
         }
-    }
-}
-
-extension View {
-    /// Streaming and settled prose keep the same measure and reading font.
-    func replySurface() -> some View {
-        modifier(ReadingFont())
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .background(Color.cardAlt, in: .rect(cornerRadius: 22, style: .continuous))
     }
 }
 
@@ -121,72 +111,29 @@ nonisolated enum LongPrompt {
     }
 }
 
-/*
- * Copy, read aloud and share, always visible under an answer. A long press
- * still offers Copy, but nobody finds a menu they can't see.
- */
-private struct ReplyActions: View {
+/// Copy, always visible under an answer: nobody finds a menu they can't see. Share is in the long press.
+private struct CopyReply: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let text: String
     @State private var copied = false
-    @State private var voice = ReplyVoice.shared
 
     var body: some View {
-        HStack(spacing: 4) {
-            Button {
-                UIPasteboard.general.string = text
-                Haptics.tap()
-                copied = true
-                Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
-            } label: {
-                icon(copied ? "checkmark" : "doc.on.doc")
-            }
-            .accessibilityLabel(copied ? Text("Copied") : Text("Copy"))
-            Button {
-                voice.toggle(text)
-            } label: {
-                icon(voice.speakingText == text ? "stop.circle" : "speaker.wave.2")
-            }
-            .accessibilityLabel(voice.speakingText == text ? Text("Stop reading") : Text("Read aloud"))
-            ShareLink(item: text) { icon("square.and.arrow.up") }
-                .accessibilityLabel(Text("Share"))
+        Button {
+            UIPasteboard.general.string = text
+            Haptics.tap()
+            copied = true
+            Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
+        } label: {
+            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                .frame(width: 44, height: 44, alignment: .leading)
+                .contentShape(.rect)
         }
+        .accessibilityLabel(copied ? Text("Copied") : Text("Copy"))
         .buttonStyle(.plain)
         .foregroundStyle(Color.textSecondary)
         .font(.body)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-    }
-
-    private func icon(_ name: String) -> some View {
-        Image(systemName: name)
-            .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
-            .frame(width: 44, height: 44)
-            .contentShape(.rect)
-    }
-}
-
-/// One voice for every reply: starting another stops the one reading.
-@MainActor @Observable final class ReplyVoice: NSObject, AVSpeechSynthesizerDelegate {
-    static let shared = ReplyVoice()
-    private let synthesizer = AVSpeechSynthesizer()
-    private(set) var speakingText: String?
-
-    override private init() {
-        super.init()
-        synthesizer.delegate = self
-    }
-
-    func toggle(_ text: String) {
-        let wasThis = speakingText == text
-        synthesizer.stopSpeaking(at: .immediate)
-        speakingText = nil
-        guard !wasThis else { return }
-        speakingText = text
-        synthesizer.speak(AVSpeechUtterance(string: text))
-    }
-
-    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        Task { @MainActor in self.speakingText = nil }
     }
 }
 
@@ -286,10 +233,13 @@ struct CodeBlock: View {
                         .font(.caption.weight(.medium))
                         .foregroundStyle(copied ? Color.success : Color.textMuted)
                         .contentTransition(.symbolEffect(.replace))
-                        .frame(width: 28, height: 24)
+                        .frame(width: 44, height: 44)
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
+                // The target reaches past the header strip; the strip keeps its height.
+                .padding(.vertical, -10)
+                .padding(.trailing, -6)
                 .accessibilityLabel(Text(copied ? "Copied" : "Copy code"))
             }
             .padding(.leading, 12)
@@ -367,7 +317,7 @@ nonisolated struct MarkdownBlock: Identifiable, Equatable {
         var kinds: [Kind] = []
         var paragraph: [String] = []
         var quote: [String] = []
-        var fence: (marker: String, language: String?, lines: [String])?
+        var fence: (mark: Character, count: Int, indent: Int, language: String?, lines: [String])?
         var table: [String] = []
 
         func flushTable() {
@@ -395,53 +345,77 @@ nonisolated struct MarkdownBlock: Identifiable, Equatable {
                 kinds.append(.paragraph(text.replacingOccurrences(of: "\\\n", with: "\n")))
                 paragraph = []
             }
-            if !quote.isEmpty { kinds.append(.quote(quote.joined(separator: " "))); quote = [] }
+            if !quote.isEmpty {
+                // Lines run on like a paragraph's; an empty one starts a new paragraph inside the quote.
+                let parts = quote.split(separator: "", omittingEmptySubsequences: true).map { $0.joined(separator: " ") }
+                kinds.append(.quote(parts.joined(separator: "\n\n")))
+                quote = []
+            }
         }
 
         let normalized = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
-        for raw in normalized.components(separatedBy: "\n") {
-            let line = raw.replacingOccurrences(of: "\t", with: "    ")
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if var open = fence {
-                if trimmed.hasPrefix(open.marker) {
+        let source = normalized.components(separatedBy: "\n")
+        /// The next plain line still belongs to the list item above it.
+        var itemOpen = false
+        var inComment = false
+        for (number, raw) in source.enumerated() {
+            var line = raw.replacingOccurrences(of: "\t", with: "    ")
+            var trimmed = line.trimmingCharacters(in: .whitespaces)
+            if let open = fence {
+                // Only a bare fence at least as long closes it: a shorter one, or one naming a language, is content.
+                if trimmed.count >= open.count, trimmed.allSatisfy({ $0 == open.mark }) {
                     kinds.append(.code(open.language, open.lines.joined(separator: "\n")))
                     fence = nil
                 } else {
-                    open.lines.append(line)
-                    fence = open
+                    // Tabs stay tabs. In a list, the block's own indent isn't part of the code.
+                    let extra = min(open.indent, raw.prefix { $0 == " " }.count)
+                    fence?.lines.append(String(raw.dropFirst(extra)))
                 }
                 continue
             }
-            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
-                flush()
-                let marker = String(trimmed.prefix(3))
-                let language = trimmed.dropFirst(3).trimmingCharacters(in: .whitespaces)
-                fence = (marker, language.isEmpty ? nil : language, [])
+            if inComment || trimmed.hasPrefix("<!--") {
+                inComment = !trimmed.contains("-->")
+                guard let end = trimmed.range(of: "-->") else { continue }
+                line = String(trimmed[end.upperBound...])
+                trimmed = line.trimmingCharacters(in: .whitespaces)
+                if trimmed.isEmpty { continue }
+            }
+            if trimmed.hasPrefix("<"), let text = unwrapped(trimmed) {
+                if text.isEmpty { flush(); itemOpen = false; continue }
+                line = text; trimmed = text
+            }
+            if let open = openingFence(trimmed) {
+                flush(); itemOpen = false
+                fence = (open.mark, open.count, line.prefix { $0 == " " }.count, open.language, [])
                 continue
             }
-            if trimmed.isEmpty { flush(); continue }
+            if trimmed.isEmpty { flush(); itemOpen = false; continue }
             if let image = imageLine(trimmed) {
-                flush()
+                flush(); itemOpen = false
                 kinds.append(.image(alt: image.alt, url: image.url))
                 continue
             }
-            if trimmed.hasPrefix("|") {
+            // A table may leave out its outer bars; the separator under the header tells it from prose.
+            let startsTable = table.isEmpty && cells(trimmed).count > 1 && number + 1 < source.count && isSeparator(source[number + 1])
+            if trimmed.hasPrefix("|") || startsTable || (table.count == 1 && isSeparator(trimmed)) || (table.count >= 2 && cells(trimmed).count > 1) {
                 if !paragraph.isEmpty || !quote.isEmpty { let pending = table; table = []; flush(); table = pending }
+                itemOpen = false
                 table.append(trimmed)
                 continue
             }
             flushTable()
-            if trimmed == "---" || trimmed == "***" || trimmed == "___" { flush(); kinds.append(.rule); continue }
+            if trimmed == "---" || trimmed == "***" || trimmed == "___" { flush(); itemOpen = false; kinds.append(.rule); continue }
             if let hashes = trimmed.firstIndex(where: { $0 != "#" }), trimmed.hasPrefix("#") {
                 let level = trimmed.distance(from: trimmed.startIndex, to: hashes)
                 if level <= 6, trimmed[hashes] == " " {
-                    flush()
+                    flush(); itemOpen = false
                     kinds.append(.heading(level, trimmed[hashes...].trimmingCharacters(in: .whitespaces)))
                     continue
                 }
             }
             if trimmed.hasPrefix(">") {
                 if !paragraph.isEmpty { flush() }
+                itemOpen = false
                 quote.append(trimmed.dropFirst().trimmingCharacters(in: .whitespaces))
                 continue
             }
@@ -449,6 +423,11 @@ nonisolated struct MarkdownBlock: Identifiable, Equatable {
             if let item = listItem(trimmed) {
                 flush()
                 kinds.append(.listItem(marker: item.marker, depth: min(indent / 2, 4), item.body))
+                itemOpen = true
+                continue
+            }
+            if itemOpen, case .listItem(let marker, let depth, let body)? = kinds.last {
+                kinds[kinds.count - 1] = .listItem(marker: marker, depth: depth, body + " " + trimmed)
                 continue
             }
             if !quote.isEmpty { flush() }
@@ -473,7 +452,43 @@ nonisolated struct MarkdownBlock: Identifiable, Equatable {
         var body = line.trimmingCharacters(in: .whitespaces)
         if body.hasPrefix("|") { body.removeFirst() }
         if body.hasSuffix("|") { body.removeLast() }
-        return body.components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+        // A bar inside a code span or after a backslash belongs to the cell.
+        var cells = [""], code = false, escaped = false
+        for character in body {
+            if escaped {
+                cells[cells.count - 1] += character == "|" ? "|" : "\\" + String(character)
+                escaped = false
+            } else if character == "\\" {
+                escaped = true
+            } else if character == "|", !code {
+                cells.append("")
+            } else {
+                if character == "`" { code.toggle() }
+                cells[cells.count - 1].append(character)
+            }
+        }
+        if escaped { cells[cells.count - 1] += "\\" }
+        return cells.map { $0.trimmingCharacters(in: .whitespaces) }
+    }
+
+    private static func isSeparator(_ line: String) -> Bool {
+        line.contains("|") && cells(line).allSatisfy { $0.contains("-") && $0.allSatisfy { "-: ".contains($0) } }
+    }
+
+    private static func openingFence(_ line: String) -> (mark: Character, count: Int, language: String?)? {
+        guard let mark = line.first, mark == "`" || mark == "~" else { return nil }
+        let count = line.prefix { $0 == mark }.count
+        let info = line.dropFirst(count).trimmingCharacters(in: .whitespaces)
+        // "```like this```" is a code span.
+        guard count >= 3, !(mark == "`" && info.contains("`")) else { return nil }
+        return (mark, count, info.isEmpty ? nil : info)
+    }
+
+    /// The folding tags pull requests use: the summary as a heading of its own, the rest dropped.
+    private static func unwrapped(_ line: String) -> String? {
+        guard line.wholeMatch(of: #/(?i)(<\/?(details|summary)[^>]*>|[^<>])*/#) != nil, line.lowercased().contains(#/<\/?(details|summary)/#) else { return nil }
+        let text = line.replacing(#/(?i)<\/?(details|summary)[^>]*>/#, with: "").trimmingCharacters(in: .whitespaces)
+        return text.isEmpty || !line.lowercased().contains("<summary") ? text : "**\(text)**"
     }
 
     private static func listItem(_ line: String) -> (marker: String, body: String)? {
@@ -585,20 +600,15 @@ struct ImageViewer: View {
     @Environment(\.dismiss) private var dismiss
     let request: Request
     @State private var image: UIImage?
-    @State private var scale: CGFloat = 1
+    @State private var error: String?
 
     var body: some View {
         NavigationStack {
             Group {
                 if let image {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFit()
-                        .scaleEffect(scale)
-                        .gesture(MagnifyGesture().onChanged { scale = max(1, min(5, $0.magnification)) }
-                            .onEnded { _ in withAnimation(reduceMotion ? nil : .smooth(duration: 0.26)) { if scale < 1.1 { scale = 1 } } })
-                        .onTapGesture(count: 2) { withAnimation(reduceMotion ? nil : .smooth(duration: 0.26)) { scale = scale > 1 ? 1 : 2.5 } }
-                        .accessibilityLabel(Text(request.name))
+                    ZoomingImage(image: image, name: request.name, animated: !reduceMotion).ignoresSafeArea(edges: .bottom)
+                } else if let error {
+                    LoadFailure(title: "Couldn't load the image", error: error) { Task { await load() } }
                 } else {
                     ProgressView()
                 }
@@ -608,9 +618,9 @@ struct ImageViewer: View {
             .navigationTitle(request.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.keyboardShortcut(.cancelAction) }
+                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction) }
                 if let image {
-                    ToolbarItem(placement: .topBarLeading) {
+                    ToolbarItem(placement: .topBarTrailing) {
                         ShareLink(item: Image(uiImage: image), preview: SharePreview(request.name, image: Image(uiImage: image)))
                     }
                 }
@@ -618,10 +628,70 @@ struct ImageViewer: View {
         }
         .task {
             image = ProjectIconCache.image(for: request.preview)
-            if let fetched = try? await workspace.messageImage(messageID: request.messageID, index: request.index),
-               let better = ProjectIconCache.image(for: fetched) {
+            await load()
+        }
+    }
+
+    private func load() async {
+        error = nil
+        do {
+            let fetched = try await workspace.messageImage(messageID: request.messageID, index: request.index)
+            if let better = ProjectIconCache.image(for: fetched) {
                 if (image?.size.width ?? 0) < better.size.width { image = better }
+            } else if image == nil {
+                error = String(localized: "The image is no longer on your computer.")
             }
+        } catch {
+            // With a preview on screen there's something to look at.
+            if image == nil, !Task.isCancelled { self.error = error.localizedDescription }
+        }
+    }
+}
+
+/// An image to pinch, drag and double-tap, as in Photos.
+private struct ZoomingImage: UIViewRepresentable {
+    let image: UIImage
+    let name: String
+    let animated: Bool
+
+    func makeUIView(context: Context) -> Scroller { Scroller() }
+    func updateUIView(_ view: Scroller, context: Context) {
+        view.picture.image = image
+        view.picture.accessibilityLabel = name
+        view.animatesZoom = animated
+    }
+
+    final class Scroller: UIScrollView, UIScrollViewDelegate {
+        let picture = UIImageView()
+        var animatesZoom = true
+
+        init() {
+            super.init(frame: .zero)
+            delegate = self
+            maximumZoomScale = 5
+            showsVerticalScrollIndicator = false
+            showsHorizontalScrollIndicator = false
+            picture.contentMode = .scaleAspectFit
+            picture.isAccessibilityElement = true
+            picture.accessibilityTraits = .image
+            addSubview(picture)
+            let tap = UITapGestureRecognizer(target: self, action: #selector(doubleTapped))
+            tap.numberOfTapsRequired = 2
+            addGestureRecognizer(tap)
+        }
+        required init?(coder: NSCoder) { nil }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            // Refit only at rest: while zoomed the scroll view owns the frame.
+            if zoomScale == 1, picture.frame.size != bounds.size { picture.frame = CGRect(origin: .zero, size: bounds.size); contentSize = bounds.size }
+        }
+        func viewForZooming(in scrollView: UIScrollView) -> UIView? { picture }
+
+        @objc private func doubleTapped(_ tap: UITapGestureRecognizer) {
+            guard zoomScale == 1 else { setZoomScale(1, animated: animatesZoom); return }
+            let at = tap.location(in: picture), size = CGSize(width: bounds.width / 2.5, height: bounds.height / 2.5)
+            zoom(to: CGRect(x: at.x - size.width / 2, y: at.y - size.height / 2, width: size.width, height: size.height), animated: animatesZoom)
         }
     }
 }
@@ -638,7 +708,12 @@ struct RemoteImageBlock: View {
             AsyncImage(url: target) { phase in
                 switch phase {
                 case .success(let image): image.resizable().scaledToFit().clipShape(.rect(cornerRadius: 12))
-                case .failure: Label("Couldn't load the image", systemImage: "photo.badge.exclamationmark").font(.footnote).foregroundStyle(Color.textMuted)
+                case .failure:
+                    Button { load = false } label: {
+                        Label("Couldn't load the image. Try again", systemImage: "photo.badge.exclamationmark").font(.footnote).foregroundStyle(Color.textMuted)
+                            .frame(minHeight: 44).contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
                 default: ProgressView().frame(maxWidth: .infinity, minHeight: 80)
                 }
             }
@@ -651,7 +726,7 @@ struct RemoteImageBlock: View {
                 Label {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(alt.isEmpty ? String(localized: "Image") : alt).font(.subheadline.weight(.medium))
-                        Text(URL(string: url)?.host() ?? url).font(.caption).foregroundStyle(Color.textTertiary).lineLimit(1)
+                        Text(URL(string: url)?.host() ?? String(localized: "On your computer: \(url)")).font(.caption).foregroundStyle(Color.textTertiary).lineLimit(1)
                     }
                 } icon: {
                     Image(systemName: "photo")
@@ -663,7 +738,7 @@ struct RemoteImageBlock: View {
             .buttonStyle(.plain)
             .foregroundStyle(Color.textSecondary)
             .disabled(URL(string: url)?.scheme != "https")
-            .accessibilityHint(Text("Loads the image from the internet."))
+            .accessibilityHint(URL(string: url)?.scheme == "https" ? Text("Loads the image from the internet.") : Text("This image can't be loaded here."))
         }
     }
 }

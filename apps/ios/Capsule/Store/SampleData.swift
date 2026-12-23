@@ -22,8 +22,20 @@ nonisolated enum SampleData {
         SkillInfo(id: "sample-tests", name: "Test dates", description: "Check time zones and daylight saving changes.")
     ]
 
+    #if DEBUG
+    static var usage: ProviderUsageSnapshot {
+        let now = Date.now.timeIntervalSince1970 * 1000
+        return ProviderUsageSnapshot(reports: [.init(sessionId: weatherThread, title: "Show the hourly forecast as a chart", report: .init(
+            providerId: "codex", observedAtMs: now - 120_000, tier: "plus",
+            window: .init(usedPercent: 42, resetsAtMs: now + 7_200_000, windowDurationMins: 300),
+            weekly: .init(usedPercent: 76, resetsAtMs: now + 260_000_000, windowDurationMins: 10_080)))])
+    }
+    #endif
+
+    static let agents = [AgentInfo(id: "claude", name: "Claude Code"), AgentInfo(id: "codex", name: "Codex")]
+
     static var projects: [Project] {
-        [Project(id: projectID, name: "weather-app", description: "A sample project", workingDirectory: nil, iconDataUrl: nil, updatedAt: ago(1))]
+        [Project(id: projectID, name: "weather-app", description: "A sample project", workingDirectory: "/Users/sample/Projects/weather-app", iconDataUrl: nil, updatedAt: ago(1))]
     }
 
     static var threads: [ChatThread] {

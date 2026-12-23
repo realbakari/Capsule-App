@@ -2,7 +2,11 @@ import SwiftUI
 
 /// One step the agent took, folded from the several updates a tool call sends.
 nonisolated struct ToolStep: Identifiable, Equatable {
-    enum State: Equatable { case running, done, failed }
+    enum State: Equatable {
+        case running, done, failed
+        /// Its turn ended before the step reported back.
+        case unfinished
+    }
     let id: String
     var title: String
     var kind: String?
@@ -54,6 +58,14 @@ nonisolated struct ToolStep: Identifiable, Equatable {
             if step.kind == nil { step.kind = inferKind(step.title) }
             return step
         }
+    }
+
+    /// Nothing runs once its turn is over, whatever the last update said.
+    func settled(_ live: Bool) -> ToolStep {
+        guard !live, state == .running else { return self }
+        var step = self
+        step.state = .unfinished
+        return step
     }
 
     /// Whether the middle of the output was dropped, leaving a head and a tail.
@@ -265,9 +277,9 @@ nonisolated enum TurnLabel {
 }
 
 /*
- * The work behind a turn, inline in the transcript. A live turn keeps its
- * last few steps visible with the current one shimmering, so a glance says
- * what the agent is doing. Once it settles, everything between the prompt and
+ * The work behind a turn, inline in the transcript. A live turn
+ * shows the one step in progress as a chip, so a glance says what the agent
+ * is doing; tapping it opens the steps before it. Once it settles, everything between the prompt and
  * the answer folds under one line, "Worked for 3m", with the time it ended:
  * the steps, its reasoning, and the progress notes it wrote along the way.
  */
@@ -288,6 +300,10 @@ struct WorkLogView: View {
     @State private var liveExpanded = false
 
     private var live: Bool { run.status.isLive }
+    /// An approval or question card for this turn is in the transcript.
+    private var waitingOnCard: Bool {
+        run.status == .approvalRequired && workspace.approvals(for: model).contains { $0.runId == run.id }
+    }
     private var expanded: Bool { live ? liveExpanded : model.openFolds.contains(run.id) }
 
     private func toggle() {
@@ -299,10 +315,15 @@ struct WorkLogView: View {
     var body: some View {
         let events = log.events
         let entries = WorkEntry.timeline(events: events, interim: live ? [] : interim)
-        let steps = ToolStep.fold(events)
+        let steps = ToolStep.fold(events).map { $0.settled(live) }
         let plan = PlanEntry.latest(in: events)
         VStack(alignment: .leading, spacing: 2) {
-            summaryRow(steps: steps)
+            // While it waits, the card says so; this row only leads to the steps before it.
+            if !waitingOnCard || !entries.isEmpty {
+                if live, run.status != .approvalRequired { stepChip(steps: steps) } else { summaryRow(steps: steps) }
+                // Settled work is set apart from the answer under it.
+                if !live { Divider().overlay(Color.hairline) }
+            }
             if !plan.isEmpty, expanded || live {
                 PlanCard(entries: plan).padding(.vertical, 6)
             }
@@ -323,12 +344,10 @@ struct WorkLogView: View {
                         .padding(.vertical, 4)
                 } else {
                     ForEach(entries) { entry in
-                        EntryRow(entry: entry, waiting: run.status == .approvalRequired)
+                        EntryRow(entry: entry, live: live, waiting: run.status == .approvalRequired)
                             .background(highlight == entry.id ? Color.attention.opacity(0.12) : .clear, in: .rect(cornerRadius: 10))
                     }
                 }
-            } else if live && run.status != .approvalRequired {
-                ForEach(steps.suffix(3)) { StepRow(step: $0) }
             }
         }
         .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: expanded)
@@ -354,6 +373,45 @@ struct WorkLogView: View {
         }
         .padding(.leading, 32)
         .padding(.vertical, 4)
+    }
+
+    /// The one step in progress. Tapping it opens the steps before it.
+    private func stepChip(steps: [ToolStep]) -> some View {
+        // Open, the list under it names the step.
+        let current = expanded ? nil : steps.last { $0.state == .running }
+        return Button {
+            Haptics.selection()
+            toggle()
+        } label: {
+            HStack(spacing: 8) {
+                Group {
+                    if let current { Image(systemName: Icons.tool(kind: current.kind)).font(.footnote).foregroundStyle(Color.textMuted) }
+                    else { ProgressView().controlSize(.mini) }
+                }
+                .frame(minWidth: 16)
+                .accessibilityHidden(true)
+                Text(current?.sentence ?? stateWord)
+                    .foregroundStyle(Color.textSecondary)
+                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                    .multilineTextAlignment(.leading)
+                    .shimmering()
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    if let elapsed { Text(elapsed).monospacedDigit().foregroundStyle(Color.textTertiary).fixedSize() }
+                }
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Color.textTertiary)
+                    .rotationEffect(.degrees(expanded ? 180 : 0))
+            }
+            .font(.subheadline)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.hairline, lineWidth: 1))
+            .frame(minHeight: 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(Text(expanded ? "Hides the work." : "Shows each step."))
     }
 
     private func summaryRow(steps: [ToolStep]) -> some View {
@@ -408,17 +466,10 @@ struct WorkLogView: View {
     }
 
     @ViewBuilder private func summaryText(steps: [ToolStep]) -> some View {
-        if run.status == .approvalRequired {
+        if waitingOnCard {
+            Text(steps.count == 1 ? String(localized: "1 step so far") : String(localized: "\(steps.count) steps so far"))
+        } else if run.status == .approvalRequired {
             Text(stateWord)
-        } else if live {
-            TimelineView(.periodic(from: .now, by: 1)) { _ in
-                let current = steps.last { $0.state == .running }
-                HStack(spacing: 6) {
-                    Text(current?.sentence ?? stateWord).lineLimit(1)
-                    if let elapsed { Text(elapsed).foregroundStyle(Color.textTertiary).fixedSize() }
-                }
-            }
-            .shimmering()
         } else {
             Text(TurnLabel.fold(run, answerAt: answerAt))
         }
@@ -441,26 +492,47 @@ struct WorkLogView: View {
         switch run.status {
         case .queued, .running, .waiting:
             ProgressView().controlSize(.small).frame(width: 24, height: 24)
+        // The words say it; only trouble and work in progress earn a mark.
+        case .approvalRequired where waitingOnCard: EmptyView()
+        case .completed, .cancelled: EmptyView()
         case .approvalRequired:
             IconTile(symbol: "hand.raised.fill", tint: .attention, background: .attentionBackground)
-        case .completed:
-            IconTile(symbol: "checkmark", tint: .success)
         case .failed, .blocked:
             IconTile(symbol: "exclamationmark", tint: .failure, background: .failureBackground)
-        case .cancelled:
-            IconTile(symbol: "stop.fill", tint: .textMuted)
+        case .unknown:
+            IconTile(symbol: "circle.dotted", tint: .textMuted)
         }
+    }
+}
+
+/// What you answered, where the card was.
+struct AnsweredRow: View {
+    let answered: AnsweredRequest
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: answered.allowed ? "checkmark.circle.fill" : "xmark.circle.fill")
+                .foregroundStyle(answered.allowed ? Color.success : Color.textMuted)
+                .accessibilityHidden(true)
+            Text("\(Text(verbatim: answered.outcome).fontWeight(.semibold).foregroundStyle(answered.allowed ? Color.success : Color.textSecondary)) · \(answered.request)")
+                .foregroundStyle(Color.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.subheadline)
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
     }
 }
 
 private struct EntryRow: View {
     let entry: WorkEntry
+    let live: Bool
     let waiting: Bool
 
     var body: some View {
         switch entry {
         case .step(let step):
-            StepRow(step: step, waiting: waiting && step.state == .running)
+            StepRow(step: step.settled(live), waiting: waiting && step.state == .running)
         case .note(_, let symbol, let text, _):
             HStack(spacing: 8) {
                 IconTile(symbol: symbol, tint: .textTertiary, background: .clear)
@@ -500,7 +572,7 @@ private struct ThoughtRow: View {
                     .foregroundStyle(Color.textTertiary)
                     .rotationEffect(.degrees(open ? 180 : 0))
             }
-            .frame(minHeight: 28)
+            .frame(minHeight: 44)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -535,6 +607,9 @@ private struct StepRow: View {
                         .padding(.top, spelled ? 4 : 0)
                         .shimmering(!waiting && step.state == .running)
                     Spacer(minLength: 0)
+                    if step.state == .unfinished {
+                        Text("Not finished").font(.caption).foregroundStyle(Color.textTertiary).accessibilityHidden(true)
+                    }
                     if step.state == .failed {
                         Image(systemName: "xmark.circle.fill").font(.caption).foregroundStyle(Color.failure)
                     }
@@ -546,12 +621,12 @@ private struct StepRow: View {
                             .padding(.top, spelled ? 8 : 0)
                     }
                 }
-                .frame(minHeight: 28)
+                .frame(minHeight: hasDetail ? 44 : 28)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
-            .accessibilityValue(Text(waiting ? "Waiting for you" : step.state == .running ? "Running" : step.state == .failed ? "Failed" : "Done"))
+            .accessibilityValue(Text(waiting ? "Waiting" : step.state == .running ? "Running" : step.state == .failed ? "Failed" : step.state == .unfinished ? "Not finished" : "Done"))
             .accessibilityHint(hasDetail ? Text(open ? "Hides the output." : "Shows what it ran and returned.") : Text(""))
 
             if open {

@@ -111,10 +111,9 @@ enum TranscriptItem: Identifiable, Equatable {
             if message.role == .user, let runID { placeWork(runID) }
         }
         // A live turn's reply is shown once the user message is there to anchor it.
+        // Parts already saved are above it as messages; this is the part still being written.
         for runID in streaming.sorted() where placed.contains(runID) && runs[runID]?.status.isLive == true {
-            if !messages.contains(where: { $0.runId == runID && $0.role == .assistant }) {
-                items.append(.liveReply(runID: runID))
-            }
+            items.append(.liveReply(runID: runID))
         }
         return items
     }
@@ -128,7 +127,7 @@ enum TranscriptItem: Identifiable, Equatable {
 
 struct TranscriptView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var horizontalSize
     @Environment(\.sidebarRoom) private var sidebarRoom
     @Environment(Workspace.self) private var workspace
@@ -145,6 +144,12 @@ struct TranscriptView: View {
     /// A file a reply named, opened from its code span.
     @State private var openedFile: OpenedFile?
     @State private var outsideFile: String?
+    @State private var updating = false
+    @State private var jumping: Task<Void, Never>?
+    /// A finger is on the transcript: new text must not pull it away.
+    @State private var dragging = false
+    @State private var renaming = false
+    @State private var renameText = ""
 
     private var inspectorShown: Binding<Bool> {
         Binding(get: { diffRun != nil || showProject }, set: { if !$0 { closeInspector() } })
@@ -183,7 +188,7 @@ struct TranscriptView: View {
                     let runIsLive = model.runs[approval.runId]?.status.isLive ?? true
                     Group {
                         if approval.isQuestion {
-                            QuestionCard(approval: approval, runIsLive: runIsLive)
+                            QuestionCard(approval: approval, runIsLive: runIsLive, model: model)
                         } else {
                             ApprovalCard(approval: approval, runIsLive: runIsLive)
                         }
@@ -193,6 +198,13 @@ struct TranscriptView: View {
                         else { visibleDecisions.remove(approval.id) }
                     }
                     .onDisappear { visibleDecisions.remove(approval.id) }
+                }
+                if model.loadError != nil, !model.messages.isEmpty, !model.isLoading, workspace.isConnected {
+                    Button { Task { await workspace.load(model) } } label: {
+                        Label("Couldn't update this conversation · Try again", systemImage: "arrow.clockwise")
+                            .font(.subheadline).foregroundStyle(Color.textMuted).frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
                 }
                 if model.messages.isEmpty && approvals.isEmpty {
                     if model.isLoading {
@@ -219,10 +231,13 @@ struct TranscriptView: View {
             .frame(maxWidth: .infinity)
         }
         .scrollPosition($position)
-        .task(id: model.isLoading) {
+        // Also for a hit in the thread already open, which loads nothing.
+        .onChange(of: JumpRequest(loading: model.isLoading, messageID: workspace.pendingJump?.messageID), initial: true) { _, _ in
             // Opened from a search result: page back to the message and show it.
             guard !model.isLoading, let jump = workspace.pendingJump, jump.threadID == threadID else { return }
             workspace.pendingJump = nil
+            jumping?.cancel()
+            jumping = Task {
             let found = await workspace.reveal(jump.messageID, in: model)
             guard !Task.isCancelled else { return }
             guard found else { missingResult = true; return }
@@ -241,18 +256,25 @@ struct TranscriptView: View {
             highlight = "m-\(jump.messageID)"
             try? await Task.sleep(for: .seconds(2))
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { highlight = nil }
+            }
+        }
+        .onDisappear {
+            jumping?.cancel()
+            // Another thread takes this one's place: the inspector goes, so its room does too.
+            if horizontalSize == .regular, diffRun != nil || showProject { sidebarRoom?(false) }
         }
         .alert("Couldn’t locate that message", isPresented: $missingResult) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("The message may have been removed or be outside the loaded history. You can still read this thread.")
+            Text("The message may have been removed or be outside the loaded history. You can still read this conversation.")
         }
         .defaultScrollAnchor(.bottom, for: .initialOffset)
-        .defaultScrollAnchor(nearBottom ? .bottom : nil, for: .sizeChanges)
+        .defaultScrollAnchor(nearBottom && !dragging ? .bottom : nil, for: .sizeChanges)
+        .onScrollPhaseChange { _, phase in dragging = phase == .tracking || phase == .interacting }
         .scrollDismissesKeyboard(.interactively)
         // Over the plain screen colour there is no edge: the cover under the bar hides what
-        // scrolls up. Over a backdrop the system's soft edge stays; a hard one drew a second bar.
-        .scrollEdgeEffectHidden(!workspace.isSample && workspace.backdrop(for: colorScheme) == nil, for: .top)
+        // scrolls up, so the title never sits on a line of text.
+        .scrollEdgeEffectHidden(true, for: .top)
         .onScrollGeometryChange(for: Bool.self) { geometry in
             // Compare the viewport and content in the same coordinates, including the composer exactly once.
             geometry.visibleRect.maxY >= geometry.contentSize.height - 60
@@ -303,24 +325,27 @@ struct TranscriptView: View {
                 .transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
             }
         }
-        .background {
-            // Edge to edge, under the bars and the composer, like the plain background before it.
-            if let backdrop = workspace.backdrop(for: colorScheme) { ConversationBackdrop(backdrop: backdrop) } else { Color.screen.ignoresSafeArea() }
-        }
+        .background { Color.screen.ignoresSafeArea() }
     }
 
     var body: some View {
         let approvals = workspace.approvals(for: model)
         transcript(approvals: approvals)
-        .modifier(FileLinks(open: openFileLink, outside: $outsideFile))
+        .modifier(TextLinks(openFile: openFileLink))
+        .alert("Outside this project", isPresented: Binding(get: { outsideFile != nil }, set: { if !$0 { outsideFile = nil } })) {
+            Button("OK", role: .cancel) { outsideFile = nil }
+        } message: {
+            Text("\(outsideFile ?? "") is outside this conversation's project, so it can't be opened from your phone.")
+        }
         .sheet(item: $openedFile) { file in
             NavigationStack {
-                FilePreviewView(projectID: file.projectID, path: file.ref.path, threadID: threadID, line: file.ref.line)
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { openedFile = nil } } }
+                FilePreviewView(projectID: file.projectID, path: file.ref.path, threadID: threadID, root: file.root, line: file.ref.line)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { openedFile = nil } } }
             }
+            .environment(\.fileAsked, FileAsked { openedFile = nil })
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            if !workspace.isSample { CoveredBanner(cover: workspace.backdrop(for: colorScheme) == nil) }
+            CoveredBanner()
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ComposerView(model: model, onSent: jumpToEnd)
@@ -332,39 +357,37 @@ struct TranscriptView: View {
                         .allowsHitTesting(false)
                 }
         }
-        .navigationTitle(thread?.title ?? "")
+        .navigationTitle(thread.map { $0.title.isEmpty ? String(localized: "Untitled conversation") : $0.title } ?? "")
+        .task(id: model.isLoading) {
+            // Only once it takes long enough that the saved copy could be mistaken for the latest.
+            guard model.isLoading, !model.messages.isEmpty else { updating = false; return }
+            try? await Task.sleep(for: .milliseconds(700))
+            if !Task.isCancelled { updating = true }
+        }
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarTitleMenu { titleMenu }
+        .alert("Rename conversation", isPresented: $renaming) {
+            TextField("Title", text: $renameText)
+            Button("Cancel", role: .cancel) {}
+            Button("Rename") {
+                let new = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard let thread, !new.isEmpty, new != thread.title else { return }
+                act { try await workspace.rename(thread, to: new) }
+            }
+        }
         .toolbar {
-            if let project = thread.flatMap({ workspace.project($0.projectId) }) {
-                ToolbarItem(placement: .principal) {
-                    Button {
-                        diffRun = nil
-                        showProject = true
-                    } label: {
-                        HStack(spacing: 7) {
-                            Image("Mark").resizable().scaledToFit().frame(width: 21, height: 21)
-                                .accessibilityHidden(true)
-                            Text(workspace.isSample ? String(localized: "Sample workspace") : project.name)
-                                .font(.subheadline.weight(.semibold)).lineLimit(1)
-                        }
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 44)
-                        .foregroundStyle(Color.textPrimary)
-                        .glassEffect(.regular.interactive(), in: .capsule)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint(Text("Opens the project."))
-                    .accessibilityValue(Text(thread?.title ?? ""))
-                }
+            // Drawn here, not by `navigationSubtitle`, which drops the text's colour.
+            ToolbarItem(placement: .subtitle) {
+                subtitle(needsYou: !approvals.isEmpty).font(.caption).foregroundStyle(Color.textMuted).lineLimit(1)
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     if let thread {
-                        Section(thread.title) {
+                        Section {
                             if let name = AgentName.display(thread.harnessId ?? thread.agentId) {
                                 Label(name, systemImage: "terminal")
                             }
-                            Button("Copy thread title", systemImage: "doc.on.doc") { UIPasteboard.general.string = thread.title }
+                            Button("Copy conversation title", systemImage: "doc.on.doc") { UIPasteboard.general.string = thread.title }
                             Button("Copy link", systemImage: "link") {
                                 UIPasteboard.general.url = workspace.threadLink(threadID)
                                 Haptics.tap()
@@ -381,7 +404,7 @@ struct TranscriptView: View {
                         Button("Exit sample workspace", systemImage: "rectangle.portrait.and.arrow.right") { workspace.endSample() }
                     }
                 } label: {
-                    Label("Thread", systemImage: "ellipsis")
+                    Label("Conversation", systemImage: "ellipsis")
                 }
             }
         }
@@ -399,37 +422,84 @@ struct TranscriptView: View {
             guard !model.isLoading, !DebugLaunch.sheetShown, let sheet = UserDefaults.standard.string(forKey: "CapsuleSheet") else { return }
             DebugLaunch.sheetShown = true
             if sheet == "changes", let run = latestReviewableRun { diffRun = DiffRequest(runID: run.id) }
-            if sheet == "project" { showProject = true }
+            if sheet == "project" || sheet == "pulls" || sheet == "files" { showProject = true }
         }
         #endif
         .modifier(ArrivalHaptics(approvals: approvals.count, liveRunID: model.liveRun?.id))
         .refreshable { await workspace.load(model) }
-        .overlay {
-            if model.messages.isEmpty, model.isLoading { ProgressView() }
+    }
+
+    /// What's happening, then where: "Needs you · weather-app".
+    private func subtitle(needsYou: Bool) -> Text {
+        let project = thread.flatMap { workspace.project($0.projectId)?.name } ?? ""
+        if updating { return Text("Updating…") }
+        guard let run = model.liveRun else { return Text(verbatim: project) }
+        let state = workspace.isOutOfTouch ? Text("Was working")
+            : needsYou || run.status == .approvalRequired ? Text("Needs you").fontWeight(.semibold).foregroundStyle(Color.attention)
+            : run.status == .queued ? Text("Queued") : Text("Working")
+        return project.isEmpty ? state : Text("\(state) · \(project)")
+    }
+
+    /// What you can do to the thread itself, under its title.
+    @ViewBuilder private var titleMenu: some View {
+        if let thread {
+            if workspace.canControl {
+                Button("Rename", systemImage: "pencil") { renameText = thread.title; renaming = true }
+                Button(thread.pinned == true ? "Unpin" : "Pin", systemImage: thread.pinned == true ? "pin.slash" : "pin") {
+                    act { try await workspace.setPinned(thread, thread.pinned != true) }
+                }
+            }
+            Button("Mark as unread", systemImage: "envelope.badge") {
+                workspace.markUnread(thread.id)
+                leave()
+            }
+            if workspace.canControl, workspace.mayArchive(thread) {
+                Button(thread.isArchived ? "Restore" : "Archive", systemImage: thread.isArchived ? "tray.and.arrow.up" : "archivebox") {
+                    let archiving = !thread.isArchived
+                    act { try await workspace.setArchived(thread, archiving); if archiving { leave() } }
+                }
+            }
+        }
+    }
+
+    /// Back to the list, where there is one to go back to.
+    private func leave() { if horizontalSize == .compact { dismiss() } }
+
+    private func act(_ action: @escaping () async throws -> Void) {
+        Task {
+            do {
+                try await action()
+                Haptics.success()
+            } catch {
+                model.sendError = error.localizedDescription
+                Haptics.warning()
+            }
         }
     }
 
     /// A tapped file name. An absolute path opens only inside the project's folder; the computer serves nothing else.
-    private func openFileLink(_ url: URL) -> OpenURLAction.Result {
-        guard let ref = FileRef(url: url) else { return .systemAction }
-        guard let projectID = thread?.projectId else { return .discarded }
-        let root = workspace.projects.first { $0.id == projectID }?.workingDirectory
-        if let relative = FileRef.inProject(ref.path, root: root) {
-            openedFile = OpenedFile(projectID: projectID, ref: FileRef(path: relative, line: ref.line, name: ref.name))
+    private func openFileLink(_ ref: FileRef) {
+        guard let projectID = thread?.projectId else { return }
+        if let found = FileRef.locate(ref.path, ownFolder: workspace.ownFolder(threadID: threadID), project: workspace.project(projectID)?.workingDirectory) {
+            openedFile = OpenedFile(projectID: projectID, ref: FileRef(path: found.path, line: ref.line, name: ref.name), root: found.root)
         } else {
             outsideFile = ref.path
         }
-        return .handled
     }
 
     @ViewBuilder private func row(_ item: TranscriptItem, highlight: String?) -> some View {
         switch item {
         case .loadOlder:
             Button {
-                Task { await workspace.loadOlder(model) }
+                let reading = model.messages.first?.id
+                Task {
+                    await workspace.loadOlder(model)
+                    // Stay on the message that was at the top; the older ones are above it.
+                    if let reading, reading != model.messages.first?.id { position.scrollTo(id: "m-\(reading)", anchor: .top) }
+                }
             } label: {
                 if model.isLoadingOlder { ProgressView().frame(maxWidth: .infinity) }
-                else if model.loadError != nil { Label("Couldn't load earlier messages · Try again", systemImage: "arrow.clockwise").frame(maxWidth: .infinity) }
+                else if model.olderError != nil { Label("Couldn't load earlier messages · Try again", systemImage: "arrow.clockwise").frame(maxWidth: .infinity) }
                 else { Text("Show earlier messages").frame(maxWidth: .infinity) }
             }
             .buttonStyle(.borderless)
@@ -442,8 +512,13 @@ struct TranscriptView: View {
             MessageView(message: message, actions: message.role == .assistant)
         case .work(let runID, let interim, let answerAt):
             if let run = model.runs[runID], let log = model.logs[runID] {
-                WorkLogView(run: run, log: log, model: model, interim: interim, answerAt: answerAt, highlight: highlight) {
-                    showProject = false; diffRun = DiffRequest(runID: runID)
+                VStack(alignment: .leading, spacing: 8) {
+                    // In the order it happened: before the step now running, after a finished turn's fold.
+                    if run.status.isLive, let answered = model.answered[runID] { AnsweredRow(answered: answered) }
+                    WorkLogView(run: run, log: log, model: model, interim: interim, answerAt: answerAt, highlight: highlight) {
+                        showProject = false; diffRun = DiffRequest(runID: runID)
+                    }
+                    if !run.status.isLive, let answered = model.answered[runID] { AnsweredRow(answered: answered) }
                 }
             }
         case .compaction(let runID):
@@ -487,30 +562,18 @@ struct TranscriptView: View {
     }
 
     private func follow() {
-        guard nearBottom else { return }
+        guard nearBottom, !dragging else { return }
         withAnimation(reduceMotion ? nil : .snappy) { position.scrollTo(edge: .bottom) }
     }
 }
 
-/// Opens tapped file names, and says so when one lies outside the project.
-private struct FileLinks: ViewModifier {
-    let open: (URL) -> OpenURLAction.Result
-    @Binding var outside: String?
-
-    func body(content: Content) -> some View {
-        content
-            .environment(\.openURL, OpenURLAction(handler: open))
-            .alert("Outside this project", isPresented: Binding(get: { outside != nil }, set: { if !$0 { outside = nil } })) {
-                Button("OK", role: .cancel) { outside = nil }
-            } message: {
-                Text("\(outside ?? "") is outside this conversation's project, so it can't be opened from your phone.")
-            }
-    }
-}
+private struct JumpRequest: Equatable { let loading: Bool; let messageID: String? }
 
 struct OpenedFile: Identifiable {
     let projectID: String
     let ref: FileRef
+    /// The thread's own folder, when the file is in it.
+    let root: String?
     var id: String { "\(ref.path):\(ref.line ?? 0)" }
 }
 
@@ -546,10 +609,8 @@ private struct LiveReplyView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if !reply.text.isEmpty {
-                MarkdownView(text: reply.text).replySurface()
-            }
-            TypingIndicator()
+            // The words arriving are the sign of life; the dots only stand in until there are some.
+            if reply.text.isEmpty { TypingIndicator() } else { MarkdownView(text: reply.text) }
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text("Agent is replying: \(reply.text)"))
@@ -692,7 +753,7 @@ struct CompactionDivider: View {
         case nil, .queued?, .running?, .waiting?, .approvalRequired?: String(localized: "Compacting context")
         case .failed?, .blocked?: String(localized: "Context compaction failed")
         case .cancelled?: String(localized: "Context compaction stopped")
-        case .completed?: String(localized: "Context compacted")
+        case .completed?, .unknown?: String(localized: "Context compacted")
         }
     }
 

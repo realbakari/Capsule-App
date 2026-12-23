@@ -3,7 +3,12 @@ import SwiftUI
 /*
  * A decision an agent is waiting on.
  *
- * One line says who wants what; the command or file follows, then where.
+ * The first line is what would happen, in full: "Run npm test in
+ * weather-app". What to look twice at comes straight after it, in red and in
+ * words; who asks, and why, comes third. A command too long for the line sits
+ * in its own well. Every answer is on one row, the wider ones behind "More
+ * choices".
+ *
  * Allow once, or (over a pinned phone pairing, on a thread whose agent keeps
  * the answer) allow for the rest of this thread's agent session. Choices the
  * computer would refuse aren't offered. Standing permissions are still
@@ -19,13 +24,16 @@ struct ApprovalCard: View {
     let runIsLive: Bool
     @State private var sending: Workspace.Decision?
     @State private var error: String?
+    @State private var showAll = false
+    @State private var detailHeight: CGFloat = 0
+    /// When the card came on screen: a tap meant for what was there before it must not answer it.
+    @State private var arrived = Date.now
+    /// Grows with the text, so the cap stays about ten lines.
+    @ScaledMetric(relativeTo: .footnote) private var detailCap: CGFloat = 160
 
-    /// "Claude wants to run a command"
-    static func headline(_ approval: Approval) -> String {
-        let action = approval.action.trimmingCharacters(in: .whitespacesAndNewlines)
-        if action.hasSuffix("?") { return action }
-        let who = approval.agentName ?? String(localized: "The agent")
-        return "\(who) \(String(localized: "wants to")) \(ApprovalWording.verbPhrase(approval.action))"
+    private var summary: RequestSummary {
+        let threadID = workspace.latestRuns.first { $0.value.id == approval.runId }?.key
+        return RequestSummary(approval, project: threadID.flatMap(workspace.thread).flatMap { workspace.project($0.projectId) })
     }
 
     /// The reason, unless it only repeats the action.
@@ -37,56 +45,65 @@ struct ApprovalCard: View {
         return reason
     }
 
-    private var pendingLabel: String {
-        guard approval.action.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?"),
-              let name = approval.agentName, !name.isEmpty else { return String(localized: "Needs your approval") }
-        let agent = name.prefix(1).uppercased() + name.dropFirst()
-        return String(localized: "\(agent) needs your approval")
-    }
+    /// Long enough to have seen the card, short enough not to be noticed.
+    static func accepts(tapAt now: Date, arrived: Date) -> Bool { now.timeIntervalSince(arrived) >= 0.6 }
 
     private var offersThread: Bool { workspace.offersAllowForThread(approval) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
-                IconTile(symbol: symbol, tint: runIsLive ? .attention : .textMuted, size: 32,
-                         background: runIsLive ? .attentionBackground : .subtle)
-                Text(runIsLive ? pendingLabel : String(localized: "Approval closed"))
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Color.textSecondary)
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                Text(Self.headline(approval))
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(Color.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                if let reason = Self.reason(approval) {
-                    Text(reason).font(.callout).lineSpacing(3).foregroundStyle(Color.textSecondary)
-                }
-            }
+        VStack(alignment: .leading, spacing: 12) {
+            RequestSentence(summary: summary, font: .title3).accessibilityAddTraits(.isHeader)
+            RequestRisks(risks: summary.risks)
             if let detail {
-                Text(verbatim: detail)
-                    .font(.footnote.monospaced())
-                    .foregroundStyle(Color.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12)
-                    .background(Color.codeBackground, in: .rect(cornerRadius: 12, style: .continuous))
-                    .textSelection(.enabled)
+                // A long command scrolls in place, so the buttons under it stay on screen.
+                CappedHeight(max: showAll ? .infinity : cap) {
+                    ScrollView {
+                        Text(verbatim: detail.showingHidden)
+                            .font(.footnote.monospaced())
+                            .foregroundStyle(Color.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(12)
+                            .textSelection(.enabled)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { detailHeight = $0 }
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                }
+                .background(Color.screen, in: .rect(cornerRadius: 10, style: .continuous))
+                .clipShape(.rect(cornerRadius: 10, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.hairline, lineWidth: 0.5))
+                if detailHeight > cap + 1 {
+                    Button(showAll ? "Show less" : "Show all") { showAll.toggle() }
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Color.textSecondary)
+                        .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                        .contentShape(.rect)
+                        .buttonStyle(.plain)
+                        .padding(.vertical, -12)
+                }
                 if approval.details?["truncated"]?.bool == true {
                     Label("Only part of this request is shown.", systemImage: "exclamationmark.triangle")
                         .font(.footnote).foregroundStyle(Color.attention)
                 }
             }
-            if !approval.target.isEmpty {
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                if let harness = Harness(name: approval.agentName) {
+                    HarnessMark(harness, size: 14).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }.accessibilityHidden(true)
+                }
+                let who = approval.agentName ?? String(localized: "The agent")
+                Text(verbatim: Self.reason(approval).map { "\(who): \($0.showingHidden)" } ?? String(localized: "\(who) is waiting"))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.subheadline)
+            .foregroundStyle(Color.textSecondary)
+            if let target = approval.namedTarget, target != approval.subject ?? target, summary.place == nil {
                 Label {
-                    Text(approval.target).lineLimit(1).truncationMode(.head)
+                    Text(verbatim: target.showingHidden).lineLimit(1).truncationMode(.head)
                 } icon: {
                     Image(systemName: "folder")
                 }
                 .font(.footnote)
-                .foregroundStyle(Color.textSecondary)
+                .foregroundStyle(Color.textMuted)
             }
 
             if let error {
@@ -104,60 +121,37 @@ struct ApprovalCard: View {
                     .foregroundStyle(Color.textMuted)
             }
         }
-        .padding(18)
-        .background(Color.card, in: .rect(cornerRadius: 28, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous)
-            .strokeBorder(Color.hairline, lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.055), radius: 10, y: 3)
+        .decisionCard(edge: runIsLive && !summary.risks.isEmpty ? Color.failure.opacity(0.45) : .hairline)
+        .onAppear { arrived = .now }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text("Approval needed: \(Self.headline(approval))"))
+        .accessibilityLabel(Text("Approval needed: \(summary.text)"))
         .accessibilityActions {
             if runIsLive && workspace.canControl && sending == nil {
                 if approval.canApproveOnce { Button("Allow once") { decide(.once) } }
                 Button("Deny") { decide(.deny) }
                 Button("Deny and reply") { denyAndReply() }
-                if offersThread { Button("Allow for this thread") { decide(.thread) } }
+                if offersThread { Button("Allow for this conversation") { decide(.thread) } }
             }
         }
     }
 
     private var actions: some View {
-        let stacked = typeSize >= .xxLarge
+        let stacked = typeSize.isAccessibilitySize
         let layout = stacked ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
-        return VStack(spacing: 8) {
+        return VStack(alignment: .leading, spacing: 8) {
             layout {
                 DecisionButton(title: "Deny", busy: sending == .deny, prominent: false) { decide(.deny) }
-                DecisionButton(title: "Allow once", busy: sending == .once, prominent: approval.canApproveOnce) { decide(.once) }
-                    .disabled(!approval.canApproveOnce)
-                    .opacity(approval.canApproveOnce ? 1 : 0.5)
+                // A choice the computer would refuse isn't drawn.
+                if approval.canApproveOnce {
+                    DecisionButton(title: "Allow once", busy: sending == .once, prominent: true) { decide(.once) }
+                }
+                moreChoices(stacked: stacked)
             }
             if !approval.canApproveOnce {
                 Text("This agent didn't offer Allow once. Deny, or change the agent's settings on your computer.")
                     .font(.footnote)
                     .foregroundStyle(Color.textMuted)
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            layout {
-                // Say no and steer: the agent hears why from your next message.
-                Button { denyAndReply() } label: {
-                    Text("Deny and reply").frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .accessibilityHint(Text("Denies this request, then lets you tell the agent what to do instead."))
-                if offersThread {
-                    if !stacked { Rectangle().fill(Color.hairline).frame(width: 1, height: 18) }
-                    Button { decide(.thread) } label: {
-                        HStack(spacing: 6) {
-                            if sending == .thread { ProgressView().controlSize(.small) }
-                            Text("Allow for this thread")
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                    }
-                    .accessibilityHint(Text("Allows this kind of request until the agent session ends."))
-                }
-            }
-            .buttonStyle(.plain)
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(Color.textSecondary)
             if !workspace.canControl {
                 Label("Waiting for your computer…", systemImage: "bolt.horizontal")
                     .font(.footnote)
@@ -167,27 +161,50 @@ struct ApprovalCard: View {
         .disabled(sending != nil || !workspace.canControl)
     }
 
-    private var kind: String? { approval.details?["kind"]?.string }
-
-    private var symbol: String {
-        switch kind {
-        case "execute": "apple.terminal"
-        case "edit", "delete", "move": "pencil.line"
-        case "fetch": "globe"
-        default: "hand.raised.fill"
+    private func moreChoices(stacked: Bool) -> some View {
+        Menu {
+            if offersThread {
+                Button("Allow for this conversation", systemImage: "checkmark.circle") { decide(.thread) }
+                Divider()
+            }
+            // Say no and steer: the agent hears why from your next message.
+            Button("Deny and reply", systemImage: "arrowshape.turn.up.left") { denyAndReply() }
+        } label: {
+            ZStack {
+                if stacked {
+                    Text("More choices").opacity(sending == .thread ? 0 : 1)
+                } else {
+                    Image(systemName: "ellipsis").opacity(sending == .thread ? 0 : 1).accessibilityHidden(true)
+                }
+                if sending == .thread { ProgressView() }
+            }
+            .font(.body.weight(.semibold))
+            .foregroundStyle(Color.textSecondary)
+            .frame(minWidth: 44, maxWidth: stacked ? .infinity : 44, minHeight: 44)
+            .background(Color.subtle, in: .capsule)
+            .overlay(Capsule().strokeBorder(Color.hairline))
+            .contentShape(.rect)
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("More choices"))
+        .accessibilityHint(offersThread ? Text("Deny and reply, or allow this kind of request until the agent session ends.")
+                                        : Text("Deny, then tell the agent what to do instead."))
     }
 
-    private var detail: String? { approval.subject }
+    /// The whole request, when the sentence above can't hold it.
+    private var detail: String? { summary.body }
+    private var cap: CGFloat { min(detailCap, 280) }
 
     /// Denies, then opens the message box for what to do instead.
     private func denyAndReply() {
+        guard Self.accepts(tapAt: .now, arrived: arrived) else { return }
         let threadID = workspace.latestRuns.first { $0.value.id == approval.runId }?.key
         decide(.deny)
         if let threadID { workspace.pendingInsert = (threadID, "") }
     }
 
     private func decide(_ decision: Workspace.Decision) {
+        guard Self.accepts(tapAt: .now, arrived: arrived) else { return }
         sending = decision
         Haptics.tap()
         Task {
@@ -203,7 +220,16 @@ struct ApprovalCard: View {
     }
 }
 
-private struct DecisionButton: View {
+extension View {
+    /// The surface an approval and a question share: flat, at the message box's level.
+    func decisionCard(edge: Color = .hairline) -> some View {
+        padding(16)
+            .background(Color.card, in: .rect(cornerRadius: 26, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(edge, lineWidth: 1))
+    }
+}
+
+struct DecisionButton: View {
     let title: LocalizedStringKey
     let busy: Bool
     let prominent: Bool
@@ -216,6 +242,10 @@ private struct DecisionButton: View {
                 if busy { ProgressView().tint(prominent ? Color.screen : Color.textPrimary) }
             }
             .font(.body.weight(.semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(prominent ? Color.textPrimary : Color.subtle, in: .capsule)
             // A hairline keeps the quiet choice a button without competing with the filled one.

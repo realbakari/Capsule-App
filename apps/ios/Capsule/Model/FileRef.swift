@@ -55,6 +55,13 @@ nonisolated struct FileRef: Equatable, Sendable {
         return String(path.dropFirst(base.count + 1))
     }
 
+    /// Where a named file is: its path within the thread's own folder if it has one, else within
+    /// the project's. `root` is set only for the thread's own folder.
+    static func locate(_ path: String, ownFolder: String?, project: String?) -> (path: String, root: String?)? {
+        if let ownFolder, let relative = inProject(path, root: ownFolder) { return (relative, ownFolder) }
+        return inProject(path, root: project).map { ($0, nil) }
+    }
+
     /// The link a code span carries, so tapping it opens the file.
     var url: URL? {
         var components = URLComponents()
@@ -66,6 +73,13 @@ nonisolated struct FileRef: Equatable, Sendable {
 
     init(path: String, line: Int?, name: String) {
         self.path = path; self.line = line; self.name = name
+    }
+
+    /// `[the parser](src/parse.ts#L12)`: a link with no scheme names a file.
+    init?(relativeLink url: URL) {
+        guard url.scheme == nil, url.host() == nil, let ref = Self.read(url.path(percentEncoded: false)) else { return nil }
+        let line = url.fragment().flatMap { $0.wholeMatch(of: #/L(\d+).*/#) }.flatMap { Int($0.1) }
+        self.init(path: ref.path, line: ref.line ?? line, name: ref.name)
     }
 
     init?(url: URL) {

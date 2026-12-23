@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Security
+import Synchronization
 
 /*
  * Trust for a paired computer.
@@ -13,9 +14,21 @@ import Security
  */
 nonisolated final class PinnedTrust: NSObject, URLSessionDelegate, URLSessionTaskDelegate, Sendable {
     let fingerprint: String?
+    private let refusal = Mutex(false)
 
     init(fingerprint: String?) {
         self.fingerprint = fingerprint
+    }
+
+    /// Whether another certificate was presented since last asked. The cancelled request
+    /// that follows looks like any other, so this is the only sign of it.
+    func takeRefusal() -> Bool { refusal.withLock { let was = $0; $0 = false; return was } }
+
+    /// Whether a certificate is the paired computer's own.
+    func accepts(_ presented: String?) -> Bool {
+        if presented == fingerprint { return true }
+        refusal.withLock { $0 = true }
+        return false
     }
 
     func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge)
@@ -33,9 +46,8 @@ nonisolated final class PinnedTrust: NSObject, URLSessionDelegate, URLSessionTas
               let trust = challenge.protectionSpace.serverTrust else {
             return (.performDefaultHandling, nil)
         }
-        guard let fingerprint else { return (.performDefaultHandling, nil) }
-        guard let leaf = (SecTrustCopyCertificateChain(trust) as? [SecCertificate])?.first,
-              Self.fingerprint(of: leaf) == fingerprint else {
+        guard fingerprint != nil else { return (.performDefaultHandling, nil) }
+        guard accepts((SecTrustCopyCertificateChain(trust) as? [SecCertificate])?.first.map(Self.fingerprint)) else {
             return (.cancelAuthenticationChallenge, nil)
         }
         return (.useCredential, URLCredential(trust: trust))

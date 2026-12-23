@@ -4,10 +4,10 @@
     "Cancel" : {
 
     },
-    "Capsule keeps this on your phone until you open the app, pick a project and start the thread. Nothing is sent until then." : {
+    "Capsule keeps this on your phone until you open the app, pick a project and start the conversation. Nothing is sent until then." : {
 
     },
-    "Couldn't save this for Capsule." : {
+    "Couldn't save this for Capsule. Try again." : {
 
     },
     "Done" : {
@@ -16,10 +16,10 @@
     "Message" : {
 
     },
-    "New thread" : {
+    "New conversation" : {
 
     },
-    "Open Capsule to choose a project and start the thread." : {
+    "Open Capsule to choose a project and start the conversation." : {
 
     },
     "Photo %lld" : {

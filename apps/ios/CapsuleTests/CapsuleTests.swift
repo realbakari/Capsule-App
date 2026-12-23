@@ -13,7 +13,7 @@ struct PairingLinkTests {
         #expect(link.token == "tok123")
         #expect(link.hostName == "Studio")
         #expect(link.security == .pinned(fingerprint: fp))
-        #expect(link.baseURL.absoluteString == "https://192.168.1.20:51102")
+        #expect(link.baseURL?.absoluteString == "https://192.168.1.20:51102")
     }
 
     @Test func loopbackAddressesAreRecognised() throws {
@@ -360,6 +360,27 @@ struct SampleWorkspaceTests {
         #expect(workspace.thread(SampleData.docsThread)?.pinned == true)
     }
 
+    @Test func anAnswerIsRememberedInItsConversation() async throws {
+        for decision in [Workspace.Decision.once, .deny] {
+            let workspace = Workspace(preview: true)
+            workspace.startSample()
+            let model = workspace.model(for: SampleData.testsThread)
+            #expect(model.answered.isEmpty)
+            try await workspace.resolve(approvalID: SampleData.approvalID, decision)
+            let answered = try #require(model.answered[SampleData.approval.runId])
+            #expect(answered.request == "Run npm test -- dates in weather-app")
+            #expect(answered.allowed == (decision == .once))
+            #expect(answered.outcome == (decision == .once ? "Allowed once" : "Denied"))
+        }
+    }
+
+    @Test func anUnsentAnswerLeavesNoTrace() async {
+        let workspace = Workspace(preview: true)
+        let model = workspace.model(for: SampleData.testsThread)
+        await #expect(throws: (any Error).self) { try await workspace.resolve(approvalID: SampleData.approvalID, .once) }
+        #expect(model.answered.isEmpty)
+    }
+
     @Test func approvingSettlesTheSampleRun() async throws {
         let workspace = Workspace(preview: true)
         workspace.startSample()
@@ -480,14 +501,36 @@ struct BriefTests {
         #expect(Brief.headline("```swift\nlet a = 1\n```") == nil)
     }
 
-    @Test func sampleBriefPutsWhatNeedsYouFirst() throws {
+    @Test func sampleBriefLeavesOutWhatWaitsOnYou() throws {
         let workspace = Workspace(preview: true)
         workspace.startSample()
         let brief = try #require(workspace.brief())
-        #expect(brief.items.first?.outcome == .needsYou)
+        // It leads the list right below the card; saying it twice helps nobody.
+        #expect(!workspace.pendingApprovals.isEmpty)
+        #expect(!brief.items.contains { $0.threadID == SampleData.testsThread })
         #expect(brief.items.contains { $0.threadID == SampleData.weatherThread && $0.outcome == .finished })
         workspace.dismissBrief()
         #expect(workspace.brief() == nil)
+    }
+
+    @Test func leavesOutWhatFinishedWhileYouWereHere() async throws {
+        let workspace = Workspace(preview: true)
+        workspace.startSample()
+        workspace.setForeground(true)
+        workspace.show(SampleData.testsThread)
+        try await Task.sleep(for: .seconds(1.1))
+        try await workspace.resolve(approvalID: SampleData.approval.id, .once)
+        let brief = try #require(workspace.brief())
+        #expect(!brief.items.contains { $0.threadID == SampleData.testsThread })
+        #expect(brief.items.contains { $0.threadID == SampleData.weatherThread })
+        let thread = try #require(workspace.threads.first { $0.id == SampleData.testsThread })
+        #expect(workspace.status(of: thread) != .unread)
+
+        // A glance at another app must not turn it into news.
+        workspace.setForeground(false)
+        workspace.noteAway()
+        workspace.setForeground(true)
+        #expect(workspace.brief()?.items.contains { $0.threadID == SampleData.testsThread } == false)
     }
 }
 
@@ -511,34 +554,6 @@ struct HarnessTests {
     @Test func darkBrandColoursFallBackToText() {
         #expect(Harness("claude")?.accent != nil)
         #expect(Harness("codex")?.accent == nil)
-    }
-}
-
-@Suite("Backdrop")
-struct BackdropTests {
-    private func hex(_ s: String) -> RGB {
-        let v = UInt32(s.dropFirst(), radix: 16)!
-        return RGB(r: Double((v >> 16) & 0xFF) / 255, g: Double((v >> 8) & 0xFF) / 255, b: Double(v & 0xFF) / 255)
-    }
-
-    // Same cases as packages/shared/src/backdrop.test.ts on the desktop.
-    @Test func keepsTheChosenDimWhenAlreadyReadable() {
-        for scene in Backdrop.Scene.allCases {
-            #expect(Backdrop.scrim(text: hex("#F2F2F2"), base: hex("#0A0A0A"), scene: scene, opacity: 1, dim: 0) == 0)
-            #expect(Backdrop.scrim(text: hex("#161614"), base: hex("#F4F4F1"), scene: scene, opacity: 1, dim: 0.35) == 0.35)
-        }
-    }
-
-    @Test func asksNoMoreThanTheBareTheme() {
-        #expect(Backdrop.scrim(text: hex("#777777"), base: hex("#555555"), scene: .dots, opacity: 1, dim: 0) <= 1)
-        #expect(Backdrop.scrim(text: hex("#F2F2F2"), base: hex("#0A0A0A"), scene: .dots, opacity: 0, dim: 0) == 0)
-    }
-
-    @Test func readsScenesAndIgnoresImages() throws {
-        let json = #"{"themes":{"backdrop":{"light":{"scene":"mesh","opacity":0.8,"blur":4,"dim":0.2,"fit":"cover"},"dark":{"imageUrl":"capsule-backdrop://x","fit":"cover","opacity":1,"blur":0,"dim":0}}},"settings":{}}"#
-        let slice = try JSONDecoder().decode(ConfigSnapshotSlice.self, from: Data(json.utf8))
-        #expect(slice.backdrops.light == Backdrop(scene: .mesh, opacity: 0.8, blur: 4, dim: 0.2))
-        #expect(slice.backdrops.dark == nil)
     }
 }
 
@@ -679,7 +694,8 @@ struct QuestionTests {
         request.action = "Allow this command?"
         request.reason = "The agent is waiting for your approval."
         #expect(request.subject == "touch example.txt\nCreate the file?")
-        #expect(ApprovalCard.headline(request) == request.action)
+        #expect(RequestSummary(request).verb == request.action)
+        #expect(RequestSummary(request).body == request.subject)
         #expect(ApprovalCard.reason(request) == nil)
         request.details = .object(["preview": .string(" "), "rawInput": .object(["command": .string("pwd")])])
         #expect(request.subject == "pwd")
@@ -699,7 +715,7 @@ struct QuestionTests {
     }
 
     @Test func cardWordsTheRequestOnce() {
-        #expect(ApprovalCard.headline(approval(nil)) == "Claude wants to run a command")
+        #expect(RequestSummary(approval(nil)).text == approval(nil).action)
         #expect(ApprovalCard.reason(approval(nil)) == nil)
         #expect(ApprovalWording.verbPhrase("NPM install") == "NPM install")
     }
@@ -753,10 +769,10 @@ struct NoticeTests {
         let finished = Notice(kind: .finished, threadID: "a", threadTitle: "A")
         let failed = Notice(kind: .failed, threadID: "b", threadTitle: "B")
         let summary = try #require(Notice.coalesce([finished, failed]))
-        #expect(summary.title == "1 thread needs you")
+        #expect(summary.title == "1 conversation needs you")
         #expect(summary.threadID == "b")
         #expect(Notice.coalesce([finished])?.title == "A")
-        #expect(Notice.coalesce([finished, Notice(kind: .finished, threadID: "c", threadTitle: "C")])?.title == "2 threads finished")
+        #expect(Notice.coalesce([finished, Notice(kind: .finished, threadID: "c", threadTitle: "C")])?.title == "2 conversations finished")
     }
 }
 

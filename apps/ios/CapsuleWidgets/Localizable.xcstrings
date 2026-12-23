@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@ as of %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ as of %2$@"
+          }
+        }
+      }
+    },
     "%lld" : {
 
     },
@@ -38,7 +48,13 @@
     "Approval" : {
 
     },
+    "As of %@" : {
+
+    },
     "Capsule" : {
+
+    },
+    "Computer" : {
 
     },
     "Deny" : {
@@ -53,10 +69,22 @@
     "Finished — open to read the reply" : {
 
     },
+    "Last heard at %@" : {
+
+    },
     "Needs approval" : {
 
     },
     "Needs you" : {
+
+    },
+    "Not connected to your computer. Open Capsule to check." : {
+
+    },
+    "Not connected. This may already be answered." : {
+
+    },
+    "Not up to date" : {
 
     },
     "Nothing running." : {
@@ -65,7 +93,10 @@
     "Offline" : {
 
     },
-    "Pair with a computer in Capsule to see your threads here." : {
+    "Open Capsule to answer" : {
+
+    },
+    "Pair with a computer in Capsule to see your conversations here." : {
 
     },
     "Stopped" : {
@@ -77,7 +108,7 @@
     "The turn failed" : {
 
     },
-    "Threads that need you, and turns still running." : {
+    "Conversations that need you, and turns still running." : {
 
     },
     "Working" : {

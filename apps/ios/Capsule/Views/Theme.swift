@@ -298,28 +298,18 @@ enum AppTheme: String, CaseIterable, Identifiable {
     }
 }
 
-enum ReadingTypeface: String, CaseIterable, Identifiable {
-    case serif, system, rounded
-    var id: String { rawValue }
-    var title: LocalizedStringResource {
-        switch self { case .serif: "Serif"; case .system: "System"; case .rounded: "Rounded" }
-    }
-    var design: Font.Design {
-        switch self { case .serif: .serif; case .system: .default; case .rounded: .rounded }
+/// As tall as its content up to a cap, after which a scroll view inside it scrolls.
+struct CappedHeight: Layout {
+    let max: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let view = subviews.first else { return .zero }
+        let ideal = view.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        return CGSize(width: proposal.width ?? ideal.width, height: min(ideal.height, max))
     }
 
-    /// Reads the choice, keeping what an earlier version stored as a yes/no.
-    static func stored(_ value: String?) -> ReadingTypeface {
-        if let value, let typeface = ReadingTypeface(rawValue: value) { return typeface }
-        return UserDefaults.standard.object(forKey: "display.serif") as? Bool == true ? .serif : .system
-    }
-}
-
-/// The typeface for agent prose: system by default, as chosen in Settings.
-struct ReadingFont: ViewModifier {
-    @AppStorage("display.typeface") private var typeface: String?
-    func body(content: Content) -> some View {
-        content.fontDesign(ReadingTypeface.stored(typeface).design)
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
 
@@ -376,6 +366,34 @@ struct CapsuleForm<Content: View>: View {
         Form { content.listRowBackground(Color.card) }
             .scrollContentBackground(.hidden)
             .background(Color.screen)
+    }
+}
+
+/// The one thing to do on a screen or card, as wide as what it sits in.
+struct WideButton: View {
+    let title: LocalizedStringKey
+    let working: Bool
+    let action: () -> Void
+
+    init(_ title: LocalizedStringKey, working: Bool = false, action: @escaping () -> Void) {
+        self.title = title
+        self.working = working
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                if working { ProgressView().tint(Color.screen) }
+                Text(title).font(.body.weight(.semibold))
+            }
+            .foregroundStyle(Color.screen)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .background(Color.textPrimary, in: .capsule)
+        }
+        // Plain, or a form makes the whole row the button.
+        .buttonStyle(.plain)
+        .disabled(working)
     }
 }
 

@@ -4,8 +4,15 @@ import SwiftUI
 @main
 struct CapsuleApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @State private var workspace = Workspace()
+    @State private var workspace: Workspace
     @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        let workspace = Workspace()
+        // Here, not in a view: iOS starts the app without one to answer from the Lock Screen.
+        workspace.installHandlers()
+        _workspace = State(initialValue: workspace)
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -17,23 +24,23 @@ struct CapsuleApp: App {
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active:
-                workspace.connect()
-                // Something shared from another app while Capsule was closed.
-                if Router.shared.pendingShare == nil { Router.shared.pendingShare = SharedInbox.next() }
-                Task { await workspace.retryNow() }
+                workspace.enterForeground()
+                offerShare()
             case .background:
+                workspace.setForeground(false)
+                Router.shared.postponedShares = []
                 workspace.noteAway()
                 BackgroundRefresh.schedule()
-                QuickActions.update(threads: workspace.threads)
+                if !workspace.isSample { QuickActions.update(threads: workspace.threads) }
                 Task { await workspace.enterBackground() }
             default:
                 break
             }
         }
         // iPad: a thread in a window of its own, from a row's Open in New Window.
-        WindowGroup("Thread", id: "thread", for: String.self) { $threadID in
+        WindowGroup("Conversation", id: "thread", for: String.self) { $threadID in
             if let threadID {
-                NavigationStack { ThreadView(threadID: threadID) }
+                NavigationStack { ThreadView(threadID: threadID).id(threadID) }
                     .environment(workspace)
                     .modifier(ThemeOverride())
                     .tint(Color.textPrimary)
@@ -44,6 +51,12 @@ struct CapsuleApp: App {
             await workspace.backgroundCheck()
         }
     }
+
+    /// Something shared from another app while Capsule was closed. It waits until there's a computer to start it on.
+    private func offerShare() {
+        guard Router.shared.pendingShare == nil, !workspace.hosts.isEmpty, !workspace.isSample else { return }
+        Router.shared.pendingShare = SharedInbox.next(skipping: Router.shared.postponedShares)
+    }
 }
 
 /// Pairing links opened from the camera, a message, or a QR code.
@@ -52,7 +65,11 @@ final class Router {
     static let shared = Router()
     var pendingLink: String?
     var pendingThreadLink: URL?
+    /// A thread a notification asked for, and its computer. Waits for a window to show it.
+    var pendingThread: ThreadRequest?
     var pendingShare: SharedItem?
+    /// Kept for later: not offered again until the app has been away.
+    @ObservationIgnored var postponedShares: Set<String> = []
 
     func open(_ url: URL) {
         if url.scheme == "capsule", url.host == "thread" {
@@ -61,6 +78,11 @@ final class Router {
             pendingLink = url.absoluteString
         }
     }
+}
+
+struct ThreadRequest: Equatable {
+    let threadID: String
+    let hostID: UUID?
 }
 
 nonisolated enum BackgroundRefresh {
@@ -82,7 +104,7 @@ enum QuickActions {
     static func update(threads: [ChatThread]) {
         let recent = threads.filter { !$0.isArchived }.sorted { $0.updatedAt > $1.updatedAt }.prefix(3)
         UIApplication.shared.shortcutItems = recent.map { thread in
-            UIApplicationShortcutItem(type: "dev.capsule.mobile.thread", localizedTitle: thread.title.isEmpty ? String(localized: "Untitled thread") : thread.title,
+            UIApplicationShortcutItem(type: "dev.capsule.mobile.thread", localizedTitle: thread.title.isEmpty ? String(localized: "Untitled conversation") : thread.title,
                                       localizedSubtitle: nil, icon: UIApplicationShortcutIcon(systemImageName: "bubble.left"),
                                       userInfo: ["id": thread.id as NSString])
         }

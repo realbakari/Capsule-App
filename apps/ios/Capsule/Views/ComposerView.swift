@@ -14,20 +14,17 @@ import UniformTypeIdentifiers
 struct ComposerView: View {
     @Environment(Workspace.self) private var workspace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let model: ThreadModel
+    @Bindable var model: ThreadModel
     let onSent: () -> Void
-    @State private var text = ""
-    @State private var sending = false
     @State private var stopping = false
-    @State private var error: String?
     @State private var stopAsked: (runID: String, at: Date)?
     @State private var confirmForceStop = false
     @State private var changingPlan = false
-    @State private var skill: SkillInfo?
+    /// When Send and Stop last traded places.
+    @State private var controlsChanged = Date.distantPast
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var pickingSkill = false
     @State private var skills: [SkillInfo] = []
-    @State private var attachments: [PendingAttachment] = []
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showPhotos = false
     @State private var showCamera = false
@@ -38,7 +35,24 @@ struct ComposerView: View {
     @State private var commands: [AgentCommandInfo] = []
     @FocusState private var focused: Bool
 
-    private var draftKey: String { "draft.\(model.threadID)" }
+    private var text: String {
+        get { model.draft }
+        nonmutating set { model.draft = newValue }
+    }
+    private var error: String? {
+        get { model.sendError }
+        nonmutating set { model.sendError = newValue }
+    }
+
+    /// Kept with the thread, like the text: leaving it and coming back finds them again.
+    private var attachments: [PendingAttachment] {
+        get { model.attachments }
+        nonmutating set { model.attachments = newValue }
+    }
+    private var skill: SkillInfo? {
+        get { model.skill }
+        nonmutating set { model.skill = newValue }
+    }
 
     /// The agent this thread talks to; its mark sits in the composer.
     private var harness: Harness? {
@@ -71,10 +85,9 @@ struct ComposerView: View {
             }
             if workspace.mayControl {
                 VStack(spacing: 0) {
-                    if let live = model.liveRun { workingStrip(live) }
-                    if !workspace.canControl { waitingStrip }
+                    if let live = model.liveRun, stopAsked?.runID == live.id { ignoredStopStrip(live) }
                     if !model.followUps.queue.isEmpty {
-                        QueueStrip(model: model, error: $error)
+                        QueueStrip(model: model, error: $model.sendError)
                     }
                     if let query = skillQuery, !matchingSkills(query).isEmpty || !matchingCommands(query).isEmpty {
                         SkillSuggestions(skills: matchingSkills(query), commands: matchingCommands(query)) { picked in
@@ -90,13 +103,13 @@ struct ComposerView: View {
                         }
                     }
                     if !attachments.isEmpty {
-                        PendingStrip(items: $attachments)
+                        PendingStrip(items: $model.attachments) { item in Task { await upload(item) } }
                     }
                     if planning || skill != nil { selectedOptions }
                     field
                 }
                 .glassSurface(cornerRadius: 27)
-                .sheet(isPresented: $pickingSkill) { SkillPicker(skills: skills, selection: $skill) }
+                .sheet(isPresented: $pickingSkill) { SkillPicker(skills: skills, selection: $model.skill) }
             } else {
                 readOnly
             }
@@ -108,24 +121,33 @@ struct ComposerView: View {
         .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: model.liveRun?.id)
         .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: model.followUps.queue.count)
         .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: error)
-        .onAppear { text = UserDefaults.standard.string(forKey: draftKey) ?? "" }
-        .onChange(of: workspace.pendingInsert?.text) { _, _ in
+        // Also on arrival: the insert may have been made before this box existed.
+        .onChange(of: workspace.pendingInsert?.text, initial: true) { _, _ in
             // "Ask about this file" from the project view: add to the draft, never send.
             guard let insert = workspace.pendingInsert, insert.threadID == model.threadID else { return }
             workspace.pendingInsert = nil
             // An empty insert only focuses the box (after "Deny and reply").
             if !insert.text.isEmpty {
-                text = text.isEmpty ? insert.text : text + (text.hasSuffix(" ") ? "" : " ") + insert.text
+                if dictation.isActive {
+                    dictationBase = Dictation.joined(dictationBase, insert.text)
+                    text = Dictation.joined(dictationBase, dictation.transcript)
+                    return
+                }
+                text = Dictation.joined(text, insert.text)
             }
             focused = true
         }
-        .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: 4, matching: .images)
+        .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: max(1, min(4, room)), matching: .images)
+        .onChange(of: ControlsShown(runID: model.liveRun?.id, content: hasContent)) { _, _ in controlsChanged = .now }
         .onChange(of: photoItems) { _, items in
             guard !items.isEmpty else { return }
             photoItems = []
             for item in items {
                 Task {
-                    guard let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else { return }
+                    guard let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else {
+                        error = String(localized: "Couldn't read that photo.")
+                        return
+                    }
                     await attachImage(image)
                 }
             }
@@ -144,25 +166,28 @@ struct ComposerView: View {
             commands = await workspace.agentCommands(threadID: model.threadID)
         }
         .onChange(of: dictation.transcript) { _, heard in
-            guard dictation.isActive || !heard.isEmpty else { return }
-            text = dictationBase.isEmpty ? heard : dictationBase + (dictationBase.hasSuffix(" ") || dictationBase.hasSuffix("\n") ? "" : " ") + heard
+            guard !heard.isEmpty else { return }
+            text = Dictation.joined(dictationBase, heard)
+        }
+        .onChange(of: dictation.state) { _, state in
+            if case .failed(let message) = state { error = message }
         }
         .onDisappear { if dictation.isActive { Task { await dictation.stop() } } }
-        .onChange(of: text) { _, value in
-            UserDefaults.standard.set(value.isEmpty ? nil : value, forKey: draftKey)
-        }
     }
 
     private var field: some View {
         // Let the field use a full line when the surrounding controls would crowd it.
-        let stacked = typeSize.isAccessibilitySize || dictation.isActive || text.contains("\n")
+        let stacked = typeSize.isAccessibilitySize || dictation.isActive || text.contains("\n") || (queues && hasContent)
         let layout = stacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(alignment: .bottom, spacing: 0))
         return layout {
             if !stacked { addMenu }
-            TextField(harness.map { String(localized: "Reply to \($0.name)") } ?? String(localized: "Reply"), text: $text, axis: .vertical)
+            let placeholder = queues ? String(localized: "Add a follow-up") : harness.map { String(localized: "Reply to \($0.name)") } ?? String(localized: "Reply")
+            TextField(placeholder, text: $model.draft, prompt: Text(placeholder).foregroundStyle(Color.textTertiary), axis: .vertical)
                 .font(.body)
                 .lineLimit(typeSize.isAccessibilitySize ? 1...3 : 1...8)
                 .focused($focused)
+                // Each new word rewrites the end of the message, so it isn't typed into meanwhile.
+                .disabled(dictation.isActive)
                 .padding(.horizontal, stacked ? 12 : 5)
                 .padding(.vertical, 10)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -179,28 +204,32 @@ struct ComposerView: View {
         .padding(5)
     }
 
-    @ViewBuilder private var addMenu: some View {
-        if workspace.canAttach || !skills.isEmpty {
-            Menu {
-                if workspace.canAttach {
-                    Button("Photo library", systemImage: "photo.on.rectangle") { showPhotos = true }
-                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                        Button("Take photo", systemImage: "camera") { showCamera = true }
-                    }
-                    Button("Text file", systemImage: "doc.text") { showFiles = true }
+    private var addMenu: some View {
+        Menu {
+            if workspace.canAttach, room <= 0 {
+                Text("A message can carry \(Self.maxFiles) files.")
+            } else if workspace.canAttach {
+                Button("Photo library", systemImage: "photo.on.rectangle") { showPhotos = true }
+                if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                    Button("Take photo", systemImage: "camera") { showCamera = true }
                 }
-                if !skills.isEmpty {
-                    Button("Skill", systemImage: "wand.and.stars") { pickingSkill = true }
-                }
-            } label: {
-                Image(systemName: "plus")
-                    .font(.title3.weight(.medium))
-                    .foregroundStyle(Color.textPrimary)
-                    .frame(width: 44, height: 44)
-                    .contentShape(.rect)
+                Button("Text file", systemImage: "doc.text") { showFiles = true }
             }
-            .accessibilityLabel(Text("Add to message"))
+            if !skills.isEmpty {
+                Button("Skill", systemImage: "wand.and.stars") { pickingSkill = true }
+            }
+            Toggle(isOn: Binding(get: { planning }, set: { _ in Task { await togglePlan() } })) {
+                Label("Plan first", systemImage: "list.bullet.clipboard")
+            }
+            .disabled(changingPlan || !workspace.canControl)
+        } label: {
+            Image(systemName: "plus")
+                .font(.title3.weight(.medium))
+                .foregroundStyle(Color.textPrimary)
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
         }
+        .accessibilityLabel(Text("Add to message"))
     }
 
     private var selectedOptions: some View {
@@ -230,24 +259,8 @@ struct ComposerView: View {
     }
 
     @ViewBuilder private var dictationControls: some View {
-        DictationMeter(level: dictation.level, preparing: dictation.state == .preparing)
-        Button {
-            dictation.cancel()
-            text = dictationBase
-        } label: {
-            Image(systemName: "xmark").font(.footnote.weight(.bold)).frame(width: 34, height: 34)
-                .foregroundStyle(Color.textSecondary).background(Color.subtle, in: .circle)
-        }
-        .buttonStyle(ComposerButtonStyle())
-        .accessibilityLabel(Text("Discard dictation"))
-        Button {
-            Task { await dictation.stop(); focused = true }
-        } label: {
-            Image(systemName: "checkmark").font(.footnote.weight(.bold)).frame(width: 34, height: 34)
-                .foregroundStyle(Color.primaryText).background(Color.primaryFill, in: .circle)
-        }
-        .buttonStyle(ComposerButtonStyle())
-        .accessibilityLabel(Text("Done dictating"))
+        if let live = model.liveRun { stopButton(live) }
+        DictationControls(dictation: dictation, discard: { text = dictationBase }, done: { focused = true })
     }
 
     @ViewBuilder private var actions: some View {
@@ -256,7 +269,6 @@ struct ComposerView: View {
             focused = false
             Task {
                 await dictation.start()
-                if case .failed(let message) = dictation.state { error = message }
             }
         } label: {
             Image(systemName: "mic").font(.title3).frame(width: 36, height: 36)
@@ -266,15 +278,18 @@ struct ComposerView: View {
         .hoverEffect(.highlight)
         .accessibilityLabel(Text("Dictate"))
         .accessibilityHint(Text("Transcribed on this device. The words go in the message box; nothing is sent."))
+        if let live = model.liveRun { stopButton(live) }
+        if !queues || hasContent { sendButton }
+    }
+
+    private var sendButton: some View {
         Button {
             Task { await send() }
         } label: {
             Group {
-                if sending { ProgressView().tint(Color.primaryText) }
+                if model.isSending { ProgressView().tint(Color.primaryText) }
                 else {
-                    Image(systemName: queues ? "text.badge.plus" : "arrow.up")
-                        .font(.body.weight(.bold))
-                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                    Image(systemName: "arrow.up").font(.body.weight(.bold))
                 }
             }
             .frame(width: 36, height: 36)
@@ -286,17 +301,16 @@ struct ComposerView: View {
         .keyboardShortcut(.return, modifiers: .command)
         .disabled(!canSend)
         .accessibilityLabel(queues ? Text("Queue") : Text("Send"))
-        .accessibilityHint(queues ? Text("Sends after the current turn finishes.") : Text(""))
+        .accessibilityHint(!workspace.canControl ? Text("Waiting for your computer. What you type is kept.")
+                           : queues ? Text("Sends after the current turn finishes.") : Text(""))
     }
 
     /// While a turn runs, the button queues the message behind it instead.
     private var queues: Bool { model.liveRun != nil }
+    private var hasContent: Bool { !trimmed.isEmpty || !attachments.isEmpty }
     private var canSend: Bool {
-        workspace.canControl && (!trimmed.isEmpty || attachments.contains { $0.uploaded != nil }) && !sending
-            && !attachments.contains { $0.uploaded == nil && $0.error == nil }
+        workspace.canControl && hasContent && !model.isSending && !attachments.blockSending
     }
-
-    private var readyAttachments: [MessageAttachment] { attachments.compactMap(\.uploaded) }
 
     /// Photos go up as JPEG at most 2048 px on the long side.
     private func attachImage(_ image: UIImage) async {
@@ -314,46 +328,58 @@ struct ComposerView: View {
         await upload(data, name: url.lastPathComponent, mimeType: mime, preview: nil)
     }
 
+    /// The computer refuses a message with more than this.
+    static let maxFiles = 8
+    private var room: Int { Self.maxFiles - attachments.count }
+
     private func upload(_ data: Data, name: String, mimeType: String, preview: UIImage?) async {
+        guard room > 0 else { error = String(localized: "A message can carry \(Self.maxFiles) files."); return }
         guard data.count <= 3 * 1024 * 1024 else { error = String(localized: "That file is over 3 MB."); return }
-        let pending = PendingAttachment(name: name, preview: preview)
+        let pending = PendingAttachment(name: name, mimeType: mimeType, data: data, preview: preview)
         attachments.append(pending)
+        await upload(pending)
+    }
+
+    private func upload(_ pending: PendingAttachment) async {
+        // Its chip shows a failure, with a retry.
+        _ = try? await store(pending)
+    }
+
+    private func updateAttachment(_ id: UUID, _ change: (inout PendingAttachment) -> Void) {
+        if let index = attachments.firstIndex(where: { $0.id == id }) { change(&attachments[index]) }
+    }
+
+    @discardableResult
+    private func store(_ pending: PendingAttachment) async throws -> MessageAttachment {
+        updateAttachment(pending.id) { $0.error = nil }
         do {
-            let stored = try await workspace.upload(data, name: name, mimeType: mimeType, threadID: model.threadID)
-            if let index = attachments.firstIndex(where: { $0.id == pending.id }) { attachments[index].uploaded = stored }
+            let stored = try await workspace.upload(pending.data, name: pending.name, mimeType: pending.mimeType, threadID: model.threadID)
+            updateAttachment(pending.id) { $0.uploaded = stored }
+            return stored
         } catch {
-            if let index = attachments.firstIndex(where: { $0.id == pending.id }) { attachments[index].error = error.localizedDescription }
+            updateAttachment(pending.id) { $0.error = error.localizedDescription }
+            throw error
         }
     }
 
-    private func workingStrip(_ run: Run) -> some View {
-        HStack(spacing: 8) {
-            WorkingPulse().foregroundStyle(run.status == .approvalRequired ? Color.attention : Color.textSecondary)
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                let ignored = ignoresStop(run, now: context.date)
+    /// Only when Stop went unanswered: the turn's state is in the header and its step in the transcript.
+    private func ignoredStopStrip(_ run: Run) -> some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            if ignoresStop(run, now: context.date) {
                 HStack(spacing: 8) {
-                    HStack(spacing: 6) {
-                        Text(ignored ? String(localized: "Not responding to Stop")
-                             : run.status == .approvalRequired ? String(localized: "Waiting for you") : String(localized: "Working"))
-                            .foregroundStyle(ignored ? Color.attention : Color.textSecondary)
-                        if !typeSize.isAccessibilitySize, let elapsed = Self.elapsed(since: run.createdAt) {
-                            Text(elapsed).foregroundStyle(Color.textTertiary)
-                        }
-                    }
-                    .font(.subheadline.weight(.medium).monospacedDigit())
+                    Text("Not responding to Stop")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(Color.attention)
                     Spacer()
-                    if ignored {
-                        stripButton(title: "Force stop", symbol: "xmark.octagon.fill", busy: stopping) { confirmForceStop = true }
-                            .accessibilityHint(Text("Ends the agent running this turn on your computer."))
-                    } else {
-                        stripButton(title: "Stop", symbol: "stop.fill", busy: stopping) { Task { await stop(run) } }
-                            .keyboardShortcut(".", modifiers: .command)
-                            .accessibilityLabel(Text("Stop the running turn"))
-                    }
+                    stripButton(title: "Force stop", symbol: "xmark.octagon.fill", busy: stopping) { confirmForceStop = true }
+                        .accessibilityHint(Text("Ends the agent running this turn on your computer."))
                 }
+                .padding(.leading, 16)
+                .padding(.trailing, 8)
+                .padding(.top, 8)
+                .padding(.bottom, 2)
             }
         }
-        // The full-size timer also appears in the work log. Keep Stop reachable above the keyboard.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .confirmationDialog("Force stop this turn?", isPresented: $confirmForceStop, titleVisibility: .visible) {
             Button("Force stop", role: .destructive) { Task { await forceStop(run) } }
@@ -362,12 +388,30 @@ struct ComposerView: View {
                  ? "The agent didn't stop when asked. Force stop ends the agent's process."
                  : "The agent didn't stop when asked. Force stop closes the agent's session.")
         }
-        .padding(.leading, 16)
-        .padding(.trailing, 8)
-        .padding(.top, 8)
-        .padding(.bottom, 2)
-        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
         .accessibilityElement(children: .contain)
+    }
+
+    /// Stands where Send does while a turn runs; quiet beside Queue once there's something to send.
+    private func stopButton(_ run: Run) -> some View {
+        let asked = stopping || stopAsked?.runID == run.id
+        return Button {
+            // Send was here a moment ago: a second tap meant for it must not stop the turn.
+            guard ApprovalCard.accepts(tapAt: .now, arrived: controlsChanged) else { return }
+            Task { await stop(run) }
+        } label: {
+            Group {
+                if asked { ProgressView().controlSize(.small).tint(hasContent ? Color.textPrimary : Color.screen) }
+                else { Image(systemName: "stop.fill").font(.footnote.weight(.bold)) }
+            }
+            .frame(width: 36, height: 36)
+            .foregroundStyle(hasContent ? Color.textPrimary : Color.screen)
+            .background(hasContent ? Color.subtleStrong : Color.textPrimary.opacity(workspace.canControl ? 1 : 0.4), in: .circle)
+        }
+        .buttonStyle(ComposerButtonStyle())
+        .hoverEffect(.lift)
+        .keyboardShortcut(".", modifiers: .command)
+        .disabled(asked || !workspace.canControl)
+        .accessibilityLabel(Text("Stop the running turn"))
     }
 
     private func stripButton(title: LocalizedStringKey, symbol: String, busy: Bool, action: @escaping () -> Void) -> some View {
@@ -397,20 +441,6 @@ struct ComposerView: View {
         return now.timeIntervalSince(asked.at) >= Self.stopGrace
     }
 
-    /// The box stays; only sending waits.
-    private var waitingStrip: some View {
-        HStack(spacing: 8) {
-            ProgressView().controlSize(.mini)
-            Text("Waiting for your computer…")
-            Spacer()
-        }
-        .font(.footnote)
-        .foregroundStyle(Color.textMuted)
-        .padding(.horizontal, 16)
-        .padding(.top, 10)
-        .accessibilityElement(children: .combine)
-    }
-
     private var readOnly: some View {
         HStack(spacing: 10) {
             Image(systemName: "eye")
@@ -426,28 +456,26 @@ struct ComposerView: View {
         .accessibilityElement(children: .combine)
     }
 
-    static func elapsed(since timestamp: String) -> String? {
-        guard let start = Timestamp.date(timestamp) else { return nil }
-        let seconds = max(0, Int(Date.now.timeIntervalSince(start)))
-        return seconds < 3600 ? String(format: "%d:%02d", seconds / 60, seconds % 60)
-            : String(format: "%d:%02d:%02d", seconds / 3600, (seconds % 3600) / 60, seconds % 60)
-    }
-
     private func send() async {
-        let message = trimmed
-        guard !message.isEmpty || !readyAttachments.isEmpty else { return }
-        sending = true
-        defer { sending = false }
+        let sent = text, message = trimmed, files = attachments, picked = skill
+        guard canSend else { return }
+        model.isSending = true
+        defer { model.isSending = false }
         do {
-            if queues {
-                try await workspace.queue(message, in: model, attachments: readyAttachments)
-            } else {
-                try await workspace.send(message, to: model, skillID: skill?.id, attachments: readyAttachments)
-                skill = nil
-                onSent()
+            try await Uploads.send(files, stored: files.compactMap(\.uploaded), forget: {
+                for file in files { updateAttachment(file.id) { $0.uploaded = nil } }
+            }, upload: { try await store($0) }) { stored in
+                if queues {
+                    try await workspace.queue(message, in: model, skillID: picked?.id, attachments: stored)
+                } else {
+                    try await workspace.send(message, to: model, skillID: picked?.id, attachments: stored)
+                    onSent()
+                }
             }
-            attachments = []
-            text = ""
+            // Only what went: the box stays open meanwhile, and anything added since is for the next message.
+            if skill?.id == picked?.id { skill = nil }
+            attachments.removeAll { item in files.contains { $0.id == item.id } }
+            text = Drafts.remaining(text, afterSending: sent)
             error = nil
             Haptics.success()
         } catch {
@@ -495,25 +523,27 @@ struct ComposerView: View {
     }
 }
 
-private struct ErrorStrip: View {
+private struct ControlsShown: Equatable { let runID: String?; let content: Bool }
+
+struct ErrorStrip: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let message: String
     let dismiss: () -> Void
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        HStack(spacing: 8) {
             Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Color.failure)
             Text(message).font(.footnote).foregroundStyle(Color.textPrimary)
             Spacer(minLength: 4)
             Button(action: dismiss) {
                 Image(systemName: "xmark").font(.caption.weight(.semibold)).foregroundStyle(Color.textMuted)
-                    .frame(width: 24, height: 24).contentShape(.rect)
+                    .frame(width: 44, height: 44).contentShape(.rect)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text("Dismiss"))
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.leading, 14)
+        .padding(.vertical, 2)
         .background(Color.failureBackground, in: .rect(cornerRadius: 16, style: .continuous))
         .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
     }
@@ -545,9 +575,6 @@ private struct QueueStrip: View {
                     Image(systemName: "text.line.first.and.arrowtriangle.forward").font(.caption)
                     Text(queue.count == 1 ? String(localized: "1 queued") : String(localized: "\(queue.count) queued"))
                         .font(.subheadline.weight(.medium))
-                    if let blocked = model.followUps.blocked {
-                        Text(blocked).font(.caption).foregroundStyle(Color.attention).lineLimit(1)
-                    }
                     Spacer()
                     Image(systemName: "chevron.down")
                         .font(.caption2.weight(.semibold))
@@ -558,6 +585,22 @@ private struct QueueStrip: View {
             }
             .buttonStyle(.plain)
             .accessibilityHint(Text(expanded ? "Hides the queued messages." : "Shows the queued messages."))
+            if let why = model.followUps.held ?? model.followUps.blocked {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(why).font(.footnote).foregroundStyle(Color.attention).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    if model.followUps.held != nil {
+                        Button("Send now") { run { try await workspace.releaseQueue(in: model) } }
+                            .font(.footnote.weight(.semibold))
+                            .buttonStyle(.plain)
+                            .foregroundStyle(Color.textPrimary)
+                            .frame(minHeight: 44)
+                            .contentShape(.rect)
+                            .disabled(!workspace.canControl)
+                            .accessibilityHint(Text("Sends the first queued message; the rest follow in order."))
+                    }
+                }
+            }
             if expanded {
                 ForEach(Array(queue.enumerated()), id: \.element.id) { index, item in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -626,6 +669,13 @@ private struct SkillSuggestions: View {
     let pickCommand: (AgentCommandInfo) -> Void
 
     var body: some View {
+        // Never taller than leaves the conversation in view above the keyboard.
+        CappedHeight(max: 240) {
+            ScrollView { rows }.scrollBounceBehavior(.basedOnSize)
+        }
+    }
+
+    private var rows: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(commands) { command in
                 Button { pickCommand(command) } label: {
@@ -640,7 +690,8 @@ private struct SkillSuggestions: View {
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
+                    .padding(.vertical, 6)
+                    .frame(minHeight: 44)
                     .contentShape(.rect)
                 }
                 .buttonStyle(RowButtonStyle())
@@ -659,7 +710,8 @@ private struct SkillSuggestions: View {
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
+                    .padding(.vertical, 6)
+                    .frame(minHeight: 44)
                     .contentShape(.rect)
                 }
                 .buttonStyle(RowButtonStyle())
@@ -673,15 +725,36 @@ private struct SkillSuggestions: View {
 struct PendingAttachment: Identifiable {
     let id = UUID()
     let name: String
+    let mimeType: String
+    let data: Data
     let preview: UIImage?
     var uploaded: MessageAttachment?
     var error: String?
 }
 
+extension [PendingAttachment] {
+    /// One that is still uploading or failed holds the message: sending without it would drop it silently.
+    var blockSending: Bool { contains { $0.uploaded == nil } }
+}
+
 private struct PendingStrip: View {
     @Binding var items: [PendingAttachment]
+    let retry: (PendingAttachment) -> Void
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            strip
+            if let failure = items.lazy.compactMap(\.error).first {
+                Text("\(failure) Tap to try again, or remove it to send without it.")
+                    .font(.footnote)
+                    .foregroundStyle(Color.failure)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 4)
+            }
+        }
+    }
+
+    private var strip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(items) { item in
@@ -707,9 +780,13 @@ private struct PendingStrip: View {
                                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                                     .background(.black.opacity(0.25), in: .rect(cornerRadius: 12))
                             } else if item.error != nil {
-                                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.failure)
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                    .background(.black.opacity(0.25), in: .rect(cornerRadius: 12))
+                                Button { retry(item) } label: {
+                                    Image(systemName: "arrow.clockwise").font(.body.weight(.semibold)).foregroundStyle(.white)
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                        .background(.black.opacity(0.5), in: .rect(cornerRadius: 12))
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(Text("Upload \(item.name) again"))
                             }
                         }
                         Button {
@@ -719,9 +796,12 @@ private struct PendingStrip: View {
                                 .symbolRenderingMode(.palette)
                                 .foregroundStyle(.white, .black.opacity(0.6))
                                 .font(.body)
+                                // The mark sits on the corner; the target around it is full size.
+                                .frame(width: 44, height: 44)
+                                .contentShape(.rect)
                         }
                         .buttonStyle(.plain)
-                        .offset(x: 6, y: -6)
+                        .offset(x: 16, y: -16)
                         .accessibilityLabel(Text("Remove \(item.name)"))
                     }
                     .accessibilityElement(children: .contain)
@@ -729,7 +809,7 @@ private struct PendingStrip: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 12)
+            .padding(.top, 16)
         }
     }
 }
@@ -777,6 +857,34 @@ extension UIImage {
 }
 
 /// Five bars that follow the microphone level while dictating.
+/// The meter, and what to do with what was heard. Shared by a reply and a new conversation.
+struct DictationControls: View {
+    let dictation: Dictation
+    let discard: () -> Void
+    let done: () -> Void
+
+    var body: some View {
+        DictationMeter(level: dictation.level, preparing: dictation.state == .preparing)
+        Button {
+            dictation.cancel()
+            discard()
+        } label: {
+            Image(systemName: "xmark").font(.footnote.weight(.bold)).frame(width: 34, height: 34)
+                .foregroundStyle(Color.textSecondary).background(Color.subtle, in: .circle)
+        }
+        .buttonStyle(ComposerButtonStyle())
+        .accessibilityLabel(Text("Discard dictation"))
+        Button {
+            Task { await dictation.stop(); done() }
+        } label: {
+            Image(systemName: "checkmark").font(.footnote.weight(.bold)).frame(width: 34, height: 34)
+                .foregroundStyle(Color.primaryText).background(Color.primaryFill, in: .circle)
+        }
+        .buttonStyle(ComposerButtonStyle())
+        .accessibilityLabel(Text("Done dictating"))
+    }
+}
+
 private struct DictationMeter: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let level: Float
