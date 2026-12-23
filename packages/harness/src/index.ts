@@ -1,5 +1,5 @@
 import { spawnCommand as spawn, spawnCommandSync as spawnSync, stopChild } from "@capsule/process";
-import { firstExecutablePath } from "./binary-path.js";
+import { firstExecutablePath, shellReportedPath } from "./binary-path.js";
 import { accessSync, constants, existsSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -80,10 +80,7 @@ function whichViaLoginShell(binary: string): string | undefined {
     timeout: 2500,
   });
   if (result.status !== 0) return undefined;
-  return result.stdout
-    .split(/\r?\n/)
-    .map((part) => part.trim())
-    .find(Boolean);
+  return shellReportedPath(result.stdout, isExecutableFile);
 }
 
 /*
@@ -752,10 +749,6 @@ export function presetFor(id: string): HarnessPreset | undefined {
 
 export function isLiveHarnessState(state: string | undefined): boolean {
   return state === "spawning" || state === "running" || state === "waiting";
-}
-
-export function canSpawnHarness(readiness: HarnessReadiness): boolean {
-  return readiness === "ready" || readiness === "dedicated" || readiness === "running";
 }
 
 export {

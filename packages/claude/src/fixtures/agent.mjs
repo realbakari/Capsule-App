@@ -7,7 +7,7 @@ import process from "node:process";
 const arg = (name) => process.argv.find((value) => value.startsWith(name + "="))?.slice(name.length + 1)
   ?? (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : undefined);
 const scenario = process.argv[2];
-const sessionId = arg("--resume") ?? arg("--session-id") ?? randomUUID();
+let sessionId = arg("--resume") ?? arg("--session-id") ?? randomUUID();
 let model = arg("--model") ?? "one";
 let permissions = arg("--permission-mode");
 let effort;
@@ -57,11 +57,19 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       mkdirSync(folder, { recursive: true });
       appendFileSync(path.join(folder, sessionId + ".jsonl"), JSON.stringify({ ...message, sessionId, cwd: process.cwd(), timestamp: new Date().toISOString() }) + "\n");
     }
+    const typed = typeof message.message.content === "string" ? message.message.content : "";
+    if (typed === "/clear") {
+      // The process stays and moves to a new session, which every later frame carries.
+      const reset = { type: "conversation_reset", session_id: sessionId, uuid: randomUUID(), new_conversation_id: randomUUID(), trigger: "clear", user_message_uuid: user.uuid };
+      sessionId = reset.new_conversation_id;
+      const moved = { type: "system", subtype: "init", session_id: sessionId, cwd: process.cwd(), model, permissionMode: permissions, effort,
+        tools: [], mcp_servers: [], slash_commands: [], skills: [], plugins: [], uuid: randomUUID() };
+      for (const frame of scenario === "clear-init-first" ? [moved, reset] : [reset, moved]) send(frame);
+      result({ user_message_uuid: user.uuid }); return;
+    }
     send({ type: "system", subtype: "init", session_id: scenario === "wrong-id" ? "other" : sessionId, cwd: process.cwd(), model,
       permissionMode: permissions, effort, tools: [], mcp_servers: [], slash_commands: [], skills: [], plugins: [], uuid: randomUUID() });
     if (scenario === "wait" || scenario === "wrong-id") return;
-    const typed = typeof message.message.content === "string" ? message.message.content : "";
-    if (typed === "/clear") { send({ type: "conversation_reset", session_id: sessionId, uuid: randomUUID(), new_conversation_id: randomUUID(), trigger: "clear" }); result({ user_message_uuid: user.uuid }); return; }
     if (typed.startsWith("/compact")) {
       send({ type: "system", subtype: "compact_boundary", session_id: sessionId, uuid: randomUUID(), compact_metadata: { trigger: "manual", pre_tokens: 1235, ...(typed === "/compact" ? { post_tokens: 300 } : {}) } });
       result({ user_message_uuid: user.uuid }); return;

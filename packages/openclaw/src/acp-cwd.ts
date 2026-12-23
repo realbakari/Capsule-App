@@ -9,7 +9,7 @@ function defaultAliasRoot(): string {
   if (!/\s/.test(homeRoot)) return homeRoot;
   const tempRoot = path.join(os.tmpdir(), `capsule-acp-cwd-${process.getuid?.() ?? "user"}`);
   if (!/\s/.test(tempRoot)) return tempRoot;
-  throw new Error("A whitespace-free folder is needed for Gateway working-directory aliases. Use Direct mode for a new local thread.");
+  throw new Error("A whitespace-free folder is needed for Gateway working-directory aliases. Use Direct mode for a new local conversation.");
 }
 
 /**

@@ -81,23 +81,10 @@ export function readLoginShellEnvironment(
   const platform = options.platform ?? process.platform;
   if (platform === "win32") return {};
   const shell = options.shell ?? process.env.SHELL ?? "/bin/zsh";
-  try {
-    const result = spawnSync(shell, ["-ilc", `printenv ${WANTED.join(" ")} 2>/dev/null || true`], {
-      encoding: "utf8",
-      timeout: PROBE_TIMEOUT_MS,
-    });
-    // `printenv NAME...` prints values only, one per line, so ask for them in a
-    // form that keeps the names attached.
-    if (result.status === 0 && result.stdout.includes("=")) {
-      return parseShellEnvironment(result.stdout);
-    }
-  } catch {
-    // A shell that will not run is not an error worth failing startup over.
-  }
   return namedEnvironment(shell, platform);
 }
 
-/** `printenv` without names prints NAME=value; that is the shape we want. */
+/** `printenv` without names prints NAME=value; asked for by name it prints bare values, which cannot be told apart from what an rc file prints. */
 function namedEnvironment(shell: string, platform: NodeJS.Platform): Record<string, string> {
   try {
     const result = spawnSync(shell, ["-ilc", "printenv"], {

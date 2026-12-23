@@ -2,7 +2,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, it, vi } from "vitest";
-import { firstExecutablePath } from "./binary-path.js";
+import { firstExecutablePath, shellReportedPath } from "./binary-path.js";
 import { clearBinaryCache, whichBinary } from "./index.js";
 
 it("prefers a Windows launcher over the accompanying Unix shim", () => {
@@ -30,4 +30,11 @@ it.skipIf(process.platform !== "win32")("discovers a native npm shim on PATH wit
     clearBinaryCache();
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+it("takes only a launchable path from a login shell, not its greeting or an alias", () => {
+  const real = (file: string) => file === "/opt/bin/agent";
+  expect(shellReportedPath("alias agent='/opt/bin/agent --fast'\n", real)).toBeUndefined();
+  expect(shellReportedPath("Welcome back!\n/etc/motd\n/opt/bin/agent\n", real)).toBe("/opt/bin/agent");
+  expect(shellReportedPath("/opt/bin/agent\n", real)).toBe("/opt/bin/agent");
 });

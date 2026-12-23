@@ -1,16 +1,21 @@
 import type { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { realpathSync } from "node:fs";
-import { query, getSessionInfo, type Query, type ModelInfo, type SDKMessage, type SDKResultMessage, type SDKUserMessage, type CanUseTool, type PermissionResult, type PermissionMode } from "@anthropic-ai/claude-agent-sdk";
+import { realpathSync, statSync } from "node:fs";
+import path from "node:path";
+import { query, type Query, type ModelInfo, type SDKMessage, type SDKResultMessage, type SDKUserMessage, type CanUseTool, type PermissionResult, type PermissionMode } from "@anthropic-ai/claude-agent-sdk";
 import { spawnCommand, stopChild } from "@capsule/process";
 import { AgentAuthRequiredError, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
 import { readToolQuestions, toolAnswerPayload, type AgentQuestionAnswers, readPlanEntries, readReportedContextUsage, readReportedTurnUsage, readToolActivityDetails, type AcpModelCatalog, type AgentCapabilityReport, type AgentCommand, type AgentPromptBlock, type ReportedContextUsage } from "@capsule/shared";
 import { ClaudeInput } from "./input.js";
 import { isClaudeEffort, isClaudePermission, isClaudeTurnMode, MODE_CHOICES, permissionChoices, type ClaudeTurnMode } from "./configuration.js";
 import { claudeMcpServers } from "./mcp.js";
+import { hasSavedSession } from "./saved-session.js";
 
 const EXIT_PLAN = "ExitPlanMode";
+/** `/clear` and its aliases: Claude keeps running but moves to a new session. */
+const CLEARS = /^\s*\/(?:clear|reset|new)(?:\s|$)/;
+const SESSION_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 type Turn = {
   uuid: string; resolve(value: { stopReason?: string }): void; reject(error: Error): void;
@@ -23,6 +28,10 @@ type Turn = {
   wake?: boolean;
   /** Claude said the account's sign-in failed; the turn's error is a sign-in, not prose. */
   signedOut?: boolean;
+  /** This turn is a `/clear`, which moves Claude to a new session. */
+  clears?: boolean;
+  /** The session this turn began in, when Claude has moved to another since. */
+  movedFrom?: string;
 };
 
 /** The SDK owns the protocol; the installed CLI owns authentication, tools and execution. */
@@ -51,6 +60,8 @@ export class DirectClaudeSession implements DirectAgentSession {
   /** What the latest background task reported, naming the turn Claude starts about it. */
   private wakeDetail?: string;
   private setting = false;
+  /** Claude discarded the conversation; the next new id it reports is this session's. */
+  private reset = false;
   private stderr = "";
   private readonly approvals = new Set<() => void>();
   private readonly streamed = new Set<string>();
@@ -85,9 +96,9 @@ export class DirectClaudeSession implements DirectAgentSession {
   async discover(): Promise<void> { await this.open(true); }
   async start(resumeSessionId?: string): Promise<string> {
     if (resumeSessionId) {
-      if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(resumeSessionId)) throw new Error("The saved Claude session identifier is invalid.");
-      const saved = await getSessionInfo(resumeSessionId, { dir: this.options.cwd });
-      if (!saved || (saved.cwd && realpathSync(saved.cwd) !== realpathSync(this.options.cwd ?? process.cwd()))) {
+      if (!SESSION_ID.test(resumeSessionId)) throw new Error("The saved Claude session identifier is invalid.");
+      this.requireFolder();
+      if (!await hasSavedSession(resumeSessionId, this.options.cwd ?? process.cwd(), this.options.env ?? process.env)) {
         throw new Error("The saved Claude conversation was not found in this folder. Start a new conversation; its recorded history is unchanged.");
       }
     }
@@ -96,8 +107,15 @@ export class DirectClaudeSession implements DirectAgentSession {
     return this.nativeId;
   }
 
+  /** A missing folder fails the launch exactly like a missing CLI, so it is named first. */
+  private requireFolder(): void {
+    const { cwd } = this.options;
+    if (cwd && !statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`The working folder is missing: ${cwd}`);
+  }
+
   private async open(probe: boolean, resume?: string): Promise<void> {
     if (this.connection || this.closed) throw new Error("This agent connection cannot be started again.");
+    this.requireFolder();
     this.connection = query({ prompt: this.input, options: {
       pathToClaudeCodeExecutable: this.options.command, cwd: this.options.cwd,
       env: { ...(this.options.env ?? process.env), ...(probe ? { ENABLE_CLAUDEAI_MCP_SERVERS: "false", CLAUDE_CODE_AUTO_CONNECT_IDE: "0" } : {}) },
@@ -169,7 +187,10 @@ export class DirectClaudeSession implements DirectAgentSession {
       if (block.type === "text") return { type: "text", text: block.text };
       if (block.type === "resource" && "text" in block.resource) return { type: "text", text: `${block.resource.uri}\n${block.resource.text}` };
       if (block.type === "image" && (block.mimeType === "image/png" || block.mimeType === "image/jpeg" || block.mimeType === "image/gif" || block.mimeType === "image/webp")) return { type: "image", source: { type: "base64", media_type: block.mimeType, data: block.data } };
-      throw new Error("This agent accepts text and PNG, JPEG, GIF or WebP images, not this attachment type.");
+      if (block.type === "resource" && "blob" in block.resource && block.resource.mimeType === "application/pdf") {
+        return { type: "document", title: attachmentName(block.resource.uri), source: { type: "base64", media_type: "application/pdf", data: block.resource.blob } };
+      }
+      throw new Error("Claude Code accepts text files, PDFs and PNG, JPEG, GIF or WebP images, not this attachment type.");
     });
     if (Buffer.byteLength(JSON.stringify(content)) > 4 * 1024 * 1024) throw new Error("The prompt is too large. Use smaller attachments.");
     this.streamed.clear(); this.tools.clear(); this.streamId = undefined;
@@ -177,7 +198,7 @@ export class DirectClaudeSession implements DirectAgentSession {
       let settle!: () => void;
       const finished = new Promise<void>((done) => { settle = done; });
       const uuid = randomUUID();
-      this.turn = { uuid, resolve, reject, finished, settle, cancelling: false, hasText: false };
+      this.turn = { uuid, resolve, reject, finished, settle, cancelling: false, hasText: false, clears: CLEARS.test(typeof input === "string" ? input : input.find((block) => block.type === "text")?.text ?? "") };
       try { this.input.push({ type: "user", uuid, session_id: this.nativeId, parent_tool_use_id: null, origin: { kind: "human" }, message: { role: "user", content } }); }
       catch (error) { this.finish(error instanceof Error ? error : new Error(String(error))); }
     });
@@ -241,6 +262,9 @@ export class DirectClaudeSession implements DirectAgentSession {
   }
   private receive(message: SDKMessage): void {
     if (this.closed) return;
+    // The reset may arrive after the new id it announces; that move is then already made.
+    if (message.type === "conversation_reset" && !(this.turn?.clears && this.turn.movedFrom)) this.reset = true;
+    if ("session_id" in message && message.session_id) this.follow(message.session_id);
     if (message.type === "system" && message.subtype === "init") {
       if ((this.nativeId && message.session_id !== this.nativeId) || realpathSync(message.cwd) !== realpathSync(this.options.cwd ?? process.cwd())) {
         this.finish(new Error("Claude opened a different session or working folder. The connection was closed.")); void this.close().catch(() => undefined); return;
@@ -251,7 +275,7 @@ export class DirectClaudeSession implements DirectAgentSession {
       this.effort = message.effort ?? undefined;
       this.emitter.emit("configuration"); return;
     }
-    if ("session_id" in message && message.session_id !== this.nativeId) return;
+    if ("session_id" in message && message.session_id !== this.nativeId && message.session_id !== this.turn?.movedFrom) return;
     // /clear empties the window; a compaction shrinks it to what Claude reports, or to an unknown size.
     if (message.type === "conversation_reset") { this.resetContext(0); return; }
     if (message.type === "system" && message.subtype === "compact_boundary") {
@@ -320,6 +344,19 @@ export class DirectClaudeSession implements DirectAgentSession {
       }
     }
   }
+  /**
+   * After a `/clear` the same process continues under a new session id. That
+   * id is the one to send with and to resume later; without a reset, another
+   * id is still a foreign session.
+   */
+  private follow(sessionId: string): void {
+    if (sessionId === this.nativeId || !this.nativeId || !SESSION_ID.test(sessionId)) return;
+    if (sessionId === this.turn?.movedFrom || !(this.reset || this.turn?.clears)) return;
+    if (this.turn) this.turn.movedFrom = this.nativeId;
+    this.nativeId = sessionId; this.reset = false;
+    this.emitter.emit("configuration");
+  }
+
   private cancelApprovals(): void { for (const cancel of this.approvals) cancel(); this.approvals.clear(); }
 
   /*
@@ -407,4 +444,9 @@ export class DirectClaudeSession implements DirectAgentSession {
       if (!handled) cancel();
     });
   };
+}
+
+function attachmentName(uri: string): string {
+  const name = path.posix.basename(uri);
+  try { return decodeURIComponent(name); } catch { return name; }
 }

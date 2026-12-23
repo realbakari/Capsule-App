@@ -1,9 +1,10 @@
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
-import { DirectAcpSession, MAX_CACHED_TOOL_TITLES } from "./session.js";
+import { DirectAcpSession, MAX_CACHED_TOOL_TITLES, sessionMcpServers } from "./session.js";
 import { AgentAuthRequiredError } from "./errors.js";
 import { DirectAcpHost } from "./host.js";
 
@@ -63,6 +64,63 @@ const HAPPY = `
     }
   }
 `;
+
+describe.skipIf(process.platform === "win32")("closing an agent that started other processes", () => {
+  const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+
+  it.each([
+    ["exits when asked", "process.on('SIGTERM', () => process.exit(0)); setInterval(() => {}, 1000);"],
+    ["ignores the request", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);"],
+  ])("ends a process it left behind that %s", { timeout: 15_000 }, async (_name, child) => {
+    const file = fakeAgent(`
+      import { spawn } from "node:child_process";
+      const helper = spawn(process.execPath, ["-e", ${JSON.stringify(`${child} process.send("up");`)}], { stdio: ["ignore", "ignore", "ignore", "ipc"] });
+      const ready = new Promise((resolve) => helper.once("message", () => { helper.disconnect(); helper.unref(); resolve(); }));
+      function handle(message) {
+        if (message.method === "initialize") send({ id: message.id, result: { protocolVersion: 1 } });
+        if (message.method === "session/new") ready.then(() => send({ id: message.id, result: { sessionId: String(helper.pid) } }));
+      }
+    `);
+    const session = new DirectAcpSession({ command: process.execPath, args: [file], env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } });
+    let helper = 0;
+    try {
+      helper = Number(await session.start());
+      expect(alive(helper)).toBe(true);
+      await session.close();
+      await vi.waitFor(() => expect(alive(helper)).toBe(false), { timeout: 1000 });
+    } finally {
+      // Only the helper this fixture started, if the close under test missed it.
+      if (helper && alive(helper)) process.kill(helper, "SIGKILL");
+      await session.close();
+      rmSync(path.dirname(file), { recursive: true, force: true });
+    }
+  });
+});
+
+describe.skipIf(process.platform === "win32")("a configured MCP server's folder", () => {
+  it("starts the server there, with its arguments untouched", () => {
+    const folder = realpathSync(mkdtempSync(path.join(tmpdir(), "acp mcp $(folder) ")));
+    try {
+      const args = ["-e", "console.log(JSON.stringify([process.cwd(), process.argv.slice(1)]))", "--", "a b", "$HOME", "'"];
+      const [server] = sessionMcpServers([{ name: "tools", command: process.execPath, args, env: [], cwd: folder }], false) as Array<{ command: string; args: string[]; cwd?: string }>;
+      const output = execFileSync(server!.command, server!.args, { encoding: "utf8", env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } });
+      expect(JSON.parse(output)).toEqual([folder, ["a b", "$HOME", "'"]]);
+      expect(sessionMcpServers([{ name: "tools", command: "x", args: ["y"], env: [] }], false)).toEqual([{ name: "tools", command: "x", args: ["y"], env: [] }]);
+    } finally { rmSync(folder, { recursive: true, force: true }); }
+  });
+});
+
+it("starts no process once it was closed", async () => {
+  const session = new DirectAcpSession({ command: "node", args: ["-e", "setInterval(() => {}, 1000)"], cwd: tmpdir(), timeoutMs: 300 });
+  await session.close();
+  await expect(session.handshake()).rejects.toThrow("closed");
+  expect(session.running).toBe(false);
+});
+
+it("says the folder is gone rather than blaming the agent's program", async () => {
+  const session = new DirectAcpSession({ command: "node", args: [], cwd: path.join(tmpdir(), `capsule-gone-${process.pid}`) });
+  await expect(session.start()).rejects.toThrow("The conversation's folder is gone");
+});
 
 describe("legacy agent modes", () => {
   it("applies legacy model choices through their protocol and leaves rejected choices unchanged", async () => {
@@ -369,7 +427,10 @@ describe("talking to an agent directly", () => {
     const local = { name: "fixture-local", command: "node", args: ["server.mjs"], env: [{ name: "TOKEN", value: "fixture-only" }], cwd: "/not-sent" };
     const session = new DirectAcpSession({ command: "node", args: [agent], mcpServers: [...servers, local] });
     try {
-      const { cwd: _cwd, ...stdio } = local;
+      // ACP has no field for the folder, so the server's own launch carries it.
+      const [stdio] = sessionMcpServers([local], undefined);
+      expect(stdio).not.toHaveProperty("cwd");
+      if (process.platform !== "win32") expect(stdio).toMatchObject({ command: "/bin/sh", args: expect.arrayContaining(["/not-sent", "node", "server.mjs"]) });
       expect(JSON.parse(await session.start())).toEqual([...(http === true ? servers.map((server) => ({ ...server, headers: server.headers ?? [] })) : []), stdio]);
       expect(session.reportedCapabilities?.httpMcp).toBe(typeof http === "boolean" ? http : undefined);
       // Missing optional browser transport must not disable an ordinary turn.

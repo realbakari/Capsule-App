@@ -1,11 +1,12 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { DirectClaudeSession } from "./session.js";
 
 const fixture = fileURLToPath(new URL("./fixtures/agent.mjs", import.meta.url));
+afterEach(() => { vi.unstubAllEnvs(); });
 function setup(scenario = "normal") {
   const cwd = mkdtempSync(path.join(tmpdir(), "capsule-claude-test-"));
   const log = path.join(cwd, "wire.jsonl");
@@ -207,4 +208,65 @@ it("fails a turn whose sign-in expired as a sign-in, not as Claude's raw text", 
     await f.session.start();
     await expect(f.session.prompt("Hello")).rejects.toMatchObject({ name: "AgentAuthRequiredError" });
   } finally { await f.cleanup(); }
+});
+
+it.each(["normal", "clear-init-first"])("keeps working after /clear and answers from the session Claude moved to (%s)", async (scenario) => {
+  const f = setup(scenario);
+  try {
+    const first = await f.session.start();
+    const configuration = vi.fn();
+    await f.session.prompt("First");
+    f.session.on("configuration", () => configuration(f.session.sessionId));
+    await expect(f.session.prompt("/clear")).resolves.toEqual({ stopReason: "end_turn" });
+    const cleared = f.session.sessionId;
+    expect(cleared).not.toBe(first);
+    expect(configuration).toHaveBeenLastCalledWith(cleared);
+    f.output.length = 0;
+    await expect(f.session.prompt("Second")).resolves.toEqual({ stopReason: "end_turn" });
+    expect(f.output).toHaveLength(1);
+    expect(f.session.sessionId).toBe(cleared);
+    expect(f.wire()).toContain(`"session_id":"${cleared}"`);
+  } finally { await f.cleanup(); }
+});
+
+it("sends a PDF as a document and refuses other binary files before anything is sent", async () => {
+  const f = setup();
+  try {
+    await f.session.start();
+    const file = (name: string, mimeType: string) => ({ type: "resource" as const, resource: { uri: `file:///tmp/${name}`, mimeType, blob: "JVBERi0xLjQ=" } });
+    await expect(f.session.prompt([{ type: "text", text: "Open" }, file("a.zip", "application/zip")])).rejects.toThrow("PDF");
+    expect(f.session.busy).toBe(false);
+    expect(f.wire()).not.toContain('"type":"user"');
+    await expect(f.session.prompt([{ type: "text", text: "Summarize" }, file("Q1%20report.pdf", "application/pdf")])).resolves.toEqual({ stopReason: "end_turn" });
+    expect(f.wire()).toContain(JSON.stringify({ type: "document", title: "Q1 report.pdf", source: { type: "base64", media_type: "application/pdf", data: "JVBERi0xLjQ=" } }));
+  } finally { await f.cleanup(); }
+});
+
+it("resumes a conversation kept in the config folder its own environment names, only in its own working folder", async () => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "capsule-claude-account-")));
+  const cwd = path.join(root, "work"); const other = path.join(root, "other");
+  mkdirSync(cwd); mkdirSync(other);
+  // Capsule's own process points elsewhere, as it does for a second account.
+  vi.stubEnv("CLAUDE_CONFIG_DIR", path.join(root, "first"));
+  const create = (folder: string, account: string) => new DirectClaudeSession({ command: process.execPath, args: [fixture, "normal"], cwd: folder, timeoutMs: 2000,
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", CLAUDE_CONFIG_DIR: path.join(root, account) } });
+  const sessions: DirectClaudeSession[] = [];
+  const open = (folder: string, account = "second") => { const session = create(folder, account); sessions.push(session); return session; };
+  try {
+    const first = open(cwd);
+    const id = await first.start();
+    await first.prompt("Hello");
+    await first.close();
+    await expect(open(cwd).start(id)).resolves.toBe(id);
+    await expect(open(other).start(id)).rejects.toThrow("not found in this folder");
+    await expect(open(cwd, "third").start(id)).rejects.toThrow("not found in this folder");
+  } finally { await Promise.all(sessions.map((session) => session.close())); rmSync(root, { recursive: true, force: true }); }
+});
+
+it("names a missing working folder instead of blaming the installation", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "capsule-claude-test-"));
+  rmSync(root, { recursive: true, force: true });
+  const session = new DirectClaudeSession({ command: process.execPath, args: [fixture, "normal"], cwd: root, timeoutMs: 2000, env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } });
+  await expect(session.start()).rejects.toThrow("folder is missing");
+  await session.close();
 });

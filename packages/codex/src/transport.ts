@@ -1,4 +1,5 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import { statSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 import { spawnCommand, stopChild } from "@capsule/process";
 import type { DirectAcpOptions } from "@capsule/acp";
@@ -70,7 +71,11 @@ export class CodexTransport {
     // Drain without retaining output that may contain credentials or terminal escapes.
     child.stderr.resume();
     child.on("error", () => {
-      this.fail(new Error("Could not start Codex. Make the codex CLI available on PATH and check its installation."), null);
+      // A missing working folder fails the launch exactly like a missing CLI.
+      const { cwd } = this.options;
+      const missing = cwd && !statSync(cwd, { throwIfNoEntry: false })?.isDirectory();
+      this.fail(new Error(missing ? `The working folder is missing: ${cwd}`
+        : "Could not start Codex. Make the codex CLI available on PATH and check its installation."), null);
     });
     child.stdin.on("error", () => {
       this.fail(new Error("The agent connection was lost."), null); void this.close().catch(() => undefined);
