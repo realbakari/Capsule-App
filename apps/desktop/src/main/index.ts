@@ -21,7 +21,7 @@ import {
 } from "@capsule/contracts";
 import path from "node:path";
 import { BackgroundBrowsers } from "./background-browsers";
-import { PetVoice } from "./pet-voice";
+import { DictationHelper } from "./dictation-helper";
 import { ProductAnalytics } from "./analytics";
 import { readPngBytes } from "./image-attachments";
 import { RemoteUploads, remoteControlArgs, phoneSkillList, UPLOAD_LIMIT_BYTES } from "./remote-control";
@@ -51,6 +51,7 @@ import { isDirectSessionKey } from "@capsule/acp";
 import { mergePath, readLoginShellEnvironment } from "@capsule/harness";
 import electronUpdater from "electron-updater";
 import { readNavigableUrl, type BrowserTarget } from "./browser-tools";
+import { appMenuTemplate } from "./app-menu";
 import { externalLinkTarget, isAppDocument } from "./app-navigation";
 import { BrowserAccess } from "./browser-access";
 import { RunNotifications } from "./run-notifications";
@@ -65,6 +66,15 @@ import { Updater, mergeUpdateStatus, notAppliedVersion, type InstallRecord } fro
 import { UpdateAdmission } from "./update-admission";
 import { NativeUpdateStager } from "./native-update-stager";
 import { WindowReference } from "./window-reference";
+import { APP_SCHEME, readAppLink, revealOnActivate, WindowCommands } from "./window-commands";
+import { EventFanout } from "./event-fanout";
+import { FirstShow } from "./first-show";
+import { GatewayWake } from "./gateway-wake";
+import { agentsAtWork } from "./keep-awake";
+import { openLocation } from "./open-path";
+import { confirmQuit, liveTurns } from "./quit-prompt";
+import { RendererRecovery } from "./renderer-recovery";
+import { flashUntilFocused } from "./window-attention";
 import {
   IPC_CHANNELS,
   isRemoteEvent,
@@ -72,7 +82,6 @@ import {
   readBoardCardOp,
   readCreateBoardCard,
   readStartBestOfN,
-  readRatingValue,
   isNewerRelease,
   pickReleaseAsset,
   PRESET_HARNESSES,
@@ -94,7 +103,6 @@ import {
   type HarnessOptionPatch,
   type MonitoredProcess,
   type PopupMenuRequest,
-  type RemoteAccess,
   type ResourceHistoryPoint,
   type ResourceSample,
   type Run,
@@ -139,6 +147,16 @@ import { Shutdown } from "./shutdown";
 import { Startup } from "./startup";
 
 const desktopWindow = new WindowReference<BrowserWindow>();
+const desktopEvents = new EventFanout(desktopWindow);
+const firstShow = new FirstShow<BrowserWindow>();
+const rendererRecovery = new RendererRecovery();
+const gatewayWake = new GatewayWake();
+/* Tray, menu, notification and link actions: this computer's window, once it can hear them. */
+const windowCommands = new WindowCommands({
+  canOpen: () => startup.canOpenWindow,
+  reveal: () => revealWindow(),
+  toWindow: (channel, payload) => desktopEvents.toWindow(channel, payload),
+});
 /** Started with built-in defaults only: no settings file, command, hook or theme loads. */
 const safeMode = safeModeFromArgs(process.argv, process.env);
 let tray: Tray | undefined;
@@ -269,121 +287,7 @@ const browserReady = new Map<(contents: Electron.WebContents) => void, string | 
 let browserMcp: BrowserMcpServer | undefined;
 let simulatorMcp: SimulatorMcpServer | undefined;
 let tasksMcp: LocalMcpServer<TaskTarget> | undefined;
-let petWindow: BrowserWindow | undefined;
-const petVoice = new PetVoice(app.isPackaged ? path.join(process.resourcesPath, "capsule-voice") : path.join(__dirname, "../../native/capsule-voice"));
-
-/*
- * The pet: a small window that floats over everything and says whether
- * anything wants you.
- *
- * Frameless and transparent, so what shows on the desktop is the capsule and
- * nothing else. It sits at the "floating" level rather than "screen-saver":
- * above ordinary windows, never above a system dialog someone has to answer.
- * It stays out of the Dock and appears without taking focus. Clicking it may
- * take focus so its tray can be operated with the keyboard; moving it uses a
- * separate drag handle rather than swallowing the mascot's click target.
- */
-let petPlace: { x: number; y: number } | undefined;
-function petBounds(): { x: number; y: number; width: number; height: number } {
-  const width = 320;
-  const height = 208;
-  // Where it was last put, while that spot is still on a display; else bottom right, a little in from the corner.
-  if (petPlace) {
-    const area = screen.getDisplayMatching({ ...petPlace, width, height }).workArea;
-    return {
-      width,
-      height,
-      x: Math.max(area.x, Math.min(petPlace.x, area.x + area.width - width)),
-      y: Math.max(area.y, Math.min(petPlace.y, area.y + area.height - height)),
-    };
-  }
-  const area = screen.getPrimaryDisplay().workArea;
-  return {
-    width,
-    height,
-    x: Math.round(area.x + area.width - width - 24),
-    y: Math.round(area.y + area.height - height - 24),
-  };
-}
-
-function openPetWindow(): void {
-  if (petWindow && !petWindow.isDestroyed()) {
-    petWindow.show();
-    return;
-  }
-  petWindow = new BrowserWindow({
-    ...petBounds(),
-    frame: false,
-    transparent: true,
-    /*
-     * The colour the window paints before the renderer has drawn anything.
-     * Without it a transparent window still starts on the platform default
-     * and flashes a pale rectangle over the desktop.
-     */
-    backgroundColor: "#00000000",
-    hasShadow: false,
-    resizable: false,
-    movable: true,
-    skipTaskbar: true,
-    focusable: true,
-    alwaysOnTop: true,
-    fullscreenable: false,
-    // Nothing to show until it has drawn; a transparent window that appears
-    // early is a grey rectangle for a frame.
-    show: false,
-    webPreferences: {
-      preload: preloadPath(),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: false,
-    },
-  });
-  petWindow.setAlwaysOnTop(true, "floating");
-  // Follows you between Spaces, the way a menu bar extra does.
-  petWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: false });
-  /*
-   * Not shown on "ready-to-show". That fires on the renderer's first frame,
-   * which here is the empty document before React has mounted and before the
-   * pet's own stylesheet has landed — so the window appeared as a bare
-   * rectangle and then became a capsule. The pet says when it has painted;
-   * this is only the fallback for when it cannot.
-   */
-  petWindow.once("ready-to-show", () => {
-    const fallback = setTimeout(() => {
-      if (petWindow && !petWindow.isDestroyed() && !petWindow.isVisible()) petWindow.showInactive();
-    }, 1500);
-    fallback.unref?.();
-  });
-  petWindow.on("closed", () => {
-    petVoice.cancel("companion");
-    petWindow = undefined;
-  });
-  // Remembered by its bottom edge, so a window closed with the tray open comes back where the capsule stood.
-  const remember = () => {
-    if (!petWindow || petWindow.isDestroyed()) return;
-    const bounds = petWindow.getBounds();
-    petPlace = { x: bounds.x, y: bounds.y + bounds.height - 208 };
-  };
-  petWindow.on("close", remember);
-  petWindow.on("hide", () => { remember(); petVoice.cancel("companion"); });
-  /* A renderer that is gone cannot turn click-through off again, so a fresh one starts clickable. */
-  const clickable = () => { if (petWindow && !petWindow.isDestroyed()) petWindow.setIgnoreMouseEvents(false); };
-  petWindow.webContents.on("render-process-gone", () => { clickable(); petVoice.cancel("companion"); });
-  petWindow.webContents.on("did-start-navigation", () => { clickable(); petVoice.cancel("companion"); });
-
-  const rendererURL = process.env.ELECTRON_RENDERER_URL;
-  if (rendererURL) void petWindow.loadURL(`${rendererURL}#pet`);
-  else void petWindow.loadFile(path.join(__dirname, "../renderer/index.html"), { hash: "pet" });
-}
-
-function closePetWindow(): void {
-  if (petWindow && !petWindow.isDestroyed()) petWindow.close();
-  petWindow = undefined;
-}
-
-export function isPetOpen(): boolean {
-  return Boolean(petWindow && !petWindow.isDestroyed());
-}
+const dictation = new DictationHelper(app.isPackaged ? path.join(process.resourcesPath, "capsule-voice") : path.join(__dirname, "../../native/capsule-voice"));
 
 export const browserTarget: BrowserTarget = {
   contents: () => {
@@ -397,7 +301,7 @@ export const browserTarget: BrowserTarget = {
       const ready = (contents: Electron.WebContents) => { clearTimeout(timer); browserReady.delete(ready); resolve(contents); };
       const timer = setTimeout(() => { browserReady.delete(ready); reject(new Error("The Browser panel did not become ready. Open it and retry.")); }, 10_000);
       browserReady.set(ready, owner);
-      send(IPC_EVENTS.state, { command: "open-browser", url, threadId: owner });
+      desktopEvents.toWindow(IPC_EVENTS.state, { command: "open-browser", url, threadId: owner });
     });
   },
 };
@@ -409,8 +313,15 @@ const browserAccess = new BrowserAccess(browserTarget, (owner, harnessId) => bac
   const now = Date.now();
   if (now - (browserAsks.get(owner) ?? 0) < 30_000) return;
   browserAsks.set(owner, now);
-  send(IPC_EVENTS.state, { command: "browser-access-requested", threadId: owner });
+  // Only this computer can grant it, so only this computer is asked.
+  desktopEvents.toWindow(IPC_EVENTS.state, { command: "browser-access-requested", threadId: owner });
 });
+
+/** The window's document is gone, and its Browser panel with it: nothing is left showing the grant. */
+function endBrowserSession(): void {
+  browserViewId = undefined;
+  browserAccess.reset();
+}
 
 function userDataDir(): string {
   const dir = path.join(app.getPath("userData"), "state");
@@ -639,7 +550,7 @@ let paintedBackground: string | undefined;
 
 function saveWindowState(window: BrowserWindow): void {
   if (window.isDestroyed() || window.isMinimized() || window.isFullScreen()) return;
-  const maximized = window.isMaximized();
+  const maximized = window.isMaximized() || firstShow.isPending(window);
   // Its normal frame, not the maximised one: unmaximising has to land
   // somewhere.
   const bounds = maximized ? window.getNormalBounds() : window.getBounds();
@@ -660,7 +571,7 @@ function saveWindowState(window: BrowserWindow): void {
 
 function reloadWorkspace(window: BrowserWindow): void {
   if (window.isDestroyed()) return;
-  rendererReady = false;
+  windowCommands.ready = false;
   // A rebuild can replace the assets referenced by the cached document.
   // Only refresh the workspace, leaving the browser partition intact.
   window.webContents.reloadIgnoringCache();
@@ -703,10 +614,10 @@ function createWindow(): BrowserWindow {
      * The colour the app painted last time, when it is known. The palette is a
      * setting that only the renderer can resolve, and it does so several
      * frames after this window has already drawn itself — so guessing from the
-     * system theme alone opened a #0a0a0a window in front of a #181818 app.
+     * system theme alone opened a default-coloured window in front of an app with its own background.
      */
     backgroundColor:
-      saved?.background ?? (nativeTheme.shouldUseDarkColors ? "#0a0a0a" : "#f4f4f1"),
+      saved?.background ?? (nativeTheme.shouldUseDarkColors ? "#1a1917" : "#f8f7f4"),
     // Shown once it has something to show: a window that appears before its
     // first paint is a flash of empty chrome no matter what colour it is.
     show: false,
@@ -789,7 +700,21 @@ function createWindow(): BrowserWindow {
   });
   window.webContents.on("render-process-gone", (_event, details) => {
     console.error("Renderer process gone", details);
+    // Commands wait for the replacement instead of going to a dead page.
+    windowCommands.ready = false;
     stopAllTerminals();
+    endBrowserSession();
+    if (shutdown.started || window.isDestroyed()) return;
+    const step = rendererRecovery.gone(details.reason);
+    if (step === "reload") setImmediate(() => reloadWorkspace(window));
+    if (step === "ask") void dialog.showMessageBox(window, {
+      type: "error",
+      buttons: ["Reload", "Not now"],
+      defaultId: 0,
+      cancelId: 1,
+      message: "Capsule's window stopped working again.",
+      detail: "Your conversations are saved, and agents keep running. Reload to continue, or use View > Reload later.",
+    }).then(({ response }) => { if (response === 0) reloadWorkspace(window); }, () => undefined);
   });
   /*
    * Shells belong to the renderer that started them; only it knows their ids.
@@ -801,10 +726,10 @@ function createWindow(): BrowserWindow {
   // Reload keeps the BrowserWindow but replaces its IPC listeners. Queue
   // deep links again until the replacement workspace has actually painted.
   window.webContents.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => {
-    if (isMainFrame && !isSameDocument) rendererReady = false;
+    if (isMainFrame && !isSameDocument) windowCommands.ready = false;
   });
-  window.webContents.on("did-navigate", () => stopAllTerminals());
-  window.on("closed", stopAllTerminals);
+  window.webContents.on("did-navigate", () => { stopAllTerminals(); endBrowserSession(); });
+  window.on("closed", () => { stopAllTerminals(); endBrowserSession(); });
   /* macOS "swipe between pages" with three fingers: left goes back, as in a browser. Two-finger swipes stay wheel events for the sidebar. */
   window.on("swipe", (_event, direction) => {
     if (direction === "left" || direction === "right") window.webContents.send(IPC_EVENTS.state, { command: direction === "left" ? "history-back" : "history-forward" });
@@ -846,7 +771,7 @@ function createWindow(): BrowserWindow {
    * seemed to do on every start. The renderer says when it has painted, and
    * these are the fallbacks for when it cannot.
    */
-  if (saved?.maximized) window.maximize();
+  if (saved?.maximized) firstShow.maximizeWhenShown(window);
 
   let saveTimer: NodeJS.Timeout | undefined;
   const rememberBounds = () => {
@@ -863,7 +788,7 @@ function createWindow(): BrowserWindow {
   });
 
   const showWhenPainted = () => {
-    if (startup.canOpenWindow && !window.isDestroyed() && !window.isVisible()) window.show();
+    if (startup.canOpenWindow && !window.isDestroyed() && !window.isVisible()) firstShow.show(window);
   };
   // The renderer signals rendererReady once React has settled data and completed two
   // animation frames. If the renderer crashes or fails to signal, fallback after 1500ms.
@@ -1099,14 +1024,7 @@ function stopAllTerminals(): void {
 }
 
 function send(channel: string, payload: unknown): void {
-  desktopWindow.send(channel, payload);
-  for (const listener of remoteListeners) {
-    try {
-      listener(channel, payload);
-    } catch {
-      // A dead socket must not stop the window from being updated.
-    }
-  }
+  desktopEvents.broadcast(channel, payload);
 }
 
 function windowFocused(): boolean {
@@ -1118,10 +1036,7 @@ function requestAttention(): void {
   if (windowFocused()) return;
   if (process.platform === "darwin" && app.dock) app.dock.bounce("informational");
   const window = desktopWindow.current;
-  if (process.platform === "win32" && window && !window.isDestroyed()) {
-    window.flashFrame(true);
-    window.once("focus", () => { if (!window.isDestroyed()) window.flashFrame(false); });
-  }
+  if (process.platform === "win32" && window) flashUntilFocused(window);
 }
 
 const desktopNotices = new DesktopNotices({
@@ -1192,19 +1107,7 @@ function refreshDockBadge(): void {
 }
 
 function desktopHasWork(): boolean {
-  if (!engine) return false;
-  const liveRun = engine
-    .listRuns()
-    .some((run) => ["running", "waiting", "approval_required"].includes(run.status));
-  if (liveRun) return true;
-  return engine
-    .listSessions()
-    .some(
-      (session) =>
-        session.harnessState === "spawning" ||
-        session.harnessState === "running" ||
-        session.harnessState === "waiting",
-    );
+  return engine ? agentsAtWork(engine.listRuns(), engine.listSessions()) : false;
 }
 
 function applyKeepAwake(settings?: CapsuleSettings): void {
@@ -1278,6 +1181,12 @@ const remoteAccess = new RemoteAccessLifecycle<RemoteServerHandle>(
     return fixed ? start(fixed) : startOnRememberedPort(path.join(app.getPath("userData"), "state", "remote-port"), start);
   },
   () => send(IPC_EVENTS.state, { command: "remote-updated" }),
+  () => {
+    const phones = phoneSessionFile(path.join(app.getPath("userData"), "remote"));
+    phones.clear();
+    // Off promises every pairing has ended, so a file that would bring one back is an error to show.
+    if (phones.load().length > 0) throw new Error("Remote access is off, but the paired phones could not be forgotten. Turn it on and off again to retry.");
+  },
 );
 
 /* Export, share links and presence: share-ipc connects them; share-scope says what a link may read. */
@@ -1342,15 +1251,6 @@ function remotePort(value?: string): number | undefined {
   return port;
 }
 
-async function applyRemoteAccess(reach: RemoteAccess): Promise<void> {
-  const wasOn = remoteAccess.reach !== "off";
-  await remoteAccess.set(reach);
-  // Turning access off forgets every paired device, phones included. Starting
-  // up with it off is not a change: that must not wipe phones paired while a
-  // `--remote` launch had it on.
-  if (reach === "off" && wasOn) phoneSessionFile(path.join(app.getPath("userData"), "remote")).clear();
-}
-
 /*
  * The same handlers the window calls, recorded as they are registered. A
  * separate table for the remote path would be a second definition of what
@@ -1380,7 +1280,7 @@ async function forwardToHandler(channel: string, args: unknown[]): Promise<unkno
 async function announceRemoteAccess(): Promise<void> {
   const reach = remoteReachFromArgs(process.argv, process.env);
   if (!reach || reach === "off") return;
-  await applyRemoteAccess(reach);
+  await remoteAccess.set(reach);
   const remote = remoteAccess.handle;
   if (!remote) {
     console.error(`Capsule could not start reading from another device: ${remoteAccess.error ?? "unknown"}`);
@@ -1406,8 +1306,6 @@ async function announceRemoteAccess(): Promise<void> {
     });
   }
 }
-
-const remoteListeners = new Set<(event: string, payload: unknown) => void>();
 
 /*
  * A phone's photo or text file. Arguments are already rebuilt and capped by
@@ -1439,15 +1337,13 @@ async function saveRemoteUpload(sessionId: string, name: string, mimeType: strin
 }
 
 function requireRemoteThread(sessionId: string): void {
-  if (!engine?.repos.getSession(sessionId)) throw new Error("That thread isn't on this computer.");
+  if (!engine?.repos.getSession(sessionId)) throw new Error("That conversation isn't on this computer.");
 }
 
 function subscribeRemote(emit: (event: string, payload: unknown) => void): () => void {
-  const forward = (event: string, payload: unknown) => {
+  return desktopEvents.subscribe((event, payload) => {
     if (isRemoteEvent(event)) emit(event, payload);
-  };
-  remoteListeners.add(forward);
-  return () => remoteListeners.delete(forward);
+  });
 }
 
 function registerIpc(): void {
@@ -1530,9 +1426,6 @@ function registerIpc(): void {
   handle(IPC_CHANNELS.cloneRepository, (input) =>
     requireEngine().cloneRepository(input as Parameters<CapsuleEngine["cloneRepository"]>[0]),
   );
-  handleArgs(IPC_CHANNELS.getProject, [id], (projectId: string) =>
-    requireEngine().getProject(projectId),
-  );
   handle(IPC_CHANNELS.listAgents, () => requireEngine().listAgents());
   // The open project too: a skill checked into it is only reachable when the
   // list knows which project is open.
@@ -1607,9 +1500,6 @@ function registerIpc(): void {
   handle(IPC_CHANNELS.sendMessage, (input) =>
     requireEngine().sendMessage(input as Parameters<CapsuleEngine["sendMessage"]>[0], "person"),
   );
-  handle(IPC_CHANNELS.startRun, (input) =>
-    requireEngine().sendMessage(input as Parameters<CapsuleEngine["sendMessage"]>[0], "person"),
-  );
   handleArgs(IPC_CHANNELS.stopRun, [id], (runId: string) => requireEngine().stopRun(runId));
   handleArgs(IPC_CHANNELS.forceStopRun, [id], (runId: string) => requireEngine().forceStopRun(runId));
   handleArgs(IPC_CHANNELS.getRun, [id], (runId: string) => requireEngine().getRun(runId));
@@ -1637,14 +1527,6 @@ function registerIpc(): void {
     requireEngine().readFile(
       String(projectId),
       String(relative),
-      root ? String(root) : undefined,
-    ),
-  );
-  handle(IPC_CHANNELS.readFileVersioned, (projectId, relative, root) =>
-    requireEngine().readFileVersioned(
-      String(projectId),
-      String(relative),
-      8_000,
       root ? String(root) : undefined,
     ),
   );
@@ -1688,7 +1570,8 @@ function registerIpc(): void {
     return { id, pid, cwd };
   });
   handle(IPC_CHANNELS.terminalInput, (id, data) => {
-    requireEngine().assertLocalCommandsAllowed();
+    // The folder's own project can be stricter than the workspace. A sign-in terminal has no project.
+    requireEngine().assertLocalCommandsAllowed(terminalFolders.get(String(id)));
     terminals.get(String(id))?.write(String(data));
     return true;
   });
@@ -1726,7 +1609,10 @@ function registerIpc(): void {
   handle(IPC_CHANNELS.connectGateway, (url) =>
     requireEngine().connectGateway(url ? String(url) : undefined),
   );
-  handle(IPC_CHANNELS.disconnectGateway, () => requireEngine().disconnectGateway());
+  handle(IPC_CHANNELS.disconnectGateway, () => {
+    gatewayWake.disconnected();
+    return requireEngine().disconnectGateway();
+  });
   handle(IPC_CHANNELS.getSettings, () => requireEngine().getSettings());
   handle(IPC_CHANNELS.updateSettings, async (patch) => {
     const next = await requireEngine().updateSettings(patch as never);
@@ -1770,7 +1656,6 @@ function registerIpc(): void {
         : [],
     )),
   );
-  handle(IPC_CHANNELS.regenerateTitle, (id) => requireEngine().regenerateTitle(String(id)));
   handle(IPC_CHANNELS.setPermissionProfile, (id, profile) =>
     requireEngine().setPermissionProfile(String(id), profile as never),
   );
@@ -1870,11 +1755,12 @@ function registerIpc(): void {
       input as { title?: string; body?: string; sessionId?: string; } | undefined,
     ),
   );
-  handle(IPC_CHANNELS.gitMergePullRequest, (projectId, sessionId, target) =>
+  handle(IPC_CHANNELS.gitMergePullRequest, (projectId, sessionId, target, headCommit) =>
     requireEngine().gitMergePullRequest(
       String(projectId),
       sessionId ? String(sessionId) : undefined,
       target ? String(target) : undefined,
+      headCommit ? String(headCommit) : undefined,
     ),
   );
   handle(IPC_CHANNELS.gitMergePullRequestStack, (projectId, action, sessionId) =>
@@ -1908,12 +1794,7 @@ function registerIpc(): void {
   handle(IPC_CHANNELS.attachSimulator, async (threadId, udid) => (await import("./simulator.js")).attachSimulator(threadId, udid));
   handle(IPC_CHANNELS.openPath, async (target) => {
     const location = String(target);
-    if (!location) return;
-    if (/^https?:\/\//i.test(location)) {
-      await shell.openExternal(location);
-      return;
-    }
-    await shell.openPath(location);
+    await openLocation(location, shell);
   });
   /*
    * Open in: the list reads what the system reports; opening resolves the
@@ -1987,39 +1868,8 @@ function registerIpc(): void {
    * when the pane closes — a stale id would let a tool drive a page nobody is
    * looking at.
    */
-  handle(IPC_CHANNELS.togglePet, (visible) => {
-    const wanted = typeof visible === "boolean" ? visible : !isPetOpen();
-    if (wanted) openPetWindow();
-    else closePetWindow();
-    return wanted;
-  });
-  handle(IPC_CHANNELS.getPetState, () => {
-    const engine = requireEngine();
-    // Historical failures must not overshadow a newer turn. Fetch state only,
-    // never deserialize every historical prompt/result just to animate a pet.
-    return { visible: isPetOpen(), summary: summariseAttention({ sessions: engine.listSessions(), runs: engine.listLatestRunStates() }) };
-  });
-  // Voice is local to the companion. These handlers are deliberately absent
-  // from the remote handler map, including for paired viewers with write access.
-  const voiceHandler = (channel: string, action: () => unknown, focused = false) => ipcMain.handle(channel, (event) => {
-    if (shutdown.started || !petWindow || petWindow.isDestroyed() || event.sender !== petWindow.webContents || event.senderFrame !== petWindow.webContents.mainFrame) throw new Error("Voice is available only from the companion.");
-    if (focused && (!petWindow.isVisible() || !petWindow.isFocused())) throw new Error("Focus the companion to use voice.");
-    return action();
-  });
-  /* A read of what the Mac supports, so Settings › Voice may ask too; it never opens the microphone. */
-  ipcMain.handle(IPC_CHANNELS.getPetVoiceStatus, (event) => {
-    const frames = [petWindow, desktopWindow.current].filter((window): window is BrowserWindow => Boolean(window && !window.isDestroyed()))
-      .map((window) => window.webContents.mainFrame);
-    if (shutdown.started || !event.senderFrame || !frames.includes(event.senderFrame)) throw new Error("Voice status is available only in Capsule's own windows.");
-    return petVoice.status();
-  });
-  voiceHandler(IPC_CHANNELS.listenPetCommand, () => petVoice.listen(() => {
-    if (petWindow && !petWindow.isDestroyed()) petWindow.webContents.send(IPC_EVENTS.petVoice, { phase: "listening" });
-  }), true);
-  voiceHandler(IPC_CHANNELS.finishPetCommand, () => petVoice.finish("companion"));
-  voiceHandler(IPC_CHANNELS.cancelPetVoice, () => petVoice.cancel("companion"));
   /*
-   * Composer dictation. Like companion voice these stay out of the remote
+   * Composer dictation. These stay out of the remote
    * handler map: only the desktop window's own frame may start the microphone,
    * and partial text goes back to that frame alone.
    */
@@ -2028,19 +1878,21 @@ function registerIpc(): void {
     if (shutdown.started || !window || window.isDestroyed() || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) throw new Error("Dictation is available only in the desktop window.");
     return action(event.sender, ...args);
   });
+  /* A read of what the Mac supports; it never opens the microphone. */
+  dictationHandler(IPC_CHANNELS.getDictationStatus, () => dictation.status());
   dictationHandler(IPC_CHANNELS.startDictation, (sender) => {
-    const release = () => petVoice.cancel("dictation");
+    const release = () => dictation.cancel();
     sender.once("did-start-navigation", release);
     sender.once("render-process-gone", release);
     sender.once("destroyed", release);
-    return petVoice.dictate((payload) => { if (!sender.isDestroyed()) sender.send(IPC_EVENTS.dictation, payload); }).finally(() => {
+    return dictation.dictate((payload) => { if (!sender.isDestroyed()) sender.send(IPC_EVENTS.dictation, payload); }).finally(() => {
       sender.off("did-start-navigation", release);
       sender.off("render-process-gone", release);
       sender.off("destroyed", release);
     });
   });
-  dictationHandler(IPC_CHANNELS.finishDictation, () => petVoice.finish("dictation"));
-  dictationHandler(IPC_CHANNELS.cancelDictation, () => petVoice.cancel("dictation"));
+  dictationHandler(IPC_CHANNELS.finishDictation, () => dictation.finish());
+  dictationHandler(IPC_CHANNELS.cancelDictation, () => dictation.cancel());
   dictationHandler(IPC_CHANNELS.openDictationSettings, (_sender, pane) => {
     if (process.platform !== "darwin") return;
     const target = pane === "microphone" ? "com.apple.preference.security?Privacy_Microphone"
@@ -2049,33 +1901,6 @@ function registerIpc(): void {
       : undefined;
     if (!target) throw new Error("Unknown settings pane.");
     return shell.openExternal(`x-apple.systempreferences:${target}`);
-  });
-  voiceHandler(IPC_CHANNELS.speakPetStatus, () => {
-    const engine = requireEngine();
-    return petVoice.speak(summariseAttention({ sessions: engine.listSessions(), runs: engine.listLatestRunStates() }));
-  });
-  /*
-   * Local to the companion's own frame, like voice, and absent from the remote
-   * handler map: a paired viewer has no window to click through.
-   */
-  ipcMain.handle(IPC_CHANNELS.setPetPassthrough, (event, passthrough) => {
-    if (typeof passthrough !== "boolean") throw new Error("Invalid companion passthrough.");
-    if (!petWindow || petWindow.isDestroyed() || event.sender !== petWindow.webContents || event.senderFrame !== petWindow.webContents.mainFrame) return;
-    petWindow.setIgnoreMouseEvents(passthrough, { forward: true });
-  });
-  handle(IPC_CHANNELS.setPetExpanded, (expanded) => {
-    if (typeof expanded !== "boolean") throw new Error("Invalid companion layout.");
-    if (!petWindow || petWindow.isDestroyed()) return;
-    const bounds = petWindow.getBounds();
-    const area = screen.getDisplayMatching(bounds).workArea;
-    const height = Math.min(expanded ? 520 : 208, area.height);
-    petWindow.setBounds({ ...bounds, height, x: Math.max(area.x, Math.min(bounds.x, area.x + area.width - bounds.width)), y: Math.max(area.y, Math.min(bounds.y + bounds.height - height, area.y + area.height - height)) });
-  });
-  /* Opened from the pet, which is a different window and cannot route itself. */
-  handle(IPC_CHANNELS.focusSession, (sessionId) => {
-    if (typeof sessionId !== "string" || !sessionId) return false;
-    commandWindow({ command: "open-session", sessionId });
-    return true;
   });
   handle(IPC_CHANNELS.registerBrowserView, (webContentsId, threadId, domReady) => {
     if (webContentsId !== undefined && (typeof webContentsId !== "number" || !browserGuestIds.has(webContentsId))) {
@@ -2091,7 +1916,7 @@ function registerIpc(): void {
   });
   handle(IPC_CHANNELS.setBrowserControl, (threadId, allowed) => {
     if (typeof threadId !== "string" || typeof allowed !== "boolean") throw new Error("Invalid browser control request.");
-    if (allowed && backgroundBrowsers.has(threadId)) throw new Error("This thread has a background page. Expand Background page to manage its agent access, or close it before controlling the visible page.");
+    if (allowed && backgroundBrowsers.has(threadId)) throw new Error("This conversation has a background page. Expand Background page to manage its agent access, or close it before controlling the visible page.");
     browserAccess.allow(threadId, allowed);
   });
   handle(IPC_CHANNELS.controlBackgroundBrowser, (owner, command) => {
@@ -2101,7 +1926,7 @@ function registerIpc(): void {
     if (!thread) throw new Error("Select an active conversation first.");
     if ((command as { kind?: unknown; allowed?: unknown }).kind === "agent" && (command as { allowed?: unknown }).allowed === true
       && (!thread.harnessId || !isDirectSessionKey(thread.openclawSessionKey))) {
-      throw new Error("Start a direct agent in this thread before allowing background control.");
+      throw new Error("Start a direct agent in this conversation before allowing background control.");
     }
     browserAccess.revoke(owner);
     return backgroundBrowsers.control(owner, command as import("@capsule/shared").BackgroundBrowserCommand, thread.harnessId);
@@ -2259,7 +2084,6 @@ function registerIpc(): void {
   handleArgs(IPC_CHANNELS.automationsSetEnabled, [automationEnabledInput], (input: import("@capsule/shared").AutomationEnabledInput) => requireEngine().setAutomationEnabled(input));
   handleArgs(IPC_CHANNELS.automationsDismissMissed, [automationKeyInput], (input: import("@capsule/shared").AutomationKeyInput) => requireEngine().dismissMissedAutomation(input));
   handleArgs(IPC_CHANNELS.automationsCreate, [automationCreateInput], (input: import("@capsule/shared").AutomationCreateInput) => requireEngine().createAutomation(input));
-  handleArgs(IPC_CHANNELS.sessionsMarkRead, [id], (sessionId: string) => requireEngine().markSessionRead(sessionId));
   // A folder or zip is picked here, so the renderer never names a path to read.
   handleArgs(IPC_CHANNELS.pluginsInspect, [pluginsInspectInput], async (input: import("@capsule/shared").PluginsInspectInput) => {
     if (input.from === "git") return requireEngine().inspectPlugin({ kind: "git", url: input.url! });
@@ -2407,21 +2231,11 @@ function registerIpc(): void {
     revokeShareLink: IPC_CHANNELS.revokeShareLink,
     threadPresence: IPC_CHANNELS.threadPresence,
   }, shareContext);
-  handle(IPC_CHANNELS.rendererReady, async (surface) => {
-    /*
-     * The renderer says which window it is, because the two are the same
-     * bundle. The pet reveals itself without taking focus — it is an
-     * indicator, not somewhere to go.
-     */
-    if (surface === "pet") {
-      if (petWindow && !petWindow.isDestroyed() && !petWindow.isVisible()) petWindow.showInactive();
-      return true;
-    }
+  handle(IPC_CHANNELS.rendererReady, async () => {
     const mainWindow = desktopWindow.current;
-    if (mainWindow && !mainWindow.isVisible()) mainWindow.show();
+    if (mainWindow && !mainWindow.isVisible()) firstShow.show(mainWindow);
     mainWindow?.webContents.invalidate();
-    rendererReady = true;
-    deliverDeepLink();
+    windowCommands.rendererReady();
     if (process.env.CAPSULE_SMOKE_TEST) {
       console.log("capsule: workspace ready");
       if (mainWindow && !smokeWindowReloaded) {
@@ -2445,14 +2259,14 @@ function registerIpc(): void {
             const listener = (channel: string, value: unknown) => {
               if (channel === IPC_EVENTS.state && value === payload) delivered = true;
             };
-            remoteListeners.add(listener);
+            const unsubscribe = desktopEvents.subscribe(listener);
             try {
               requireEngine().events.emit("state", payload);
               reportFullscreen();
               if (windowFocused()) throw new Error("Closed window still has focus");
               if (!delivered) throw new Error("Closed window blocked remote events");
             } finally {
-              remoteListeners.delete(listener);
+              unsubscribe();
             }
             console.log("capsule: closed-window events delivered");
             revealWindow();
@@ -2553,14 +2367,6 @@ function registerIpc(): void {
   handleArgs(IPC_CHANNELS.compareThreadGroup, [id], (groupId: string) => requireEngine().compareThreadGroup(groupId));
   handleArgs(IPC_CHANNELS.keepCandidate, [id, id], (groupId: string, sessionId: string) => requireEngine().keepCandidate(groupId, sessionId));
   handleArgs(IPC_CHANNELS.setAsideCandidates, [id], (groupId: string) => requireEngine().setAsideCandidates(groupId));
-  handle(IPC_CHANNELS.rateRun, (runId, value) => {
-    const channel = IPC_CHANNELS.rateRun;
-    const rating = readRatingValue(value);
-    if (rating === undefined) throw new Error("A rating is thumbs up, thumbs down or none.");
-    return requireEngine().rateRun(id(runId, channel, 0), rating);
-  });
-  handleArgs(IPC_CHANNELS.runRatings, [id], (sessionId: string) => requireEngine().runRatings(sessionId));
-  handle(IPC_CHANNELS.resultsLeaderboard, () => requireEngine().resultsLeaderboard());
   handleArgs(IPC_CHANNELS.searchSkillCatalog, [str, optBool], (query: string, refresh: boolean) =>
     requireEngine().searchSkillCatalog(query, refresh),
   );
@@ -2596,7 +2402,10 @@ function registerIpc(): void {
 
 function bindEngineEvents(): void {
   if (!engine) return;
-  engine.events.on("connection", (status) => send(IPC_EVENTS.connection, status));
+  engine.events.on("connection", (status) => {
+    gatewayWake.observe(status);
+    send(IPC_EVENTS.connection, status);
+  });
   engine.events.on("run", (run: Run) => {
     analytics?.observeRun(run, () => engine?.repos.getSession(run.sessionId));
     send(IPC_EVENTS.run, run);
@@ -2614,6 +2423,7 @@ function bindEngineEvents(): void {
     // Read, settle and snooze change what is waiting; settings may turn the badge off.
     const command = payload?.command;
     if (command === "sessions-updated" || command === "settings-updated" || command === "config-updated") { refreshDockBadge(); refreshTrayAttention(); }
+    if (command === "harness-updated") applyKeepAwake(engine?.getSettings());
     if (command === "sessions-updated") desktopNotices.viewed((sessionId) => engine?.repos.getSession(sessionId)?.lastViewedAt);
     if (command === "config-updated") void applyDesktopSettings(engine?.getSettings());
   });
@@ -2639,128 +2449,18 @@ function applyLaunchAtLogin(enabled: boolean): void {
 }
 
 function createMenu(): void {
-  const openSettings = () => send(IPC_EVENTS.state, { command: "settings" });
-  const openAbout = () => send(IPC_EVENTS.state, { command: "about" });
-  const restartItem: Electron.MenuItemConstructorOptions = {
-    label: safeMode ? "Restart Normally" : "Restart Without Customizations",
-    click: () => restartWithSafeMode(!safeMode),
-  };
-  const mac = process.platform === "darwin";
-  const template: Electron.MenuItemConstructorOptions[] = [
-    ...(mac
-      ? [
-          {
-            label: app.name,
-            submenu: [
-              {
-                label: "About Capsule",
-                click: openAbout,
-              },
-              { type: "separator" as const },
-              {
-                label: "Settings…",
-                accelerator: "CommandOrControl+,",
-                click: openSettings,
-              },
-              restartItem,
-              { type: "separator" as const },
-              { role: "services" as const },
-              { type: "separator" as const },
-              { role: "hide" as const },
-              { role: "hideOthers" as const },
-              { role: "unhide" as const },
-              { type: "separator" as const },
-              { role: "quit" as const },
-            ],
-          },
-        ]
-      : []),
-    {
-      label: "File",
-      submenu: [
-        {
-          label: "New Task",
-          accelerator: "CommandOrControl+N",
-          click: () => commandWindow({ command: "new-task" }),
-        },
-        {
-          label: "Open Folder…",
-          accelerator: "CommandOrControl+O",
-          click: () => commandWindow({ command: "open-folder" }),
-        },
-        {
-          label: "Open Files…",
-          accelerator: "CommandOrControl+Shift+O",
-          click: () => commandWindow({ command: "open-files" }),
-        },
-        {
-          label: "New Project from Folder…",
-          accelerator: "CommandOrControl+Shift+N",
-          click: () => commandWindow({ command: "new-project" }),
-        },
-        ...(!mac
-          ? [
-              { type: "separator" as const },
-              {
-                label: "Settings…",
-                accelerator: "CommandOrControl+,",
-                click: openSettings,
-              },
-              restartItem,
-            ]
-          : []),
-        { role: "close" },
-      ],
+  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate({
+    mac: process.platform === "darwin",
+    appName: app.name,
+    safeMode,
+    command: commandWindow,
+    restart: restartWithSafeMode,
+    reload: () => {
+      const window = desktopWindow.current;
+      if (window) reloadWorkspace(window);
     },
-    { role: "editMenu" },
-    {
-      label: "View",
-      submenu: [
-        {
-          label: "Command Palette",
-          accelerator: "CommandOrControl+K",
-          click: () => commandWindow({ command: "palette" }),
-        },
-        {
-          label: "Skills",
-          accelerator: "CommandOrControl+Shift+S",
-          click: () => commandWindow({ command: "skills" }),
-        },
-        {
-          label: "Runtimes",
-          accelerator: "CommandOrControl+Shift+R",
-          click: () => commandWindow({ command: "harness" }),
-        },
-        { type: "separator" },
-        {
-          label: "Reload",
-          accelerator: "CommandOrControl+R",
-          click: () => {
-            const window = desktopWindow.current;
-            if (window) reloadWorkspace(window);
-          },
-        },
-        { role: "toggleDevTools" },
-        { type: "separator" },
-        { role: "togglefullscreen" },
-      ],
-    },
-    { role: "windowMenu" },
-    {
-      role: "help",
-      submenu: [
-        {
-          label: "About Capsule",
-          click: openAbout,
-        },
-        {
-          label: "Explore skills.sh",
-          click: () => void shell.openExternal("https://skills.sh"),
-        },
-      ],
-    },
-  ];
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+    openUrl: (url) => void shell.openExternal(url),
+  })));
 }
 
 function createTray(): void {
@@ -2797,11 +2497,6 @@ function trayAction(action: TrayAction): void {
     case "show": revealWindow(); break;
     case "settings": commandWindow({ command: "settings" }); break;
     case "quit": app.quit(); break;
-    case "companion":
-      if (action.open) openPetWindow();
-      else closePetWindow();
-      buildTrayMenu();
-      break;
   }
 }
 
@@ -2810,7 +2505,6 @@ function toElectronMenu(items: TrayMenuItem[]): Electron.MenuItemConstructorOpti
     label: item.label,
     sublabel: item.sublabel,
     type: item.type === "submenu" ? undefined : item.type,
-    checked: item.checked,
     enabled: item.enabled,
     accelerator: item.accelerator,
     // The shortcuts belong to the window; the menu only shows them.
@@ -2825,7 +2519,7 @@ function buildTrayMenu(): void {
   try {
     let input: TrayMenuInput = {
       summary: { items: [], counts: { "needs-input": 0, blocked: 0, ready: 0, running: 0 } },
-      sessions: [], latestRuns: [], projectNames: new Map(), companionOpen: isPetOpen(), canOpenWindow: startup.canOpenWindow,
+      sessions: [], latestRuns: [], projectNames: new Map(), canOpenWindow: startup.canOpenWindow,
     };
     // The menu must open whatever the engine is doing.
     try {
@@ -2970,7 +2664,10 @@ async function startEngineOnce(): Promise<void> {
   await applyDesktopSettings(engine.getSettings());
   if (shutdown.started) return;
   scheduleUpdateCheck();
-  send(IPC_EVENTS.connection, await engine.getStatus());
+  // The first connection was made before anything listened for it.
+  const status = await engine.getStatus();
+  gatewayWake.observe(status);
+  send(IPC_EVENTS.connection, status);
 }
 
 
@@ -2982,22 +2679,11 @@ async function startEngineOnce(): Promise<void> {
  * for anything the menu cannot — and an unknown one just brings the window
  * forward rather than failing silently.
  */
-const APP_SCHEME = "capsule";
 const ownsProfile = app.requestSingleInstanceLock();
 const startup = new Startup(ownsProfile);
-/*
- * A command for the window that waits until it can be heard. Once the main
- * window closed, tray, menu and pet actions sent to nobody and showed nothing;
- * they now reopen it and the command lands when the new renderer is ready.
- */
-let pendingCommand: { command: string; [key: string]: unknown } | undefined;
-
 function commandWindow(payload: { command: string; [key: string]: unknown }): void {
-  pendingCommand = payload;
-  revealWindow();
-  deliverDeepLink();
+  windowCommands.run(payload);
 }
-let rendererReady = false;
 let smokeWindowReloaded = false;
 let smokeWindowReopened = false;
 
@@ -3005,37 +2691,23 @@ function revealWindow(): void {
   if (!startup.canOpenWindow) return;
   const mainWindow = desktopWindow.current;
   if (!mainWindow) {
-    rendererReady = false;
+    windowCommands.ready = false;
     desktopWindow.current = createWindow();
     return;
   }
+  // A page that stopped cannot show or do what was asked for.
+  if (mainWindow.webContents.isCrashed()) reloadWorkspace(mainWindow);
   if (mainWindow.isMinimized()) mainWindow.restore();
-  mainWindow.show();
+  firstShow.show(mainWindow);
   mainWindow.focus();
 }
 
 function handleDeepLink(raw: string): void {
   if (!ownsProfile || shutdown.started) return;
-  let parsed: URL;
-  try {
-    parsed = new URL(raw);
-  } catch {
-    return;
-  }
-  if (parsed.protocol !== `${APP_SCHEME}:`) return;
-  // `capsule://settings`, `capsule://skills`, and so on: the same commands the
-  // menu sends, named the same way.
-  const route = (parsed.hostname || parsed.pathname.replace(/^\/+/, "")).toLowerCase();
-  const allowed = ["settings", "skills", "approvals", "runs", "harness", "palette", "about"];
-  if (allowed.includes(route)) pendingCommand = { command: route };
-  revealWindow();
-  deliverDeepLink();
-}
-
-function deliverDeepLink(): void {
-  if (!startup.canOpenWindow || !rendererReady || !pendingCommand) return;
-  send(IPC_EVENTS.state, pendingCommand);
-  pendingCommand = undefined;
+  const link = readAppLink(raw);
+  if (!link) return;
+  if (link.command) commandWindow(link.command);
+  else revealWindow();
 }
 
 /*
@@ -3074,7 +2746,7 @@ app.whenReady().then(() => startup.run(async () => {
   augmentPath();
   applyDockIcon();
   registerIpc();
-  powerMonitor.on("suspend", () => petVoice.cancel());
+  powerMonitor.on("suspend", () => { dictation.stopAll(); gatewayWake.suspend(); });
   // Started before the window so the renderer's first calls have a promise to
   // wait on, and awaited after so the window still appears while it opens.
   const starting = startEngine();
@@ -3084,17 +2756,11 @@ app.whenReady().then(() => startup.run(async () => {
   desktopWindow.current = createWindow();
   const launchLink = process.argv.find((arg) => arg.startsWith(`${APP_SCHEME}://`));
   if (launchLink) handleDeepLink(launchLink);
-  try {
-    await starting;
-  } catch (error) {
-    console.error("Capsule engine failed to start", error);
-  }
-  if (shutdown.started) return;
-  await announceRemoteAccess();
-
+  // Before the engine has opened: closing the window during a slow start must
+  // not leave a Dock icon that does nothing.
   app.on("activate", () => {
-    // Companions and hidden browser pages are not the workspace window.
-    revealWindow();
+    // Hidden browser pages are not the workspace window.
+    if (revealOnActivate(desktopWindow.current, windowCommands.ready)) revealWindow();
   });
 
   /*
@@ -3106,10 +2772,11 @@ app.whenReady().then(() => startup.run(async () => {
   powerMonitor.on("resume", () => {
     void (async () => {
       try {
-        if (shutdown.started) return;
+        if (shutdown.started || !gatewayWake.shouldReconnect) return;
         const status = await engine?.getStatus();
         if (!status || status.state === "connected") return;
-        if (!engine?.getSettings().gatewayUrl) return;
+        // Disconnect may have been pressed while the status was read.
+        if (!engine?.getSettings().gatewayUrl || !gatewayWake.shouldReconnect) return;
         await engine.connectGateway();
         send(IPC_EVENTS.connection, await engine.getStatus());
       } catch {
@@ -3118,6 +2785,13 @@ app.whenReady().then(() => startup.run(async () => {
       }
     })();
   });
+  try {
+    await starting;
+  } catch (error) {
+    console.error("Capsule engine failed to start", error);
+  }
+  if (shutdown.started) return;
+  await announceRemoteAccess();
 })).catch((error) => console.error("Capsule startup failed", error));
 
 app.on("window-all-closed", () => {
@@ -3147,7 +2821,7 @@ app.on("will-quit", () => {
   if (pendingRelaunch) app.relaunch({ args: pendingRelaunch });
 });
 const shutdown = new Shutdown(async () => {
-  petVoice.cancel();
+  dictation.stopAll();
   // Startup may be opening the database or a server when Quit arrives. Stop
   // those resources after they exist, rather than leaking a late completion.
   await startup.settled();
@@ -3173,28 +2847,22 @@ app.on("before-quit", (event) => {
   }
   event.preventDefault();
   if (shutdown.started) return;
-  const running = engine?.listRuns().filter((run) =>
-    ["running", "queued", "waiting", "approval_required"].includes(run.status),
-  ).length ?? 0;
-  const mainWindow = desktopWindow.current;
-  if (running > 0 && !quitConfirmed && mainWindow) {
-    revealWindow();
-    const choice = dialog.showMessageBoxSync(mainWindow, {
-      type: "question",
-      buttons: ["Quit anyway", "Keep working"],
-      defaultId: 1,
-      cancelId: 1,
-      message: running === 1 ? "A turn is still running." : `${running} turns are still running.`,
-      detail: "Quitting stops agents started directly by Capsule and disconnects from the Gateway. Gateway-hosted work may continue. Anything already written stays.",
+  if (!quitConfirmed) {
+    const confirmed = confirmQuit(liveTurns(engine?.listRuns() ?? []), {
+      platform: process.platform,
+      window: () => desktopWindow.current,
+      reveal: revealWindow,
+      focusApp: () => app.focus({ steal: true }),
+      ask: (options, window) => window ? dialog.showMessageBoxSync(window, options) : dialog.showMessageBoxSync(options),
     });
-    if (choice !== 0) {
+    if (!confirmed) {
       pendingRelaunch = undefined;
       return;
     }
     quitConfirmed = true;
   }
   startup.cancel();
-  pendingCommand = undefined;
+  windowCommands.clear();
   send(IPC_EVENTS.state, { command: "app-shutting-down" });
   shutdown.quitWhenDone(() => app.quit(), () => app.exit(0));
 });

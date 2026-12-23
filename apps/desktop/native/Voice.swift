@@ -3,8 +3,8 @@ import AVFoundation
 import Speech
 
 // This helper owns one bounded microphone session, not a conversational agent.
-// `--listen` captures a short companion command; `--dictate` captures free text
-// for the composer, streaming partial results. Both stay on this device.
+// `--dictate` captures free text for the composer, streaming partial results.
+// Speech stays on this device; `--check` only reports whether that is possible.
 func emit(_ value: [String: Any]) {
     if let data = try? JSONSerialization.data(withJSONObject: value), let line = String(data: data, encoding: .utf8) {
         print(line)
@@ -12,19 +12,18 @@ func emit(_ value: [String: Any]) {
     }
 }
 
-let dictating = CommandLine.arguments.contains("--dictate")
 // Dictation follows the system language when it can be recognized on device.
 let recognizer: SFSpeechRecognizer? = {
-    if dictating, let local = SFSpeechRecognizer(), local.supportsOnDeviceRecognition { return local }
+    if let local = SFSpeechRecognizer(), local.supportsOnDeviceRecognition { return local }
     return SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
 }()
-let limitSeconds = dictating ? 120.0 : 10.0
-let textLimit = dictating ? 8000 : 256
+let limitSeconds = 120.0
+let textLimit = 8000
 if CommandLine.arguments.contains("--check") {
     emit(["type": "capability", "available": recognizer?.supportsOnDeviceRecognition == true])
     exit(0)
 }
-guard CommandLine.arguments.contains("--listen") || dictating else { exit(2) }
+guard CommandLine.arguments.contains("--dictate") else { exit(2) }
 
 final class Capture {
     let engine = AVAudioEngine()
@@ -59,18 +58,12 @@ final class Capture {
     }
     func start() {
         guard let recognizer = recognizer, recognizer.supportsOnDeviceRecognition else {
-            finish(["type": "error", "settings": "dictation", "message": dictating
-                ? "On-device speech recognition is unavailable. Turn on Dictation in macOS Keyboard settings so the language downloads, then try again."
-                : "On-device English speech is unavailable. Enable English Dictation in macOS settings and try again."])
+            finish(["type": "error", "settings": "dictation", "message": "On-device speech recognition is unavailable. Turn on Dictation in macOS Keyboard settings so the language downloads, then try again."])
             return
         }
         request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = true
-        if dictating {
-            if #available(macOS 13, *) { request.addsPunctuation = true }
-        } else {
-            request.contextualStrings = ["Capsule", "dance", "bounce", "show my tasks", "read status", "pause motion", "wake up"]
-        }
+        if #available(macOS 13, *) { request.addsPunctuation = true }
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0 && format.channelCount > 0 else {
@@ -79,7 +72,7 @@ final class Capture {
         }
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
             self.request.append(buffer)
-            if dictating { self.meter(buffer) }
+            self.meter(buffer)
         }
         tapped = true
         task = recognizer.recognitionTask(with: request) { result, error in
@@ -87,7 +80,7 @@ final class Capture {
                 if let result = result {
                     let text = String(result.bestTranscription.formattedString.prefix(textLimit))
                     if result.isFinal { self.latest = text; self.finish(["type": "result", "text": text]); return }
-                    if dictating && text != self.latest && !self.ending { emit(["type": "partial", "text": text]) }
+                    if text != self.latest && !self.ending { emit(["type": "partial", "text": text]) }
                     self.latest = text
                 }
                 if error != nil { self.finish(["type": "error", "message": "Speech recognition stopped. Check the microphone and try again."]) }

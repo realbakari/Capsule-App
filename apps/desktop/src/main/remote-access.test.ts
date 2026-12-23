@@ -56,3 +56,59 @@ it("retries a followed reach whose listener failed to start", async () => {
   expect(lifecycle.reach).toBe("network");
   expect(lifecycle.handle).toBeDefined();
 });
+
+/** Phones paired with a listener, kept across starts the way the session file keeps them. */
+function pairedPhones() {
+  const stored = new Set<string>();
+  const loaded: string[][] = [];
+  const start = vi.fn(async () => { loaded.push([...stored]); return { stop: async () => {} }; });
+  const forget = vi.fn(() => stored.clear());
+  return { stored, loaded, forget, lifecycle: new RemoteAccessLifecycle(start, vi.fn(), forget) };
+}
+
+it("forgets paired phones when the setting is turned off, so turning it on again loads none", async () => {
+  const { stored, loaded, forget, lifecycle } = pairedPhones();
+  await lifecycle.follow("network");
+  stored.add("phone");
+  await lifecycle.follow("off");
+  expect(forget).toHaveBeenCalledOnce();
+  await lifecycle.follow("network");
+  expect(loaded).toEqual([[], []]);
+});
+
+it("keeps paired phones across a start with access off, a change of reach, and quitting", async () => {
+  const { stored, forget, lifecycle } = pairedPhones();
+  stored.add("phone");
+  await lifecycle.follow("off");
+  await lifecycle.follow("loopback");
+  await lifecycle.follow("network");
+  await lifecycle.set("off");
+  expect(forget).not.toHaveBeenCalled();
+  expect(stored.has("phone")).toBe(true);
+});
+
+it("forgets paired phones even when Off is followed at once by On", async () => {
+  const { stored, loaded, forget, lifecycle } = pairedPhones();
+  await lifecycle.follow("network");
+  stored.add("phone");
+  await Promise.all([lifecycle.follow("off"), lifecycle.follow("network")]);
+  expect(forget).toHaveBeenCalledOnce();
+  expect(lifecycle.reach).toBe("network");
+  expect(loaded).toEqual([[], []]);
+});
+
+it("forgets only once the listener has stopped, and says when it could not", async () => {
+  const stop = vi.fn().mockRejectedValueOnce(new Error("busy")).mockResolvedValue(undefined);
+  const forget = vi.fn().mockImplementationOnce(() => { throw new Error("disk full"); });
+  const lifecycle = new RemoteAccessLifecycle(async () => ({ stop }), vi.fn(), forget);
+  await lifecycle.follow("network");
+  await lifecycle.follow("off");
+  expect(forget).not.toHaveBeenCalled();
+  expect(lifecycle.error).toBe("busy");
+  await lifecycle.follow("off");
+  expect(lifecycle.reach).toBe("off");
+  expect(lifecycle.error).toBe("disk full");
+  await lifecycle.follow("off");
+  expect(forget).toHaveBeenCalledTimes(2);
+  expect(lifecycle.error).toBeUndefined();
+});

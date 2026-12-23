@@ -232,6 +232,17 @@ describe("an install that did not apply", () => {
     expect(mergeUpdateStatus({ state: "available", current: "0.2.0", latest: "0.3.0" }, { state: "update-available", current: "0.2.0", url: "https://example.test/page" }, releaseUrl).url)
       .toBe("https://example.test/page");
   });
+
+  it("does not offer an older release's page or download for a newer update", () => {
+    const releaseUrl = (version: string) => `https://example.test/releases/v${version}`;
+    const cached = { state: "update-available" as const, current: "0.2.0", latest: "v0.3.0", url: "https://example.test/old",
+      download: { name: "old.dmg", url: "https://example.test/old.dmg" } as never };
+    const newer = mergeUpdateStatus({ state: "available", current: "0.2.0", latest: "0.4.0" }, cached, releaseUrl);
+    expect(newer).toMatchObject({ latest: "0.4.0", url: "https://example.test/releases/v0.4.0" });
+    expect(newer.download).toBeUndefined();
+    expect(mergeUpdateStatus({ state: "available", current: "0.2.0", latest: "0.3.0" }, cached, releaseUrl))
+      .toMatchObject({ url: "https://example.test/old", download: { name: "old.dmg" } });
+  });
 });
 
 describe("a check that arrives while an update is already in hand", () => {

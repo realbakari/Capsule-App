@@ -14,7 +14,6 @@ function input(overrides: Partial<TrayMenuInput> = {}): TrayMenuInput {
     ],
     latestRuns: [{ sessionId: "a", createdAt: "2026-11-05T00:00:00Z", completedAt: "2026-11-05T00:10:00Z" }],
     projectNames: new Map([["p", "Example"]]),
-    companionOpen: false,
     canOpenWindow: true,
     ...overrides,
   };
@@ -25,7 +24,7 @@ const labels = (items: TrayMenuItem[]) => items.map((item) => item.type === "sep
 describe("trayMenuTemplate", () => {
   it("says nothing needs you, then offers work and the window, with no About or Approvals rows", () => {
     const menu = trayMenuTemplate(input());
-    expect(labels(menu)).toEqual(["Nothing needs you", "—", "New Conversation", "Recent", "Show Capsule", "—", "Desktop Companion", "Settings…", "—", "Quit Capsule"]);
+    expect(labels(menu)).toEqual(["Nothing needs you", "—", "New Conversation", "Recent", "Show Capsule", "—", "Settings…", "—", "Quit Capsule"]);
     expect(menu[0]!.enabled).toBe(false);
   });
 
@@ -51,13 +50,6 @@ describe("trayMenuTemplate", () => {
     const menu = trayMenuTemplate(input({ summary: { items, counts: { "needs-input": 0, blocked: 0, ready: 0, running: 10 } } }));
     expect(menu.filter((item) => item.label?.startsWith("○")).length).toBe(8);
     expect(menu.find((item) => item.label === "2 more in Capsule")?.action).toEqual({ kind: "show" });
-  });
-
-  it("shows the companion as a checkbox whose click flips it", () => {
-    const off = trayMenuTemplate(input()).find((item) => item.label === "Desktop Companion")!;
-    expect(off).toMatchObject({ type: "checkbox", checked: false, action: { kind: "companion", open: true } });
-    const on = trayMenuTemplate(input({ companionOpen: true })).find((item) => item.label === "Desktop Companion")!;
-    expect(on).toMatchObject({ checked: true, action: { kind: "companion", open: false } });
   });
 
   it("disables window rows while the window cannot open, but Quit always works", () => {

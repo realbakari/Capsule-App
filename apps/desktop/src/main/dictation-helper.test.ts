@@ -1,11 +1,11 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { afterEach, describe, expect, it } from "vitest";
-import { PetVoice } from "./pet-voice";
+import { DictationHelper } from "./dictation-helper";
 
-const voices: PetVoice[] = [];
+const voices: DictationHelper[] = [];
 function fixture(script: string) {
   const calls: Array<{ file: string; args: string[]; child: ChildProcessWithoutNullStreams }> = [];
-  const voice = new PetVoice(process.execPath, "darwin", (file, args) => {
+  const voice = new DictationHelper(process.execPath, "darwin", (file, args) => {
     const child = spawn(process.execPath, ["-e", script], { stdio: "pipe", env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } });
     calls.push({ file, args, child });
     return child;
@@ -13,46 +13,36 @@ function fixture(script: string) {
   voices.push(voice);
   return { voice, calls };
 }
-afterEach(() => { for (const voice of voices.splice(0)) voice.cancel(); });
+afterEach(() => { for (const voice of voices.splice(0)) voice.stopAll(); });
 
-describe("companion voice process boundary", () => {
+describe("dictation process boundary", () => {
   it("checks availability without requesting microphone access", async () => {
     const { voice, calls } = fixture('console.log(JSON.stringify({type:"capability",available:true}))');
-    expect(await voice.status()).toEqual({ inputAvailable: true, outputAvailable: true });
+    expect(await voice.status()).toEqual({ available: true });
     expect(calls[0]?.args).toEqual(["--check"]);
   });
   it("reports unsupported platforms without starting any process", async () => {
-    const voice = new PetVoice("missing", "win32", () => { throw new Error("must not launch"); });
-    expect((await voice.status()).inputAvailable).toBe(false);
-    await expect(voice.listen(() => {})).rejects.toThrow("macOS");
+    const voice = new DictationHelper("missing", "win32", () => { throw new Error("must not launch"); });
+    expect(await voice.status()).toEqual({ available: false, detail: "Dictation runs on macOS." });
   });
-  it("waits for an explicit finish and returns a single bounded command", async () => {
-    const { voice } = fixture('console.log(JSON.stringify({type:"listening"})); process.stdin.once("data", () => { console.log(JSON.stringify({type:"result",text:"Dance."})); process.exit(0); });');
-    const result = voice.listen(() => voice.finish("companion"));
-    await expect(voice.listen(() => {})).rejects.toThrow("already active");
-    expect(await result).toBe("Dance.");
-  });
-  it("cancels capture, discards late text, and releases admission", async () => {
-    const { voice, calls } = fixture('process.on("SIGTERM", () => { console.log(JSON.stringify({type:"result",text:"dance"})); process.exit(0); }); console.log(JSON.stringify({type:"listening"})); setInterval(()=>{},1000);');
-    expect(await voice.listen(() => voice.cancel())).toBeUndefined();
+  it("cancels capture, discards late text, and can start again", async () => {
+    const { voice, calls } = fixture('process.on("SIGTERM", () => { console.log(JSON.stringify({type:"result",text:"late"})); process.exit(0); }); console.log(JSON.stringify({type:"listening"})); setInterval(()=>{},1000);');
+    const cancelOnListening = () => voice.dictate(event => { if (event.phase === "listening") voice.cancel(); });
+    expect(await cancelOnListening()).toEqual({ kind: "cancelled" });
     expect(calls[0]?.child.exitCode).toBe(0);
-    expect(await voice.listen(() => voice.cancel())).toBeUndefined();
+    expect(await cancelOnListening()).toEqual({ kind: "cancelled" });
   });
-  it.each([
-    'console.log("not json")',
-    'console.log(JSON.stringify({type:"result",text:"a".repeat(257)}))',
-    'console.log("a".repeat(4097))',
-  ])("rejects malformed and oversized helper output", async script => {
-    const { voice } = fixture(script);
-    await expect(voice.listen(() => {})).rejects.toThrow("Invalid voice helper response");
+  it("rejects malformed helper output", async () => {
+    const { voice } = fixture('console.log("not json")');
+    expect(await voice.dictate(() => {})).toEqual({ kind: "error", message: "Invalid voice helper response." });
   });
-  it("reports permission errors without treating them as commands", async () => {
-    const { voice } = fixture('console.log(JSON.stringify({type:"error",message:"Allow Microphone access."}))');
-    await expect(voice.listen(() => {})).rejects.toThrow("Allow Microphone access");
+  it("stops reading an availability check that says too much", async () => {
+    const { voice } = fixture('console.log("a".repeat(4097))');
+    expect(await voice.status()).toEqual({ available: false, detail: "Could not check on-device speech recognition." });
   });
-  it("rejects a helper that exits without a result", async () => {
+  it("reports a helper that exits without a result", async () => {
     const { voice } = fixture('process.exit(0)');
-    await expect(voice.listen(() => {})).rejects.toThrow("stopped unexpectedly");
+    expect(await voice.dictate(() => {})).toEqual({ kind: "error", message: "Dictation stopped unexpectedly." });
   });
   it("streams dictation partials and returns the final text on finish", async () => {
     const { voice, calls } = fixture(`
@@ -60,12 +50,12 @@ describe("companion voice process boundary", () => {
       say({type:"listening",limitMs:120000}); say({type:"level",value:4}); say({type:"partial",text:"hello"}); say({type:"partial",text:"Hello there"});
       process.stdin.once("data", () => { say({type:"result",text:"Hello there."}); process.exit(0); });`);
     const events: unknown[] = [];
-    const outcome = await voice.dictate(event => { events.push(event); if (event.phase === "partial" && event.text === "Hello there") voice.finish("dictation"); });
+    const outcome = await voice.dictate(event => { events.push(event); if (event.phase === "partial" && event.text === "Hello there") voice.finish(); });
     expect(calls[0]?.args).toEqual(["--dictate"]);
     expect(events).toEqual([{ phase: "listening", limitMs: 120000 }, { phase: "level", value: 1 }, { phase: "partial", text: "hello" }, { phase: "partial", text: "Hello there" }]);
     expect(outcome).toEqual({ kind: "text", text: "Hello there." });
   });
-  it("accepts dictation far longer than a companion command", async () => {
+  it("accepts long dictation", async () => {
     const long = "word ".repeat(1000).trim();
     const { voice } = fixture(`for (let i = 1; i <= 40; i++) console.log(JSON.stringify({type:"partial",text:${JSON.stringify(long)}.slice(0, i * 120)})); console.log(JSON.stringify({type:"result",text:${JSON.stringify(long)}}))`);
     expect(await voice.dictate(() => {})).toEqual({ kind: "text", text: long });
@@ -88,22 +78,41 @@ describe("companion voice process boundary", () => {
     const { voice } = fixture('console.log(JSON.stringify({type:"error",message:"No.",settings:"../../etc"}))');
     expect(await voice.dictate(() => {})).toEqual({ kind: "error", message: "No." });
   });
-  it("cancels dictation without touching the companion, and keeps one microphone owner", async () => {
+  it("keeps one capture at a time", async () => {
     const { voice } = fixture('console.log(JSON.stringify({type:"listening",limitMs:120000})); setInterval(()=>{},1000);');
-    const dictation = voice.dictate(event => { if (event.phase === "listening") voice.cancel("companion"); });
+    const dictation = voice.dictate(() => {});
     await new Promise(resolve => setTimeout(resolve, 300));
-    await expect(voice.listen(() => {})).rejects.toThrow("already active");
-    voice.cancel("dictation");
+    expect(await voice.dictate(() => {})).toEqual({ kind: "error", message: "Dictation is already running." });
+    voice.cancel();
     expect(await dictation).toEqual({ kind: "cancelled" });
   });
   it("explains dictation elsewhere without starting a process", async () => {
-    const voice = new PetVoice("missing", "linux", () => { throw new Error("must not launch"); });
+    const voice = new DictationHelper("missing", "linux", () => { throw new Error("must not launch"); });
     expect(await voice.dictate(() => {})).toEqual({ kind: "error", message: "Dictation runs on macOS." });
   });
-  it("speaks only aggregate status, not thread titles or contents", async () => {
-    const { voice, calls } = fixture('process.exit(0)');
-    await voice.speak({ state: "ready", counts: { ready: 2, running: 0, blocked: 0, "needs-input": 0 }, items: [{ sessionId: "private", title: "Sensitive title", state: "ready", at: "" }] });
-    expect(calls[0]?.file).toBe("/usr/bin/say");
-    expect(calls[0]?.args).toEqual(["2 ready"]);
+  it("checks availability while dictating, and dictates while checking", async () => {
+    const calls: string[] = [];
+    const voice = new DictationHelper(process.execPath, "darwin", (_file, args) => {
+      calls.push(args[0]!);
+      const script = args[0] === "--check"
+        ? 'setTimeout(() => console.log(JSON.stringify({type:"capability",available:true})), 200)'
+        : 'console.log(JSON.stringify({type:"listening",limitMs:120000})); process.stdin.once("data", () => { console.log(JSON.stringify({type:"result",text:"Hi."})); process.exit(0); });';
+      return spawn(process.execPath, ["-e", script], { stdio: "pipe", env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } });
+    });
+    voices.push(voice);
+    const checks = [voice.status(), voice.status()];
+    const dictation = voice.dictate(() => {});
+    const during = voice.status();
+    const available = { available: true };
+    expect(await Promise.all([...checks, during])).toEqual([available, available, available]);
+    expect(calls).toEqual(["--check", "--dictate"]);
+    voice.finish();
+    expect(await dictation).toEqual({ kind: "text", text: "Hi." });
+  });
+  it("does not report a stopped check as missing recognition", async () => {
+    const { voice } = fixture('setInterval(()=>{},1000);');
+    const status = voice.status();
+    voice.stopAll();
+    expect((await status).detail).toBe("Could not check on-device speech recognition.");
   });
 });

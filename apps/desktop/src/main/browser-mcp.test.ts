@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { request as httpRequest } from "node:http";
 
 import { BROWSER_TOOLS, callBrowserTool, handleMcpRequest, startBrowserMcpServer } from "./browser-mcp";
+import { BrowserAccess } from "./browser-access";
 import type { BrowserTarget } from "./browser-tools";
 
 const noPage: BrowserTarget = { contents: () => undefined };
@@ -141,5 +142,30 @@ it("authenticates each agent separately and rejects page origins and expired cre
     const remaining = await fetch(second.url, { method: "POST", headers: { ...second.headers, "content-type": "application/json" }, body });
     expect(await remaining.text()).toContain("No browser page");
     second.dispose();
+  } finally { await server.close(); }
+});
+
+it("holds one page grant for a whole operation through a registered credential", async () => {
+  const server = await startBrowserMcpServer();
+  try {
+    let finish!: (image: unknown) => void;
+    const contents = { capturePage: () => new Promise((resolve) => { finish = resolve; }) } as never;
+    const access = new BrowserAccess({ contents: () => contents });
+    access.select("thread"); access.allow("thread", true);
+    const connection = server.register(access.target("thread"));
+    const call = () => fetch(connection.url, { method: "POST", headers: { ...connection.headers, "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "browser_screenshot" } }) });
+    const image = { isEmpty: () => true };
+    const regranted = call();
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    access.revoke("thread"); access.allow("thread", true);
+    finish(image);
+    expect(await (await regranted).text()).toContain("access changed");
+    finish = undefined as never;
+    const disposed = call();
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    connection.dispose();
+    finish(image);
+    expect(await (await disposed).text()).toContain("credential has expired");
   } finally { await server.close(); }
 });

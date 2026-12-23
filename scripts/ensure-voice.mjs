@@ -14,6 +14,6 @@ if (process.platform === "darwin") {
     const target = `${process.arch === "arm64" ? "arm64" : "x86_64"}-apple-macos12.0`;
     const result = spawnSync("xcrun", ["swiftc", "-swift-version", "5", "-target", target, "-module-cache-path", cache, "-O", source, "-o", binary,
       "-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__info_plist", "-Xlinker", info], { stdio: "inherit" });
-    if (result.error || result.status !== 0) throw new Error("Could not build the companion voice helper. Install the macOS command-line developer tools.");
+    if (result.error || result.status !== 0) throw new Error("Could not build the dictation helper. Install the macOS command-line developer tools.");
   }
 }

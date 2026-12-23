@@ -158,7 +158,9 @@ export function simulatorFrame(udid: unknown): Promise<SimulatorFrame> {
     } satisfies SimulatorFrame;
   })();
   inFlight.set(id, capture);
-  void capture.finally(() => { if (inFlight.get(id) === capture) inFlight.delete(id); });
+  // Both outcomes handled here: `finally` would make a second promise that rejects with nobody listening.
+  const settled = () => { if (inFlight.get(id) === capture) inFlight.delete(id); };
+  void capture.then(settled, settled);
   return capture;
 }
 

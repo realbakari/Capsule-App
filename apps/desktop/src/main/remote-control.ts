@@ -68,12 +68,12 @@ export function remoteControlArgs(channel: string, args: unknown[], caller: Remo
   }
   if (channel === "archiveSession" || channel === "restoreSession") return [id(args[0], channel, 0)];
   if (channel === "pinSession") {
-    if (typeof args[1] !== "boolean") throw new Error("Pin or unpin a thread.");
+    if (typeof args[1] !== "boolean") throw new Error("Pin or unpin a conversation.");
     return [id(args[0], channel, 0), args[1]];
   }
   if (channel === "renameSession") {
     const title = str(args[1], channel, 1).trim();
-    if (!title || title.length > 200) throw new Error("A thread title is 1 to 200 characters.");
+    if (!title || title.length > 200) throw new Error("A conversation title is 1 to 200 characters.");
     return [id(args[0], channel, 0), title];
   }
   if (channel !== "createSession" && channel !== "sendMessage") {

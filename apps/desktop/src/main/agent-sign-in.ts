@@ -52,6 +52,9 @@ export function registerAgentSignIn(host: AgentSignInHost): void {
   host.handle(IPC_CHANNELS.agentAuthenticate, async (harnessId, methodId) => {
     await host.engine().agentAuthenticate(readHarnessId(harnessId), readMethodId(methodId));
   });
+  host.handle(IPC_CHANNELS.agentCancelSignIn, async (harnessId) => {
+    await host.engine().agentCancelSignIn(readHarnessId(harnessId));
+  });
   host.handle(IPC_CHANNELS.agentSignOut, async (harnessId) => {
     await host.engine().agentSignOut(readHarnessId(harnessId));
   });

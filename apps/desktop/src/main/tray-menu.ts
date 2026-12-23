@@ -2,8 +2,8 @@ import { attentionLabel, type AttentionState, type AttentionSummary } from "@cap
 
 /*
  * The menu bar menu, as data. It answers "does anything need me?" first,
- * then gets the person back to work in one step. Anything else (About, the
- * Approvals view) already lives in the window and is left there.
+ * then gets the person back to work in one step. Anything else, such as
+ * About, already lives in the window and is left there.
  */
 
 export interface TrayThread {
@@ -25,7 +25,6 @@ export interface TrayMenuInput {
   sessions: readonly TrayThread[];
   latestRuns: readonly TrayRun[];
   projectNames: ReadonlyMap<string, string>;
-  companionOpen: boolean;
   /** False while the window cannot open yet (first launch, a failed start). */
   canOpenWindow: boolean;
 }
@@ -34,15 +33,13 @@ export type TrayAction =
   | { kind: "open-session"; sessionId: string }
   | { kind: "new-conversation" }
   | { kind: "show" }
-  | { kind: "companion"; open: boolean }
   | { kind: "settings" }
   | { kind: "quit" };
 
 export interface TrayMenuItem {
   label?: string;
   sublabel?: string;
-  type?: "separator" | "checkbox" | "submenu";
-  checked?: boolean;
+  type?: "separator" | "submenu";
   enabled?: boolean;
   accelerator?: string;
   action?: TrayAction;
@@ -105,7 +102,6 @@ export function trayMenuTemplate(input: TrayMenuInput): TrayMenuItem[] {
     ...(recent.length > 0 ? [{ label: "Recent", type: "submenu", submenu: recent } satisfies TrayMenuItem] : []),
     { label: "Show Capsule", enabled: input.canOpenWindow, action: { kind: "show" } },
     { type: "separator" },
-    { label: "Desktop Companion", type: "checkbox", checked: input.companionOpen, action: { kind: "companion", open: !input.companionOpen } },
     { label: "Settings…", accelerator: "CmdOrCtrl+,", enabled: input.canOpenWindow, action: { kind: "settings" } },
     { type: "separator" },
     { label: "Quit Capsule", accelerator: "CmdOrCtrl+Q", action: { kind: "quit" } },
