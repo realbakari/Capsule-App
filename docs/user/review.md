@@ -47,24 +47,38 @@ discard and commit, and **Back to uncommitted changes** returns. The first
 checkpointed turn of a conversation has nothing earlier to compare against,
 and Review says so instead of guessing.
 
-With no file selected, the diff covers every changed file. Select a file in the
-changed-files list to see just that file; **All files** goes back. Each row in
+The diff comes first and covers every changed file. Point at a file's header, or
+focus it, for **Stage** and **Discard** (with Uncommitted or Unstaged chosen),
+beside copying its path and opening it. Discard asks before it changes anything.
+
+**Changed files** above the diff is a folded list. Open it and select a file to
+see just that file; **All files** goes back. Each row in
 that list shows the lines added and removed and a status letter: **M**
 modified, **A** added, **D** deleted, **R** renamed, **U** untracked (new and
 not added to Git yet), **!** conflicted. Point at the letter to see whether the
 change is staged.
 
-Above the diff, Review totals what the scope changed, such as "4 files +120
-−18". **Hide tests** appears when some changed files look like tests (such as
-`app.test.ts`, `tests/…`, `user_spec.rb`) and hides them until you switch it
-off, saying how many are hidden.
+One row above the diff totals what the scope changed, such as "4 files +120
+−18", and counts the files you have viewed. At its end are **Jump to file**,
+a button that folds or opens every file, and the **View** menu, which sets how
+the diff reads:
+
+- **Side by side** shows old and new in two columns instead of one.
+- **Wrap long lines** fits long lines to the panel instead of scrolling them
+  sideways.
+- **Ignore whitespace** hides changes that only touch spaces, tabs or line
+  endings.
+- **Hide test files** appears when some changed files look like tests (such as
+  `app.test.ts`, `tests/…`, `user_spec.rb`), and says how many there are.
+
+**View** shows a dot while whitespace changes or test files are hidden.
 
 When the diff shows more than one file, **Jump to file** searches across all
 its pages. Type part of a filename or folder, including a file’s earlier name
 after a rename. Choose **Unviewed** to see only files you still need to check.
 Press Return to open the first match, use the arrow keys to choose another, or
 press Escape to close the search. Jumping opens the file in place without
-changing its Viewed mark. Files hidden by **Hide tests** or left out of the
+changing its Viewed mark. Files hidden by **Hide test files** or left out of the
 diff won’t appear in the results.
 
 A file header shows **Copy path** and **Open in editor** when you point at it
@@ -76,20 +90,20 @@ new files at once, smallest first; a new file over 1 MB is not read. Everything
 else is listed under **N files not shown**, each with why: **Too large to
 show** files open in your editor, and files **Over the limit for one read**
 have **Show**, which reads that file on its own. A long list shows its first
-twenty and how many more there are. **Unified** shows each file in one column and **Split** side by side;
-**Wrap** wraps long lines to the panel instead of scrolling them sideways.
+twenty and how many more there are.
+
 **Settings › Source control › Diff layout** picks the starting layout. Side by
 side needs room, so a narrow panel starts in one column until you choose
-**Split** or widen the panel. If the diff cannot be read, Review says why in a
+**Side by side** or widen the panel. If the diff cannot be read, Review says why in a
 sentence and offers **Try again**.
 
-**Ignore whitespace** hides changes that only touch spaces, tabs or line
-endings. **Settings › Source control** sets whether Review starts with it on;
-switching it in Review changes it for that conversation until you quit. While
+**Settings › Source control** sets whether Review starts with **Ignore
+whitespace** on; switching it in **View** changes it for that conversation until you quit. While
 whitespace is hidden the diff is not the exact patch Git would apply, so Keep,
 Unstage and Reject are off until you switch it back.
 
-**Collapse all** and **Expand all** fold or open the files on the current page.
+**Collapse all** and **Expand all** fold or open the files. When the diff has
+several pages, they act on the current page.
 Tick **Viewed** on a file to fold it and count it in "3 of 8 viewed". The mark
 belongs to that version of the file's changes: when the file changes again, it
 reads as not viewed. Marks are kept on this device only, per conversation.
@@ -122,8 +136,8 @@ After an action, the diff refreshes in place and keeps your position. If the
 file changed underneath and the hunk no longer matches, nothing is changed: the
 hunk shows Git's reason, with **Reload diff** to read the file again.
 
-Binary files have no hunks. Use the stage and discard buttons in the
-changed-files list for those.
+Binary files have no hunks. Use the stage and discard buttons on the file's
+header, or in **Changed files**, for those.
 
 A file you moved without Git (renamed in Finder, or by an agent) is one
 renamed file. **Keep** on any of its hunks stages the move together with that
@@ -144,6 +158,12 @@ block that starts "Review comments:" with a `path:line` and the note on each
 line, and clears them from Review. Nothing is sent until you send the message,
 so you can still edit it in the composer. **Discard** drops the notes. Notes
 last for this conversation until you quit.
+
+A note you have not finished is kept too: you can start another, fold the file
+or leave Review and come back to it. A note belongs to the line as it read when
+you wrote it. If that line changes, or the comparison you switch to does not
+include it, the bar above the diff keeps the note, marked **Not in this diff**,
+and the message quotes the line.
 
 ## From the keyboard
 
@@ -166,9 +186,22 @@ conversation's latest turn, each hunk that still matches your files has a
 **Reject** button, which reverts just that hunk. A hunk you have edited since,
 or a hunk from an earlier turn, has no button; use Review for those.
 
+## Open pull requests
+
+**Open pull requests** is one row in Review with the number of them. Open it to
+see the list, **Refresh** it, or choose a pull request to read. With more than
+eight, you can also search them and sort by last update or newest. If the list
+cannot be read, Review says why and offers **Retry** without opening the row.
+
+When the branch you are on has an open pull request, **Merge** with its number
+merges it. Capsule asks first, naming the base branch and the merge method set
+in **Settings › Source control**, and says if checks are failing or it
+conflicts. It merges the commits the question was about: if more are pushed
+before you answer, the merge is refused. Capsule cannot undo a merge.
+
 ## Committing, pushing and pulling
 
-Commit from the box under Review's file list, or from **Commit & push** in
+Commit from the box at the foot of Review, which stays in view while you scroll, or from **Commit & push** in
 **Conversation details**. Both commit what you chose and nothing else:
 
 - **When something is staged**, the button says so, such as **Commit 3
@@ -181,6 +214,12 @@ Commit from the box under Review's file list, or from **Commit & push** in
 
 The message box takes more than one line. The first line is the commit's
 subject and the rest is its body. ⌘Return commits.
+
+The button in **Conversation details** names the next step: **Commit & push**
+while there are changes, then **Push**, **Pull** or **Publish branch** as
+needed, and **Up to date** when nothing is left to do. It says **Commit** when
+the branch has nowhere to push. Its menu still offers
+**Create pull request** then.
 
 A commit or push can run your repository's hooks, which may take minutes. The
 menu says **Running commit hooks…** while they do, and Capsule waits up to ten
@@ -222,7 +261,7 @@ computer running Capsule.
 
 Capsule checks the folder's Git status in the background, when you come back
 to the window and after a turn. If that fails, nothing appears in the
-conversation: the list icon in the title bar gets a dot, and **Conversation
+conversation: **Details** in the titlebar gets a dot, and **Conversation
 details** shows the reason under **Changes**. The last status Capsule read
 stays on screen until a new one arrives.
 

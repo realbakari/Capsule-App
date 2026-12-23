@@ -164,9 +164,8 @@ with the same name replaces the plugin's.
 
 ## Developing a plugin
 
-**Validate plugin folder…** (in Settings → Plugins and Settings →
-Diagnostics) runs every check on a folder and shows the install screen
-without installing anything.
+**Validate plugin folder…** in Settings → Plugins runs every check on a
+folder and shows the install screen without installing anything.
 
 **Load folder for development…** registers a folder in place, without
 copying it. It is marked **dev** in the list. Capsule watches the folder and

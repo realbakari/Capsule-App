@@ -6,8 +6,8 @@ ends. Capsule runs hooks itself, so the same hook works with every agent,
 whether the conversation runs through the Gateway or directly, and whether
 the message came from the desktop or a paired phone.
 
-Hooks live under `"hooks"` in a settings file. **Open hooks settings** in the
-command palette opens your user settings file.
+Hooks live under `"hooks"` in a settings file. **Open user settings** in the
+command palette opens yours.
 
 ```jsonc
 {

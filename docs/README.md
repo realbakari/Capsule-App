@@ -41,7 +41,6 @@ need the shipped-product voice.
 - [Shared channels](./user/channels.md)
 - [Updating](./user/updating.md)
 - [Diagnostics](./user/diagnostics.md)
-- [Desktop companion](./user/companion.md)
 
 ## Working on Capsule
 

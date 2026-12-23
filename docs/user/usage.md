@@ -11,12 +11,14 @@ everything on the page.
 
 **Limits** shows the allowance an agent last reported for its account: each
 window's percentage used and when it resets, as a countdown and a clock time.
-A window turns amber at 80% (**near limit**) and red at 100% (**at limit**).
+A window turns amber at 80% (**near limit**) and red at 100% (**at limit**). Once its reset time has passed, it shows neither until a new report arrives.
 The tick on each bar is where even use across the window would be now, so a
 fill past the tick means you are using the allowance faster than it refills.
 
 A report is the agent's last observation, not a live balance. Each card says
-when it was observed and labels a report that may be out of date, a clock that
+how long ago it was made; point at that for the conversation it came from and
+the exact time. Point at a bar to see what even use would be by now. Capsule
+labels a report that may be out of date and shows its exact time, and labels a clock that
 differs from this computer's, or a reset time that has passed. Values above
 100% stay visible.
 
@@ -33,10 +35,10 @@ different accounts, so Capsule never adds their allowances together.
 ## Tokens
 
 Token figures come from the Claude Code and Codex transcripts on this computer,
-so they include sessions you ran outside Capsule. Other agents' transcripts are
+so they include sessions you ran outside Capsule and Codex sessions you have
+archived. Other agents' transcripts are
 not read yet, and the page says so. They are token counts, not a
-bill. Prices are not in the transcripts, so **Cost** reads **Not reported**
-rather than an estimate.
+bill: prices are not in the transcripts, so Capsule shows no cost.
 
 - **Today** and the range total count every token the model processed: fresh
   input, cache reads, cache writes, output and reasoning.
@@ -54,14 +56,10 @@ rather than an estimate.
 
 While a new range loads, the previous figures stay on screen, dimmed. If a
 transcript folder cannot be read, the page says which agent is affected and
-keeps the totals it could read, marked as possibly incomplete. See
+keeps the totals it could read, marked as possibly incomplete. The same note
+appears when a transcript holds a single entry too large to read: that entry is
+left out and the rest of the transcript still counts. See
 [Diagnostics](./diagnostics.md#usage-coverage) for custom CLI folders.
-
-## Your results
-
-**Your results** at the foot of the page lists what you kept and how you rated
-each agent and model when you ran one prompt on several agents. See [Running
-one prompt on several agents](./best-of-n.md). It is kept on this computer.
 
 ## From another device
 

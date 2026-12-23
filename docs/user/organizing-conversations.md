@@ -1,6 +1,6 @@
 # Organizing conversations
 
-The sidebar groups conversations by project, status, tag, or recency (see
+The sidebar lists conversations by recency, or groups them by project, status or tag (see
 [Your first conversation](getting-started.md#organize-conversations)). This page
 covers what each row can tell you and the ways to keep the list in order.
 
@@ -29,7 +29,7 @@ its sidebar row once Capsule has read a pull request for its branch:
   This wins over Open and Draft, because it is the one that needs you.
 - **Merged** (blue, merge icon) and **Closed** (faint).
 
-Hover the mark for the number and state in words. The mark comes from readings
+Pause on the conversation to read the number and state in words. The mark comes from readings
 Capsule already makes: opening the conversation, and watching a pull request when
 **Watch and fix** is on. Capsule does not ask GitHub for every conversation in
 the list, so a mark can be as old as the last time you opened that conversation.
@@ -54,6 +54,9 @@ Pausing:
 
 Finish or stop a running turn before pausing. Pausing leaves the agent's own
 session alone, so the conversation picks up where it was.
+
+Deleting a paused conversation, or its project, also deletes the work saved for
+it.
 
 **Resume** (the same menus, or **Resume conversation** in the palette) checks the
 worktree:

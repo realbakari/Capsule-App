@@ -11,13 +11,12 @@ The card shows the command, file or operation the agent reported. A ↵ marks
 a line break and ⇥ marks a tab. Other invisible control characters appear
 as codes such as U+202E. Scroll to read long operations. If a preview was
 shortened, check the full operation in the agent first. When the agent sends
-a separate preview, open **Proposed operation** to inspect it.
+a proposed change, the card shows it under the file's name.
 
 **Approve once** is unavailable if the agent only offers permanent permission.
-**Deny** remains available. Under **More approval options**, **Deny and reply**
+**Deny** remains available. Under **More options**, **Deny and reply**
 denies and then puts you in that
-conversation's message box, so you can tell the agent what to do instead. The same details and restriction appear in the conversation and the
-Approvals view. Capsule does not silently grant permanent or session permission.
+conversation's message box, so you can tell the agent what to do instead. Capsule does not silently grant permanent or session permission.
 Stopping or closing an agent cancels its unanswered approvals; it does not tell
 the agent you chose **Deny**. Unanswered approvals also clear when the turn ends
 or exceeds the output limit. A cancelled request cannot be approved later.
@@ -150,7 +149,7 @@ Select an agent in **Agents** to change how Capsule uses it:
 
 Launch options apply when Capsule runs the agent on this computer. An agent
 running through the Gateway is started by the Gateway host from its own setup,
-and the panel says so. **Settings → Agents → Agent launch options** points here,
+and the panel says so. **Settings → Agents → Open Agents** brings you here,
 and the options are saved in your user settings file as `agentOverrides`. A
 project's settings file cannot set them.
 
@@ -171,27 +170,31 @@ An older ACP conversation still needs its `codex-acp` adapter to resume. Start a
 new Direct conversation to use the native transport; Capsule does not migrate
 conversation identities or install packages automatically.
 
-The native route supports replies, images, tool activity, plans, model selection
-and once-only command/file approvals. It starts conservatively with read-only
-sandboxing and user-reviewed approvals. Native steering, reasoning controls,
-browser tools and interactive question forms are not supported in this route;
-unsupported interactions report an error instead of silently waiting.
+The native route supports replies, images, text files, tool activity, plans,
+questions, model and reasoning selection, and once-only command/file approvals.
+It starts conservatively with read-only sandboxing and user-reviewed approvals.
+PDFs and other binary files cannot be attached in this route, and a running turn
+cannot be steered. Unsupported interactions report an error instead of silently
+waiting.
 
 ### Local Claude Code
 
-Direct mode uses the installed `claude-agent-acp` adapter. Install it before
-starting the agent:
+New Direct conversations use your installed `claude` CLI. No ACP adapter is
+needed. Complete the CLI's own sign-in, then run **Check this agent** in Agents.
+
+You can attach text files, PDFs and PNG, JPEG, GIF or WebP images. Any other
+binary file is refused with a message and nothing is sent.
+
+An older ACP conversation still needs its adapter to resume:
 
 ```sh
 npm install -g @agentclientprotocol/claude-agent-acp
 ```
 
-Complete the provider's own sign-in,
-then run **Check this agent** in Agents. Capsule does not download adapters
-automatically or register these local commands in Gateway configuration. A
-missing adapter is reported before a conversation starts; a provider CLI alone
-does not prove that its ACP adapter is installed. Existing Gateway conversations
-stay on that route; start a new conversation to use Direct mode.
+A missing adapter is reported before that conversation continues. Capsule does
+not download adapters automatically or change existing conversations. Existing
+Gateway conversations stay on that route; start a new conversation to use Direct
+mode.
 
 Protocol fixtures cover local startup, replies, configuration and resume. They
 do not certify every installed adapter version or signed-in provider account.

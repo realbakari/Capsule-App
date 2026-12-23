@@ -31,7 +31,7 @@ agent and model picked more than once are numbered, such as **Codex 1** and
 
 Compare opens beside the conversation when the run starts. You can reopen it
 from the **Compare** button on the comparison's row in the sidebar, from
-**More** in the titlebar, or with **Compare candidates** in the command palette.
+the name at the top of the side panel, or with **Compare candidates** in the command palette.
 
 Each agent has a card with:
 
@@ -64,21 +64,13 @@ Undoing the apply also undoes the choice, so you can keep a different one.
 
 Once you have kept one, Compare offers **Set aside the others…**. After you
 confirm, the other agents' conversations are archived and their worktrees are
-removed from disk. Their files are saved first. To bring one back, restore its
+removed from disk. Their files are saved first, except files Git ignores,
+such as `node_modules` and `.env`. To bring one back, restore its
 conversation from the archive: its worktree comes back on its branch with its
 files as they were.
 
-## Rate replies and see your results
-
-Hover a finished reply for its thumbs up and thumbs down. Press one again to
-clear it. Ratings and the comparisons you kept add up, per agent and model, in
-**Your results**, which you can find in **Usage**, and as a hint next to each
-agent in **Run on…**.
-
-Your results are kept on this computer and are never sent anywhere.
-
 ## On another device
 
-A paired device can see comparisons, the Compare surface and your results.
-Starting a comparison, keeping one, setting the others aside and rating are
-only available on the computer running Capsule.
+A paired device can see comparisons and the Compare surface. Starting a
+comparison, keeping one and setting the others aside are only available on the
+computer running Capsule.

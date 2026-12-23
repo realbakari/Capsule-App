@@ -9,7 +9,9 @@
    in some folders (three or more sessions in the last 30 days), those are
    listed first, all chosen. **Add** makes each a project in one step, and
    **Bring in their recent conversations** also imports the last month's
-   sessions into them. The list comes from files on this computer only. **Start a conversation** opens a conversation in that folder
+   sessions into them. Setup stays open until they are all added, and names any
+   that could not be. It then starts in the project you used most recently;
+   choose another from the list beside it. The list comes from files on this computer only. **Start a conversation** opens a conversation in that folder
    with the cursor in the message box. It says which agent the conversation
    starts with: the one you use when it is ready, otherwise the first ready
    one. If no agent is ready yet, you can still start, and the conversation
@@ -37,7 +39,7 @@
    an unconfirmed stop is reported, not shown as completed work, with
    **Close agent** to end the agent's process.
 6. Review the changed-files card and the Review panel. Save a test/build command
-   through **Add project action** in Conversation details (the list icon in the titlebar), then select it in the turn's Verification section to
+   through **Add project action** in Conversation details (**Details** in the titlebar), then select it in the turn's Verification section to
    record a local check. A reply or green tool indicator alone is not proof.
 
 A failed send keeps your draft. The first message in a new conversation opens
@@ -49,8 +51,7 @@ committing or pushing.
 New conversations take a short, readable title from the first prompt's first
 line, or the first attachment's name when no text was sent. This happens locally
 without another agent request. Later prompts do not rename the conversation;
-your own title is preserved. **Generate title** in the conversation menu restores
-a title from that original prompt.
+your own title is preserved.
 
 During a turn, compact tool groups sit between the agent's progress updates.
 Expand a group for its reported steps. If the agent reports a plan or todo
@@ -133,23 +134,22 @@ the selection to the message as context instead of typing it in. The
 right-click menu also has **Copy**, **Paste**, **Select All**, **Scroll to
 Bottom** and **Clear**.
 
-The icons beside it open the panel next to the conversation, one surface at a
-time: **Review** for changed files, **Browser**, and **Files**. **Simulator**
-joins them on a Mac when the project is an iPhone or iPad app (an Xcode
-project, a Swift package, or a React Native, Flutter or Expo app) or a
-simulator is attached to the conversation. Click the icon that is showing to
-close the panel. The list icon shows this conversation's details: where it
-runs, its branch, how full its context is once the agent reports it, what
-changed, and what is running.
-A dot on it means Capsule could not read the folder's Git status; the reason
-is under **Changes**. **More** (⋯) holds **Agents** and any panel not shown
-on the bar (Simulator for other projects, Review for a folder that is not a
-Git repository). **Keep computer awake** is in Settings.
+The last icon opens the panel beside the conversation, which shows one thing at
+a time: **Review** for changed files, **Browser**, **Files** or **Agents**. Pick one
+from the list, or press its letter; the name at the top of the panel switches to
+another. **Simulator** joins the list on a Mac when the project is an iPhone or
+iPad app (an Xcode project, a Swift package, or a React Native, Flutter or Expo
+app) or a simulator is attached to the conversation, and is always in the menu at
+the top. **Details** shows this conversation's details: where it runs, its
+branch, what changed, how full its context is once the agent reports it, and what
+is running. A dot on it means Capsule could not read the folder's Git status; the
+reason is in the details. Press the changed-line counts there to open **Review**.
+**Keep computer awake** is in Settings.
 
 ## Organize conversations
 
 Use **Group conversations** beside the sidebar search to switch between
-**By project** (the default), **By status**, **Recent**, and **By tag**.
+**Recent** (the default), **By project**, **By status**, and **By tag**.
 Capsule remembers the grouping on this device. To focus on a few projects
 in any grouping, choose [**Filter projects…**](organizing-conversations.md#focus-on-a-few-projects).
 
@@ -158,7 +158,7 @@ in any grouping, choose [**Filter projects…**](organizing-conversations.md#foc
 - **Working** includes running, queued and waiting turns.
 - **Ready for review** means the latest turn completed with an answer, not that
   its work was verified or that you have not read it.
-- **Other conversations** includes new, cancelled and other settled threads.
+- **Other conversations** includes new, cancelled and other settled conversations.
 
 Status rows include their project names. Search matches either the project or
 conversation name. Waiting and working groups stay fully visible; settled groups
@@ -166,9 +166,15 @@ offer **Show more** and **Show fewer**, keeping the selected conversation visibl
 Pins sort first within a status group. Return to **By project** to drag pinned
 conversations into a custom order; switching views keeps project expansion state.
 
-**Recent** lists every conversation across projects in activity order, each with
-its project's name, instead of the project tree. It highlights the selected
-conversation and offers the same hover actions.
+**Recent** lists every conversation across projects. The ones that need you sit
+at the top under **Waiting on you**, each with the command it asks to run or its
+question written out, and a red note such as **Deletes files** when it is worth a
+second look. Every other conversation is one line: its project's icon, its title,
+its agent's icon, and its age or its state, such as **Done** or **Failed**. Pinned ones come first,
+then the latest. Hover a line to see its project, agent and branch, or why it
+failed. Below the list, **Snoozed** and **Settled** hold what you have
+put away, and **Projects** holds a row for each project, with its menu and a
+button that starts a conversation there.
 
 Every list orders conversations by their latest turn. Renaming, pinning or
 generating a new title does not move a conversation up or make it read as new.
@@ -192,14 +198,16 @@ Beside the sidebar search sit its other controls: **Group conversations**,
 a temporary conversation or one from a GitHub issue.
 
 Each conversation row shows its agent's mark and how long ago its latest turn ran.
-Hover over a conversation or focus it with the keyboard to reveal **Settle** (see
+The mark before a title is a dot for a reply you have not read, a pin, or a
+branch for a conversation in its own worktree. Hover over a conversation or focus it with the keyboard to reveal **Settle** (see
 [keeping track of conversations](staying-on-top.md)) and the **···** menu, which
 holds pin, archive and everything else. A pinned conversation's pin unpins it
 when clicked, with **Undo** in the notice that follows, which puts it back in the
-same place among your pins. Press `F2` on a focused conversation to rename it.
+same place among your pins. Press `F2` on a focused conversation or project to rename it.
 An empty title is refused with a notice, and the old title stays. A folded project shows how many conversations it holds and whether
 one is working, failed, or waiting for your approval; hover it for its pull
-requests, **New conversation** in that project, and its **···** menu. Pause on the row to see its full title and project. A project
+requests, **New conversation** in that project, and its **···** menu. Pause on a conversation to see its full title and project, its agent, whether it is
+paused, working or waiting for you, and its worktree branch. A project
 preview shows its folder and conversation count. Press Escape to dismiss a preview.
 The selected conversation stays visible even when older conversations are collapsed.
 

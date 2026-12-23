@@ -187,23 +187,23 @@ Archiving a conversation offers **Undo** for ten seconds. After that, choose
 restore it. Messages and the
 agent's session identity are preserved. These actions are desktop-only.
 
-Opened with nothing typed, the command palette lists what you can do right
-now: your five most recently active conversations (with how long ago each
-moved), then actions, actions on the open conversation, places to go, workspace
-controls, profiles and the theme. Each group appears once. Commands that cannot
-run here, such as **Fork conversation from last turn** with no conversation
-open, stay out of this list; type their name and they appear with the reason.
-Long lists (Review scopes, approval presets, settings files, plugins, agent
-commands, browser sizes, projects) also wait until you type.
+Opened with nothing typed, the command palette is short: your eight most
+recently active conversations (with how long ago each moved), then the everyday
+commands, such as **New conversation**, **Go to file…**, **Search in files…**,
+**Open Review**, **Board** and **Settings**. A command that matters only now,
+such as **Stop the running turn**, joins them while it applies. Everything else
+appears as you type: actions on the open conversation, profiles, the theme,
+settings, projects and more. A command that cannot run here, such as **Fork
+conversation from last turn** with no conversation open, says why.
 
 **New conversation in…** shows a chevron because it opens a second page. Go back
-with the arrow beside the search field or `⌫` in an empty field. **New
-conversation** names the project it will start in, and **Open folder** says
-whether the folder becomes a new project or replaces the current project's
-folder.
+with `Esc`, the arrow beside the search field, or `⌫` in an empty field. **New
+conversation** names the project it will start in, and **Open folder** opens
+the folder as its own project, or takes you to the project that already uses it.
 
 Start your search with `>` to search commands only, leaving out conversations,
-projects and messages.
+projects and messages. With nothing after it, `>` lists the commands you can run
+now.
 
 File search
 shows names with their paths and searches the current conversation's checkout,
@@ -259,12 +259,13 @@ copy as Markdown, generate a title, open its folder, archive, delete) plus:
 
 **Go to file…** opens file search and **Search in files…** opens search in
 files. **New conversation in…** lists your projects: type to narrow, `Enter`
-starts the conversation there, and `Backspace` in an empty field goes back.
+starts the conversation there, and `Esc`, or `Backspace` in an empty field, goes back.
 **Light theme**, **Dark theme** and **Match system theme** switch the
 appearance; the current one is marked.
 
 Use the arrow keys to move through results, `Home` / `End` for the first or last
-result, `Enter` to select, and `Esc` to close. The selected result stays in view.
+result, `Enter` to select, and `Esc` to close. Hold `Shift` with them to select
+text in the search field instead. The selected result stays in view.
 Resizing or scrolling beneath a stationary mouse keeps your keyboard selection;
 moving the pointer over another result highlights it.
 Actions that need the desktop app explain that in a paired viewer.
