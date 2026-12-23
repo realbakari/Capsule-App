@@ -48,6 +48,8 @@ export interface MergedConfig {
 const PRECEDENCE: Record<LayerScope, number> = { plugin: -1, user: 0, legacy: 1, project: 2, local: 3 };
 
 const SECRET_KEYS = new Set(["gatewayToken", "skillsShToken"]);
+/** Settings Capsule once had. A file that still names one is not a mistake to report. */
+const RETIRED_KEYS = new Set(["openWith"]);
 
 /**
  * Validate one file against the key registry. Every rejected key or entry
@@ -62,7 +64,7 @@ export function readLayer(raw: Record<string, unknown>, file: { scope: LayerScop
   const values: Record<string, unknown> = {};
   const report = (severity: ConfigProblem["severity"], key: string, message: string) => problems.push({ severity, path, key, message });
   for (const [key, value] of Object.entries(raw)) {
-    if (key === "$schema") continue;
+    if (key === "$schema" || RETIRED_KEYS.has(key)) continue;
     const spec = settingSpec(key);
     if (!spec) {
       report("warning", key, SECRET_KEYS.has(key)
@@ -149,7 +151,6 @@ const MERGERS: { [K in ExtendedConfigKey]: Merger<K> } = {
   plugins: byKey(),
   style: replace(),
   personalInstructions: replace(),
-  openWith: replace(),
 };
 
 export function emptyExtendedConfig(): EffectiveExtendedConfig {
@@ -162,7 +163,6 @@ export function emptyExtendedConfig(): EffectiveExtendedConfig {
     themeOverrides: {},
     commandSources: {},
     plugins: {},
-    openWith: [],
   };
 }
 

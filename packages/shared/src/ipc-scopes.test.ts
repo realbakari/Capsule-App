@@ -103,17 +103,10 @@ describe("ipc scopes", () => {
       "updateSettings",
       "deleteProject",
       "resolveApproval",
-      "togglePet",
-      "getPetVoiceStatus",
-      "listenPetCommand",
-      "finishPetCommand",
-      "cancelPetVoice",
-      "speakPetStatus",
-      "setPetExpanded",
-      "setPetPassthrough",
       "openInApp",
       "addOpenInApp",
       "revealInFolder",
+      "getDictationStatus",
       "startDictation",
       "finishDictation",
       "cancelDictation",
@@ -204,9 +197,9 @@ describe("MCP and profile channels", () => {
   });
 });
 
-describe("status line, automation and unread channels", () => {
-  it("keeps running a status line command, running or pausing an automation and marking a thread read on the desktop", () => {
-    for (const channel of ["statusLineRun", "automationsRunNow", "automationsSetEnabled", "automationsDismissMissed", "automationsCreate", "sessionsMarkRead"]) {
+describe("status line and automation channels", () => {
+  it("keeps running a status line command, and running or pausing an automation, on the desktop", () => {
+    for (const channel of ["statusLineRun", "automationsRunNow", "automationsSetEnabled", "automationsDismissMissed", "automationsCreate"]) {
       expect(scopeForChannel(channel)).toBe("write");
       expect(isChannelAllowed(channel, ["read"])).toBe(false);
       expect(isChannelAllowed(channel, ["control"])).toBe(false);

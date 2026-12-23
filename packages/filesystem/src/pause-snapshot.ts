@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import { git, inRepository } from "./git-process.js";
+import { FOLDER_WRITE_TIMEOUT, git, inRepository } from "./git-process.js";
 import { checkpointGit } from "./checkpoint-retry.js";
-import { deleteCheckpointRef, hasCheckpoint, readWorktreeRevision } from "./checkpoints.js";
+import { deleteCheckpointRef, hasCheckpoint, keepCheckpointSeparately, readWorktreeRevision } from "./checkpoints.js";
 
 /**
  * Pausing a worktree thread saves its work to a hidden ref instead of a commit
@@ -84,7 +84,7 @@ export async function restorePausedWorktree(
     const back = await inRepository(recreate.repository, async () => {
       await git(recreate.repository, ["worktree", "prune"]);
       fs.mkdirSync(path.dirname(cwd), { recursive: true });
-      return git(recreate.repository, ["worktree", "add", cwd, recreate.branch]);
+      return git(recreate.repository, ["worktree", "add", cwd, recreate.branch], process.env, FOLDER_WRITE_TIMEOUT);
     });
     if (!back.ok) return { ok: false, detail: back.stderr || "Could not recreate the worktree." };
   }
@@ -106,9 +106,11 @@ export async function restorePausedWorktree(
       }
       const headTree = current.head ? await read(`${current.head}^{tree}`) : await emptyTree(cwd);
       if (current.head !== head || current.tree !== headTree) {
-        return { ok: true, outcome: "kept", detail: `The worktree changed while paused, so it was left as it is. The paused work is kept at ${ref}.` };
+        // The next pause saves at `ref`, so this work moves to a ref nothing writes again.
+        const own = await keepCheckpointSeparately(cwd, ref);
+        return { ok: true, outcome: "kept", detail: `The worktree changed while paused, so it was left as it is. The paused work is kept at ${own}.` };
       }
-      const files = await git(cwd, ["read-tree", "--reset", "-u", tree]);
+      const files = await git(cwd, ["read-tree", "--reset", "-u", tree], process.env, FOLDER_WRITE_TIMEOUT);
       if (!files.ok) return { ok: false, detail: files.stderr || "Could not restore the paused files." };
       const staged = await git(cwd, ["read-tree", index]);
       if (!staged.ok) return { ok: false, detail: `The files are back, but the staging area could not be restored: ${staged.stderr}` };

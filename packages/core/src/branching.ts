@@ -5,7 +5,9 @@ import {
   checkpointRef,
   copyCheckpointRef,
   deleteCheckpointRef,
+  hasCheckpoint,
   restoreCheckpoint,
+  sameCheckpointFiles,
   threadSnapshotRef,
 } from "@capsule/filesystem";
 import { createSessionRecord } from "@capsule/sessions";
@@ -31,6 +33,8 @@ export interface BranchingHost {
   assertWorkAllowed(): void;
   turnActive(sessionId: string): boolean;
   cwdForRun(run: Run): string | undefined;
+  /** Resolves once the folder's snapshot in progress, if any, is on its turn. */
+  snapshotsSettled(cwd: string): Promise<void>;
   /** Why the folder cannot be rewritten for this thread right now, or undefined. */
   folderRefusal(sessionId: string, cwd: string, since: string): string | undefined;
   /** Rewrite the folder from a ref while holding its lock, after an optional snapshot. */
@@ -89,6 +93,11 @@ export function transcriptContext(messages: ChatMessage[]): string {
   return `<conversation-so-far>\nThis is a fresh agent session for a conversation that already has history. The messages below are that history, for context; the request follows after.\n\n${note}${body}\n</conversation-so-far>\n\n`;
 }
 
+/** The folder as a restore left it, so Redo can tell the user's later edits from its own. */
+function afterRef(sessionId: string, pointId: string): string {
+  return threadSnapshotRef(sessionId, "redo", `${pointId}-after`);
+}
+
 export class Branching {
   constructor(private readonly host: BranchingHost) {}
 
@@ -96,10 +105,19 @@ export class Branching {
     return this.host.repos;
   }
 
+  /** The turn as it is once its folder's snapshot has landed: that is saved just after the turn ends. */
+  private async withSnapshot(runId: string | undefined): Promise<Run | undefined> {
+    const run = runId ? this.repos.getRun(runId) : undefined;
+    if (!run || run.checkpointRef) return run;
+    const cwd = run.workingDirectory ?? this.host.cwdForRun(run);
+    if (cwd) await this.host.snapshotsSettled(cwd);
+    return this.repos.getRun(run.id);
+  }
+
   /** Restore a thread to one of its turns: its files, its conversation, or both. */
   async restore(runId: string, scope: RestoreScope): Promise<RestoreResult> {
     this.host.assertWorkAllowed();
-    const target = this.repos.getRun(runId);
+    const target = scope === "conversation" ? this.repos.getRun(runId) : await this.withSnapshot(runId);
     const session = target ? this.repos.getSession(target.sessionId) : undefined;
     if (!target || !session) return { ok: false, detail: "That turn is no longer in this conversation." };
     const files = scope !== "conversation";
@@ -129,7 +147,7 @@ export class Branching {
     const kept = this.repos.listRuns(sessionId).filter((run) => !removed.has(run.id) && run.createdAt <= prompt.createdAt);
     const target = kept[0];
     // Files come back as the turn just before left them; an older snapshot would also undo that turn.
-    const filesFrom = restoreFiles ? target : undefined;
+    const filesFrom = restoreFiles ? await this.withSnapshot(target?.id) : undefined;
     if (restoreFiles && !filesFrom) return { ok: false, detail: "No earlier turn has a saved snapshot to restore files from. Edit from here without restoring files, or restore the files of a turn instead." };
     if (filesFrom && !filesFrom.checkpointRef) return { ok: false, detail: "The turn before this one has no saved snapshot, so restoring files would also undo that turn. Edit from here without restoring files, or restore the files of an earlier turn instead." };
     return this.apply({ session, scope: restoreFiles ? "both" : "conversation", target, filesFrom, cutMessageId: messageId, edit: { prompt } });
@@ -157,7 +175,8 @@ export class Branching {
       if (refusal) return { ok: false, detail: refusal };
       const snapshot = threadSnapshotRef(session.id, "redo", pointId);
       const result = await this.host.rewriteFolder(cwd, plan.filesFrom.checkpointRef, snapshot);
-      if (!result.ok) return result;
+      if (!result.ok) return { ok: false, detail: await this.recoverFolder(result.detail, { id: pointId, sessionId: session.id, targetRunId: plan.target?.id, cwd, snapshot }) };
+      await captureCheckpoint(cwd, afterRef(session.id, pointId));
       filesRef = snapshot;
       filesCwd = cwd;
       filesDetail = result.detail;
@@ -212,7 +231,7 @@ export class Branching {
     const sentence = parts.join(" and ");
     return {
       ok: true,
-      detail: `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)}.${hiding ? " The next turn starts a fresh agent session." : ""}${filesDetail.includes("Staged") ? " Staged changes were left untouched." : ""}`,
+      detail: `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)}.${hiding ? " The next turn starts a fresh agent session." : ""}${filesDetail.replace(/^Restored the folder\./, "")}`,
       ...(plan.edit ? { prompt: plan.edit.prompt.content, attachments: plan.edit.prompt.attachments ?? [] } : {}),
       removedMessages: hidden,
       filesRestored: Boolean(filesRef),
@@ -237,12 +256,24 @@ export class Branching {
       return { ok: false, detail: "This conversation has a new turn since the restore, so it can no longer be redone." };
     }
     if (this.host.turnActive(sessionId)) return { ok: false, detail: "A turn is running in this conversation. Stop it or wait before redoing." };
+    let edited: RestorePointRecord | undefined;
     if (point.filesRef && point.filesCwd) {
       const refusal = this.host.folderRefusal(sessionId, point.filesCwd, point.createdAt);
       if (refusal) return { ok: false, detail: refusal };
-      const result = await this.host.rewriteFolder(point.filesCwd, point.filesRef);
-      if (!result.ok) return result;
-      await deleteCheckpointRef(point.filesCwd, point.filesRef).catch(() => undefined);
+      const id = createId("restore");
+      const cwd = point.filesCwd;
+      const snapshot = threadSnapshotRef(sessionId, "redo", id);
+      const result = await this.host.rewriteFolder(cwd, point.filesRef, snapshot);
+      if (!result.ok) {
+        const back = await this.putBack(cwd, snapshot);
+        return { ok: false, detail: back ? result.detail : `${result.detail} The folder may be partly restored; its files from just before are kept at ${snapshot}.` };
+      }
+      // Only the restore's own result may be replaced without a copy.
+      if (await sameCheckpointFiles(cwd, snapshot, afterRef(sessionId, point.id))) await deleteCheckpointRef(cwd, snapshot).catch(() => undefined);
+      else {
+        // This point has no after-snapshot, so another Redo saves what it replaces too and nothing drops out.
+        edited = { id, sessionId, targetRunId: point.targetRunId, scope: "files", edit: false, createdAt: nowIso(), filesSaved: true, filesRef: snapshot, filesCwd: cwd, parkedRows: {}, hiddenMessages: 0 };
+      }
     }
     if (point.hiddenMessages || Object.values(point.parkedRows).some((rows) => rows?.length)) {
       this.repos.unparkTranscript(point.parkedRows);
@@ -267,24 +298,52 @@ export class Branching {
       current.updatedAt = nowIso();
       this.repos.updateSession(current);
     }
-    this.repos.deleteRestorePoint(point.id);
+    await this.dropPoint(point);
+    if (edited) this.repos.insertRestorePoint(edited);
     this.host.emit("harness-updated");
     this.host.emit("files-updated");
     const what = point.scope === "files" ? "the files" : point.scope === "conversation" ? "the conversation" : "the files and the conversation";
-    return { ok: true, detail: `Put back ${what} as they were before the restore.`, filesRestored: point.filesSaved, removedMessages: 0 };
+    return { ok: true, detail: `Put back ${what} as they were before the restore.${edited ? " The files it replaced, with the edits you made since, are saved: Redo again to return to them." : ""}`, filesRestored: point.filesSaved, removedMessages: 0 };
   }
 
   /** A new turn ends Redo: the hidden turns and the saved folder snapshot go. */
   async discard(sessionId: string): Promise<void> {
     for (const point of this.repos.listRestorePoints(sessionId)) {
-      if (point.filesRef && point.filesCwd) await deleteCheckpointRef(point.filesCwd, point.filesRef).catch(() => undefined);
-      this.repos.deleteRestorePoint(point.id);
+      await this.dropPoint(point);
     }
+  }
+
+  private async dropPoint(point: RestorePointRecord): Promise<void> {
+    if (point.filesRef && point.filesCwd) {
+      await deleteCheckpointRef(point.filesCwd, point.filesRef).catch(() => undefined);
+      await deleteCheckpointRef(point.filesCwd, afterRef(point.sessionId, point.id)).catch(() => undefined);
+    }
+    this.repos.deleteRestorePoint(point.id);
+  }
+
+  /** Return a folder to the snapshot taken just before a rewrite that failed. False when it could not be. */
+  private async putBack(cwd: string, snapshot: string): Promise<boolean> {
+    // No snapshot means the rewrite never started.
+    if (!(await hasCheckpoint(cwd, snapshot))) return true;
+    if (!(await this.host.rewriteFolder(cwd, snapshot)).ok) return false;
+    await deleteCheckpointRef(cwd, snapshot).catch(() => undefined);
+    return true;
+  }
+
+  /** After a failed restore: put the folder back, or leave a Redo point that can. */
+  private async recoverFolder(detail: string, saved: { id: string; sessionId: string; targetRunId?: string; cwd: string; snapshot: string }): Promise<string> {
+    if (await this.putBack(saved.cwd, saved.snapshot)) return detail;
+    this.repos.insertRestorePoint({
+      id: saved.id, sessionId: saved.sessionId, targetRunId: saved.targetRunId, scope: "files", edit: false, createdAt: nowIso(),
+      filesSaved: true, filesRef: saved.snapshot, filesCwd: saved.cwd, parkedRows: {}, hiddenMessages: 0,
+    });
+    this.host.emit("files-updated");
+    return `${detail} The folder may be partly restored. Redo puts back the copy saved just before.`;
   }
 
   /** Diff a turn's checkpoint against the folder as it is now: what restoring its files would change. */
   async compareRefs(runId: string): Promise<{ cwd: string; from: string; to: string }> {
-    const run = this.repos.getRun(runId);
+    const run = await this.withSnapshot(runId);
     if (!run?.checkpointRef) throw new Error("That turn has no saved snapshot to compare.");
     const cwd = this.host.cwdForRun(run);
     if (!cwd) throw new Error("That turn has no working directory.");
@@ -302,8 +361,8 @@ export class Branching {
    */
   async fork(input: ForkSessionInput): Promise<Session> {
     this.host.assertWorkAllowed();
+    const run = await this.withSnapshot(input.runId);
     const source = this.repos.getSession(input.sessionId);
-    const run = this.repos.getRun(input.runId);
     if (!source || !run || run.sessionId !== source.id) throw new Error("That turn is no longer in this conversation.");
     if (ACTIVE.has(run.status)) throw new Error("This turn is still running. Wait for it to finish before forking from it.");
     if (input.workspace === "worktree" && !run.checkpointRef) throw new Error("That turn has no saved snapshot, so a worktree cannot start from its files. Fork into the same folder instead.");

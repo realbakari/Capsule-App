@@ -252,7 +252,6 @@ export type ConfigFileTarget =
  */
 const SCHEMA_BASE = "https://raw.githubusercontent.com/realbakari/Capsule-App/main/schemas";
 export const SETTINGS_SCHEMA_URL = `${SCHEMA_BASE}/settings.schema.json`;
-export const KEYBINDINGS_SCHEMA_URL = `${SCHEMA_BASE}/keybindings.schema.json`;
 export const THEME_SCHEMA_URL = `${SCHEMA_BASE}/theme.schema.json`;
 
 /* ── Extended keys: what a settings file can hold beyond CapsuleSettings ── */
@@ -334,13 +333,6 @@ export interface PluginSetting {
   path?: string;
 }
 
-export interface OpenWithHandler {
-  id: string;
-  label: string;
-  command: string;
-  args?: string[];
-}
-
 export interface ExtendedConfig {
   permissions?: PermissionRules;
   hooks?: HooksConfig;
@@ -354,7 +346,6 @@ export interface ExtendedConfig {
   plugins?: Record<string, PluginSetting>;
   style?: string;
   personalInstructions?: string;
-  openWith?: OpenWithHandler[];
 }
 
 export type ExtendedConfigKey = keyof ExtendedConfig;
@@ -384,5 +375,4 @@ export interface EffectiveExtendedConfig {
   plugins: Record<string, PluginSetting>;
   style?: string;
   personalInstructions?: string;
-  openWith: OpenWithHandler[];
 }

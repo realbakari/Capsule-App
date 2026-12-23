@@ -293,6 +293,8 @@ export interface SessionCarryOver {
    * agent session would otherwise start knowing nothing of the kept turns.
    */
   replayTranscript?: boolean;
+  /** Only messages after this time are carried: the person cleared the ones before it. */
+  replayAfter?: string;
   /** A handoff summary the next prompt carries once, ahead of the request. */
   brief?: string;
 }
@@ -311,6 +313,8 @@ export interface DirectSessionIdentity {
   launchSignature: string;
   /** Explicit, acknowledged per-conversation choices; reapplied after resume. */
   configuration?: Record<string, string | boolean>;
+  /** When the agent last cleared its conversation and moved to this session. */
+  clearedAt?: string;
 }
 
 export type AgentPromptBlock =
@@ -665,6 +669,8 @@ export interface GitPullRequest {
   checksSummary?: string;
   author?: string;
   headRefName?: string;
+  /** The commit these checks and reviews are about. */
+  headCommit?: string;
   createdAt?: string;
   updatedAt?: string;
   stack?: GitPullRequestStackMembership;
@@ -677,6 +683,9 @@ export interface GitPullRequestActivity {
   body: string;
   createdAt?: string;
   state?: string;
+  /** For a comment on the diff: its file, and its line unless that code has changed since. */
+  path?: string;
+  line?: number;
 }
 
 export interface GitPullRequestCommit {
@@ -777,6 +786,8 @@ export interface GitStatus {
   changed: number;
   summary: string;
   files: GitChange[];
+  /** Where the folder sits in its repository, ending in a slash; absent at the root. `files` are named from the root. */
+  prefix?: string;
   branches: string[];
   ghAvailable?: boolean;
   /** Commits on HEAD that `upstream` lacks, and the reverse. Absent with no upstream. */
@@ -912,12 +923,6 @@ export interface RunEvent {
   data?: Record<string, unknown>;
 }
 
-export interface ProgressStep {
-  id: string;
-  label: string;
-  status: "pending" | "active" | "complete" | "error";
-}
-
 export interface Artifact {
   id: string;
   workspaceId: string;
@@ -937,6 +942,8 @@ export interface WorkspaceRevision {
   cwd: string;
   head: string | null;
   tree: string;
+  /** Repositories inside the folder with no commit yet. Git cannot record them, so `tree` leaves them out. */
+  unsavedRepositories?: string[];
 }
 
 export type VerificationState = "passed" | "failed" | "unverified" | "stale";
@@ -975,14 +982,6 @@ export interface VerificationResult {
      */
     advisory?: boolean;
   }>;
-  createdAt: string;
-}
-
-export interface EvaluationResult {
-  id: string;
-  runId: string;
-  summary: string;
-  score?: number;
   createdAt: string;
 }
 

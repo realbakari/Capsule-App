@@ -5,6 +5,7 @@ import {
   diffFailureReason,
   listFailureReason,
   mergePullRequestArgs,
+  parseInlineComments,
   parseChecks,
   parseLabels,
   parsePullRequestDetail,
@@ -39,6 +40,8 @@ describe("git and pull request args", () => {
     expect(mergePullRequestArgs("squash", false, target)).toEqual(["pr", "merge", target, "--squash"]);
     expect(mergePullRequestArgs("rebase", true, target)).toEqual(["pr", "merge", target, "--rebase", "--auto"]);
     expect(mergePullRequestArgs("merge", true, target)).toEqual(["pr", "merge", target, "--merge", "--auto"]);
+    expect(mergePullRequestArgs("merge", false, target, "a".repeat(40))).toEqual(["pr", "merge", target, "--merge", "--match-head-commit", "a".repeat(40)]);
+    expect(() => mergePullRequestArgs("merge", false, target, "--admin")).toThrow("Refresh");
     expect(() => mergePullRequestArgs("merge", false, "--admin")).toThrow("Select a pull request");
   });
 
@@ -287,4 +290,25 @@ describe("labels", () => {
   it("skips entries with no name rather than rendering a blank pill", () => {
     expect(parseLabels([{ color: "1f883d" }, null, 7, ""])).toEqual([]);
   });
+});
+
+it("rolls checks up the way the detail counts them", () => {
+  const roll = (...items: object[]) => parsePullRequestList(JSON.stringify([{ number: 1, url: "https://github.com/a/b/pull/1", title: "x", statusCheckRollup: items }]))?.[0]?.checks;
+  const done = (conclusion: string) => ({ name: conclusion, status: "COMPLETED", conclusion });
+  for (const conclusion of ["TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED", "FAILURE"]) expect(roll(done("SUCCESS"), done(conclusion))).toBe("failure");
+  expect(roll(done("SUCCESS"), { name: "slow", status: "IN_PROGRESS", conclusion: "" })).toBe("pending");
+  expect(roll(done("SUCCESS"), done("CANCELLED"))).toBe("pending");
+  expect(roll(done("SUCCESS"), done("STALE"))).toBe("pending");
+  expect(roll(done("SUCCESS"), done("SKIPPED"), { context: "ci", state: "SUCCESS" })).toBe("success");
+});
+
+it("reads comments made on lines of a diff", () => {
+  expect(parseInlineComments(JSON.stringify([
+    { id: 1, body: "Rename this", user: { login: "ada" }, path: "src/a.ts", line: 4, created_at: "2026-01-01T00:00:00Z" },
+    { id: 2, body: "Old", user: { login: "ada" }, path: "src/b.ts", line: null },
+  ]))).toEqual([
+    { id: "inline-1", kind: "comment", author: "ada", body: "Rename this", path: "src/a.ts", line: 4, createdAt: "2026-01-01T00:00:00Z" },
+    { id: "inline-2", kind: "comment", author: "ada", body: "Old", path: "src/b.ts", createdAt: undefined },
+  ]);
+  expect(parseInlineComments("not json")).toEqual([]);
 });

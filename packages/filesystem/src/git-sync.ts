@@ -112,7 +112,8 @@ export async function pushCurrentBranch(
       return { ok: false, detail: "This repository has no remote to push to, or several and none is chosen. Add one, or set remote.pushDefault." };
     }
     const publish = !tracking.upstream;
-    const args = ["push", ...(options.forceWithLease ? ["--force-with-lease"] : []), ...(publish ? ["-u"] : []), tracking.pushRemote, "HEAD"];
+    // A background fetch moves the ref a bare lease compares with; --force-if-includes also requires having seen those commits here.
+    const args = ["push", ...(options.forceWithLease ? ["--force-with-lease", "--force-if-includes"] : []), ...(publish ? ["-u"] : []), tracking.pushRemote, "HEAD"];
     const result = await git(cwd, args, process.env, options.timeout ?? REMOTE_TIMEOUT);
     if (result.ok) return { ok: true, detail: publish ? `Published ${branch} to ${tracking.pushRemote}.` : "Pushed." };
     const output = `${result.stderr}\n${result.stdout}`;

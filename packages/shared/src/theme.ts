@@ -148,6 +148,15 @@ export function themeColorHex(value: string): string | undefined {
   return rgba && rgba.a === 1 ? rgbToHex(rgba.r, rgba.g, rgba.b) : undefined;
 }
 
+/** `#RRGGBB` as the colour looks on an opaque background, for showing one that lets the page through. */
+export function themeColorOver(value: string, background: string): string | undefined {
+  const top = parseColour(value);
+  const under = parseColour(background);
+  if (!top || !under || under.a !== 1) return undefined;
+  const mix = (a: number, b: number) => a * top.a + b * (1 - top.a);
+  return rgbToHex(mix(top.r, under.r), mix(top.g, under.g), mix(top.b, under.b));
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -229,6 +238,8 @@ const CONTRAST_PAIRS: ReadonlyArray<readonly [ThemeToken, ThemeToken]> = [
   ...(["base", "mantle", "surface-0", "surface-1", "surface-message"] as const).map((bg) => ["text", bg] as const),
   ...(["base", "surface-0", "surface-1"] as const).map((bg) => ["subtext-0", bg] as const),
   ["subtext-1", "base"],
+  ...(["base", "mantle", "surface-0", "surface-1"] as const).map((bg) => ["overlay-1", bg] as const),
+  ...(["base", "mantle", "surface-0"] as const).map((bg) => ["yellow", bg] as const),
   ["accent-fg", "accent"],
   ["red", "base"],
   ["green", "base"],
@@ -352,7 +363,7 @@ export const BUNDLED_THEMES: readonly Theme[] = [
       "surface-0": "#fffaf0",
       "surface-1": "#efe8da",
       "overlay-0": "#6f6656",
-      "overlay-1": "#857b6a",
+      "overlay-1": "#6e6555",
       "subtext-0": "#5e5546",
       "subtext-1": "#3d3529",
       text: "#231d14",
@@ -398,8 +409,8 @@ export const BUNDLED_THEMES: readonly Theme[] = [
       "surface-0": "#fbfdfb",
       "surface-1": "#e7eee9",
       "overlay-0": "#5d6b63",
-      "overlay-1": "#74827a",
-      "subtext-0": "#4f5d55",
+      "overlay-1": "#5c6a62",
+      "subtext-0": "#47544d",
       "subtext-1": "#34413a",
       text: "#15201a",
       accent: "#2f6b4f",
@@ -444,7 +455,7 @@ export const BUNDLED_THEMES: readonly Theme[] = [
       "surface-0": "#141c26",
       "surface-1": "#1b2531",
       "overlay-0": "#4f5d6e",
-      "overlay-1": "#75849a",
+      "overlay-1": "#7f8da2",
       "subtext-0": "#95a3b5",
       "subtext-1": "#bcc7d4",
       text: "#e6edf5",
@@ -490,7 +501,7 @@ export const BUNDLED_THEMES: readonly Theme[] = [
       "surface-0": "#1e1813",
       "surface-1": "#272019",
       "overlay-0": "#5e5246",
-      "overlay-1": "#8a7c6c",
+      "overlay-1": "#958776",
       "subtext-0": "#a89a88",
       "subtext-1": "#cdbfad",
       text: "#f2e8dc",

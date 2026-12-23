@@ -19,10 +19,3 @@ export function fileContentRevision(contents: string): string {
 
 /** Thrown when a write would overwrite changes made since the file was read. */
 export const FILE_CHANGED_ON_DISK = "FILE_CHANGED_ON_DISK";
-
-export interface FileReadResult {
-  contents: string;
-  revision: string;
-  /** True when `contents` is a prefix, so it must never be written back. */
-  truncated: boolean;
-}

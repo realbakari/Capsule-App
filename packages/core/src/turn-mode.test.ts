@@ -48,6 +48,11 @@ describe("carryTurnMode", () => {
     expect(planned.event?.message).toMatch(/could not switch Gemini CLI.*busy.*not enforced/);
   });
 
+  it("refuses an Act turn whose agent will not leave plan mode, and says so", async () => {
+    const act = target({ options: [modeOption("plan")], switchedToPlan: true, setMode: vi.fn(async () => { throw new Error("busy"); }) });
+    await expect(carryTurnMode("act", act)).rejects.toThrow("Could not switch Gemini CLI out of its plan mode, so your message wasn't sent: busy");
+  });
+
   it("uses each direct adapter's own mode and adds the instruction only where the adapter needs it", async () => {
     const options = (current: string): AcpConfigOption[] => [{ id: "mode", category: "mode", name: "Mode", currentValue: current,
       choices: [{ value: "default", name: "Act" }, { value: "plan", name: "Plan" }] }];

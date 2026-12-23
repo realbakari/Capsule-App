@@ -1181,35 +1181,6 @@
     "personalInstructions": {
       "type": "string",
       "description": "A Markdown file of standing instructions sent to every agent. User settings only."
-    },
-    "openWith": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": [
-          "id",
-          "label",
-          "command"
-        ],
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "label": {
-            "type": "string"
-          },
-          "command": {
-            "type": "string"
-          },
-          "args": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        }
-      },
-      "description": "Your own Open with entries for files. User settings only."
     }
   }
 }

@@ -21,6 +21,11 @@ function looksLikeText(bytes: Buffer): boolean {
   return odd / Math.max(sample.length, 1) < 0.08;
 }
 
+function decodeUtf8(bytes: Buffer): string | undefined {
+  try { return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); }
+  catch { return undefined; }
+}
+
 function looksLikeSvg(bytes: Buffer): boolean {
   const head = bytes.subarray(0, Math.min(bytes.length, 256)).toString("utf8").trimStart();
   return head.startsWith("<svg") || head.startsWith("<?xml");
@@ -65,7 +70,8 @@ export function previewFromBytes(path: string, bytes: Buffer): FilePreview {
     };
   }
 
-  const contents = bytes.toString("utf8");
+  const decoded = decodeUtf8(bytes);
+  const contents = decoded ?? bytes.toString("utf8");
   const truncated = contents.length > TEXT_LIMIT;
   const shown = truncated ? contents.slice(0, TEXT_LIMIT) : contents;
   return {
@@ -74,7 +80,8 @@ export function previewFromBytes(path: string, bytes: Buffer): FilePreview {
     language,
     contents: shown,
     truncated,
-    revision: fileContentRevision(contents),
+    // No revision, no editing: saving would replace every character that did not decode.
+    ...(decoded === undefined ? { detail: "This file is not UTF-8 text, so it can be read here but not edited." } : { revision: fileContentRevision(contents) }),
     size,
   };
 }

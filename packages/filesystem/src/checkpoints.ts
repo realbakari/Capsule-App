@@ -1,8 +1,10 @@
+import { existsSync } from "node:fs";
 import { inRepository } from "./git-process.js";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { git } from "./git-process.js";
+import { FOLDER_WRITE_TIMEOUT, WITHOUT_HOOKS, git, repositoryRoot } from "./git-process.js";
+import { ignoredByTree } from "./ignored.js";
 import { CANONICAL_PATCH_FLAGS } from "./git-output.js";
 import { checkpointGit } from "./checkpoint-retry.js";
 import type { WorkspaceRevision } from "@capsule/shared";
@@ -29,12 +31,6 @@ import type { WorkspaceRevision } from "@capsule/shared";
  */
 
 const REF_ROOT = "refs/capsule/checkpoints";
-
-export interface GitResult {
-  ok: boolean;
-  stdout: string;
-  stderr: string;
-}
 
 
 /**
@@ -102,14 +98,19 @@ export async function captureCheckpoint(cwd: string, ref: string): Promise<{ ok:
   });
 }
 
-/** Includes staged, unstaged and untracked (not ignored) files, without touching the user's index. */
-export async function readWorktreeRevision(cwd: string): Promise<WorkspaceRevision> {
+/**
+ * Includes staged, unstaged and untracked (not ignored) files, without touching
+ * the user's index. `also` names files, from the repository root, to include
+ * even when they are ignored.
+ */
+export async function readWorktreeRevision(cwd: string, also: readonly string[] = []): Promise<WorkspaceRevision> {
   return inRepository(cwd, async () => {
     if (!(await isGitRepository(cwd))) throw new Error("Not a Git repository.");
     const commonDir = await gitCommonDir(cwd);
     if (!commonDir) throw new Error("Could not resolve the Git directory.");
 
     const tempIndex = path.join(commonDir, `capsule-checkpoint-index-${randomUUID()}`);
+    const pathspec = `${tempIndex}-paths`;
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       GIT_INDEX_FILE: tempIndex,
@@ -128,24 +129,69 @@ export async function readWorktreeRevision(cwd: string): Promise<WorkspaceRevisi
         if (!seeded.ok) throw new Error(seeded.stderr || "read-tree failed.");
       }
 
-      const staged = await checkpointGit(cwd, ["add", "-A", "--", "."], env);
-      if (!staged.ok) throw new Error(staged.stderr || "add failed.");
+      const unsaved: string[] = [];
+      for (;;) {
+        const staged = await checkpointGit(cwd, ["add", "-A", "--", ".", ...unsaved.map((name) => `:(top,exclude,literal)${name}`)], env);
+        if (staged.ok) break;
+        // A repository with no commit yet stops Git from adding anything at all. Leave out that folder, not the turn.
+        const nested = /'(.+?)\/?' does not have a commit checked out/.exec(staged.stderr)?.[1];
+        if (!nested || unsaved.includes(nested)) throw new Error(staged.stderr || "add failed.");
+        unsaved.push(nested);
+      }
+
+      // `add -A` skips a file that is staged although ignored, because this index starts from HEAD.
+      const forced = await forcedPaths(cwd, also);
+      if (forced.length) {
+        await fs.writeFile(pathspec, forced.join("\0"));
+        const kept = await checkpointGit(cwd, ["add", "-f", `--pathspec-from-file=${pathspec}`, "--pathspec-file-nul"], env);
+        if (!kept.ok) throw new Error(kept.stderr || "add failed.");
+      }
 
       const tree = await checkpointGit(cwd, ["write-tree"], env);
       const treeOid = tree.stdout.trim();
       if (!tree.ok || !treeOid) throw new Error(tree.stderr || "write-tree failed.");
       const afterHead = await git(cwd, ["rev-parse", "--verify", "HEAD"]);
       if (head !== (afterHead.ok ? afterHead.stdout.trim() : null)) throw new Error("HEAD changed while recording the workspace. Retry.");
-      return { cwd: await fs.realpath(cwd), head, tree: treeOid };
+      return { cwd: await fs.realpath(cwd), head, tree: treeOid, ...(unsaved.length ? { unsavedRepositories: unsaved } : {}) };
     } finally {
       try {
         await fs.rm(tempIndex, { force: true });
+        await fs.rm(pathspec, { force: true });
       } catch {
         // A leftover index costs a few kilobytes; it must not fail the turn.
       }
     }
 
   });
+}
+
+/** Pathspecs for files `add -A` would miss: staged ones that are ignored, and any asked for by name. */
+async function forcedPaths(cwd: string, also: readonly string[]): Promise<string[]> {
+  const root = await repositoryRoot(cwd);
+  const staged = await git(cwd, ["diff", "--cached", "--no-renames", "--name-only", "--diff-filter=A", "--relative", "-z"]);
+  if (!staged.ok) throw new Error(staged.stderr || "Could not read the staged files.");
+  const named = [
+    ...staged.stdout.split("\0").filter(Boolean).map((name) => ({ file: path.join(cwd, name), spec: `:(literal)${name}` })),
+    ...also.map((name) => ({ file: path.join(root, name), spec: `:(top,literal)${name}` })),
+  ];
+  const found: string[] = [];
+  for (const { file, spec } of named) {
+    const stat = await fs.lstat(file).catch(() => undefined);
+    if (stat && !stat.isDirectory() && !(await insideNestedRepository(root, file)) && !(await throughSymlink(root, file))) found.push(spec);
+  }
+  return found;
+}
+
+async function insideNestedRepository(root: string, file: string): Promise<boolean> {
+  for (let dir = path.dirname(file); dir.length > root.length; dir = path.dirname(dir)) if (existsSync(path.join(dir, ".git"))) return true;
+  return false;
+}
+
+async function throughSymlink(root: string, file: string): Promise<boolean> {
+  for (let dir = path.dirname(file); dir.length > root.length; dir = path.dirname(dir)) {
+    if (await fs.lstat(dir).then((stat) => stat.isSymbolicLink(), () => true)) return true;
+  }
+  return false;
 }
 
 export async function hasCheckpoint(cwd: string, ref: string): Promise<boolean> {
@@ -204,7 +250,12 @@ export async function checkpointNumstat(
  * Seed a private index from the current worktree, including untracked files,
  * then let Git restore only the worktree from the checkpoint. Git handles
  * unusual filenames, deletions and directory/file transitions; the user's
- * real index is never opened for writing. Ignored files remain untouched.
+ * real index is never opened for writing.
+ *
+ * Nothing on disk that the current snapshot does not hold is written over or
+ * removed: ignored files, and repositories of their own inside the folder.
+ * Nothing could bring those back. A file the checkpoint's own rules ignore is
+ * left too, since .gitignore can differ between the two.
  */
 export async function restoreCheckpoint(cwd: string, ref: string): Promise<{ ok: boolean; detail: string; }> {
   return inRepository(cwd, async () => {
@@ -215,6 +266,7 @@ export async function restoreCheckpoint(cwd: string, ref: string): Promise<{ ok:
     const commonDir = await gitCommonDir(cwd);
     if (!commonDir) return { ok: false, detail: "Could not resolve the Git directory." };
     const tempIndex = path.join(commonDir, `capsule-restore-index-${randomUUID()}`);
+    const pathspec = path.join(commonDir, `capsule-restore-paths-${randomUUID()}`);
     const env = { ...process.env, GIT_INDEX_FILE: tempIndex };
     try {
       const current = await readWorktreeRevision(cwd);
@@ -223,15 +275,132 @@ export async function restoreCheckpoint(cwd: string, ref: string): Promise<{ ok:
       if (current.tree === target.stdout.trim()) return { ok: true, detail: "The folder already matches this turn." };
       const seeded = await git(cwd, ["read-tree", current.tree], env);
       if (!seeded.ok) return { ok: false, detail: seeded.stderr };
-      const restored = await git(cwd, ["restore", "--source", ref, "--worktree", "--", "."], env);
-      return { ok: restored.ok, detail: restored.ok ? "Restored the folder. Staged changes were left untouched." : restored.stderr || "Restore failed; inspect the folder before retrying." };
+      const plan = await planRestore(cwd, current, target.stdout.trim());
+      const excluded = [...plan.nested, ...plan.kept].map((item) => `:(top,exclude,literal)${item}`);
+      const run = async (paths: string[]) => {
+        await fs.writeFile(pathspec, paths.join("\0"));
+        return git(cwd, [...WITHOUT_HOOKS, "restore", "--source", ref, "--worktree", `--pathspec-from-file=${pathspec}`, "--pathspec-file-nul"], env, FOLDER_WRITE_TIMEOUT);
+      };
+      let restored = await run([".", ...excluded]);
+      // Where names differ only by case, Git writes the new name and then deletes the old one, which is the same file.
+      const missing: string[] = [];
+      if (restored.ok) for (const name of plan.added) if (!(await fs.lstat(path.join(plan.root, name)).catch(() => undefined))) missing.push(`:(top,literal)${name}`);
+      if (missing.length) restored = await run(missing);
+      const { kept, nested } = plan;
+      const note = kept.length === 0 ? "" : kept.length === 1 ? ` ${kept[0]} is ignored or holds ignored files, so it was left as it is.` : ` ${kept.length} ignored files were left as they are.`;
+      const separate = nested.length ? ` ${nested.join(", ")} ${nested.length === 1 ? "is a separate Git repository, so it was" : "are separate Git repositories, so they were"} not restored.` : "";
+      return { ok: restored.ok, detail: restored.ok ? `Restored the folder. Staged changes were left untouched.${note}${separate}` : restored.stderr || "Restore failed; inspect the folder before retrying." };
     } catch (error) {
       return { ok: false, detail: error instanceof Error ? error.message : String(error) };
     } finally {
       await fs.rm(tempIndex, { force: true }).catch(() => undefined);
+      await fs.rm(pathspec, { force: true }).catch(() => undefined);
     }
 
   });
+}
+
+/** Folders in a worktree that are repositories of their own: a snapshot holds at most which commit they are at. */
+export async function nestedRepositories(cwd: string, revision: WorkspaceRevision, knownRoot?: string): Promise<string[] | undefined> {
+  const root = knownRoot ?? await repositoryRoot(cwd);
+  const listing = await git(root, ["ls-tree", "-r", "-z", "--full-tree", revision.tree]);
+  if (!listing.ok) return undefined;
+  const linked = listing.stdout.split("\0").filter((row) => row.startsWith("160000 ")).map((row) => row.slice(row.indexOf("\t") + 1));
+  return [...linked.filter((name) => existsSync(path.join(root, name, ".git"))), ...(revision.unsavedRepositories ?? [])];
+}
+
+interface RestoreReach {
+  root: string;
+  /** Repositories of their own inside the folder. */
+  nested: string[];
+  /** Paths left alone because restoring them would destroy something no snapshot holds. */
+  kept: string[];
+  /** Paths the restore creates. */
+  added: string[];
+}
+
+/** What restoring `target` must leave alone. Paths are from the repository root. */
+async function planRestore(cwd: string, current: WorkspaceRevision, target: string): Promise<RestoreReach> {
+  const root = await repositoryRoot(cwd);
+  const read = async (args: string[]) => {
+    const result = await git(root, args);
+    if (!result.ok) throw new Error(result.stderr || "Could not compare the folder with that turn.");
+    return result.stdout.split("\0").filter(Boolean);
+  };
+  const [nested, shownPrefix, differences, head] = await Promise.all([
+    nestedRepositories(cwd, current, root),
+    git(cwd, ["rev-parse", "--show-prefix"]),
+    read(["diff-tree", "-r", "-z", "--no-renames", "--name-status", current.tree, target]),
+    current.head ? read(["ls-tree", "-r", "-z", "--name-only", "--full-tree", current.head]) : [],
+  ]);
+  if (!nested || !shownPrefix.ok) throw new Error("Could not compare the folder with that turn.");
+  const prefix = shownPrefix.stdout.replace(/\n$/, "");
+  const separate = (name: string) => nested.some((repo) => name === repo || name.startsWith(`${repo}/`));
+  // A status, then the path it applies to.
+  const changed = (status: string) => differences.filter((_, i) => i % 2 === 1 && differences[i - 1] === status)
+    .filter((name) => name.startsWith(prefix) && !separate(name));
+  const added = changed("A");
+  const saved = new Set(added.length ? await read(["ls-tree", "-r", "-z", "--name-only", "--full-tree", current.tree]) : []);
+  const inTheWay = await unsavedInTheWay(root, saved, added);
+  // In the folder but not the checkpoint: a later file, or one the older rules hid. Committed files are safe in history.
+  const removed = changed("D");
+  const committed = new Set(head);
+  const ignoredThen = await ignoredByTree(root, target, removed.filter((name) => !committed.has(name)));
+  const left = new Set(inTheWay);
+  return { root, nested, kept: [...inTheWay, ...ignoredThen], added: added.filter((name) => !left.has(name)) };
+}
+
+/** Of the files about to be written, those that would replace something on disk that `saved` does not list. */
+export async function unsavedInTheWay(root: string, saved: ReadonlySet<string>, names: readonly string[]): Promise<string[]> {
+  const fold = (name: string) => name.normalize("NFC").toLowerCase();
+  let folded: Map<string, string> | undefined;
+  const stat = (name: string) => fs.lstat(path.join(root, name)).catch(() => undefined);
+  /** The same file under a name that differs only by case, on a disk that treats both as one. */
+  const isSaved = async (name: string, ino: number) => {
+    if (saved.has(name)) return true;
+    folded ??= new Map([...saved].map((item) => [fold(item), item]));
+    const twin = folded.get(fold(name));
+    return twin !== undefined && (await stat(twin))?.ino === ino;
+  };
+  const holdsUnsaved = async (dir: string): Promise<boolean> => {
+    for (const entry of await fs.readdir(path.join(root, dir), { withFileTypes: true })) {
+      const name = `${dir}/${entry.name}`;
+      if (entry.name === ".git") return true;
+      if (entry.isDirectory() ? await holdsUnsaved(name) : !(await isSaved(name, (await stat(name))?.ino ?? -1))) return true;
+    }
+    return false;
+  };
+  const found: string[] = [];
+  for (const name of names) {
+    const parts = name.split("/");
+    for (let depth = 1; depth <= parts.length; depth++) {
+      const at = parts.slice(0, depth).join("/");
+      const entry = await stat(at);
+      if (!entry) break;
+      if (entry.isDirectory()) {
+        if (depth === parts.length && await holdsUnsaved(at)) found.push(name);
+        continue;
+      }
+      // A file or link where the restore needs this path, or a folder on the way to it.
+      if (!(await isSaved(at, entry.ino))) found.push(name);
+      break;
+    }
+  }
+  return found;
+}
+
+/** Whether two saved snapshots hold the same files. */
+export async function sameCheckpointFiles(cwd: string, a: string, b: string): Promise<boolean> {
+  const trees = await Promise.all([a, b].map((ref) => git(cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{tree}`])));
+  return trees.every((result) => result.ok) && trees[0]!.stdout.trim() === trees[1]!.stdout.trim();
+}
+
+/** Move a snapshot to a ref of its own, so the next one saved at `ref` cannot replace it. */
+export async function keepCheckpointSeparately(cwd: string, ref: string): Promise<string> {
+  const own = `${ref}-${Date.now()}`;
+  if (!(await copyCheckpointRef(cwd, ref, own))) return ref;
+  await deleteCheckpointRef(cwd, ref);
+  return own;
 }
 
 /** Drop every checkpoint for a session, e.g. when its thread is deleted. */

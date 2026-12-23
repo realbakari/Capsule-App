@@ -1,6 +1,6 @@
-export interface PetVoiceStatus {
-  inputAvailable: boolean;
-  outputAvailable: boolean;
+/** Whether this computer can turn speech into text for the composer. */
+export interface DictationAvailability {
+  available: boolean;
   detail?: string;
 }
 

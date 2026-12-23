@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { request as plainRequest } from "node:http";
 import { request } from "node:https";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -237,6 +238,44 @@ describe("phone pairing lifetime and address", () => {
     expect(ports.load()).not.toBe(remembered);
     await second.stop();
     await third.stop();
+  });
+});
+
+describe("a computer whose address changes", () => {
+  const plain = (port: number, headers: Record<string, string>) => new Promise<number>((resolve, reject) => {
+    plainRequest({ host: "127.0.0.1", port, path: "/", headers, agent: false }, (response) => { response.resume(); resolve(response.statusCode ?? 0); }).on("error", reject).end();
+  });
+
+  it("answers at the address it has now, names it in new links, and still refuses every other host", async () => {
+    const serveDir = mkdtempSync(path.join(tmpdir(), "capsule-moved-"));
+    writeFileSync(path.join(serveDir, "index.html"), "<!doctype html>");
+    let addresses = ["192.0.2.10"];
+    const server = await startRemoteServer({ serveDir, reach: "network", tls: identity, addresses: () => addresses,
+      invoke: async () => null, subscribe: () => () => {} });
+    try {
+      const phonePort = Number(new URL(server.pair(["read"], "phone")).searchParams.get("port"));
+      const phone = async (host: string) => (await tlsFetch(phonePort, "/pair", { token: "x" }, { host })).status;
+      expect(await plain(server.port, { host: `192.0.2.10:${server.port}` })).toBe(200);
+      expect(await phone(`192.0.2.10:${phonePort}`)).toBe(401);
+
+      addresses = ["198.51.100.7", "10.8.0.2"];
+      expect(server.url).toBe(`http://198.51.100.7:${server.port}`);
+      expect(new URL(server.pair(["read"], "phone")).searchParams.get("host")).toBe("198.51.100.7");
+      for (const address of addresses) {
+        const host = `${address}:${server.port}`;
+        expect(await plain(server.port, { host, origin: `http://${host}` })).toBe(200);
+        expect(await phone(`${address}:${phonePort}`)).toBe(401);
+      }
+      // DNS rebinding: a name, or an address this computer does not have, whatever it resolved to.
+      for (const host of ["attacker.example", "192.0.2.10", "198.51.100.7.attacker.example", "localhost"]) {
+        expect(await plain(server.port, { host: `${host}:${server.port}` })).toBe(403);
+        expect(await phone(`${host}:${phonePort}`)).toBe(403);
+      }
+      // The right port matters, and so does an Origin that is not the page this server served.
+      expect(await plain(server.port, { host: "198.51.100.7:1" })).toBe(403);
+      expect(await plain(server.port, { host: `198.51.100.7:${server.port}`, origin: `http://attacker.example:${server.port}` })).toBe(403);
+      expect(await plain(server.port, { host: `198.51.100.7:${server.port}`, origin: `http://10.8.0.2:${server.port}` })).toBe(403);
+    } finally { await server.stop(); }
   });
 });
 

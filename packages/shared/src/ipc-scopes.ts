@@ -20,7 +20,6 @@ type ChannelName = keyof typeof IPC_CHANNELS;
  */
 const READ_CHANNELS: ChannelName[] = [
   "listProjects",
-  "getProject",
   "listAgents",
   "listSkills",
   "listSkillFiles",
@@ -40,7 +39,6 @@ const READ_CHANNELS: ChannelName[] = [
   "listArtifacts",
   "listApprovals",
   "readFile",
-  "readFileVersioned",
   "previewFile",
   "listFiles",
   "listProjectActionRuns",
@@ -53,7 +51,6 @@ const READ_CHANNELS: ChannelName[] = [
   "configGetDiagnostics",
   // Command names, descriptions and paths. Expanding one may run shell, so it is a write.
   "commandsList",
-  "getPetState",
   // Unlike checkForUpdates, this only reports what is already known: no
   // network call, no check started, nothing downloaded.
   "updateStatus",
@@ -90,11 +87,9 @@ const READ_CHANNELS: ChannelName[] = [
   // The thread's messages, turns and tool activity as one document: nothing a
   // reader of the thread cannot already read.
   "threadMarkdown",
-  // Best-of-N reads: the groups, one group's comparison (git diffs of each worktree), and local ratings.
+  // Best-of-N reads: the groups, one group's comparison (git diffs of each worktree).
   "listThreadGroups",
   "compareThreadGroup",
-  "runRatings",
-  "resultsLeaderboard",
   "rendererReady",
   "windowBackground",
   // Names and icons of installed apps the system reports; opening one is a write.

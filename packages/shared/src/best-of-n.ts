@@ -17,8 +17,8 @@ export interface ThreadGroup {
   prompt: string;
   /**
    * Who ran, in the order they were asked for. Kept on the group as well as
-   * on the threads so the leaderboard still counts a comparison whose
-   * threads were later deleted.
+   * on the threads so a comparison keeps its order and still says who ran
+   * after a thread is deleted.
    */
   candidates: GroupCandidate[];
   createdAt: string;
@@ -77,7 +77,6 @@ export interface CandidateSummary {
   usage?: { inputTokens?: number; outputTokens?: number; totalTokens?: number; cost?: { amount: number; currency: string } };
   /** The start of the final reply, or undefined before there is one. */
   reply?: string;
-  rating?: RatingValue;
 }
 
 export interface CandidateFileStat {
@@ -111,7 +110,7 @@ export const ANOTHER_KEPT = "Another candidate is kept. Undo its apply to keep t
 export function keepBlocker(group: ThreadGroup, candidate: CandidateSummary): string | undefined {
   if (group.winnerSessionId === candidate.sessionId) return "Already kept.";
   if (group.winnerSessionId) return ANOTHER_KEPT;
-  if (candidate.archived) return "Restore this thread first.";
+  if (candidate.archived) return "Restore this conversation first.";
   if (candidate.worktree !== "present") return "This candidate's worktree is missing.";
   const phase = candidatePhase(candidate);
   if (phase === "starting" || phase === "running") return "Wait for this candidate to finish.";
@@ -128,70 +127,6 @@ export function candidateTitle(promptTitle: string, agentName: string, model?: s
 export function candidateOrdinal<T extends { harnessId?: string; model?: string }>(all: readonly T[], candidate: T): number | undefined {
   const same = all.filter((item) => item.harnessId === candidate.harnessId && (item.model ?? "") === (candidate.model ?? ""));
   return same.length > 1 ? same.indexOf(candidate) + 1 : undefined;
-}
-
-/* --- Ratings and the personal leaderboard ------------------------------ */
-
-export type RatingValue = 1 | -1;
-
-/** A thumbs up or down on one turn's final reply, kept on this computer only. */
-export interface RunRating {
-  runId: string;
-  sessionId: string;
-  harnessId: string;
-  /** "" when the agent's default model answered. */
-  model: string;
-  value: RatingValue;
-  createdAt: string;
-}
-
-/** One candidate's part in a comparison, for the leaderboard. */
-export interface ComparisonEntry {
-  harnessId: string;
-  model: string;
-  kept: boolean;
-}
-
-export interface LeaderboardRow {
-  harnessId: string;
-  model: string;
-  /** Comparisons this agent and model took part in. */
-  compared: number;
-  /** Comparisons where its result was kept. */
-  kept: number;
-  up: number;
-  down: number;
-}
-
-/**
- * Totals per agent and model, best first: most kept, then the best thumbs
- * balance, then the most used. Ties keep a stable name order so the table
- * does not shuffle between reads.
- */
-export function aggregateLeaderboard(entries: readonly ComparisonEntry[], ratings: ReadonlyArray<Pick<RunRating, "harnessId" | "model" | "value">>): LeaderboardRow[] {
-  const rows = new Map<string, LeaderboardRow>();
-  const row = (harnessId: string, model: string) => {
-    const key = JSON.stringify([harnessId, model]);
-    let found = rows.get(key);
-    if (!found) rows.set(key, found = { harnessId, model, compared: 0, kept: 0, up: 0, down: 0 });
-    return found;
-  };
-  for (const entry of entries) {
-    const target = row(entry.harnessId, entry.model);
-    target.compared += 1;
-    if (entry.kept) target.kept += 1;
-  }
-  for (const rating of ratings) {
-    const target = row(rating.harnessId, rating.model);
-    if (rating.value === 1) target.up += 1;
-    else target.down += 1;
-  }
-  return [...rows.values()].sort((a, b) =>
-    b.kept - a.kept
-    || (b.up - b.down) - (a.up - a.down)
-    || b.compared + b.up + b.down - (a.compared + a.up + a.down)
-    || a.harnessId.localeCompare(b.harnessId)
-    || a.model.localeCompare(b.model));
 }
 
 /* --- IPC boundary -------------------------------------------------------- */
@@ -224,8 +159,4 @@ export function readStartBestOfN(value: unknown): StartBestOfNInput | undefined 
   const permissionProfile = profile === "strict" || profile === "approve-all" || profile === "default" ? profile : undefined;
   if (profile !== undefined && !permissionProfile) return undefined;
   return { projectId, prompt, candidates, ...(attachments.length ? { attachments } : {}), ...(permissionProfile ? { permissionProfile } : {}) };
-}
-
-export function readRatingValue(value: unknown): RatingValue | 0 | undefined {
-  return value === 1 || value === -1 || value === 0 ? value : undefined;
 }

@@ -37,6 +37,14 @@ describe("file preview", () => {
     expect(preview.truncated).toBe(false);
   });
 
+  it("shows text in another encoding but gives no revision to save it against", () => {
+    const latin = previewFromBytes("menu.txt", Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]));
+    expect(latin).toMatchObject({ kind: "text" });
+    expect(latin.revision).toBeUndefined();
+    expect(latin.detail).toContain("not UTF-8");
+    expect(previewFromBytes("menu.txt", Buffer.from("\ufeffcaf\u00e9\n")).revision).toBeTruthy();
+  });
+
   it("does not dump zip bytes as text", () => {
     const zip = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0, 0, 0, 0]);
     const preview = previewFromBytes("out/app.zip", zip);

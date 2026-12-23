@@ -117,6 +117,12 @@ describe("parseKeybindingsFile", () => {
     expect(parseKeybindingsFile({}).problems).toHaveLength(1);
   });
 
+  it("keeps the rest of a file that still binds an action Capsule no longer has", () => {
+    const { entries, problems } = parseKeybindingsFile([{ context: "global", bindings: { "cmd+j": "generate-title", "cmd+u": "undo" } }]);
+    expect(problems).toEqual([]);
+    expect(entries).toContainEqual({ context: "global", sequence: seq("cmd+u"), action: "undo" });
+  });
+
   it("splits namespaced actions", () => {
     expect(parseKeymapAction("command:git:commit")).toEqual({ namespace: "command", name: "git:commit" });
     expect(parseKeymapAction("toggle-sidebar")).toEqual({ namespace: undefined, name: "toggle-sidebar" });

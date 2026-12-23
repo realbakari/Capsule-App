@@ -39,6 +39,8 @@ export interface UsageRecord {
    * transcript line per content block of an assistant message, each repeating
    * that message's usage — in a sampled transcript, 1,259 usage lines carried
    * only 510 distinct messages, so summing lines overcounts by about 2.5x.
+   * Codex can write one token snapshot more than once; its key is the session
+   * and the running total, which only moves when tokens are used.
    */
   dedupeKey?: string;
 }
@@ -222,46 +224,62 @@ export function parseCodexLine(
     (typeof payload?.model === "string" && payload.model) ||
     state.model ||
     "codex";
+  const session = typeof row.session_id === "string" ? row.session_id : sessionId;
+  const running = asRecord(info?.total_token_usage);
+  const counts = [running?.input_tokens, running?.cached_input_tokens, running?.output_tokens, running?.reasoning_output_tokens].map(count);
+  // A missing or zero total identifies nothing.
+  const snapshot = counts.some(Boolean) ? counts.join("/") : undefined;
 
   return {
     provider: "codex",
     at: millis(row.timestamp) ?? 0,
     model,
-    sessionId: typeof row.session_id === "string" ? row.session_id : sessionId,
+    sessionId: session,
     ...(state.cwd ? { cwd: state.cwd } : {}),
     totals,
+    ...(snapshot ? { dedupeKey: `${session}:${snapshot}` } : {}),
   };
 }
 
 /**
- * Sum records, dropping repeats of the same billed request.
+ * Sum records, counting each billed request once.
  *
  * Keyed by provider and dedupeKey, so two providers cannot collide, and a
  * record without a key is always counted — those are inherently unique.
  */
 export function sumRecords(records: Iterable<UsageRecord>): TokenTotals {
-  const seen = new Set<string>();
-  let totals = EMPTY_TOTALS;
-  for (const record of records) {
-    if (record.dedupeKey) {
-      const key = `${record.provider}:${record.dedupeKey}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-    }
-    totals = addTotals(totals, record.totals);
-  }
-  return totals;
+  return dedupe(records).reduce((totals, record) => addTotals(totals, record.totals), EMPTY_TOTALS);
 }
 
-/** Records with repeats of the same billed request removed, order preserved. */
+function fullest(a: TokenTotals, b: TokenTotals): TokenTotals {
+  return {
+    input: Math.max(a.input, b.input),
+    cachedInput: Math.max(a.cachedInput, b.cachedInput),
+    cacheWrite: Math.max(a.cacheWrite, b.cacheWrite),
+    output: Math.max(a.output, b.output),
+    reasoning: Math.max(a.reasoning, b.reasoning),
+  };
+}
+
+/**
+ * One record per billed request, in order of first appearance. Copies of a
+ * request keep the highest count of each kind: one written while the message
+ * was still streaming can hold only part of it.
+ */
 export function dedupe(records: Iterable<UsageRecord>): UsageRecord[] {
-  const seen = new Set<string>();
+  const seen = new Map<string, number>();
   const out: UsageRecord[] = [];
   for (const record of records) {
     if (record.dedupeKey) {
       const key = `${record.provider}:${record.dedupeKey}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
+      const index = seen.get(key);
+      if (index !== undefined) {
+        const kept = out[index]!;
+        // A new object: the reader caches the records it hands out.
+        out[index] = { ...kept, totals: fullest(kept.totals, record.totals) };
+        continue;
+      }
+      seen.set(key, out.length);
     }
     out.push(record);
   }

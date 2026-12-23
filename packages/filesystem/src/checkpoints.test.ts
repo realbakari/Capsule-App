@@ -258,6 +258,125 @@ describe("restoreCheckpoint", () => {
     expect(fs.existsSync(path.join(dir, "created.txt"))).toBe(false);
   });
 
+  it("keeps ignored files when a restore crosses a .gitignore change, in both directions", async () => {
+    const dir = repo();
+    const before = checkpointRef("ignore-rules", 1);
+    const after = checkpointRef("ignore-rules", 2);
+    await captureCheckpoint(dir, before);
+    fs.writeFileSync(path.join(dir, ".gitignore"), ".env\ncache/\n");
+    fs.writeFileSync(path.join(dir, ".env"), "SECRET=1\n");
+    fs.mkdirSync(path.join(dir, "cache"));
+    fs.writeFileSync(path.join(dir, "cache", "local.db"), "rows\n");
+    await captureCheckpoint(dir, after);
+    expect((await restoreCheckpoint(dir, before)).ok).toBe(true);
+    expect(fs.existsSync(path.join(dir, ".gitignore"))).toBe(false);
+    // Nothing ignores these now, so they look like new files the older turn did not have.
+    const redone = await restoreCheckpoint(dir, after);
+    expect(redone).toMatchObject({ ok: true });
+    expect(redone.detail).toContain("2 ignored files were left as they are");
+    expect(fs.readFileSync(path.join(dir, ".env"), "utf8")).toBe("SECRET=1\n");
+    expect(fs.readFileSync(path.join(dir, "cache", "local.db"), "utf8")).toBe("rows\n");
+    expect(fs.existsSync(path.join(dir, ".gitignore"))).toBe(true);
+  });
+
+  it("never overwrites a file ignored since the checkpoint", async () => {
+    const dir = repo();
+    fs.writeFileSync(path.join(dir, ".env"), "OLD=1\n");
+    fs.writeFileSync(path.join(dir, "[a]*.txt"), "old\n");
+    const ref = checkpointRef("ignored-since", 1);
+    await captureCheckpoint(dir, ref);
+    fs.writeFileSync(path.join(dir, ".gitignore"), ".env\n");
+    fs.writeFileSync(path.join(dir, ".env"), "NEW=1\n");
+    fs.writeFileSync(path.join(dir, "[a]*.txt"), "new\n");
+    expect((await restoreCheckpoint(dir, ref)).ok).toBe(true);
+    expect(fs.readFileSync(path.join(dir, ".env"), "utf8")).toBe("NEW=1\n");
+    expect(fs.readFileSync(path.join(dir, "[a]*.txt"), "utf8")).toBe("old\n");
+  });
+
+  it("leaves ignored files alone where a file and a folder trade places", async () => {
+    const dir = repo();
+    fs.writeFileSync(path.join(dir, ".gitignore"), "*.db\n/env\n");
+    fs.writeFileSync(path.join(dir, "data"), "a file\n");
+    fs.writeFileSync(path.join(dir, "plain"), "a file\n");
+    const ref = checkpointRef("swap", 1);
+    fs.mkdirSync(path.join(dir, "env"));
+    fs.writeFileSync(path.join(dir, ".gitignore"), "*.db\n");
+    fs.writeFileSync(path.join(dir, "env", "x"), "tracked\n");
+    await captureCheckpoint(dir, ref);
+    fs.writeFileSync(path.join(dir, ".gitignore"), "*.db\n/env\n");
+    fs.rmSync(path.join(dir, "env"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "env"), "SECRET=1\n");
+    for (const name of ["data", "plain"]) {
+      fs.rmSync(path.join(dir, name));
+      fs.mkdirSync(path.join(dir, name));
+      fs.writeFileSync(path.join(dir, name, "x.txt"), "later\n");
+    }
+    fs.writeFileSync(path.join(dir, "data", "local.db"), "rows\n");
+    expect((await restoreCheckpoint(dir, ref)).ok).toBe(true);
+    expect(fs.readFileSync(path.join(dir, "data", "local.db"), "utf8")).toBe("rows\n");
+    expect(fs.readFileSync(path.join(dir, "env"), "utf8")).toBe("SECRET=1\n");
+    // A folder holding only saved files gives way.
+    expect(fs.readFileSync(path.join(dir, "plain"), "utf8")).toBe("a file\n");
+  });
+
+  it("never writes into a repository made where the checkpoint had files", async () => {
+    const dir = repo();
+    fs.mkdirSync(path.join(dir, "lib"));
+    fs.writeFileSync(path.join(dir, "lib", "f"), "old\n");
+    fs.writeFileSync(path.join(dir, "tool"), "a file\n");
+    const ref = checkpointRef("became-repo", 1);
+    await captureCheckpoint(dir, ref);
+    fs.rmSync(path.join(dir, "tool"));
+    fs.mkdirSync(path.join(dir, "tool"));
+    for (const name of ["lib", "tool"]) {
+      const inner = path.join(dir, name);
+      git(inner, ["init", "-q"]);
+      git(inner, ["-c", "user.email=a@example.test", "-c", "user.name=A", "commit", "-q", "--allow-empty", "-m", "inner"]);
+      fs.writeFileSync(path.join(inner, "f"), "precious\n");
+    }
+    const restored = await restoreCheckpoint(dir, ref);
+    expect(restored).toMatchObject({ ok: true, detail: expect.stringContaining("lib, tool are separate Git repositories") });
+    for (const name of ["lib", "tool"]) {
+      expect(fs.readFileSync(path.join(dir, name, "f"), "utf8")).toBe("precious\n");
+      expect(fs.existsSync(path.join(dir, name, ".git"))).toBe(true);
+    }
+  });
+
+  it("restores a file renamed only by case, and one behind a folder that became a link", async () => {
+    const dir = repo();
+    fs.writeFileSync(path.join(dir, "Button.tsx"), "upper\n");
+    fs.mkdirSync(path.join(dir, "data"));
+    fs.writeFileSync(path.join(dir, "data", "x"), "real\n");
+    const ref = checkpointRef("case", 1);
+    await captureCheckpoint(dir, ref);
+    fs.rmSync(path.join(dir, "Button.tsx"));
+    fs.writeFileSync(path.join(dir, "button.tsx"), "lower\n");
+    git(dir, ["add", "-A"]);
+    git(dir, ["commit", "-qm", "rename"]);
+    fs.renameSync(path.join(dir, "data"), path.join(dir, "moved"));
+    fs.symlinkSync("moved", path.join(dir, "data"));
+    expect(await restoreCheckpoint(dir, ref)).toMatchObject({ ok: true });
+    expect(fs.readFileSync(path.join(dir, "Button.tsx"), "utf8")).toBe("upper\n");
+    expect(fs.lstatSync(path.join(dir, "data")).isDirectory()).toBe(true);
+    expect(fs.readFileSync(path.join(dir, "data", "x"), "utf8")).toBe("real\n");
+  });
+
+  it("still saves and restores a folder holding a repository with no commits", async () => {
+    const dir = repo();
+    for (const name of ["it's sub", "other"]) {
+      fs.mkdirSync(path.join(dir, name));
+      git(path.join(dir, name), ["init", "-q"]);
+      fs.writeFileSync(path.join(dir, name, "inner.txt"), "inner\n");
+    }
+    const ref = checkpointRef("nested", 1);
+    expect(await captureCheckpoint(dir, ref)).toMatchObject({ ok: true });
+    fs.writeFileSync(path.join(dir, "kept.txt"), "later\n");
+    const restored = await restoreCheckpoint(dir, ref);
+    expect(restored).toMatchObject({ ok: true, detail: expect.stringContaining("separate Git repositories") });
+    expect(fs.readFileSync(path.join(dir, "kept.txt"), "utf8")).toBe("one\n");
+    expect(fs.readFileSync(path.join(dir, "other", "inner.txt"), "utf8")).toBe("inner\n");
+  });
+
   it("restores an empty checkpoint before the first commit", async () => {
     const dir = repo(false);
     const ref = checkpointRef("empty", 1);

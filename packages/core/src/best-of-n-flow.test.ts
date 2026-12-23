@@ -112,10 +112,6 @@ describe("best-of-N on the mock runtime", { timeout: 60_000 }, () => {
     expect(engine.listThreadGroups()[0]).toMatchObject({ winnerSessionId: winner!.id, decidedAt: expect.any(String) });
     expect(await engine.keepCandidate(group.id, other!.id)).toMatchObject({ applied: false, detail: expect.stringMatching(/Another candidate is kept/) });
     expect(existsSync(path.join(repository, "other.txt"))).toBe(false);
-    expect(engine.resultsLeaderboard()).toEqual([
-      { harnessId: "claude", model: "", compared: 1, kept: 1, up: 0, down: 0 },
-      { harnessId: "codex", model: "", compared: 1, kept: 0, up: 0, down: 0 },
-    ]);
 
     expect((await engine.undoApplyToLocal(winner!.id, result.undoRef!)).ok).toBe(true);
     expect(engine.listThreadGroups()[0]!.winnerSessionId).toBeUndefined();
@@ -148,23 +144,5 @@ describe("best-of-N on the mock runtime", { timeout: 60_000 }, () => {
     expect(readFileSync(path.join(loser!.workingDirectory!, "README.md"), "utf8")).toBe("changed by the loser\n");
     expect(readFileSync(path.join(loser!.workingDirectory!, "untracked.txt"), "utf8")).toBe("new file\n");
     expect((await engine.compareThreadGroup(group.id)).candidates[1]).toMatchObject({ archived: false, worktree: "present", diff: { added: 2 } });
-  });
-
-  it("rates final replies by agent and model, and a second rating replaces the first", async () => {
-    const { engine, project } = await open();
-    const { group, sessionIds } = await engine.startBestOfN({ projectId: project.id, prompt: "Explain", candidates: [{ harnessId: "claude", model: "fast" }, { harnessId: "codex" }] });
-    await settled(engine, sessionIds);
-    const [first, second] = sessionIds.map((id) => latest(engine, id)!);
-    engine.rateRun(first!.id, 1);
-    engine.rateRun(second!.id, 1);
-    engine.rateRun(second!.id, -1);
-    expect(engine.runRatings(sessionIds[1]!)).toEqual({ [second!.id]: -1 });
-    expect((await engine.compareThreadGroup(group.id)).candidates.map((candidate) => candidate.rating)).toEqual([1, -1]);
-    expect(engine.resultsLeaderboard()).toEqual([
-      { harnessId: "claude", model: "fast", compared: 1, kept: 0, up: 1, down: 0 },
-      { harnessId: "codex", model: "", compared: 1, kept: 0, up: 0, down: 1 },
-    ]);
-    engine.rateRun(first!.id, 0);
-    expect(engine.runRatings(sessionIds[0]!)).toEqual({});
   });
 });

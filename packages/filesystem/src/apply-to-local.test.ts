@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   applyUndoRef,
+  deleteApplyRecords,
   applyWorktreeChanges,
   latestApplyRecord,
   readWorktreeChangeCount,
@@ -115,6 +116,59 @@ describe("applying a worktree to the project checkout", { timeout: 30_000 }, () 
     expect(fs.existsSync(path.join(checkout, "image.bin"))).toBe(false);
     expect(await latestApplyRecord(checkout, "s1")).toBeUndefined();
     expect((await undoWorktreeApply(checkout, result.undoRef!)).ok).toBe(false);
+  });
+
+  it("applies a file that is not UTF-8 byte for byte", async () => {
+    const { checkout, worktree, write } = repository();
+    const latin = Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]);
+    write(worktree, "readme.md", latin);
+    expect((await applyWorktreeChanges({ worktree, checkout, undoRef: applyUndoRef("s1", 4) })).applied).toBe(true);
+    expect(fs.readFileSync(path.join(checkout, "readme.md")).equals(latin)).toBe(true);
+  });
+
+  it("keeps a copy of edits made to applied files before undoing", async () => {
+    const { checkout, worktree, write, read } = repository();
+    write(worktree, "readme.md", "from the thread\n");
+    const result = await applyWorktreeChanges({ worktree, checkout, undoRef: applyUndoRef("s1", 5) });
+    write(checkout, "readme.md", "edited since\n");
+    const undone = await undoWorktreeApply(checkout, result.undoRef!);
+    expect(undone.ok).toBe(true);
+    expect(read("readme.md")).toBe("one\ntwo\nthree\n");
+    const saved = /saved at (\S+)\.$/.exec(undone.detail)![1]!;
+    expect(git(checkout, "show", `${saved}:readme.md`)).toBe("edited since\n");
+    expect(await deleteApplyRecords(checkout, "s1")).toBe(1);
+    expect(git(checkout, "for-each-ref", "refs/capsule")).toBe("");
+  });
+
+  it("applies and undoes from a project in a folder of the repository", async () => {
+    const { checkout, worktree, write, read } = repository();
+    const app = path.join(checkout, "app");
+    fs.mkdirSync(app);
+    write(checkout, "shared.txt", "my edit\n");
+    write(worktree, "readme.md", "from the thread\n");
+    const result = await applyWorktreeChanges({ worktree, checkout: app, undoRef: applyUndoRef("s1", 6) });
+    expect(result.applied).toBe(true);
+    expect(read("readme.md")).toBe("from the thread\n");
+    expect((await undoWorktreeApply(app, result.undoRef!)).ok).toBe(true);
+    expect(read("readme.md")).toBe("one\ntwo\nthree\n");
+    expect(read("shared.txt")).toBe("my edit\n");
+  });
+
+  it("undoes a file that became a folder, and an applied file ignored since", async () => {
+    const { checkout, worktree, write, read } = repository();
+    fs.rmSync(path.join(worktree, "obsolete.txt"));
+    fs.mkdirSync(path.join(worktree, "obsolete.txt"));
+    write(worktree, "obsolete.txt/x", "inside\n");
+    write(worktree, "made.txt", "made\n");
+    const result = await applyWorktreeChanges({ worktree, checkout, undoRef: applyUndoRef("s1", 7) });
+    expect(result.applied).toBe(true);
+    write(checkout, ".git/info/exclude", "made.txt\n");
+    write(checkout, "made.txt", "edited since\n");
+    const undone = await undoWorktreeApply(checkout, result.undoRef!);
+    expect(undone).toMatchObject({ ok: true });
+    expect(read("obsolete.txt")).toBe("remove me\n");
+    expect(fs.existsSync(path.join(checkout, "made.txt"))).toBe(false);
+    expect(git(checkout, "show", `${/saved at (\S+)\.$/.exec(undone.detail)![1]}:made.txt`)).toBe("edited since\n");
   });
 
   it("refuses while the checkout is in the middle of a merge", async () => {

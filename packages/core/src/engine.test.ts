@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CapsuleEngine } from "./engine.js";
-import type { Run, RunEvent, Session } from "@capsule/shared";
+import { fileContentRevision, type Run, type RunEvent, type Session } from "@capsule/shared";
 
 async function waitForRun(engine: CapsuleEngine, runId: string): Promise<void> {
   await new Promise<void>((resolve, reject) => {
@@ -171,6 +171,16 @@ describe("CapsuleEngine first user flow", () => {
 
     const runs = engine.listProjectActionRuns(project.id, session.id);
     expect(runs.map((run) => run.actionId)).toEqual(["setup"]);
+
+    // The repository's own setup action waits for trust, then runs too.
+    writeFileSync(path.join(repository, "capsule.json"), JSON.stringify({ actions: [{ name: "Install", command: "pwd", runOnWorktreeCreate: true }] }));
+    const shared = engine.getProject(project.id)!.actions!.find((action) => action.name === "Install")!;
+    const waiting = await engine.createSession({ projectId: project.id, title: "Untrusted" });
+    expect(engine.listProjectActionRuns(project.id, waiting.id).map((run) => run.actionId)).toEqual(["setup"]);
+    expect(() => engine.runProjectAction(project.id, shared.id)).toThrow(/Trust the project/);
+    engine.trustProject(project.id, true);
+    const trusted = await engine.createSession({ projectId: project.id, title: "Trusted" });
+    expect(engine.listProjectActionRuns(project.id, trusted.id).map((run) => run.actionId).sort()).toEqual([shared.id, "setup"].sort());
 
     // Clearing the override returns the project to the app-wide default.
     engine.updateProject(project.id, { defaultWorkspaceMode: null });
@@ -366,6 +376,9 @@ describe("CapsuleEngine first user flow", () => {
     await expect(engine.listFiles(project.id, ".", "/not-attached")).rejects.toThrow(/not attached/i);
     await engine.deleteProject(project.id);
     expect(engine.getProject(project.id)).toBeUndefined();
+    const inbox = engine.listProjects().find((item) => item.name === "Inbox")!;
+    await expect(engine.deleteProject(inbox.id)).rejects.toThrow(/Inbox/);
+    expect(engine.getProject(inbox.id)).toBeDefined();
     expect(engine.listSessions().some((item) => item.id === session.id)).toBe(false);
     expect(engine.listProjects().some((item) => item.id === keep?.id || item.name === "Inbox")).toBe(
       true,
@@ -373,7 +386,7 @@ describe("CapsuleEngine first user flow", () => {
     await engine.stop();
   });
 
-  it("pins a thread, regenerates its title, and searches files and messages", async () => {
+  it("pins a thread and searches files and messages", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "capsule-pin-"));
     const engine = new CapsuleEngine({
       databasePath: path.join(dir, "capsule.sqlite"),
@@ -398,8 +411,6 @@ describe("CapsuleEngine first user flow", () => {
       session.id,
     ]);
     expect(() => engine.reorderPinnedSessions(project.id, [session.id])).toThrow(/stale/i);
-    const titled = engine.regenerateTitle(session.id);
-    expect(titled.title.toLowerCase()).toContain("review");
     expect(engine.search("renderer").messages.length).toBeGreaterThan(0);
     expect((await engine.searchFiles(project.id, "sqlite")).length).toBeGreaterThanOrEqual(0);
     await engine.setPermissionProfile(session.id, "strict");
@@ -487,7 +498,7 @@ describe("CapsuleEngine first user flow", () => {
     // Nothing set a theme, so this is the default: follow the Mac.
     expect(loaded.appearanceTheme).toBe("system");
     expect(loaded.appearanceDark.accent).toBe("#F3F3EE");
-    expect(loaded.appearanceLight.background).toBe("#FFFFFF");
+    expect(loaded.appearanceLight.background).toBe("#F8F7F4");
     expect(loaded.notifyRunComplete).toBe(true);
     expect(loaded.webAccess).toBe("on");
     expect(loaded.sandbox).toBe("ask");
@@ -733,10 +744,10 @@ describe("concurrent edits to a project file", () => {
   it("writes when the file has not changed since it was read", async () => {
     await withEngine(async (engine, projectId, work) => {
       writeFileSync(path.join(work, "notes.md"), "original\n");
-      const opened = engine.readFileVersioned(projectId, "notes.md");
+      const revision = fileContentRevision(engine.readFile(projectId, "notes.md"));
       engine.writeFile(projectId, "notes.md", "edited\n", {
         origin: "user",
-        expectedRevision: opened.revision,
+        expectedRevision: revision,
       });
       expect(readFileSync(path.join(work, "notes.md"), "utf8")).toBe("edited\n");
     });
@@ -746,13 +757,13 @@ describe("concurrent edits to a project file", () => {
     await withEngine(async (engine, projectId, work) => {
       const file = path.join(work, "notes.md");
       writeFileSync(file, "original\n");
-      const opened = engine.readFileVersioned(projectId, "notes.md");
+      const revision = fileContentRevision(engine.readFile(projectId, "notes.md"));
       // The agent writes straight to disk over ACP while the editor is open.
       writeFileSync(file, "written by the agent\n");
       expect(() =>
         engine.writeFile(projectId, "notes.md", "my edit\n", {
           origin: "user",
-          expectedRevision: opened.revision,
+          expectedRevision: revision,
         }),
       ).toThrow(/FILE_CHANGED_ON_DISK/);
       // The agent's work must survive the refusal.
@@ -781,28 +792,15 @@ describe("concurrent edits to a project file", () => {
     await withEngine(async (engine, projectId, work) => {
       const file = path.join(work, "notes.md");
       writeFileSync(file, "original\n");
-      const opened = engine.readFileVersioned(projectId, "notes.md");
+      const revision = fileContentRevision(engine.readFile(projectId, "notes.md"));
       unlinkSync(file);
-      const save = () => engine.writeFile(projectId, "notes.md", "stale", { origin: "user", expectedRevision: opened.revision });
+      const save = () => engine.writeFile(projectId, "notes.md", "stale", { origin: "user", expectedRevision: revision });
       expect(save).toThrow("FILE_CHANGED_ON_DISK");
       expect(existsSync(file)).toBe(false);
       const grown = "a".repeat(1_000_001);
       writeFileSync(file, grown);
       expect(save).toThrow("FILE_CHANGED_ON_DISK");
       expect(readFileSync(file, "utf8")).toBe(grown);
-    });
-  });
-
-  it("reports truncation without letting it corrupt the revision", async () => {
-    await withEngine(async (engine, projectId, work) => {
-      const long = "x".repeat(50);
-      writeFileSync(path.join(work, "big.txt"), long);
-      const opened = engine.readFileVersioned(projectId, "big.txt", 10);
-      expect(opened.truncated).toBe(true);
-      expect(opened.contents).toHaveLength(10);
-      // The revision must describe the whole file, or a reload would look
-      // like an external change.
-      expect(opened.revision).toBe(engine.readFileVersioned(projectId, "big.txt").revision);
     });
   });
 

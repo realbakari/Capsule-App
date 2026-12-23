@@ -66,6 +66,28 @@ describe("restoring a turn", () => {
     expect(engine.redoPoint(session.id)).toBeUndefined();
   });
 
+  it("keeps edits made after a restore when Redo replaces them", async () => {
+    const { engine, session, repo, turn, notes } = await setup();
+    const first = await turn("one");
+    await turn("two");
+    await engine.restoreToTurn({ runId: first, scope: "files" });
+    writeFileSync(path.join(repo, "notes.txt"), "written after the restore\n");
+    writeFileSync(path.join(repo, "new.txt"), "also new\n");
+
+    const redone = await engine.redoRestore(session.id);
+    expect(redone).toMatchObject({ ok: true });
+    expect(redone.detail).toContain("edits you made since");
+    expect(notes()).toBe("two");
+    expect(engine.redoPoint(session.id)).toMatchObject({ scope: "files", filesSaved: true });
+
+    expect((await engine.redoRestore(session.id)).ok).toBe(true);
+    expect(notes()).toBe("written after the restore");
+    expect(readFileSync(path.join(repo, "new.txt"), "utf8")).toBe("also new\n");
+    // Neither version is ever dropped: Redo goes on switching between the two.
+    expect((await engine.redoRestore(session.id)).ok).toBe(true);
+    expect(notes()).toBe("two");
+  });
+
   it("restores only the conversation, leaves the files, and Redo brings the turns back", async () => {
     const { engine, session, turn, notes, prompts } = await setup();
     const first = await turn("one");
@@ -206,5 +228,29 @@ describe("forking a thread", () => {
 
     const fromFork = engine.forkBranches(a.id);
     expect(fromFork[0]).toMatchObject({ anchorRunId: copiedSecond.id, currentIndex: 1 });
+  });
+});
+
+describe("a snapshot still being saved", () => {
+  it.each(["restore", "edit", "fork"] as const)("is waited for before a %s", async (action) => {
+    const { engine, session, turn, notes } = await setup();
+    const first = await turn("one");
+    const second = await turn("two");
+    const target = action === "restore" ? second : first;
+    const saved = engine.repos.getRun(target)!;
+    engine.repos.updateRun({ ...saved, checkpointRef: undefined });
+    const { checkpointPending } = engine as unknown as { checkpointPending: Map<string, Promise<void>> };
+    checkpointPending.set(saved.workingDirectory!, new Promise((resolve) => setTimeout(() => { engine.repos.updateRun(saved); checkpointPending.delete(saved.workingDirectory!); resolve(); }, 100)));
+    if (action === "fork") {
+      const fork = await engine.forkSession({ sessionId: session.id, runId: target, workspace: "worktree" });
+      expect(readFileSync(path.join(fork.workingDirectory!, "notes.txt"), "utf8").trim()).toBe("one");
+      return;
+    }
+    const prompt = engine.listMessages(session.id).find((item) => item.role === "user" && item.content === "two")!;
+    const result = action === "restore"
+      ? await engine.restoreToTurn({ runId: target, scope: "files" })
+      : await engine.rewindSession(session.id, prompt.id, { restoreFiles: true });
+    expect(result).toMatchObject({ ok: true });
+    expect(notes()).toBe(action === "restore" ? "two" : "one");
   });
 });

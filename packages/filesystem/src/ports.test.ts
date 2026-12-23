@@ -42,6 +42,11 @@ describe("parseLsofPorts", () => {
     expect(parseLsofPorts(output).map((s) => s.command)).toEqual(["node"]);
   });
 
+  it("hides a browser's own debugging ports", () => {
+    const output = ["p1", "cGoogle Chrome", "n127.0.0.1:52865", "p2", "cGoogle\\x20Chrome", "n127.0.0.1:52866", "p3", "cnode", "n*:3000"].join("\n");
+    expect(parseLsofPorts(output).map((s) => s.port)).toEqual([3000]);
+  });
+
   it("ignores malformed and out-of-range ports", () => {
     const output = ["p1", "cnode", "n*:notaport", "n*:99999", "n*:0", "n*:8080"].join("\n");
     expect(parseLsofPorts(output).map((s) => s.port)).toEqual([8080]);

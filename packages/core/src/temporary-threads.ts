@@ -103,9 +103,6 @@ const ROUTES: Partial<Record<Method, Router>> = {
   listApprovals: merge,
   insertArtifact: bySession(field("sessionId")),
   listArtifacts: byRun(first, "merge"),
-  setRunRating: bySession(field("sessionId")),
-  clearRunRating: byRun(first),
-  listRunRatings: bySession(first, "merge"),
 };
 
 /** Mark rows read from memory, which has no column for it. */
@@ -155,8 +152,8 @@ export class TemporaryThreads {
   }
 
   /**
-   * Move a temporary thread into the file: the thread, its messages, turns,
-   * events and ratings. Restore points stay behind; they only serve Redo,
+   * Move a temporary thread into the file: the thread, its messages, turns
+   * and events. Restore points stay behind; they only serve Redo,
    * which lasts until the next message anyway.
    */
   keep(sessionId: string): void {
@@ -165,12 +162,10 @@ export class TemporaryThreads {
     const split = this.memory.splitTranscript(sessionId);
     const messageIds = [...split.before.messageIds, ...split.after.messageIds];
     const runIds = [...split.before.runIds, ...split.after.runIds];
-    const ratings = this.memory.listRunRatings(sessionId);
     const rows = this.memory.parkTranscript(messageIds, runIds);
     this.persistent.insertSession(session);
     if (session.tags?.length) this.persistent.setSessionTags(sessionId, session.tags);
     this.persistent.unparkTranscript(rows);
-    for (const rating of ratings) this.persistent.setRunRating(rating);
     for (const key of this.memory.listSettingKeys("")) {
       if (key.split(":").pop() !== sessionId) continue;
       const value = this.memory.getSetting(key);

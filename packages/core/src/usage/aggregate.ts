@@ -23,9 +23,18 @@ export interface UsageBucket {
   requests: number;
 }
 
+export interface UsageSkipped {
+  provider: UsageProvider;
+  /** Lines too long to read, or compressed files this runtime cannot open. */
+  reason: "oversized-lines" | "compressed-files";
+  count: number;
+}
+
 export interface UsageSummary {
   /** Bounded provider names only; never disclose transcript paths or contents. */
   unavailableSources?: UsageProvider[];
+  /** What was left out of a source that could otherwise be read. Its provider is in `unavailableSources` too. */
+  skipped?: UsageSkipped[];
   totals: TokenTotals;
   requests: number;
   sessions: number;

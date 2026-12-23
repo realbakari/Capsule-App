@@ -322,7 +322,7 @@ export class ConfigService {
     const before = created ? settingsTemplate() : current.text;
     const text = editJsonc(before, edits);
     if (created || text !== before) {
-      writeJsonc(file, text);
+      writeJsonc(file, text, scope === "user");
       if (scope === "local" && created) excludeFromGit(file);
     }
     if (scope === "user") this.readUser();
@@ -524,7 +524,7 @@ export class ConfigService {
     }
     const before = current.state === "missing" ? "" : current.text;
     const text = editKeybindingsText(before, edit);
-    if (text !== before) writeJsonc(file, text);
+    if (text !== before) writeJsonc(file, text, true);
     this.keybindingsFile = readJsonc(file);
   }
 

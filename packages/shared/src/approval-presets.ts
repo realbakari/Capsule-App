@@ -24,10 +24,6 @@ export function approvalPreset(profile: string | undefined): ApprovalPresetSpec 
   return APPROVAL_PRESETS.find((preset) => preset.id === profile) ?? APPROVAL_PRESETS[1]!;
 }
 
-export function isApprovalPresetId(value: unknown): value is HarnessPermissionProfile {
-  return APPROVAL_PRESETS.some((preset) => preset.id === value);
-}
-
 export type ApprovalRoute = "direct" | "gateway" | "mock";
 
 /** enforced: the route does what the preset says. approximated: it does something close, named in `detail`. */

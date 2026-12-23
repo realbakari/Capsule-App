@@ -52,6 +52,21 @@ export function favoriteOpenInApp(catalog: Pick<OpenInCatalog, "apps" | "favorit
 }
 
 /**
+ * One entry per app. The system lists every copy it has ever seen, build
+ * folders and archives included; the installed one stands for them all. A copy
+ * named in `keep` (the favourite, say) stays as well.
+ */
+export function onePerApp<T extends { id: string; bundle?: string }>(apps: ReadonlyArray<T>, keep: ReadonlyArray<string | undefined> = []): T[] {
+  const installed = (app: T) => /^(\/System)?(\/Users\/[^/]+)?\/(Applications|Library\/CoreServices)\//.test(app.id);
+  const chosen = new Map<string, T>();
+  for (const app of apps) {
+    const best = app.bundle ? chosen.get(app.bundle) : undefined;
+    if (app.bundle && (!best || (installed(app) && !installed(best)))) chosen.set(app.bundle, app);
+  }
+  return apps.filter((app) => !app.bundle || chosen.get(app.bundle) === app || keep.includes(app.id));
+}
+
+/**
  * The visible list: system apps the user did not remove, then added apps the
  * system did not already report.
  */

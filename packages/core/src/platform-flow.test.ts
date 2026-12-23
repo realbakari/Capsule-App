@@ -25,17 +25,16 @@ it("creates a workspace and first-prompt title, settles a mock turn, and retains
   await vi.waitFor(() => expect(engine.getRun(sent.run.id)?.status).toBe("completed"), { timeout: 5000 });
   expect(engine.listMessages(session.id).some((message) => message.role === "assistant")).toBe(true);
   expect(engine.listMessages(session.id)[0]?.attachments?.[0]?.path).toBe(file);
-  expect(engine.regenerateTitle(session.id).title).toBe("Review the composer");
   const second = await engine.sendMessage({ sessionId: session.id, content: "Another request", mode: "chat" });
   expect(second.session.title).toBe("Review the composer");
 });
 
-it("regenerates an attachment-only title and preserves manually named conversations", async () => {
+it("titles an attachment-only conversation after its file and preserves manually named conversations", async () => {
   const { dir, engine, project } = await fixture();
   const file = path.join(dir, "design_notes.md"); writeFileSync(file, "brief");
   const session = await engine.createSession({ projectId: project.id, mode: "chat" });
-  await engine.sendMessage({ sessionId: session.id, mode: "chat", content: "", attachments: [{ path: file, name: "design_notes.md", size: 5 }] });
-  expect(engine.regenerateTitle(session.id).title).toBe("design_notes.md");
+  const sent = await engine.sendMessage({ sessionId: session.id, mode: "chat", content: "", attachments: [{ path: file, name: "design_notes.md", size: 5 }] });
+  expect(sent.session.title).toBe("design_notes.md");
   const named = await engine.createSession({ projectId: project.id, mode: "chat", title: "My chosen title" });
   expect((await engine.sendMessage({ sessionId: named.id, content: "Do not rename me", mode: "chat" })).session.title).toBe("My chosen title");
 });

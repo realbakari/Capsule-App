@@ -78,7 +78,7 @@ export async function checkoutPullRequestLocally(
 ): Promise<{ ok: boolean; detail: string; branch?: string }> {
   return inRepository(repository, async () => {
 
-    const status = await git(repository, ["status", "--porcelain"]);
+    const status = await git(repository, ["status", "--porcelain", "--untracked-files=all"]);
     if (!status.ok) return { ok: false, detail: status.stderr || "Could not read the project folder's Git status." };
     if (status.stdout.trim()) {
       return { ok: false, detail: "The project folder has uncommitted changes. Commit or stash them, or check the pull request out in a worktree instead." };

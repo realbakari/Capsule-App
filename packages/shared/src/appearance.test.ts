@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   appearanceCssVars,
+  DEFAULT_DARK_PALETTE,
+  DEFAULT_LIGHT_PALETTE,
+  relativeLuminance,
   clampContrast,
   inkOn,
   isDarkColor,
@@ -65,5 +68,19 @@ describe("an accent that matches the background", () => {
   it("keeps an accent that stands out", () => {
     const dark = appearanceCssVars({ background: "#0A0A0A", foreground: "#F2F2F2", accent: "#F3F3EE" });
     expect(dark["--accent"]).toBe("#F3F3EE");
+  });
+});
+
+describe("the default colours", () => {
+  it("moves an unchanged earlier default on, and leaves a chosen palette alone", () => {
+    const old = { accent: "#F3F3EE", background: "#0A0A0A", foreground: "#F5F5F5", contrast: 60 };
+    expect(normalizeAppearancePalette(old, DEFAULT_DARK_PALETTE)).toMatchObject({ background: DEFAULT_DARK_PALETTE.background, foreground: DEFAULT_DARK_PALETTE.foreground, contrast: 60 });
+    expect(normalizeAppearancePalette({ ...old, foreground: "#FFFFFF" }, DEFAULT_DARK_PALETTE)).toMatchObject({ background: "#0A0A0A", foreground: "#FFFFFF" });
+  });
+  it("raises a card above an off-white canvas, and keeps it visible on pure white", () => {
+    const light = appearanceCssVars(DEFAULT_LIGHT_PALETTE);
+    expect(relativeLuminance(light["--bg-elevated"]!)).toBeGreaterThan(relativeLuminance(light["--bg"]!));
+    const white = appearanceCssVars({ ...DEFAULT_LIGHT_PALETTE, background: "#FFFFFF" });
+    expect(relativeLuminance(white["--bg-elevated"]!)).toBeLessThan(1);
   });
 });

@@ -17,14 +17,12 @@ import { threadShelf } from "./thread-state.js";
  *   ready        it finished while you were elsewhere
  *   running      it is working; nothing is required of you
  *
- * Pure, so the menu bar, a floating window and a test all read the same thing.
+ * Pure, so the menu bar, the Dock badge and a test all read the same thing.
  */
 
 export type AttentionState = "needs-input" | "blocked" | "ready" | "running";
 
-/** Highest need first; this order is the whole point of the type. */
-export const ATTENTION_ORDER: AttentionState[] = ["needs-input", "blocked", "ready", "running"];
-
+/** Highest need first. */
 const RANK: Record<AttentionState, number> = {
   "needs-input": 0,
   blocked: 1,
@@ -112,7 +110,7 @@ export function summariseAttention(input: AttentionInput): AttentionSummary {
     if (!existing || RANK[state] < RANK[existing.state] || (RANK[state] === RANK[existing.state] && at > existing.at)) {
       best.set(run.sessionId, {
         sessionId: run.sessionId,
-        title: titles.get(run.sessionId) ?? "Untitled thread",
+        title: titles.get(run.sessionId) ?? "Untitled conversation",
         state,
         at,
       });

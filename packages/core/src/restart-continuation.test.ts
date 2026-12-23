@@ -18,6 +18,14 @@ describe("continuing threads after a restart", () => {
     expect(plan[0]!.prompt.attachments).toHaveLength(1);
   });
 
+  it("keeps a command at the start, keeps the skill, and does not continue a continuation", () => {
+    const cut = (sessionId: string, prompt: string) => ({ run: { id: sessionId, sessionId, prompt, skillId: "owner/repo/skill", createdAt: "2026-11-14T11:00:00.000Z" }, route: "direct" as const });
+    const sessions = ["a", "b"].map((id) => ({ id, state: "active" as const }));
+    const [command, ...others] = continuationsAfterRestart([cut("a", "/fix the parser"), cut("b", `${RESTART_PREAMBLE}\n\nprompt`)], sessions, () => [], now);
+    expect(others).toEqual([]);
+    expect(command).toMatchObject({ runId: "a", prompt: { content: `/fix the parser\n\n${RESTART_PREAMBLE}`, skillId: "owner/repo/skill" } });
+  });
+
   it("leaves Gateway turns, archived threads and old turns alone", () => {
     const plan = continuationsAfterRestart(
       [turn("g", "gw", "2026-11-14T11:00:00.000Z", "gateway"), turn("x", "gone", "2026-11-14T11:00:00.000Z"), turn("o", "old", "2026-11-12T11:00:00.000Z")],

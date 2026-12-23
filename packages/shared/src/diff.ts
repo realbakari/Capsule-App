@@ -266,8 +266,3 @@ export function splitRows(hunk: DiffHunk): DiffRow[] {
   }
   return rows;
 }
-
-/** How many lines a file's hunks hold, for deciding what to open by default. */
-export function diffFileSize(file: DiffFile): number {
-  return file.hunks.reduce((total, hunk) => total + hunk.lines.length, 0);
-}

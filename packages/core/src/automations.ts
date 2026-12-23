@@ -11,6 +11,7 @@ import {
   type AutomationView,
   type CustomizationRunRecord,
   type Provenance,
+  type RRule,
   type RunStatus,
 } from "@capsule/shared";
 
@@ -54,6 +55,8 @@ const PREFIX = "automation:";
 export const AUTOMATION_TICK_MS = 30_000;
 /** An occurrence later than this was missed, not due: Capsule was closed, or the computer slept through it. */
 export const AUTOMATION_GRACE_MS = 2 * 60_000;
+/** Counting stops here, so a missed count of 1,000 means 1,000 or more. */
+export const AUTOMATION_MISSED_LIMIT = 1000;
 const ENDED = new Set<RunStatus>(["completed", "failed", "cancelled", "blocked"]);
 
 export class AutomationScheduler {
@@ -101,14 +104,16 @@ export class AutomationScheduler {
         this.save(entry.key, state);
         continue;
       }
-      const due = occurrencesBetween(read.rule, from, now, 1000, new Date(state.firstSeenAt));
-      const late = due.filter((time) => now.getTime() - time.getTime() > grace);
-      const onTime = due.filter((time) => now.getTime() - time.getTime() <= grace);
+      const anchor = new Date(state.firstSeenAt);
+      // Looked up on its own: after a long gap the late ones alone reach the limit, and the run due now must still start.
+      const lateUntil = new Date(now.getTime() - grace - 1);
+      const onTime = occurrencesBetween(read.rule, new Date(Math.max(from.getTime(), lateUntil.getTime())), now, AUTOMATION_MISSED_LIMIT, anchor);
+      const late = occurrencesBetween(read.rule, from, lateUntil, AUTOMATION_MISSED_LIMIT, anchor);
       if (late.length > 0) {
         state.missed = {
-          count: (state.missed?.count ?? 0) + late.length,
+          count: Math.min(AUTOMATION_MISSED_LIMIT, (state.missed?.count ?? 0) + late.length),
           first: state.missed?.first ?? late[0]!.toISOString(),
-          last: late[late.length - 1]!.toISOString(),
+          last: (late.length < AUTOMATION_MISSED_LIMIT ? late[late.length - 1]! : lastOccurrence(read.rule, late[late.length - 1]!, lateUntil, anchor)).toISOString(),
         };
         changed = true;
       }
@@ -284,6 +289,16 @@ export class AutomationScheduler {
 
   private patch(key: string, change: Partial<StoredState>): void {
     this.save(key, { ...this.state(key, new Date(this.now)), ...change });
+  }
+}
+
+/** The last occurrence in (known, until], or `known`. Looks back from the end, so a long gap is not walked. */
+function lastOccurrence(rule: RRule, known: Date, until: Date, anchor: Date): Date {
+  for (let back = 60 * 60_000; ; back *= 2) {
+    const from = Math.max(known.getTime(), until.getTime() - back);
+    const found = occurrencesBetween(rule, new Date(from), until, AUTOMATION_MISSED_LIMIT, anchor).at(-1);
+    if (found) return found;
+    if (from === known.getTime()) return known;
   }
 }
 

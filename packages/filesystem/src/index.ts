@@ -83,6 +83,7 @@ export {
   hasCheckpoint,
   isGitRepository,
   restoreCheckpoint,
+  sameCheckpointFiles,
 } from "./checkpoints.js";
 export {
   applyUndoRef,

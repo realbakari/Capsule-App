@@ -14,8 +14,6 @@
   --sidebar-min-width: 15rem;
   --sidebar-max-width: 22rem;
   --inspector-width: 32rem;
-  --inspector-min-width: 22rem;
-  --inspector-max-width: 60rem;
   --chat-max: 46rem;
   --control-radius: 0.5rem;
   --composer-radius: 1rem;
@@ -26,22 +24,17 @@
   --app-scrollbar-width: 6px;
 
   /* Graphite, matching the Capsule mark — not purple */
-  --crust: #000000;
-  /*
-   * The sidebar sits on the same ground as the workspace, with its border
-   * doing the separating. Pure black beside #0a0a0a read as two apps joined
-   * down the middle, and on first launch — before the panes have painted
-   * anything — that seam was the whole window.
-   */
-  --mantle: #0a0a0a;
-  --base: #0a0a0a;
-  --surface-0: #111111;
-  --surface-1: #191919;
-  --overlay-0: #5f5f5f;
-  --overlay-1: #8f8f8f;
-  --subtext-0: #a3a3a3;
-  --subtext-1: #bdbdbd;
-  --text: #f2f2f2;
+  --crust: #100f0e;
+  /* The sidebar sits one shade under the workspace: the same warm graphite, not a second app. */
+  --mantle: #141312;
+  --base: #1a1917;
+  --surface-0: #222120;
+  --surface-1: #2a2826;
+  --overlay-0: #6f6b64;
+  --overlay-1: #a59f95;
+  --subtext-0: #b9b4aa;
+  --subtext-1: #cac5bb;
+  --text: #f1eee7;
   --accent: #f3f3ee;
   --accent-fg: #111111;
   --blue: #b0b0aa;
@@ -51,14 +44,14 @@
 
   /* Code has its own restrained palette, independent of interface accents.
      light-dark follows explicit themes and the system color-scheme. */
-  --code-bg: light-dark(#f5f6f7, #1b1d1f);
-  --code-text: light-dark(#24292f, #e4e6e8);
-  --code-header: light-dark(#eef0f2, #202326);
-  --code-border: light-dark(#d5d9dd, #34383d);
+  --code-bg: light-dark(#f1efe9, #211f1d);
+  --code-text: light-dark(#2a2825, #e8e5de);
+  --code-header: light-dark(#ebe8e1, #292724);
+  --code-border: light-dark(#dcd8ce, #3b3834);
   /* Code inside a reply: a faint fill, framed only in light. */
-  --reply-code-bg: light-dark(#f5f6f7, rgb(255 255 255 / 4%));
-  --reply-code-border: light-dark(#e3e6e9, transparent);
-  --code-muted: light-dark(#59636e, #a0a6ad);
+  --reply-code-bg: light-dark(#f1efe9, rgb(255 255 255 / 4%));
+  --reply-code-border: light-dark(#e2ded4, transparent);
+  --code-muted: light-dark(#625d54, #a8a39a);
   /* Opaque diff surfaces keep syntax contrast stable over custom palettes
      and prevent scrolled code showing through pinned line numbers. */
   --diff-added-bg: light-dark(#edf5ed, #202b23);
@@ -114,6 +107,8 @@
 
   /* Keyboard focus. Offsetting the ring keeps it legible against the
      element's own background instead of blending into the border. */
+  /* Mid grey reads on both themes; a native select cannot take a theme colour here. */
+  --select-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='gray' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 4.5 3 3 3-3'/%3E%3C/svg%3E");
   --ring: var(--accent, #f3f3ee);
   --ring-width: 2px;
   --ring-offset: 2px;
@@ -126,7 +121,6 @@
   --motion-ease: cubic-bezier(0.16, 1, 0.3, 1);
   --motion-ease-arrival: cubic-bezier(0.16, 1, 0.3, 1);
   --motion-distance-arrival: 0.25rem;
-  --motion-blur-arrival: 0px;
 
   /* Typography scale. --type-scale is the user font-size preference knob;
      Cmd+/- zoom scales the root font-size (every rem), while this nudges
@@ -140,7 +134,7 @@
   --text-xl: calc(var(--type-rem) * 1.25);
   --text-message: var(--transcript-size, calc(var(--type-rem) * 0.875));
   /* The steps between: badges, captions, and the default size of UI text. */
-  --text-3xs: calc(var(--type-rem) * 0.625);
+  --text-3xs: calc(var(--type-rem) * 0.6875);
   --text-2xs: calc(var(--type-rem) * 0.6875);
   --text-ui: calc(var(--type-rem) * 0.875);
   --weight-regular: 400;
@@ -164,9 +158,7 @@
   --control-h-lg: 2.25rem;
 
   /* Stacking layers, lowest first. One table instead of numbers chosen per rule. */
-  --z-base: 1;
   --z-sticky: 10;
-  --z-dock: 40;
   --z-dialog: 50;
   --z-palette: 60;
   --z-menu: 130;
@@ -193,9 +185,9 @@
   --text-faint: var(--overlay-1);
   --bg-elevated: var(--surface-1);
   /* A sent message: one opaque step above the canvas, so it reads in both themes. */
-  --surface-message: #1c1c1c;
+  --surface-message: #312f2c;
   /* Below the canvas: inputs, wells, code and output panes. */
-  --surface-sunken: color-mix(in srgb, var(--bg) 72%, #000);
+  --surface-sunken: color-mix(in srgb, var(--bg) 72%, var(--crust));
   --bg-sidebar: var(--mantle);
   --bg-hover: rgb(255 255 255 / 6%);
   --bg-active: rgb(255 255 255 / 9%);
@@ -208,8 +200,8 @@
 
   /* Sidebar: optional gradient (graphite depth, not color) and active row
      treatment. Components read these semantically. */
-  --sidebar-gradient-top: #0d0d0d;
-  --sidebar-gradient-bottom: #050505;
+  --sidebar-gradient-top: #181715;
+  --sidebar-gradient-bottom: #100f0e;
   --sidebar-row-active-surface: rgb(255 255 255 / 16%);
   --sidebar-row-subtle-active-surface: rgb(255 255 255 / 9%);
 }
@@ -226,29 +218,29 @@ html[data-theme="system"] {
 }
 
 html[data-theme="light"] {
-  --crust: #e8e8e4;
-  --mantle: #ecece8;
-  --base: #f4f4f1;
+  --crust: #e6e3dc;
+  --mantle: #efede7;
+  --base: #f8f7f4;
   --surface-0: #ffffff;
-  --surface-1: #f0f0ec;
-  --overlay-0: #6a6a66;
-  --overlay-1: #7d7d78;
-  --subtext-0: #5c5c58;
-  --subtext-1: #3a3a36;
-  --text: #161614;
+  --surface-1: #f1efe9;
+  --overlay-0: #6d685f;
+  --overlay-1: #605b52;
+  --subtext-0: #4e4a43;
+  --subtext-1: #3c3933;
+  --text: #1f1e1c;
   --accent: #1a1a18;
-  --accent-fg: #f4f4f1;
+  --accent-fg: #f8f7f4;
   --blue: #4a5a66;
   --green: #3d6b3a;
-  --yellow: #8a7018;
-  --red: #a04848;
+  --yellow: #735c10;
+  --red: #994343;
   --bg: var(--base);
   --text-muted: var(--subtext-0);
   --text-faint: var(--overlay-1);
   --bg-elevated: var(--surface-0);
-  --surface-message: #e6e6e1;
-  --surface-sunken: color-mix(in srgb, var(--bg) 94%, #000);
-  --bg-sidebar: #ecece8;
+  --surface-message: #e9e6df;
+  --surface-sunken: color-mix(in srgb, var(--bg) 60%, var(--crust));
+  --bg-sidebar: #efede7;
   --shadow-raised: 0 8px 24px -12px rgb(0 0 0 / 0.12);
   --bg-hover: rgb(0 0 0 / 5%);
   --bg-active: rgb(0 0 0 / 8%);
@@ -256,37 +248,37 @@ html[data-theme="light"] {
   --border-strong: rgb(0 0 0 / 14%);
   --shadow: 0 24px 64px -24px rgb(0 0 0 / 0.18);
   --glass: color-mix(in srgb, var(--surface-0) 86%, transparent);
-  --sidebar-gradient-top: #f0f0ec;
-  --sidebar-gradient-bottom: #e6e6e2;
+  --sidebar-gradient-top: #f3f1ec;
+  --sidebar-gradient-bottom: #e9e6df;
   --sidebar-row-active-surface: rgb(0 0 0 / 12%);
   --sidebar-row-subtle-active-surface: rgb(0 0 0 / 7%);
 }
 
 @media (prefers-color-scheme: light) {
   html[data-theme="system"] {
-    --crust: #e8e8e4;
-    --mantle: #ecece8;
-    --base: #f4f4f1;
+    --crust: #e6e3dc;
+    --mantle: #efede7;
+    --base: #f8f7f4;
     --surface-0: #ffffff;
-    --surface-1: #f0f0ec;
-    --overlay-0: #6a6a66;
-    --overlay-1: #7d7d78;
-    --subtext-0: #5c5c58;
-    --subtext-1: #3a3a36;
-    --text: #161614;
+    --surface-1: #f1efe9;
+    --overlay-0: #6d685f;
+    --overlay-1: #605b52;
+    --subtext-0: #4e4a43;
+    --subtext-1: #3c3933;
+    --text: #1f1e1c;
     --accent: #1a1a18;
-    --accent-fg: #f4f4f1;
+    --accent-fg: #f8f7f4;
     --blue: #4a5a66;
     --green: #3d6b3a;
-    --yellow: #8a7018;
-    --red: #a04848;
+    --yellow: #735c10;
+    --red: #994343;
     --bg: var(--base);
     --text-muted: var(--subtext-0);
     --text-faint: var(--overlay-1);
     --bg-elevated: var(--surface-0);
-    --surface-message: #e6e6e1;
-    --surface-sunken: color-mix(in srgb, var(--bg) 94%, #000);
-    --bg-sidebar: #ecece8;
+    --surface-message: #e9e6df;
+    --surface-sunken: color-mix(in srgb, var(--bg) 60%, var(--crust));
+    --bg-sidebar: #efede7;
     --shadow-raised: 0 8px 24px -12px rgb(0 0 0 / 0.12);
     --bg-hover: rgb(0 0 0 / 5%);
     --bg-active: rgb(0 0 0 / 8%);
@@ -294,8 +286,8 @@ html[data-theme="light"] {
     --border-strong: rgb(0 0 0 / 14%);
     --shadow: 0 24px 64px -24px rgb(0 0 0 / 0.18);
     --glass: color-mix(in srgb, var(--surface-0) 86%, transparent);
-    --sidebar-gradient-top: #f0f0ec;
-    --sidebar-gradient-bottom: #e6e6e2;
+    --sidebar-gradient-top: #f3f1ec;
+    --sidebar-gradient-bottom: #e9e6df;
     --sidebar-row-active-surface: rgb(0 0 0 / 12%);
     --sidebar-row-subtle-active-surface: rgb(0 0 0 / 7%);
   }
@@ -383,28 +375,21 @@ details[open] > summary:not([class]):not([aria-label])::before { transform: tran
     --sidebar-fill: var(--bg-sidebar) !important;
   }
 }
-::selection { background: rgb(255 255 255 / 0.16); }
+::selection { background: color-mix(in srgb, var(--text) 18%, transparent); }
 
 /* Scrollbars: auto-fading thumbs — transparent at rest, visible on interaction. */
 ::-webkit-scrollbar { width: var(--app-scrollbar-width); height: var(--app-scrollbar-width); }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-corner { background: transparent; }
 ::-webkit-scrollbar-thumb {
-  background: rgb(255 255 255 / 0%);
+  background: transparent;
   border-radius: 99px;
   transition: background 200ms ease;
 }
 *:hover > ::-webkit-scrollbar-thumb,
 ::-webkit-scrollbar-thumb:hover {
-  background: rgb(255 255 255 / 12%);
+  background: light-dark(color-mix(in srgb, var(--text) 48%, transparent), color-mix(in srgb, var(--text) 36%, transparent));
 }
 ::-webkit-scrollbar-thumb:active {
-  background: rgb(255 255 255 / 20%);
-}
-html[data-theme="light"] ::-webkit-scrollbar-thumb:hover,
-html[data-theme="light"] *:hover > ::-webkit-scrollbar-thumb {
-  background: rgb(0 0 0 / 10%);
-}
-html[data-theme="light"] ::-webkit-scrollbar-thumb:active {
-  background: rgb(0 0 0 / 18%);
+  background: light-dark(color-mix(in srgb, var(--text) 60%, transparent), color-mix(in srgb, var(--text) 50%, transparent));
 }

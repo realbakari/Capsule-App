@@ -2,6 +2,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import zlib from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   clearUsageCache,
@@ -255,5 +256,59 @@ describe("reading transcripts without stopping the world", () => {
     // The synchronous reader serves none of these: it holds the thread from
     // the first file to the last, and on Electron that thread draws the window.
     expect(ticks).toBeGreaterThan(0);
+  });
+});
+
+describe("transcripts that used to be left out", () => {
+  const codexUsage = (total: number) => JSON.stringify({
+    timestamp: "2026-09-01T10:00:00Z",
+    payload: { info: { last_token_usage: { input_tokens: 100, output_tokens: 10 }, total_token_usage: { input_tokens: total, output_tokens: 10 } } },
+  }) + "\n";
+
+  it("reads around an oversized line, says so, and does not reread the file for it", async () => {
+    const roots = tempRoots();
+    const file = writeClaude(roots.claude, "big.jsonl", ["before"]);
+    fs.appendFileSync(file, `\n${"x".repeat(9 * 1024 * 1024)}\n`);
+    const after = JSON.stringify({ timestamp: "2026-09-01T11:00:00Z", message: { id: "after", model: "claude-opus-5", usage: { input_tokens: 1 } } });
+    fs.appendFileSync(file, `${after}\n`);
+    const summary = await readUsageSummaryAsync(undefined, roots);
+    expect(summary.requests).toBe(2);
+    expect(summary.skipped).toEqual([{ provider: "claude", reason: "oversized-lines", count: 1 }]);
+    expect(summary.unavailableSources).toEqual(["claude"]);
+
+    const open = vi.spyOn(fsp, "open");
+    expect((await readUsageSummaryAsync(undefined, roots)).skipped).toEqual(summary.skipped);
+    expect(open).not.toHaveBeenCalled();
+    // Appending resumes after the oversized line, which still counts as skipped.
+    fs.appendFileSync(file, `${after.replace('"after"', '"later"')}\n`);
+    const grown = await readUsageSummaryAsync(undefined, roots);
+    expect(grown.requests).toBe(3);
+    expect(grown.skipped).toEqual(summary.skipped);
+  });
+
+  it("counts archived Codex sessions, and one that is in both places once", async () => {
+    const roots = tempRoots();
+    const archived = path.join(path.dirname(roots.codex), "archived_sessions");
+    fs.mkdirSync(archived);
+    fs.writeFileSync(path.join(roots.codex, "rollout-a.jsonl"), codexUsage(100));
+    fs.writeFileSync(path.join(archived, "rollout-a.jsonl"), codexUsage(100));
+    fs.writeFileSync(path.join(archived, "rollout-b.jsonl"), codexUsage(100));
+    const summary = await readUsageSummaryAsync(undefined, roots);
+    expect(summary.sessions).toBe(2);
+    expect(summary.totals.input).toBe(200);
+    expect(summary.skipped).toEqual([]);
+    expect(summary.unavailableSources).toEqual([]);
+  });
+
+  it.skipIf(!zlib.zstdCompressSync)("reads a compressed session, and reports a damaged one", async () => {
+    const roots = tempRoots();
+    const file = path.join(roots.codex, "rollout-c.jsonl.zst");
+    fs.writeFileSync(file, zlib.zstdCompressSync(codexUsage(100) + codexUsage(200)));
+    const summary = await readUsageSummaryAsync(undefined, roots);
+    expect(summary.totals.input).toBe(200);
+    expect(summary.sessions).toBe(1);
+    expect(summary.unavailableSources).toEqual([]);
+    fs.writeFileSync(file, "not compressed");
+    expect((await readUsageSummaryAsync(undefined, roots)).unavailableSources).toEqual(["codex"]);
   });
 });

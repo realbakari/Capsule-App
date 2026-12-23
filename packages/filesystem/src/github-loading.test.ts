@@ -154,9 +154,10 @@ describe("GitHub read lifecycle", () => {
   });
 
   it("surfaces a detail read failure instead of silently showing no details", async () => {
-    answers.push({ code: 1, stderr: "unexpected end of JSON input" }, { stdout: "diff --git a/a b/a" }, { code: 1, stderr: "unexpected end of JSON input" });
+    answers.push({ code: 1, stderr: "unexpected end of JSON input" }, { stdout: "diff --git a/a b/a" }, { stdout: "[]" }, { code: 1, stderr: "unexpected end of JSON input" });
     await expect(readPullRequestDetail("/repo", 3)).rejects.toThrow("incomplete response");
-    expect(mocks.spawn).toHaveBeenCalledTimes(3);
+    // The detail, the patch and the line comments, then the detail once more.
+    expect(mocks.spawn).toHaveBeenCalledTimes(4);
   });
 
   it("keeps readable detail when only the patch fails", async () => {

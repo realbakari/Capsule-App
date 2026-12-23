@@ -6,6 +6,7 @@ import {
   type FollowUpPrompt,
   type FollowUps,
   type MessageAttachment,
+  type QueuedPrompt,
   type Run,
 } from "@capsule/shared";
 
@@ -27,7 +28,8 @@ export interface FollowUpHost {
   sessionExists(sessionId: string): boolean;
   /** A turn is running or being admitted in this conversation. */
   isBusy(sessionId: string): boolean;
-  send(sessionId: string, prompt: FollowUpPrompt): Promise<void>;
+  /** `recorded` is called inside the write that puts the turn on record. */
+  send(sessionId: string, prompt: FollowUpPrompt, recorded: () => void): Promise<void>;
   /** Why a turn cannot start now. Sending anyway records a turn that fails. */
   blocker(sessionId: string): string | undefined;
   emit(sessionId: string, state: FollowUps): void;
@@ -40,6 +42,14 @@ export interface FollowUpHost {
 }
 
 const PREFIX = "followups:";
+/*
+ * The prompt being sent, between leaving the queue and its turn being on
+ * record. Quitting in between used to lose it. The record is removed in the
+ * same write that adds the turn, so it is never sent twice either.
+ */
+const SENDING = "followups-sending:";
+/** Tries at a prompt that is refused before any turn is recorded, before it waits for the person. */
+export const SEND_ATTEMPT_LIMIT = 5;
 
 function heldReason(run: Run): string {
   if (run.status === "cancelled") return "Paused after the turn was stopped.";
@@ -54,6 +64,9 @@ export class FollowUpService {
   private readonly timers = new Map<string, NodeJS.Timeout>();
   private readonly sending = new Set<string>();
   private readonly handledLimits = new Set<string>();
+  /** A finished turn is announced again when its snapshot lands; only the first counts. */
+  private readonly ended = new Set<string>();
+  private readonly attempts = new Map<string, number>();
   private ticker?: NodeJS.Timeout;
   private stopped = false;
 
@@ -97,9 +110,40 @@ export class FollowUpService {
   /** Resume sending everything left from the last run of the app. */
   start(): void {
     this.stopped = false;
+    for (const key of this.host.keys(SENDING)) this.restoreUnsent(key.slice(SENDING.length));
     for (const key of this.host.keys(PREFIX)) this.schedule(key.slice(PREFIX.length), this.options.settleMs ?? 1_500);
     this.ticker = setInterval(() => this.tick(), this.options.tickMs ?? 30_000);
     this.ticker.unref?.();
+  }
+
+  private restoreUnsent(sessionId: string): void {
+    const [item] = readFollowUps(`{"queue":[${this.host.read(SENDING + sessionId) ?? ""}]}`).queue;
+    const state = this.get(sessionId);
+    if (item && !state.queue.some((queued) => queued.id === item.id)) this.save(sessionId, { ...state, queue: [item, ...state.queue] });
+    this.host.remove(SENDING + sessionId);
+  }
+
+  /** Something here is still waiting to go. */
+  pending(sessionId: string): boolean {
+    const state = this.get(sessionId);
+    return state.queue.length > 0 || state.resume !== undefined;
+  }
+
+  /** What stood in the way may be gone: look again now rather than at the next retry. */
+  wake(sessionId: string): void {
+    if (this.pending(sessionId)) this.schedule(sessionId, 0);
+  }
+
+  /** Capsule quit during this turn. What was queued behind it waits, as after any turn that did not finish. */
+  interrupted(run: Run): void {
+    this.ended.add(run.id);
+    this.hold(run.sessionId, "Paused because Capsule quit during a turn.");
+  }
+
+  /** The interrupted turn again, ahead of what was queued behind it. */
+  continueTurn(sessionId: string, prompt: FollowUpPrompt, runId: string): void {
+    const added = applyFollowUpOp(this.get(sessionId), { type: "add", prompt }, new Date(this.now));
+    this.save(sessionId, { ...added, queue: [{ ...added.queue.at(-1)!, resumeOf: runId }, ...added.queue.slice(0, -1)] });
   }
 
   stop(): void {
@@ -114,6 +158,7 @@ export class FollowUpService {
     if (timer) clearTimeout(timer);
     this.timers.delete(sessionId);
     this.host.remove(PREFIX + sessionId);
+    this.host.remove(SENDING + sessionId);
   }
 
   /**
@@ -123,6 +168,12 @@ export class FollowUpService {
    * through.
    */
   runEnded(run: Run): void {
+    if (this.ended.has(run.id)) return;
+    this.ended.add(run.id);
+    // The person moved on from the turn a resume was scheduled for, so its prompt is not wanted again.
+    const before = this.get(run.sessionId);
+    // A turn without a prompt is the agent's own, not the person's.
+    if (run.prompt && before.resume && before.resume.runId !== run.id) this.save(run.sessionId, { ...before, resume: undefined });
     if (run.status === "failed") this.considerAutoResume(run);
     const state = this.get(run.sessionId);
     if (run.status === "completed") {
@@ -158,6 +209,12 @@ export class FollowUpService {
       const state = this.get(sessionId);
       if (state.resume && state.resume.at <= this.now) {
         const { resume } = state;
+        // Only while the stopped turn is still the last thing that happened here.
+        const latest = this.host.recentRuns(sessionId).find((run) => run.prompt);
+        if (latest && latest.id !== resume.runId) {
+          this.save(sessionId, { ...state, resume: undefined });
+          continue;
+        }
         try {
           const added = applyFollowUpOp(applyFollowUpOp(state, { type: "cancel-resume" }), {
             type: "add",
@@ -194,28 +251,63 @@ export class FollowUpService {
       return;
     }
     this.sending.add(sessionId);
+    this.host.write(SENDING + sessionId, JSON.stringify(next));
     this.save(sessionId, { ...state, queue: rest, blocked: undefined });
+    let recorded = false;
     try {
-      await this.host.send(sessionId, { content: next.content, attachments: next.attachments, ...(next.skillId ? { skillId: next.skillId } : {}) });
+      await this.host.send(sessionId, { content: next.content, attachments: next.attachments, ...(next.skillId ? { skillId: next.skillId } : {}) }, () => {
+        recorded = true;
+        this.host.remove(SENDING + sessionId);
+      });
+      this.attempts.delete(next.id);
+      this.host.remove(SENDING + sessionId);
     } catch (error) {
-      const current = this.get(sessionId);
-      const blocked = error instanceof Error ? error.message : String(error);
-      /*
-       * A hook refused this text. Sending it again gets the same answer and
-       * runs the hook every retry, so it leaves the queue, and the reason
-       * stays until the next turn goes through.
-       */
-      if (error instanceof Error && error.name === "PromptBlockedError") {
-        this.save(sessionId, { ...current, queue: current.queue.filter((item) => item.id !== next.id), blocked: `${blocked} The queued message was removed.` });
-        return;
-      }
-      // Back to the front, with the reason, and tried again later: never dropped.
-      this.save(sessionId, { ...current, queue: [next, ...current.queue.filter((item) => item.id !== next.id)], blocked });
-      this.host.log(`A queued follow-up could not be sent yet: ${blocked}`);
-      this.schedule(sessionId, this.options.retryMs ?? 30_000);
+      // Capsule quit under the send: what is saved already says whether it went.
+      if (this.stopped) return;
+      this.notSent(sessionId, next, error, recorded);
     } finally {
       this.sending.delete(sessionId);
     }
+  }
+
+  private notSent(sessionId: string, item: QueuedPrompt, error: unknown, recorded: boolean): void {
+    this.host.remove(SENDING + sessionId);
+    if (!this.host.sessionExists(sessionId)) return;
+    const current = this.get(sessionId);
+    const reason = error instanceof Error ? error.message : String(error);
+    const others = current.queue.filter((queued) => queued.id !== item.id);
+    /*
+     * A hook refused this text. Sending it again gets the same answer and
+     * runs the hook every retry, so it leaves the queue, and the reason
+     * stays until the next turn goes through.
+     */
+    if (error instanceof Error && error.name === "PromptBlockedError") {
+      this.attempts.delete(item.id);
+      this.save(sessionId, { ...current, queue: others, blocked: `${reason} The queued message was removed.` });
+      return;
+    }
+    this.host.log(`A queued follow-up could not be sent yet: ${reason}`);
+    // The failed turn scheduled its own resume with this same prompt.
+    if (recorded && current.resume?.prompt === item.content) {
+      this.save(sessionId, { ...current, queue: others });
+      return;
+    }
+    /*
+     * Back to the front, never dropped. Refused before a turn was recorded,
+     * it is tried again a few times. Once a try leaves a failed turn in the
+     * conversation, or the tries run out, it waits for the person: repeating
+     * it would add the same message and the same failure every retry.
+     */
+    const attempts = (this.attempts.get(item.id) ?? 0) + 1;
+    if (recorded || attempts >= SEND_ATTEMPT_LIMIT) {
+      this.attempts.delete(item.id);
+      const { resumeOf: _spent, ...kept } = item;
+      this.save(sessionId, { ...current, queue: [kept, ...others], blocked: undefined, held: `Paused because the next message could not be sent: ${reason}` });
+      return;
+    }
+    this.attempts.set(item.id, attempts);
+    this.save(sessionId, { ...current, queue: [item, ...others], blocked: reason });
+    this.schedule(sessionId, this.options.retryMs ?? 30_000);
   }
 
   private considerAutoResume(run: Run): void {

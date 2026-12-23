@@ -28,7 +28,6 @@ export const IPC_CHANNELS = {
   listProjects: "capsule:listProjects",
   createProject: "capsule:createProject",
   cloneRepository: "capsule:cloneRepository",
-  getProject: "capsule:getProject",
   listAgents: "capsule:listAgents",
   listSkills: "capsule:listSkills",
   listSkillFiles: "capsule:listSkillFiles",
@@ -45,7 +44,6 @@ export const IPC_CHANNELS = {
   listMessagePage: "capsule:listMessagePage",
   messageImage: "capsule:messageImage",
   sendMessage: "capsule:sendMessage",
-  startRun: "capsule:startRun",
   stopRun: "capsule:stopRun",
   forceStopRun: "capsule:forceStopRun",
   getRun: "capsule:getRun",
@@ -60,7 +58,6 @@ export const IPC_CHANNELS = {
   listApprovals: "capsule:listApprovals",
   resolveApproval: "capsule:resolveApproval",
   readFile: "capsule:readFile",
-  readFileVersioned: "capsule:readFileVersioned",
   previewFile: "capsule:previewFile",
   writeFile: "capsule:writeFile",
   listFiles: "capsule:listFiles",
@@ -112,18 +109,6 @@ export const IPC_CHANNELS = {
   /* Inspect mode saves the picked element's pixels; device presets set the page's pixel ratio. */
   captureBrowserElement: "capsule:captureBrowserElement",
   emulateBrowserDevice: "capsule:emulateBrowserDevice",
-  /* The floating pet: show or hide it, and open a thread from it. */
-  togglePet: "capsule:togglePet",
-  getPetState: "capsule:getPetState",
-  getPetVoiceStatus: "capsule:getPetVoiceStatus",
-  listenPetCommand: "capsule:listenPetCommand",
-  finishPetCommand: "capsule:finishPetCommand",
-  cancelPetVoice: "capsule:cancelPetVoice",
-  speakPetStatus: "capsule:speakPetStatus",
-  setPetExpanded: "capsule:setPetExpanded",
-  /* Clicks on the companion window's empty space reach the windows behind it. */
-  setPetPassthrough: "capsule:setPetPassthrough",
-  focusSession: "capsule:focusSession",
   gitStatus: "capsule:gitStatus",
   listPullRequests: "capsule:listPullRequests",
   getPullRequest: "capsule:getPullRequest",
@@ -170,6 +155,7 @@ export const IPC_CHANNELS = {
   /* Signing an agent in: its methods, ACP authenticate/logout, and a login terminal main starts by id. */
   agentSignInOptions: "capsule:agentSignInOptions",
   agentAuthenticate: "capsule:agentAuthenticate",
+  agentCancelSignIn: "capsule:agentCancelSignIn",
   agentSignOut: "capsule:agentSignOut",
   agentLoginTerminalStart: "capsule:agentLoginTerminalStart",
   dedicateHarness: "capsule:dedicateHarness",
@@ -192,7 +178,6 @@ export const IPC_CHANNELS = {
   listGithubIssues: "capsule:listGithubIssues",
   reorderPinnedSessions: "capsule:reorderPinnedSessions",
   searchFiles: "capsule:searchFiles",
-  regenerateTitle: "capsule:regenerateTitle",
   setPermissionProfile: "capsule:setPermissionProfile",
   showContextMenu: "capsule:showContextMenu",
   installSkill: "capsule:installSkill",
@@ -249,15 +234,12 @@ export const IPC_CHANNELS = {
   listShareLinks: "capsule:listShareLinks",
   revokeShareLink: "capsule:revokeShareLink",
   threadPresence: "capsule:threadPresence",
-  /* Best-of-N: one prompt on several agents, compared, one kept; and local ratings of results. */
+  /* Best-of-N: one prompt on several agents, compared, one kept. */
   startBestOfN: "capsule:startBestOfN",
   listThreadGroups: "capsule:listThreadGroups",
   compareThreadGroup: "capsule:compareThreadGroup",
   keepCandidate: "capsule:keepCandidate",
   setAsideCandidates: "capsule:setAsideCandidates",
-  rateRun: "capsule:rateRun",
-  runRatings: "capsule:runRatings",
-  resultsLeaderboard: "capsule:resultsLeaderboard",
   /* Read, unread, settle, snooze: a thread's triage state. */
   triageSession: "capsule:triageSession",
   /* Answers to a question the agent asked; conversation control, like approvals. */
@@ -271,6 +253,7 @@ export const IPC_CHANNELS = {
   /* Show a folder or file selected in the system file manager. */
   revealInFolder: "capsule:revealInFolder",
   /* Composer dictation through the on-device macOS speech helper. Desktop window only. */
+  getDictationStatus: "capsule:getDictationStatus",
   startDictation: "capsule:startDictation",
   finishDictation: "capsule:finishDictation",
   cancelDictation: "capsule:cancelDictation",
@@ -316,8 +299,6 @@ export const IPC_CHANNELS = {
   automationsDismissMissed: "capsule:automations:dismissMissed",
   /* Add an automation from a template, paused, to a settings file, and open it. */
   automationsCreate: "capsule:automations:create",
-  /* The person opened a thread an automation left unread. */
-  sessionsMarkRead: "capsule:sessions:markRead",
   /* Plugins. Inspecting copies or fetches a plugin and lists what it adds; every one of these writes on this computer. */
   pluginsInspect: "capsule:plugins:inspect",
   pluginsInstall: "capsule:plugins:install",
@@ -328,7 +309,6 @@ export const IPC_CHANNELS = {
 } as const;
 
 export const IPC_EVENTS = {
-  petVoice: "capsule:event:petVoice",
   state: "capsule:event:state",
   run: "capsule:event:run",
   message: "capsule:event:message",
