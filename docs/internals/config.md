@@ -177,6 +177,12 @@ whole tree beneath it, and a project root's tree holds its dependencies.
 After each quiet period a watch whose path was replaced is re-attached,
 which follows editors that save by rename.
 
+Each watch also re-reads the files once, a second after it starts, because a
+new `fs.watch` reports nothing until the system has set it up. The poll looks
+at the path itself rather than using `fs.watchFile`, which on a busy machine
+can take a folder made just after launch for one that was always there and
+never report it.
+
 The service tells its listeners only about changes it finds on disk. Its own
 writes and trust changes return synchronously and the caller publishes them,
 so the engine's save, which writes the file inside a SQLite transaction, is
