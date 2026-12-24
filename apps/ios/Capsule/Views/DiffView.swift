@@ -458,31 +458,45 @@ private struct FileHeaderBar: View {
     let actions: ChangeActions
 
     var body: some View {
-        let status = ChangeStatus(turn: file.status)
-        let viewed = actions.isViewed(file)
-        HStack(spacing: 10) {
-            Text(status.spoken.capitalized(with: .current))
-                .foregroundStyle(status == .modified ? Color.textSecondary : StatusLetter.tint(status))
-            LineCounts(added: file.added, removed: file.removed)
-            Spacer(minLength: 8)
-            if let position, position.1 > 1 {
-                Text("\(position.0) of \(position.1)").foregroundStyle(Color.textMuted).monospacedDigit()
+        // Two rows once the text is too big for one, so no word breaks in the middle.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) { change; Spacer(minLength: 8); place; viewedButton }
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 10) { change }.padding(.top, 8)
+                HStack(spacing: 10) { place; Spacer(minLength: 8); viewedButton }
             }
-            Button { actions.toggleViewed(file) } label: {
-                Label("Viewed", systemImage: viewed ? "checkmark.square.fill" : "square")
-                    .labelStyle(.titleAndIcon)
-                    .foregroundStyle(viewed ? Color.textPrimary : Color.textSecondary)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(.isToggle)
-            .accessibilityValue(viewed ? Text("On") : Text("Off"))
         }
         .font(.footnote.weight(.medium))
         .padding(.horizontal, 16)
         .background(.bar)
         .overlay(alignment: .bottom) { Rectangle().fill(Color.hairline).frame(height: 0.5) }
+    }
+
+    @ViewBuilder private var change: some View {
+        let status = ChangeStatus(turn: file.status)
+        Text(status.spoken.capitalized(with: .current))
+            .foregroundStyle(status == .modified ? Color.textSecondary : StatusLetter.tint(status))
+        LineCounts(added: file.added, removed: file.removed)
+    }
+
+    @ViewBuilder private var place: some View {
+        if let position, position.1 > 1 {
+            Text("\(position.0) of \(position.1)").foregroundStyle(Color.textMuted).monospacedDigit()
+        }
+    }
+
+    private var viewedButton: some View {
+        let viewed = actions.isViewed(file)
+        return Button { actions.toggleViewed(file) } label: {
+            Label("Viewed", systemImage: viewed ? "checkmark.square.fill" : "square")
+                .labelStyle(.titleAndIcon)
+                .foregroundStyle(viewed ? Color.textPrimary : Color.textSecondary)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(.isToggle)
+        .accessibilityValue(viewed ? Text("On") : Text("Off"))
     }
 }
 

@@ -258,15 +258,29 @@ struct ComposerButtonStyle: ButtonStyle {
     }
 }
 
+/// A word or two set in running text. The target is full size at every text size; the line keeps its height.
+struct InlineButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(!isEnabled ? 0.4 : configuration.isPressed ? 0.6 : 1)
+            .padding(.vertical, 15)
+            .contentShape(.rect)
+            .padding(.vertical, -15)
+    }
+}
+
 /// The main action on a screen: a full-width graphite capsule, never white.
 struct PrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    var height: CGFloat = 50
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.body.weight(.semibold))
             .foregroundStyle(Color.primaryText)
-            .frame(maxWidth: .infinity, minHeight: 50)
+            .frame(maxWidth: .infinity, minHeight: height)
             .background(Color.primaryFill.opacity(isEnabled ? 1 : 0.4), in: .capsule)
             .modifier(PressFeedback(pressed: configuration.isPressed))
     }
@@ -350,6 +364,13 @@ enum Highlighted {
         }
         if keep { cache.setObject(Box(text), forKey: cacheKey) }
         return text
+    }
+}
+
+/// A section's title in the app's own grey: the system's is too faint on the warm screen colour.
+extension Section where Parent == Text, Content: View, Footer == EmptyView {
+    init(titled title: LocalizedStringKey, @ViewBuilder content: () -> Content) {
+        self.init(content: content, header: { Text(title).foregroundStyle(Color.textMuted) })
     }
 }
 

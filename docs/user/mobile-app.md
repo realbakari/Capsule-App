@@ -315,6 +315,8 @@ highlight under it.
   finishes or fails, and when an approval arrives. On an approval card, the
   **Actions** rotor offers **Allow once**, **Deny** and, where available,
   **Allow for this conversation**.
+- **Contrast.** With **Increase Contrast** on in iOS Settings, text, outlines and
+  button backgrounds are stronger.
 - **Text size.** Text follows your text size setting. At the largest sizes,
   conversation rows put the project and agent on their own lines instead of
   cutting them off.

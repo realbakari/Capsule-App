@@ -623,7 +623,7 @@ struct WaitingCard: View {
                 .accessibilityHint(Text("Opens the conversation."))
             if workspace.mayControl { answers(summary) }
         }
-        .decisionCard(edge: summary?.risks.isEmpty == false ? Color.failure.opacity(0.45) : .hairline)
+        .decisionCard(flagged: summary?.risks.isEmpty == false)
         .onAppear { settled = .now }
         .onChange(of: approval?.id) { settled = .now; sending = nil }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { _ in if !scrolling { settled = .now } }

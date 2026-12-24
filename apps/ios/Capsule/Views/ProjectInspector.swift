@@ -289,7 +289,7 @@ struct FilesRoot: View {
                             HStack(spacing: 12) {
                                 FileGlyph(path: entry.name, size: 28)
                                 VStack(alignment: .leading, spacing: 1) {
-                                    Text(entry.name).font(.body)
+                                    Text(entry.name).font(.body).typesettingLanguage(.explicit(Locale.Language(identifier: "zxx")))
                                     let folder = (entry.path as NSString).deletingLastPathComponent
                                     if !folder.isEmpty { Text(folder).font(.subheadline).foregroundStyle(Color.textMuted).lineLimit(1).truncationMode(.head) }
                                 }
@@ -354,7 +354,7 @@ struct FolderView: View {
                             } else {
                                 FileGlyph(path: entry.name, size: 28)
                             }
-                            Text(entry.name).font(.body)
+                            Text(entry.name).font(.body).typesettingLanguage(.explicit(Locale.Language(identifier: "zxx")))
                         }
                     }
                     .listRowBackground(Color.card)

@@ -144,7 +144,7 @@ struct NewThreadView: View {
             }
         }
         .background(Color.card, in: .rect(cornerRadius: 26, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(Color.hairline, lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(Color.hairline, lineWidth: 0.5))
         // The conversation exists once a first try made it; its place can't change.
         .disabled(created != nil || working)
     }
@@ -430,10 +430,12 @@ private struct PlaceRow<Mark: View>: View {
     /// Whether tapping it offers a choice.
     let picks: Bool
     @ViewBuilder let mark: Mark
+    /// The project's icon grows this much, so both names start on one line at every text size.
+    @ScaledMetric(relativeTo: .footnote) private var scale: CGFloat = 1
 
     var body: some View {
         HStack(spacing: 12) {
-            mark.frame(minWidth: 28, minHeight: 28)
+            mark.frame(width: 28 * max(1, min(scale, 1.8))).frame(minHeight: 28)
             VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: name).font(.body.weight(.medium)).foregroundStyle(Color.textPrimary).lineLimit(2)
                 if let detail { Text(verbatim: detail).font(.footnote).foregroundStyle(Color.textMuted).lineLimit(1).truncationMode(.head) }

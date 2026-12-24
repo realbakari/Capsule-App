@@ -26,7 +26,7 @@ struct SettingsView: View {
             CapsuleForm {
                 computers
 
-                Section("Appearance") { themePicker }
+                Section(titled: "Appearance") { themePicker }
 
                 if workspace.isConnected {
                     UsageSection(snapshot: usage)
@@ -75,9 +75,9 @@ struct SettingsView: View {
                         }
                     }
                 } header: {
-                    Text("Notifications")
+                    Text("Notifications").foregroundStyle(Color.textMuted)
                 } footer: {
-                    Text("Sent by this device while it's connected and from occasional background checks. They show conversation titles, never messages.")
+                    Text("Sent by this device while it's connected and from occasional background checks. They show conversation titles, never messages.").foregroundStyle(Color.textMuted)
                 }
 
                 Section {
@@ -106,9 +106,9 @@ struct SettingsView: View {
                         }
                     }
                 } header: {
-                    Text("About")
+                    Text("About").foregroundStyle(Color.textMuted)
                 } footer: {
-                    Text("This app talks only to the computers you pair, never to another server.")
+                    Text("This app talks only to the computers you pair, never to another server.").foregroundStyle(Color.textMuted)
                 }
             }
             .navigationTitle("Settings")
@@ -149,7 +149,7 @@ struct SettingsView: View {
 extension SettingsView {
     private var computers: some View {
         let list = ComputerList(workspace.hosts, active: workspace.activeHostID)
-        return Section("Computers") {
+        return Section(titled: "Computers") {
             ForEach(list.usable) { computerRow($0) }
             if !list.ended.isEmpty {
                 Button { withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { showEnded.toggle() } } label: {
@@ -215,9 +215,9 @@ private struct UsageSection: View {
                         }
                     }
                 } header: {
-                    Text("Usage limits")
+                    Text("Usage limits").foregroundStyle(Color.textMuted)
                 } footer: {
-                    Text("As last reported by a running agent; not a live balance.")
+                    Text("As last reported by a running agent; not a live balance.").foregroundStyle(Color.textMuted)
                 }
             }
     }

@@ -182,7 +182,7 @@ struct QuestionCard: View {
                                 .foregroundStyle(Color.textSecondary)
                                 .frame(width: 44, height: 44)
                                 .background(Color.subtle, in: .capsule)
-                                .overlay(Capsule().strokeBorder(Color.hairline))
+                                .overlay(Capsule().strokeBorder(Color.hairline, lineWidth: 0.5))
                                 .contentShape(.capsule)
                         }
                         .buttonStyle(.plain)

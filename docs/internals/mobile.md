@@ -452,6 +452,12 @@ carries. No server is involved.
 
 - **Palette.** A warm paper canvas (`Screen`) in light mode; in dark mode the
   desktop's warm graphite (`#1A1917`), with cards and bubbles a step above it.
+- **Increase Contrast.** `Hairline`, `Subtle`, `SubtleStrong` and the
+  secondary, muted and tertiary text colours have high-contrast variants in both
+  appearances: hairlines at least 3:1 and text at least 7:1 on the screen and card
+  colours. Change them together so their order holds.
+- **Edges.** A resting surface has a 0.5 pt hairline; only a flagged request's red
+  edge is 1 pt.
 - **Graphite.** Graphite is the primary action colour in both appearances.
   The launch screen uses graphite. Welcome follows the selected theme,
   with a serif heading, pairing steps and an inverted pairing button.

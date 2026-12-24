@@ -32,7 +32,7 @@ struct SkillPicker: View {
                     .pickerStyle(.menu)
                 }
                 if let selection, !searching, provider == nil {
-                    Section("Attached") {
+                    Section(titled: "Attached") {
                         SkillRow(skill: selection, selected: true, preview: $preview) { dismiss() }
                         Button("Remove skill", systemImage: "xmark.circle", role: .destructive) {
                             self.selection = nil
@@ -42,17 +42,17 @@ struct SkillPicker: View {
                     }
                 }
                 if !groups.recent.isEmpty {
-                    Section("Recent") {
+                    Section(titled: "Recent") {
                         ForEach(groups.recent) { skill in SkillRow(skill: skill, selected: skill.id == selection?.id, preview: $preview) { pick(skill) } }
                     }
                 }
                 Section {
                     ForEach(groups.remaining) { skill in SkillRow(skill: skill, selected: skill.id == selection?.id, preview: $preview) { pick(skill) } }
                 } header: {
-                    if !groups.remaining.isEmpty { Text(searching ? "Results" : "Installed") }
+                    if !groups.remaining.isEmpty { Text(searching ? "Results" : "Installed").foregroundStyle(Color.textMuted) }
                 } footer: {
                     if groups.remaining.isEmpty && (searching || provider != nil) {
-                        Text("No matching skills. Try another name or collection.")
+                        Text("No matching skills. Try another name or collection.").foregroundStyle(Color.textMuted)
                     }
                 }
             }
@@ -134,7 +134,7 @@ private struct SkillRow: View {
             .accessibilityAddTraits(selected ? .isSelected : [])
             Button { preview = skill } label: {
                 Image(systemName: "info.circle")
-                    .frame(width: 44, height: 44)
+                    .frame(width: 44, height: 44, alignment: .trailing)
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)

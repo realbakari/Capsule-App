@@ -139,7 +139,7 @@ struct AddressEditor: View {
                 } footer: {
                     Text(host.fingerprint != nil
                          ? "Capsule finds your computer on the same network by itself. Set an address for a VPN or private network. The computer's identity is still checked."
-                         : "This pairing isn't encrypted, so the address isn't verified. Pair with a phone code for a checked connection.")
+                         : "This pairing isn't encrypted, so the address isn't verified. Pair with a phone code for a checked connection.").foregroundStyle(Color.textMuted)
                 }
             }
             .navigationTitle(host.name)
@@ -196,11 +196,11 @@ struct ComputerDetail: View {
                 if isActive, let version = workspace.computerVersion { LabeledContent("Capsule", value: version) }
                 Button("Edit address", action: onEditAddress)
             } header: {
-                Text("Connection")
+                Text("Connection").foregroundStyle(Color.textMuted)
             } footer: {
-                Text(current.securityDetail)
+                Text(current.securityDetail).foregroundStyle(Color.textMuted)
             }
-            Section("Pairing") {
+            Section(titled: "Pairing") {
                 LabeledContent("Paired", value: current.pairedAt.formatted(date: .abbreviated, time: .shortened))
                 LabeledContent(current.isExpired ? "Ended" : "Ends", value: current.expiresAt.formatted(date: .abbreviated, time: .shortened))
                 if isActive, let last = workspace.lastConnected {
@@ -222,7 +222,7 @@ struct ComputerDetail: View {
                     .tint(Color.failure)
                 }
             } footer: {
-                Text("Recent conversations kept on this device for when your computer can't be reached.")
+                Text("Recent conversations kept on this device for when your computer can't be reached.").foregroundStyle(Color.textMuted)
             }
             Section {
                 Button("Forget this computer", role: .destructive, action: onForget).tint(Color.failure)

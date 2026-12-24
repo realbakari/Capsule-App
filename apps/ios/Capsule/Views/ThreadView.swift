@@ -300,34 +300,39 @@ struct TranscriptView: View {
         }
         .onChange(of: approvals.count) { _, _ in follow() }
         .overlay(alignment: .bottom) {
-            if !nearBottom && visibleDecisions.isEmpty {
-                // Says what's down there: a decision waiting outranks new text.
-                let waiting = approvals.first { model.runs[$0.runId]?.status.isLive ?? true }
-                Button(action: jumpToEnd) {
-                    HStack(spacing: 6) {
-                        if let waiting {
-                            Image(systemName: waiting.isQuestion ? "questionmark.bubble.fill" : "hand.raised.fill")
-                                .foregroundStyle(Color.attention)
-                            Text(waiting.isQuestion ? "Question waiting" : "Approval waiting")
-                                .padding(.trailing, 14)
-                        } else {
-                            Image(systemName: "arrow.down")
-                                .font(.body.weight(.medium))
-                                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                                .accessibilityLabel(Text("Scroll to end"))
+            let shown = !nearBottom && visibleDecisions.isEmpty
+            // The container animates, so the button comes and goes without the transcript moving with it.
+            ZStack {
+                if shown {
+                    // Says what's down there: a decision waiting outranks new text.
+                    let waiting = approvals.first { model.runs[$0.runId]?.status.isLive ?? true }
+                    Button(action: jumpToEnd) {
+                        HStack(spacing: 6) {
+                            if let waiting {
+                                Image(systemName: waiting.isQuestion ? "questionmark.bubble.fill" : "hand.raised.fill")
+                                    .foregroundStyle(Color.attention)
+                                Text(waiting.isQuestion ? "Question waiting" : "Approval waiting")
+                                    .padding(.trailing, 14)
+                            } else {
+                                Image(systemName: "arrow.down")
+                                    .font(.body.weight(.medium))
+                                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                                    .accessibilityLabel(Text("Scroll to end"))
+                            }
                         }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.textPrimary)
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                        .padding(.leading, waiting == nil ? 0 : 14)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .glassSurface(cornerRadius: 22)
                     }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.textPrimary)
-                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-                    .padding(.leading, waiting == nil ? 0 : 14)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .glassSurface(cornerRadius: 22)
+                    .buttonStyle(.plain)
+                    .padding(16)
+                    .transition(.scale(scale: 0.85).combined(with: .opacity))
                 }
-                .buttonStyle(.plain)
-                .padding(16)
-                .transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
             }
+            .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: shown)
         }
         .background { Color.screen.ignoresSafeArea() }
     }

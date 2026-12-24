@@ -224,3 +224,26 @@ struct RetiredPreferenceTests {
         #expect(try JSONDecoder().decode(ChatThread.self, from: Data(json.utf8)).id == "t")
     }
 }
+
+@Suite("Reply layout")
+struct ReplyLayoutTests {
+    private func gaps(_ text: String) -> [CGFloat] {
+        let blocks = MarkdownBlock.parse(text)
+        return blocks.indices.map { blocks[$0].kind.gap(after: $0 > 0 ? blocks[$0 - 1].kind : nil) }
+    }
+
+    @Test func aListIsCloserThanParagraphs() {
+        #expect(gaps("Intro\n\n- One\n  - Nested\n- Two\n\nAfter") == [0, 10, 5, 5, 10])
+    }
+
+    @Test func aHeadingKeepsItsDistanceExceptAtTheTop() {
+        #expect(gaps("# Title\n\nText\n\n## Next\n- One") == [0, 10, 16, 10])
+    }
+
+    @Test func codeIsAStepSmallerThanTheTextAroundIt() {
+        #expect(MarkdownBlock.codeStyle(in: .title3) == .body)
+        #expect(MarkdownBlock.codeStyle(in: .headline) == .callout)
+        #expect(MarkdownBlock.codeStyle(in: .callout) == .subheadline)
+        #expect(MarkdownBlock.codeStyle(in: .body) == .footnote)
+    }
+}
