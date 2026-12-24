@@ -8,6 +8,7 @@ import { fenceClosed } from "../../lib/markdown-math";
 import { FencedCode } from "./FencedCode";
 import { InlineCode } from "./InlineCode";
 import { MarkdownImage, type LoadImage } from "./MarkdownImage";
+import { MarkdownTable } from "./MarkdownTable";
 import { MathTex } from "./MathTex";
 import { openInSystemBrowser } from "./link-actions";
 
@@ -17,6 +18,8 @@ interface MarkdownActions {
   onOpenLink?: (href: string) => void;
   /** A web link's context menu, at the pointer. */
   onLinkMenu?: (href: string, point: { x: number; y: number }) => void;
+  /** A project file's context menu, at the pointer. */
+  onFileMenu?: (path: string, point: { x: number; y: number }) => void;
   renderText?: (text: string) => ReactNode;
   /** Reads a project image; without it a local image stays a file link. */
   loadImage?: LoadImage;
@@ -51,7 +54,8 @@ function WebLink({ href, title, children, actions }: {
   if (!safeHref) {
     const path = markdownFilePath(href, actions.githubBaseUrl);
     return path && actions.onOpenFile
-      ? <button type="button" className="md-file-link" title={path} onClick={() => actions.onOpenFile?.(path)}>{children}</button>
+      ? <button type="button" className="md-file-link" title={path} onClick={() => actions.onOpenFile?.(path)}
+        onContextMenu={actions.onFileMenu && ((event) => { event.preventDefault(); actions.onFileMenu?.(path, { x: event.clientX, y: event.clientY }); })}>{children}</button>
       : <>{children}</>;
   }
   const { onOpenLink, onLinkMenu } = actions;
@@ -154,7 +158,7 @@ function renderNode(node: MarkdownNode, actions: MarkdownActions): ReactNode {
     case "inline": return renderNodes(children, actions);
     case "softbreak": return "\n";
     case "hardbreak": return <br />;
-    case "code_inline": return <InlineCode value={token.content} onOpen={actions.onOpenFile} />;
+    case "code_inline": return <InlineCode value={token.content} onOpen={actions.onOpenFile} onMenu={actions.onFileMenu} />;
     case "fence": return <FencedCode code={token.content} language={token.info.trim().split(/\s+/)[0]} closed={fenceClosed(token.meta)} onTypeCommand={actions.onTypeCommand} />;
     case "code_block": return <FencedCode code={token.content} closed />;
     case "math_inline": return <MathTex tex={token.content} display={token.markup === "$$"} />;
@@ -202,9 +206,7 @@ function renderNode(node: MarkdownNode, actions: MarkdownActions): ReactNode {
         <div>{renderNodes(withoutPrefix(node, TASK_MARKER).children, actions)}</div>
       </li>;
     }
-    case "table_open": return <div className="md-table-wrap" tabIndex={0} role="region" aria-label="Table">
-      <table className="md-table">{renderNodes(children, actions)}</table>
-    </div>;
+    case "table_open": return <MarkdownTable>{renderNodes(children, actions)}</MarkdownTable>;
     case "th_open":
     case "td_open": {
       const align = attribute(token, "style")?.match(/^text-align:(left|center|right)$/)?.[1] as "left" | "center" | "right" | undefined;
@@ -232,7 +234,7 @@ function markdownSections(content: string, actions: MarkdownActions, depth = 0):
 
 /** Safe React nodes shared by chat, review, skills and read-only paired views. */
 export function MarkdownBody({ content, ...actions }: Omit<MarkdownActions, "inLink"> & { content: string }) {
-  const { githubBaseUrl, onOpenFile, onOpenLink, onLinkMenu, renderText, loadImage, onTypeCommand } = actions;
-  const body = useMemo(() => markdownSections(content, { githubBaseUrl, onOpenFile, onOpenLink, onLinkMenu, renderText, loadImage, onTypeCommand }), [content, githubBaseUrl, onOpenFile, onOpenLink, onLinkMenu, renderText, loadImage, onTypeCommand]);
+  const { githubBaseUrl, onOpenFile, onOpenLink, onLinkMenu, onFileMenu, renderText, loadImage, onTypeCommand } = actions;
+  const body = useMemo(() => markdownSections(content, { githubBaseUrl, onOpenFile, onOpenLink, onLinkMenu, onFileMenu, renderText, loadImage, onTypeCommand }), [content, githubBaseUrl, onOpenFile, onOpenLink, onLinkMenu, onFileMenu, renderText, loadImage, onTypeCommand]);
   return <div className="body">{body}</div>;
 }

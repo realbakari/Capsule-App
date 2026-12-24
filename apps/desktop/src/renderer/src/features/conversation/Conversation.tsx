@@ -6,8 +6,14 @@ import { requestsFor, threadEnd, waitingBelow, type ThreadEnd } from "../../lib/
 import { changedFiles } from "../../lib/discard";
 import { harnessDisplayName } from "../../lib/harness";
 import { useMarkThreadViewed } from "../../lib/thread-triage";
-import { QuoteSelection } from "./QuoteSelection";
-import { AlertTriangleIcon, ChevronDownIcon, DiffIcon, FileIcon, HistoryIcon, SparkIcon, TerminalIcon, XIcon } from "../shell/icons";
+import { insertIntoComposer, QuoteSelection } from "./QuoteSelection";
+import { quoteMarkdown } from "../../lib/quote";
+import { plainText } from "../../lib/spoken-text";
+import { canReadAloud, readAloud, stopReading, useReading } from "../../lib/read-aloud";
+import { dayBreaks, dayLabel } from "../../lib/day-dividers";
+import { delegatedTasks, type DelegatedTask } from "@capsule/shared";
+import { quietMinutes, workingAgents } from "../../lib/live-status";
+import { AlertTriangleIcon, ChevronDownIcon, DiffIcon, FileIcon, HistoryIcon, SparkIcon, TerminalIcon, VolumeIcon, XIcon } from "../shell/icons";
 import { RunElapsed } from "./RunElapsed";
 import { ThreadFind } from "./ThreadFind";
 import type { FindMatch } from "./thread-find";
@@ -75,6 +81,8 @@ const MessageRow = memo(function MessageRow({
   onContinue,
   onRewind,
   onTurnAction,
+  onQuote,
+  onNotice,
 }: {
   message: ChatMessage;
   isNew: boolean;
@@ -85,7 +93,17 @@ const MessageRow = memo(function MessageRow({
   onRewind?: (message: ChatMessage) => void;
   /** Fork from or restore to this message's turn. Absent where the thread is read-only. */
   onTurnAction?: (message: ChatMessage, action: TurnAction) => void;
+  /** Put the whole reply in the message as a quote. Absent where nothing can be sent. */
+  onQuote?: (content: string) => void;
+  onNotice: (text: string) => void;
 }) {
+  const reading = useReading(message.id);
+  const reply = message.role === "assistant" && message.content ? {
+    quote: onQuote ? () => onQuote(message.content) : undefined,
+    copyPlain: () => { navigator.clipboard.writeText(plainText(message.content)).catch(() => onNotice("Couldn’t copy the reply.")); },
+    read: canReadAloud() ? () => { if (reading) { stopReading(); return; } const problem = readAloud(message.id, message.content); if (problem) onNotice(problem); } : undefined,
+    reading,
+  } : undefined;
   return (
     <div className={`msg ${message.role}${isNew ? " motion-enter-conversation" : ""}`} data-message-id={message.id}>
       <h2 className="sr-only">
@@ -109,10 +127,11 @@ const MessageRow = memo(function MessageRow({
               <HistoryIcon size={13} />
             </button>
           ) : null}
-          {message.kind !== "steer" && <TurnMenu
+          {message.kind !== "steer" && <TurnMenu reply={reply}
             onAction={message.runId && onTurnAction && !message.id.startsWith("local-") ? (action) => onTurnAction(message, action) : undefined}
             onContinue={message.role === "user" && message.content && onContinue ? () => onContinue(message.content) : undefined} />}
         </span>
+        {reading && <button type="button" className="chip msg-reading" onClick={stopReading}><VolumeIcon size={12} />Stop reading</button>}
       </div>
     </div>
   );
@@ -165,11 +184,17 @@ function TurnStatusLine({
   agentName,
   activity,
   stopping,
+  lastEventAt,
+  helpers = [],
 }: {
   run: Run;
   agentName: string;
   activity?: string;
   stopping?: boolean;
+  /** When this turn last reported anything. */
+  lastEventAt?: string;
+  /** Subagents still working for this turn. */
+  helpers?: readonly DelegatedTask[];
 }) {
   // The agent's own most recent step when there is one; otherwise the honest
   // answer, which is that nothing has come back yet.
@@ -185,23 +210,35 @@ function TurnStatusLine({
     return () => window.clearTimeout(timer);
   }, [stopping, run.id]);
   const stuck = Boolean(stopping && unanswered);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  /* Long silence is normal for a build or a hard problem, so this states it and leaves the judgement to the person. */
+  const quiet = run.status === "running" && !stopping && !asking ? quietMinutes(lastEventAt ?? run.createdAt, now) : undefined;
   const key = session?.id === run.sessionId ? session.openclawSessionKey : undefined;
   const force = FORCE_STOP[key?.startsWith("direct:") ? "direct" : key && session?.harnessId ? "gateway" : "none"];
   const state = stuck ? force.detail : stopping ? "Stopping — waiting for the agent to finish its current step" : asking ? runActivityLabel(run, false, true) : `${runActivityLabel(run)} · ${activity?.trim() || `Waiting for ${agentName}`}`;
-  return (
+  return <>
     <div className="turn-status" role={stuck ? "alert" : undefined}>
       <span className={stuck ? "turn-status-stuck" : undefined}>{stuck ? "Not responding to Stop" : stopping ? "Stopping" : run.status === "running" ? "Working" : runActivityLabel(run, false, asking)}</span>
       {run.createdAt && run.status !== "approval_required" && <><span>for</span><RunElapsed startedAt={run.createdAt} /></>}
       {(stuck || (!asking && run.status !== "approval_required")) && <>
         <span className="turn-status-dot" aria-hidden>·</span>
         <span className="turn-status-state" title={state}>{stuck ? force.detail : activity?.trim() || `Waiting for ${agentName}`}</span>
+        {quiet !== undefined && <><span className="turn-status-dot" aria-hidden>·</span><span>quiet for {quiet}m</span></>}
       </>}
       {stuck && <button type="button" className="chip" disabled={forcing}
         onClick={() => { setForcing(true); void forceStopRun(run.id).finally(() => setForcing(false)); }}>
         {forcing ? "Stopping…" : force.label}
       </button>}
     </div>
-  );
+    {helpers.length > 0 && !stopping && <ul className="turn-status-agents" aria-label={`${helpers.length} ${helpers.length === 1 ? "subagent" : "subagents"} working`}>
+      {helpers.slice(0, 4).map((task) => <li key={task.id}><b>{task.role ?? "Subagent"}</b><span title={task.title}>{task.title === task.role ? "Working" : task.title}</span></li>)}
+      {helpers.length > 4 && <li>{helpers.length - 4} more</li>}
+    </ul>}
+  </>;
 }
 
 /**
@@ -337,6 +374,8 @@ export function Conversation() {
     // A reply to something sent since opening the thread is not news from while the person was away.
     return index > 0 && turns[index]!.messages[0]!.createdAt <= visit.openedAt! ? turns[index]!.id : undefined;
   }, [session?.id, turns, visit]);
+  const days = useMemo(() => dayBreaks(turns.map((turn) => ({ id: turn.id, at: turn.messages[0]?.createdAt }))), [turns]);
+  const dayRule = (id: string) => days.has(id) ? <div className="thread-day" role="note"><time dateTime={days.get(id)}>{dayLabel(days.get(id)!)}</time></div> : null;
   const visibleMessageCount = useMemo(() => turns.reduce((count, turn) => count + turn.messages.length, 0), [turns]);
   const historyPending = !ready || Boolean(session && historyLoad?.state === "loading");
   const historyError = session && historyLoad?.state === "error" ? historyLoad.detail : undefined;
@@ -405,6 +444,8 @@ export function Conversation() {
    * of it, so the line says "Starting Claude Code" rather than sitting blank
    * with a spinner.
    */
+  const lastEventAt = useMemo(() => activeRun && events.reduce<string | undefined>((latest, event) => event.runId === activeRun.id && (!latest || event.timestamp > latest) ? event.timestamp : latest, undefined), [activeRun?.id, events]);
+  const helpers = useMemo(() => activeRun ? workingAgents(delegatedTasks(activeRun, events)) : [], [activeRun, events]);
   const liveActivity = useMemo(() => {
     const step = steps.at(-1)?.label;
     if (step) return step;
@@ -522,6 +563,9 @@ export function Conversation() {
     const group = runId ? branchGroups.get(runId) : undefined;
     return group ? <BranchSwitcher key={`branches-${runId}`} group={group} onOpen={setSessionId} /> : null;
   };
+  const quoteReply = useCallback((content: string) => insertIntoComposer(setDraft, quoteMarkdown(content)), [setDraft]);
+  /* A reply being read belongs to the conversation on screen. */
+  useEffect(() => stopReading, [session?.id]);
   const continueInNewConversation = useCallback((content: string) => {
     void createTask(undefined, content);
   }, [createTask]);
@@ -710,16 +754,19 @@ export function Conversation() {
               <VirtualTurns key={`${session?.id}:${settings?.timeFormat ?? "system"}:${settings?.toolCallDisplay ?? "compact"}`} turns={turns} folded={folded} scroller={scroller} stick={stick} following={following} running={Boolean(activeRun)} endSpace={endSpace} focus={focusTurn} restoreKey={session?.id} onRestore={() => setStick(false)} onDisclosure={() => setStick(false)}>{(turn) =>
                 folded.has(turn.id) ? (
                   <Fragment key={turn.id}>
+                    {dayRule(turn.id)}
                     <FoldedTurn turn={turn} onOpen={openTurn} />
                     {branchSwitcherFor(turn)}
                   </Fragment>
                 ) : isCompactionTurn(turn.prompt) ? (
                   <Fragment key={turn.id}>
+                    {dayRule(turn.id)}
                     <CompactionDivider run={transcripts.get(turn.id)?.run ?? turnOutcomes.get(turn.id)?.at(-1)} />
                     {branchSwitcherFor(turn)}
                   </Fragment>
                 ) : (
                   <Fragment key={turn.id}>
+                  {dayRule(turn.id)}
                   {turn.id === firstNewTurnId && <div className="thread-visit-rule" role="note">New since your last visit</div>}
                   <TurnTranscript key={transcripts.get(turn.id)?.run.id ?? turn.id}
                     onOpenFile={openFile} reveal={findReveal?.turnId === turn.id ? findReveal.messageId : undefined}
@@ -735,12 +782,13 @@ export function Conversation() {
                         <MessageRow message={message}
                           isNew={!seenMessages.current.ids.has(message.id)}
                           onOpenAttachment={openAttachment} onContinue={continueInNewConversation}
+                          onQuote={readOnlyViewer ? undefined : quoteReply} onNotice={setNotice}
                           /* Rewinding or forking needs a settled conversation on this computer. */
                           onRewind={activeRun || api.isDesktop === false ? undefined : rewindFrom}
                           onTurnAction={branching.writable && !activeRun ? turnAction : undefined} />
                         {turn.id === activeTurnId && message === turn.prompt && activeRun && showClock && <TurnStatusLine
                           run={activeRun} agentName={harnessDisplayName(harnesses, session?.harnessId, "the agent")}
-                          activity={liveActivity} stopping={stoppingRunIds?.includes(activeRun.id)} />}
+                          activity={liveActivity} lastEventAt={lastEventAt} helpers={helpers} stopping={stoppingRunIds?.includes(activeRun.id)} />}
                     </>;
                     }}
                   </TurnTranscript>
@@ -781,6 +829,8 @@ export function Conversation() {
                     agents.find((item) => item.id === agentId)?.name ?? "the agent",
                   )}
                   activity={liveActivity}
+                  lastEventAt={lastEventAt}
+                  helpers={helpers}
                   stopping={stoppingRunIds?.includes(activeRun.id)}
                 />
               ) : null}

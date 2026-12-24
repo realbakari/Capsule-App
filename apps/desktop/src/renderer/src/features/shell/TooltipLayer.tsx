@@ -17,7 +17,7 @@ const WARM_MS = 300;
 const GAP = 6;
 const SHORTCUT = /\s*\(([⌘⌥⌃⇧][^()]*)\)\s*$/;
 
-interface Tip { text: string; shortcut?: string; x: number; y: number; placement: "below" | "above"; instant: boolean }
+interface Tip { text: string; shortcut?: string; x: number; y: number; placement: "below" | "above" | "start"; instant: boolean }
 
 function split(title: string): { text: string; shortcut?: string } {
   const match = SHORTCUT.exec(title);
@@ -63,6 +63,11 @@ export function TooltipLayer() {
         element.dataset.tooltipTitle = title;
         element.removeAttribute("title");
         const rect = element.getBoundingClientRect();
+        /* A vertical rail asks for the side: below one of its buttons is the next button. */
+        if (element.closest("[data-tooltip-side='start']")) {
+          setTip({ ...split(title), x: rect.left - GAP, y: rect.top + rect.height / 2, placement: "start", instant: warm });
+          return;
+        }
         const below = rect.bottom + GAP + 32 < window.innerHeight;
         setTip({ ...split(title), x: rect.left + rect.width / 2, y: below ? rect.bottom + GAP : rect.top - GAP, placement: below ? "below" : "above", instant: warm });
       };
@@ -119,7 +124,7 @@ export function TooltipLayer() {
     const node = tipRef.current;
     if (!node || !tip) return;
     const width = node.offsetWidth;
-    const left = Math.min(Math.max(8, tip.x - width / 2), window.innerWidth - width - 8);
+    const left = Math.min(Math.max(8, tip.x - (tip.placement === "start" ? width : width / 2)), window.innerWidth - width - 8);
     node.style.left = `${left}px`;
   }, [tip]);
 

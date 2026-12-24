@@ -30,6 +30,10 @@
 .agent-model-picker button { font: inherit; }
 .agent-model-picker button:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); }
 .agent-model-picker button:disabled { opacity: 0.45; cursor: default; }
+.agent-model-picker-body.is-empty { grid-template-columns: 2.75rem minmax(0, 1fr); flex-basis: auto; }
+.agent-model-picker-body.is-empty .agent-model-rows { justify-content: center; padding: 0.75rem; }
+.agent-model-picker-body.is-empty .agent-model-rows p { margin: 0.125rem 0; font-size: var(--text-sm); text-align: start; }
+.agent-model-search[hidden] { display: none; }
 .agent-model-rail { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.25rem; overflow-y: auto; scrollbar-width: none; border-right: 1px solid var(--border-color); background: color-mix(in srgb, var(--bg-hover) 50%, transparent); }
 .agent-model-picker-body:not(:has(.agent-model-reasoning)) { grid-template-columns: 2.75rem minmax(0, 1fr); }
 .agent-harness-choice:hover:not(:disabled), .agent-model-manage:hover { background: var(--bg-hover); color: var(--text); }
@@ -1650,6 +1654,11 @@
   flex: 1;
   min-width: 0;
 }
+/* The key that takes the suggested next message, shown where the text ends. */
+.composer-suggestion { flex: none; align-self: flex-start; margin-top: 0.0625rem; padding: 0.125rem 0.375rem; border: 0; border-radius: var(--radius-xs); background: var(--bg-hover); color: var(--text-muted); cursor: pointer; }
+.composer-suggestion kbd { font: inherit; font-size: var(--text-xs); }
+.composer-suggestion:hover { color: var(--text); }
+.composer-suggestion:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
 .composer-prompt-actions {
   display: flex;
   align-items: center;
@@ -7113,11 +7122,9 @@ button.shortcut-keys.capturing {
   color: var(--text);
 }
 .usage-page .settings-crumbbar {
+  justify-content: flex-end;
   flex-wrap: wrap;
   gap: 0.5rem 1rem;
-}
-.usage-page .settings-breadcrumb {
-  white-space: nowrap;
 }
 .usage-controls {
   display: inline-flex;
@@ -7585,6 +7592,7 @@ button.shortcut-keys.capturing {
 }
 .md-table th {
   padding: 0.45rem 0.75rem 0.45rem 0;
+  text-align: start;
   border-bottom: 1px solid var(--border-color);
   color: var(--subtext-1);
   font-weight: 550;
@@ -9235,6 +9243,8 @@ details[open] > summary > .pr-disclosure-caret { transform: none; }
   overflow: hidden;
   position: relative;
 }
+.composer-attachment .composer-attachment-open { display: block; width: auto; height: auto; border-radius: var(--radius-md); cursor: zoom-in; }
+.composer-attachment-open:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); }
 .composer-attachment-thumb {
   display: block;
   height: 4.5rem;
@@ -10064,6 +10074,7 @@ details[open] > summary > .pr-disclosure-caret { transform: none; }
   animation: overlay-in var(--motion-fast) var(--motion-ease);
 }
 .app-tooltip[data-placement="above"] { transform: translateY(-100%); animation-name: fadeIn; }
+.app-tooltip[data-placement="start"] { transform: translateY(-50%); animation-name: fadeIn; }
 /* Moving to the next control while a tip is up switches without replaying the entrance. */
 .app-tooltip[data-instant] { animation: none; }
 

@@ -1,7 +1,8 @@
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { DEFAULT_CAPSULE_SETTINGS, type FollowUps, type Run, type Session } from "@capsule/shared";
 import { Composer } from "../features/conversation/Composer";
+import { QuoteSelection } from "../features/conversation/QuoteSelection";
 import { INSERT_COMMAND_EVENT } from "../lib/keybindings";
 import { MAX_PROMPT_STASH_ENTRIES } from "../lib/prompt-stash";
 import { ToastProvider } from "../lib/toasts";
@@ -196,7 +197,7 @@ async function composer(host: HTMLElement, base: Record<string, unknown>, failur
   window.capsule = { homeDir: "/Users/test", isDesktop: true, getPathForFile: () => "" } as unknown as typeof window.capsule;
   const calls: string[] = [];
   const noop = () => {};
-  const mount = async (extra: Record<string, unknown>, initial: string) => {
+  const mount = async (extra: Record<string, unknown>, initial: string, above?: ReactNode) => {
     function Fixture() {
       const [draft, setDraft] = useState(initial);
       window.testWorkspace = {
@@ -210,7 +211,7 @@ async function composer(host: HTMLElement, base: Record<string, unknown>, failur
         api: { on: () => noop, getPathForFile: () => "", isDesktop: true, platform: "darwin", contextCommand: async () => { calls.push("shell"); return {}; }, runComposerCommand: async () => { calls.push("shell"); return {}; },
           ...(extra.api as object ?? {}) },
       };
-      return <Composer />;
+      return <>{above}<Composer /></>;
     }
     const root = createRoot(host);
     root.render(<Fixture />); await settle();
@@ -221,6 +222,26 @@ async function composer(host: HTMLElement, base: Record<string, unknown>, failur
     return { root, field, enter: async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); await settle(); } };
   };
   await each([
+    ["Commenting on part of a reply", async () => {
+      const thread = document.createElement("div");
+      host.before(thread);
+      thread.innerHTML = '<div class="msg assistant"><p>Use the weekly average here.</p></div>';
+      const { root, field } = await mount({}, "Before", <QuoteSelection scroller={{ current: thread as HTMLDivElement }} />);
+      try {
+        const text = thread.querySelector("p")!.firstChild!;
+        const pick = async () => { document.getSelection()!.setBaseAndExtent(text, 10, text, 20); document.dispatchEvent(new Event("selectionchange")); await settle(); await settle(); };
+        const press = async (label: string) => { Array.from(document.querySelectorAll<HTMLButtonElement>(".quote-selection button")).find((button) => button.textContent === label)!.click(); await settle(); };
+        await pick();
+        await press("Comment");
+        const note = document.querySelector<HTMLInputElement>(".quote-selection-note input")!;
+        assert(document.activeElement === note, "the comment field did not take the cursor");
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(note, "Use the median"); note.dispatchEvent(new Event("input", { bubbles: true })); await settle();
+        await press("Add"); await settle();
+        assert(field.value === "Before\n\n> weekly average\n\nUse the median\n\n", `the comment became ${JSON.stringify(field.value)}`);
+        assert(document.activeElement === field && field.selectionStart === field.value.length, "the cursor did not return to the message after the comment");
+        assert(!document.querySelector(".quote-selection"), "the toolbar stayed open");
+      } finally { root.unmount(); thread.remove(); }
+    }],
     ["Saving a queued edit that starts with !", async () => {
       const { root, enter } = await mount({ queuedEdit: { id: "q" } }, "!important: keep the tests");
       try { await enter(); assert(calls.join() === "save", `Enter did ${calls.join() || "nothing"}`); }

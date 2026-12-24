@@ -118,6 +118,54 @@ export async function runComposerKeyboardRegressions(host: HTMLElement, base: Re
     clear();
     await until(() => field().value === "", "draft cleared");
 
+    // The key that makes a new line keeps a list going, and ends it on an empty item.
+    typeKeys("- one");
+    key("Enter", { shiftKey: true });
+    await until(() => field().value === "- one\n- ", "Shift-Enter continued the list");
+    await until(() => field().selectionStart === 8, "the caret follows the new item");
+    key("Enter", { shiftKey: true });
+    await until(() => field().value === "- one\n", "an empty item ends the list");
+    clear();
+    await until(() => field().value === "", "draft cleared");
+
+    // A key pasted by mistake is named before it is sent, and can be hidden in one press.
+    typeKeys(`use ghp_${"a1B2".repeat(9)} now`);
+    await until(() => document.querySelector(".composer-preflight")?.textContent?.includes("GitHub token"), "a pasted key is pointed out");
+    assert(!document.querySelector(".composer-preflight")!.textContent!.includes("a1B2"), "The warning repeats the key");
+    Array.from(document.querySelectorAll<HTMLButtonElement>(".composer-preflight button")).find((item) => item.textContent === "Hide it")!.click();
+    await until(() => field().value === "use [hidden key] now" && !document.querySelector(".composer-preflight"), "Hide takes the key out");
+    clear();
+    await until(() => field().value === "", "draft cleared");
+
+    // Typing with nothing focused goes to the message, and never away from a control that takes keys.
+    field().blur();
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
+    assert(document.activeElement !== field(), "Space, which pages the transcript, focused the message");
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "h", bubbles: true, cancelable: true }));
+    assert(document.activeElement === field(), "Typing with nothing focused did not reach the message");
+    const other = document.body.appendChild(document.createElement("input"));
+    other.focus();
+    other.dispatchEvent(new KeyboardEvent("keydown", { key: "h", bubbles: true, cancelable: true }));
+    assert(document.activeElement === other, "Typing in another field was taken by the message");
+    other.remove();
+
+    // A finished turn suggests what follows. Tab takes it unsent, and Escape leaves the field as it was.
+    const run = { id: "run-n", sessionId: "context-thread", projectId: "context-project", status: "completed", createdAt: "2026-10-12T00:00:00Z", completedAt: "2026-10-12T00:01:00Z" };
+    const suggesting = { ...fixture, session: { ...(base.session as object ?? {}), id: "context-thread" }, runs: [run], activeRun: undefined, sendBlockReason: undefined, busy: false, queue: [],
+      events: [{ id: "e1", runId: "run-n", type: "tool.completed", timestamp: "2026-10-12T00:00:30Z", data: { toolCallId: "t1", kind: "edit", title: "Edit cart.ts", status: "completed" } }] };
+    root.render(<Fixture base={suggesting} />);
+    await until(() => field().placeholder === "Run the tests and fix anything that fails", "a turn that changed files suggests a check");
+    const already = sent.length;
+    key("Tab");
+    await until(() => field().value === "Run the tests and fix anything that fails", "Tab takes the suggestion");
+    assert(sent.length === already, "Taking the suggestion sent it");
+    clear();
+    await until(() => document.querySelector(".composer-suggestion"), "the suggestion returns with the empty field");
+    key("Escape");
+    await until(() => !document.querySelector(".composer-suggestion") && field().placeholder === "What’s next?", "Escape dismisses the suggestion");
+    root.render(<Fixture base={fixture} />);
+    await pause();
+
     // History: the arrows step only from the first line (up) or the last (down) of a recalled prompt.
     key("ArrowUp");
     await until(() => field().value === "first line\nsecond line\nthird line", "ArrowUp recalls the last prompt");

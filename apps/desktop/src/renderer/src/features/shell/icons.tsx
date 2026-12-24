@@ -827,6 +827,24 @@ export function ClockIcon(props: IconProps) {
   );
 }
 
+export function CircleDotIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" />
+    </Svg>
+  );
+}
+
+export function VolumeIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M11 5 6.5 9H3v6h3.5L11 19Z" />
+      <path d="M15 9.5a4 4 0 0 1 0 5M17.8 7a8 8 0 0 1 0 10" />
+    </Svg>
+  );
+}
+
 export function DotIcon(props: IconProps) {
   return (
     <Svg {...props}>

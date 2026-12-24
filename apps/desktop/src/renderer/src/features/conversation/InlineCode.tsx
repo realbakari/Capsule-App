@@ -37,7 +37,7 @@ export function readFileRef(value: string): FileRef | undefined {
   return KNOWN_EXTENSION.test(name) || (line && ANY_EXTENSION.test(name)) ? { path, line, name } : undefined;
 }
 
-export function InlineCode({ value, onOpen }: { value: string; onOpen?: (path: string) => void }) {
+export function InlineCode({ value, onOpen, onMenu }: { value: string; onOpen?: (path: string) => void; onMenu?: (path: string, point: { x: number; y: number }) => void }) {
   const ref = readFileRef(value);
   if (!ref) return <code>{value}</code>;
   // The line travels with the path, so the preview opens where the reply pointed.
@@ -54,6 +54,7 @@ export function InlineCode({ value, onOpen }: { value: string; onOpen?: (path: s
       onKeyDown={onOpen ? (event) => {
         if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpen(target); }
       } : undefined}
+      onContextMenu={onOpen && onMenu ? (event) => { event.preventDefault(); onMenu(target, { x: event.clientX, y: event.clientY }); } : undefined}
       title={value}
     >
       <span className="file-chip-kind" style={{ color: `var(${kind.tone})` }} aria-hidden>{badge}</span>

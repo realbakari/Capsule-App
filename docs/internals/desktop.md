@@ -1354,6 +1354,27 @@ composer is "The message box") and keeps the raw error behind **Details**. Fast 
 ## Chat
 
 How the conversation behaves after the November review:
+- **Suggested next message.** `lib/next-step.ts` derives one from the last turn's
+  facts (unfinished plan steps, a failed command, changes nobody checked) with no model call. It is the
+  field's placeholder, taken with Tab, dismissed with Escape, and never sent by
+  itself.
+- **Key warning.** `lib/composer-secrets.ts` matches only shapes providers
+  reserve for credentials. It never repeats the value or blocks a send, and it
+  keeps the composer from resting so the notice is seen.
+- **Typing anywhere.** `lib/type-to-composer.ts` focuses the composer on a
+  printable key or ⌘V only while no field, dialog or menu is listening.
+- **Reply parts** (`message-tools.css`): a table's one copy button writes
+  `text/html` cells and Markdown as `text/plain`, and sits in the thread's 1.5rem
+  margin so it covers nothing. Closed code blocks over 40 lines fold; streaming
+  ones never do. A day label opens each new day except the first loaded turn,
+  whose earlier turns may not be loaded.
+- **Read aloud** (`lib/read-aloud.ts`) uses `localService` voices only, so reply
+  text never leaves the computer.
+- **Live status.** The status line adds "quiet for Nm" from 60 seconds without
+  an event, and lists running delegated tasks. The settled row adds the step
+  count and failures (`lib/live-status.ts`).
+- **Issue mentions** (`use-issue-mentions.tsx`) are desktop only, cached for five
+  minutes, and attach the issue as fenced, untrusted text.
 - **Entrance motion.** `seenMessages` (per conversation, reseeded while
   history loads) means only a message that arrives after load animates in,
   once. Switching conversations, virtualized turns returning to view and a
@@ -1799,7 +1820,10 @@ the current effort in a muted span ("Opus High"); dictation and the primary
 button. Nothing else by default.
 
 The picker is one popover (`AgentModelPicker.tsx`, 36rem wide via
-`useAnchoredPopover`'s width argument) in three columns and a footer row:
+`useAnchoredPopover`'s width argument) in three columns and a footer row. With no
+models to list (`noModels`) it drops the search, the favorites star and the
+reasoning column, says why in the list, and focus starts on the rail. The rail
+sets `data-tooltip-side="start"`, so its tips open beside it:
 
 - **Rail** (`.agent-model-rail`): a favorites star, a hairline, up to four
   agents and **…** for the full agent list with profiles and **Manage
@@ -4354,10 +4378,12 @@ differs from the one for folders.
 
 ## Quote, scroll position, queued edit, folder drop
 
-- **Quote in reply** floats over a selection that lies inside one assistant
-  message (`.msg.assistant`), and inserts it as a Markdown quote at the composer
-  caret through the same paragraph insertion the terminal's Add to chat uses. A
-  selection across turns gets no button. Desktop only.
+- **Selection toolbar** (`QuoteSelection.tsx`) floats over a selection that lies
+  inside one assistant message (`.msg.assistant`): Quote, Comment, Copy and Ask
+  in new conversation. Quote and Comment insert a Markdown quote at the composer
+  caret through the same paragraph insertion the terminal's Add to chat uses,
+  with a cut word completed (`wholeWords`, never inside code); Copy is exact. A
+  selection across turns gets no toolbar. Desktop only.
 - **Reading position** per thread is the turn at the top of the view plus the
   offset into it (`lib/turn-anchors.ts`, 64 threads, module memory). A thread
   left following its latest turn has no entry and opens at the bottom.

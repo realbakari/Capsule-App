@@ -4,6 +4,7 @@ import type { ChatMessage, Run, RunTask } from "@capsule/shared";
 import type { TranscriptRow } from "../../lib/turn-timeline";
 import { formatFullStamp } from "../../lib/display-prefs";
 import { formatDuration } from "../../lib/turns";
+import { stepSummary } from "../../lib/live-status";
 import { ChevronRightIcon } from "../shell/icons";
 import { InlineActivity } from "./InlineActivity";
 import { WorkNoteRow } from "./WorkNoteRow";
@@ -75,6 +76,7 @@ export function TurnTranscript({ rows, run, stopping, partial, plan, details, on
   const answer = rows[finalIndex]?.kind === "message" ? (rows[finalIndex] as Extract<TranscriptRow, { kind: "message" }>).message : undefined;
   const startedAt = run?.createdAt ?? prompt?.createdAt ?? "";
   const endedAt = run?.completedAt ?? answer?.createdAt ?? "";
+  const steps = stepSummary(work.flatMap((row) => row.kind === "activity" ? row.tools : []));
   const elapsed = Date.parse(endedAt) - Date.parse(startedAt);
   return <>
     {rows.slice(0, promptEnd).map(renderRow)}
@@ -83,7 +85,7 @@ export function TurnTranscript({ rows, run, stopping, partial, plan, details, on
       <button type="button" className="turn-work-toggle"
         title={endedAt && Number.isFinite(Date.parse(endedAt)) ? formatFullStamp(endedAt) : undefined}
         aria-expanded={expanded} onClick={() => { setVisited(true); setExpanded((value) => !value); }}>
-        <span>{workLabel(run, elapsed)}</span>
+        <span>{workLabel(run, elapsed)}{steps ? ` · ${steps}` : ""}</span>
         <ChevronRightIcon size={13} className={expanded ? "open" : ""} aria-hidden />
       </button>
       {visited && <div className="turn-work-body" hidden={!expanded}>{earlier}{work.map(renderRow)}{details}</div>}

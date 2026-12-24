@@ -71,7 +71,7 @@ export function ComposerMenu({
 export function detectTrigger(
   value: string,
   caret: number,
-): { kind: "slash" | "file" | "skill"; query: string; start: number } | undefined {
+): { kind: "slash" | "file" | "skill" | "issue"; query: string; start: number } | undefined {
   const before = value.slice(0, caret);
   const slash = /(^|\n)\/([^\s]*)$/.exec(before);
   if (slash?.[1] !== undefined && slash[2] !== undefined && slash.index !== undefined) {
@@ -85,6 +85,9 @@ export function detectTrigger(
   if (at?.[1] !== undefined && at[2] !== undefined && at.index !== undefined) {
     return { kind: "file", query: at[2], start: at.index + at[1].length };
   }
+  // A letter or digit must follow, so "# Heading" and "##" are never a mention.
+  const issue = /(^|[\s(])#([\p{L}\d][^\s#]{0,40})$/u.exec(before);
+  if (issue?.[1] !== undefined && issue[2] !== undefined) return { kind: "issue", query: issue[2], start: issue.index + issue[1].length };
   const skill = /(^|[\s])\$([^\s]*)$/.exec(before);
   // $5, $10k, $1,200.50 and $.50 are money, not skills.
   if (skill?.[1] !== undefined && skill[2] !== undefined && skill.index !== undefined && !/^\.?\d[\d,._]*(?:[kmbt]|e\d+)?[.,;:!?)]*$/i.test(skill[2])) {

@@ -8,3 +8,7 @@ it("ranks skill names, searches across words, hides unavailable skills, and keep
   expect(searchComposerSkills(items, "change")).toHaveLength(2);
   expect(skillSource(items[1]!)).toBe("Project");
 });
+it("lists copies nobody could tell apart once, and keeps any that differ", () => {
+  const items = [skill, { ...skill, id: "copy" }, { ...skill, id: "other", description: "Check a release" }];
+  expect(searchComposerSkills(items, "").map((item) => item.id)).toEqual(["one", "other"]);
+});
