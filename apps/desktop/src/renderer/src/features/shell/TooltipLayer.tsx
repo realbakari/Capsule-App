@@ -15,7 +15,7 @@ const SHOW_DELAY_MS = 450;
 /* Moving from one control to the next while a tip is showing switches at once. */
 const WARM_MS = 300;
 const GAP = 6;
-const SHORTCUT = /\s*\(([⌘⌥⌃⇧][^()]*)\)\s*$/;
+const SHORTCUT = /\s*\(((?:[⌘⌥⌃⇧]|(?:Ctrl|Alt|Shift|Win)\+)[^()]*)\)\s*$/;
 
 interface Tip { text: string; shortcut?: string; x: number; y: number; placement: "below" | "above" | "start"; instant: boolean }
 

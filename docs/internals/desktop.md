@@ -4670,3 +4670,19 @@ open Settings → Plugins and start there (`plugin-intent.ts`).
 On a paired device the list, contents and options are visible and every
 button and switch is disabled, since each is a write channel. Safe mode
 lists none.
+
+## Recovery and keeping work
+
+- **Ending terminals.** Reload, closing the window and Quit ask first when a shell is running a program
+  (`busyTerminals`, `terminalsPrompt` and `confirmQuit` in `main/quit-prompt.ts`). `before-quit` learns the
+  count asynchronously, then quits again. Windows cannot tell whether a shell is busy, so it never asks.
+- **Dialogs cover the workspace.** While `modalOpen()` is true, global shortcuts and F6 do nothing behind it.
+- **Drafts.** `KeptMap` (`lib/kept-map.ts`) keeps small drafts in window storage, oldest out first: commit
+  messages by folder, and Review notes by conversation. Browser tabs are kept in memory by conversation.
+- **Fresh diffs.** `fileRevision` in the workspace moves on after `git-updated`, `files-updated`, a refresh and
+  window focus. Review and the open file read again when it does. A failed read keeps the last diff and says so.
+  An edited file is never replaced; `FileSaveCoordinator.hurry` saves it when the window loses focus.
+- **Git results.** `gitFailure()` is read right after an action returns false, so a form shows its own reason,
+  not an older one. `commitPlan` returns `conflicts` for unmerged files, since Git refuses any commit then.
+- **Ages.** `RelativeTime` shares one 30-second clock that stops while the window is hidden.
+- **Dragged settings.** `useSettled` shows a colour or contrast at once and saves when the drag pauses.

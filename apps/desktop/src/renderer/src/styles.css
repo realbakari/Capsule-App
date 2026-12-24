@@ -10358,6 +10358,8 @@ details[open] > summary > .pr-disclosure-caret { transform: none; }
   box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 .sidebar-message-hits { margin-top: 0.5rem; }
+/* In line with the Projects heading above it. */
+.sidebar-message-hits > .session-label { padding-inline-start: 0.2rem; }
 .sidebar-message-hit {
   display: grid;
   gap: 0.1rem;

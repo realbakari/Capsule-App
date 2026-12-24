@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { APPROVAL_PRESETS, approvalPreset, BROWSER_DEVICES, DIFF_SCOPES, initPrompt, threadShelf, type AppearanceTheme, type DiffScope, type HarnessPermissionProfile, type Session, type UpdateCheck } from "@capsule/shared";
+import { APPROVAL_PRESETS, approvalPreset, BROWSER_DEVICES, DIFF_SCOPES, hasTags, initPrompt, parseThreadQuery, threadShelf, type AppearanceTheme, type DiffScope, type HarnessPermissionProfile, type Session, type UpdateCheck } from "@capsule/shared";
 import { requestBrowserCommand } from "../../lib/browser-commands";
 import { chooseReview } from "../../lib/review-scope";
 import { requestPluginIntent } from "../plugins/plugin-intent";
@@ -145,7 +145,10 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
   /* A leading ">" searches commands only, leaving out conversations, projects and messages. */
   const commandsOnly = page === "root" && typed.startsWith(">");
   const query = (commandsOnly ? typed.slice(1) : typed).trim().toLowerCase();
-  const messageSearch = useMessageSearch(api, query, page === "root" && !commandsOnly);
+  /* `#tag` narrows to conversations with that tag, as in the sidebar. A message has no tags, so none are listed with one. */
+  const threadQuery = useMemo(() => parseThreadQuery(query), [query]);
+  const tags = commandsOnly ? [] : threadQuery.tags;
+  const messageSearch = useMessageSearch(api, query, page === "root" && !commandsOnly && !tags.length);
   const latestRuns = useMemo(() => latestSidebarRuns(projectRuns), [projectRuns]);
 
   const desktopOnly = api.isDesktop === false ? "Available in the desktop app." : undefined;
@@ -369,7 +372,7 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
       return archived.map((item) => ({
         id: `archived-${item.id}`, label: item.title, detail: projects.find((entry) => entry.id === item.projectId)?.name, group: "Archived conversations",
         icon: icon(HistoryIcon), disabledReason: desktopOnly,
-        run: () => void workspace.restoreSession(item.id).then(() => { setProjectId(item.projectId, item.id); setView("chat"); }),
+        run: () => void workspace.restoreSession(item.id).then((back) => { if (back) { setProjectId(item.projectId, item.id); setView("chat"); } }),
       }));
     }
     const current = settings?.appearanceTheme ?? "system";
@@ -454,7 +457,7 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
     ];
     const projectNames = new Map(projects.map((item) => [item.id, item.name]));
     /* Activity is the latest turn, so a rename or a pin does not make a thread look new. */
-    const threads: Entry[] = sessions.filter((item) => item.state === "active" && item.id !== session?.id)
+    const threads: Entry[] = sessions.filter((item) => item.state === "active" && item.id !== session?.id && (!tags.length || hasTags(item, tags)))
       .map((item) => ({ item, active: threadActivityAt(item, latestRuns.get(item.id)) }))
       .sort((a, b) => b.active.localeCompare(a.active))
       .map(({ item, active }) => ({
@@ -480,7 +483,7 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
   }
 
   function buildItems(): SearchDialogItem[] {
-    const ranked = rankPalette(buildEntries(), query, { limits: { "Recent conversations": 8, Conversations: 30, Projects: 20 }, content: CONTENT_GROUPS }) as Array<Entry & { matches: number[] }>;
+    const ranked = rankPalette(tags.length ? buildEntries().filter((entry) => entry.id.startsWith("session-")) : buildEntries(), tags.length ? threadQuery.text : query, { limits: { "Recent conversations": 8, Conversations: 30, Projects: 20 }, content: CONTENT_GROUPS }) as Array<Entry & { matches: number[] }>;
     const rows: SearchDialogItem[] = ranked.map((entry) => ({
       id: entry.id, label: entry.label, detail: entry.detail, meta: entry.meta, group: entry.group, icon: entry.icon, matches: entry.matches,
       shortcut: entry.command ? shortcutLabel(entry.command, keyBindings) : entry.shortcut, disabledReason: entry.disabledReason,

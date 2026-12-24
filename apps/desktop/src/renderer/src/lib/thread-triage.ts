@@ -125,6 +125,8 @@ export function useMarkThreadViewed(visible: boolean) {
   const run = useMemo(() => session && projectRuns ? latestSidebarRuns(projectRuns).get(session.id) : undefined, [projectRuns, session]);
   const latestFinish = run ? `${run.id}:${run.status}` : "";
   const sent = useRef<string>("");
+  // Leaving and coming back is a fresh visit, so one marked unread meanwhile is read again.
+  useEffect(() => { sent.current = ""; }, [session?.id]);
   useEffect(() => {
     if (!writable || !visible || !session) return;
     const mark = () => {

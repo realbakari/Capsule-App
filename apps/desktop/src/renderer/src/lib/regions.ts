@@ -8,6 +8,8 @@ export const REGIONS: Array<{ name: string; selector: string; target?: string }>
   { name: "Conversation", selector: ".conversation" },
   { name: "Composer", selector: ".composer-dock", target: "textarea.composer-field" },
   { name: "Side panel", selector: ".inspector", target: "button, input, [tabindex='0']" },
+  /* Only while a notification shows. Its timer waits while it holds focus. */
+  { name: "Notifications", selector: ".toast-stack:has(.toast:not(.is-leaving))", target: ".toast:not(.is-leaving) .toast-action, .toast:not(.is-leaving) button" },
 ];
 
 const visible = (element: Element | null): element is HTMLElement =>

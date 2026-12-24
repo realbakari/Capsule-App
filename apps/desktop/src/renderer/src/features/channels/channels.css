@@ -5,7 +5,10 @@
 .channels-connection-state h2 { margin: .85rem 0 .4rem; font-size: 1rem; font-weight: 600; line-height: 1.4; letter-spacing: -.015em; }
 .channels-connection-state p { margin: 0; color: var(--text-muted); font-size: var(--text-ui); line-height: 1.5; }
 .channels-connection-state button { margin-top: 1rem; max-width: 100%; white-space: normal; }
-.app.channels-shell > .sidebar { display: none; }
+/* The channel directory takes the sidebar's place. The sign-in screen has no directory, so there the sidebar and its own toggle stay. */
+.app.channels-shell:not(:has(.channels-setup)) > .sidebar { display: none; }
+.app.channels-shell:not(.sidebar-collapsed):has(.channels-setup) .page-header { padding-left: 1rem; }
+.app.channels-shell:not(.sidebar-collapsed):has(.channels-setup) .page-header :is(.sidebar-toggle, .topbar-breadcrumb > .ghost) { display: none; }
 .app.channels-shell.sidebar-collapsed .channel-directory { display: none; }
 .channels-layout { display: flex; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
 .channels-toolbar { display: flex; align-items: center; justify-content: space-between; gap: .75rem; min-width: 0; }

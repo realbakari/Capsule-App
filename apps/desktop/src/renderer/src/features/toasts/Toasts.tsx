@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useToasts, type Toast, type ToastAction } from "../../lib/toasts";
 import { AlertTriangleIcon, CheckIcon, CopyIcon, XIcon } from "../shell/icons";
+import { isMac } from "../../lib/keybindings";
 import "./toasts.css";
 
 function isTyping(target: EventTarget | null): boolean {
@@ -177,7 +178,7 @@ function ToastRow({ toast, paused, leaving = false, onDismiss }: { toast: Toast;
           type="button"
           className="toast-action"
           onClick={() => run(toast.action!)}
-          title={toast.action.undo ? `${toast.action.label} (⌘Z)` : undefined}
+          title={toast.action.undo ? `${toast.action.label} (${isMac() ? "⌘Z" : "Ctrl+Z"})` : undefined}
         >
           {toast.action.label}
         </button>

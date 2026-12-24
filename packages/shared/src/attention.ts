@@ -98,10 +98,10 @@ export function summariseAttention(input: AttentionInput): AttentionSummary {
      * A finished run there is news you already have.
      */
     if (run.sessionId === activeSessionId && state !== "needs-input") continue;
-    // "Ready" means finished and unread; once seen it is just history.
+    // A finish or a failure is news until it is read; once seen it is history, and the row still says Failed.
     const session = byId.get(run.sessionId);
     const finished = run.completedAt ?? run.updatedAt;
-    if (state === "ready" && session?.lastViewedAt && finished <= session.lastViewedAt) continue;
+    if ((state === "ready" || run.status === "failed") && session?.lastViewedAt && finished <= session.lastViewedAt) continue;
     // Settled and snoozed threads asked to stay quiet; only a decision gets through.
     if (state !== "needs-input" && state !== "running" && session && threadShelf(session, now) !== "active") continue;
 

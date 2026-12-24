@@ -78,8 +78,11 @@ describe("thread triage", () => {
     });
   });
 
-  it("wakes a snoozed thread at its time and says so", async () => {
+  it("wakes a snoozed thread at its time, unread, and says so", async () => {
     await withEngine(async (engine, session) => {
+      const { run } = await engine.sendMessage({ sessionId: session.id, content: "hello", agentId: "general", mode: "chat" });
+      await finished(engine, run.id);
+      engine.triageSession(session.id, { kind: "viewed" });
       const woke = new Promise<Session>((resolve) => engine.events.once("session-woke", resolve));
       const until = new Date(Date.now() + 31_000).toISOString();
       engine.triageSession(session.id, { kind: "snooze", until });
@@ -90,6 +93,7 @@ describe("thread triage", () => {
       engine.triageSession(session.id, { kind: "unsettle" });
       expect((await woke).id).toBe(session.id);
       expect(reread(engine, session.id).snoozedUntil).toBeUndefined();
+      expect(isThreadUnread(reread(engine, session.id), latest(engine, session.id))).toBe(true);
     });
   });
 });

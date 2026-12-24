@@ -33,8 +33,8 @@
 .toast-error { border-color: color-mix(in srgb, var(--red) 45%, var(--border-color)); }
 .toast-error .toast-icon { color: var(--red); }
 .toast-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-.toast-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.toast.is-expanded .toast-title { white-space: normal; overflow-wrap: anywhere; }
+.toast-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.toast.is-expanded .toast-title { display: block; }
 .toast-detail {
   color: var(--text-muted);
   font-size: var(--text-xs);

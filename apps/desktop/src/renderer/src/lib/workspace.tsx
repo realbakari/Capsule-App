@@ -323,7 +323,8 @@ export interface WorkspaceValue {
   renameSession: (id: string, title: string) => Promise<boolean>;
   deleteSession: (id: string) => void;
   archiveSession: (id: string) => Promise<void>;
-  restoreSession: (id: string) => Promise<void>;
+  /** Whether it came back. A failure has already been said. */
+  restoreSession: (id: string) => Promise<boolean>;
   openTerminal: () => Promise<void>;
   initializeGit: () => Promise<void>;
   saveProjectActions: (actions: ProjectAction[]) => Promise<{ saved: true } | { saved: false; error: string }>;
@@ -2451,25 +2452,31 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     archiving.current.add(id);
     try {
       const archived = await api.archiveSession(id);
-      if (currentSelection.current.sessionId === id) setSessionId(undefined);
+      const wasOpen = currentSelection.current.sessionId === id;
+      if (wasOpen) setSessionId(undefined);
       toasts.show({
         key: `archive:${id}`,
         title: `Archived “${archived.title}”`,
-        action: { label: "Undo", undo: true, run: () => restoreSession(id) },
+        action: { label: "Undo", undo: true, run: async () => {
+          if (!(await restoreSession(id))) return;
+          // Back to where they were, unless they have opened something else since.
+          if (wasOpen && !currentSelection.current.sessionId && currentSelection.current.projectId === archived.projectId) selectProject(archived.projectId, id);
+        } },
       });
       await refresh();
     } catch (error) { setNotice(formatUserError(error)); }
     finally { archiving.current.delete(id); }
   }
 
-  async function restoreSession(id: string) {
-    if (restoring.current.has(id)) return;
+  async function restoreSession(id: string): Promise<boolean> {
+    if (restoring.current.has(id)) return false;
     restoring.current.add(id);
     try {
       await api.restoreSession(id);
       toasts.dismissKey(`archive:${id}`);
       await refresh();
-    } catch (error) { setNotice(formatUserError(error)); }
+      return true;
+    } catch (error) { setNotice(formatUserError(error)); return false; }
     finally { restoring.current.delete(id); }
   }
 
