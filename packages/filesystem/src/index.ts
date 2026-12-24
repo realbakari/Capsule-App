@@ -69,6 +69,7 @@ export {
   pollPullRequestList,
   pullRequestListFailure,
   viewPullRequest,
+  submitPullRequestReview,
 } from "./github.js";
 export {
   captureCheckpoint,

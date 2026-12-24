@@ -131,6 +131,7 @@ export const IPC_CHANNELS = {
   gitFetch: "capsule:gitFetch",
   gitCreatePullRequest: "capsule:gitCreatePullRequest",
   gitMergePullRequest: "capsule:gitMergePullRequest",
+  gitSubmitPullRequestReview: "capsule:gitSubmitPullRequestReview",
   gitMergePullRequestStack: "capsule:gitMergePullRequestStack",
   gitRebasePullRequestStack: "capsule:gitRebasePullRequestStack",
   searchContents: "capsule:searchContents",

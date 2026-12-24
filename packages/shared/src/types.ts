@@ -731,7 +731,19 @@ export interface GitPullRequestFile {
 }
 
 /** Host-backed detail for Capsule's in-app pull-request reader. */
+/** How the person signed in to GitHub stands with a pull request. */
+export interface PullRequestViewer {
+  /** They opened it, so GitHub only lets them comment. */
+  author: boolean;
+  /** They began a review on GitHub and have not submitted it. */
+  pending?: boolean;
+  /** Their latest submitted review, and the commit it was about. */
+  review?: { state: string; commit?: string };
+}
+
 export interface GitPullRequestDetail extends GitPullRequest {
+  /** Absent when GitHub did not say. */
+  viewer?: PullRequestViewer;
   body: string;
   mergedAt?: string;
   closedAt?: string;

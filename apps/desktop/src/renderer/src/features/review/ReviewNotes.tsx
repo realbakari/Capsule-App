@@ -11,7 +11,8 @@ import {
 } from "../../lib/review-comments";
 
 /** One note being written or edited. ⌘Return saves, Escape cancels. The words are the caller's to keep. */
-function NoteEditor({ text, onText, saved = false, focus, label, onSave, onCancel }: {
+function NoteEditor({ text, onText, saved = false, focus, label, placeholder = "Leave a note for the agent", onSave, onCancel }: {
+  placeholder?: string;
   text: string;
   onText: (text: string) => void;
   /** Editing a note that already exists. */
@@ -29,7 +30,7 @@ function NoteEditor({ text, onText, saved = false, focus, label, onSave, onCance
   };
   return (
     <div className="review-note-editor">
-      <textarea className="field" rows={2} autoFocus={focus} value={text} aria-label={label} placeholder="Leave a note for the agent"
+      <textarea className="field" rows={2} autoFocus={focus} value={text} aria-label={label} placeholder={placeholder}
         onChange={(event) => onText(event.target.value)} onKeyDown={onKeyDown} />
       <span className="review-note-actions">
         <button type="button" className="chip" onClick={onCancel}>Cancel</button>
@@ -44,18 +45,18 @@ function where(comment: ReviewComment): string {
 }
 
 /** A note not yet added: under its line, or in the tray when that line is not on screen. */
-export function DraftNote({ thread, draft }: { thread: string; draft: ReviewComment }) {
-  return <NoteEditor text={draft.text} onText={(text) => typeReviewDraft(thread, draft.id, text)} focus={!draft.text}
+export function DraftNote({ thread, draft, placeholder }: { thread: string; draft: ReviewComment; placeholder?: string }) {
+  return <NoteEditor placeholder={placeholder} text={draft.text} onText={(text) => typeReviewDraft(thread, draft.id, text)} focus={!draft.text}
     label={`Note on ${draft.path} line ${draft.line}`}
     onSave={(text) => saveReviewDraft(thread, draft.id, text)} onCancel={() => dropReviewDraft(thread, draft.id)} />;
 }
 
 /** A saved note under its diff line. */
-export function SavedNote({ thread, comment }: { thread: string; comment: ReviewComment }) {
+export function SavedNote({ thread, comment, placeholder }: { thread: string; comment: ReviewComment; placeholder?: string }) {
   // Only the copy whose Edit was pressed takes the keyboard; the tray and the line can both show the note.
   const [asked, setAsked] = useState(false);
   if (comment.editing !== undefined) {
-    return <NoteEditor saved text={comment.editing} onText={(text) => draftReviewEdit(thread, comment.id, text)} focus={asked} label={`Edit note on ${where(comment)}`}
+    return <NoteEditor saved placeholder={placeholder} text={comment.editing} onText={(text) => draftReviewEdit(thread, comment.id, text)} focus={asked} label={`Edit note on ${where(comment)}`}
       onSave={(text) => { setAsked(false); editReviewComment(thread, comment.id, text); }}
       onCancel={() => { setAsked(false); draftReviewEdit(thread, comment.id, undefined); }} />;
   }

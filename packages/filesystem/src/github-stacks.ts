@@ -91,7 +91,7 @@ export function sameGithubRepo(left: GithubRepoRef, right: GithubRepoRef): boole
     && left.repo.toLowerCase() === right.repo.toLowerCase();
 }
 
-async function checkoutGithubRepos(cwd: string, run: ReadCommand): Promise<GithubRepoRef[]> {
+export async function checkoutGithubRepos(cwd: string, run: ReadCommand): Promise<GithubRepoRef[]> {
   const remotes = await run("git", ["remote", "-v"], cwd, 3_000);
   if (!remotes.ok) return [];
   return remotes.stdout.split("\n").flatMap((line) => {

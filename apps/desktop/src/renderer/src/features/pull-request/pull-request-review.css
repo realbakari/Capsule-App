@@ -1,0 +1,18 @@
+.pr-review-drawer-body { max-height: min(60vh, 30rem); overflow-y: auto; overscroll-behavior: contain; }
+.pr-review-line { margin: 0; font-size: var(--text-xs); line-height: 1.45; }
+.pr-review-waits { color: var(--text-muted); }
+.pr-review-notes { margin: 0; }
+.pr-review-summary { width: 100%; min-height: 4rem; resize: vertical; font: inherit; font-size: var(--text-ui); }
+.pr-verdicts { display: flex; padding: 0.125rem; border-radius: var(--radius-md); background: var(--bg-hover); }
+.pr-verdicts button {
+  flex: 1; min-height: 1.75rem; padding: 0.2rem 0.5rem;
+  border: 0; border-radius: var(--radius-sm); background: transparent;
+  color: var(--text-muted); font: inherit; font-size: var(--text-xs); white-space: nowrap; cursor: pointer;
+}
+.pr-verdicts button:hover:not([aria-checked="true"]) { color: var(--text); }
+.pr-verdicts button[aria-checked="true"] { background: color-mix(in srgb, var(--text) 14%, transparent); color: var(--text); font-weight: 550; }
+.pr-verdicts button:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); }
+/* A note opened near the bottom comes up clear of the floating button. */
+.pr-detail .diff-line-note textarea { scroll-margin-bottom: 8rem; }
+/* The last lines stay readable above the button that floats over them. */
+.pr-detail:has(> .pr-floating-review-btn) { padding-bottom: 4rem; }

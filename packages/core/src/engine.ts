@@ -156,6 +156,7 @@ import {
   readCommitDiff,
   mergePullRequest as mergeGithubPullRequest,
   mergePullRequestStack as mergeGithubPullRequestStack,
+  submitPullRequestReview,
   rebasePullRequestStack as rebaseGithubPullRequestStack,
   pushCurrentBranch,
   pullCurrentBranch,
@@ -232,6 +233,8 @@ import {
   type GitPullRequest,
   type GitPullRequestDetail,
   type GitPullRequestStackAction,
+  type PullRequestReviewInput,
+  type PullRequestReviewReceipt,
   type HarnessControlResult,
   type HarnessDoctorReport,
   type HarnessId,
@@ -2195,6 +2198,15 @@ export class CapsuleEngine {
       return await this.gitStatus(projectId, sessionId);
 
     });
+  }
+
+  /** Post a review to GitHub. Only ever at a person's own word; nothing an agent does reaches it. */
+  async gitSubmitPullRequestReview(projectId: string, review: PullRequestReviewInput, sessionId?: string): Promise<PullRequestReviewReceipt> {
+    const cwd = this.workingDirectoryFor(this.requireProject(projectId), sessionId);
+    if (!cwd) throw new Error("Project has no working directory");
+    const receipt = await submitPullRequestReview(cwd, review);
+    this.log(receipt.detail, "Posted a pull request review.");
+    return receipt;
   }
 
   async gitMergePullRequestStack(

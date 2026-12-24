@@ -1112,10 +1112,18 @@ needs a comparison thread.
   counterparts aligned; disabling Wrap lines restores horizontal scrolling. File
   headers use flat separators and tabs use one segmented control. Line notes are available only for the
   full PR and retain old/new-side coordinates in an in-panel editor.
-  Notes and the review summary are held per pull request for the window's life
-  (`lib/pull-request-notes.ts`), so Back or another panel does not lose them.
-  Review notes and comment drafts can be copied or placed into the thread
-  composer; they do not post, approve, or request changes on GitHub. Check links
+  Line notes are the review notes of `lib/review-comments.ts` under the key
+  `pr:<address>`, shown under their lines; the summary is kept by
+  `lib/pull-request-notes.ts`. Both survive a restart. `PullRequestReview` floats
+  over every tab and either hands them to the composer or posts them with
+  `gitSubmitPullRequestReview`, a desktop-only write. The host
+  (`packages/filesystem/src/github-reviews.ts`) checks the address against the
+  folder's remotes, reads the pull request again, and refuses a closed pull request,
+  a moved head, a verdict on one's own, a review already begun on GitHub, or a line
+  whose text changed. The review is pinned to the commit that was read, sent once
+  through `gh api --input -`, and never retried: an unconfirmed post says it may
+  have landed. The renderer asks for confirmation and holds one post per pull
+  request, even across leaving the view. Check links
   open in Capsule's Browser. These reads work independently of the runtime route
   or selected harness and remain available to the read-only remote viewer.
   Summary, comments, and Timeline use the same host-Markdown normalization:

@@ -3109,20 +3109,6 @@ select:focus,
   width: 15rem;
   text-overflow: ellipsis;
 }
-.pr-pending-note {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  padding-bottom: 0.75rem;
-  border-bottom: 1px solid var(--border-color);
-}
-.pr-pending-note label,
-.pr-pending-note textarea {
-  width: 100%;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  font-size: var(--text-ui);
-}
 .panel-pr-list-head {
   display: flex;
   align-items: center;
@@ -9148,43 +9134,6 @@ details[open] > summary > .pr-disclosure-caret { transform: none; }
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-}
-.pr-review-empty {
-  margin: 0;
-  font-size: var(--text-xs);
-}
-.pr-staged-comments-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  max-height: 120px;
-  overflow-y: auto;
-}
-.pr-staged-comment-item {
-  padding: 0.35rem 0.5rem;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  background: var(--surface-1);
-  font-size: var(--text-2xs);
-}
-.pr-staged-comment-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  color: var(--text-faint);
-  margin-bottom: 0.15rem;
-}
-.pr-review-textarea {
-  width: 100%;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  background: var(--surface-1);
-  color: var(--text);
-  padding: 0.5rem;
-  font-family: inherit;
-  font-size: var(--text-xs);
-  resize: vertical;
-  min-height: 4rem;
 }
 .pr-review-drawer-footer {
   display: flex;

@@ -15,7 +15,10 @@ import type {
   GitStatus,
   GithubIssue,
   PrMergeMethod,
+  PullRequestReviewInput,
+  PullRequestReviewReceipt,
 } from "@capsule/shared";
+import { readPullRequestViewer, submitPullRequestReview as submitGithubReview } from "./github-reviews.js";
 import {
   enrichPullRequestsWithStacks,
   mergePullRequestStack as mergeGithubPullRequestStack,
@@ -47,6 +50,7 @@ function runAsync(
   args: string[],
   cwd: string,
   timeout = 12_000,
+  input?: string,
 ): Promise<{ ok: boolean; stdout: string; stderr: string; }> {
   return new Promise((resolve) => {
     let child: ReturnType<typeof spawn>;
@@ -72,6 +76,11 @@ function runAsync(
     }, timeout);
     // Unref so a pending lookup cannot hold the app open at quit.
     timer.unref?.();
+    if (input !== undefined) {
+      // A command that leaves before reading its input reports why through its exit, not here.
+      child.stdin?.on("error", () => undefined);
+      child.stdin?.end(input);
+    }
     child.stdout?.setEncoding("utf8");
     child.stderr?.setEncoding("utf8");
     child.stdout?.on("data", (chunk: string) => {
@@ -720,9 +729,10 @@ export async function readPullRequestDetail(
     ...parsed.activity.map((item) => item.author),
     ...parsed.commits.flatMap((commit) => commit.authors),
   ].filter((value): value is string => Boolean(value));
-  const [avatars, stackDetail] = await Promise.all([
+  const [avatars, stackDetail, viewer] = await Promise.all([
     avatarsFor(logins),
     readPullRequestStack(cwd, parsed.url, parsed.number, runAsync),
+    readPullRequestViewer(cwd, parsed.url, parsed.number, runAsync),
   ]);
   const position = stackDetail?.layers.findIndex((layer) => layer.number === parsed.number) ?? -1;
   const stack = stackDetail && position >= 0 && stackDetail.layers.length >= 2
@@ -736,6 +746,7 @@ export async function readPullRequestDetail(
   return {
     ...parsed,
     avatars,
+    ...(viewer ? { viewer } : {}),
     ...(stack ? { stack, stackDetail } : {}),
   };
 }
@@ -951,6 +962,15 @@ export async function mergePullRequest(
     if (result.ok) return { ok: true, detail: "Merge started." };
     return { ok: false, detail: remoteCommandFailure(result.stderr || result.stdout, "Could not merge pull request. Review its current checks and merge requirements.") };
 
+  });
+}
+
+/** Post a review to GitHub as the signed-in person. */
+export async function submitPullRequestReview(cwd: string, review: PullRequestReviewInput): Promise<PullRequestReviewReceipt> {
+  return inRepository(cwd, async () => {
+    // Even a failed post may have landed, so nothing read before it is trusted after.
+    try { return await submitGithubReview(cwd, review, runAsync); }
+    finally { clearGhCache(); }
   });
 }
 

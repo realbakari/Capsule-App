@@ -112,6 +112,8 @@ import {
   type Session,
   type SpawnHarnessInput,
   type GitPullRequestStackAction,
+  parsePullRequestReview,
+  type PullRequestReviewInput,
   type GitCommitScope,
   type GitDiffScope,
   type GitPullMode,
@@ -1802,6 +1804,8 @@ function registerIpc(): void {
       headCommit ? String(headCommit) : undefined,
     ),
   );
+  handleArgs(IPC_CHANNELS.gitSubmitPullRequestReview, [id, parsePullRequestReview, optStr], (projectId: string, review: PullRequestReviewInput, sessionId?: string) =>
+    requireEngine().gitSubmitPullRequestReview(projectId, review, sessionId));
   handle(IPC_CHANNELS.gitMergePullRequestStack, (projectId, action, sessionId) =>
     requireEngine().gitMergePullRequestStack(
       String(projectId),

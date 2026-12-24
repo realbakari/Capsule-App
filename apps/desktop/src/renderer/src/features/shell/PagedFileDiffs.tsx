@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { DiffFile } from "@capsule/shared";
-import { FileDiff, type HunkSlot } from "./FileDiff";
+import { FileDiff, type HunkSlot, type LineNote } from "./FileDiff";
 import { DIFF_PAGE_FILES, DIFF_PAGE_ROWS, DiffPager } from "./DiffPager";
 import type { ViewedMarks } from "../review/useViewedFiles";
 
@@ -15,9 +15,11 @@ export function diffBlockKeys(files: readonly DiffFile[]): string[] {
   });
 }
 
-export function PagedFileDiffs({ files, split, wrap = true, onAddComment, hunkSlot, viewed }: {
+export function PagedFileDiffs({ files, split, wrap = true, onAddComment, lineNote, hunkSlot, viewed }: {
   files: DiffFile[]; split: boolean; wrap?: boolean;
-  onAddComment?: (filePath: string, line: number, side: "left" | "right") => void;
+  onAddComment?: (file: DiffFile, line: number, side: "left" | "right") => void;
+  /** Notes to show under a file's lines. */
+  lineNote?: (file: DiffFile) => LineNote;
   /** Per-hunk controls for one file, when the caller can act on its hunks. */
   hunkSlot?: (file: DiffFile) => HunkSlot | undefined;
   /** Per-file "Viewed" marks; a viewed file starts folded. */
@@ -59,7 +61,7 @@ export function PagedFileDiffs({ files, split, wrap = true, onAddComment, hunkSl
       </button>
     </div>
     {visible.map(({ file, key }) => <FileDiff key={key} file={file} split={split} wrap={wrap}
-      expanded={state.expanded.has(key)} onExpandedChange={(open) => expand([key], open)} onAddComment={onAddComment} hunkSlot={hunkSlot?.(file)}
+      expanded={state.expanded.has(key)} onExpandedChange={(open) => expand([key], open)} onAddComment={onAddComment ? (_path, line, side) => onAddComment(file, line, side) : undefined} lineNote={lineNote?.(file)} hunkSlot={hunkSlot?.(file)}
       viewed={viewed?.isViewed(file)}
       onViewedChange={viewed ? (next) => { viewed.mark(file, next); expand([key], !next); } : undefined} />)}
   </div>;

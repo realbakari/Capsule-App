@@ -309,6 +309,8 @@ const api = {
   ) => ipcRenderer.invoke(IPC_CHANNELS.gitCreatePullRequest, projectId, input),
   gitMergePullRequest: (projectId: string, sessionId?: string, target?: string, headCommit?: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.gitMergePullRequest, projectId, sessionId, target, headCommit),
+  gitSubmitPullRequestReview: (projectId: string, review: unknown, sessionId?: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.gitSubmitPullRequestReview, projectId, review, sessionId),
   gitMergePullRequestStack: (projectId: string, action: unknown, sessionId?: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.gitMergePullRequestStack, projectId, action, sessionId),
   gitRebasePullRequestStack: (projectId: string, action: unknown, sessionId?: string) =>

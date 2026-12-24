@@ -7,6 +7,7 @@ import type {
   GitPullRequest,
   GitPullRequestDetail,
   GitPullRequestStackAction,
+  PullRequestReviewReceipt,
   LocalServer,
 } from "@capsule/shared";
 import { mergePrompt, rebasePrompt } from "../../lib/pull-request-stack";
@@ -1102,6 +1103,9 @@ export function Inspector() {
                   setDraft((current) => current.trim() ? `${current}\n\n${prompt}` : prompt);
                   setView("chat");
                 }}
+                confirm={(request) => setConfirm({ ...request, onConfirm: () => { setConfirm(undefined); request.onConfirm(); } })}
+                onPostReview={api.isDesktop === false || !projectId ? undefined
+                  : (review) => api.gitSubmitPullRequestReview(projectId, review, session?.id) as Promise<PullRequestReviewReceipt>}
                 stackBusy={stackBusy}
                 onWork={workOnPullRequest ? () => workOnPullRequest(selectedPullRequest) : undefined}
                 onSelectLayer={(number) => {

@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { DEFAULT_CAPSULE_SETTINGS, type UpdateCheck } from "@capsule/shared";
+import { DEFAULT_CAPSULE_SETTINGS, type PullRequestReviewInput, type UpdateCheck } from "@capsule/shared";
 import { CloneRepositoryDialog } from "../features/shell/CloneRepositoryDialog";
+import type { ReviewConfirm } from "../features/pull-request/PullRequestReview";
 import { ContentSearch } from "../features/shell/ContentSearch";
 import { EmbeddedBrowser } from "../features/shell/EmbeddedBrowser";
 import { Inspector } from "../features/shell/Inspector";
@@ -248,14 +249,16 @@ async function pullRequestNotes(root: Root) {
   const detail = { ...summary, body: "", additions: 1, deletions: 1, changedFiles: 1, files: [], reviewers: [], labels: [], commits: [], activity: [], checkRuns: [], checks: [],
     diff: "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-old\n+new\n" };
   const sent: string[] = [];
-  const show = async (number = 7) => {
+  const posts: PullRequestReviewInput[] = [];
+  let asked: ReviewConfirm | undefined, answer: () => Promise<{ detail: string }> = async () => ({ detail: "Approved." });
+  const show = async (number = 7, extra: Record<string, unknown> = {}, more: Record<string, unknown> = {}) => {
     root.render(null); await settle();
     const shown = { ...summary, number, url: `https://example.com/pull/${number}` };
-    root.render(<ToastProvider><PullRequestDetail {...({ summary: shown, detail: { ...detail, ...shown }, loading: false, onBack: () => {}, onRefresh: () => {}, onLoadCommitDiff: async () => "", onOpenBrowser: () => {}, onOpenUrl: () => {}, onSteerAgent: (text: string) => sent.push(text) } as unknown as Parameters<typeof PullRequestDetail>[0])} /></ToastProvider>);
+    root.render(<ToastProvider><PullRequestDetail {...({ summary: shown, detail: { ...detail, ...shown, headCommit: "a".repeat(40), ...extra }, loading: false, ...more, onBack: () => {}, onRefresh: () => {}, onLoadCommitDiff: async () => "", onOpenBrowser: () => {}, onOpenUrl: () => {}, onSteerAgent: (text: string) => sent.push(text) } as unknown as Parameters<typeof PullRequestDetail>[0])} /></ToastProvider>);
     (await until(() => query<HTMLButtonElement>("#pr-tab-code"), "code tab")).click(); await settle();
     query<HTMLButtonElement>(".pr-floating-review-btn")!.click(); await settle();
   };
-  const field = () => query<HTMLTextAreaElement>('[aria-label="Review summary draft"]')!;
+  const field = () => query<HTMLTextAreaElement>('[aria-label="Review summary"]')!;
   return {
     "Leaving a pull request keeps its unsent notes": async () => {
       window.testWorkspace = bar();
@@ -265,10 +268,47 @@ async function pullRequestNotes(root: Root) {
       assert(field().value === "", "one pull request shows another's notes");
       await show();
       assert(field().value === "Please rename this", "coming back lost the summary");
-      button(query(".pr-review-drawer")!, "Use in conversation")!.click(); await settle();
+      button(query(".pr-review-drawer")!, "Add to message")!.click(); await settle();
       assert(sent.length === 1, "the notes were not sent");
       await show();
       assert(field().value === "", "sent notes came back");
+    },
+    "A review is posted once, only after a yes, and only what was sent is cleared": async () => {
+      window.testWorkspace = bar();
+      const posting = { confirm: (request: ReviewConfirm) => { asked = request; }, onPostReview: (review: PullRequestReviewInput) => { posts.push(review); return answer(); } };
+      const drawer = () => query(".pr-review-drawer")!, post = () => button(drawer(), "Post to GitHub")!;
+      await show(9, {}, posting);
+      assert(post().disabled, "an empty comment can be posted");
+      query<HTMLButtonElement>('[aria-label="Add review note on line 1"]')!.click(); await settle();
+      const editor = query<HTMLTextAreaElement>(".diff-line-note textarea")!;
+      assert(editor, "the note does not open under its line");
+      assert(post().disabled, "a review can go while a note is unfinished");
+      fill(editor as unknown as HTMLInputElement, "Say why"); await settle();
+      button(query(".diff-line-note")!, "Add note")!.click(); await settle();
+      query<HTMLButtonElement>('[data-verdict="request-changes"]')!.click(); await settle();
+      post().click(); await settle();
+      assert(!posts.length && asked?.title === "Request changes on #9?" && asked.detail.includes("as you, with 1 line note"), `it asked ${asked?.title} ${asked?.detail}`);
+      let refuse: (error: Error) => void = () => {};
+      answer = () => new Promise((_resolve, reject) => { refuse = reject; });
+      asked.onConfirm(); await settle(); asked.onConfirm(); await settle();
+      assert(posts.length === 1 && posts[0]!.comments[0]!.lineText === "old" && posts[0]!.comments[0]!.side === "left", `it sent ${JSON.stringify(posts)}`);
+      refuse(new Error("New commits arrived since you read this.")); await settle();
+      assert(drawer().querySelector('[role="alert"]')?.textContent?.includes("New commits arrived") && drawer().textContent!.includes("Say why"), "a refused review lost its notes or its reason");
+      answer = async () => ({ detail: "Changes requested." });
+      post().click(); await settle(); asked.onConfirm();
+      fill(field() as unknown as HTMLInputElement, "Written meanwhile"); await until(() => !query(".pr-review-drawer"), "posted");
+      await show(9, {}, posting);
+      assert(field().value === "Written meanwhile" && !drawer().textContent!.includes("Say why"), "the wrong words were cleared");
+    },
+    "Your own, merged and read-only pull requests offer only what works": async () => {
+      window.testWorkspace = bar();
+      const posting = { confirm: () => {}, onPostReview: async () => ({ detail: "" }) };
+      await show(10, { viewer: { author: true } }, posting);
+      assert(!query('[data-verdict="approve"]') && button(query(".pr-review-drawer")!, "Post to GitHub"), "an author can approve, or cannot comment");
+      await show(11, { viewer: { author: false, review: { state: "APPROVED", commit: "b".repeat(40) } } }, posting);
+      assert(query(".pr-review-drawer")!.textContent!.includes("You approved an earlier version of this."), "an old approval reads as current");
+      await show(12, {}, {});
+      assert(!button(query(".pr-review-drawer")!, "Post to GitHub") && !query('[role="radiogroup"]'), "a device that cannot post offers a verdict");
     },
   };
 }

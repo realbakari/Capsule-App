@@ -98,6 +98,7 @@ describe("ipc scopes", () => {
       "spawnHarness",
       "gitCommit",
       "gitPush",
+      "gitSubmitPullRequestReview",
       "gitMergePullRequestStack",
       "gitRebasePullRequestStack",
       "updateSettings",
