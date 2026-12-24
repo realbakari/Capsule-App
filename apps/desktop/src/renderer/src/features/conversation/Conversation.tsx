@@ -222,8 +222,8 @@ function TurnStatusLine({
   const state = stuck ? force.detail : stopping ? "Stopping — waiting for the agent to finish its current step" : asking ? runActivityLabel(run, false, true) : `${runActivityLabel(run)} · ${activity?.trim() || `Waiting for ${agentName}`}`;
   return <>
     <div className="turn-status" role={stuck ? "alert" : undefined}>
-      <span className={stuck ? "turn-status-stuck" : undefined}>{stuck ? "Not responding to Stop" : stopping ? "Stopping" : run.status === "running" ? "Working" : runActivityLabel(run, false, asking)}</span>
-      {run.createdAt && run.status !== "approval_required" && <><span>for</span><RunElapsed startedAt={run.createdAt} /></>}
+      <span className={stuck ? "turn-status-stuck" : undefined}>{stuck ? "Not responding to Stop" : stopping ? "Stopping" : run.status === "running" ? "Working" : runActivityLabel(run, false, asking)}
+        {run.createdAt && run.status !== "approval_required" && <> for <RunElapsed startedAt={run.createdAt} /></>}</span>
       {(stuck || (!asking && run.status !== "approval_required")) && <>
         <span className="turn-status-dot" aria-hidden>·</span>
         <span className="turn-status-state" title={state}>{stuck ? force.detail : activity?.trim() || `Waiting for ${agentName}`}</span>

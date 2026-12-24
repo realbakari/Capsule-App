@@ -14,8 +14,8 @@
   font-size: var(--text-2xs);
   font-weight: var(--weight-medium);
 }
-.question-text { margin: 0; font-size: var(--text-ui); font-weight: var(--weight-medium); line-height: 1.45; color: var(--text); }
-.question-options { display: flex; flex-direction: column; gap: 0.25rem; }
+.question-text { margin: 0; font-size: var(--text-base); font-weight: var(--weight-medium); line-height: 1.45; color: var(--text); }
+.question-options { display: flex; flex-direction: column; gap: 0.375rem; }
 .question-option {
   display: flex;
   align-items: center;

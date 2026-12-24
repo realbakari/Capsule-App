@@ -13,7 +13,15 @@ export function ConfirmDialog() {
     <div className="palette-backdrop center" onClick={cancel}>
       <div className="dialog" ref={dialog} role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-detail" tabIndex={-1} onClick={(event) => event.stopPropagation()}>
         <h3 id="confirm-title">{confirm.title}</h3>
-        <p id="confirm-detail">{confirm.detail}</p>
+        <div id="confirm-detail">
+          <p>{confirm.detail}</p>
+          {confirm.items?.length ? <ul className="confirm-items">
+            {confirm.items.map((item) => <li key={item.name}>
+              <span>{item.name}</span><span className="confirm-item-value">{item.value}</span>
+              {item.command ? <code>{item.command}</code> : null}
+            </li>)}
+          </ul> : null}
+        </div>
         <div className="actions">
           <button className="ghost" data-cancel onClick={cancel}>
             Cancel

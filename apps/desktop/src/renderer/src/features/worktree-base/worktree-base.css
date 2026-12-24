@@ -6,7 +6,7 @@
 .pr-checkout-targets legend { margin-bottom: 0.4rem; padding: 0; color: var(--text-muted); font-size: var(--text-xs); }
 .pr-checkout-targets label { display: flex; gap: 0.6rem; align-items: flex-start; padding: 0.6rem 0.7rem; border: 1px solid var(--border-color); border-radius: var(--radius-md); cursor: pointer; }
 .pr-checkout-targets label.active { border-color: var(--border-strong); background: var(--bg-hover); }
-.pr-checkout-targets input { margin: 0.2rem 0 0; accent-color: var(--text); }
+.pr-checkout-targets input { margin: 0.2rem 0 0; accent-color: var(--accent); }
 .pr-checkout-targets span { display: grid; gap: 0.15rem; }
 .pr-checkout-targets b { font-size: var(--text-ui); font-weight: 500; }
 .pr-checkout-targets small { color: var(--text-muted); font-size: var(--text-xs); line-height: 1.4; }

@@ -12,7 +12,7 @@
 .open-in-control button:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); }
 
 /* In Conversation details: a full-width row like the actions below it. */
-.open-in-row { margin: 0.3rem -0.4rem 0; }
+.open-in-row { margin: 0 -0.4rem; }
 .open-in-row .open-in-primary {
   flex: 1; min-height: var(--control-h-md); padding: 0 0.4rem; border-radius: var(--radius-sm);
   font-size: var(--text-ui); text-align: left;

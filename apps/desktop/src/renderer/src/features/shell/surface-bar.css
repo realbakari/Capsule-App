@@ -18,8 +18,8 @@
 .session-details-review:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); }
 
 /* Changes is one row like the branch above it, with its counts at the end. */
-.session-details-body .session-details-changes-row { min-height: var(--control-h-md); padding-top: 0; border-top: 0; justify-content: flex-start; gap: 0.55rem; font-size: var(--text-ui); }
+.session-details-body .session-details-changes-row { min-height: var(--control-h-md); padding-block: 0 0.3rem; border-top: 0; justify-content: flex-start; gap: 0.55rem; font-size: var(--text-ui); }
 .session-details-changes-row > svg { flex: none; color: var(--text-muted); }
 .session-details-changes-row > .session-details-changes { margin-left: auto; }
 .session-details-body section:first-child:has(+ .session-details-changes-row) { padding-bottom: 0; }
-.session-details-body .session-details-action .mono { font-family: inherit; }
+.session-details-body .session-details-action .mono { font-family: inherit; font-size: inherit; }

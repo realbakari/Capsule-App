@@ -360,7 +360,7 @@ export function SkillCatalogCard({ settings, onPatch }: SectionProps) {
           spellCheck={false}
           key={settings.skillsShToken ?? ""}
           defaultValue=""
-          placeholder={settings.skillsShToken === TOKEN_FROM_ENVIRONMENT_MASK ? "From VERCEL_OIDC_TOKEN" : settings.skillsShToken ? "Saved" : "Optional"}
+          placeholder={settings.skillsShToken === TOKEN_FROM_ENVIRONMENT_MASK ? "From environment" : settings.skillsShToken ? "Saved" : "Optional"}
           onBlur={(event) => {
             const next = event.target.value.trim();
             if (next) onPatch({ skillsShToken: next });

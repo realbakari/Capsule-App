@@ -3,7 +3,7 @@
   display: flex;
   align-items: center;
   min-height: var(--control-h-md);
-  padding: 0 0.3rem;
+  padding: 0 0.3rem 0 0;
   border-radius: var(--control-radius);
   color: var(--text-muted);
   font-size: var(--text-xs);
@@ -16,10 +16,12 @@
   flex: none;
   width: 0.3125rem;
   height: 0.3125rem;
-  margin: 0 0.7rem 0 0;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
+  /* The same mark, weight and column as Open pull requests below. */
+  margin: 0 0.9375rem 0 0.1875rem;
+  border-right: 1.25px solid currentColor;
+  border-bottom: 1.25px solid currentColor;
   transform: rotate(-45deg);
+  transition: transform var(--motion-fast) var(--motion-ease);
 }
 .review-files-fold[open] > summary::before { transform: rotate(45deg); }
 .review-files-fold > summary:hover { background: var(--bg-hover); color: var(--text); }

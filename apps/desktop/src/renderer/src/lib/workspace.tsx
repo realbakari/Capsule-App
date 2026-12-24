@@ -169,6 +169,8 @@ export interface PendingResume {
 export interface ConfirmState {
   title: string;
   detail: string;
+  /** What it covers, one row each: a name, a short value beside it and a command below. */
+  items?: ReadonlyArray<{ name: string; value: string; command?: string }>;
   danger?: boolean;
   confirmLabel?: string;
   onConfirm: () => void;

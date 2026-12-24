@@ -50,6 +50,10 @@
 :root[data-backdrop] .composer-overlay-corner-masks::after {
   display: none;
 }
+/* The conversation fades itself out there instead, so text never stops dead at the composer. */
+:root[data-backdrop] .main:not(.conversation-empty) .conversation {
+  mask-image: linear-gradient(to bottom, transparent 0, #000 1.25rem, #000 calc(100% - 1.5rem), transparent);
+}
 
 /*
  * Code in a reply sits on a faint fill that a backdrop shows straight through,

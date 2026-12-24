@@ -13,7 +13,7 @@
 }
 .share-option:hover { background: var(--bg-hover); }
 .share-option:has(input:focus-visible) { outline: var(--focus-ring); outline-offset: 1px; }
-.share-option input { margin: 0.15rem 0 0; accent-color: var(--text); }
+.share-option input { margin: 0.15rem 0 0; accent-color: var(--accent); }
 .share-option span { display: flex; flex-direction: column; gap: 0.1rem; font-size: var(--text-ui); }
 .share-option b { font-weight: 500; }
 .share-option small { color: var(--text-muted); font-size: var(--text-xs); }

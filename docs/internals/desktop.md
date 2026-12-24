@@ -240,9 +240,21 @@ writes `originToward(trigger, panel)` as an inline `transform-origin`, over
 `--motion-instant`. Menus (`.menu-select-pop`, `.action-menu`) and search
 palettes (`.palette`) open many times a day, so they appear without animation.
 Every key cap shares one rule beside the menu rules in `styles.css`; menu rows
-print their shortcut as plain text. Menu rows take `--radius-md` inside
-a panel padded by 0.25rem, so a highlighted row sits concentric in the
-`--popover-radius` panel.
+print their shortcut as plain text. Menu rows take `--radius-xs`, which is
+`--popover-radius` less the panel's 0.25rem padding, so a highlighted row sits concentric in the panel.
+
+Close-up rules, each checked in both themes:
+
+- A prompt bubble has a hairline of the text colour, so it keeps its edge over
+  any backdrop. A prompt sits closer to its answer than to the turn before it.
+- Every block in a reply (paragraph, list, table, code, quote) is 0.8em from the
+  next. A table column keeps its longest word, then the table scrolls.
+- A field is at least `--control-h-md` tall, and a button beside it matches.
+- A sticky header stays opaque on hover. `.file-diff` uses `overflow: clip`,
+  since `hidden` would stop its header sticking.
+- Over a backdrop the conversation fades out above the composer by its own mask.
+- A confirmation that covers several things lists them (`ConfirmState.items`).
+- Increase Contrast strengthens lines and quiet text in `tokens.css`.
 
 Toasts enter by dropping in 0.5rem and leave by rising 0.25rem over
 `--motion-fast`. The stack holds a removed toast for that fade whatever removed
