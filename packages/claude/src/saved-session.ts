@@ -15,9 +15,12 @@ const HEAD_BYTES = 8 * 1024 * 1024;
  */
 export async function hasSavedSession(id: string, cwd: string, env: NodeJS.ProcessEnv): Promise<boolean> {
   const folder = configFolder(env, cwd);
-  if (folder !== configFolder(process.env, process.cwd())) return hasTranscript(path.join(folder, "projects"), id, cwd);
-  const saved = await getSessionInfo(id, { dir: cwd });
-  return Boolean(saved && (!saved.cwd || sameFolder(saved.cwd, cwd)));
+  if (folder === configFolder(process.env, process.cwd())) {
+    const saved = await getSessionInfo(id, { dir: cwd });
+    if (saved) return !saved.cwd || sameFolder(saved.cwd, cwd);
+  }
+  // The SDK leaves out a session it finds no title for, such as one whose only message opens with a tag.
+  return hasTranscript(path.join(folder, "projects"), id, cwd);
 }
 
 function configFolder(env: NodeJS.ProcessEnv, cwd: string): string {
