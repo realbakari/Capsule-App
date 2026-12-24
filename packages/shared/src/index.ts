@@ -56,6 +56,7 @@ export * from "./thread-origin.js";
 export * from "./side-chat.js";
 export * from "./thread-pull-request.js";
 export * from "./thread-pause.js";
+export * from "./goals.js";
 export * from "./thread-tags.js";
 export * from "./github-issue.js";
 export * from "./approval-presets.js";

@@ -66,6 +66,9 @@ skips animated panel changes.
   came of it, or **Failed** and why. A bold title marks what's new since you last looked.
   **Group by project** in the **…** menu lists conversations under their
   project instead.
+- **Follow a goal.** When an agent works toward a goal, it sits above the message
+  box with how it stands. Tap it for the whole goal and the last check. **Resume** and
+  **✕** work with a control pairing. Start one with `/goal` and what should be true.
 - **Tidy the list.** Swipe right to pin or mark as read or unread; swipe left
   to archive. Touch and hold for **Rename**, and the same actions. Each one
   offers **Undo** for a few seconds. Deleting a conversation stays on your

@@ -101,6 +101,7 @@ const api = {
   suggestProjects: (): Promise<import("@capsule/shared").SuggestedProject[]> => ipcRenderer.invoke(IPC_CHANNELS.suggestProjects),
   getSideChat: (sessionId: string): Promise<import("@capsule/shared").Session | undefined> => ipcRenderer.invoke(IPC_CHANNELS.getSideChat, sessionId),
   startSideChat: (sessionId: string): Promise<import("@capsule/shared").Session> => ipcRenderer.invoke(IPC_CHANNELS.startSideChat, sessionId),
+  clearSessionGoal: (sessionId: string): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.clearSessionGoal, sessionId),
   endSideChat: (sideChatId: string): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.endSideChat, sideChatId),
   handoffDraft: (sessionId: string): Promise<{ summary: string }> => ipcRenderer.invoke(IPC_CHANNELS.handoffDraft, sessionId),
   handoffSession: (input: import("@capsule/shared").HandoffInput): Promise<import("@capsule/shared").Session> => ipcRenderer.invoke(IPC_CHANNELS.handoffSession, input),

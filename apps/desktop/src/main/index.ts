@@ -2368,6 +2368,7 @@ function registerIpc(): void {
   });
   handleArgs(IPC_CHANNELS.getSideChat, [id], (sessionId: string) => requireEngine().getSideChat(sessionId));
   handleArgs(IPC_CHANNELS.startSideChat, [id], (sessionId: string) => requireEngine().startSideChat(sessionId));
+  handleArgs(IPC_CHANNELS.clearSessionGoal, [id], (sessionId: string) => requireEngine().clearSessionGoal(sessionId));
   handleArgs(IPC_CHANNELS.endSideChat, [id], (sessionId: string) => requireEngine().endSideChat(sessionId));
   handleArgs(IPC_CHANNELS.handoffDraft, [id], (sessionId: string) => requireEngine().handoffDraft(sessionId));
   handle(IPC_CHANNELS.handoffSession, (input) => {

@@ -183,6 +183,26 @@ final class Workspace {
                                             data: .object(["toolCallId": .string("sample-running"), "status": .string("in_progress"), "kind": .string("execute"),
                                                            "title": .string("npm test -- dates --reporter=verbose --coverage")])))
             }
+        case "goal", "goal-blocked", "goal-met":
+            loadSample(model)
+            pendingApprovals = []
+            let ended = name != "goal"
+            if var run = latestRuns[model.threadID] {
+                run.status = ended ? .completed : .running
+                run.updatedAt = Date.now.formatted(.iso8601)
+                run.completedAt = ended ? run.updatedAt : nil
+                latestRuns[model.threadID] = run
+                model.apply(run: run)
+                model.apply(event: RunEvent(id: "sample-goal", runId: run.id, timestamp: run.updatedAt, type: "goal", message: "Checked the goal: not met yet",
+                                            data: .object(["reason": .string("Two date tests still fail in Kiritimati.")])))
+            }
+            if let index = threads.firstIndex(where: { $0.id == model.threadID }) {
+                threads[index].goal = ThreadGoal(objective: "Every date test passes in every time zone, including the days the clocks change.",
+                                                 status: name == "goal" ? .active : name == "goal-met" ? .complete : .blocked, checks: 1,
+                                                 lastCheck: name == "goal" ? "Two date tests still fail in Kiritimati." : name == "goal-met" ? "All 48 tests pass." : "The test server can't be reached from here.")
+            }
+            model.apply(message: ChatMessage(id: "sample-goal-prompt", sessionId: model.threadID, role: .user,
+                                             content: "/goal Every date test passes in every time zone, including the days the clocks change.", createdAt: Date.now.formatted(.iso8601)))
         case "held":
             model.apply(followUps: FollowUps(queue: [QueuedPrompt(id: "q1", content: "Then update the changelog.", createdAt: SampleData.approval.createdAt,
                                                                   attachments: [MessageAttachment(name: "notes.md", path: "sample/notes.md", size: 320, mimeType: "text/markdown", thumbnail: nil)]),
@@ -1108,6 +1128,23 @@ final class Workspace {
         guard let connection, canControl else { throw RemoteError.notConnected }
         let result = try await connection.call("updateFollowUps", [.string(model.threadID), op], as: FollowUps.self)
         model.apply(followUps: result)
+    }
+
+    /// Whether this thread's agent keeps a goal the computer can follow.
+    func canSetGoal(threadID: String) -> Bool {
+        guard let thread = thread(threadID), mayControl else { return false }
+        return isSample || (computerProtocol >= 2 && thread.isDirect && ["claude", "codex"].contains(thread.harnessId ?? ""))
+    }
+
+    /// Forgets the thread's goal. The computer stops a turn working toward it first.
+    func clearGoal(in model: ThreadModel) async throws {
+        if isSample {
+            if let live = model.liveRun { try await stop(live) }
+            if let index = threads.firstIndex(where: { $0.id == model.threadID }) { threads[index].goal = nil }
+            return
+        }
+        guard let connection, canControl else { throw RemoteError.notConnected }
+        try await connection.call("clearSessionGoal", [.string(model.threadID)], as: JSONValue?.self)
     }
 
     func stop(_ run: Run) async throws {

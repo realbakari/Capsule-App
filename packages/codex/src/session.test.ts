@@ -1,14 +1,14 @@
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { AgentTimeoutError, type DirectAcpEvents } from "@capsule/acp";
 import { DirectCodexSession } from "./session.js";
 
 const fixture = fileURLToPath(new URL("./fixtures/agent.mjs", import.meta.url));
 const sessions: DirectCodexSession[] = [];
 function create(scenario = "normal", model?: string) {
-  const session = new DirectCodexSession({ command: process.execPath, args: [fixture, scenario], cwd: process.cwd(), model,
+  const session = new DirectCodexSession({ command: process.execPath, args: [fixture, scenario], cwd: process.cwd(), model, goalStepMs: 200,
     timeoutMs: ["hang", "missing-interrupt"].includes(scenario) ? 1000 : 3000, env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } });
   sessions.push(session); return session;
 }
@@ -237,4 +237,61 @@ it("keeps the agent when something that listens to it fails", async () => {
 
 it("says a timeout is a timeout", async () => {
   await expect(create("hang").start("native-thread")).rejects.toBeInstanceOf(AgentTimeoutError);
+});
+
+const goalEvents = (session: DirectCodexSession) => {
+  const goals: string[] = []; const output: string[] = [];
+  session.on("goal", (goal) => goals.push(goal.status)); session.on("text", (event) => output.push(event.text));
+  return { goals, output };
+};
+
+it("keeps one turn open across every step Codex takes toward a goal", async () => {
+  const session = create("goal"); await session.start();
+  const { goals, output } = goalEvents(session);
+  expect(await session.prompt("Work toward it", { objective: "The tests pass" })).toEqual({ stopReason: "end_turn" });
+  expect(output.join("")).toBe("Step 1. Step 2. Step 3. ");
+  expect(goals).toEqual(["active", "complete"]);
+  // An ordinary message afterwards is an ordinary turn.
+  expect(session.busy).toBe(false);
+});
+
+it("reports a goal Codex could not reach as blocked", async () => {
+  const session = create("goal-blocked"); await session.start();
+  const { goals } = goalEvents(session);
+  await session.prompt("Work toward it", { objective: "The tests pass" });
+  expect(goals).toEqual(["active", "blocked"]);
+});
+
+it("pauses the goal before stopping its step, so none follows", async () => {
+  const session = create("goal-wait"); await session.start();
+  const { goals } = goalEvents(session);
+  const turn = session.prompt("Work toward it", { objective: "The tests pass" });
+  await vi.waitFor(() => expect(goals).toEqual(["active"]));
+  await session.cancel();
+  expect(await turn).toEqual({ stopReason: "cancelled" });
+  expect(goals).toEqual(["active", "paused"]);
+  expect(session.running).toBe(true);
+});
+
+it("ends the turn, and pauses the goal, when Codex starts nothing more", async () => {
+  const session = create("goal-idle"); await session.start();
+  const { goals, output } = goalEvents(session);
+  expect(await session.prompt("Work toward it", { objective: "The tests pass" })).toEqual({ stopReason: "end_turn" });
+  expect(output.join("")).toBe("Step 1. ");
+  expect(goals).toEqual(["active", "paused"]);
+});
+
+it("stops a goal turn Codex starts on its own when a conversation is loaded", async () => {
+  const session = create("goal-active"); await session.start("native-thread");
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const { output } = goalEvents(session);
+  await session.prompt("Something else");
+  expect(output.join("")).toBe("Hello model-one");
+});
+
+it("says so when this Codex keeps no goals, and still takes ordinary messages", async () => {
+  const session = create("no-goals"); await session.start("native-thread");
+  await expect(session.prompt("Work toward it", { objective: "The tests pass" })).rejects.toThrow("Update Codex");
+  await session.clearGoal();
+  expect(await session.prompt("Hello")).toEqual({ stopReason: "end_turn" });
 });

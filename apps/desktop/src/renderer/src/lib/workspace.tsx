@@ -296,6 +296,8 @@ export interface WorkspaceValue {
   goBack: () => void;
   goForward: () => void;
   send: () => Promise<boolean>;
+  /** Pick the conversation's goal up again, leaving whatever is in the message field. */
+  resumeGoal: () => Promise<boolean>;
   /** Send the draft into the running turn as a steer, or queue it, whatever Settings says follow-ups do. */
   sendFollowUp: (how: "steer" | "queue") => Promise<boolean>;
   runAgentCommand: (name: string, input?: string) => Promise<boolean>;
@@ -3341,6 +3343,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       setDraftApproval,
       sendAndContinue,
       setAgentCommandsOpen,
+      resumeGoal: () => send(false, "/goal resume"),
       runAgentCommand: async (name, input = "") => {
         if (api.isDesktop === false) { setNotice("Agent commands can only be sent from the desktop app."); return false; }
         const commands = sessionId ? harnessStatuses[sessionId]?.parsed?.availableCommands : undefined;

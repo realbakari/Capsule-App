@@ -105,7 +105,7 @@ const READ_SET = new Set<string>(READ_CHANNELS);
 // Paired conversation control is not desktop administration or a generic shell.
 export const CONTROL_CHANNELS = [
   // A side chat is a conversation nobody has to keep. Ending one can delete nothing else.
-  "startSideChat", "endSideChat",
+  "startSideChat", "endSideChat", "clearSessionGoal",
   "createSession", "sendMessage", "stopRun", "resolveApproval", "answerAgentQuestion",
   // Stop for an agent that ignores Stop: it ends that turn's agent, and only a turn that is running.
   "forceStopRun",

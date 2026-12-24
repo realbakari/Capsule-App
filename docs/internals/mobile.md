@@ -360,6 +360,8 @@ Rules the code keeps:
 - **Streaming replies.** `LiveReply` redraws about twelve times a second.
   `StreamedMarkdown` keeps the blocks before the last blank line and parses only
   what follows; nothing unfinished goes into the Markdown or code caches.
+- **Goals.** `GoalStrip` shows the thread's goal over the message field from
+  the state the host sends; Resume and Clear need a control pairing.
 - **Uploads.** The host remembers uploaded files only while it runs.
   `Uploads.send` recognises its refusal, uploads the kept data again and
   resends once. The refusal comes before anything is recorded.

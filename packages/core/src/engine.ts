@@ -20,7 +20,9 @@ import { recentSessionSightings, repositoryRoot, suggestProjects, SUGGESTION_WIN
 import { Handoff } from "./handoff.js";
 import { SideChats } from "./side-chats.js";
 import { ThreadPauses } from "./thread-pause.js";
+import { Goals } from "./goals.js";
 import { TemporaryThreads } from "./temporary-threads.js";
+import { goalCommand, type ReportedGoal } from "@capsule/shared";
 import { handoffContext, isSideChat, type HandoffInput, type ImportListing, type ImportSessionInput, type SuggestedProject } from "@capsule/shared";
 import type { CommandResult, DiagnosticsResult } from "@capsule/shared";
 import { COMPOSER_COMMAND_TIMEOUT_MS, DIAGNOSTICS_TIMEOUT_MS, findCheckCommand, runContextCommand } from "./context-commands.js";
@@ -660,6 +662,7 @@ export class CapsuleEngine {
   private readonly historyImport: HistoryImport;
   private readonly handoff: Handoff;
   private readonly pauses: ThreadPauses;
+  private readonly goals: Goals;
   private readonly temporary: TemporaryThreads;
   private readonly sideChats: SideChats;
 
@@ -744,6 +747,26 @@ export class CapsuleEngine {
     this.sideChats = new SideChats({
       repos: this.repos, assertWorkAllowed: () => this.assertWorkAllowed(), requireProject: (id) => this.requireProject(id),
       deleteSession: (id) => this.deleteSession(id), emit: emitState, log: (message) => this.log(message),
+    });
+    this.goals = new Goals({
+      repos: this.repos,
+      route: (session, agent) => {
+        const id = agent ?? session.harnessId;
+        const harnessId = isHarnessId(id) ? id : undefined;
+        const direct = session.openclawSessionKey && session.harnessId === harnessId ? isDirectSessionKey(session.openclawSessionKey) : this.useDirectMode(harnessId);
+        return { harnessId, harnessName: harnessId ? presetFor(harnessId)?.name : undefined, runtime: this.usingMock ? "mock" : direct ? "direct" : "gateway" };
+      },
+      agentCommands: (session) => this.direct.commandNames(session.openclawSessionKey ?? ""),
+      release: async (session) => {
+        const key = session.openclawSessionKey;
+        if (this.usingMock) return true;
+        if (!key || !isDirectSessionKey(key) || !this.direct.isRunning(key)) return false;
+        await this.direct.clearGoal(key);
+        return true;
+      },
+      stop: (runId) => this.stopRun(runId),
+      changed: () => this.events.emit("state", { command: "sessions-updated" }),
+      record: (runId, message, data) => { this.appendEvent(runId, "goal", message, data); },
     });
     this.pauses = new ThreadPauses({
       repos: this.repos,
@@ -2350,6 +2373,11 @@ export class CapsuleEngine {
     return this.sideChats.of(sessionId);
   }
 
+  clearSessionGoal(sessionId: string): Promise<void> {
+    this.requireSession(sessionId);
+    return this.goals.clear(sessionId);
+  }
+
   startSideChat(sessionId: string): Session {
     return this.sideChats.start(sessionId);
   }
@@ -2935,6 +2963,10 @@ export class CapsuleEngine {
     let session = this.requireSession(input.sessionId);
     if (session.openclawSessionKey) this.ignoredReplySessions.delete(session.openclawSessionKey);
     const project = this.requireProject(session.projectId);
+    const goal = this.commandCall(input.content, project) ? undefined : this.goals.fromMessage(session, {
+      content: input.content, attachments: input.attachments, skillId: input.skillId, turnMode: session.turnMode,
+      harnessId: this.resolveHarnessId(session, project, input.agentId, input.mode ?? session.mode),
+    });
     // Before anything is recorded: a blocked prompt, perhaps one holding a secret, never enters the thread.
     this.hookFollowUps.sent(session.id, input.content);
     const hookContext = await this.submitPromptHooks(session, project, input.content);
@@ -2948,7 +2980,9 @@ export class CapsuleEngine {
     const priorRuns = this.repos.listRuns(session.id);
     const firstTurn = priorRuns.length === 0;
     // A run gets its contract once the agent is ready, so none means no earlier turn reached it.
-    const reachedAgentBefore = priorRuns.some((run) => run.contractId);
+    const goalOnly = (run: Pick<Run, "agentId" | "prompt">) => run.agentId === "claude" && Boolean(goalCommand(run.prompt));
+    // Claude takes a goal as a message that is nothing else, so what goes with a first message waits for the next.
+    const reachedAgentBefore = priorRuns.some((run) => run.contractId && !goalOnly(run));
     const commandProblems: string[] = [];
     /*
      * A command's profile starts the conversation the way picking that
@@ -2998,7 +3032,7 @@ export class CapsuleEngine {
       agentId,
       mode,
       ...((title === "New conversation" || isSideChat(session)) && this.repos.firstUserTitleSeed(session.id) === undefined
-        ? { title: titleFromPrompt(input.content.trim() || attachments[0]?.name || "New conversation") } : {}),
+        ? { title: titleFromPrompt(goal?.objective ?? (input.content.trim() || attachments[0]?.name || "New conversation")) } : {}),
     });
     // A new turn is what ends Redo for the restores before it.
     await this.branching.discard(session.id);
@@ -3106,6 +3140,8 @@ export class CapsuleEngine {
       if (halted) return halted;
       run.workingDirectory = this.cwdFor(session, project);
       this.repos.updateRun(run);
+      // Setting a goal replaces whatever the agent still held.
+      if (!goal) await this.goals.settle(session.id);
       if (!this.usingMock && !isAcpSessionKey(session.openclawSessionKey)) {
         // Sending anyway would reach the Gateway's default agent instead of this one.
         this.log(`${harnessId} has no agent session key; refusing to send to the Gateway's default agent.`);
@@ -3121,12 +3157,16 @@ export class CapsuleEngine {
     await baseline;
     if (run.workingDirectory !== startingCwd) await this.captureTurnBaseline(run, session);
 
-    if (hookContext.length) {
+    const goalAlone = Boolean(goal) && !this.usingMock && session.harnessId === "claude";
+    if (goalAlone && hookContext.length) {
+      this.appendEvent(run.id, "hook.context", "Context added by a PromptSubmit hook was left out: Claude takes a goal on its own.", { context: hookContext });
+    } else if (hookContext.length) {
       runtimePrompt = `${runtimePrompt}\n\n${hookContext.join("\n\n")}`;
       this.appendEvent(run.id, "hook.context", "Context added by a PromptSubmit hook", { context: hookContext });
     }
 
-    if (!reachedAgentBefore) {
+    if (goal && !goalAlone) runtimePrompt = `Work toward this goal until it is met. It is already set for this conversation, so do not set it again.\n\n${goal.objective}`;
+    if (!reachedAgentBefore && !goalAlone) {
       const standing = await this.firstTurnStanding(session, project, run.id);
       if (standing) runtimePrompt = `${standing}\n\n${runtimePrompt}`;
     }
@@ -3263,7 +3303,7 @@ export class CapsuleEngine {
       ...(session.permissionProfile
         ? { permissionProfile: session.permissionProfile as HarnessPermissionProfile }
         : {}),
-      content: (carried.instruction ? planPrompt : (text: string) => text)(carriedHistory + applyAgentInstructionHints(runtimePrompt + skillInstruction, settings)),
+      content: goal && (goalAlone || this.usingMock) ? `/goal ${goal.objective}` : (carried.instruction ? planPrompt : (text: string) => text)(carriedHistory + applyAgentInstructionHints(runtimePrompt + skillInstruction, settings)),
       attachments,
       turnMode,
       sessionId: this.usingMock ? session.id : (session.openclawSessionKey ?? session.id),
@@ -3286,7 +3326,7 @@ export class CapsuleEngine {
         .then((blocks) => {
           const currentRun = this.repos.getRun(run.id);
           if (!currentRun || !["running", "waiting", "approval_required"].includes(currentRun.status)) throw new Error("The turn stopped before its attachments were sent.");
-          return this.direct.send(key, attachments.length ? blocks : runtimeMessage.content);
+          return this.direct.send(key, attachments.length ? blocks : runtimeMessage.content, goal);
         })
         .then((result) => {
           // The turn went through; a note that could not be saved does not make it a failure.
@@ -4420,6 +4460,10 @@ export class CapsuleEngine {
         if (session) this.events.emit("state", { command: "harness-configuration", sessionId: session.id });
         return;
       }
+      if (payload.type === "goal") {
+        if (session) this.goals.report(session.id, payload.goal, this.repos.findReplyRun(session.id));
+        return;
+      }
       if (payload.type === "wake") { this.recordWake(session, payload.wake); return; }
       const run = session && this.repos.findReplyRun(session.id);
       if (!run) { if (payload.type === "permission") payload.request.cancel(); return; }
@@ -4940,6 +4984,10 @@ export class CapsuleEngine {
         stop();
         return;
       }
+    }
+    if (event.type === "goal" && this.usingMock) {
+      this.goals.report(run.sessionId, event.data?.goal as ReportedGoal, run);
+      return;
     }
     const mapped: RunEvent = compactRunEvent({
       ...event,

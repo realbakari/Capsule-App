@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 
-import type { AcpModelCatalog, DelegationDetails, ApprovalToolDetails, AgentCapabilityReport, ReportedContextUsage, ReportedTurnUsage, AgentPromptBlock, AgentCommand, RunTask } from "@capsule/shared";
+import type { AcpModelCatalog, DelegationDetails, ApprovalToolDetails, AgentCapabilityReport, ReportedContextUsage, ReportedTurnUsage, AgentPromptBlock, AgentCommand, ReportedGoal, RunTask } from "@capsule/shared";
 import { readAgentCapabilities, readReportedTurnUsage, type ToolActivityDetails } from "@capsule/shared";
 import { AcpRpcError, AgentTimeoutError, authRequiredOr, busyOr, readCliError } from "./errors.js";
 import { FrameReader, MAX_FRAME_BYTES, type OversizedFrame } from "./frames.js";
@@ -74,6 +74,8 @@ export interface DirectAcpEvents {
   wake: (payload: { finished: Promise<{ stopReason?: string }>; detail?: string }) => void;
   /** The agent summarised its own context to keep going. ACP has no such update, so only native transports emit it. */
   compaction: (payload: { trigger: "auto" | "manual"; tokensBefore?: number }) => void;
+  /** How the agent's goal stands now. Only agents that keep one emit it. */
+  goal: (payload: ReportedGoal) => void;
   /** The process ended. */
   exit: (payload: { code: number | null; stderr: string }) => void;
 }

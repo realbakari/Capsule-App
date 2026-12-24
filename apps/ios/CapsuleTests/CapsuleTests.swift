@@ -748,6 +748,34 @@ struct QuestionTests {
 
 @Suite("Goals")
 struct GoalTests {
+    @Test func aGoalFromTheComputerReadsAsItStands() throws {
+        let json = #"{"id":"t","projectId":"p","title":"T","createdAt":"1","updatedAt":"2","goal":{"objective":"Tests pass","status":"usage-limited","checks":2,"setAt":"1","updatedAt":"2"}}"#
+        let goal = try #require(try JSONDecoder().decode(ChatThread.self, from: Data(json.utf8)).shownGoal)
+        #expect(goal.status == .usageLimited)
+        #expect(goal.canResume(working: false))
+        #expect(!goal.canResume(working: true))
+        // A status from a newer Capsule must not lose the whole conversation.
+        let newer = try JSONDecoder().decode(ChatThread.self, from: Data(json.replacingOccurrences(of: "usage-limited", with: "dreaming").utf8))
+        #expect(newer.goal?.status == .unknown)
+        let cleared = try JSONDecoder().decode(ChatThread.self, from: Data(json.replacingOccurrences(of: #""checks":2"#, with: #""forget":true"#).utf8))
+        #expect(cleared.shownGoal == nil)
+    }
+
+    @Test func anInterruptedGoalDoesNotClaimToBeWorking() {
+        let goal = ThreadGoal(objective: "Tests pass", status: .active)
+        #expect(goal.label(working: true) != goal.label(working: false))
+        #expect(goal.label(working: false) == ThreadGoal(objective: "", status: .paused).label(working: false))
+        #expect(goal.canResume(working: false))
+        #expect(!ThreadGoal(objective: "", status: .complete).canResume(working: false))
+    }
+
+    @Test func messagesAboutTheGoalAreShownAsThat() {
+        #expect(ThreadGoal.prompt("/goal the tests pass") == .set("the tests pass"))
+        #expect(ThreadGoal.prompt("/goal resume") == .resumed)
+        #expect(ThreadGoal.prompt("/goals are nice") == nil)
+        #expect(ThreadGoal.prompt("the /goal is near") == nil)
+        #expect(ThreadGoal.prompt("/goal") == nil)
+    }
 }
 
 @Suite("Notices")

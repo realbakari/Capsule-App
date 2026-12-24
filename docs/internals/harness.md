@@ -763,6 +763,34 @@ and starts with the matching mode model. The IPC channel `setSessionTurnMode` is
 a control channel like `sendMessage`: a paired viewer with conversation control
 may switch, a read-only viewer may not.
 
+## Goals
+
+A goal is the agent's own loop. Capsule sets it, shows it and makes sure nothing
+keeps working once the turn has ended. `Session.goal` holds what the agent last
+reported; `packages/core/src/goals.ts` owns it and `@capsule/shared/goals.ts` holds the
+command, the limits and the words.
+
+| Harness and route | How it is set | How it stands |
+|---|---|---|
+| Codex, direct | `thread/goal/set` around `turn/start`. Codex's own steps are held in one Capsule turn. | `thread/goal/updated` notifications |
+| Claude Code, direct | `/goal <objective>` as a message that is nothing else | The outcome Claude writes to its saved conversation. A turn that ends without one reads as ended, never as met. |
+| Any agent, Gateway | Refused with a reason | Not available |
+| Other direct agents | Refused, unless the agent reports a `/goal` of its own; then it is an ordinary message | Not shown |
+| Demo runtime | Two made-up checks, then met. `[blocked]` in the goal ends it blocked. | Labelled as mock |
+
+- The agent holds an active goal only while a Capsule goal turn runs. Claude's is
+  taken back before the turn ends, Codex's is paused before an interrupt, and a
+  Codex session that resumes with an active goal is paused before it can start a step
+  nobody asked for.
+- `active` with no running turn means the turn was interrupted, and reads as paused.
+- `goal.forget` marks one cleared while its agent wasn't running. It is not shown, and
+  the agent is told before its next message.
+- Goal turns are not continued after a restart and do not release queued follow-ups
+  between steps.
+- Claude refuses a goal while a handoff or replay is waiting, because the goal must be
+  the whole message.
+- `clearSessionGoal` is a control channel, like `sendMessage`.
+
 ## Installing and signing in agents
 
 **Store.** `AGENT_PACKAGE_SOURCES` (`@capsule/shared/agent-setup.ts`) is the

@@ -1,0 +1,46 @@
+/* The goal, over the message field: the same card as the task list, one line until it is opened. */
+.goal-row {
+  position: relative;
+  z-index: 1;
+  max-width: var(--chat-max);
+  margin: 0 auto 0.55rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--control-radius);
+  background: var(--surface-0);
+  font-size: var(--text-xs);
+}
+.goal-line { display: flex; align-items: center; gap: 0.15rem; min-width: 0; padding-right: 0.35rem; }
+.goal-toggle {
+  display: flex; flex: 1; align-items: center; gap: 0.45rem;
+  min-width: 0; padding: 0.5rem 0.35rem 0.5rem 0.7rem;
+  border: 0; border-radius: var(--control-radius); background: transparent;
+  color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.goal-toggle > svg { flex: none; color: var(--text-muted); }
+.goal-toggle > svg.open { transform: rotate(90deg); }
+.goal-status { flex: none; color: var(--text-muted); }
+.goal-objective { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+.goal-whole { font-weight: 550; }
+.goal-checks { flex: none; color: var(--text-faint); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; }
+.goal-action, .goal-clear {
+  flex: none; min-height: 1.65rem; padding: 0.2rem 0.55rem;
+  border: 0; border-radius: var(--radius-sm); background: transparent;
+  color: var(--text-muted); font: inherit; cursor: pointer;
+}
+.goal-clear { display: grid; place-items: center; width: 1.65rem; padding: 0; }
+.goal-action:hover, .goal-clear:hover { background: var(--bg-hover); color: var(--text); }
+:is(.goal-toggle, .goal-action, .goal-clear):focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); }
+.goal-details { max-height: 12rem; overflow: auto; padding: 0 0.85rem 0.6rem 2.05rem; overscroll-behavior: contain; }
+.goal-details p { margin: 0; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.goal-details p + p { margin-top: 0.35rem; }
+.goal-last-check { color: var(--text-muted); }
+.goal-row[data-status="complete"] .goal-toggle > svg:first-child, .goal-row[data-status="complete"] .goal-status { color: var(--green); }
+.goal-row[data-status="blocked"] .goal-status { color: var(--red); }
+
+/* The message that set it. */
+.goal-prompt { display: flex; flex-direction: column; align-items: flex-end; }
+.goal-prompt-label { display: flex; align-items: center; gap: 0.35rem; margin: 0 0.15rem 0.3rem; color: var(--text-muted); font-size: var(--text-xs); }
+
+@media (max-width: 34rem) {
+  .goal-checks { display: none; }
+}

@@ -23,7 +23,7 @@ export async function hasSavedSession(id: string, cwd: string, env: NodeJS.Proce
   return hasTranscript(path.join(folder, "projects"), id, cwd);
 }
 
-function configFolder(env: NodeJS.ProcessEnv, cwd: string): string {
+export function configFolder(env: NodeJS.ProcessEnv, cwd: string): string {
   const home = env[process.platform === "win32" ? "USERPROFILE" : "HOME"] || homedir();
   return path.resolve(cwd, env.CLAUDE_CONFIG_DIR ?? path.join(home, ".claude"));
 }

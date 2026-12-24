@@ -2,6 +2,7 @@ import { EventEmitter } from "node:events";
 import { DEFAULT_AGENTS } from "@capsule/agents";
 import {
   createId,
+  goalCommand,
   nowIso,
   type Agent,
   type AgentMessage,
@@ -10,6 +11,7 @@ import {
   type ChannelBinding,
   type CreateSessionInputRuntime,
   type MockScenario,
+  type ReportedGoal,
   type Run,
   type RunEvent,
   type RunEventHandler,
@@ -38,6 +40,8 @@ export class MockAgentRuntime implements AgentRuntime {
   private readonly sessions = new Map<string, Session>();
   private readonly approvals = new Map<string, ApprovalRequest>();
   private workspace?: string;
+  /** Stopped goal runs, so their steps end with them. */
+  private readonly cancelled = new Set<string>();
 
   setWorkspace(directory?: string): void {
     this.workspace = directory;
@@ -126,6 +130,7 @@ export class MockAgentRuntime implements AgentRuntime {
   }
 
   async cancelRun(runId: string): Promise<void> {
+    this.cancelled.add(runId);
     this.emit(runId, "lifecycle", "Run cancelled", { status: "cancelled" });
   }
 
@@ -169,6 +174,7 @@ export class MockAgentRuntime implements AgentRuntime {
   }
 
   private detectScenario(content: string): MockScenario {
+    if (goalCommand(content)) return "goal";
     const lower = content.toLowerCase();
     if (lower.includes("[fail]")) return "failed_run";
     if (lower.includes("[approval]")) return "approval_required";
@@ -195,7 +201,7 @@ export class MockAgentRuntime implements AgentRuntime {
   }
 
   /** A realistic run of reads, commands and edits with file paths, one failing, slow enough to watch. */
-  private async simulateToolRun(runId: string): Promise<void> {
+  private async simulateToolRun(runId: string, stopped: () => boolean = () => false, round = 0): Promise<void> {
     const steps: Array<{ kind: string; title: string; path?: string; command?: string; fails?: boolean }> = [
       { kind: "read", title: "Read README.md", path: "README.md" },
       { kind: "read", title: "Read package.json", path: "package.json" },
@@ -206,7 +212,8 @@ export class MockAgentRuntime implements AgentRuntime {
       { kind: "edit", title: "Edit README.md", path: "README.md" },
     ];
     for (const [index, step] of steps.entries()) {
-      const toolCallId = `mock-tool-${index}`;
+      if (stopped()) return;
+      const toolCallId = `mock-tool-${round * steps.length + index}`;
       const base = {
         toolCallId, kind: step.kind, title: step.title,
         ...(step.path ? { locations: [{ path: step.path }], rawInput: { path: step.path } } : { rawInput: { command: step.command } }),
@@ -215,6 +222,26 @@ export class MockAgentRuntime implements AgentRuntime {
       await sleep(700);
       this.emit(runId, "tool", step.title, { ...base, status: step.fails ? "failed" : "completed", ...(step.command ? { rawOutput: step.fails ? "1 test failed" : "" } : {}) });
     }
+  }
+
+  /** A goal checked twice before it is met, or given up on when it holds [blocked]. */
+  private async simulateGoal(run: Run): Promise<void> {
+    const command = goalCommand(run.prompt);
+    const objective = command?.type === "set" ? command.objective : "";
+    const report = (goal: Omit<ReportedGoal, "objective">) => this.emit(run.id, "goal", "Goal", { goal: { objective, ...goal } });
+    const stopped = () => this.cancelled.has(run.id);
+    report({ status: "active" });
+    const checks = ["2 tests still fail.", "The date test still fails on a leap day."];
+    for (const [index, lastCheck] of checks.entries()) {
+      await this.simulateToolRun(run.id, stopped, index);
+      if (stopped()) break;
+      report({ status: "active", checks: index + 1, lastCheck });
+    }
+    const checked = { checks: checks.length, lastCheck: checks.at(-1)! };
+    if (stopped()) { this.cancelled.delete(run.id); return; }
+    if (objective.toLowerCase().includes("[blocked]")) report({ status: "blocked", checks: checks.length, lastCheck: "The test server can't be reached from here." });
+    else report({ status: "complete", ...checked, lastCheck: "All 48 tests pass." });
+    await this.finishSuccess(run.id, "Mock runtime. Nothing was edited; the steps and checks above are made up.");
   }
 
   private async simulate(run: Run, scenario: MockScenario, planning = false): Promise<void> {
@@ -281,6 +308,8 @@ export class MockAgentRuntime implements AgentRuntime {
       });
       return;
     }
+
+    if (scenario === "goal") { await this.simulateGoal(run); return; }
 
     if (scenario === "tool_run") {
       await this.simulateToolRun(run.id);

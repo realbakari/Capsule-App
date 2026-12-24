@@ -872,6 +872,30 @@ The summary is written from the transcript rather than asked of the agent, so
 it works for every agent, on direct mode and through the Gateway, and whether
 or not the agent is still running. It costs no turn.
 
+## Setting a goal
+
+Type `/goal` and what should be true when the work is done, such as
+`/goal every date test passes`. The agent works, checks its own result against the
+goal and starts its next step until the goal is met. Claude Code and Codex keep
+goals when they run on this computer.
+
+The goal sits above the message field with how it stands. Click it to read the
+whole goal and what the last check said. The checks are also in the turn's work
+log.
+
+- **Stop** pauses the goal. **Resume** picks it up again, and so does `/goal resume`.
+- **Edit** puts the goal back in the message field so you can change it and send it.
+- **✕** clears it. While the agent works, that also stops the turn.
+- **Goal met** is the agent's own verdict, so look at the work before you rely on
+  it. **Blocked** shows why the agent gave up.
+- If Capsule quits during the work, the goal is paused and nothing continues on
+  its own.
+
+A goal uses your plan for as long as it runs, and can run for a long time. Be exact
+about the finish line: a test that passes is easier to check than "make it better".
+A goal is text only, up to 4,000 characters, and needs Act rather than Plan. The
+next ordinary message puts a met goal away.
+
 ## Asking beside a conversation
 
 A side chat answers a quick question about the work without adding to it or

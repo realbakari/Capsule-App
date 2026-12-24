@@ -7,6 +7,7 @@ import { query, type Query, type ModelInfo, type SDKMessage, type SDKResultMessa
 import { spawnCommand, stopChild } from "@capsule/process";
 import { AgentAuthRequiredError, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
 import { readToolQuestions, toolAnswerPayload, type AgentQuestionAnswers, readPlanEntries, readReportedContextUsage, readReportedTurnUsage, readToolActivityDetails, type AcpModelCatalog, type AgentCapabilityReport, type AgentCommand, type AgentPromptBlock, type ReportedContextUsage } from "@capsule/shared";
+import { confirmsGoal, goalProgress, localReply, reportedGoal, savedOutcome, type ClaudeGoal } from "./goal.js";
 import { ClaudeInput } from "./input.js";
 import { isClaudeEffort, isClaudePermission, isClaudeTurnMode, MODE_CHOICES, permissionChoices, type ClaudeTurnMode } from "./configuration.js";
 import { claudeMcpServers } from "./mcp.js";
@@ -34,6 +35,10 @@ type Turn = {
   clears?: boolean;
   /** The session this turn began in, when Claude has moved to another since. */
   movedFrom?: string;
+  /** The goal this turn lasts as long as. */
+  goal?: ClaudeGoal;
+  /** Claude confirmed the goal, so it holds it until it is met or taken back. */
+  goalSet?: boolean;
 };
 
 /** The SDK owns the protocol; the installed CLI owns authentication, tools and execution. */
@@ -64,6 +69,8 @@ export class DirectClaudeSession implements DirectAgentSession {
   /** Tasks Claude runs between turns, by its own ids. */
   private readonly background = new Set<string>();
   private setting = false;
+  /** The `/goal clear` in flight, and what Claude said to it. */
+  private clearing?: { uuid: string; reply?: string; done(): void };
   /** Claude discarded the conversation; the next new id it reports is this session's. */
   private reset = false;
   private stderr = "";
@@ -185,10 +192,11 @@ export class DirectClaudeSession implements DirectAgentSession {
     } finally { this.setting = false; this.emitter.emit("configuration"); }
   }
 
-  async prompt(input: string | AgentPromptBlock[]): Promise<{ stopReason?: string }> {
+  async prompt(input: string | AgentPromptBlock[], goal?: { objective: string }): Promise<{ stopReason?: string }> {
     if (!this.running || !this.nativeId) throw new Error("This agent session is not running.");
     if (this.turn || this.setting) throw new Error("This agent already has an active operation.");
-    const content: SDKUserMessage["message"]["content"] = typeof input === "string" ? input : input.map((block) => {
+    // Claude Code takes a goal only as a message that is nothing else.
+    const content: SDKUserMessage["message"]["content"] = goal ? `/goal ${goal.objective}` : typeof input === "string" ? input : input.map((block) => {
       if (block.type === "text") return { type: "text", text: block.text };
       if (block.type === "resource" && "text" in block.resource) return { type: "text", text: `${block.resource.uri}\n${block.resource.text}` };
       if (block.type === "image" && (block.mimeType === "image/png" || block.mimeType === "image/jpeg" || block.mimeType === "image/gif" || block.mimeType === "image/webp")) return { type: "image", source: { type: "base64", media_type: block.mimeType, data: block.data } };
@@ -203,10 +211,48 @@ export class DirectClaudeSession implements DirectAgentSession {
       let settle!: () => void;
       const finished = new Promise<void>((done) => { settle = done; });
       const uuid = randomUUID();
-      this.turn = { uuid, resolve, reject, finished, settle, cancelling: false, hasText: false, handed: new Set(), clears: CLEARS.test(typeof input === "string" ? input : input.find((block) => block.type === "text")?.text ?? "") };
+      this.turn = { uuid, resolve, reject, finished, settle, cancelling: false, hasText: false, handed: new Set(), ...(goal ? { goal: { objective: goal.objective, setAt: Date.now(), checks: 0 } } : {}), clears: CLEARS.test(typeof input === "string" ? input : input.find((block) => block.type === "text")?.text ?? "") };
       try { this.input.push({ type: "user", uuid, session_id: this.nativeId, parent_tool_use_id: null, origin: { kind: "human" }, message: { role: "user", content } }); }
       catch (error) { this.finish(error instanceof Error ? error : new Error(String(error))); }
     });
+  }
+
+  /**
+   * Claude keeps a goal until it is met, so a stopped one would come back to
+   * life with the next message. Capsule takes it back when its turn ends.
+   */
+  private async takeGoalBack(): Promise<string | undefined> {
+    const uuid = randomUUID();
+    let done!: () => void;
+    const answered = new Promise<void>((resolve) => { done = resolve; });
+    const clearing: NonNullable<DirectClaudeSession["clearing"]> = { uuid, done };
+    this.clearing = clearing;
+    try {
+      this.input.push({ type: "user", uuid, session_id: this.nativeId, parent_tool_use_id: null, origin: { kind: "human" }, message: { role: "user", content: "/goal clear" } });
+      await this.control(answered);
+      return clearing.reply;
+    } finally { this.clearing = undefined; }
+  }
+
+  async clearGoal(): Promise<void> {
+    if (!this.running) return;
+    if (this.turn || this.setting) throw new Error("Stop this turn before clearing its goal.");
+    // Held as busy, so no message goes in between.
+    this.setting = true;
+    try { await this.takeGoalBack(); } finally { this.setting = false; }
+  }
+
+  /** How the goal stands now that Claude has stopped, leaving Claude without it either way. */
+  private async settleGoal(turn: Turn): Promise<void> {
+    const goal = turn.goal!;
+    if (!turn.goalSet || this.closed) return;
+    if (goal.dropped) { this.emitter.emit("goal", reportedGoal(goal, "blocked", goal.dropped)); return; }
+    const reply = await this.takeGoalBack();
+    // Claude still had it: the turn ended first, by Stop or because Claude chose to wait.
+    if (reply?.startsWith("Goal cleared: ")) { this.emitter.emit("goal", reportedGoal(goal, "paused")); return; }
+    const outcome = this.nativeId ? await savedOutcome(goal, this.nativeId, this.options.cwd ?? process.cwd(), this.options.env ?? process.env) : undefined;
+    if (!outcome) this.emitter.emit("goal", reportedGoal(goal, turn.cancelling ? "paused" : "ended"));
+    else this.emitter.emit("goal", reportedGoal(goal, outcome.met ? "complete" : "blocked", outcome.reason));
   }
 
   cancel(): Promise<void> {
@@ -267,6 +313,14 @@ export class DirectClaudeSession implements DirectAgentSession {
   }
   private receive(message: SDKMessage): void {
     if (this.closed) return;
+    if (this.clearing) {
+      this.clearing.reply = localReply(message) ?? this.clearing.reply;
+      if (message.type === "result") {
+        const echoed = message.user_message_uuids ?? (message.user_message_uuid ? [message.user_message_uuid] : []);
+        if (!echoed.length || echoed.includes(this.clearing.uuid)) { this.clearing.reply ??= message.subtype === "success" ? message.result : undefined; this.clearing.done(); }
+      }
+      if (message.type === "result" || message.type === "assistant" || message.type === "stream_event" || (message.type === "system" && message.subtype === "init")) return;
+    }
     // The reset may arrive after the new id it announces; that move is then already made.
     if (message.type === "conversation_reset" && !(this.turn?.clears && this.turn.movedFrom)) this.reset = true;
     if ("session_id" in message && message.session_id) this.follow(message.session_id);
@@ -303,6 +357,11 @@ export class DirectClaudeSession implements DirectAgentSession {
     const starts = (message.type === "stream_event" && message.event.type === "message_start") || message.type === "assistant";
     const turn = this.turn ?? (starts ? this.wake() : undefined);
     if (!turn) return;
+    if (turn.goal) {
+      if (confirmsGoal(message)) { turn.goalSet = true; this.emitter.emit("goal", reportedGoal(turn.goal, "active")); return; }
+      const progress = turn.goalSet ? goalProgress(turn.goal, message) : undefined;
+      if (progress) { turn.goal = progress; if (!progress.dropped) this.emitter.emit("goal", reportedGoal(progress, "active")); return; }
+    }
     if (message.type === "stream_event") {
       const event = message.event;
       if (event.type === "message_start") this.streamId = event.message.id;
@@ -347,14 +406,19 @@ export class DirectClaudeSession implements DirectAgentSession {
       const changed = context && JSON.stringify(context) !== JSON.stringify(this.context);
       if (changed) this.context = context;
       this.emitter.emit("usage", { turn: reported, ...(changed ? { context } : {}) });
-      if (turn.cancelling) this.finish(undefined, "cancelled");
-      else if (turn.planned) this.finish();
-      else if (turn.signedOut && (message.subtype !== "success" || message.is_error)) this.finish(new AgentAuthRequiredError(this.options.name ?? "Claude Code"));
-      else if (message.subtype !== "success" || message.is_error) this.finish(new Error(message.subtype === "success" ? message.result : message.errors.join("\n")));
-      else {
-        if (!turn.hasText && message.result) this.emitter.emit("text", { text: message.result, thought: false });
-        this.finish(undefined, message.stop_reason === "max_tokens" ? "max_tokens" : "end_turn");
-      }
+      const conclude = () => {
+        if (this.turn !== turn) return;
+        if (turn.cancelling) this.finish(undefined, "cancelled");
+        else if (turn.planned) this.finish();
+        else if (turn.signedOut && (message.subtype !== "success" || message.is_error)) this.finish(new AgentAuthRequiredError(this.options.name ?? "Claude Code"));
+        else if (message.subtype !== "success" || message.is_error) this.finish(new Error(message.subtype === "success" ? message.result : message.errors.join("\n")));
+        else {
+          if (!turn.hasText && message.result && !turn.goalSet) this.emitter.emit("text", { text: message.result, thought: false });
+          this.finish(undefined, message.stop_reason === "max_tokens" ? "max_tokens" : "end_turn");
+        }
+      };
+      if (turn.goal) void this.settleGoal(turn).catch(() => undefined).finally(conclude);
+      else conclude();
     }
   }
   /**

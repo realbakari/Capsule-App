@@ -74,7 +74,7 @@ export function remoteControlArgs(channel: string, args: unknown[], caller: Remo
     const name = str(args[1], channel, 1).replace(/[\\/:\0]/gu, "_").slice(0, 120).trim() || "Attachment";
     return [id(args[0], channel, 0), name, mimeType, data];
   }
-  if (["archiveSession", "restoreSession", "startSideChat", "endSideChat"].includes(channel)) return [id(args[0], channel, 0)];
+  if (["archiveSession", "restoreSession", "startSideChat", "endSideChat", "clearSessionGoal"].includes(channel)) return [id(args[0], channel, 0)];
   if (channel === "pinSession") {
     if (typeof args[1] !== "boolean") throw new Error("Pin or unpin a conversation.");
     return [id(args[0], channel, 0), args[1]];

@@ -29,6 +29,7 @@ import { runChatRecoveryRegressions } from "./chat-recovery-regressions";
 import { runShellRecoveryRegressions } from "./shell-recovery-regressions";
 import { runSidebarNavigationRegressions } from "./sidebar-navigation-regressions";
 import { runActivityRegressions, renderActivityPreview } from "./activity-regressions";
+import { runGoalRegressions } from "./goal-regressions";
 import { runSideChatRegressions } from "./side-chat-regressions";
 import { runNoticeRegressions } from "./notice-regressions";
 import { runFeatureReviewRegressions } from "./feature-review-regressions";
@@ -1645,6 +1646,7 @@ window.runRendererRegressions = async () => {
   phase("activity and startup");
   await runActivityRegressions(host);
   await runNoticeRegressions(host);
+  await runGoalRegressions(host, contextBase);
   await runSideChatRegressions(host, contextBase);
   await runFeatureReviewRegressions(host);
   await runToastRegressions(host);

@@ -63,6 +63,7 @@ export type MockScenario =
   | "buzz_message"
   | "tool_failure"
   | "tool_run"
+  | "goal"
   | "agent_question";
 
 export interface RuntimeStatus {
@@ -263,6 +264,8 @@ export interface Session {
   pullRequest?: import("./thread-pull-request.js").ThreadPullRequest;
   /** Set while a worktree thread is paused. Written on its own, never by a turn. */
   paused?: import("./thread-pause.js").ThreadPause;
+  /** What this conversation's agent keeps working toward. Written on its own, never by a turn. */
+  goal?: import("./goals.js").SessionGoal;
   /** The user's labels, canonical and sorted. Written on its own, never by a turn. */
   tags?: string[];
   /** Held in memory only: never written to the database, gone on quit unless kept. */

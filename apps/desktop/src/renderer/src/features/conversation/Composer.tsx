@@ -58,6 +58,7 @@ import { continueList } from "../../lib/list-continuation";
 import { typesIntoComposer } from "../../lib/type-to-composer";
 import { filesInFolder, relativeFolder } from "../../lib/changed-in-folder";
 import { ComposerTasks } from "./ComposerTasks";
+import { GoalRow } from "../goal/GoalRow";
 import { QueuedPrompts } from "./QueuedPrompts";
 import { recallablePrompts } from "../../lib/prompt-queue";
 import { distinctSkills, searchComposerSkills, skillCommand, skillSource } from "../../lib/composer-skills";
@@ -69,7 +70,7 @@ import { INSERT_COMMAND_EVENT, KEY_COMMAND_EVENT, isMac, shortcutLabel } from ".
 import { rankGrouped } from "../../lib/composer-rank";
 import { isNarrow } from "../../lib/narrow";
 import { tasksFromRunEvents } from "@capsule/shared";
-import { initPrompt, mentionSources, sideChatCommand, parseBangCommand, templateCommand, templateVariables, type PromptTemplate } from "@capsule/shared";
+import { goalCommand, goalUnavailable, initPrompt, mentionSources, sideChatCommand, parseBangCommand, templateCommand, templateVariables, type PromptTemplate } from "@capsule/shared";
 import { CONTEXT_ICONS, ContextChip, ContextPicker, PendingChip, TemplateForm, useContextResolver, type ContextPickerKind } from "./ComposerContext";
 import { detectInstructionFiles } from "../project/ProjectInstructions";
 import { carriesFileRow, fileRowMention, readFileRowDrag } from "../shell/file-row-actions";
@@ -91,6 +92,8 @@ function slashCommands(input: {
   plan?: { on: boolean; toggle: () => void };
   /** Absent where there is no conversation to ask beside, or nothing may be sent. */
   side?: boolean;
+  /** Absent when this agent keeps no goal Capsule can follow. */
+  goal?: boolean;
   /** Absent when the agent offers no compact command. */
   compact?: () => void;
   /** Absent when there is no project folder to write AGENTS.md into. */
@@ -106,6 +109,7 @@ function slashCommands(input: {
     { id: "model", label: "/model", detail: "Choose the agent, model and effort", run: input.chooseModel },
     ...(input.plan ? [{ id: "plan", label: "/plan", detail: input.plan.on ? "Turn off plan mode" : "Plan the next turn before changing files", run: input.plan.toggle }] : []),
     ...(input.side ? [{ id: "side", label: "/side", detail: "Ask a quick question beside the conversation", insert: "/side " }] : []),
+    ...(input.goal ? [{ id: "goal", label: "/goal", detail: "Keep working until something is true", insert: "/goal " }] : []),
     ...(input.compact ? [{ id: "compact", label: "/compact", detail: "Ask the agent to summarize its context into less", run: input.compact }] : []),
     { id: "stash", label: "/stash", detail: `Find saved drafts. ${isMac() ? "⌘S" : "Ctrl+S"} stashes the current draft` },
     ...input.templates.map(({ template, scope }) => ({
@@ -407,6 +411,7 @@ export function Composer({
   const installedSkills = useMemo(() => distinctSkills(skills), [skills]);
   const commands = workspace.commands?.list?.commands;
   const askOnTheSide = useAskOnTheSide();
+  const canSetGoal = !readOnlyViewer && !goalUnavailable({ harnessId: capabilityHarness?.id, harnessName: capabilityHarness?.name, runtime: planRoute });
   const canAskOnTheSide = !readOnlyViewer && !newThread;
   /* Only an agent Capsule runs directly reports its commands; the Gateway route shares no list. */
   const agentCommands = session?.openclawSessionKey?.startsWith("direct:acp:") && !readOnlyViewer ? harnessStatus?.parsed?.availableCommands : undefined;
@@ -432,6 +437,7 @@ export function Composer({
         chooseModel: () => { const reason = openComposerControl("model"); if (reason) workspace.setNotice(reason); },
         plan: readOnlyViewer ? undefined : { on: turnMode === "plan", toggle: toggleTurnMode },
         side: canAskOnTheSide,
+        goal: canSetGoal,
         compact: compactCommand && !readOnlyViewer ? () => void runAgentCommand(compactCommand) : undefined,
         init: projectId && folderPath ? () => void runInit() : undefined,
         templates,
@@ -532,6 +538,12 @@ export function Composer({
    * editing. Expanding can run shell on the desktop, so a paired device sends
    * it instead, and the desktop expands it as it would any command.
    */
+  async function clearGoal() {
+    if (!session) return;
+    try { await api.clearSessionGoal(session.id); }
+    catch (error) { workspace.setNotice(formatUserError(error)); }
+  }
+
   async function submit(continueToNew = false) {
     if (workspace.queuedEdit) { await workspace.saveQueuedEdit(); return; }
     // An @ source or ! command still running would be left behind by this send.
@@ -541,6 +553,15 @@ export function Composer({
     if (beside && !commands?.some((command) => draft.trim().split(/\s/u, 1)[0] === `/${command.name}`)) {
       if (attachments.length) { workspace.setNotice("A side chat takes text only. Remove the attachments, or send this in the conversation."); return; }
       if (askOnTheSide(beside.question, { send: true })) setDraft("");
+      return;
+    }
+    const goalAction = goalCommand(draft)?.type;
+    if ((goalAction === "show" || goalAction === "pause" || goalAction === "clear") && canSetGoal && !commands?.some((command) => command.name === "goal")) {
+      const held = session?.goal && !session.goal.forget;
+      if (!held || goalAction === "show") { workspace.setNotice(goalAction === "show" ? "Say what to reach, such as /goal the tests pass." : "This conversation has no goal."); return; }
+      setDraft("");
+      if (goalAction === "clear") await clearGoal();
+      else if (activeRun) await stopRun();
       return;
     }
     /* With two or more agents picked under Run on…, sending starts the comparison instead. */
@@ -866,6 +887,12 @@ export function Composer({
 
   return (
     <div ref={composerRef} data-keymap-context="composer" className={`composer composer-dock composer-overlay-corner-masks${busy ? " composer-dock--with-activity" : ""}${resting ? " composer--resting" : ""}`}>
+      {session?.goal ? <GoalRow sessionId={session.id} goal={session.goal} working={Boolean(activeRun)}
+        {...(readOnlyViewer ? {} : {
+          ...(activeRun ? {} : { onResume: () => void workspace.resumeGoal() }),
+          onEdit: () => { setDraft(`/goal ${session.goal!.objective}`); textareaRef.current?.focus(); },
+          onClear: () => void clearGoal(),
+        })} /> : null}
       <ComposerTasks tasks={tasks} running={Boolean(activeRun)} actions={planTasks ? <PlanHandoff compact /> : undefined} />
       <div
         className={`composer-glass${dropping ? " dropping" : ""}${resting ? " composer-glass--resting" : ""}`}

@@ -534,4 +534,10 @@ export const MIGRATIONS: Migration[] = [
     sql: `CREATE INDEX IF NOT EXISTS idx_runs_active ON runs(created_at DESC)
       WHERE status IN ('queued', 'running', 'waiting', 'approval_required');`,
   },
+  {
+    // What a conversation's agent keeps working toward, and how that stands.
+    version: 142,
+    sql: "",
+    run: (db) => addColumnIfMissing(db, "sessions", "goal", "TEXT"),
+  },
 ];

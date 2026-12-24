@@ -88,6 +88,9 @@ struct ComposerView: View {
             UndoToast(action: $removed, failed: { error = $0.localizedDescription })
             if workspace.mayControl {
                 VStack(spacing: 0) {
+                    if let goal = workspace.thread(model.threadID)?.shownGoal {
+                        GoalStrip(goal: goal, model: model, error: $model.sendError)
+                    }
                     if let live = model.liveRun, stopAsked?.runID == live.id { ignoredStopStrip(live) }
                     if !model.followUps.queue.isEmpty {
                         QueueStrip(model: model, error: $model.sendError, removed: offerBack)
@@ -164,6 +167,9 @@ struct ComposerView: View {
             guard workspace.canControl else { return }
             await loadSkills()
             commands = await workspace.agentCommands(threadID: model.threadID)
+            if workspace.canSetGoal(threadID: model.threadID), !commands.contains(where: { $0.name == "goal" }) {
+                commands.insert(AgentCommandInfo(name: "goal", description: String(localized: "Keep working until something is true")), at: 0)
+            }
         }
         .onChange(of: dictation.transcript) { _, heard in
             guard !heard.isEmpty else { return }

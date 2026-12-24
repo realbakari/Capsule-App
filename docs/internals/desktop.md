@@ -3719,6 +3719,15 @@ the inset reserved for window controls. A read-only viewer's composer says
 Agents buttons it cannot use. Sidebar rows show their agent's mark after the
 time, and Approval and Failed carry icons.
 
+## Goal row
+
+`GoalRow` sits over the message field, above the task list, in the same card. Closed
+it is one line: how the goal stands, the goal, the check count and its actions. Opened
+it shows the whole goal and the last check. A blocked goal shows why without being
+opened. Resume and Edit appear only when no turn runs; Stop stays in the composer.
+A read-only viewer sees the row without actions. The message that set the goal is
+labelled **Goal** and shown without its command; checks are work notes in the turn.
+
 ## Side chat
 
 A side chat is a temporary session whose `origin` is `{ kind: "side", sessionId }`.

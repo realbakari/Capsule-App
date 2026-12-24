@@ -9,7 +9,9 @@ export const object = (value: unknown): Record<string, unknown> => value && type
 const SEND_LIMIT = 4 * 1024 * 1024;
 
 /** An explicit server rejection, distinct from an uncertain transport failure. */
-export class CodexRequestError extends Error {}
+export class CodexRequestError extends Error {
+  constructor(message: string, readonly code?: number) { super(message); }
+}
 
 /** One owned stdio connection. Requests are never retried after an uncertain write. */
 export class CodexTransport {
@@ -76,7 +78,7 @@ export class CodexTransport {
     if (!request) return;
     if (message.error) {
       const error = object(message.error);
-      request.reject(new CodexRequestError(typeof error.message === "string" ? error.message.slice(0, 2000) : "The agent rejected the request."));
+      request.reject(new CodexRequestError(typeof error.message === "string" ? error.message.slice(0, 2000) : "The agent rejected the request.", typeof error.code === "number" ? error.code : undefined));
     } else request.resolve(message.result);
   }
 

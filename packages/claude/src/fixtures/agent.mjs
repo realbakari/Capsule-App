@@ -34,6 +34,37 @@ const finish = (is_error = false) => {
 const result = (fields) => send({ type: "result", subtype: "success", session_id: sessionId, uuid: randomUUID(), is_error: false, result: "", stop_reason: "end_turn",
   duration_ms: 10, duration_api_ms: 5, num_turns: 1, total_cost_usd: 0, usage: { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
   modelUsage: {}, permission_denials: [], ...fields });
+/*
+ * `/goal`, as Claude Code answers it: its own reply names the change, a stop
+ * that is not met yet comes back as hook feedback, and how it was judged is
+ * only in the saved conversation.
+ */
+let goal;
+const saveGoal = (fields) => {
+  const folder = path.join(process.env.CLAUDE_CONFIG_DIR, "projects", process.cwd().replace(/[^a-zA-Z0-9]/g, "-"));
+  appendFileSync(path.join(folder, sessionId + ".jsonl"), JSON.stringify({ type: "attachment", sessionId, timestamp: new Date().toISOString(), attachment: { type: "goal_status", condition: goal, ...fields } }) + "\n");
+};
+const says = (text, by = model) => send({ type: "assistant", session_id: sessionId, parent_tool_use_id: null, uuid: randomUUID(), message: { id: randomUUID(), role: "assistant", model: by, content: [{ type: "text", text }] } });
+const runGoal = (text) => {
+  if (text === "clear") {
+    says(goal ? `Goal cleared: ${goal}` : "No goal set", "<synthetic>");
+    goal = undefined; result({ user_message_uuid: user.uuid }); return;
+  }
+  goal = text;
+  says(`Goal set: ${goal}`, "<synthetic>"); saveGoal({ met: false, sentinel: true });
+  says("Working on it.");
+  if (scenario === "goal-wait") return;
+  send({ type: "user", session_id: sessionId, parent_tool_use_id: null, uuid: randomUUID(), isSynthetic: true, message: { role: "user", content: `Stop hook feedback:\n[${goal}]: 2 tests still fail` } });
+  says("Fixed them.");
+  // Claude may end its turn with the goal still set, to wait for the person.
+  if (scenario === "goal-waits") { result({ user_message_uuid: user.uuid }); return; }
+  if (scenario === "goal-dropped") {
+    send({ type: "system", subtype: "informational", session_id: sessionId, uuid: randomUUID(), level: "warning", content: "Goal cleared after an unrecoverable error (credit balance too low). Run /goal again to continue." });
+    goal = undefined; result({ user_message_uuid: user.uuid, is_error: true, result: "Credit balance is too low" }); return;
+  }
+  if (scenario !== "goal-unsaid") saveGoal(scenario === "goal-failed" ? { met: false, failed: true, reason: "The server is gone." } : { met: true, reason: "All tests pass." });
+  goal = undefined; result({ user_message_uuid: user.uuid });
+};
 let wakeRequest;
 createInterface({ input: process.stdin }).on("line", (line) => {
   const message = JSON.parse(line); log(message);
@@ -60,6 +91,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       appendFileSync(path.join(folder, sessionId + ".jsonl"), JSON.stringify({ ...message, sessionId, cwd: process.cwd(), timestamp: new Date().toISOString() }) + "\n");
     }
     const typed = typeof message.message.content === "string" ? message.message.content : "";
+    if (scenario?.startsWith("goal") && typed.startsWith("/goal")) { runGoal(typed.slice(6)); return; }
     if (typed === "/clear") {
       // The process stays and moves to a new session, which every later frame carries.
       const reset = { type: "conversation_reset", session_id: sessionId, uuid: randomUUID(), new_conversation_id: randomUUID(), trigger: "clear", user_message_uuid: user.uuid };

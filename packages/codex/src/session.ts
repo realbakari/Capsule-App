@@ -1,17 +1,27 @@
 import { EventEmitter } from "node:events";
 import path from "node:path";
 import { AgentBusyError, MAX_FRAME_BYTES, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
-import { readRequestQuestions, requestAnswerPayload, type AgentQuestionAnswers } from "@capsule/shared";
+import { readRequestQuestions, requestAnswerPayload, type AgentQuestionAnswers, type ReportedGoal } from "@capsule/shared";
 import type { AcpModelCatalog, AgentCapabilityReport, AgentPromptBlock, ReportedContextUsage } from "@capsule/shared";
 import { readReportedTurnUsage, readPlanEntries } from "@capsule/shared";
 import { CodexRequestError, CodexTransport, object } from "./transport.js";
+import { GOALS_UNSUPPORTED, goalsUnsupported, readGoal } from "./goal.js";
 import { nativeToolDetails } from "./tool-details.js";
 import { codexMcpConfig } from "./mcp.js";
 import { modeOption, permissionOption, PLAN_TURN_PERMISSIONS, readModelSettings, turnPermissions, type CodexTurnMode, type ModelSettings, type NativePermissions } from "./configuration.js";
 
 const text = (value: unknown): string | undefined => typeof value === "string" ? value : undefined;
 const id = (value: unknown) => typeof value === "string" && value.length > 0 && value.length <= 4096 ? value : undefined;
-type Turn = { id?: string; resolve(value: { stopReason?: string }): void; reject(error: Error): void; starting: Promise<unknown>; finished: Promise<void>; settle(): void; cancelling: boolean; early: Record<string, unknown>[]; earlyBytes: number };
+type Turn = { id?: string; resolve(value: { stopReason?: string }): void; reject(error: Error): void; starting: Promise<unknown>; finished: Promise<void>; settle(): void; cancelling: boolean; early: Record<string, unknown>[]; earlyBytes: number; goal?: GoalTurn };
+/** A turn that lasts as long as its goal: Codex ends a step and starts the next one itself, moments later. */
+type GoalTurn = {
+  /** The goal is set but not active yet, so a step that ends now is not the end. */
+  activating: boolean;
+  /** Between two steps. The next one takes over this turn. */
+  between: boolean;
+  timer?: ReturnType<typeof setTimeout>;
+};
+const NEXT_STEP_MS = 5_000;
 
 /** Native app-server client. The installed CLI owns authentication, tools and the agent loop. */
 export class DirectCodexSession implements DirectAgentSession {
@@ -30,8 +40,14 @@ export class DirectCodexSession implements DirectAgentSession {
   private permissions: NativePermissions = "supervised";
   private mode: CodexTurnMode = "default";
   private closing = false;
+  /** The goal Codex holds for this conversation, as it last said. */
+  private goal?: ReportedGoal;
+  private announced?: string;
+  /** Reading the goal of a conversation just loaded; a step Codex began meanwhile. */
+  private quieting = false;
+  private unasked?: string;
 
-  constructor(private readonly options: DirectAcpOptions & { model?: string }) {
+  constructor(private readonly options: DirectAcpOptions & { model?: string; goalStepMs?: number }) {
     this.selectedModel = options.model;
     this.transport = new CodexTransport(options, (message) => this.receive(message), (error, code) => {
       this.finish(error); this.emitter.emit("exit", { code, stderr: this.closing ? "" : error.message });
@@ -130,6 +146,7 @@ export class DirectCodexSession implements DirectAgentSession {
       this.selectedModel = this.catalog.currentModelId;
       const settings = this.selectedModel ? this.modelSettings.get(this.selectedModel) : undefined;
       this.effort = settings?.efforts.some((choice) => choice.value === result.reasoningEffort) ? text(result.reasoningEffort) : settings?.defaultEffort;
+      if (resumeSessionId) await this.quietGoal();
       this.emitter.emit("configuration");
       return threadId;
     } catch (error) { await this.close(); throw error; }
@@ -154,7 +171,93 @@ export class DirectCodexSession implements DirectAgentSession {
     this.emitter.emit("configuration");
   }
 
-  async prompt(input: string | AgentPromptBlock[]): Promise<{ stopReason?: string }> {
+  /**
+   * Codex goes back to an active goal as soon as its conversation is loaded.
+   * Nobody sent that turn and nothing here records it, so the goal is paused.
+   */
+  private async quietGoal(): Promise<void> {
+    this.quieting = true;
+    try {
+      this.goal = readGoal(object(await this.transport.request("thread/goal/get", { threadId: this.threadId })).goal);
+      if (this.goal?.status === "active") await this.pauseGoal();
+    } catch (error) { if (!(error instanceof CodexRequestError)) throw error; }
+    finally { this.quieting = false; }
+    // It may have begun before the goal was even read. Paused first, or another would follow.
+    if (this.unasked && this.goal) this.stopUnasked(this.unasked);
+    this.unasked = undefined;
+  }
+
+  private stopUnasked(turnId: string): void {
+    void this.transport.request("turn/interrupt", { threadId: this.threadId, turnId }).catch(() => undefined);
+  }
+
+  private async pauseGoal(): Promise<void> {
+    this.noteGoal(object(await this.transport.request("thread/goal/set", { threadId: this.threadId, status: "paused", origin: "user" })).goal);
+  }
+
+  private noteGoal(value: unknown): void {
+    const goal = readGoal(value);
+    if (!goal) return;
+    this.goal = goal;
+    this.announceGoal();
+    if (this.turn?.goal?.between && !this.turn.goal.activating && goal.status !== "active") this.finish(undefined, this.turn.cancelling ? "cancelled" : undefined);
+  }
+
+  private announceGoal(): void {
+    // While a goal is being set it is paused on purpose, which is not how it stands.
+    if (!this.goal || this.turn?.goal?.activating) return;
+    const now = `${this.goal.status} ${this.goal.objective}`;
+    if (now === this.announced) return;
+    this.announced = now;
+    this.emitter.emit("goal", this.goal);
+  }
+
+  async clearGoal(): Promise<void> {
+    if (this.turn) throw new Error("Stop this turn before clearing its goal.");
+    this.goal = undefined; this.announced = undefined;
+    await this.transport.request("thread/goal/clear", { threadId: this.threadId, origin: "user" }).catch((error: unknown) => {
+      if (!goalsUnsupported(error)) throw error;
+    });
+  }
+
+  /** The goal waits, paused, until this turn has started; otherwise Codex would start one of its own first. */
+  private async setGoal(objective: string): Promise<void> {
+    try {
+      await this.transport.request("thread/goal/clear", { threadId: this.threadId, origin: "user" });
+      this.goal = readGoal(object(await this.transport.request("thread/goal/set", { threadId: this.threadId, objective, status: "paused", origin: "user" })).goal);
+      this.announced = undefined;
+    } catch (error) { throw goalsUnsupported(error) ? new Error(GOALS_UNSUPPORTED) : error; }
+  }
+
+  private async activateGoal(turn: Turn): Promise<void> {
+    try {
+      if (turn.cancelling || this.turn !== turn) return;
+      const set = object(await this.transport.request("thread/goal/set", { threadId: this.threadId, status: "active", origin: "user" })).goal;
+      if (turn.goal) turn.goal.activating = false;
+      this.noteGoal(set);
+      // Stopped while that was on its way.
+      if ((turn.cancelling || this.turn !== turn) && this.goal?.status === "active") await this.pauseGoal();
+    } catch (error) {
+      if (this.turn === turn) this.finish(error instanceof Error ? error : new Error(String(error)));
+    } finally {
+      if (turn.goal) turn.goal.activating = false;
+      if (this.turn === turn && turn.goal?.between) this.awaitNextStep(turn);
+    }
+  }
+
+  private awaitNextStep(turn: Turn): void {
+    if (!turn.goal) return;
+    turn.goal.between = true;
+    if (turn.goal.activating) return;
+    if (this.goal?.status !== "active") { this.finish(undefined, turn.cancelling ? "cancelled" : undefined); return; }
+    clearTimeout(turn.goal.timer);
+    turn.goal.timer = setTimeout(() => {
+      // Codex kept the goal and started nothing. It must not start later, with no turn here to show it.
+      void this.pauseGoal().catch(() => undefined).finally(() => { if (this.turn === turn && turn.goal?.between) this.finish(); });
+    }, this.options.goalStepMs ?? NEXT_STEP_MS);
+  }
+
+  async prompt(input: string | AgentPromptBlock[], goal?: { objective: string }): Promise<{ stopReason?: string }> {
     if (!this.threadId || !this.running) throw new Error("Start the agent before sending a message.");
     if (this.turn) throw new Error("This agent is already running a turn.");
     const blocks = (typeof input === "string" ? [{ type: "text" as const, text: input }] : input).map((block) => {
@@ -167,10 +270,11 @@ export class DirectCodexSession implements DirectAgentSession {
     return new Promise((resolve, reject) => {
       let settle!: () => void;
       const finished = new Promise<void>((resolve) => { settle = resolve; });
-      const turn: Turn = { resolve, reject, cancelling: false, starting: Promise.resolve(), finished, settle, early: [], earlyBytes: 0 };
+      const turn: Turn = { resolve, reject, cancelling: false, starting: Promise.resolve(), finished, settle, early: [], earlyBytes: 0, ...(goal ? { goal: { activating: true, between: false } } : {}) };
       this.turn = turn;
-      turn.starting = this.transport.request("turn/start", { threadId: this.threadId, input: blocks,
+      const start = () => this.transport.request("turn/start", { threadId: this.threadId, input: blocks,
         ...(this.mode === "plan" ? PLAN_TURN_PERMISSIONS : turnPermissions(this.permissions)), ...(this.selectedModel ? { model: this.selectedModel } : {}), ...(this.effort ? { effort: this.effort } : {}) });
+      turn.starting = goal ? this.setGoal(goal.objective).then(start) : start();
       void turn.starting.then((value) => {
         if (this.turn !== turn) return;
         const turnId = id(object(object(value).turn).id);
@@ -179,6 +283,7 @@ export class DirectCodexSession implements DirectAgentSession {
           turn.id = turnId;
           const early = turn.early.splice(0); turn.earlyBytes = 0;
           for (const message of early) this.receive(message);
+          if (goal) void this.activateGoal(turn);
         }
       }).catch((error: unknown) => { if (this.turn === turn) this.finish(error instanceof Error ? error : new Error(String(error))); });
     });
@@ -192,7 +297,16 @@ export class DirectCodexSession implements DirectAgentSession {
       await turn.starting;
       if (this.turn !== turn) return;
       if (!turn.id) throw new Error("The agent has not identified its current turn.");
-      await this.transport.request("turn/interrupt", { threadId: this.threadId, turnId: turn.id });
+      if (turn.goal) {
+        // First the goal, or Codex would start its next step as soon as this one stopped.
+        if (this.goal?.status === "active") await this.pauseGoal();
+        if (this.turn !== turn) return;
+        if (turn.goal.between) { this.finish(undefined, "cancelled"); return; }
+      }
+      await this.transport.request("turn/interrupt", { threadId: this.threadId, turnId: turn.id }).catch((error: unknown) => {
+        // The step ended by itself just before it was told to stop.
+        if (this.turn === turn) throw error;
+      });
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         await Promise.race([turn.finished, new Promise<never>((_, reject) => {
@@ -209,6 +323,9 @@ export class DirectCodexSession implements DirectAgentSession {
     for (const settle of this.approvals.values()) settle();
     this.approvals.clear(); this.streamed.clear(); this.filePreviews.clear();
     if (!turn) return;
+    clearTimeout(turn.goal?.timer);
+    // However this turn ended, no step may follow it unseen.
+    if (this.goal?.status === "active" && this.running) void this.pauseGoal().catch(() => undefined);
     turn.settle();
     if (error) turn.reject(error);
     else { this.emitter.emit("done", { stopReason }); turn.resolve({ stopReason }); }
@@ -227,7 +344,22 @@ export class DirectCodexSession implements DirectAgentSession {
     if (typeof message.id === "number" || typeof message.id === "string") {
       this.serverRequest(message.id, method, params); return;
     }
-    if (params.threadId !== this.threadId || !this.turn) return;
+    if (params.threadId !== this.threadId) return;
+    if (method === "thread/goal/updated") { this.noteGoal(params.goal); return; }
+    if (method === "thread/goal/cleared") { this.goal = undefined; return; }
+    if (method === "turn/started") {
+      const started = id(object(params.turn).id);
+      if (this.turn?.goal?.between && started) {
+        clearTimeout(this.turn.goal.timer);
+        this.turn.goal.between = false; this.turn.id = started; this.streamed.clear();
+      } else if (!this.turn && started) {
+        if (this.quieting) this.unasked = started;
+        // A step begun as its turn was ending. Its goal is paused already.
+        else if (this.goal) this.stopUnasked(started);
+      }
+      return;
+    }
+    if (!this.turn) return;
     if (method === "serverRequest/resolved") {
       const requestId = params.requestId;
       if (typeof requestId === "number" || typeof requestId === "string") { this.approvals.get(requestId)?.(); this.approvals.delete(requestId); }
@@ -264,7 +396,10 @@ export class DirectCodexSession implements DirectAgentSession {
       const turn = object(params.turn);
       if (turn.status === "failed") this.finish(new Error(text(object(turn.error).message) ?? "The agent turn failed."));
       else if (turn.status === "interrupted") this.finish(undefined, "cancelled");
-      else if (turn.status === "completed") this.finish();
+      else if (turn.status === "completed" && this.turn.goal) {
+        if (this.turn.cancelling) this.finish(undefined, "cancelled");
+        else this.awaitNextStep(this.turn);
+      } else if (turn.status === "completed") this.finish();
       else this.finish(new Error("The agent returned an unknown completion status."));
     }
   }

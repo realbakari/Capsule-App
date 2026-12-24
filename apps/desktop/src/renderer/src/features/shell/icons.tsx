@@ -214,6 +214,16 @@ export function FileIcon(props: IconProps) {
   );
 }
 
+export function GoalIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="12" cy="12" r="8.5" />
+      <circle cx="12" cy="12" r="4.5" />
+      <circle cx="12" cy="12" r="0.75" />
+    </Svg>
+  );
+}
+
 export function ListTodoIcon(props: IconProps) {
   return (
     <Svg {...props}>

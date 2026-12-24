@@ -22,6 +22,8 @@ export interface ToolObservation {
 export type WorkNote =
   | { kind: "reasoning"; id: string; timestamp: string; text: string }
   | { kind: "decision"; id: string; timestamp: string; outcome: "allowed" | "allowed-session" | "denied" | "unanswered" | "answered"; subject: string; detail?: string }
+  /** The agent checked its goal, or finished with it. */
+  | { kind: "goal"; id: string; timestamp: string; outcome: "not-met" | "met" | "blocked"; reason?: string }
   | { kind: "compaction"; id: string; timestamp: string; active: boolean; automatic: boolean };
 
 export type TranscriptRow =
@@ -43,6 +45,12 @@ function workNote(event: RunEvent, data: Record<string, unknown>, stream: string
     const body = event.message || text(data.text);
     return settled && reasoning !== "hidden" && body ? { ...base, kind: "reasoning", text: data.segment === true ? `${body.trim()}\n\n` : body } : undefined;
   }
+  if (event.type === "goal") {
+    const status = (data.goal as { status?: unknown } | undefined)?.status;
+    // Setting and pausing it are the person's own doing, and their message and Stop already show it.
+    const outcome = status === "complete" ? "met" : status === "blocked" ? "blocked" : status === "active" && (data.goal as { checks?: number }).checks ? "not-met" : undefined;
+    return outcome && { ...base, kind: "goal", outcome, ...(text(data.reason) ? { reason: text(data.reason) } : {}) };
+  }
   if (stream === "compaction" || event.type === "compaction") {
     return { ...base, kind: "compaction", active: !settled && data.phase === "start", automatic: data.trigger !== "manual" };
   }
@@ -54,13 +62,19 @@ function workNote(event: RunEvent, data: Record<string, unknown>, stream: string
   }
   if (event.type === "question.answered" && Array.isArray(data.questions)) {
     const answers = data.questions.flatMap((row) => row && typeof row === "object" && typeof (row as { answer?: unknown }).answer === "string"
-      ? [{ question: String((row as { question?: unknown }).question ?? ""), answer: (row as { answer: string }).answer }] : []);
+      ? [{ question: String((row as { question?: unknown }).question ?? ""), answer: answerWithFiles(row as { answer: string; files?: unknown }) }] : []);
     if (!answers.length) return undefined;
     return { ...base, kind: "decision", outcome: "answered",
       subject: answers.length === 1 ? answers[0]!.answer : `${answers.length} questions`,
       detail: answers.map((row) => `${row.question}: ${row.answer}`).join("\n") };
   }
   return undefined;
+}
+
+/** "SQLite, with shot.png", or the files alone when they were the answer. */
+function answerWithFiles({ answer, files }: { answer: string; files?: unknown }): string {
+  const names = (Array.isArray(files) ? files : []).flatMap((file: { name?: unknown }) => typeof file?.name === "string" ? [file.name] : []).join(", ");
+  return !names ? answer : answer ? `${answer}, with ${names}` : names;
 }
 
 const MAX_VISIBLE_TOOLS = 100;

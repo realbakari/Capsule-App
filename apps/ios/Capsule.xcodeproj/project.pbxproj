@@ -44,6 +44,7 @@
 		7D515D44BCBEA16A07D5B8B8 /* Notices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CD4C4D036DD880030B51244 /* Notices.swift */; };
 		82BFFFA2A6A6D324DB78EB73 /* FileKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EC833044FDD60C4F35AD486 /* FileKind.swift */; };
 		86D0D8677FC2BDA85EFA8092 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F79FC48A83BDF94E12532111 /* RootView.swift */; };
+		88B90308A3DD581A92147638 /* GoalStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF0D062035DD5E9AC52581E3 /* GoalStrip.swift */; };
 		88C0A3A623D476BC27DE5537 /* CapsuleWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = E223FF143BC6B8D9BECB5AA8 /* CapsuleWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		8C5F0FB544F06C45397FE351 /* SkillSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55C1395A5AC0F273C80E93AA /* SkillSearch.swift */; };
 		90D063FE3DECA83165C5CE1D /* ThreadListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C43BEE942EBFA1D0F775163 /* ThreadListView.swift */; };
@@ -232,6 +233,7 @@
 		FADDC5C1B043B3690F97E1B9 /* Workspace+Supervision.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Workspace+Supervision.swift"; sourceTree = "<group>"; };
 		FE2953A4981B5FDD1F616CE3 /* CapsuleApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapsuleApp.swift; sourceTree = "<group>"; };
 		FE84C8394A5459B3DBC84359 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		FF0D062035DD5E9AC52581E3 /* GoalStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoalStrip.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -386,6 +388,7 @@
 				4EF8318FE7AC5F691FE9B37E /* ComputerSettings.swift */,
 				464D49540B801FD018B741A1 /* ConnectionBanner.swift */,
 				E33B24BE6B749B845D9FD075 /* DiffView.swift */,
+				FF0D062035DD5E9AC52581E3 /* GoalStrip.swift */,
 				7178F4F6EACF76071E268025 /* HarnessMark.swift */,
 				DB5F07FFEC6F5DC72DF5E47C /* MessageView.swift */,
 				519D03BB9401EA64A9E7E57D /* NewThreadView.swift */,
@@ -643,6 +646,7 @@
 				E11B4D01FC2AD921C0327355 /* Drafts.swift in Sources */,
 				82BFFFA2A6A6D324DB78EB73 /* FileKind.swift in Sources */,
 				4874E33161E49D0B435BCE13 /* FileRef.swift in Sources */,
+				88B90308A3DD581A92147638 /* GoalStrip.swift in Sources */,
 				63F51E15DE802AE9F99A004B /* HarnessMark.swift in Sources */,
 				57C52A55FA1C28BB8EC82817 /* Host.swift in Sources */,
 				ADB3C8B99AD2FC5C2D20E533 /* HostAddress.swift in Sources */,
