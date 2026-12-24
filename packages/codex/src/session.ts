@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import path from "node:path";
-import type { DirectAcpEvents, DirectAcpOptions, DirectAgentSession } from "@capsule/acp";
+import { AgentBusyError, MAX_FRAME_BYTES, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
 import { readRequestQuestions, requestAnswerPayload, type AgentQuestionAnswers } from "@capsule/shared";
 import type { AcpModelCatalog, AgentCapabilityReport, AgentPromptBlock, ReportedContextUsage } from "@capsule/shared";
 import { readReportedTurnUsage, readPlanEntries } from "@capsule/shared";
@@ -93,29 +93,38 @@ export class DirectCodexSession implements DirectAgentSession {
   async start(resumeSessionId?: string): Promise<string> {
     await this.discover();
     try {
-      const openThread = () => this.transport.request(resumeSessionId ? "thread/resume" : "thread/start", {
-        ...(resumeSessionId ? { threadId: resumeSessionId } : {}), cwd: this.options.cwd ?? process.cwd(),
+      const openThread = (excludeTurns = true) => this.transport.request(resumeSessionId ? "thread/resume" : "thread/start", {
+        // Capsule keeps its own transcript. A long conversation's turns can be larger than any message it reads.
+        ...(resumeSessionId ? { threadId: resumeSessionId, ...(excludeTurns ? { excludeTurns: true } : {}) } : {}), cwd: this.options.cwd ?? process.cwd(),
         // Never inherit a saved session's full-access policy or automatic reviewer.
         approvalPolicy: "untrusted", approvalsReviewer: "user", sandbox: "read-only",
         ...(this.options.model ? { model: this.options.model } : {}),
         ...(this.options.mcpServers?.length ? { config: codexMcpConfig(this.options.mcpServers) } : {}),
       });
+      const open = () => openThread().catch((error: unknown) => {
+        // A Codex from before this option rejects it by name; ask again without it.
+        if (resumeSessionId && error instanceof CodexRequestError && /excludeTurns|exclude_turns/u.test(error.message)) return openThread(false);
+        throw error;
+      });
       let response: unknown;
-      try { response = await openThread(); }
+      try { response = await open(); }
       catch (error) {
         if (!resumeSessionId || !(error instanceof CodexRequestError)
           || !/\bsession \S+ is archived\b|\bcodex unarchive\b/i.test(error.message)) throw error;
         // Only an explicit archived-session rejection permits this one retry.
         await this.transport.request("thread/unarchive", { threadId: resumeSessionId });
-        response = await openThread();
+        response = await open();
       }
       const result = object(response);
       const threadId = id(object(result.thread).id);
       if (!threadId || (resumeSessionId && threadId !== resumeSessionId)) throw new Error("Codex did not resume the requested conversation. The recorded history is unchanged.");
       if (typeof result.cwd === "string" && path.resolve(result.cwd) !== path.resolve(this.options.cwd ?? process.cwd())) throw new Error("Codex opened a different working folder than requested.");
       const thread = object(result.thread);
-      if (thread.ephemeral === true || object(thread.status).type === "active" || object(thread.status).type === "systemError"
-        || (Array.isArray(thread.turns) && thread.turns.some((turn) => object(turn).status === "inProgress"))) throw new Error("This saved Codex session is not idle and durable. Resolve its active work in the CLI before resuming here.");
+      // The status covers a turn in progress when the turns themselves were left out.
+      const active = object(thread.status).type === "active" || (Array.isArray(thread.turns) && thread.turns.some((turn) => object(turn).status === "inProgress"));
+      const refusal = "This saved Codex session is not idle and durable. Resolve its active work in the CLI before resuming here.";
+      if (active) throw new AgentBusyError(refusal);
+      if (thread.ephemeral === true || object(thread.status).type === "systemError") throw new Error(refusal);
       this.threadId = threadId;
       this.catalog.currentModelId = id(result.model) ?? this.selectedModel;
       this.selectedModel = this.catalog.currentModelId;
@@ -210,7 +219,7 @@ export class DirectCodexSession implements DirectAgentSession {
     const params = object(message.params);
     if (this.turn && !this.turn.id && params.threadId === this.threadId) {
       this.turn.earlyBytes += Buffer.byteLength(JSON.stringify(message));
-      if (this.turn.early.length >= 256 || this.turn.earlyBytes > 4 * 1024 * 1024) {
+      if (this.turn.early.length >= 256 || this.turn.earlyBytes > MAX_FRAME_BYTES) {
         this.finish(new Error("The agent sent too much activity before acknowledging the turn.")); void this.close().catch(() => undefined); return;
       }
       this.turn.early.push(message); return;

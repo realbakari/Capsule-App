@@ -83,10 +83,12 @@ async function gitCommonDir(cwd: string): Promise<string | undefined> {
  * Capture the current worktree at `ref`. Safe to call on a repository with no
  * commits yet, and a no-op result rather than a throw when cwd is not a repo.
  */
-export async function captureCheckpoint(cwd: string, ref: string): Promise<{ ok: boolean; detail: string; revision?: WorkspaceRevision; }> {
+export async function captureCheckpoint(cwd: string, ref: string, options: { timeout?: number } = {}): Promise<{ ok: boolean; detail: string; revision?: WorkspaceRevision; notRepository?: boolean }> {
   return inRepository(cwd, async () => {
     try {
-      const revision = await readWorktreeRevision(cwd);
+      // Nothing to save is not a snapshot that failed.
+      if (!existsSync(cwd) || !(await isGitRepository(cwd))) return { ok: false, detail: "Not a Git repository.", notRepository: true };
+      const revision = await readWorktreeRevision(cwd, [], options.timeout);
       const env = { ...process.env, GIT_AUTHOR_NAME: "Capsule", GIT_AUTHOR_EMAIL: "capsule@localhost", GIT_COMMITTER_NAME: "Capsule", GIT_COMMITTER_EMAIL: "capsule@localhost" };
       const commit = await git(cwd, ["commit-tree", revision.tree, "-m", `capsule checkpoint ${ref}`], env);
       if (!commit.ok) return { ok: false, detail: commit.stderr };
@@ -103,7 +105,7 @@ export async function captureCheckpoint(cwd: string, ref: string): Promise<{ ok:
  * the user's index. `also` names files, from the repository root, to include
  * even when they are ignored.
  */
-export async function readWorktreeRevision(cwd: string, also: readonly string[] = []): Promise<WorkspaceRevision> {
+export async function readWorktreeRevision(cwd: string, also: readonly string[] = [], timeout?: number): Promise<WorkspaceRevision> {
   return inRepository(cwd, async () => {
     if (!(await isGitRepository(cwd))) throw new Error("Not a Git repository.");
     const commonDir = await gitCommonDir(cwd);
@@ -124,14 +126,16 @@ export async function readWorktreeRevision(cwd: string, also: readonly string[] 
     try {
       const headResult = await git(cwd, ["rev-parse", "--verify", "HEAD"]);
       const head = headResult.ok ? headResult.stdout.trim() : null;
+      const committed = head && !also.length ? await cleanTree(cwd, timeout) : undefined;
+      if (committed) return { cwd: await fs.realpath(cwd), head, tree: committed };
       if (head) {
-        const seeded = await checkpointGit(cwd, ["read-tree", head], env);
+        const seeded = await checkpointGit(cwd, ["read-tree", head], env, timeout);
         if (!seeded.ok) throw new Error(seeded.stderr || "read-tree failed.");
       }
 
       const unsaved: string[] = [];
       for (;;) {
-        const staged = await checkpointGit(cwd, ["add", "-A", "--", ".", ...unsaved.map((name) => `:(top,exclude,literal)${name}`)], env);
+        const staged = await checkpointGit(cwd, ["add", "-A", "--", ".", ...unsaved.map((name) => `:(top,exclude,literal)${name}`)], env, timeout);
         if (staged.ok) break;
         // A repository with no commit yet stops Git from adding anything at all. Leave out that folder, not the turn.
         const nested = /'(.+?)\/?' does not have a commit checked out/.exec(staged.stderr)?.[1];
@@ -143,11 +147,11 @@ export async function readWorktreeRevision(cwd: string, also: readonly string[] 
       const forced = await forcedPaths(cwd, also);
       if (forced.length) {
         await fs.writeFile(pathspec, forced.join("\0"));
-        const kept = await checkpointGit(cwd, ["add", "-f", `--pathspec-from-file=${pathspec}`, "--pathspec-file-nul"], env);
+        const kept = await checkpointGit(cwd, ["add", "-f", `--pathspec-from-file=${pathspec}`, "--pathspec-file-nul"], env, timeout);
         if (!kept.ok) throw new Error(kept.stderr || "add failed.");
       }
 
-      const tree = await checkpointGit(cwd, ["write-tree"], env);
+      const tree = await checkpointGit(cwd, ["write-tree"], env, timeout);
       const treeOid = tree.stdout.trim();
       if (!tree.ok || !treeOid) throw new Error(tree.stderr || "write-tree failed.");
       const afterHead = await git(cwd, ["rev-parse", "--verify", "HEAD"]);
@@ -163,6 +167,22 @@ export async function readWorktreeRevision(cwd: string, also: readonly string[] 
     }
 
   });
+}
+
+/**
+ * The commit's own tree when the folder holds exactly that. The user's index
+ * remembers which files are unchanged, so this reads almost nothing, while the
+ * throwaway index below starts empty and hashes every file. Files Git was told
+ * to stop looking at (assume-unchanged, skip-worktree) could hide a change, so
+ * a repository with any is read in full.
+ */
+async function cleanTree(cwd: string, timeout?: number): Promise<string | undefined> {
+  const status = await git(cwd, ["status", "--porcelain", "-z", "--untracked-files=all", "--ignore-submodules=none", "--no-renames", "--", "."], process.env, timeout);
+  if (!status.ok || status.stdout) return undefined;
+  const files = await git(cwd, ["ls-files", "-v"], process.env, timeout);
+  if (!files.ok || /^(?:[a-z]|S) /mu.test(files.stdout)) return undefined;
+  const tree = await git(cwd, ["rev-parse", "--verify", "HEAD^{tree}"]);
+  return tree.ok ? tree.stdout.trim() || undefined : undefined;
 }
 
 /** Pathspecs for files `add -A` would miss: staged ones that are ignored, and any asked for by name. */

@@ -168,6 +168,8 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.openTerminal, projectId, sessionId),
   processHistory: () => ipcRenderer.invoke(IPC_CHANNELS.processHistory),
   rendererReady: () => ipcRenderer.invoke(IPC_CHANNELS.rendererReady),
+  /** Shows the workspace file in the file manager. Works when the workspace could not open. */
+  revealDatabase: () => ipcRenderer.invoke(IPC_CHANNELS.revealDatabase),
   remoteStatus: () => ipcRenderer.invoke(IPC_CHANNELS.remoteStatus),
   remoteMode: "desktop" as "desktop" | "read" | "control" | "connecting" | "share",
   remoteError: undefined as string | undefined,

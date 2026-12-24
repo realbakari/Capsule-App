@@ -420,3 +420,31 @@ describe("signing an agent in through the host", () => {
     vi.restoreAllMocks();
   });
 });
+
+it("counts a turn, an unfinished call and background tasks as work, and nothing else", () => {
+  const host = new DirectAcpHost();
+  const internal = host as unknown as {
+    sessions: Map<string, { busy: boolean; backgroundTasks?: number }>;
+    trackCall(key: string, tool: { title: string; toolCallId?: string; status?: string; delegation?: { background?: boolean } }): void;
+  };
+  const session: { busy: boolean; backgroundTasks?: number } = { busy: true };
+  internal.sessions.set("key", session);
+  expect(host.working("key")).toBe(true);
+  session.busy = false;
+  expect(host.working("key")).toBe(false);
+  internal.trackCall("key", { title: "Watch", toolCallId: "1", status: "in_progress" });
+  expect(host.working("key")).toBe(true);
+  internal.trackCall("key", { title: "Watch", toolCallId: "1", status: "completed" });
+  expect(host.working("key")).toBe(false);
+  // An agent that lists its background tasks is believed when the list empties.
+  session.backgroundTasks = 1;
+  internal.trackCall("key", { title: "Delegate", toolCallId: "2", status: "completed", delegation: { background: true } });
+  expect(host.working("key")).toBe(true);
+  session.backgroundTasks = 0;
+  expect(host.working("key")).toBe(false);
+  // One that does not is never cut off.
+  delete session.backgroundTasks;
+  internal.trackCall("key", { title: "Delegate", toolCallId: "3", status: "completed", delegation: { background: true } });
+  expect(host.working("key")).toBe(true);
+  expect(host.working("unknown")).toBe(false);
+});

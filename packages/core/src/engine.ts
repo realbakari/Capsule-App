@@ -36,7 +36,10 @@ interface WorktreeStart {
 
 const ACTIVE_RUN_STATUSES = new Set<RunStatus>(["queued", "running", "waiting", "approval_required"]);
 const TERMINAL_RUN_STATUSES = new Set<RunStatus>(["completed", "failed", "cancelled", "blocked"]);
+import { AttachmentFiles, type AttachmentFilesOptions } from "./attachment-files.js";
+import { ReplyRecorder } from "./reply-recorder.js";
 import { ResultWriter } from "./result-writer.js";
+import { isStorageError, storageMessage } from "./storage-errors.js";
 import { ProjectIconCache } from "./project-icon-cache.js";
 import { worktreesDirectory } from "./worktree-location.js";
 import { ChannelHarness } from "./channel-harness.js";
@@ -56,7 +59,7 @@ import { AutomationScheduler, type AutomationEntry } from "./automations.js";
 import { StatusLineRunner } from "./status-line.js";
 import { PluginManager, type PluginSource } from "./plugins.js";
 import { automationFromDraft, automationKey, automationMessage, parseStatusLineFacts, statusLineKey, statusLineStdin, type AutomationCreateInput, type AutomationView } from "@capsule/shared";
-import type { AcpMcpServer, DirectSpawnInput } from "@capsule/acp";
+import { AgentBusyError, AgentTimeoutError, type AcpMcpServer, type DirectSpawnInput } from "@capsule/acp";
 import type { ProfileEntry } from "@capsule/config";
 import {
   expandMcpSecrets,
@@ -348,6 +351,10 @@ export interface CapsuleEngineOptions {
   configDir?: string;
   /** Start with built-in defaults and read no settings file. */
   safeMode?: boolean;
+  /** Lets deleting a conversation remove the attachment files Capsule saved for it. Without it they stay. */
+  attachments?: AttachmentFilesOptions;
+  /** Receives each line of the engine's log as it is written, for a file that outlives a crash. */
+  onLog?: (message: string) => void;
 }
 
 /** SQLite setting holding `{ [folder]: trustedAt }` for trusted project folders. */
@@ -367,6 +374,9 @@ interface PreparingTurn {
   run?: Run;
   userMessage?: ChatMessage;
 }
+
+/** A snapshot that ran out of time is taken once more after the turn, when nobody is waiting on it but the next turn. */
+const SNAPSHOT_RETRY_TIMEOUT_MS = 2 * 60_000;
 
 export class CapsuleEngine {
   readonly sharedChannels: SharedRelayClient;
@@ -489,7 +499,7 @@ export class CapsuleEngine {
   private readonly triage = new ThreadTriage({
     getSession: (id) => this.repos.getSession(id),
     listSessions: () => this.repos.listSessions(),
-    latestRun: (sessionId) => this.listRuns(sessionId).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0],
+    latestRun: (sessionId) => this.repos.listRuns(sessionId).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0],
     write: (session) => this.repos.updateSessionTriage(session),
     changed: () => this.events.emit("state", { command: "sessions-updated" }),
     woke: (session) => this.events.emit("session-woke", session),
@@ -501,12 +511,12 @@ export class CapsuleEngine {
     remove: (key) => this.repos.deleteSetting(key),
     keys: (prefix) => this.repos.listSettingKeys(prefix),
     sessionExists: (sessionId) => Boolean(this.repos.getSession(sessionId)),
-    isBusy: (sessionId) => this.admittingSessions.has(sessionId) || this.listRuns(sessionId).some((run) => ACTIVE_RUN_STATUSES.has(run.status)),
+    isBusy: (sessionId) => this.admittingSessions.has(sessionId) || this.repos.listRuns(sessionId).some((run) => ACTIVE_RUN_STATUSES.has(run.status)),
     send: async (sessionId, prompt, recorded) => { await this.sendMessage({ sessionId, ...prompt }, "automatic", recorded); },
     blocker: (sessionId) => this.turnBlocker(sessionId),
     emit: (sessionId, followUps) => this.events.emit("state", { command: "follow-ups-updated", sessionId, followUps }),
     autoResume: () => this.settings.autoResumeOnLimit === true,
-    recentRuns: (sessionId) => this.listRuns(sessionId).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)),
+    recentRuns: (sessionId) => this.repos.listRuns(sessionId).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)),
     attachmentsFor: (runId) => this.repos.listMessages(this.repos.getRun(runId)?.sessionId ?? "").find((message) => message.runId === runId && message.role === "user")?.attachments ?? [],
     log: (message) => this.log(message),
   });
@@ -516,7 +526,7 @@ export class CapsuleEngine {
     listSessions: () => this.repos.listSessions(),
     saveCard: (session) => this.repos.updateSessionBoard(session),
     latestRuns: () => new Map(this.repos.listLatestRuns().map((run) => [run.sessionId, run])),
-    isBusy: (sessionId) => this.admittingSessions.has(sessionId) || this.listRuns(sessionId).some((run) => ACTIVE_RUN_STATUSES.has(run.status)),
+    isBusy: (sessionId) => this.admittingSessions.has(sessionId) || this.repos.listRuns(sessionId).some((run) => ACTIVE_RUN_STATUSES.has(run.status)),
     createSession: (input, origin) => this.createSession(input, origin),
     send: async (sessionId, content) => { await this.sendMessage({ sessionId, content }); },
     emit: () => this.events.emit("state", { command: "sessions-updated" }),
@@ -545,7 +555,7 @@ export class CapsuleEngine {
     createSession: (input) => this.createSession(input),
     deleteSession: (id) => this.deleteSession(id),
     send: (message) => this.sendMessage(message),
-    isBusy: (sessionId) => this.admittingSessions.has(sessionId) || this.listRuns(sessionId).some((run) => ACTIVE_RUN_STATUSES.has(run.status)),
+    isBusy: (sessionId) => this.admittingSessions.has(sessionId) || this.repos.listRuns(sessionId).some((run) => ACTIVE_RUN_STATUSES.has(run.status)),
     route: (session) => session.harnessId ? this.harnessRoute(session, session.harnessId) : undefined,
     applyToLocal: (sessionId) => this.applyWorktreeToLocal(sessionId),
     closeAgent: async (sessionId) => {
@@ -621,7 +631,11 @@ export class CapsuleEngine {
     if (!run || run.completedAt) return;
     run.result = result;
     this.repos.updateRun(run);
-  });
+  }, { onError: (error) => this.log(`Could not save a turn's output so far: ${String(error)}`) });
+  private readonly replies: ReplyRecorder;
+  private readonly attachmentFiles: AttachmentFiles;
+  /** Turns that ended while nothing could be written: shown as they are here until the real ending is saved. */
+  private readonly unsavedEnds = new Map<string, Run>();
   private acpUnsub?: () => void;
   private prWatchers = new Map<string, { timer: ReturnType<typeof setInterval>; busy: boolean; cwd: string; ownerSessionId?: string }>();
   private prFixFingerprints = new Map<string, string>();
@@ -647,7 +661,7 @@ export class CapsuleEngine {
     return {
     repos: this.repos,
     assertWorkAllowed: () => this.assertWorkAllowed(),
-    turnActive: (sessionId) => this.admittingSessions.has(sessionId) || this.listRuns(sessionId).some((run) => ["queued", "running", "waiting", "approval_required"].includes(run.status)),
+    turnActive: (sessionId) => this.admittingSessions.has(sessionId) || this.repos.listRuns(sessionId).some((run) => ["queued", "running", "waiting", "approval_required"].includes(run.status)),
     cwdForRun: (run) => this.runCwd(run),
     snapshotsSettled: async (cwd) => { await this.checkpointPending.get(cwd); },
     folderRefusal: (sessionId, cwd, since) => this.folderRestoreRefusal(sessionId, cwd, since),
@@ -688,6 +702,26 @@ export class CapsuleEngine {
     });
     this.temporary = new TemporaryThreads(new CapsuleRepositories(this.db));
     this.repos = this.temporary.repos;
+    this.attachmentFiles = new AttachmentFiles(this.repos, options.attachments, (message) => this.log(message));
+    this.replies = new ReplyRecorder({
+      repos: this.repos,
+      buffers: this.replyBuffers,
+      results: this.resultWriter,
+      target: (sessionKey) => {
+        const session = this.sessionForKey(sessionKey);
+        const run = session && this.repos.findReplyRun(session.id);
+        return run ? { sessionId: run.sessionId, runId: run.id } : undefined;
+      },
+      onSaved: (message, run) => {
+        if (run) this.events.emit("run", run);
+        this.events.emit("message", message);
+      },
+      onOutputLimit: (run) => {
+        const session = this.repos.getSession(run.sessionId);
+        if (session) this.failOutputLimit(session, run, run.result);
+      },
+      log: (message) => this.log(message),
+    });
     this.branching = new Branching(this.branchingHost());
     const emitState = (command: "sessions-updated") => this.events.emit("state", { command });
     this.historyImport = new HistoryImport({
@@ -751,7 +785,7 @@ export class CapsuleEngine {
     this.bindInboxToProjectless();
     this.applyWorkspacePolicies();
     this.recoverInterruptedWork();
-    for (const run of this.repos.listRuns()) {
+    for (const run of this.repos.listRunsBeingChecked()) {
       if (!run.verification?.inProgress) continue;
       run.verification = { ...run.verification, inProgress: false, passed: false, status: "unverified", summary: "Check interrupted; not verified." };
       this.repos.updateRun(run);
@@ -765,9 +799,11 @@ export class CapsuleEngine {
     this.bindAcpReplies();
     this.channelRoutes.start();
     this.events.on("run", (run: Run) => {
-      if (!this.stopped && TERMINAL_RUN_STATUSES.has(run.status)) this.followUps.runEnded(run);
-      if (!this.stopped && TERMINAL_RUN_STATUSES.has(run.status)) this.runTurnEndHooks(run);
-      if (!this.stopped && TERMINAL_RUN_STATUSES.has(run.status)) this.automations.runEnded(run.id, run.status, run.error);
+      // One that could not be saved is announced again when it is; only that one counts as ended.
+      if (this.stopped || !TERMINAL_RUN_STATUSES.has(run.status) || this.unsavedEnds.has(run.id)) return;
+      this.followUps.runEnded(run);
+      this.runTurnEndHooks(run);
+      this.automations.runEnded(run.id, run.status, run.error);
     });
     this.continueInterruptedTurns();
     this.followUps.start();
@@ -804,7 +840,7 @@ export class CapsuleEngine {
   /** No destructive cancellation during an update: finish work first. */
   async prepareForUpdate(): Promise<void> {
     const assertIdle = () => {
-      if (this.repos.listRuns().some((run) => ["queued", "running", "waiting", "approval_required"].includes(run.status))
+      if (this.repos.listActiveRuns().length > 0
         || this.actionProcesses.size > 0 || this.verificationPending.size > 0
         || this.admittingSessions.size > 0 || this.folderActivity.busy) {
         throw new Error("Finish or stop active turns and checks before restarting to install.");
@@ -831,8 +867,7 @@ export class CapsuleEngine {
     this.sharedChannels.disconnect();
     // What a direct agent has said so far lives only in memory until its turn
     // ends, and this turn will not: keep it as the reply it was.
-    for (const run of this.repos.listRuns()) {
-      if (!ACTIVE_RUN_STATUSES.has(run.status)) continue;
+    for (const run of this.repos.listActiveRuns()) {
       const sessionKey = this.repos.getSession(run.sessionId)?.openclawSessionKey;
       if (!sessionKey || !isDirectSessionKey(sessionKey)) continue;
       try { this.handleAcpReply({ sessionKey, done: true }); }
@@ -863,7 +898,9 @@ export class CapsuleEngine {
     for (const process of this.actionProcesses.values()) process.stop();
     this.actionProcesses.clear();
     this.acpUnsub?.();
-    this.resultWriter.finishAll();
+    this.replies.stop();
+    try { this.resultWriter.finishAll(); }
+    catch (error) { this.log(`Could not save every turn's output: ${String(error)}`); }
     this.replyBuffers.clear();
     this.ignoredReplySessions.clear();
     // Keep the database alive while owned sessions and saved work finish.
@@ -1453,7 +1490,10 @@ export class CapsuleEngine {
           if (!resume || error instanceof AgentAuthRequiredError || this.stopped) throw error;
           resumeFailure = error instanceof Error ? error.message : String(error);
           // Busy or slow is not lost. The saved session gets a second try before it is given up.
-          if (/timed out|(?:did not|didn.t) answer|already (?:active|in use|open|running)|active (?:in|elsewhere)|in use by/iu.test(resumeFailure) && !this.resumeRetries.has(session.id)) {
+          const notLost = error instanceof AgentTimeoutError || error instanceof AgentBusyError
+            // Native sessions still say it in their own words.
+            || /timed out|(?:did not|didn.t) answer|already (?:active|in use|open|running)|active (?:in|elsewhere)|in use by/iu.test(resumeFailure);
+          if (notLost && !this.resumeRetries.has(session.id)) {
             this.resumeRetries.add(session.id);
             throw new Error(`${resumeFailure.replace(/\.$/u, "")}. Your saved agent session is kept; send again to retry it.`);
           }
@@ -1519,7 +1559,7 @@ export class CapsuleEngine {
     if (!isLiveHarnessState(session.harnessState)) {
       return { session, command: "/acp cancel", detail: "No in-flight turn to cancel." };
     }
-    const run = this.listRuns(session.id).find((item) =>
+    const run = this.repos.listRuns(session.id).find((item) =>
       ["running", "waiting", "approval_required"].includes(item.status),
     );
     if (run) {
@@ -1538,7 +1578,7 @@ export class CapsuleEngine {
     // Closed while the cancel was on its way: it stays closed.
     const current = this.repos.getSession(session.id) ?? session;
     const saved = isLiveHarnessState(current.harnessState) ? this.patchSession(session, { harnessState: "waiting" }) : current;
-    this.log(`Cancelled harness turn for ${session.title}`);
+    this.log(`Cancelled harness turn for ${session.id}`);
     this.events.emit("state", { command: "harness-updated" });
     return { session: saved, command: "/acp cancel", detail: "Cancelled in-flight turn." };
   }
@@ -1577,7 +1617,7 @@ export class CapsuleEngine {
   /** A replacement closes the old agent, not the unsent turn that requested it. */
   private async closeHarnessSession(sessionId: string, admittingRunId?: string): Promise<HarnessControlResult> {
     const session = this.requireHarnessSession(sessionId);
-    const active = this.listRuns(session.id).find((run) =>
+    const active = this.repos.listRuns(session.id).find((run) =>
       run.id !== admittingRunId && ["queued", "running", "waiting", "approval_required"].includes(run.status),
     );
     // Direct close can stop its owned child even when the agent ignores cancel.
@@ -1603,7 +1643,8 @@ export class CapsuleEngine {
       }
     }
     const saved = this.patchSession(session, { harnessState: "closed" });
-    if (session.openclawSessionKey) this.replyBuffers.delete(`acp:${session.openclawSessionKey}`);
+    if (session.openclawSessionKey) this.replies.take(session.openclawSessionKey);
+    this.replies.forget(session.id);
     this.log(`Closed harness session ${session.id}`);
     this.events.emit("state", { command: "harness-updated" });
     return { session: saved, command: "/acp close", detail: "ACP session closed." };
@@ -1823,6 +1864,7 @@ export class CapsuleEngine {
       await this.dropApplyRecords(session, project);
       await this.cleanupSessionWorktree(session, project);
     }
+    const files = this.attachmentFiles.usedBy(this.repos.listSessions(id).map((session) => session.id));
     this.repos.deleteProject(id);
     if (this.repos.listProjects().length === 0) {
       this.createProject({
@@ -1831,6 +1873,7 @@ export class CapsuleEngine {
       });
     }
     this.events.emit("state", { command: "projects-updated" });
+    await this.attachmentFiles.removeUnused(files);
   }
 
   async gitStatus(projectId: string, sessionId?: string): Promise<GitStatus> {
@@ -2031,7 +2074,7 @@ export class CapsuleEngine {
       }
       const result = await pushCurrentBranch(cwd, { forceWithLease: this.settings.gitForceWithLease });
       if (!result.ok) throw new Error(result.detail);
-      this.log(result.detail);
+      this.log(result.detail, "Pushed a branch.");
       return await this.gitStatus(projectId, sessionId);
 
     });
@@ -2044,7 +2087,7 @@ export class CapsuleEngine {
       if (!cwd) throw new Error("Project has no working directory");
       const result = await pullCurrentBranch(cwd, mode);
       if (!result.ok) throw new Error(result.detail);
-      this.log(result.detail);
+      this.log(result.detail, "Pulled a branch.");
       clearFileIndex(cwd);
       this.events.emit("state", { command: "files-updated" });
       return await this.gitStatus(projectId, sessionId);
@@ -2092,7 +2135,7 @@ export class CapsuleEngine {
         draft: this.projectPolicy(project).prDraft,
       });
       if (!opened.ok) throw new Error(opened.detail);
-      this.log(opened.detail);
+      this.log(opened.detail, "Opened a pull request.");
       // Auto-merge is the watch's job: asked for now, GitHub would merge at
       // once in a repository whose checks have not registered yet.
       if (pullRequestWatchEnabled(this.projectPolicy(project))) this.schedulePrWatch(projectId, input?.sessionId, true);
@@ -2115,7 +2158,7 @@ export class CapsuleEngine {
         headCommit,
       );
       if (!result.ok) throw new Error(result.detail);
-      this.log(result.detail);
+      this.log(result.detail, "Merged a pull request, or set it to merge.");
       return await this.gitStatus(projectId, sessionId);
 
     });
@@ -2132,7 +2175,7 @@ export class CapsuleEngine {
       if (!cwd) throw new Error("Project has no working directory");
       const result = await mergeGithubPullRequestStack(cwd, this.projectPolicy(project).prMergeMethod, action);
       if (!result.ok) throw new Error(result.detail);
-      this.log(result.detail);
+      this.log(result.detail, "Changed a pull request stack.");
       return await this.gitStatus(projectId, sessionId);
     });
   }
@@ -2148,7 +2191,7 @@ export class CapsuleEngine {
       if (!cwd) throw new Error("Project has no working directory");
       const result = await rebaseGithubPullRequestStack(cwd, action);
       if (!result.ok) throw new Error(result.detail);
-      this.log(result.detail);
+      this.log(result.detail, "Rebased a pull request stack.");
       return await this.gitStatus(projectId, sessionId);
     });
   }
@@ -2402,7 +2445,30 @@ export class CapsuleEngine {
     session.updatedAt = nowIso();
     this.repos.updateSession(session);
     if (this.prWatchers.get(session.projectId)?.ownerSessionId === id) this.stopPrWatch(session.projectId);
+    void this.closeArchivedAgent(id);
     return session;
+  }
+
+  /*
+   * An archived conversation's agent has nothing left to wait for. Only an idle
+   * one is closed: its saved identity stays, so restoring the conversation and
+   * sending resumes the same agent session.
+   */
+  private async closeArchivedAgent(id: string): Promise<void> {
+    const session = this.repos.getSession(id);
+    const key = session?.openclawSessionKey;
+    if (!session || !key || this.usingMock || !isDirectSessionKey(key) || !session.directSession || !this.direct.isRunning(key)) return;
+    if (this.admittingSessions.has(id) || this.repos.findReplyRun(id) || this.followUps.pending(id) || this.direct.working(key)) return;
+    this.patchSession(session, { harnessState: "closed" });
+    try {
+      await this.direct.closeAcp(key);
+      this.log(`Closed the idle agent of archived thread ${id}`);
+    } catch (error) {
+      this.log(`Could not close the agent of archived thread ${id}: ${String(error)}`);
+      const current = this.repos.getSession(id);
+      if (!this.stopped && current?.state === "archived") this.patchSession(current, { harnessState: "error" });
+    }
+    if (!this.stopped) this.events.emit("state", { command: "harness-updated" });
   }
 
   async restoreSession(id: string): Promise<Session> {
@@ -2434,8 +2500,11 @@ export class CapsuleEngine {
     await this.dropApplyRecords(session, project);
     await this.cleanupSessionWorktree(session, project);
     this.followUps.forget(id);
+    this.replies.forget(id);
+    const files = this.attachmentFiles.usedBy([id]);
     this.repos.deleteSession(id);
     this.board.forget(id);
+    await this.attachmentFiles.removeUnused(files);
   }
 
   /*
@@ -2589,7 +2658,7 @@ export class CapsuleEngine {
     const result = await rebaseFreshWorktree(project.workingDirectory, session.workingDirectory, session.worktreeBranch, baseRef);
     if (!result.ok) throw new Error(result.detail);
     const saved = this.patchSession(session, { worktreeBaseRef: result.baseRef });
-    this.log(result.detail);
+    this.log(result.detail, `Changed the base of the worktree of ${session.id}`);
     this.events.emit("state", { command: "sessions-updated" });
     return saved;
   }
@@ -3183,7 +3252,9 @@ export class CapsuleEngine {
           return this.direct.send(key, attachments.length ? blocks : runtimeMessage.content);
         })
         .then((result) => {
-          if (!this.stopped) spendCarryOver();
+          // The turn went through; a note that could not be saved does not make it a failure.
+          try { if (!this.stopped) spendCarryOver(); }
+          catch (error) { this.log(`Could not record what the prompt carried: ${String(error)}`); }
           /*
            * How the turn ended, not merely that the call returned. A refusal
            * or an output limit resolves exactly like a finished turn, and
@@ -3191,7 +3262,7 @@ export class CapsuleEngine {
            * that no reply arrived.
            */
           const outcome = turnOutcome(result?.stopReason);
-          return this.handleRuntimeEvent(
+          return this.endDirectTurn(
             session,
             run,
             {
@@ -3202,7 +3273,6 @@ export class CapsuleEngine {
               message: outcome.error ?? "",
               data: { status: outcome.status, ...(outcome.error ? { error: outcome.error } : {}) },
             },
-            () => undefined,
           );
         })
         .catch((error: unknown) => {
@@ -3211,8 +3281,9 @@ export class CapsuleEngine {
           const stopping = this.stoppingRuns.has(run.id);
           if (error instanceof AgentAuthRequiredError && harnessId) noteAuthRequired(harnessId, true);
           // An agent that had begun to answer has read the prompt, however the turn then failed.
-          if (!this.stopped && this.agentAnswered(run)) spendCarryOver();
-          return this.handleRuntimeEvent(
+          try { if (!this.stopped && this.agentAnswered(run)) spendCarryOver(); }
+          catch (failure) { this.log(`Could not record what the prompt carried: ${String(failure)}`); }
+          return this.endDirectTurn(
             session,
             run,
             {
@@ -3223,7 +3294,6 @@ export class CapsuleEngine {
               message: stopping ? "Run cancelled" : detail,
               data: stopping ? { status: "cancelled" } : { status: "failed", error: detail },
             },
-            () => undefined,
           );
         })
         .finally(() => this.stoppingRuns.delete(run.id));
@@ -3249,6 +3319,43 @@ export class CapsuleEngine {
     });
     this.events.emit("run", run);
     return { session, run, userMessage };
+  }
+
+  /**
+   * Record how a direct turn ended. When that cannot be written (a full disk),
+   * the turn is shown as ended with the reason, and the real ending is saved
+   * once it can be: nothing else would ever settle it before a restart.
+   */
+  private async endDirectTurn(session: Session, run: Run, event: RunEvent, attempt = 0): Promise<void> {
+    try {
+      const unsaved = this.replies.flush();
+      if (unsaved) throw unsaved;
+      await this.handleRuntimeEvent(session, run, event, () => undefined);
+      if (this.unsavedEnds.delete(run.id)) {
+        const saved = this.repos.getRun(run.id);
+        if (saved) this.events.emit("run", saved);
+      }
+    } catch (error) {
+      if (this.stopped) return;
+      if (attempt === 0) {
+        this.log(`Could not record how turn ${run.id} ended: ${String(error)}`);
+        const at = nowIso();
+        const ended: Run = { ...run, status: "failed", error: storageMessage(error), updatedAt: at, completedAt: at };
+        this.unsavedEnds.set(run.id, ended);
+        this.events.emit("run", ended);
+      }
+      if (!isStorageError(error) && attempt >= 5) return;
+      const timer = setTimeout(() => {
+        // Written as a new event: the first try may have saved its own before it failed.
+        void this.endDirectTurn(session, run, { ...event, id: createId("evt") }, attempt + 1);
+      }, Math.min(1_000 * 2 ** attempt, 30_000));
+      timer.unref?.();
+    }
+  }
+
+  private shownRun<T extends { id: string }>(run: T): T {
+    const ended = this.unsavedEnds.get(run.id);
+    return ended ? { ...run, status: ended.status, updatedAt: ended.updatedAt, completedAt: ended.completedAt, ...("prompt" in run ? { error: ended.error } : {}) } : run;
   }
 
   /** Whether the agent did anything visible in this turn. */
@@ -3350,9 +3457,10 @@ export class CapsuleEngine {
   private settleStopped(run: Run, session: Session, message: string, data?: Record<string, unknown>): Run {
     run.result = this.resultWriter.finish(run.id) ?? run.result;
     if (session.openclawSessionKey) {
-      const reply = this.replyBuffers.take(`acp:${session.openclawSessionKey}`);
+      const reply = this.replies.take(session.openclawSessionKey);
       if (reply) run.result = reply;
     }
+    this.replies.forget(session.id);
     run.status = "cancelled";
     run.updatedAt = nowIso();
     run.completedAt = nowIso();
@@ -3365,11 +3473,17 @@ export class CapsuleEngine {
   }
 
   getRun(id: string): Run | undefined {
-    return this.repos.getRun(id);
+    const run = this.repos.getRun(id);
+    return run && this.shownRun(run);
   }
 
   listRuns(sessionId?: string): Run[] {
-    return this.repos.listRuns(sessionId);
+    return this.repos.listRuns(sessionId).map((run) => this.shownRun(run));
+  }
+
+  /** Turns queued, working or waiting on a person, however long the history is. */
+  listActiveRuns(): Run[] {
+    return this.repos.listActiveRuns().filter((run) => !this.unsavedEnds.has(run.id));
   }
 
   listRunPage(query: import("@capsule/shared").RunHistoryQuery = {}) {
@@ -3380,14 +3494,15 @@ export class CapsuleEngine {
       (query.before !== undefined && (!query.before || typeof query.before.id !== "string" || typeof query.before.createdAt !== "string"))) {
       throw new Error("Invalid run history query.");
     }
-    return this.repos.listRunPage(query);
+    const page = this.repos.listRunPage(query);
+    return { ...page, runs: page.runs.map((run) => this.shownRun(run)) };
   }
 
   listLatestRunStates() {
-    return this.repos.listLatestRunStates();
+    return this.repos.listLatestRunStates().map((run) => this.shownRun(run));
   }
 
-  listLatestRuns() { return this.repos.listLatestRuns(); }
+  listLatestRuns() { return this.repos.listLatestRuns().map((run) => this.shownRun(run)); }
 
   listRunEvents(runId: string): RunEvent[] {
     return this.repos.listRunEvents(runId);
@@ -3429,7 +3544,7 @@ export class CapsuleEngine {
       const result = await checkRun({
         run: latest, contract: { ...contract, required }, action, signal: controller.signal, started: persist,
         assertIdle: () => {
-          const active = this.repos.listRuns().some((r) => r.workingDirectory === latest.workingDirectory && ["running", "waiting", "approval_required"].includes(r.status));
+          const active = this.repos.listActiveRuns().some((r) => r.workingDirectory === latest.workingDirectory && ["running", "waiting", "approval_required"].includes(r.status));
           if (active) throw new Error("An agent is working in this folder. Wait before checking it.");
         },
       });
@@ -4216,10 +4331,19 @@ export class CapsuleEngine {
     };
   }
 
+  /** What an agent sent could not be recorded. That is Capsule's failure, never a reason to end its turn. */
+  private guardAgentEvent(record: () => void, onFailure?: () => void): void {
+    try { record(); }
+    catch (error) {
+      this.log(`Could not record what an agent sent: ${String(error)}`);
+      onFailure?.();
+    }
+  }
+
   private bindAcpReplies(): void {
     this.acpUnsub?.();
     if (this.usingMock) return;
-    const gatewayReplies = this.openclaw.onAcpReply((payload) => this.handleAcpReply(payload));
+    const gatewayReplies = this.openclaw.onAcpReply((payload) => this.guardAgentEvent(() => this.handleAcpReply(payload)));
     // The socket drops and comes back on its own; the window's Gateway banner hears both.
     const connection = this.openclaw.onConnectionChange((state) => {
       if (this.stopped) return;
@@ -4230,8 +4354,8 @@ export class CapsuleEngine {
     // Both routes deliver the same reply shape, and a thread keeps whichever
     // one started it, so both stay bound regardless of the current setting.
     this.directUnsub?.();
-    const replies = this.direct.onAcpReply((payload: AcpReply) => this.handleAcpReply(payload));
-    const activity = this.direct.onActivity((payload) => {
+    const replies = this.direct.onAcpReply((payload: AcpReply) => this.guardAgentEvent(() => this.handleAcpReply(payload)));
+    const activity = this.direct.onActivity((payload) => this.guardAgentEvent(() => {
       if (this.stopped) { if (payload.type === "permission") payload.request.cancel(); return; }
       if (payload.type === "subscription-usage") {
         // Source removal must invalidate the view even after its thread was
@@ -4296,7 +4420,8 @@ export class CapsuleEngine {
       const decision = this.decidePermissionRequest(session, run, subject, "direct");
       if (decision instanceof Promise) void decision.then((settled) => apply(settled, true));
       else apply(decision, false);
-    });
+      // An approval that could not be recorded can never be answered, so the agent is not left waiting on it.
+    }, () => { if (payload.type === "permission") payload.request.cancel(); }));
     this.directUnsub = () => { replies(); activity(); };
   }
 
@@ -4310,7 +4435,7 @@ export class CapsuleEngine {
    */
   private async reconcileGatewayRuns(): Promise<void> {
     if (this.usingMock) return;
-    const turns = this.repos.listRuns().flatMap((run) => {
+    const turns = this.repos.listActiveRuns().flatMap((run) => {
       if (!run.openclawRunId || !["running", "waiting", "approval_required"].includes(run.status)) return [];
       const session = this.repos.getSession(run.sessionId);
       const key = session?.openclawSessionKey;
@@ -4611,58 +4736,22 @@ export class CapsuleEngine {
     const replyRun = () => this.repos.findReplyRun(session.id, payload.snapshot ? new Date(timestamp).toISOString() : undefined);
     const bufferKey = `acp:${payload.sessionKey}`;
     try {
-      if (payload.text) this.replyBuffers.append(bufferKey, payload.text, payload.snapshot);
+      if (payload.text && isDirectSessionKey(payload.sessionKey)) this.replies.append(payload.sessionKey, payload.text);
+      else if (payload.text) this.replyBuffers.append(bufferKey, payload.text, payload.snapshot);
     } catch {
       const run = replyRun();
-      const prefix = this.replyBuffers.take(bufferKey);
+      const prefix = this.replies.take(payload.sessionKey);
       if (run && !run.completedAt) this.failOutputLimit(session, run, prefix);
       else this.log("Ignored an oversized historical reply; no active turn was cancelled.");
       return;
     }
     if (!payload.done) return;
-    const content = this.replyBuffers.take(bufferKey).trim();
+    const content = this.replies.take(payload.sessionKey).trim();
     if (!isDirectSessionKey(payload.sessionKey) && isAcpControlOutput(content)) return;
     if (!content) return;
     const active = replyRun();
     if (isDirectSessionKey(payload.sessionKey) && !active) return;
-    /*
-     * The same reply reaches here twice — streamed, then as a snapshot — and
-     * only the first should become a message. This used to ask whether the
-     * identical text happened to be the newest message in the session, which
-     * is a question about position rather than about the reply, and it let
-     * duplicates through.
-     */
-    if (this.repos.hasRecordedReply(session.id, content, active?.id)) return;
-    /*
-     * The reply belongs to the turn that asked for it. Nothing linked them, so
-     * the run finished with no result — and the contract's only decisive check
-     * is that the run produced output, which meant every completed ACP turn
-     * was marked "Verification failed" and every answered conversation showed
-     * as failed in the sidebar.
-     */
-    const message: ChatMessage = {
-      id: createId("msg"),
-      sessionId: session.id,
-      role: "assistant",
-      content,
-      ...(active ? { runId: active.id } : {}),
-      createdAt: new Date(timestamp).toISOString(),
-    };
-    if (active) {
-      try {
-        active.result = this.resultWriter.recordReply(active.id, content, active.result);
-      } catch {
-        if (!active.completedAt) this.failOutputLimit(session, active, active.result);
-        else this.log("Ignored an oversized historical reply; no active turn was cancelled.");
-        return;
-      }
-      if (active.completedAt) this.resultWriter.discard(active.id);
-      active.updatedAt = nowIso();
-      this.repos.updateRun(active);
-      this.events.emit("run", active);
-    }
-    this.repos.insertMessage(message);
-    this.events.emit("message", message);
+    this.replies.record({ sessionId: session.id, runId: active?.id, content, timestamp });
     // Prose may describe a failed command while the agent is still fixing it.
     // Only runtime outcomes end a turn. Control-command failures are handled
     // by the Gateway adapter at the request that issued the command.
@@ -4741,8 +4830,9 @@ export class CapsuleEngine {
     this.resultWriter.discard(run.id);
     if (session.openclawSessionKey) {
       this.ignoredReplySessions.add(session.openclawSessionKey);
-      this.replyBuffers.delete(`acp:${session.openclawSessionKey}`);
+      this.replies.take(session.openclawSessionKey);
     }
+    this.replies.forget(session.id);
     run.status = "failed";
     run.error = OUTPUT_LIMIT_ERROR;
     run.result = prefix || run.result;
@@ -5051,9 +5141,9 @@ export class CapsuleEngine {
 
   private recoverInterruptedWork(): void {
     const sessions = new Map(this.repos.listSessions().map((session) => [session.id, session]));
-    for (const run of this.repos.listRuns()) {
-      if (!["running", "waiting", "queued", "approval_required"].includes(run.status)) continue;
+    for (const run of this.repos.listActiveRuns()) {
       const owner = sessions.get(run.sessionId);
+      run.result = this.replies.recover(run) ?? run.result;
       const route = owner?.directSession || isDirectSessionKey(owner?.openclawSessionKey) ? "direct"
         : owner?.openclawSessionKey ? "gateway" : owner?.carryOver?.route ?? "local";
       this.interruptedTurns.push({ run, route });
@@ -5066,6 +5156,7 @@ export class CapsuleEngine {
       // The folder as the quit left it is the nearest record of what the turn did.
       if (owner) this.captureTurnCheckpoint(run, owner);
     }
+    this.replies.dropPartials();
     // Neither route can deliver a decision to a request from the previous
     // process. Clear orphaned approvals as well as those on interrupted runs.
     for (const approval of this.repos.listApprovals("pending")) {
@@ -5445,7 +5536,7 @@ export class CapsuleEngine {
       if (!current() || !this.projectPolicy(project).prWatchAndFix) return false;
       this.prWatchSessions.set(projectId, sessionId);
     }
-    const busy = this.listRuns(sessionId).some((run) =>
+    const busy = this.repos.listRuns(sessionId).some((run) =>
       ["running", "waiting", "approval_required"].includes(run.status),
     );
     if (busy) return false;
@@ -5501,7 +5592,7 @@ export class CapsuleEngine {
     const now = Date.now();
     const activeRunIds = new Set(
       this.repos
-        .listRuns()
+        .listActiveRuns()
         .filter((run) => ["running", "waiting", "approval_required"].includes(run.status))
         .map((run) => run.sessionId),
     );
@@ -5560,26 +5651,38 @@ export class CapsuleEngine {
    */
   private captureTurnCheckpoint(run: Run, session: Session): void {
     const cwd = run.workingDirectory;
+    if (!cwd || this.checkpointCapturing.has(run.id) || this.repos.getRun(run.id)?.checkpointRef) return;
+    // The turn may have written files, switched branch or committed.
+    clearFileIndex(cwd);
+    this.events.emit("state", { command: "git-updated" });
     // A temporary thread leaves nothing behind, and a checkpoint is a ref in the user's repository.
     if (session.temporary || this.temporary.has(session.id)) return;
-    if (!cwd || this.checkpointCapturing.has(run.id) || this.repos.getRun(run.id)?.checkpointRef) return;
     this.checkpointCapturing.add(run.id);
     const ref = `${checkpointRef(session.id, 0)}/${run.id}`;
     const pending = (async () => {
       if (this.stopped) return;
       try {
-        const result = await captureCheckpoint(cwd, ref);
-        // A turn that wrote something changes what the project holds.
-        clearFileIndex(cwd);
-        if (!result.ok) return;
+        let result = await captureCheckpoint(cwd, ref);
+        if (!result.ok && !result.notRepository && !this.stopped) {
+          this.log(`Could not save a snapshot of turn ${run.id}, trying once more: ${result.detail}`);
+          result = await captureCheckpoint(cwd, ref, { timeout: SNAPSHOT_RETRY_TIMEOUT_MS });
+        }
+        if (!result.ok) {
+          if (result.notRepository) return;
+          const reason = result.detail || "Git gave no reason.";
+          this.log(`Could not save a snapshot of turn ${run.id}: ${reason}`);
+          if (this.repos.getRun(run.id)) this.appendEvent(run.id, "snapshot", `Snapshot failed: ${reason}`, { streamKind: "lifecycle", status: "failed", reason });
+          return;
+        }
         const stored = this.repos.getRun(run.id);
         if (!stored) return;
         stored.checkpointRef = ref;
         stored.revision = result.revision;
         this.repos.updateRun(stored);
         this.events.emit("run", stored);
-      } catch {
-        // A checkpoint is a convenience; losing one is not worth a crash.
+      } catch (error) {
+        // The turn is done either way; a snapshot is not worth a crash.
+        this.log(`Could not record the snapshot of turn ${run.id}: ${String(error)}`);
       }
     })();
     this.checkpointPending.set(cwd, pending);
@@ -5597,7 +5700,8 @@ export class CapsuleEngine {
   private async captureTurnBaseline(run: Run, session: Session): Promise<void> {
     const cwd = run.workingDirectory;
     if (!cwd || this.stopped || session.temporary || this.temporary.has(session.id) || this.repos.previousCheckpoint(run.id)) return;
-    await captureCheckpoint(cwd, threadSnapshotRef(session.id, "base", run.id)).catch(() => undefined);
+    const saved = await captureCheckpoint(cwd, threadSnapshotRef(session.id, "base", run.id)).catch((error: unknown) => ({ ok: false, detail: String(error), notRepository: false }));
+    if (!saved.ok && !saved.notRepository) this.log(`Could not save the folder before turn ${run.id}: ${saved.detail}`);
   }
 
   /**
@@ -5633,7 +5737,11 @@ export class CapsuleEngine {
   /** The patch a single turn produced, from its checkpoint back to the previous one. */
   async turnDiff(runId: string, options?: import("@capsule/shared").TurnDiffOptions): Promise<import("@capsule/shared").TurnDiffResult> {
     const run = this.repos.getRun(runId);
-    if (!run?.checkpointRef) return { patch: "", files: [], available: false };
+    if (!run?.checkpointRef) {
+      const failed = run && this.repos.listRunEvents(run.id).filter((event) => event.type === "snapshot" && event.data?.status === "failed").at(-1);
+      if (failed) throw new Error(`This turn's changes can't be shown because its snapshot failed: ${String(failed.data?.reason)}`);
+      return { patch: "", files: [], available: false };
+    }
     const session = this.repos.getSession(run.sessionId);
     const project = session ? this.repos.getProject(session.projectId) : undefined;
     const cwd = run.workingDirectory ?? session?.workingDirectory ?? project?.workingDirectory;
@@ -5661,7 +5769,7 @@ export class CapsuleEngine {
 
   /** Why the folder cannot be rewritten for a thread right now, or undefined. */
   private folderRestoreRefusal(sessionId: string, cwd: string, since: string): string | undefined {
-    const runs = this.listRuns();
+    const runs = this.repos.listRuns();
     const active = runs.some((item) => item.workingDirectory && foldersOverlap(item.workingDirectory, cwd) && ["queued", "running", "waiting", "approval_required"].includes(item.status));
     const checking = [...this.verificationPending.values()].some((check) => check.cwd && foldersOverlap(check.cwd, cwd));
     if (active || checking) return "An agent or check is working in this folder. Stop it or wait before restoring.";
@@ -5722,8 +5830,8 @@ export class CapsuleEngine {
   }
 
   private applyBusyReason(sessionId: string, checkout: string): string | undefined {
-    if (this.admittingSessions.has(sessionId) || this.listRuns(sessionId).some((run) => ACTIVE_RUN_STATUSES.has(run.status))) return "Wait for this conversation's turn to finish, then apply.";
-    if (this.listRuns().some((run) => run.workingDirectory && ACTIVE_RUN_STATUSES.has(run.status) && foldersOverlap(run.workingDirectory, checkout))) return "An agent is working in the project folder. Wait for it to finish, then apply.";
+    if (this.admittingSessions.has(sessionId) || this.repos.listRuns(sessionId).some((run) => ACTIVE_RUN_STATUSES.has(run.status))) return "Wait for this conversation's turn to finish, then apply.";
+    if (this.repos.listActiveRuns().some((run) => run.workingDirectory && foldersOverlap(run.workingDirectory, checkout))) return "An agent is working in the project folder. Wait for it to finish, then apply.";
     return undefined;
   }
 
@@ -5732,7 +5840,7 @@ export class CapsuleEngine {
     const target = this.applyTarget(session);
     if ("reason" in target) return { available: false, reason: target.reason, files: 0 };
     const record = await latestApplyRecord(target.checkout, session.id);
-    const lastApply = record && !this.listRuns(session.id).some((run) => run.createdAt > record.at) ? record : undefined;
+    const lastApply = record && !this.repos.listRuns(session.id).some((run) => run.createdAt > record.at) ? record : undefined;
     try {
       const blocker = this.applyBusyReason(session.id, target.checkout) ?? await checkoutBlocker(target.checkout);
       const files = await readWorktreeChangeCount(target.worktree, target.checkout);
@@ -5756,7 +5864,7 @@ export class CapsuleEngine {
       const result = await applyWorktreeChanges({ ...target, undoRef: applyUndoRef(session.id, Date.now()), branch: session.worktreeBranch });
       if (result.applied) {
         clearFileIndex(target.checkout);
-        this.log(`Applied ${result.files.length} file${result.files.length === 1 ? "" : "s"} from ${session.worktreeBranch ?? "a worktree"} to the project folder${result.conflicts.length ? `, ${result.conflicts.length} with conflicts` : ""}.`);
+        this.log(`Applied ${result.files.length} file${result.files.length === 1 ? "" : "s"} from the worktree of ${session.id} to the project folder${result.conflicts.length ? `, ${result.conflicts.length} with conflicts` : ""}.`);
         this.events.emit("state", { command: "files-updated" });
       }
       return result;
@@ -6045,7 +6153,7 @@ export class CapsuleEngine {
     session.worktreeBranch = result.branch;
     session.worktreeBaseRef = result.baseRef;
     session.workspaceMode = "worktree";
-    this.log(`Created worktree ${result.branch} for ${session.title}`);
+    this.log(`Created a worktree for ${session.id}`);
   }
 
   /*
@@ -6058,7 +6166,7 @@ export class CapsuleEngine {
     for (const action of setup) {
       try {
         this.runProjectAction(project.id, action.id, session.id);
-        this.log(`Started setup action ${action.name} in ${session.worktreeBranch}`);
+        this.log(`Started setup action ${action.name} in the worktree of ${session.id}`);
       } catch (error) {
         // A setup action that will not start must not take the worktree with
         // it: the conversation is usable, it just has more to do first.
@@ -6198,9 +6306,14 @@ export class CapsuleEngine {
     return run;
   }
 
-  private log(message: string): void {
+  /**
+   * A title, and the branch named after it, begins as the prompt's own words.
+   * A line that carries one gives the log file, which outlives the app, other words.
+   */
+  private log(message: string, written = message): void {
     this.logs.push(`${nowIso()} ${message}`);
     if (this.logs.length > 500) this.logs.shift();
+    this.options.onLog?.(written);
   }
 }
 

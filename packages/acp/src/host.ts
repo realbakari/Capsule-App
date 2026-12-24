@@ -23,6 +23,8 @@ export type DirectAgentSession = Pick<DirectAcpSession,
   "on" | "busy" | "running" | "sessionId" | "models" | "reportedCapabilities" |
   "reportedContext" | "reportedCommands" | "start" | "prompt" | "cancel" | "close" | "setConfig"> & {
     readonly reportedSubscriptionUsage?: ProviderSubscriptionUsage;
+    /** Tasks the agent still runs between turns, where it reports them. */
+    readonly backgroundTasks?: number;
     discover?: () => Promise<void>;
   };
 export type NativeSessionFactory = (options: DirectAcpOptions & { model?: string; protocol: "msp" | "codex" | "claude" }) => DirectAgentSession;
@@ -134,6 +136,7 @@ export class DirectAcpHost {
   private readonly emitter = new EventEmitter();
   private readonly sessions = new Map<string, DirectAgentSession>();
   private readonly harnessBySession = new Map<string, HarnessId>();
+  private readonly openCalls = new Map<string, Set<string>>();
   private counter = 0;
   private closing?: Promise<void>;
   private readonly discoveries = new Set<DirectAgentSession>();
@@ -256,6 +259,11 @@ export class DirectAcpHost {
   }
 
   isRunning(key: string): boolean { return this.sessions.get(key)?.running === true; }
+  /** Whether closing this agent would cut something off: a turn, or work it left going after one. */
+  working(key: string): boolean {
+    const session = this.sessions.get(key);
+    return Boolean(session?.busy || session?.backgroundTasks || this.openCalls.get(key)?.size);
+  }
   /** The agent's own id for this conversation; it changes when the agent clears it. */
   sessionId(key: string): string | undefined { return this.sessions.get(key)?.sessionId; }
   capabilities(key: string) { return this.sessions.get(key)?.reportedCapabilities; }
@@ -445,6 +453,7 @@ export class DirectAcpHost {
     try {
       await session?.close();
       this.sessions.delete(sessionKey);
+      this.openCalls.delete(sessionKey);
       this.harnessBySession.delete(sessionKey);
     } finally {
       // A failed process cleanup must not keep a closed source's quota visible.
@@ -518,12 +527,26 @@ export class DirectAcpHost {
     await session.setConfig(configId, value);
   }
 
+  /** Calls an agent started and has not finished. One still open after the turn is running in the background. */
+  private trackCall(key: string, tool: Parameters<DirectAcpEvents["tool"]>[0]): void {
+    if (!tool.toolCallId) return;
+    const open = this.openCalls.get(key) ?? new Set<string>();
+    this.openCalls.set(key, open);
+    // A delegated background task is answered at once, while it goes on. Unless the agent says when it ends, assume it has not.
+    if (tool.delegation?.background && this.sessions.get(key)?.backgroundTasks === undefined) open.add(`background:${tool.toolCallId}`);
+    if (/^(?:pending|in_progress)$/u.test(tool.status ?? "")) { if (open.size < 1024) open.add(tool.toolCallId); }
+    else if (tool.status) open.delete(tool.toolCallId);
+  }
+
   private wire(key: string, session: DirectAgentSession): void {
     session.on("subscription-usage", () => this.emitter.emit("activity", { type: "subscription-usage", sessionKey: key }));
     session.on("configuration", () => this.emitter.emit("activity", { type: "configuration", sessionKey: key }));
     session.on("message-end", () => this.emitter.emit("acp-reply", { sessionKey: key, done: true }));
     session.on("usage", (usage) => this.emitter.emit("activity", { type: "usage", sessionKey: key, usage }));
-    session.on("tool", (tool) => this.emitter.emit("activity", { type: "tool", sessionKey: key, tool }));
+    session.on("tool", (tool) => {
+      this.trackCall(key, tool);
+      this.emitter.emit("activity", { type: "tool", sessionKey: key, tool });
+    });
     session.on("plan", (plan) => this.emitter.emit("activity", { type: "plan", sessionKey: key, plan }));
     session.on("compaction", (compaction) => this.emitter.emit("activity", { type: "compaction", sessionKey: key, compaction }));
     session.on("wake", (wake) => {
@@ -543,6 +566,7 @@ export class DirectAcpHost {
       this.mcpDisposers.delete(key);
       const harnessId = this.harnessBySession.get(key);
       this.sessions.delete(key);
+      this.openCalls.delete(key);
       this.harnessBySession.delete(key);
       if ("reportedSubscriptionUsage" in session) {
         this.emitter.emit("activity", { type: "subscription-usage", sessionKey: key });

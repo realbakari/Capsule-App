@@ -126,3 +126,20 @@ export function authRequiredOr(error: unknown, agent: string): unknown {
     ? new AgentAuthRequiredError(agent, { cause: error.message })
     : error;
 }
+
+/** The agent did not answer in time. Its saved session is not known to be lost. */
+export class AgentTimeoutError extends Error {
+  override readonly name = "AgentTimeoutError";
+}
+
+/** The saved session is open somewhere else right now. It is not lost either. */
+export class AgentBusyError extends Error {
+  override readonly name = "AgentBusyError";
+}
+
+const BUSY = /already (?:active|in use|open|running)|active (?:in|elsewhere)|in use by/iu;
+
+/** An agent's own refusal to open a session that is in use, as the busy error. ACP has no code for it, so its words decide. */
+export function busyOr(error: unknown): unknown {
+  return error instanceof AcpRpcError && BUSY.test(error.message) ? new AgentBusyError(error.message, { cause: error }) : error;
+}

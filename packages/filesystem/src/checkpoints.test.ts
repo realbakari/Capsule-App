@@ -438,3 +438,31 @@ describe("previewCheckpoint whitespace", () => {
     expect(ignored.find((file) => file.path === "kept.txt")?.additions).toBe(1);
   });
 });
+
+describe("a folder that matches its last commit", () => {
+  it("is captured as the commit's own tree, without hashing its files", async () => {
+    const dir = repo();
+    // A blob no commit holds would be written by reading the files; the count shows none was.
+    const objects = () => git(dir, ["count-objects", "-v"]).stdout.match(/^count: (\d+)/m)![1];
+    const before = Number(objects());
+    const saved = await captureCheckpoint(dir, checkpointRef("clean", 1));
+    expect(saved.revision?.tree).toBe(git(dir, ["rev-parse", "HEAD^{tree}"]).stdout.trim());
+    expect(Number(objects())).toBeLessThanOrEqual(before + 1);
+  });
+
+  it.each(["changed", "untracked", "told to be ignored"])("is still read in full when a file is %s", async (how) => {
+    const dir = repo();
+    if (how === "told to be ignored") git(dir, ["update-index", "--assume-unchanged", "kept.txt"]);
+    fs.writeFileSync(path.join(dir, how === "untracked" ? "new.txt" : "kept.txt"), "two\n");
+    const ref = checkpointRef("dirty", 1);
+    const saved = await captureCheckpoint(dir, ref);
+    expect(saved.revision?.tree).not.toBe(git(dir, ["rev-parse", "HEAD^{tree}"]).stdout.trim());
+    expect(git(dir, ["show", `${ref}:${how === "untracked" ? "new.txt" : "kept.txt"}`]).stdout).toBe("two\n");
+  });
+
+  it("says a folder without Git has nothing to save", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "capsule-ckpt-"));
+    made.push(dir);
+    await expect(captureCheckpoint(dir, checkpointRef("none", 1))).resolves.toMatchObject({ ok: false, notRepository: true });
+  });
+});

@@ -2,7 +2,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, expect, it } from "vitest";
-import type { DirectAcpEvents } from "@capsule/acp";
+import { AgentTimeoutError, type DirectAcpEvents } from "@capsule/acp";
 import { DirectCodexSession } from "./session.js";
 
 const fixture = fileURLToPath(new URL("./fixtures/agent.mjs", import.meta.url));
@@ -201,4 +201,40 @@ it("names a missing working folder instead of blaming the installation", async (
   };
   await expect(start(process.execPath, missing)).rejects.toThrow("folder is missing");
   await expect(start(path.join(missing, "codex"), process.cwd())).rejects.toThrow("Could not start Codex");
+});
+
+it("resumes a long conversation without asking for its whole history", async () => {
+  const session = create("long-history");
+  await expect(session.start("native-thread")).resolves.toBe("native-thread");
+});
+
+it("resumes on a Codex that does not know the option to leave history out", async () => {
+  const session = create("strict-params");
+  await expect(session.start("native-thread")).resolves.toBe("native-thread");
+});
+
+it.each(["long-output", "oversized-output"])("finishes a turn whose tool printed %s", async (scenario) => {
+  const session = create(scenario);
+  const output: string[] = [];
+  const tools: Array<Parameters<DirectAcpEvents["tool"]>[0]> = [];
+  session.on("text", (event) => output.push(event.text));
+  session.on("tool", (event) => tools.push(event));
+  await session.start();
+  expect(await session.prompt("Work")).toEqual({ stopReason: "end_turn" });
+  expect(output.join("")).toBe("Hello model-one");
+  // Kept short once read; one too large to read is left out, not fatal.
+  expect(tools.some((tool) => tool.toolCallId === "long")).toBe(scenario === "long-output");
+  expect(JSON.stringify(tools).length).toBeLessThan(64 * 1024);
+});
+
+it("keeps the agent when something that listens to it fails", async () => {
+  const session = create();
+  session.on("text", () => { throw new Error("database or disk is full"); });
+  await session.start();
+  expect(await session.prompt("Work")).toEqual({ stopReason: "end_turn" });
+  expect(session.running).toBe(true);
+});
+
+it("says a timeout is a timeout", async () => {
+  await expect(create("hang").start("native-thread")).rejects.toBeInstanceOf(AgentTimeoutError);
 });

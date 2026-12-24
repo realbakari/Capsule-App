@@ -2121,6 +2121,14 @@ stores the current draft; `⌘S` on an empty composer or `/stash` restores or re
 recent entries, and sending clears only the active draft. Stale paths are
 reported by main-process validation when a restored draft is sent.
 
+Files Capsule saved itself (pasted images and text, phone uploads, all under
+`attachments/` with a UUID in the path) are removed with the last conversation
+that uses them (`AttachmentFiles`). Deleting a conversation or project collects
+its files first, then keeps any that a message, queue or restore point still
+names. The window is asked about drafts and the stash (`draft-references.ts`);
+with no answer the files stay. Only regular files whose real folder is inside
+`attachments/` are removed, and nothing sweeps the folder at startup.
+
 When a stash exists, the composer shows a bookmark with the saved count beside Attach. The picker searches prompts, project names, skills and filenames. Arrow keys and Enter restore a selection without sending it. A nonempty composer requires saving or clearing its draft first. Deleting a saved entry requires confirmation. The read-only viewer has no stash button.
 
 Usage lives in its own view (`features/library/UsageView.tsx`), reached from the
@@ -2522,6 +2530,12 @@ cannot leave the next turn's diff claiming its changes. A run with no earlier
 checkpoint snapshots the folder at admission, overlapped with agent startup and
 awaited before the prompt goes out, at `threadSnapshotRef(session, "base",
 runId)`; `turnDiff` uses that when there is no previous checkpoint.
+A folder that `git status` reports clean is captured as `HEAD^{tree}` without
+hashing its files. A capture that fails is tried once more with a two-minute
+limit. If that fails too, the run gets a `snapshot` event with the reason, and
+`turnDiff` rejects with it rather than reporting that there is no snapshot. A
+folder without Git reports nothing. Every ending in a folder also emits `state`
+with `git-updated`, so Git views reread.
 The filesystem adapter caps each patch at 512 KiB and metadata commands at
 1 MiB, stops its Git child at the output limit, and keeps complete records only.
 The list is capped at 2,000 files; omitted rows/counts and partial patches are

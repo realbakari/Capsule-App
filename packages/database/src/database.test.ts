@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
@@ -425,4 +425,54 @@ describe("profiles from builds that numbered migrations differently", () => {
     expect(repos.getSession("old")?.profileId).toBe("reviewer");
     db.close();
   });
+});
+
+describe("a database Capsule must not touch", () => {
+  const files = (dir: string) => Object.fromEntries(readdirSync(dir).filter((name) => !name.endsWith("-shm")).map((name) => [name, readFileSync(path.join(dir, name)).toString("base64")]));
+
+  it("refuses one written by a newer version", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "capsule-db-newer-"));
+    const file = path.join(dir, "capsule.sqlite");
+    const db = new CapsuleDatabase(file);
+    db.sqlite.prepare("INSERT INTO schema_migrations (version, applied_at) VALUES (9999, '')").run();
+    db.close();
+    const before = files(dir);
+    expect(() => new CapsuleDatabase(file)).toThrow(/newer version of Capsule/);
+    expect(files(dir)).toEqual(before);
+  });
+
+  it.each([["random bytes", Buffer.from("not a database at all, ".repeat(400))], ["a damaged table", undefined]])("refuses %s and leaves the file as it was", (_name, bytes) => {
+    const dir = mkdtempSync(path.join(tmpdir(), "capsule-db-damaged-"));
+    const file = path.join(dir, "capsule.sqlite");
+    if (bytes) writeFileSync(file, bytes);
+    else {
+      new CapsuleDatabase(file).close();
+      const content = readFileSync(file);
+      content.fill(0xff, 100, 4096);
+      writeFileSync(file, content);
+    }
+    const before = files(dir);
+    expect(() => new CapsuleDatabase(file)).toThrow(/damaged/);
+    expect(files(dir)).toEqual(before);
+  });
+
+  it("never starts an empty workspace beside unsaved changes whose database is gone", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "capsule-db-orphan-"));
+    const file = path.join(dir, "capsule.sqlite");
+    writeFileSync(`${file}-wal`, "changes that belong to the missing file");
+    const before = files(dir);
+    expect(() => new CapsuleDatabase(file)).toThrow(/capsule\.sqlite is missing/);
+    expect(files(dir)).toEqual(before);
+    // An empty log holds nothing to lose.
+    writeFileSync(`${file}-wal`, "");
+    new CapsuleDatabase(file).close();
+  });
+});
+
+it("finds the turns in progress through an index, without reading finished ones", () => {
+  const db = new CapsuleDatabase(":memory:");
+  const plan = db.sqlite.prepare("EXPLAIN QUERY PLAN SELECT id FROM runs WHERE status IN ('queued', 'running', 'waiting', 'approval_required') ORDER BY created_at DESC").all() as Array<{ detail: string }>;
+  expect(plan.map((row) => row.detail).join("\n")).toContain("idx_runs_active");
+  expect(new CapsuleRepositories(db).listActiveRuns()).toEqual([]);
+  db.close();
 });

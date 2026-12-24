@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import path from "node:path";
 import { realpath } from "node:fs/promises";
 import { checkServedFingerprint, type Connection } from "@muse-code/sdk";
-import type { DirectAcpEvents, DirectAcpOptions, DirectAgentSession } from "@capsule/acp";
+import { AgentTimeoutError, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
 import { readReportedTurnUsage, readMuseSubscriptionUsage, type ProviderSubscriptionUsage, type AgentCapabilityReport, type AgentPromptBlock, type AcpModelCatalog } from "@capsule/shared";
 import { approvalChoices, identifier, label, museInput, object, readModels, type MuseModel } from "./protocol.js";
 import { openMuseTransport } from "./transport.js";
@@ -83,6 +83,7 @@ export class DirectMuseSession implements DirectAgentSession {
       else throw new Error("Unsupported Muse client request.");
       return {};
     });
+    // Muse numbers its events, so one skipped for its size would leave a gap: the turn ends and says so.
     connection.onProtocolError(() => this.fail(new Error("Muse sent an invalid or oversized protocol message. Restart the session.")));
     void connection.closed.then(() => {
       if (!this.closed) this.fail(new Error("The Muse connection ended before the session finished."));
@@ -253,7 +254,7 @@ export class DirectMuseSession implements DirectAgentSession {
     try {
       return await Promise.race([pending, new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
-          reject(new Error("Muse did not answer in time. Restart the session before trying again."));
+          reject(new AgentTimeoutError("Muse did not answer in time. Restart the session before trying again."));
           this.requestClose();
         }, this.options.timeoutMs ?? 30_000);
       })]);

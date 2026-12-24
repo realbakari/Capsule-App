@@ -59,6 +59,8 @@ export class DirectClaudeSession implements DirectAgentSession {
   private turn?: Turn;
   /** What the latest background task reported, naming the turn Claude starts about it. */
   private wakeDetail?: string;
+  /** Tasks Claude runs between turns, by its own ids. */
+  private readonly background = new Set<string>();
   private setting = false;
   /** Claude discarded the conversation; the next new id it reports is this session's. */
   private reset = false;
@@ -73,6 +75,7 @@ export class DirectClaudeSession implements DirectAgentSession {
     this.emitter.on(event, handler); return () => { this.emitter.off(event, handler); };
   }
   get busy() { return Boolean(this.turn); }
+  get backgroundTasks() { return this.background.size; }
   get running() { return this.ready && !this.closed; }
   get sessionId() { return this.nativeId; }
   get reportedCommands() { return this.commands; }
@@ -284,7 +287,15 @@ export class DirectClaudeSession implements DirectAgentSession {
       this.emitter.emit("compaction", { trigger: message.compact_metadata.trigger, ...(Number.isFinite(before) ? { tokensBefore: before } : {}) });
       return;
     }
-    if (message.type === "system" && message.subtype === "task_notification") { this.wakeDetail = message.summary || undefined; return; }
+    if (message.type === "system" && message.subtype === "background_tasks_changed") {
+      // The whole list each time, not a change to it.
+      this.background.clear();
+      for (const task of message.tasks) this.background.add(task.task_id);
+      return;
+    }
+    if (message.type === "system" && message.subtype === "task_notification") {
+      this.background.delete(message.task_id);
+       this.wakeDetail = message.summary || undefined; return; }
     if ("parent_tool_use_id" in message && message.parent_tool_use_id) return;
     if (message.type === "result" && this.foreignResult(message)) return;
     const starts = (message.type === "stream_event" && message.event.type === "message_start") || message.type === "assistant";

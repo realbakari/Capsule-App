@@ -23,7 +23,10 @@ export function StartupScreen({ error, closing, retry }: { error?: string; closi
         : error ? <>
           <p role="alert">{error}</p>
           <p className="muted">Your saved projects and conversations have not been reset.</p>
-          <button className="chip" type="button" onClick={retry}>Retry</button>
+          <div style={{ display: "flex", justifyContent: "center", gap: "0.5rem" }}>
+            <button className="chip" type="button" onClick={retry}>Retry</button>
+            {window.capsule.remoteMode === "desktop" ? <button className="chip" type="button" onClick={() => { void window.capsule.revealDatabase?.().catch(() => undefined); }}>Show file</button> : null}
+          </div>
         </> : <p role="status">Loading saved projects and conversations.</p>}
     </section>
   </main>;

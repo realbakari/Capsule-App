@@ -1,7 +1,7 @@
 import { Connection } from "@muse-code/sdk";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { spawnCommand, stopChild } from "@capsule/process";
-import type { DirectAcpOptions } from "@capsule/acp";
+import { MAX_FRAME_BYTES, type DirectAcpOptions } from "@capsule/acp";
 
 /** Official MSP framing on Capsule's cross-platform, owned child-process transport. */
 export function openMuseTransport(options: DirectAcpOptions, onExit: (error: Error, code: number | null) => void) {
@@ -66,6 +66,6 @@ export function openMuseTransport(options: DirectAcpOptions, onExit: (error: Err
       child.stdin.write(frame, (error) => error ? reject(error) : resolve());
     }),
     close,
-  }, { frameLimitBytes: 4 * 1024 * 1024 });
+  }, { frameLimitBytes: MAX_FRAME_BYTES });
   return { connection, close: () => connection.close() };
 }

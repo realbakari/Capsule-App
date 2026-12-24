@@ -44,7 +44,9 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     if (method === "thread/resume" && archived) { send({ id, error: { code: -32000, message: "session native-thread is archived; run codex unarchive" } }); return; }
     if (scenario === "wrong-id") threadId = "different-thread";
     model = params.model ?? (scenario === "configured" ? "model-two" : model);
+    if (scenario === "strict-params" && "excludeTurns" in params) { send({ id, error: { code: -32600, message: "Invalid request: unknown field `excludeTurns`" } }); return; }
     notify("item/agentMessage/delta", { itemId: "history", delta: "Old history must not replay" });
+    if (method === "thread/resume" && scenario === "long-history" && params.excludeTurns !== true) { reply(id, { thread: { id: threadId, turns: [{ id: "old", status: "completed", items: ["x".repeat(40 * 1024 * 1024)] }] } }); return; }
     reply(id, { thread: { id: threadId, ephemeral: scenario === "ephemeral", status: { type: scenario === "active" ? "active" : "idle" } }, model, cwd: scenario === "wrong-folder" ? "/other" : params.cwd });
   } else if (method === "thread/unarchive") {
     if (!archived || params.threadId !== "native-thread") throw new Error("Unexpected unarchive");
@@ -74,6 +76,10 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       approvalId = 900 + counter;
       send({ id: approvalId, method: scenario === "unsupported" ? "item/tool/requestUserInput" : scenario === "file-approval" ? "item/fileChange/requestApproval" : "item/commandExecution/requestApproval", params: { threadId, turnId, itemId: "command", command: "pwd", reason: "Inspect the working folder", availableDecisions: ["accept", "decline", "cancel"] } });
       return;
+    }
+    if (scenario === "long-output" || scenario === "oversized-output") {
+      const aggregatedOutput = "x".repeat((scenario === "long-output" ? 6 : 33) * 1024 * 1024);
+      notify("item/completed", { item: { type: "commandExecution", id: "long", command: "cat log", status: "completed", exitCode: 0, aggregatedOutput } });
     }
     respond();
     if (scenario === "early") acknowledge();

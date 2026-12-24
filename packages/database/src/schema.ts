@@ -528,4 +528,10 @@ export const MIGRATIONS: Migration[] = [
       if (hasColumn(db, "sessions", "unread")) db.exec("UPDATE sessions SET last_viewed_at = NULL WHERE unread = 1");
     },
   },
+  {
+    // The turns in progress are looked up on every turn event; finished ones only ever grow in number.
+    version: 141,
+    sql: `CREATE INDEX IF NOT EXISTS idx_runs_active ON runs(created_at DESC)
+      WHERE status IN ('queued', 'running', 'waiting', 'approval_required');`,
+  },
 ];

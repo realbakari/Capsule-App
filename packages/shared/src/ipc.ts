@@ -63,6 +63,7 @@ export const IPC_CHANNELS = {
   listFiles: "capsule:listFiles",
   openTerminal: "capsule:openTerminal",
   rendererReady: "capsule:rendererReady",
+  revealDatabase: "capsule:revealDatabase",
   remoteStatus: "capsule:remoteStatus",
   analyticsStatus: "capsule:analyticsStatus",
   remotePair: "capsule:remotePair",

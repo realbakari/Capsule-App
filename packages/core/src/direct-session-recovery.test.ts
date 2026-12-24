@@ -4,6 +4,7 @@ import path from "node:path";
 import { expect, it, vi } from "vitest";
 import * as harness from "@capsule/harness";
 import { PRESET_HARNESSES } from "@capsule/shared";
+import { DirectAcpSession } from "@capsule/acp";
 import { OpenClawAdapter } from "@capsule/openclaw";
 import { CapsuleEngine } from "./engine.js";
 
@@ -66,6 +67,66 @@ it.each(["grok", "claude", "codex"] as const)("resumes the local %s identity aft
     await engine.stop();
     preset[commandKey] = originalCommand;
     preset.nativeCommand = nativeCommand;
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it("keeps the saved agent session when resuming it is slow, and resumes the same one on the next send", async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "capsule-slow-resume-"));
+  const agent = path.join(directory, "agent.mjs");
+  const slow = path.join(directory, "slow");
+  writeFileSync(agent, `import readline from 'node:readline'; import { existsSync } from 'node:fs';
+    const send = message => process.stdout.write(JSON.stringify({jsonrpc:'2.0', ...message})+'\\n');
+    let id = 'fresh-' + process.pid;
+    readline.createInterface({input:process.stdin}).on('line', line => {
+      const message = JSON.parse(line);
+      if(message.method === 'initialize') send({id:message.id,result:{protocolVersion:1,agentCapabilities:{loadSession:true}}});
+      if(message.method === 'session/new') send({id:message.id,result:{sessionId:id}});
+      if(message.method === 'session/load' && !existsSync(${JSON.stringify(slow)})) { id = message.params.sessionId; send({id:message.id,result:{}}); }
+      if(message.method === 'session/prompt') {
+        send({method:'session/update',params:{sessionId:id,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'Answer'}}}});
+        send({id:message.id,result:{stopReason:'end_turn'}});
+      }
+    });`);
+  const preset = PRESET_HARNESSES.find((item) => item.id === "grok")!;
+  const original = preset.acpxCommand;
+  preset.acpxCommand = { command: process.execPath, args: [agent] };
+  vi.stubEnv("ELECTRON_RUN_AS_NODE", "1");
+  vi.spyOn(harness, "probeLoginStateNow").mockReturnValue("unknown");
+  vi.spyOn(harness, "whichBinary").mockImplementation((names) => names.includes(process.execPath) ? process.execPath : undefined);
+  vi.spyOn(OpenClawAdapter.prototype, "connect").mockRejectedValue(new Error("No Gateway in this fixture"));
+  // The real three-minute wait, shortened.
+  const target = DirectAcpSession.prototype as unknown as { request(method: string, params: unknown, options?: { timeoutMs?: number }): Promise<unknown> };
+  const request = target.request;
+  vi.spyOn(target, "request").mockImplementation(function (this: unknown, method, params, options) {
+    return request.call(this, method, params, method === "session/load" ? { timeoutMs: 300 } : options);
+  });
+  const options = { databasePath: path.join(directory, "state.sqlite"), userDataDir: directory };
+  let engine = new CapsuleEngine(options);
+  try {
+    await engine.start();
+    const project = engine.createProject({ name: "Slow resume", workingDirectory: directory });
+    const thread = await engine.createSession({ projectId: project.id, agentId: "grok", mode: "chat" });
+    const send = (content: string) => engine.sendMessage({ sessionId: thread.id, agentId: "grok", content, mode: "chat" });
+    const first = await send("First");
+    const identity = first.session.directSession!;
+    await vi.waitFor(() => expect(engine.getRun(first.run.id)?.status).toBe("completed"));
+    await engine.stop();
+    engine = new CapsuleEngine(options);
+    await engine.start();
+    writeFileSync(slow, "");
+    await expect(send("Continue")).rejects.toThrow("Your saved agent session is kept");
+    const saved = () => engine.listSessions().find((item) => item.id === thread.id)?.directSession?.sessionId;
+    expect(saved()).toBe(identity.sessionId);
+    rmSync(slow);
+    const next = await send("Continue");
+    expect(next.session.directSession?.sessionId).toBe(identity.sessionId);
+    await vi.waitFor(() => expect(engine.getRun(next.run.id)?.status).toBe("completed"));
+  } finally {
+    await engine.stop();
+    preset.acpxCommand = original;
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
     rmSync(directory, { recursive: true, force: true });

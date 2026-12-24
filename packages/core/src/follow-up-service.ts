@@ -67,6 +67,10 @@ export class FollowUpService {
   /** A finished turn is announced again when its snapshot lands; only the first counts. */
   private readonly ended = new Set<string>();
   private readonly attempts = new Map<string, number>();
+  /** Prompts taken off the queue whose failed send could not be written down yet. */
+  private readonly unrecorded = new Map<string, { item: QueuedPrompt; error: unknown; recorded: boolean }>();
+  /** Conversations whose last prompt went, but whose note that it was being sent is still stored. */
+  private readonly sent = new Set<string>();
   private ticker?: NodeJS.Timeout;
   private stopped = false;
 
@@ -157,6 +161,8 @@ export class FollowUpService {
     const timer = this.timers.get(sessionId);
     if (timer) clearTimeout(timer);
     this.timers.delete(sessionId);
+    this.unrecorded.delete(sessionId);
+    this.sent.delete(sessionId);
     this.host.remove(PREFIX + sessionId);
     this.host.remove(SENDING + sessionId);
   }
@@ -238,6 +244,13 @@ export class FollowUpService {
       this.forget(sessionId);
       return;
     }
+    if (this.sent.has(sessionId) && !this.clearSending(sessionId)) return;
+    const held = this.unrecorded.get(sessionId);
+    if (held) {
+      this.unrecorded.delete(sessionId);
+      this.putBack(sessionId, held.item, held.error, held.recorded, true);
+      return;
+    }
     // The run that ends will settle this conversation again.
     if (this.host.isBusy(sessionId)) return;
     const state = this.get(sessionId);
@@ -251,23 +264,53 @@ export class FollowUpService {
       return;
     }
     this.sending.add(sessionId);
-    this.host.write(SENDING + sessionId, JSON.stringify(next));
-    this.save(sessionId, { ...state, queue: rest, blocked: undefined });
     let recorded = false;
+    let taken = false;
     try {
+      this.host.write(SENDING + sessionId, JSON.stringify(next));
+      this.save(sessionId, { ...state, queue: rest, blocked: undefined });
+      taken = true;
       await this.host.send(sessionId, { content: next.content, attachments: next.attachments, ...(next.skillId ? { skillId: next.skillId } : {}) }, () => {
         recorded = true;
-        this.host.remove(SENDING + sessionId);
+        this.clearSending(sessionId);
       });
       this.attempts.delete(next.id);
-      this.host.remove(SENDING + sessionId);
+      this.clearSending(sessionId);
     } catch (error) {
       // Capsule quit under the send: what is saved already says whether it went.
       if (this.stopped) return;
-      this.notSent(sessionId, next, error, recorded);
+      this.putBack(sessionId, next, error, recorded, taken);
     } finally {
       this.sending.delete(sessionId);
     }
+  }
+
+  /** The prompt went. A disk that refuses to forget it was being sent must not send it again. */
+  private clearSending(sessionId: string): boolean {
+    try {
+      this.host.remove(SENDING + sessionId);
+      this.sent.delete(sessionId);
+      return true;
+    } catch (error) {
+      this.sent.add(sessionId);
+      this.host.log(`Could not clear a sent follow-up: ${String(error)}`);
+      this.schedule(sessionId, this.options.retryMs ?? 30_000);
+      return false;
+    }
+  }
+
+  /** A disk with no room can refuse the note that it was not sent, too. What is stored still holds the prompt. */
+  private putBack(sessionId: string, item: QueuedPrompt, error: unknown, recorded: boolean, taken: boolean): void {
+    try {
+      if (taken) { this.notSent(sessionId, item, error, recorded); return; }
+      // Nothing was sent and the queue is as it was.
+      this.host.remove(SENDING + sessionId);
+    } catch (failure) {
+      this.host.log(`A queued follow-up could not be put back: ${String(failure)}`);
+      if (taken) this.unrecorded.set(sessionId, { item, error, recorded });
+    }
+    this.host.log(`A queued follow-up could not be sent yet: ${String(error)}`);
+    this.schedule(sessionId, this.options.retryMs ?? 30_000);
   }
 
   private notSent(sessionId: string, item: QueuedPrompt, error: unknown, recorded: boolean): void {

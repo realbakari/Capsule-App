@@ -561,8 +561,53 @@ describe("talking to an agent directly", () => {
       await expect(session.start()).rejects.toThrow("Fixture Agent stopped responding. Stop the turn and try again.");
     } finally { await session.close(); rmSync(path.dirname(agent), { recursive: true, force: true }); }
   });
-  it("rejects an oversized unterminated frame without waiting for a newline", async () => {
-    const agent = fakeAgent(`function handle() { process.stdout.write("x".repeat(4 * 1024 * 1024 + 1)); }`);
+  it("finishes a turn whose tool printed more than the old frame limit, with the output shortened", async () => {
+    const agent = fakeAgent(`function handle(message) {
+      if (message.method === "initialize") send({ id: message.id, result: { protocolVersion: 1 } });
+      else if (message.method === "session/new") send({ id: message.id, result: { sessionId: "s" } });
+      else for (const size of [6, 33]) {
+        send({ method: "session/update", params: { sessionId: "s", update: { sessionUpdate: "tool_call", toolCallId: "t" + size, title: "Read log", rawOutput: "x".repeat(size * 1024 * 1024) } } });
+        if (size === 33) {
+          send({ method: "session/update", params: { sessionId: "s", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done." } } } });
+          send({ id: message.id, result: { stopReason: "end_turn" } });
+        }
+      }
+    }`);
+    const session = new DirectAcpSession({ command: "node", args: [agent] });
+    const tools: unknown[] = [];
+    let text = "";
+    session.on("tool", (tool) => tools.push(tool));
+    session.on("text", (event) => { text += event.text; });
+    try {
+      await session.start();
+      expect(await session.prompt("Read it")).toEqual({ stopReason: "end_turn" });
+      expect(text).toBe("Done.");
+      expect(tools).toMatchObject([{ toolCallId: "t6" }]);
+      expect(JSON.stringify(tools).length).toBeLessThan(64 * 1024);
+      expect(session.running).toBe(true);
+    } finally { await session.close(); rmSync(path.dirname(agent), { recursive: true, force: true }); }
+  });
+
+  it("keeps the agent when something that listens to it fails", async () => {
+    const agent = fakeAgent(`function handle(message) {
+      if (message.method === "initialize") send({ id: message.id, result: { protocolVersion: 1 } });
+      else if (message.method === "session/new") send({ id: message.id, result: { sessionId: "s" } });
+      else {
+        send({ method: "session/update", params: { sessionId: "s", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Hi" } } } });
+        send({ id: message.id, result: { stopReason: "end_turn" } });
+      }
+    }`);
+    const session = new DirectAcpSession({ command: "node", args: [agent] });
+    session.on("text", () => { throw new Error("database or disk is full"); });
+    try {
+      await session.start();
+      expect(await session.prompt("Hello")).toEqual({ stopReason: "end_turn" });
+      expect(session.running).toBe(true);
+    } finally { await session.close(); rmSync(path.dirname(agent), { recursive: true, force: true }); }
+  });
+
+  it("rejects the request an oversized unterminated answer belongs to without waiting for a newline", async () => {
+    const agent = fakeAgent(`function handle(message) { process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: message.id, result: "" }).slice(0, -2) + "x".repeat(33 * 1024 * 1024)); }`);
     const session = new DirectAcpSession({ command: "node", name: "Fixture Agent", args: [agent] });
     try {
       const failure = await session.start().then(() => undefined, (error: Error) => error);

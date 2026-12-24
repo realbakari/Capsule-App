@@ -622,7 +622,7 @@ export class CapsuleRepositories {
                 s.project_id AS projectId, s.title AS sessionTitle
          FROM messages m
          JOIN sessions s ON s.id = m.session_id
-         WHERE instr(lower(m.content), ?) > 0
+         WHERE instr(lower(m.content), ?) > 0 AND s.state <> 'archived'
          ORDER BY m.created_at DESC
          LIMIT ?`,
       )
@@ -926,23 +926,38 @@ export class CapsuleRepositories {
   }
 
   listRuns(sessionId?: string): Run[] {
-    const sql = sessionId
-      ? `SELECT id, session_id AS sessionId, project_id AS projectId, agent_id AS agentId,
+    return sessionId ? this.selectRuns("WHERE session_id = ?", sessionId) : this.selectRuns("");
+  }
+
+  /** Turns queued, working or waiting on a person. Cheap however long the history is. */
+  listActiveRuns(): Run[] {
+    return this.selectRuns("WHERE status IN ('queued', 'running', 'waiting', 'approval_required')");
+  }
+
+  /** Turns whose saved check was still running when it was last recorded. */
+  listRunsBeingChecked(): Run[] {
+    return this.selectRuns("WHERE verification LIKE '%\"inProgress\":true%'");
+  }
+
+  private selectRuns(where: string, ...values: string[]): Run[] {
+    const rows = this.db.sqlite.prepare(`SELECT id, session_id AS sessionId, project_id AS projectId, agent_id AS agentId,
                 skill_id AS skillId, contract_id AS contractId, status, prompt, result, error,
                 openclaw_run_id AS openclawRunId, checkpoint_ref AS checkpointRef, turn_mode AS turnMode,
                 working_directory AS workingDirectory, revision, verification,
                 created_at AS createdAt, updated_at AS updatedAt,
-                completed_at AS completedAt FROM runs WHERE session_id = ? ORDER BY created_at DESC`
-      : `SELECT id, session_id AS sessionId, project_id AS projectId, agent_id AS agentId,
-                skill_id AS skillId, contract_id AS contractId, status, prompt, result, error,
-                openclaw_run_id AS openclawRunId, checkpoint_ref AS checkpointRef, turn_mode AS turnMode,
-                working_directory AS workingDirectory, revision, verification,
-                created_at AS createdAt, updated_at AS updatedAt,
-                completed_at AS completedAt FROM runs ORDER BY created_at DESC`;
-    const rows = (sessionId
-      ? this.db.sqlite.prepare(sql).all(sessionId)
-      : this.db.sqlite.prepare(sql).all()) as Array<Omit<Run, "revision" | "verification"> & { revision: string | null; verification: string | null; }>;
+                completed_at AS completedAt FROM runs ${where} ORDER BY created_at DESC`)
+      .all(...values) as Array<Omit<Run, "revision" | "verification"> & { revision: string | null; verification: string | null; }>;
     return rows.map((row) => ({ ...row, turnMode: runTurnMode(row.turnMode), revision: row.revision ? JSON.parse(row.revision) : undefined, verification: row.verification ? JSON.parse(row.verification) : undefined }));
+  }
+
+  /**
+   * Where a file still appears: messages, saved settings such as queued
+   * prompts, turns parked for Redo, and cards waiting to start. One entry per
+   * place, so the lists of two stores can be joined.
+   */
+  attachmentReferences(token: string): string[] {
+    const found = (table: string, column: string) => this.db.sqlite.prepare(`SELECT 1 FROM ${table} WHERE instr(${column}, ?) > 0 LIMIT 1`).get(token) ? [table] : [];
+    return [...found("messages", "attachments"), ...found("messages", "content"), ...found("settings", "value"), ...found("restore_points", "parked_rows"), ...found("sessions", "pending_start")];
   }
 
   /** One indexed lookup per visible thread, without loading prompts or result JSON. */

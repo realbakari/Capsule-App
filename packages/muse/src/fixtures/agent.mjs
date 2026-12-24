@@ -116,7 +116,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     if (scenario === "die") return process.exit(1);
     if (scenario === "gap") { notify("view/gap", { after: "cursor-old", next: "cursor-new" }); return; }
     if (scenario === "unhealthy") { notify("session/viewHealthChanged", { health: "unavailable" }); return; }
-    if (scenario === "oversized") { process.stdout.write("x".repeat(4 * 1024 * 1024 + 1) + "\n"); return; }
+    if (scenario === "oversized") { process.stdout.write("x".repeat(32 * 1024 * 1024 + 1) + "\n"); return; }
     if (scenario === "question") {
       notify("userInput/requested", { turnId, userInputId: "question-one", questions: [] });
       return;

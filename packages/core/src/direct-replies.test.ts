@@ -243,3 +243,79 @@ it.each(["stop", "output-limit", "completion"])("cancels pending permission outc
   f.resolve({ stopReason: "end_turn" });
   await f.sending;
 });
+
+/** Fails the next `times` writes of one kind the way SQLite does when the disk has no room. */
+function failWrites(target: object, method: string, times = 1) {
+  const full = Object.assign(new Error("database or disk is full"), { code: "SQLITE_FULL" });
+  const spy = vi.spyOn(target as Record<string, (...args: unknown[]) => unknown>, method);
+  for (let index = 0; index < times; index++) spy.mockImplementationOnce(() => { throw full; });
+  return spy;
+}
+
+it("keeps a reply the disk had no room for, leaves the agent alone and saves it on the next try", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const f = await fixture();
+    failWrites(f.internal.repos, "insertMessage");
+    f.text("Checking files.");
+    expect(() => f.update("tool_call", { toolCallId: "read", title: "Read files" })).not.toThrow();
+    expect(f.messages()).toEqual([]);
+    f.text("Final ");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(f.messages()).toEqual(["Checking files."]);
+    f.text("answer.");
+    f.resolve({ stopReason: "end_turn" });
+    await f.sending;
+    expect(f.messages()).toEqual(["Checking files.", "Final answer."]);
+    expect(f.engine.getRun(f.run.id)?.result).toBe("Checking files.\n\nFinal answer.");
+  } finally { vi.useRealTimers(); }
+});
+
+it("ends a turn it cannot save, says why, and records the real ending once it can", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const f = await fixture();
+    const seen: Array<[string, string | undefined]> = [];
+    f.engine.events.on("run", (run: Run) => { seen.push([run.status, run.error]); });
+    const ending = f.engine as unknown as { endDirectTurn(session: Session, run: Run, event: RunEvent): Promise<void> };
+    f.text("The answer.");
+    f.resolve({ stopReason: "end_turn" });
+    await f.sending;
+    failWrites(f.internal.repos, "updateRun", 2);
+    await ending.endDirectTurn(f.thread, f.run, {
+      id: "end", runId: f.run.id, type: "lifecycle", message: "", timestamp: new Date().toISOString(), data: { status: "completed" },
+    });
+    expect(seen.at(-1)).toEqual(["failed", "Capsule could not save: the disk is full."]);
+    expect(f.engine.getRun(f.run.id)).toMatchObject({ status: "failed", error: "Capsule could not save: the disk is full." });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(f.engine.getRun(f.run.id)).toMatchObject({ status: "completed", result: "The answer." });
+    expect(f.engine.getRun(f.run.id)?.error).toBeFalsy();
+    expect(f.messages()).toEqual(["The answer."]);
+  } finally { vi.useRealTimers(); }
+});
+
+it("keeps what a direct agent had said when Capsule stops without warning, exactly once", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const f = await fixture();
+  f.text("Checking files.");
+  f.update("tool_call", { toolCallId: "read", title: "Read files" });
+  f.text("Half an ans");
+  await vi.advanceTimersByTimeAsync(1000);
+  vi.useRealTimers();
+  // A second engine on a copy of the file as it stands: the first never got to stop.
+  const copy = path.join(f.directory, "after-crash.sqlite");
+  (f.engine as unknown as { db: { sqlite: { exec(sql: string): void } } }).db.sqlite.exec(`VACUUM INTO '${copy}'`);
+  const reopened = new CapsuleEngine({ databasePath: copy, userDataDir: path.join(f.directory, "second"), autoConnect: false });
+  await reopened.start();
+  try {
+    const said = () => reopened.listMessages(f.thread.id).map((message) => message.content);
+    expect(said()).toEqual(["Checking files.", "Half an ans"]);
+    expect(reopened.getRun(f.run.id)).toMatchObject({ status: "cancelled", result: "Checking files.\n\nHalf an ans" });
+  } finally { await reopened.stop(); }
+  // The turn that did carry on: the whole message replaces the piece.
+  f.text("wer.");
+  f.resolve({ stopReason: "end_turn" });
+  await f.sending;
+  expect(f.messages()).toEqual(["Checking files.", "Half an answer."]);
+  expect(f.engine.getRun(f.run.id)?.result).toBe("Checking files.\n\nHalf an answer.");
+});

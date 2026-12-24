@@ -109,7 +109,7 @@ export class HistoryImport {
     };
     this.host.repos.insertSession(session);
     for (const message of transcript(session.id, parsed)) this.host.repos.insertMessage(message);
-    this.host.log(`Imported a ${input.agent} session (${parsed.turns.length} turn${parsed.turns.length === 1 ? "" : "s"}) into ${session.title}.`);
+    this.host.log(`Imported a ${input.agent} session (${parsed.turns.length} turn${parsed.turns.length === 1 ? "" : "s"}) into ${session.id}.`);
     this.host.emit("sessions-updated");
     return this.host.repos.getSession(session.id) ?? session;
   }

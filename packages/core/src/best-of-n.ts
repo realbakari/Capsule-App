@@ -188,7 +188,7 @@ export class BestOfNService {
     const result = await this.host.applyToLocal(sessionId);
     if (result.applied) {
       this.host.repos.setThreadGroupWinner(group.id, sessionId, this.host.now());
-      this.host.log(`Kept ${session.title} from a comparison of ${group.candidates.length} agents.`);
+      this.host.log(`Kept ${session.id} from a comparison of ${group.candidates.length} agents.`);
       this.host.emit();
     }
     return result;

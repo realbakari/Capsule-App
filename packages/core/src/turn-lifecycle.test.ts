@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import type { DirectAcpHost } from "@capsule/acp";
+import * as filesystem from "@capsule/filesystem";
 import { OpenClawAdapter } from "@capsule/openclaw";
 import type { FollowUps, Run, Session } from "@capsule/shared";
 import { CapsuleEngine } from "./engine.js";
@@ -417,4 +418,68 @@ it("holds what was queued behind a message that was refused before its turn bega
   await new Promise((resolve) => setTimeout(resolve, 1_700));
   expect(f.send).not.toHaveBeenCalled();
   expect(f.engine.listRuns(f.session.id)).toEqual([]);
+});
+
+it("saves the folder on a second try when the first runs out of time", async () => {
+  const f = await fixture();
+  const slow = "`git add` took longer than 30 seconds and was stopped.";
+  const capture = vi.spyOn(filesystem, "captureCheckpoint").mockResolvedValueOnce({ ok: true, detail: "base" })
+    .mockResolvedValueOnce({ ok: false, detail: slow }).mockResolvedValue({ ok: true, detail: "commit" });
+  const { run: turn } = await f.engine.sendMessage(message(f.session.id));
+  await vi.waitFor(() => expect(f.engine.getRun(turn.id)?.checkpointRef).toBeTruthy());
+  expect(capture.mock.calls.at(-1)?.[2]?.timeout).toBeGreaterThan(30_000);
+  expect(f.engine.listRunEvents(turn.id).some((event) => event.type === "snapshot")).toBe(false);
+});
+
+it("says why a turn has no snapshot when both tries fail, and not for a folder without Git", async () => {
+  const f = await fixture();
+  const capture = vi.spyOn(filesystem, "captureCheckpoint").mockResolvedValue({ ok: false, detail: "`git add` took longer than 2 minutes and was stopped." });
+  const { run: turn } = await f.engine.sendMessage(message(f.session.id));
+  await vi.waitFor(() => expect(f.engine.listRunEvents(turn.id).filter((event) => event.type === "snapshot").map((event) => event.message))
+    .toEqual(["Snapshot failed: `git add` took longer than 2 minutes and was stopped."]));
+  await expect(f.engine.turnDiff(turn.id)).rejects.toThrow("took longer than 2 minutes");
+  expect(f.engine.getRun(turn.id)?.status).toBe("completed");
+  capture.mockResolvedValue({ ok: false, detail: "Not a Git repository.", notRepository: true });
+  const next = await f.engine.sendMessage(message(f.session.id));
+  await vi.waitFor(() => expect(f.engine.getRun(next.run.id)?.status).toBe("completed"));
+  await f.internal.checkpointPending.get(f.dir);
+  expect(f.engine.listRunEvents(next.run.id).some((event) => event.type === "snapshot")).toBe(false);
+});
+
+it("announces that Git may have changed when a turn ends", async () => {
+  const f = await fixture();
+  const commands: Array<string | undefined> = [];
+  f.engine.events.on("state", (payload?: { command?: string }) => commands.push(payload?.command));
+  const { run: turn } = await f.engine.sendMessage(message(f.session.id));
+  await vi.waitFor(() => expect(f.engine.getRun(turn.id)?.status).toBe("completed"));
+  expect(commands.filter((command) => command === "git-updated")).toHaveLength(1);
+});
+
+it("closes an idle agent when its conversation is archived, keeping what resumes it", async () => {
+  const f = await fixture("waiting");
+  const directSession = { sessionId: "native", harnessId: "grok" as const, cwd: f.dir, launchSignature: "x" };
+  f.engine.repos.updateSession({ ...f.read(), directSession });
+  f.engine.archiveSession(f.session.id);
+  await vi.waitFor(() => expect(f.close).toHaveBeenCalledExactlyOnceWith(KEY));
+  expect(f.read()).toMatchObject({ state: "archived", harnessState: "closed", directSession });
+  await f.engine.restoreSession(f.session.id);
+  vi.spyOn(f.internal.direct, "isRunning").mockReturnValue(false);
+  vi.spyOn(f.internal, "harnessStartRefusal").mockReturnValue(undefined);
+  f.spawn.mockResolvedValue({ sessionKey: KEY, usedSlashCommand: false, command: "fixture", directSession });
+  await f.engine.sendMessage(message(f.session.id));
+  expect(f.spawn).toHaveBeenCalledWith(expect.objectContaining({ resume: directSession }));
+});
+
+it.each(["a turn", "an approval", "background work", "a queued message"])("leaves the agent of an archived conversation running during %s", async (work) => {
+  const f = await fixture("waiting");
+  const at = new Date().toISOString();
+  const active = (status: Run["status"]) => f.engine.repos.insertRun({ id: "live", projectId: f.project.id, sessionId: f.session.id, agentId: "grok", prompt: "Work", status, createdAt: at, updatedAt: at });
+  if (work === "a turn") active("running");
+  if (work === "an approval") active("approval_required");
+  if (work === "background work") vi.spyOn(f.internal.direct, "working").mockReturnValue(true);
+  if (work === "a queued message") f.engine.updateFollowUps(f.session.id, { type: "add", prompt: { content: "Later", attachments: [] } });
+  f.engine.archiveSession(f.session.id);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(f.close).not.toHaveBeenCalled();
+  expect(f.read()).toMatchObject({ state: "archived", harnessState: "waiting" });
 });

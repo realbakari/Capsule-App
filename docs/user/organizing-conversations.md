@@ -115,6 +115,18 @@ the sidebar's search row).
 saves it, with its messages, turns and tags, and from then on it is an ordinary
 conversation. Deleting a temporary conversation removes it at once.
 
+## What archiving and deleting clean up
+
+Archiving a conversation closes its agent if the agent is idle. One that is
+still working, waiting for your decision or holding queued messages keeps
+running. Restore the conversation and send a message to pick up the same agent
+session.
+
+Deleting a conversation also deletes the images, long pasted text and phone
+uploads Capsule saved for it, unless another conversation, a queued message or an
+unsent draft still uses them. Files you attached from your own folders are never
+deleted.
+
 ## Start a conversation from a GitHub issue
 
 Choose **New conversation from a GitHub issue…** in the command palette, or
