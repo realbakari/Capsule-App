@@ -227,8 +227,8 @@ it.each(["long-output", "oversized-output"])("finishes a turn whose tool printed
   expect(JSON.stringify(tools).length).toBeLessThan(64 * 1024);
 });
 
-it("keeps the agent when something that listens to it fails", async () => {
-  const session = create();
+it.each(["normal", "early"])("keeps the agent when something that listens to %s activity fails", async (scenario) => {
+  const session = create(scenario);
   session.on("text", () => { throw new Error("database or disk is full"); });
   await session.start();
   expect(await session.prompt("Work")).toEqual({ stopReason: "end_turn" });

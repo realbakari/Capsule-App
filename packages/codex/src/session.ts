@@ -282,7 +282,10 @@ export class DirectCodexSession implements DirectAgentSession {
         else {
           turn.id = turnId;
           const early = turn.early.splice(0); turn.earlyBytes = 0;
-          for (const message of early) this.receive(message);
+          for (const message of early) {
+            try { this.receive(message); }
+            catch { /* As when it is read: something listening to it failed, so the turn carries on. */ }
+          }
           if (goal) void this.activateGoal(turn);
         }
       }).catch((error: unknown) => { if (this.turn === turn) this.finish(error instanceof Error ? error : new Error(String(error))); });

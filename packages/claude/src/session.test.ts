@@ -365,3 +365,14 @@ it("takes a stopped goal back before the turn ends, so the next message is an or
     expect(f.output).toEqual([]);
   } finally { await f.cleanup(); }
 });
+
+it("keeps the agent when something that listens to it fails", async () => {
+  const f = setup("normal");
+  try {
+    f.session.on("text", () => { throw new Error("database or disk is full"); });
+    await f.session.start();
+    expect(await f.session.prompt("Work")).toEqual({ stopReason: "end_turn" });
+    expect(f.session.running).toBe(true);
+    expect(await f.session.prompt("Again")).toEqual({ stopReason: "end_turn" });
+  } finally { await f.cleanup(); }
+});

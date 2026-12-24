@@ -41,9 +41,22 @@ type Turn = {
   goalSet?: boolean;
 };
 
+/**
+ * Listeners report their own failures, such as a disk too full to save a reply;
+ * one never ends the agent or its turn. A permission nobody could be shown is
+ * different: it has to fail, or Claude would wait for an answer that cannot come.
+ */
+class SessionEvents extends EventEmitter {
+  override emit(event: string | symbol, ...args: unknown[]): boolean {
+    if (event === "permission") return super.emit(event, ...args);
+    try { return super.emit(event, ...args); }
+    catch { return true; }
+  }
+}
+
 /** The SDK owns the protocol; the installed CLI owns authentication, tools and execution. */
 export class DirectClaudeSession implements DirectAgentSession {
-  private readonly emitter = new EventEmitter();
+  private readonly emitter = new SessionEvents();
   private readonly input = new ClaudeInput();
   private connection?: Query;
   private child?: ChildProcess;
