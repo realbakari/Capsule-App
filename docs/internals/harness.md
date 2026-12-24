@@ -763,6 +763,58 @@ and starts with the matching mode model. The IPC channel `setSessionTurnMode` is
 a control channel like `sendMessage`: a paired viewer with conversation control
 may switch, a read-only viewer may not.
 
+## Goals
+
+A goal is the agent's own loop. Capsule sets it, shows it and makes sure nothing
+keeps working once the turn has ended. `Session.goal` holds what the agent last
+reported; `packages/core/src/goals.ts` owns it and `@capsule/shared/goals.ts` holds the
+command, the limits and the words.
+
+| Harness and route | How it is set | How it stands |
+|---|---|---|
+| Codex, direct | `thread/goal/set` around `turn/start`. Codex's own steps are held in one Capsule turn. | `thread/goal/updated` notifications |
+| Claude Code, direct | `/goal <objective>` as a message that is nothing else | The outcome Claude writes to its saved conversation. A turn that ends without one reads as ended, never as met. |
+| Any agent, Gateway | Refused with a reason | Not available |
+| Other direct agents | Refused, unless the agent reports a `/goal` of its own; then it is an ordinary message | Not shown |
+| Demo runtime | Two made-up checks, then met. `[blocked]` in the goal ends it blocked. | Labelled as mock |
+
+- The agent holds an active goal only while a Capsule goal turn runs. Claude's is
+  taken back before the turn ends, Codex's is paused before an interrupt, and a
+  Codex session that resumes with an active goal is paused before it can start a step
+  nobody asked for.
+- `active` with no running turn means the turn was interrupted, and reads as paused.
+- `goal.forget` marks one cleared while its agent wasn't running. It is not shown, and
+  the agent is told before its next message.
+- Goal turns are not continued after a restart and do not release queued follow-ups
+  between steps.
+- Claude refuses a goal while a handoff or replay is waiting, because the goal must be
+  the whole message.
+- `clearSessionGoal` is a control channel, like `sendMessage`.
+
+## One question without a conversation
+
+Commit messages and pull request text are written by `GitWriter`
+(`packages/core/src/git-writer.ts`), which asks through `DirectAcpHost.ask`. That
+runs the Claude Code or Codex CLI once (`packages/acp/src/one-shot.ts`) and reads
+one JSON answer. It is not a run, thread or turn, and nothing is stored.
+
+- This is a departure from the session's own route. A Gateway thread also uses the
+  CLI on this Mac, because the ACP bridge has no request without a session. The
+  button names the CLI that will answer.
+- The question holds repository text, so nothing in it may act. The CLI starts in
+  an empty folder of Capsule's, never the project. Claude Code gets no tools, no
+  hooks, no MCP servers and `dontAsk`; Codex gets a read-only sandbox with its
+  shell, web search, plugins, hooks and every configured MCP server switched off by
+  name. If Codex cannot list its servers, nothing is sent. The person's extra launch
+  arguments are left out, since they can hand tools back.
+- `git-text.ts` builds the question. Private files are named and not shown, known
+  key shapes are removed before anything is cut to size, and the room is shared
+  between files. Private files and keys are matched by name and shape, so an unusual
+  secret in an ordinary file is still sent, as it would be to an agent in a turn.
+- One answer of each kind at a time per folder, two minutes at most, and Stop or
+  quitting ends the process group. The mock runtime answers with sample text that
+  says so.
+
 ## Installing and signing in agents
 
 **Store.** `AGENT_PACKAGE_SOURCES` (`@capsule/shared/agent-setup.ts`) is the
@@ -898,14 +950,18 @@ permission, workspace and model through the same fields the composer sets,
 so either route starts with them; the model reaches the spawn through
 `modelOverride`. On the first turn that reaches the agent (no earlier run
 has a contract), `firstTurnStanding` adds the labelled standing block
-(style, personal instructions, the profile's body and skills) to the
+(style, personal instructions, the profile's body and skills, and how to
+write a chart or mockup while `visualReplies` is on) to the
 runtime prompt, which both routes send unchanged, and sets the profile's
 effort, and a coding agent's mode such as `plan`, through the agent's
 reported `thought_level`, `mode` or `permissions` controls. Those are
 direct-only; on the Gateway the `standing.instructions` run event names what
 was not applied. The standing block is still sent once: a compaction is now
 recorded where the route reports one, but nothing re-sends the block after it
-(the seam is `firstTurnStanding`).
+(the seam is `firstTurnStanding`). A first message that is the agent's own
+command (`/compact`, `/init`, a Claude goal) goes alone, since an agent reads a
+command only at the start of a message; the block goes with the next message.
+The profile's effort and mode still apply on that first turn.
 
 ## Permission rules and hooks on both routes
 

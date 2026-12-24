@@ -1,5 +1,5 @@
 import { id, optStr, str } from "@capsule/contracts";
-import { CONTROL_CHANNELS, isTurnMode, readFollowUpOp, type AgentQuestionAnswers, type MessageAttachment } from "@capsule/shared";
+import { CONTROL_CHANNELS, isTurnMode, readFollowUpOp, type AgentQuestionAnswers, type AgentQuestionExtras, type MessageAttachment } from "@capsule/shared";
 
 const NO_ATTACHMENTS = "Attach local files from the desktop app.";
 
@@ -8,6 +8,11 @@ export function phoneSkillList(skills: readonly import("@capsule/shared").Skill[
   return skills.filter(skill => skill.status === "installed").map(({ id, name, description, status, provider }) => ({
     id, name, description, status, ...(provider && { provider: { name: provider.name } }),
   }));
+}
+
+/** The iPhone app has no side chats, so a request from one would name a conversation it cannot open. */
+export function phoneApprovals<T extends { runId: string }>(approvals: readonly T[], besideOnly: (runId: string) => boolean): T[] {
+  return approvals.filter((approval) => !besideOnly(approval.runId));
 }
 
 /** What a phone may upload: photos and plain text, decoded size capped. */
@@ -50,7 +55,10 @@ export function remoteControlArgs(channel: string, args: unknown[], caller: Remo
     if (typeof decision !== "string" || !allowed.includes(decision)) throw new Error("Browser approvals are once-only or deny.");
     return [id(args[0], channel, 0), decision];
   }
-  if (channel === "answerAgentQuestion") return [id(args[0], channel, 0), questionAnswers(args[1])];
+  if (channel === "answerAgentQuestion") {
+    const files = questionFiles(args[2], uploads);
+    return [id(args[0], channel, 0), questionAnswers(args[1]), ...(files ? [files] : [])];
+  }
   if (channel === "setSessionTurnMode") {
     if (!isTurnMode(args[1])) throw new Error("Choose Plan or Act.");
     return [id(args[0], channel, 0), args[1]];
@@ -66,7 +74,7 @@ export function remoteControlArgs(channel: string, args: unknown[], caller: Remo
     const name = str(args[1], channel, 1).replace(/[\\/:\0]/gu, "_").slice(0, 120).trim() || "Attachment";
     return [id(args[0], channel, 0), name, mimeType, data];
   }
-  if (channel === "archiveSession" || channel === "restoreSession") return [id(args[0], channel, 0)];
+  if (["archiveSession", "restoreSession", "startSideChat", "endSideChat", "clearSessionGoal"].includes(channel)) return [id(args[0], channel, 0)];
   if (channel === "pinSession") {
     if (typeof args[1] !== "boolean") throw new Error("Pin or unpin a conversation.");
     return [id(args[0], channel, 0), args[1]];
@@ -115,6 +123,18 @@ function questionAnswers(value: unknown): AgentQuestionAnswers {
     if (!given.every((item) => typeof item === "string" && item.length <= 4_000)) throw invalid();
     return [key, [...given] as string[]];
   }));
+}
+
+/** Files a phone put with its answers, each rebuilt from what it uploaded to that conversation. */
+function questionFiles(value: unknown, uploads: RemoteUploads | undefined): AgentQuestionExtras | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const { sessionId, files } = value as { sessionId?: unknown; files?: unknown };
+  if (!files || typeof files !== "object" || Array.isArray(files)) return undefined;
+  const entries = Object.entries(files);
+  if (!entries.length) return undefined;
+  if (entries.length > 8) throw new Error(NO_ATTACHMENTS);
+  const own = id(sessionId, "answerAgentQuestion", 2);
+  return { sessionId: own, files: Object.fromEntries(entries.map(([key, given]) => [key, uploadedAttachments(given, own, uploads)])) };
 }
 
 /*

@@ -73,6 +73,18 @@ export function sharedRun<T extends Run>(run: T): T {
   return { ...rest, verification } as T;
 }
 
+/** A message or an answer names its files; where they are kept stays on this computer. */
+export function withoutFilePaths<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(withoutFilePaths) as T;
+  if (!value || typeof value !== "object") return value;
+  const record = value as { attachments?: unknown; type?: unknown; data?: { questions?: unknown } };
+  const named = (files: unknown) => Array.isArray(files) ? files.map((file: { name?: unknown }) => ({ ...file, path: String(file?.name ?? "") })) : files;
+  if (record.type === "question.answered" && Array.isArray(record.data?.questions)) {
+    return { ...value, data: { ...record.data, questions: record.data.questions.map((row: { files?: unknown }) => row?.files ? { ...row, files: named(row.files) } : row) } };
+  }
+  return Array.isArray(record.attachments) ? { ...value, attachments: named(record.attachments) } : value;
+}
+
 function sharedSettings(real: CapsuleSettings): CapsuleSettings {
   const appearance: Partial<Record<keyof CapsuleSettings, unknown>> = {};
   for (const key of SETTINGS_SECTION_KEYS.appearance ?? []) appearance[key] = real[key];
@@ -90,10 +102,18 @@ const RULES: Record<string, Rule> = {
     return project ? [sharedProject(project)] : [];
   },
   listSessions: (_grant, _args, _deps, session) => [sharedSession(session)],
-  listMessages: (grant, args, deps) => { ownSession(grant, args[0]); return deps.call("listMessages", [grant.sessionId]); },
-  listMessagePage: (grant, args, deps) => { ownSession(grant, args[0]); return deps.call("listMessagePage", [grant.sessionId, args[1]]); },
+  listMessages: async (grant, args, deps) => { ownSession(grant, args[0]); return withoutFilePaths(await deps.call("listMessages", [grant.sessionId])); },
+  listMessagePage: async (grant, args, deps) => {
+    ownSession(grant, args[0]);
+    const page = await deps.call("listMessagePage", [grant.sessionId, args[1]]) as { messages?: unknown };
+    return { ...page, messages: withoutFilePaths(page.messages) };
+  },
   threadMarkdown: (grant, args, deps) => { ownSession(grant, args[0]); return deps.call("threadMarkdown", [grant.sessionId, args[1]]); },
-  getFollowUps: (grant, args, deps) => { ownSession(grant, args[0]); return deps.call("getFollowUps", [grant.sessionId]); },
+  getFollowUps: async (grant, args, deps) => {
+    ownSession(grant, args[0]);
+    const queued = await deps.call("getFollowUps", [grant.sessionId]) as { items?: unknown };
+    return { ...queued, items: withoutFilePaths(queued.items) };
+  },
   messageImage: (grant, args, deps) => {
     if (typeof args[0] !== "string" || deps.sessionOfMessage(args[0]) !== grant.sessionId) refuse();
     return deps.call("messageImage", args);
@@ -114,8 +134,11 @@ const RULES: Record<string, Rule> = {
     const run = await deps.call("getRun", [ownRun(grant, args[0], deps)]) as Run | undefined;
     return run ? sharedRun(run) : run;
   },
-  listRunEvents: (grant, args, deps) => deps.call("listRunEvents", [ownRun(grant, args[0], deps)]),
-  listRunEventPage: (grant, args, deps) => deps.call("listRunEventPage", [ownRun(grant, args[0], deps), args[1]]),
+  listRunEvents: async (grant, args, deps) => withoutFilePaths(await deps.call("listRunEvents", [ownRun(grant, args[0], deps)])),
+  listRunEventPage: async (grant, args, deps) => {
+    const page = await deps.call("listRunEventPage", [ownRun(grant, args[0], deps), args[1]]) as { events?: unknown };
+    return { ...page, events: withoutFilePaths(page.events) };
+  },
   listArtifacts: (grant, args, deps) => deps.call("listArtifacts", [ownRun(grant, args[0], deps)]),
   turnDiff: (grant, args, deps) => deps.call("turnDiff", [ownRun(grant, args[0], deps), args[1]]),
   listApprovals: async (grant, args, deps) =>
@@ -154,10 +177,10 @@ export function shareEvent(grant: ShareGrantScope, event: string, payload: unkno
   if (!payload || typeof payload !== "object") return undefined;
   const record = payload as { sessionId?: unknown; runId?: unknown };
   const ownRunId = typeof record.runId === "string" && deps.run(record.runId)?.sessionId === grant.sessionId;
-  if (event === IPC_EVENTS.message) return record.sessionId === grant.sessionId ? payload : undefined;
+  if (event === IPC_EVENTS.message) return record.sessionId === grant.sessionId ? withoutFilePaths(payload) : undefined;
   if (event === IPC_EVENTS.approval) return ownRunId ? payload : undefined;
   if (event !== IPC_EVENTS.run) return undefined;
   if (record.sessionId !== undefined ? record.sessionId !== grant.sessionId : !ownRunId) return undefined;
   // A run frame carries the same folder fields a read strips.
-  return "status" in payload && "prompt" in payload ? sharedRun(payload as Run) : payload;
+  return "status" in payload && "prompt" in payload ? sharedRun(payload as Run) : withoutFilePaths(payload);
 }

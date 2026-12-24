@@ -71,7 +71,7 @@ export function onDefaultBranch(git: GitStatus): boolean {
 
 /** A branch name from the work's own words, under the configured prefix, not colliding with one that exists. */
 export function suggestBranch(prefix: string | undefined, words: string | undefined, taken: readonly string[]): string {
-  const slug = (words ?? "").split(/\r?\n/)[0]!.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "") || "changes";
+  const slug = (words ?? "").split(/\r?\n/)[0]!.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").replace(/^(.{1,40})(?:-.*)?$/, "$1").slice(0, 40).replace(/-+$/, "") || "changes";
   const base = applyBranchPrefix(prefix, slug);
   let name = base;
   for (let count = 2; taken.includes(name); count++) name = `${base}-${count}`;

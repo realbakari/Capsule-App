@@ -45,6 +45,7 @@ and tooltips show your own platform's names.
 | Open a terminal link in your default browser | `⌘`-click |
 | Open Review; press again on Review to close the panel | `⇧⌘D` |
 | Open the Browser; press again to close the panel | `⇧⌘B` |
+| Open the side chat; press again to close the panel | `⇧⌘K` |
 | Next conversation in the sidebar, top to bottom | `⌃Tab` (`Ctrl+Tab` everywhere) |
 | Previous conversation in the sidebar | `⌃⇧Tab` |
 | Open one of the first nine conversations in the sidebar; hold `⌘` for a moment to see their numbers | `⌘1` to `⌘9` (`Ctrl+1` to `Ctrl+9` on Windows and Linux) |
@@ -239,9 +240,9 @@ the palette doubles as a way to learn them.
 Git commands work on the open project's folder: **Commit…** and **Switch
 branch…** or **Create branch…** open those menus in **Conversation details**;
 **Push** (or **Publish branch** for a branch never pushed), **Pull** (or
-**Rebase onto** the remote branch when both sides have new commits) and
-**Create pull request** run straight away, with the same question before
-pushing to the default branch as the commit menu asks. Each one that cannot run
+**Rebase onto** the remote branch when both sides have new commits) run
+straight away, with the same question before pushing to the default branch as
+the commit menu asks. **Create pull request…** opens its form. Each one that cannot run
 says why, such as "Nothing to push" or "Pull first", and on a paired device
 they are all off. Type `git` to list them.
 

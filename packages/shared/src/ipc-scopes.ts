@@ -65,6 +65,8 @@ const READ_CHANNELS: ChannelName[] = [
   "gitCheckHunks",
   "listPullRequests",
   "getPullRequest",
+  // The title and description a new pull request would start with, from its own commits.
+  "pullRequestStart",
   "getCommitDiff",
   "listLocalServers",
   "listHarnesses",
@@ -82,6 +84,8 @@ const READ_CHANNELS: ChannelName[] = [
   "forkBranches",
   // A summary built from the thread's own messages: nothing a reader cannot already read.
   "handoffDraft",
+  // Which side chat, if any, sits beside a thread; its messages are read like any other thread's.
+  "getSideChat",
   // Reads the worktree and the project folder; writes only Git objects, never a ref or a file.
   "worktreeApplyStatus",
   // The thread's messages, turns and tool activity as one document: nothing a
@@ -102,6 +106,8 @@ const READ_SET = new Set<string>(READ_CHANNELS);
 
 // Paired conversation control is not desktop administration or a generic shell.
 export const CONTROL_CHANNELS = [
+  // A side chat is a conversation nobody has to keep. Ending one can delete nothing else.
+  "startSideChat", "endSideChat", "clearSessionGoal",
   "createSession", "sendMessage", "stopRun", "resolveApproval", "answerAgentQuestion",
   // Stop for an agent that ignores Stop: it ends that turn's agent, and only a turn that is running.
   "forceStopRun",

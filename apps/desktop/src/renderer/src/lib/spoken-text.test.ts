@@ -16,3 +16,6 @@ it("drops Markdown and keeps what it said", () => {
   expect(plainText("## Done\n\n- **Fixed** `cart_total` in [the guide](https://a.dev/x)\n- *not* 2 * 3 * 4\n\n```ts\nconst a = `**b**`;\n```"))
     .toBe("Done\n\n- Fixed cart_total in the guide (https://a.dev/x)\n- not 2 * 3 * 4\n\nconst a = `**b**`;");
 });
+it("names a chart, a diagram and a mockup as what they are", () => {
+  expect(spokenText('```chart\n{}\n```\n```mermaid\ngraph TD\n```\n```html preview height=300\n<p>Hi</p>\n```')).toBe("Chart.\nDiagram.\nMockup.");
+});

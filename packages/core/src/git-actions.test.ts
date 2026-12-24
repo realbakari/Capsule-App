@@ -89,3 +89,27 @@ it("pulls through the engine and fetches so behind is fresh", async () => {
   expect(pulled).toMatchObject({ behind: 0, ahead: 0 });
   expect(git(work, "log", "-1", "--format=%s")).toBe("Theirs");
 });
+
+it("opens a pull request with exactly the words and draft state it is given, and never the private instructions", async () => {
+  const { engine, project, work, git } = await setup();
+  engine.updateSettings({ prInstructions: "Mention nobody by name." });
+  git(work, "checkout", "-b", "feature");
+  git(work, "commit", "--allow-empty", "-m", "Add limit");
+  remote.create.mockResolvedValue({ ok: true, detail: "Opened pull request." });
+  await expect(engine.gitCreatePullRequest(project.id, { exact: true, title: " ", body: "x" })).rejects.toThrow("Give the pull request a title");
+  expect(remote.create).not.toHaveBeenCalled();
+  await engine.gitCreatePullRequest(project.id, { exact: true, title: "Rate limit", body: "", draft: true });
+  expect(remote.create).toHaveBeenLastCalledWith(work, { title: "Rate limit", body: "", draft: true });
+  await engine.gitCreatePullRequest(project.id, { title: "Rate limit" });
+  expect(JSON.stringify(remote.create.mock.lastCall)).not.toContain("Mention nobody");
+});
+
+it("starts a pull request form from the branch's own commits", async () => {
+  const { engine, project, work, git } = await setup();
+  expect(await engine.pullRequestStart(project.id)).toMatchObject({ commits: 0, title: "", body: "", head: "main", base: "main" });
+  git(work, "checkout", "-b", "me/rate-limit");
+  git(work, "commit", "--allow-empty", "-m", "Add limit", "-m", "Requests were unbounded.");
+  expect(await engine.pullRequestStart(project.id)).toMatchObject({ commits: 1, title: "Add limit", body: "Requests were unbounded." });
+  git(work, "commit", "--allow-empty", "-m", "Test limit");
+  expect(await engine.pullRequestStart(project.id)).toMatchObject({ commits: 2, title: "Rate limit", body: "- Add limit\n- Test limit" });
+});

@@ -15,10 +15,16 @@ export async function runApprovalRegressions(host: HTMLElement) {
   const root = createRoot(container);
   const resolved: string[] = [];
   const answered: Array<[string, unknown]> = [];
+  let extra: unknown;
   const listed = (requests: ApprovalRequest[]) => {
     window.testWorkspace = workspace({ approvals: requests }, {
       resolveApproval: async (id: string, decision: string) => { resolved.push(`${id}:${decision}`); },
-      answerAgentQuestion: async (id: string, answers: unknown) => { answered.push([id, answers]); },
+      answerAgentQuestion: async (id: string, answers: unknown, extras?: unknown) => { answered.push([id, answers]); extra = extras; },
+      pickFiles: async () => ["/shots/notes.txt"], saveImageAttachment: async () => "/shots/Pasted image.png", saveClipboardImage: async () => { throw new Error("The clipboard was read for a picture that came with the event"); }, getPathForFile: () => "",
+      validateAttachments: async (files: Array<{ name: string; path: string }>) => {
+        if (files.some((file) => file.name === "gone.txt")) throw new Error("gone.txt was moved or deleted. Attach it again.");
+        return files.map((file) => ({ ...file, size: 3, ...(file.name.endsWith(".png") ? { mimeType: "image/png", thumbnail: "data:image/png;base64,AAAA" } : {}) }));
+      },
     });
   };
   const show = async (requests: ApprovalRequest[], key = "thread", readOnly = false) => {
@@ -137,6 +143,39 @@ export async function runApprovalRegressions(host: HTMLElement) {
     await settle();
     assert(JSON.stringify(answered[0]) === '["q1",{"db":["SQLite"],"parts":["API","CLI"],"why":["It is small"]}]', `Wrong answers: ${JSON.stringify(answered[0])}`);
     assert(button(container, "Don't answer")!.disabled, "An answered question can be declined");
+    assert(extra === undefined, "Answers without files carried something else");
+
+    /* A pasted screenshot answers on its own, a picked file joins it, and a secret takes neither. */
+    const shots = request("q3", "", 3, [
+      { id: "look", question: "What does it look like?", options: [], multiSelect: false, allowOther: true, secret: false },
+      { id: "key", question: "Which key?", options: [], multiSelect: false, allowOther: true, secret: true },
+    ]);
+    await show([shots], "files");
+    await pause(700);
+    const labelled = (label: string) => container.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`);
+    const paste = () => {
+      const data = new DataTransfer();
+      data.items.add(new File([new Uint8Array([1])], "image.png", { type: "image/png" }));
+      container.querySelector(".question-other")!.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
+    };
+    paste();
+    await until(() => container.querySelector('.question-files img'), "A pasted screenshot was not shown with the answer");
+    const picture = container.querySelector<HTMLElement>(".question-files .composer-attachment--image")!.getBoundingClientRect();
+    const remove = labelled("Remove Pasted image.png")!.getBoundingClientRect();
+    assert(remove.right <= picture.right && remove.top - picture.top < 8 && picture.right - remove.right < 8, "The remove button is not on the picture's corner");
+    assert(container.querySelector(".composer-attachment-thumb")!.getBoundingClientRect().height > 40, "The attached picture is squashed");
+    labelled("Attach files to this answer")!.click();
+    await until(() => container.querySelector(".question-files")?.textContent?.includes("notes.txt"), "A picked file was not shown with the answer");
+    labelled("Remove notes.txt")!.click(); await settle();
+    assert(!container.querySelector(".question-files")?.textContent?.includes("notes.txt"), "A removed file stayed");
+    button(container, "Next")!.click(); await settle();
+    assert(container.textContent?.includes("Which key?") && !labelled("Attach files to this answer"), "A screenshot alone did not answer, or a secret answer offered files");
+    paste(); await settle();
+    assert(!container.querySelector(".question-files"), "A secret answer took a pasted picture");
+    fill(container.querySelector<HTMLInputElement>(".question-other")!, "abc"); await settle();
+    button(container, "Send answer")!.click();
+    await until(() => answered.length === 2, "The answer with a file was not sent");
+    assert(JSON.stringify(extra) === '{"sessionId":"thread","files":{"look":[{"name":"Pasted image.png","path":"/shots/Pasted image.png","size":3,"mimeType":"image/png"}]}}', `Wrong files: ${JSON.stringify(extra)}`);
     console.log("Approval regressions passed");
   } finally { root.unmount(); container.remove(); }
 }

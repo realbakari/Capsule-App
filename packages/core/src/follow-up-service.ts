@@ -1,6 +1,7 @@
 import {
   applyFollowUpOp,
   detectUsageLimit,
+  goalCommand,
   readFollowUps,
   type FollowUpOp,
   type FollowUpPrompt,
@@ -354,7 +355,7 @@ export class FollowUpService {
   }
 
   private considerAutoResume(run: Run): void {
-    if (!this.host.autoResume() || !run.prompt || this.handledLimits.has(run.id)) return;
+    if (!this.host.autoResume() || !run.prompt || goalCommand(run.prompt) || this.handledLimits.has(run.id)) return;
     const limit = detectUsageLimit(run.error);
     if (!limit.limited || !limit.resetsAt) return;
     this.handledLimits.add(run.id);

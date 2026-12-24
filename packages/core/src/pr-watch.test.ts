@@ -31,7 +31,9 @@ async function setup(worktree = false) {
   await engine.updateSettings({ prWatchAndFix: true, prAutoMerge: false, prReviewDelivery: "current" });
   const project = engine.createProject({ name: "Watch fixture", workingDirectory: directory });
   const session = await engine.createSession({ projectId: project.id, workspaceMode: worktree ? "worktree" : "local" });
-  return { engine, project, session, async dispose() { await engine.stop(); rmSync(directory, { recursive: true, force: true }); } };
+  return { engine, project, session, async dispose() { await engine.stop();
+    // A turn the watcher just sent may still be taking its Git snapshot in here.
+    rmSync(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); } };
 }
 
 it("watches the thread's checkout and does not overlap a slow refresh", async () => {

@@ -9,6 +9,12 @@ export interface AttachmentFilesOptions {
   usedByDraft(token: string): Promise<boolean>;
 }
 
+/** The paths attached to an agent's questions, from the record of the answers. */
+function answeredFiles(data: Record<string, unknown>): string[] {
+  return (Array.isArray(data.questions) ? data.questions as Array<{ files?: Array<{ path?: unknown }> }> : [])
+    .flatMap((row) => (Array.isArray(row?.files) ? row.files : []).flatMap((file) => typeof file?.path === "string" ? [file.path] : []));
+}
+
 /** Every file Capsule saves carries a random id, in its name or its folder's. It is what a reference is found by. */
 const TOKEN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/iu;
 
@@ -24,6 +30,7 @@ export class AttachmentFiles {
     if (!this.options) return [];
     const paths = sessionIds.flatMap((id) => [
       ...this.repos.listMessages(id).flatMap((message) => message.attachments ?? []).map((attachment) => attachment.path),
+      ...this.repos.listSessionEventData(id, "question.answered").flatMap(answeredFiles),
       ...this.repos.listRestorePoints(id).flatMap((point) => JSON.stringify(point.parkedRows).match(new RegExp(`[^"\\\\]*${TOKEN.source}[^"\\\\]*`, "giu")) ?? []),
     ]);
     return [...new Set(paths)].filter((file): file is string => typeof file === "string" && this.tokenOf(file) !== undefined);

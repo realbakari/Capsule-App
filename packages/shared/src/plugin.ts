@@ -146,7 +146,7 @@ const MANIFEST_KEYS = new Set(["$schema", "name", "version", "description", "aut
 const CONTRIBUTION_KEYS = new Set([...PLUGIN_FOLDER_KINDS, "hooks", "mcpServers", "statusLine", "actions"]);
 
 /** Built-in slash commands and harness ids a plugin name may not take, so a plugin cannot pass for part of Capsule. */
-const BUILTIN_COMMAND_NAMES = ["new", "inspect", "open", "term", "runtimes", "approvals", "settings", "replay", "acp", "help"];
+const BUILTIN_COMMAND_NAMES = ["new", "inspect", "open", "term", "runtimes", "approvals", "settings", "replay", "acp", "help", "side", "btw"];
 
 export function reservedPluginName(name: string): string | undefined {
   if (name === "capsule" || name.startsWith("capsule-")) return `"${name}" is reserved for Capsule itself.`;

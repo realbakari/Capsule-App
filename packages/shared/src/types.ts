@@ -63,6 +63,8 @@ export type MockScenario =
   | "buzz_message"
   | "tool_failure"
   | "tool_run"
+  | "visual_reply"
+  | "goal"
   | "agent_question";
 
 export interface RuntimeStatus {
@@ -263,6 +265,8 @@ export interface Session {
   pullRequest?: import("./thread-pull-request.js").ThreadPullRequest;
   /** Set while a worktree thread is paused. Written on its own, never by a turn. */
   paused?: import("./thread-pause.js").ThreadPause;
+  /** What this conversation's agent keeps working toward. Written on its own, never by a turn. */
+  goal?: import("./goals.js").SessionGoal;
   /** The user's labels, canonical and sorted. Written on its own, never by a turn. */
   tags?: string[];
   /** Held in memory only: never written to the database, gone on quit unless kept. */
@@ -728,7 +732,19 @@ export interface GitPullRequestFile {
 }
 
 /** Host-backed detail for Capsule's in-app pull-request reader. */
+/** How the person signed in to GitHub stands with a pull request. */
+export interface PullRequestViewer {
+  /** They opened it, so GitHub only lets them comment. */
+  author: boolean;
+  /** They began a review on GitHub and have not submitted it. */
+  pending?: boolean;
+  /** Their latest submitted review, and the commit it was about. */
+  review?: { state: string; commit?: string };
+}
+
 export interface GitPullRequestDetail extends GitPullRequest {
+  /** Absent when GitHub did not say. */
+  viewer?: PullRequestViewer;
   body: string;
   mergedAt?: string;
   closedAt?: string;

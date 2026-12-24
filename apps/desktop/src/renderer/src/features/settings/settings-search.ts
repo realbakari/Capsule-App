@@ -117,6 +117,7 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
   { title: "Sandbox", section: "agents", key: "sandbox", keywords: ["filesystem", "safety"] },
   { title: "Start in Plan mode", section: "agents", key: "startInPlanMode", keywords: ["plan", "act", "read only", "new conversation"] },
   { title: "Plan and Act models", section: "agents", key: "modeModels", keywords: ["plan", "act", "model", "mode"] },
+  { title: "Charts and mockups", section: "agents", key: "visualReplies", keywords: ["chart", "graph", "diagram", "mockup", "visual", "picture"] },
   { title: "Thinking", section: "agents", key: "reasoningSummary", keywords: ["reasoning", "reasoning summary", "chain of thought"] },
   { title: "Installed agents", section: "agents", key: "agentOverrides", keywords: ["harness", "providers", "doctor", "ready", "agent launch options", "binary path", "launch arguments", "args", "environment", "env", "config dir", "second account", "hide agent", "turn off", "disable", "enable"] },
 

@@ -32,7 +32,7 @@ export interface ThreadMarkdownInput extends ThreadMarkdownOptions {
   changedFiles?: Readonly<Record<string, TurnDiffResult["files"]>>;
 }
 
-interface ToolLine {
+export interface ToolLine {
   title: string;
   status?: "completed" | "failed";
 }
@@ -123,7 +123,7 @@ function turnExtras(run: Run, answered: boolean, options: ThreadMarkdownInput): 
 }
 
 /* One line per tool invocation, in the order calls began, with the latest title and outcome the agent reported. */
-function toolLines(runId: string, events: readonly RunEvent[]): ToolLine[] {
+export function toolLines(runId: string, events: readonly RunEvent[]): ToolLine[] {
   const calls = new Map<string, ToolLine>();
   for (const event of events) {
     if (event.runId !== runId) continue;

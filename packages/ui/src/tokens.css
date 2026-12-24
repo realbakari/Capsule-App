@@ -198,12 +198,31 @@
   --dialog-radius: var(--radius-xl);
   --glass: color-mix(in srgb, var(--surface-0) var(--glass-opacity), transparent);
 
+  /* Series in a chart, in the order they are given. The order keeps neighbours
+     apart for colour-blind readers, so a chart never picks from the middle. */
+  --chart-1: #338ced;
+  --chart-2: #e76624;
+  --chart-3: #00a888;
+  --chart-4: #d28e05;
+  --chart-5: #e24d8b;
+  --chart-6: #0aac23;
+
   /* Sidebar: optional gradient (graphite depth, not color) and active row
      treatment. Components read these semantically. */
   --sidebar-gradient-top: #181715;
   --sidebar-gradient-bottom: #100f0e;
   --sidebar-row-active-surface: rgb(255 255 255 / 16%);
   --sidebar-row-subtle-active-surface: rgb(255 255 255 / 9%);
+}
+
+/* By the surface on screen, so a custom palette gets the steps made for it. */
+html[data-surface="light"] {
+  --chart-1: #257de0;
+  --chart-2: #f47230;
+  --chart-3: #00b894;
+  --chart-4: #f2a600;
+  --chart-5: #ee7fac;
+  --chart-6: #008a17;
 }
 
 html[data-theme="light"],

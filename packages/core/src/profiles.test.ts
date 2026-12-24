@@ -73,9 +73,35 @@ it("reads outputDetail as a style, lets style replace it, and adds personal inst
   const verbose = await f.send(plain.id, "Hello");
   expect(verbose.received?.content).toContain("## Response style: Explanatory");
   expect(verbose.received?.content).toContain("## Personal instructions\nI use pnpm.");
-  f.settings({ outputDetail: "verbose", style: "standard" });
+  f.settings({ outputDetail: "verbose", style: "standard", visualReplies: false });
   const standard = await f.engine.createSession({ projectId: f.project.id, agentId: "general", mode: "chat" });
   expect((await f.send(standard.id, "Hello")).received?.content.startsWith("Hello")).toBe(true);
+});
+
+it("tells an agent once that a reply can show charts, unless that is turned off", async () => {
+  const f = await fixture();
+  const session = await f.engine.createSession({ projectId: f.project.id, agentId: "general", mode: "chat" });
+  const first = await f.send(session.id, "Hello");
+  expect(first.received?.content).toContain("## Charts, diagrams and mockups");
+  expect(first.userMessage.content).toBe("Hello");
+  expect(first.events.find((event) => event.type === "standing.instructions")?.data).toMatchObject({ visuals: true });
+  expect((await f.send(session.id, "Again")).received?.content).not.toContain(STANDING_OPEN);
+  f.settings({ visualReplies: false });
+  const quiet = await f.engine.createSession({ projectId: f.project.id, agentId: "general", mode: "chat" });
+  expect((await f.send(quiet.id, "Hello")).received?.content.startsWith("Hello")).toBe(true);
+});
+
+it("sends an agent's own command alone, and the instructions with the message after it", async () => {
+  const f = await fixture();
+  const session = await f.engine.createSession({ projectId: f.project.id, agentId: "general", mode: "chat" });
+  const command = await f.send(session.id, "/compact keep the plan");
+  expect(command.received?.content.startsWith("/compact keep the plan")).toBe(true);
+  expect(command.events.find((event) => event.type === "standing.instructions")?.data).toMatchObject({ held: true });
+  expect((await f.send(session.id, "Hello")).received?.content.startsWith(STANDING_OPEN)).toBe(true);
+  expect((await f.send(session.id, "Again")).received?.content).not.toContain(STANDING_OPEN);
+  // A path is not a command.
+  const path = await f.engine.createSession({ projectId: f.project.id, agentId: "general", mode: "chat" });
+  expect((await f.send(path.id, "/src/app.ts is broken")).received?.content.startsWith(STANDING_OPEN)).toBe(true);
 });
 
 it("applies a command's profile when the command starts the conversation", async () => {

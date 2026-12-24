@@ -4,15 +4,22 @@ import { useViewedFiles } from "../review/useViewedFiles";
 import { displayPrefs } from "../../lib/display-prefs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  diffPlace,
   parseUnifiedDiff,
   sanitizeUntrusted,
   type GitPullRequest,
   type GitPullRequestDetail as PullRequestDetail,
   type GitPullRequestLabel,
   type GitPullRequestStackAction,
+  type DiffFile,
+  type PullRequestReviewInput,
+  type PullRequestReviewReceipt,
 } from "@capsule/shared";
 import { openPullRequest } from "../../lib/pull-requests";
-import { usePullRequestNotes } from "../../lib/pull-request-notes";
+import { pullRequestNotesKey } from "../../lib/pull-request-notes";
+import { sameLine, startReviewDraft, useReviewComments, useReviewDrafts } from "../../lib/review-comments";
+import { PullRequestReview, type ReviewConfirm } from "../pull-request/PullRequestReview";
+import { DraftNote, SavedNote } from "../review/ReviewNotes";
 import { mergeLayersThrough, mergePrompt, rebasePrompt, stackActionFromDetail } from "../../lib/pull-request-stack";
 import { MessageBody } from "../conversation/MessageBody";
 import { compactRelativeTime } from "../../lib/sidebar";
@@ -34,7 +41,6 @@ import {
   RefreshIcon,
   WrenchIcon,
   GitBranchIcon,
-  XIcon,
 } from "./icons";
 
 type PullRequestTab = "summary" | "timeline" | "code";
@@ -151,6 +157,8 @@ export function GitPullRequestDetail({
   onRebaseStack,
   stackBusy,
   onWork,
+  onPostReview,
+  confirm,
 }: {
   summary: GitPullRequest;
   detail?: PullRequestDetail;
@@ -168,6 +176,9 @@ export function GitPullRequestDetail({
   stackBusy?: boolean;
   /** Check the pull request out and open a thread on it. Absent on a read-only viewer. */
   onWork?: () => void;
+  /** Post a review to GitHub. Absent where nothing may be posted from. */
+  onPostReview?: (review: PullRequestReviewInput) => Promise<PullRequestReviewReceipt>;
+  confirm?: (request: ReviewConfirm) => void;
 }) {
   const [tab, setTab] = useState<PullRequestTab>("summary");
   const [newestFirst, setNewestFirst] = useState(true);
@@ -175,8 +186,6 @@ export function GitPullRequestDetail({
   const [wrap, setWrap] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuAnchor = useRef<HTMLDivElement>(null);
-  const [reviewDrawerOpen, setReviewDrawerOpen] = useState(false);
-  const [{ summary: reviewSummary, staged: stagedComments, pending: pendingComment }, updateNotes] = usePullRequestNotes(summary.url);
   const [selectedCommit, setSelectedCommit] = useState("");
   const [commitDiff, setCommitDiff] = useState("");
   const [commitLoading, setCommitLoading] = useState(false);
@@ -210,7 +219,9 @@ export function GitPullRequestDetail({
   const [commentsOpen, setCommentsOpen] = useState(true);
 
   const shownDiff = selectedCommit ? commitDiff : detail?.diff ?? "";
-  const diffFiles = useMemo(() => parseUnifiedDiff(shownDiff), [shownDiff]);
+  const allFiles = useMemo(() => parseUnifiedDiff(detail?.diff ?? ""), [detail?.diff]);
+  const commitFiles = useMemo(() => parseUnifiedDiff(commitDiff), [commitDiff]);
+  const diffFiles = selectedCommit ? commitFiles : allFiles;
   const diffStats = selectedCommit
     ? { changedFiles: diffFiles.length, additions: diffFiles.reduce((sum, file) => sum + file.additions, 0), deletions: diffFiles.reduce((sum, file) => sum + file.deletions, 0) }
     : detail;
@@ -232,48 +243,19 @@ export function GitPullRequestDetail({
     setMenuOpen(false);
   };
 
-  const handleAddComment = (filePath: string, line: number, side: "left" | "right") => {
-    if (pendingComment?.text.trim()) {
-      setReviewDrawerOpen(true);
-      showToast("Save or cancel the current note before starting another.", "info");
-      return;
-    }
-    updateNotes({ pending: { filePath, line, side, text: "" } });
-    setReviewDrawerOpen(true);
-  };
-
-  const removeStagedComment = (id: string) => {
-    updateNotes({ staged: stagedComments.filter((c) => c.id !== id) });
-  };
-
-  const handleReviewAction = async (copy = false) => {
-    let summaryText = reviewSummary.trim();
-    if (stagedComments.length > 0) {
-      const lineNotes = stagedComments
-        .map((c) => `- \`${c.filePath}:${c.line}\` (${c.side === "left" ? "old" : "new"} side): ${c.text}`)
-        .join("\n");
-      summaryText = summaryText
-        ? `${summaryText}\n\nLine comments:\n${lineNotes}`
-        : `Line comments:\n${lineNotes}`;
-    }
-
-    if (!summaryText) return;
-    const promptText = `Review notes for ${summary.url}:\n${summaryText}`;
-    try {
-      if (onSteerAgent && !copy) {
-        onSteerAgent(promptText);
-        showToast("Review notes added to the draft");
-      } else {
-        await navigator.clipboard.writeText(promptText);
-        showToast("Review notes copied");
-      }
-    } catch {
-      showToast("Could not copy the notes. Your draft has been kept.", "error");
-      return;
-    }
-
-    updateNotes({ summary: "", staged: [] });
-    setReviewDrawerOpen(false);
+  const notesKey = pullRequestNotesKey(summary.url);
+  const notes = useReviewComments(notesKey);
+  const drafts = useReviewDrafts(notesKey);
+  const noteUnder = (file: DiffFile) => (line: number, side: "left" | "right") => {
+    const place = notes.length || drafts.length ? diffPlace(file, line, side) : undefined;
+    // Side by side asks for an unchanged line once per column; it is one line, noted once.
+    if (!place || place.side !== side) return null;
+    const here = notes.filter((note) => sameLine(note, place));
+    const unfinished = drafts.filter((draft) => sameLine(draft, place));
+    return here.length || unfinished.length ? <>
+      {here.map((note) => <SavedNote key={note.id} thread={notesKey} comment={note} placeholder="Leave a comment on this line" />)}
+      {unfinished.map((draft) => <DraftNote key={draft.id} thread={notesKey} draft={draft} placeholder="Leave a comment on this line" />)}
+    </> : null;
   };
 
   /*
@@ -670,12 +652,13 @@ export function GitPullRequestDetail({
             </div>
           </div>
 
-          {selectedCommit ? <p className="faint">Viewing this commit's changes. Choose All commits to add line notes for the pull request.</p> : null}
+          {selectedCommit ? <p className="faint">Viewing this commit's changes. Choose All commits to comment on lines.</p> : null}
           {commitLoading ? <p className="faint" role="status">Loading commit diff…</p> : null}
           {commitError ? <div className="notice" role="alert">{commitError} <button className="chip" type="button" onClick={() => void selectCommit(selectedCommit)}>Retry diff</button></div> : null}
 
           {diffFiles.length > 0 ? (
-            <PagedFileDiffs files={diffFiles} split={split} wrap={wrap} onAddComment={selectedCommit ? undefined : handleAddComment} viewed={selectedCommit ? undefined : viewed} />
+            <PagedFileDiffs files={diffFiles} split={split} wrap={wrap} onAddComment={selectedCommit ? undefined : (file, line, side) => { const place = diffPlace(file, line, side); if (place) startReviewDraft(notesKey, place); }}
+              lineNote={selectedCommit ? undefined : noteUnder} viewed={selectedCommit ? undefined : viewed} />
           ) : shownDiff.trim() ? (
             <DiffView text={shownDiff} />
           ) : !commitLoading && !commitError ? (
@@ -705,101 +688,11 @@ export function GitPullRequestDetail({
               ) : null}
             </div>
           ) : null}
-
-          {/* Floating Review Button */}
-          <button
-            type="button"
-            className="pr-floating-review-btn"
-            onClick={() => setReviewDrawerOpen((v) => !v)}
-          >
-            <MessageSquareIcon size={14} /> Review notes
-            {stagedComments.length > 0 && (
-              <span className="pr-staged-count-badge">{stagedComments.length}</span>
-            )}
-          </button>
-
-          {/* Floating Review Drawer */}
-          {reviewDrawerOpen && (
-            <div className="pr-review-drawer">
-              <div className="pr-review-drawer-head">
-                <b>Review notes</b>
-                <button
-                  type="button"
-                  className="ghost pr-icon-btn"
-                  onClick={() => setReviewDrawerOpen(false)}
-                  aria-label="Close review notes"
-                >
-                  <XIcon size={14} />
-                </button>
-              </div>
-
-              <div className="pr-review-drawer-body">
-                <p className="faint">Notes are kept until you quit, copy them or add them to the conversation draft. They are not submitted to GitHub.</p>
-                {pendingComment ? (
-                  <div className="pr-pending-note">
-                    <label htmlFor="pr-line-note">{pendingComment.filePath}:{pendingComment.line} ({pendingComment.side === "left" ? "old" : "new"} side)</label>
-                    <textarea id="pr-line-note" autoFocus rows={3} value={pendingComment.text} onChange={(event) => updateNotes({ pending: { ...pendingComment, text: event.target.value } })} />
-                    <button type="button" className="chip" disabled={!pendingComment.text.trim()} onClick={() => {
-                      updateNotes({ staged: [...stagedComments, { ...pendingComment, text: pendingComment.text.trim(), id: crypto.randomUUID() }], pending: undefined });
-                    }}>Add note</button>
-                    <button type="button" className="ghost" onClick={() => updateNotes({ pending: undefined })}>Cancel</button>
-                  </div>
-                ) : null}
-                {stagedComments.length === 0 ? (
-                  <p className="faint pr-review-empty">No line comments yet</p>
-                ) : (
-                  <div className="pr-staged-comments-list">
-                    {stagedComments.map((c) => (
-                      <div key={c.id} className="pr-staged-comment-item">
-                        <div className="pr-staged-comment-meta">
-                          <code className="mono">{c.filePath}:{c.line} ({c.side === "left" ? "old" : "new"})</code>
-                          <button
-                            type="button"
-                            className="ghost pr-icon-btn"
-                            onClick={() => removeStagedComment(c.id)}
-                            title="Remove comment"
-                          >
-                            <XIcon size={12} />
-                          </button>
-                        </div>
-                        <p>{c.text}</p>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                <textarea
-                  className="pr-review-textarea"
-                  placeholder="Summarize your review (optional)..."
-                  aria-label="Review summary draft"
-                  rows={3}
-                  value={reviewSummary}
-                  onChange={(e) => updateNotes({ summary: e.target.value })}
-                />
-              </div>
-
-              <div className="pr-review-drawer-footer">
-                <button
-                  type="button"
-                  className="chip"
-                  disabled={(!reviewSummary.trim() && stagedComments.length === 0) || Boolean(pendingComment)}
-                  onClick={() => void handleReviewAction()}
-                >
-                  <MessageSquareIcon size={12} /> {onSteerAgent ? "Use in conversation" : "Copy notes"}
-                </button>
-                {onSteerAgent ? <button
-                  type="button"
-                  className="chip"
-                  disabled={(!reviewSummary.trim() && stagedComments.length === 0) || Boolean(pendingComment)}
-                  onClick={() => void handleReviewAction(true)}
-                >
-                  <CopyIcon size={12} /> Copy notes
-                </button> : null}
-              </div>
-            </div>
-          )}
         </div>
       ) : null}
+
+      {detail ? <PullRequestReview key={summary.url} url={summary.url} number={summary.number} detail={detail} files={allFiles} confirm={confirm}
+        onPost={onPostReview} onUse={onSteerAgent} onRefresh={onRefresh} onNotice={showToast} /> : null}
     </section>
   );
 }

@@ -19,8 +19,14 @@ struct MessageView: View {
                             .font(.caption)
                             .foregroundStyle(Color.textTertiary)
                     }
-                    if !message.content.isEmpty {
-                        PromptBubble(text: message.content)
+                    switch ThreadGoal.prompt(message.content) {
+                    case .set(let objective):
+                        Label("Goal", systemImage: "target").font(.caption).foregroundStyle(Color.textTertiary)
+                        PromptBubble(text: objective)
+                    case .resumed:
+                        Label("Resumed the goal", systemImage: "target").font(.caption).foregroundStyle(Color.textTertiary)
+                    case nil:
+                        if !message.content.isEmpty { PromptBubble(text: message.content) }
                     }
                 }
             }
@@ -213,6 +219,12 @@ private struct MarkdownBlockView: View {
                 .overlay(alignment: .leading) { Capsule().fill(Color.subtleStrong).frame(width: 3) }
         case .code(let language, let code):
             CodeBlock(language: language, code: code, unfinished: unfinished)
+        case .chart(let spec):
+            ChartBlock(spec: spec)
+        case .undrawn(let reason, let source):
+            UndrawnChart(reason: reason, source: source)
+        case .mockup(let mockup):
+            MockupBlock(mockup: mockup)
         case .image(let alt, let url):
             RemoteImageBlock(alt: alt, url: url)
         case .table(let header, let rows):
@@ -299,6 +311,9 @@ nonisolated struct MarkdownBlock: Identifiable, Equatable {
         case listItem(marker: String, depth: Int, String)
         case quote(String)
         case code(String?, String)
+        case chart(ChartSpec)
+        case undrawn(reason: String, source: String)
+        case mockup(Mockup)
         case table(header: [String], rows: [[String]])
         case image(alt: String, url: String)
         case rule
@@ -419,7 +434,7 @@ nonisolated struct MarkdownBlock: Identifiable, Equatable {
             if let open = fence {
                 // Only a bare fence at least as long closes it: a shorter one, or one naming a language, is content.
                 if trimmed.count >= open.count, trimmed.allSatisfy({ $0 == open.mark }) {
-                    kinds.append(.code(open.language, open.lines.joined(separator: "\n")))
+                    kinds.append(drawn(open.language, open.lines.joined(separator: "\n")))
                     fence = nil
                 } else {
                     // Tabs stay tabs. In a list, the block's own indent isn't part of the code.
@@ -533,6 +548,17 @@ nonisolated struct MarkdownBlock: Identifiable, Equatable {
 
     private static func isSeparator(_ line: String) -> Bool {
         line.contains("|") && cells(line).allSatisfy { $0.contains("-") && $0.allSatisfy { "-: ".contains($0) } }
+    }
+
+    /// A finished fence: a chart or a mockup where it asks to be one, else code.
+    private static func drawn(_ info: String?, _ body: String) -> Kind {
+        if info?.lowercased() == "chart" {
+            switch ChartSpec.read(body) {
+            case .chart(let spec): return .chart(spec)
+            case .problem(let reason): return .undrawn(reason: reason, source: body)
+            }
+        }
+        return Mockup(info: info, html: body).map(Kind.mockup) ?? .code(info, body)
     }
 
     private static func openingFence(_ line: String) -> (mark: Character, count: Int, language: String?)? {

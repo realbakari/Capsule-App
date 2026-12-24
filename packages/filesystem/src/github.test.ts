@@ -31,8 +31,8 @@ describe("git and pull request args", () => {
 
   it("creates a draft pull request", () => {
     expect(
-      createPullRequestArgs({ title: "Fix login", body: "Use draft.", draft: true }),
-    ).toEqual(["pr", "create", "--title", "Fix login", "--body", "Use draft.", "--draft"]);
+      createPullRequestArgs({ title: "Fix login", draft: true }),
+    ).toEqual(["pr", "create", "--title", "Fix login", "--body-file", "-", "--draft"]);
   });
 
   it("merges with the chosen method and optional auto", () => {

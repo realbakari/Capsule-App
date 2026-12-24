@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readRequestQuestions, readToolQuestions, requestAnswerPayload, toolAnswerPayload, validateQuestionAnswers } from "./agent-question.js";
+import { answersWithFiles, readQuestionFiles, readRequestQuestions, readToolQuestions, requestAnswerPayload, toolAnswerPayload, validateQuestionAnswers } from "./agent-question.js";
 
 const tool = readToolQuestions({ questions: [
   { question: "Which library?", header: "Library", multiSelect: false, options: [{ label: "date-fns", description: "Small" }, { label: "luxon", description: "Zones" }] },
@@ -34,5 +34,17 @@ describe("agent questions", () => {
   it("strips control and bidi characters from agent text", () => {
     const [question] = readToolQuestions({ questions: [{ question: "Pick‮ one?", options: [] }] });
     expect(question!.question).toBe("Pick one?");
+  });
+
+  it("takes files with an answer or as the answer, never with a secret", () => {
+    const shot = { name: "shot.png", path: "/shots/shot.png", size: 3, mimeType: "image/png" };
+    const files = readQuestionFiles(tool, { q0: [shot], q1: [] });
+    expect(files).toEqual({ q0: [{ name: "shot.png", path: "/shots/shot.png", size: 0 }] });
+    const valid = validateQuestionAnswers(tool, { q0: [], q1: ["Lint"] }, files);
+    expect(answersWithFiles(valid, { q0: [shot] })).toEqual({ q0: ['Attached image "shot.png": "/shots/shot.png"'], q1: ["Lint"] });
+    const secret = readRequestQuestions({ questions: [{ id: "key", question: "Key?", isSecret: true, options: null }] });
+    expect(() => readQuestionFiles(secret, { key: [shot] })).toThrow(/secret/);
+    expect(() => readQuestionFiles(tool, { gone: [shot] })).toThrow(/Attach them again/);
+    expect(() => readQuestionFiles(tool, { q0: Array.from({ length: 5 }, () => shot), q1: Array.from({ length: 4 }, () => shot) })).toThrow(/up to 8/);
   });
 });

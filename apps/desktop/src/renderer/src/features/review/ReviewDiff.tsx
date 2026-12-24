@@ -11,6 +11,8 @@ import {
   type HunkAction,
   type OmittedDiffFile,
   type ReviewFileDiffs,
+  diffPlace,
+  inDiff as diffShows,
 } from "@capsule/shared";
 import { displayPrefs } from "../../lib/display-prefs";
 import { formatUserError } from "../../lib/errors";
@@ -59,29 +61,6 @@ function reviewSplit(override: boolean | undefined, preferSplit: boolean, width:
 
 function byPath(text: string): Map<string, DiffFile> {
   return new Map(parseUnifiedDiff(text).map((file) => [file.path, file]));
-}
-
-const lineKey = (line: number, side: "left" | "right") => `${side}${line}`;
-const LINES = new WeakMap<DiffFile, Map<string, ReviewLine>>();
-
-/**
- * Each line a note can be left on, by number and side. An unchanged line has
- * a number in both columns but is one line, named by its place in the new file.
- */
-function linesOf(file: DiffFile): Map<string, ReviewLine> {
-  let lines = LINES.get(file);
-  if (lines) return lines;
-  lines = new Map();
-  for (const hunk of file.hunks) for (const { kind, text, oldLine, newLine } of hunk.lines) {
-    const side = kind === "del" ? "left" : "right";
-    const line = side === "left" ? oldLine : newLine;
-    if (!line) continue;
-    const entry: ReviewLine = { path: file.path, line, side, lineText: text };
-    lines.set(lineKey(line, side), entry);
-    if (side === "right" && oldLine) lines.set(lineKey(oldLine, "left"), entry);
-  }
-  LINES.set(file, lines);
-  return lines;
 }
 
 type Api = ReturnType<typeof useWorkspace>["api"];
@@ -194,7 +173,7 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
   const current = reading?.key === key ? reading : undefined;
   const files = current?.value?.files;
   // While a read is under way nothing is known to have left the diff.
-  const inDiff = (note: ReviewLine) => !files || files.some((file) => file.path === note.path && linesOf(file).get(lineKey(note.line, note.side))?.lineText === note.lineText);
+  const inDiff = (note: ReviewLine) => !files || diffShows(files, note);
   const totals = useMemo(() => (files ?? []).reduce((sum, file) => ({ additions: sum.additions + file.additions, deletions: sum.deletions + file.deletions }), { additions: 0, deletions: 0 }), [files]);
   const blockKeys = useMemo(() => diffBlockKeys(files ?? []), [files]);
 
@@ -369,10 +348,10 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
                     <button type="button" className="icon-btn" title="Copy path" aria-label={`Copy path of ${file.path}`} onClick={() => copyPath(file.path)}><CopyIcon size={13} /></button>
                     {openInEditor && file.status !== "deleted" ? <button type="button" className="icon-btn" title="Open in editor" aria-label={`Open ${file.path} in editor`} onClick={() => openInEditor(file.path)}><ExternalLinkIcon size={13} /></button> : null}
                   </>}
-                  onAddComment={readOnly ? undefined : (_path, line, side) => { const target = linesOf(file).get(lineKey(line, side)); if (target) startReviewDraft(thread, target); }}
+                  onAddComment={readOnly ? undefined : (_path, line, side) => { const target = diffPlace(file, line, side); if (target) startReviewDraft(thread, target); }}
                   lineNote={(line, side) => {
                     if (readOnly || (!comments.length && !drafts.length)) return null;
-                    const target = linesOf(file).get(lineKey(line, side));
+                    const target = diffPlace(file, line, side);
                     // Side by side asks for an unchanged line once per column; it is one line, noted once.
                     if (!target || target.side !== side) return null;
                     const here = comments.filter((comment) => sameLine(comment, target));

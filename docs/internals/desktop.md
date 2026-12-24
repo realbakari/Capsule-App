@@ -858,7 +858,8 @@ each with its elapsed time, a stop button, and, for actions, the last twelve
 lines of output when expanded; it polls action runs only while open), the **terminal** toggle for the bottom dock (left off a paired viewer, which has no shell), then
 **Toggle panel**. The panel shows one surface at a time; there are no tabs. Its
 header starts with **Switch panel**, a menu of every surface `offered` on this
-machine: Review, Browser, Simulator (a Mac desktop only), Files, Agents and
+machine: Review, Browser, Simulator (a Mac desktop only), Files, Side chat (once
+the conversation has a message), Agents and
 Compare (a comparison thread only). The browser and simulator, which draw their
 own header controls, show it as an icon. Keep computer awake lives in Settings
 only. The empty panel lists only what `applies`: `Surface.inList` is either
@@ -1046,11 +1047,19 @@ needs a comparison thread.
   is disabled with `pushBlocked`'s reason, **Publish branch** pushes `-u` to
   the resolved remote (`%(push:remotename)`, else the only remote, else
   origin), and an upstream counts only when it is the same-named remote
-  branch. `useGitActions` guards push, commit-and-push and PR creation on
+  branch. `useGitActions` guards push and commit-and-push on
   `defaultBranch` with the confirm dialog (push there, or create
-  `suggestBranch(prefix, message)` and use it; a PR always moves); the engine
-  refuses those without `toDefaultBranch` too. The PR body lists the subjects
-  of `commitsSince(<pushRemote>/<default>)`. `gitPull` is `--ff-only` unless
+  `suggestBranch(prefix, message)` and use it); the engine
+  refuses those without `toDefaultBranch` too. Creating a pull request opens
+  `NewPullRequest` (`features/git-writing`), one form for the window held as
+  `pullRequestForm` in the workspace. It is filled by the read channel
+  `pullRequestStart`, names the new branch when on the default one, and sends
+  `gitCreatePullRequest` with `exact: true`, so the words are used as they stand.
+  Without `exact` the body lists the subjects of
+  `commitsSince(<pushRemote>/<default>)`. `prInstructions` guide whoever writes
+  and never go into a body. `useGitWriter` (`lib/git-writing.ts`) runs
+  `writeGitText` for both boxes; its state is kept outside the components so a
+  commit message being written survives closing the menu. `gitPull` is `--ff-only` unless
   the menu offers **Rebase onto** for a diverged branch; a conflicting rebase
   is aborted. `gitFetch` is a write channel the desktop renderer calls on
   project load and when the menu opens; main throttles it per remote (two
@@ -1058,8 +1067,8 @@ needs a comparison thread.
   `--no-write-fetch-head`, and the renderer re-reads status only when it ran.
   The palette's git rows come from `gitPaletteRows` (`lib/git-palette.ts`), a
   table of row, action and disabled reason (desktop only, no project, not a
-  repository, then the sync state's own reason). Push and Create pull request
-  go through `useGitActions`, so the default-branch question applies; Pull and
+  repository, then the sync state's own reason). Push goes
+  through `useGitActions`, so the default-branch question applies; Pull and
   Rebase call `gitPull`; **Commit…** and **Switch/Create branch…** fire
   `OPEN_GIT_MENU_EVENT`, which `SurfaceBar` answers by opening Conversation
   details with `CommitControl` or `BranchRow` already open. No GitHub
@@ -1111,10 +1120,18 @@ needs a comparison thread.
   counterparts aligned; disabling Wrap lines restores horizontal scrolling. File
   headers use flat separators and tabs use one segmented control. Line notes are available only for the
   full PR and retain old/new-side coordinates in an in-panel editor.
-  Notes and the review summary are held per pull request for the window's life
-  (`lib/pull-request-notes.ts`), so Back or another panel does not lose them.
-  Review notes and comment drafts can be copied or placed into the thread
-  composer; they do not post, approve, or request changes on GitHub. Check links
+  Line notes are the review notes of `lib/review-comments.ts` under the key
+  `pr:<address>`, shown under their lines; the summary is kept by
+  `lib/pull-request-notes.ts`. Both survive a restart. `PullRequestReview` floats
+  over every tab and either hands them to the composer or posts them with
+  `gitSubmitPullRequestReview`, a desktop-only write. The host
+  (`packages/filesystem/src/github-reviews.ts`) checks the address against the
+  folder's remotes, reads the pull request again, and refuses a closed pull request,
+  a moved head, a verdict on one's own, a review already begun on GitHub, or a line
+  whose text changed. The review is pinned to the commit that was read, sent once
+  through `gh api --input -`, and never retried: an unconfirmed post says it may
+  have landed. The renderer asks for confirmation and holds one post per pull
+  request, even across leaving the view. Check links
   open in Capsule's Browser. These reads work independently of the runtime route
   or selected harness and remain available to the read-only remote viewer.
   Summary, comments, and Timeline use the same host-Markdown normalization:
@@ -1165,6 +1182,30 @@ needs a comparison thread.
   network. All of this reads message text only, so it is the same on the
   Gateway and direct routes, for every harness, and in the read-only remote
   viewer (`previewFile` is a read channel).
+
+  A closed `chart` fence is JSON read by `readChartSpec` in `@capsule/shared`:
+  bar, line, area or scatter, at most 6 series (3 for scatter, where any two
+  colours can meet), 60 bars, 500 points and 64 KB. It is data only; anything
+  else in it is ignored. `chart-layout.ts` places everything in pixels with no
+  DOM, and `ChartBlock` draws it as SVG. X values that are all numbers or ISO
+  dates keep their real spacing and run forward; bars start at zero; a missing
+  value breaks a line. Bars whose names don't fit lie on their side, and bars
+  that print their value drop the scale. Series take `--chart-1` to `--chart-6`
+  in order, never by rank. The order and both sets of steps were checked for
+  colour-blind readers on each surface; some light steps are under 3:1, which
+  is why the table and printed values exist. Words never take a series colour.
+  The plot is one focus stop: Left and Right (Up and Down only when bars lie on
+  their side) read values through a live region, Escape clears.
+
+  An `html` fence that says `preview` is a mockup (`readMockup`: height 120 to
+  640, optional title). `MockupBlock` draws it with scripts off in the same
+  offline frame as the HTML preview. It gets the reader's colours only when it
+  uses Capsule's variables; otherwise it keeps a white page, since it may set
+  one colour and not the other. Links lose their address: the window refuses
+  every frame navigation but `about:`, and a refused one would leave a blank
+  frame. `standingPreamble` tells agents about all three when `visualReplies`
+  is on. A chart or mockup costs no tool, server or new IPC channel, and is the
+  same on both routes and in the read-only viewer.
 
   Decision: HTML preview uses a sandboxed offline frame, not the embedded
   Browser. The Browser guest accepts only http(s) pages, shares the
@@ -2800,7 +2841,7 @@ The renderer does not launch process-table commands while typing or rendering.
 - Do not dump Artifacts or a second “run result” copy of the assistant reply.
 - Composer: actual file attachments, `/` commands, `@` file mentions, `$`
   skills, prompt stash, permission profile, folder chip, Terminal.app.
-- Mock runtime is first-class in explicit test mode (`autoConnect: false`), never a silent production fallback. Prompt tokens: `[approval]` (a command in backticks is what it asks to run; without one it asks to edit a file), `[question]` (the agent asks multiple-choice and free-text questions), `[fail]`, `[verify]`, `[multi]`, `[long]`, `[buzz]`, `[tool]`, `[work]` (a slow run of reads, commands and edits with file paths, one command failing).
+- Mock runtime is first-class in explicit test mode (`autoConnect: false`), never a silent production fallback. Prompt tokens: `[approval]` (a command in backticks is what it asks to run; without one it asks to edit a file), `[question]` (the agent asks multiple-choice and free-text questions), `[fail]`, `[verify]`, `[multi]`, `[long]`, `[buzz]`, `[tool]`, `[visual]` (one of each chart, a mockup and a chart that is wrong), `[work]` (a slow run of reads, commands and edits with file paths, one command failing).
 
 ### Project actions
 
@@ -3718,10 +3759,38 @@ the inset reserved for window controls. A read-only viewer's composer says
 Agents buttons it cannot use. Sidebar rows show their agent's mark after the
 time, and Approval and Failed carry icons.
 
+## Goal row
+
+`GoalRow` sits over the message field, above the task list, in the same card. Closed
+it is one line: how the goal stands, the goal, the check count and its actions. Opened
+it shows the whole goal and the last check. A blocked goal shows why without being
+opened. Resume and Edit appear only when no turn runs; Stop stays in the composer.
+A read-only viewer sees the row without actions. The message that set the goal is
+labelled **Goal** and shown without its command; checks are work notes in the turn.
+
+## Side chat
+
+A side chat is a temporary session whose `origin` is `{ kind: "side", sessionId }`.
+`SideChats` in core owns it: one per conversation, held in memory, ended when its
+parent is archived or deleted. It takes the parent's harness, model, effort and
+folder, but always the strict permission profile, and drops any configuration that
+names a mode, sandbox or access level, so full access never carries over.
+`sideChatContext` gives the agent the parent's messages on the first question and
+only what is new on later ones, including the running turn. The session is left out
+of `listSessions`, the latest runs and search, so no list, count or board has to
+know about it.
+
+In the renderer, `lib/side-chats.ts` holds the state per connection, so an answer
+arrives with the panel closed. `SideChatWatch` announces it, or a waiting approval,
+with one toast that opening the panel clears. `/side` and `/btw` are read in
+`Composer.submit`; a project command of the same name wins. A desktop notification
+about a side chat opens its parent with the panel showing. The iPhone app has no
+side chats, so `phoneApprovals` keeps their requests off phone connections.
+
 ## Launcher keys and Settings navigation
 
 Each surface in `surfaces.ts` has a one-letter `key` (R Review, B Browser, M
-Simulator, F Files, A Agents, C Compare). While the panel's launcher shows,
+Simulator, F Files, S Side chat, A Agents, C Compare). While the panel's launcher shows,
 pressing it opens that surface unless the surface is blocked or the key was
 typed into a field; the row shows the letter, with the global shortcut in its
 tooltip. Settings sections carry an icon and sit under group headings (Runtime,
@@ -4286,7 +4355,12 @@ event log records them, with secrets hidden. The sidebar shows Question rather
 than Approval, and the status line says Waiting for your answer. Per route: the
 Claude direct session answers its question tool through the tool's `answers`
 input; the Codex direct session answers `item/tool/requestUserInput` by question
-id (it used to end the turn as an unsupported interaction); generic ACP agents
+id (it used to end the turn as an unsupported interaction). No agent takes files in
+an answer, so `answersWithFiles` names each with its path, and the engine checks
+every file before the request is marked answered. The Claude session then allows
+`Read` for exactly those paths until the turn ends. The files are recorded in
+`question.answered`, which attachment clean-up counts as a use, and share links
+drop their paths (`withoutFilePaths`, for messages and queued prompts too). Generic ACP agents
 and the Gateway have no question request, so a question there stays in the
 agent's own reply text. The mock runtime asks two questions on `[question]`.
 

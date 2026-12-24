@@ -9,13 +9,15 @@ import { readBoundedFileSync } from "./bounded-read.js";
 export { readBoundedFile, readBoundedFileSync, FileTooLargeError } from "./bounded-read.js";
 export { previewCheckpoint } from "./checkpoint-preview.js";
 export { applyHunk, checkHunks, readScopedDiff } from "./git-hunks.js";
-export { readGitDiff, readReviewTargets } from "./review-diff.js";
+export { readBranchPatch, readGitDiff, readReviewTargets } from "./review-diff.js";
 
 export type { FileEntry };
 export { inRepository } from "./git-process.js";
 export {
   clearFetchState,
   commitsSince,
+  pullRequestTemplate,
+  recentSubjects,
   fetchRemote,
   pullCurrentBranch,
   pushCurrentBranch,
@@ -69,6 +71,7 @@ export {
   pollPullRequestList,
   pullRequestListFailure,
   viewPullRequest,
+  submitPullRequestReview,
 } from "./github.js";
 export {
   captureCheckpoint,

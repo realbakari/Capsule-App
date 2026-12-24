@@ -1,13 +1,14 @@
 import { useMemo, useState } from "react";
-import { findSecrets, hideSecrets, secretWarning } from "../../lib/composer-secrets";
+import { findSecrets, hideSecrets } from "@capsule/shared";
+import { secretWarning } from "../../lib/composer-secrets";
 import { XIcon } from "../shell/icons";
 
 /** Says a draft carries a key before it is sent. The text is never blocked: the person may mean it. */
-export function SecretNotice({ draft, onReplace }: { draft: string; onReplace: (text: string) => void }) {
+export function SecretNotice({ draft, onReplace, place }: { draft: string; onReplace: (text: string) => void; place?: string }) {
   const found = useMemo(() => findSecrets(draft), [draft]);
   const key = found.map((item) => draft.slice(item.start, item.end)).join("\n");
   const [kept, setKept] = useState("");
-  const warning = secretWarning(found);
+  const warning = secretWarning(found, place);
   if (!warning || kept === key) return null;
   return <div className="composer-preflight" role="status">
     <span title={warning}>{warning}</span>

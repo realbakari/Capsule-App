@@ -130,7 +130,11 @@ export const IPC_CHANNELS = {
   gitPull: "capsule:gitPull",
   gitFetch: "capsule:gitFetch",
   gitCreatePullRequest: "capsule:gitCreatePullRequest",
+  pullRequestStart: "capsule:pullRequestStart",
+  writeGitText: "capsule:writeGitText",
+  cancelGitText: "capsule:cancelGitText",
   gitMergePullRequest: "capsule:gitMergePullRequest",
+  gitSubmitPullRequestReview: "capsule:gitSubmitPullRequestReview",
   gitMergePullRequestStack: "capsule:gitMergePullRequestStack",
   gitRebasePullRequestStack: "capsule:gitRebasePullRequestStack",
   searchContents: "capsule:searchContents",
@@ -212,6 +216,10 @@ export const IPC_CHANNELS = {
   /* First run: folders with recent sessions in the agents' own histories. Local only; a write scope because it names host folders. */
   suggestProjects: "capsule:suggestProjects",
   importSession: "capsule:importSession",
+  getSideChat: "capsule:getSideChat",
+  startSideChat: "capsule:startSideChat",
+  endSideChat: "capsule:endSideChat",
+  clearSessionGoal: "capsule:clearSessionGoal",
   handoffDraft: "capsule:handoffDraft",
   handoffSession: "capsule:handoffSession",
   /* Apply to local: land a worktree thread's changes on the project folder, and take them back. */

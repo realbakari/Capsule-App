@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SURFACES, applies, looksLikeMobileApp, offered, type SurfaceState } from "./surfaces.js";
 
-const reasons = (state: { projectId?: string; git?: { isRepo?: boolean }; groupId?: string }) =>
+const reasons = (state: { projectId?: string; git?: { isRepo?: boolean }; groupId?: string; started?: boolean }) =>
   Object.fromEntries(SURFACES.map((s) => [s.tool, s.blockedBy(state)]));
 
 describe("inspector surfaces", () => {
@@ -19,6 +19,12 @@ describe("inspector surfaces", () => {
     expect(SURFACES.some((s) => (s.tool as string) === "terminal")).toBe(false);
   });
 
+  it("offers the side chat once the conversation has begun", () => {
+    expect(list({ ...mac, started: true })).toEqual(["review", "browser", "files", "side", "agents"]);
+    expect(list(mac)).not.toContain("side");
+    expect(reasons({}).side).toBe("Send a message first.");
+  });
+
   it("blocks review outside a Git repository", () => {
     expect(reasons({ projectId: "p1", git: { isRepo: false } }).review).toBe(
       "Available for Git repositories.",
@@ -30,7 +36,7 @@ describe("inspector surfaces", () => {
   });
 
   it("opens everything once there is a project, a repository and a comparison", () => {
-    const blocked = reasons({ projectId: "p1", git: { isRepo: true }, groupId: "g1" });
+    const blocked = reasons({ projectId: "p1", git: { isRepo: true }, groupId: "g1", started: true });
     expect(Object.values(blocked).every((reason) => reason === undefined)).toBe(true);
   });
 
@@ -55,7 +61,7 @@ describe("inspector surfaces", () => {
     expect(list(web)).toEqual(["review", "browser", "files", "agents"]);
     expect(list({ ...web, simulatorAttached: true })).toContain("simulator");
     // The title menu offers it on any Mac, so it is never out of reach.
-    expect(SURFACES.filter((s) => offered(s, web)).map((s) => s.tool)).toEqual(["review", "browser", "simulator", "files", "agents"]);
+    expect(SURFACES.filter((s) => offered(s, web)).map((s) => s.tool)).toEqual(["review", "browser", "simulator", "files", "side", "agents"]);
     expect(SURFACES.filter((s) => offered(s, { ...web, desktop: false })).map((s) => s.tool)).not.toContain("simulator");
     for (const marker of ["Weather.xcodeproj", "Weather.xcworkspace", "Package.swift", "ios", "eas.json", "Podfile", "project.yml"]) {
       expect(looksLikeMobileApp([...web.folderNames, marker]), marker).toBe(true);

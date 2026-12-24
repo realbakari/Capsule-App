@@ -42,7 +42,7 @@ export function gitPaletteRows(git: GitStatus | undefined, context: { hasProject
     { id: "git-push", label: sync?.kind === "publish" ? "Publish branch" : sync?.kind === "ahead" ? `Push ${plural(sync.ahead, "commit")}` : "Push", keywords: "git push publish upload remote", action: "push",
       disabledReason: blocked ?? (sync ? pushBlocked(sync) : undefined) },
     { id: "git-pull", label: pull.label, detail: pull.detail, keywords: "git pull rebase fetch update remote", action: pull.action, disabledReason: blocked ?? pull.reason },
-    { id: "git-pull-request", label: "Create pull request", keywords: "git pr github open", action: "pull-request",
+    { id: "git-pull-request", label: "Create pull request…", keywords: "git pr github open", action: "pull-request",
       disabledReason: blocked ?? (openPullRequest(git?.pullRequest) ? `Pull request #${git!.pullRequest!.number} is already open.`
         : git?.ghAvailable === false ? "The GitHub CLI (gh) is not installed or not signed in." : undefined) },
     { id: "git-switch-branch", label: "Switch branch…", keywords: "git checkout branch remote", action: "branch-menu", disabledReason: blocked },

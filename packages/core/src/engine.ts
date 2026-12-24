@@ -18,9 +18,12 @@ import { Branching, carryOverFor, transcriptContext } from "./branching.js";
 import { HistoryImport } from "./history-import.js";
 import { recentSessionSightings, repositoryRoot, suggestProjects, SUGGESTION_WINDOW_DAYS } from "./project-suggestions.js";
 import { Handoff } from "./handoff.js";
+import { SideChats } from "./side-chats.js";
 import { ThreadPauses } from "./thread-pause.js";
+import { Goals } from "./goals.js";
 import { TemporaryThreads } from "./temporary-threads.js";
-import { handoffContext, type HandoffInput, type ImportListing, type ImportSessionInput, type SuggestedProject } from "@capsule/shared";
+import { goalCommand, type ReportedGoal } from "@capsule/shared";
+import { handoffContext, isSideChat, type HandoffInput, type ImportListing, type ImportSessionInput, type SuggestedProject } from "@capsule/shared";
 import type { CommandResult, DiagnosticsResult } from "@capsule/shared";
 import { COMPOSER_COMMAND_TIMEOUT_MS, DIAGNOSTICS_TIMEOUT_MS, findCheckCommand, runContextCommand } from "./context-commands.js";
 import { ThreadTriage } from "./thread-triage.js";
@@ -64,6 +67,7 @@ import type { ProfileEntry } from "@capsule/config";
 import {
   expandMcpSecrets,
   standingPreamble,
+  VISUAL_REPLIES_GUIDE,
   styleForOutputDetail,
   summarizeProfile,
   type AgentProfile,
@@ -107,6 +111,7 @@ import {
 } from "@capsule/harness";
 
 import { createBuzzAdapter, SharedRelayClient } from "@capsule/buzz";
+import { GitWriter, pullRequestBase, writingFolder } from "./git-writer.js";
 import { buildContract } from "@capsule/contracts";
 import { defaultUsageRoots, projectOfFolders, readUsageSummaryAsync, sinceDaysAgo, type UsageSummary } from "./usage/index.js";
 import { CapsuleDatabase, CapsuleRepositories } from "@capsule/database";
@@ -153,6 +158,7 @@ import {
   readCommitDiff,
   mergePullRequest as mergeGithubPullRequest,
   mergePullRequestStack as mergeGithubPullRequestStack,
+  submitPullRequestReview,
   rebasePullRequestStack as rebaseGithubPullRequestStack,
   pushCurrentBranch,
   pullCurrentBranch,
@@ -229,6 +235,13 @@ import {
   type GitPullRequest,
   type GitPullRequestDetail,
   type GitPullRequestStackAction,
+  type GitTextDraft,
+  type GitTextKind,
+  type GitTextRequest,
+  type NewPullRequestInput,
+  type PullRequestStart,
+  type PullRequestReviewInput,
+  type PullRequestReviewReceipt,
   type HarnessControlResult,
   type HarnessDoctorReport,
   type HarnessId,
@@ -261,7 +274,10 @@ import {
   type RunEvent,
   type Session,
   type ThreadTriageAction,
+  answersWithFiles,
+  readQuestionFiles,
   validateQuestionAnswers,
+  type AgentQuestionFiles,
   type AgentQuestion,
   type AgentQuestionAnswers,
   type Skill,
@@ -409,6 +425,8 @@ export class CapsuleEngine {
     launchExtras,
   );
 
+  private readonly gitWriter: GitWriter;
+
   /**
    * MCP servers to offer agents Capsule spawns itself.
    *
@@ -492,7 +510,7 @@ export class CapsuleEngine {
   private userApprovedTools = new Set<string>();
   /** Why a thread's saved agent session could not be resumed, for its next turn to say so. */
   private readonly resumeFallbacks = new Map<string, string>();
-  private directApprovals = new Map<string, { runId: string; canApproveOnce?: boolean; allow: () => void; deny: () => void; cancel: () => void; answer?: (answers: AgentQuestionAnswers) => void }>();
+  private directApprovals = new Map<string, { runId: string; canApproveOnce?: boolean; allow: () => void; deny: () => void; cancel: () => void; answer?: (answers: AgentQuestionAnswers, files?: readonly string[]) => void }>();
   private admittingSessions = new Set<string>();
   /** Gateway sessions Capsule put in the agent's plan mode; an Act turn switches them back. */
   private gatewayPlanSessions = new Set<string>();
@@ -656,7 +674,9 @@ export class CapsuleEngine {
   private readonly historyImport: HistoryImport;
   private readonly handoff: Handoff;
   private readonly pauses: ThreadPauses;
+  private readonly goals: Goals;
   private readonly temporary: TemporaryThreads;
+  private readonly sideChats: SideChats;
 
   private branchingHost(): import("./branching.js").BranchingHost {
     return {
@@ -680,6 +700,7 @@ export class CapsuleEngine {
 
   constructor(private readonly options: CapsuleEngineOptions) {
     this.usingMock = options.autoConnect === false;
+    this.gitWriter = new GitWriter({ folder: writingFolder(options.userDataDir), mock: this.usingMock, harnesses: () => this.listHarnesses(), ask: (harnessId, request) => this.direct.ask(harnessId, request) });
     this.db = new CapsuleDatabase(options.databasePath);
     // The GitHub catalog is cached on disk: unauthenticated GitHub allows 60
     // requests an hour for the whole machine, so refetching on every launch
@@ -736,6 +757,30 @@ export class CapsuleEngine {
       log: (message) => this.log(message),
     });
     this.handoff = new Handoff({ repos: this.repos, assertWorkAllowed: () => this.assertWorkAllowed(), requireProject: (id) => this.requireProject(id), emit: emitState, log: (message) => this.log(message) });
+    this.sideChats = new SideChats({
+      repos: this.repos, assertWorkAllowed: () => this.assertWorkAllowed(), requireProject: (id) => this.requireProject(id),
+      deleteSession: (id) => this.deleteSession(id), emit: emitState, log: (message) => this.log(message),
+    });
+    this.goals = new Goals({
+      repos: this.repos,
+      route: (session, agent) => {
+        const id = agent ?? session.harnessId;
+        const harnessId = isHarnessId(id) ? id : undefined;
+        const direct = session.openclawSessionKey && session.harnessId === harnessId ? isDirectSessionKey(session.openclawSessionKey) : this.useDirectMode(harnessId);
+        return { harnessId, harnessName: harnessId ? presetFor(harnessId)?.name : undefined, runtime: this.usingMock ? "mock" : direct ? "direct" : "gateway" };
+      },
+      agentCommands: (session) => this.direct.commandNames(session.openclawSessionKey ?? ""),
+      release: async (session) => {
+        const key = session.openclawSessionKey;
+        if (this.usingMock) return true;
+        if (!key || !isDirectSessionKey(key) || !this.direct.isRunning(key)) return false;
+        await this.direct.clearGoal(key);
+        return true;
+      },
+      stop: (runId) => this.stopRun(runId),
+      changed: () => this.events.emit("state", { command: "sessions-updated" }),
+      record: (runId, message, data) => { this.appendEvent(runId, "goal", message, data); },
+    });
     this.pauses = new ThreadPauses({
       repos: this.repos,
       assertWorkAllowed: () => this.assertWorkAllowed(),
@@ -2106,9 +2151,32 @@ export class CapsuleEngine {
     return Boolean(cwd && (await readGitStatus(cwd)).isRepo && await fetchRemote(cwd));
   }
 
+  /** What a pull request from here would hold, before anything is pushed or written. */
+  async pullRequestStart(projectId: string, sessionId?: string): Promise<PullRequestStart> {
+    const project = this.requireProject(projectId);
+    const cwd = this.workingDirectoryFor(project, sessionId);
+    if (!cwd) throw new Error("Project has no working directory");
+    return this.gitWriter.start(cwd, this.projectPolicy(project).prDraft);
+  }
+
+  /** Have an agent write a commit message or a pull request. Nothing is committed, pushed or opened. */
+  async writeGitText(projectId: string, request: GitTextRequest, sessionId?: string): Promise<GitTextDraft> {
+    const project = this.requireProject(projectId);
+    const cwd = this.workingDirectoryFor(project, sessionId);
+    if (!cwd) throw new Error("Project has no working directory");
+    const settings = this.projectSettings(project);
+    const thread = sessionId ? this.requireSession(sessionId) : undefined;
+    return this.gitWriter.write({ cwd, settings, preferred: [thread?.harnessId, project.defaultAgentId, settings.defaultAgentId] }, request);
+  }
+
+  async cancelGitText(projectId: string, kind: GitTextKind, sessionId?: string): Promise<void> {
+    const cwd = this.workingDirectoryFor(this.requireProject(projectId), sessionId);
+    if (cwd) this.gitWriter.cancel(cwd, kind);
+  }
+
   async gitCreatePullRequest(
     projectId: string,
-    input?: { title?: string; body?: string; sessionId?: string; },
+    input?: NewPullRequestInput,
   ): Promise<GitStatus> {
     const project = this.requireProject(projectId);
     const cwd = this.workingDirectoryFor(project, input?.sessionId);
@@ -2123,17 +2191,18 @@ export class CapsuleEngine {
       if (!pushed.ok) throw new Error(pushed.detail);
       const branch = status.branch ?? "HEAD";
       const [subject, ...rest] = (input?.title ?? "").trim().split(/\r?\n/);
+      if (input?.exact && !subject?.trim()) throw new Error("Give the pull request a title.");
       const title =
         subject?.trim() ||
         (await lastCommitSubject(cwd)) ||
         branch.replace(/^.*\//, "").replace(/[-_]/g, " ");
-      const base = status.pushRemote && status.defaultBranch ? `refs/remotes/${status.pushRemote}/${status.defaultBranch}` : undefined;
-      const commits = base ? await commitsSince(cwd, base) : [];
-      const body = pullRequestBody(commits, [rest.join("\n"), input?.body, this.settings.prInstructions]) || title;
+      const base = pullRequestBase(status);
+      const commits = base && !input?.exact ? await commitsSince(cwd, base) : [];
+      const body = input?.exact ? input.body ?? "" : pullRequestBody(commits, [rest.join("\n"), input?.body]) || title;
       const opened = await openPullRequest(cwd, {
         title,
         body,
-        draft: this.projectPolicy(project).prDraft,
+        draft: input?.draft ?? this.projectPolicy(project).prDraft,
       });
       if (!opened.ok) throw new Error(opened.detail);
       this.log(opened.detail, "Opened a pull request.");
@@ -2163,6 +2232,15 @@ export class CapsuleEngine {
       return await this.gitStatus(projectId, sessionId);
 
     });
+  }
+
+  /** Post a review to GitHub. Only ever at a person's own word; nothing an agent does reaches it. */
+  async gitSubmitPullRequestReview(projectId: string, review: PullRequestReviewInput, sessionId?: string): Promise<PullRequestReviewReceipt> {
+    const cwd = this.workingDirectoryFor(this.requireProject(projectId), sessionId);
+    if (!cwd) throw new Error("Project has no working directory");
+    const receipt = await submitPullRequestReview(cwd, review);
+    this.log(receipt.detail, "Posted a pull request review.");
+    return receipt;
   }
 
   async gitMergePullRequestStack(
@@ -2332,8 +2410,31 @@ export class CapsuleEngine {
     return this.skillsClient.readSkillDoc(id);
   }
 
+  /** Every conversation. A side chat is part of the one it sits beside, so it is read through that one. */
   listSessions(projectId?: string): Session[] {
-    return this.repos.listSessions(projectId);
+    return this.repos.listSessions(projectId).filter((session) => !isSideChat(session));
+  }
+
+  getSideChat(sessionId: string): Session | undefined {
+    return this.sideChats.of(sessionId);
+  }
+
+  clearSessionGoal(sessionId: string): Promise<void> {
+    this.requireSession(sessionId);
+    return this.goals.clear(sessionId);
+  }
+
+  startSideChat(sessionId: string): Session {
+    return this.sideChats.start(sessionId);
+  }
+
+  endSideChat(id: string): Promise<void> {
+    return this.sideChats.end(id);
+  }
+
+  /** Whether a turn or message belongs to a side chat, which no list or count shows. */
+  private beside(sessionId: string): boolean {
+    return this.temporary.has(sessionId) && isSideChat(this.repos.getSession(sessionId));
   }
 
   async createSession(input: CreateSessionInput, origin?: ThreadOrigin, worktree?: WorktreeStart): Promise<Session> {
@@ -2447,6 +2548,7 @@ export class CapsuleEngine {
     this.repos.updateSession(session);
     if (this.prWatchers.get(session.projectId)?.ownerSessionId === id) this.stopPrWatch(session.projectId);
     void this.closeArchivedAgent(id);
+    void this.sideChats.endFor(id);
     return session;
   }
 
@@ -2493,6 +2595,7 @@ export class CapsuleEngine {
     for (const run of this.listProjectActionRuns(project.id, id)) {
       if (run.status === "running") this.stopProjectAction(project.id, run.actionId, id);
     }
+    await this.sideChats.endFor(id);
     await this.endThreadAgent(session);
     // The stopped turn's snapshot is still being written; let it land so it is dropped with the rest.
     const cwd = this.cwdFor(session, project);
@@ -2906,6 +3009,10 @@ export class CapsuleEngine {
     let session = this.requireSession(input.sessionId);
     if (session.openclawSessionKey) this.ignoredReplySessions.delete(session.openclawSessionKey);
     const project = this.requireProject(session.projectId);
+    const goal = this.commandCall(input.content, project) ? undefined : this.goals.fromMessage(session, {
+      content: input.content, attachments: input.attachments, skillId: input.skillId, turnMode: session.turnMode,
+      harnessId: this.resolveHarnessId(session, project, input.agentId, input.mode ?? session.mode),
+    });
     // Before anything is recorded: a blocked prompt, perhaps one holding a secret, never enters the thread.
     this.hookFollowUps.sent(session.id, input.content);
     const hookContext = await this.submitPromptHooks(session, project, input.content);
@@ -2919,7 +3026,12 @@ export class CapsuleEngine {
     const priorRuns = this.repos.listRuns(session.id);
     const firstTurn = priorRuns.length === 0;
     // A run gets its contract once the agent is ready, so none means no earlier turn reached it.
-    const reachedAgentBefore = priorRuns.some((run) => run.contractId);
+    const goalOnly = (run: Pick<Run, "agentId" | "prompt">) => run.agentId === "claude" && Boolean(goalCommand(run.prompt));
+    // An agent reads its own command only at the very start of a message.
+    const agentCommand = (text: string) => /^\/[\w:-]+(?=\s|$)/u.test(text.trim()) && !goalCommand(text) && !this.commandCall(text, project);
+    // Neither can carry what goes with a first message, so that waits for the next.
+    const reached = priorRuns.filter((run) => run.contractId);
+    const instructedBefore = reached.some((run) => !goalOnly(run) && !agentCommand(run.prompt));
     const commandProblems: string[] = [];
     /*
      * A command's profile starts the conversation the way picking that
@@ -2968,8 +3080,8 @@ export class CapsuleEngine {
     session = this.patchSession(session, {
       agentId,
       mode,
-      ...(title === "New conversation" && this.repos.firstUserTitleSeed(session.id) === undefined
-        ? { title: titleFromPrompt(input.content.trim() || attachments[0]?.name || "New conversation") } : {}),
+      ...((title === "New conversation" || isSideChat(session)) && this.repos.firstUserTitleSeed(session.id) === undefined
+        ? { title: titleFromPrompt(goal?.objective ?? (input.content.trim() || attachments[0]?.name || "New conversation")) } : {}),
     });
     // A new turn is what ends Redo for the restores before it.
     await this.branching.discard(session.id);
@@ -3077,6 +3189,8 @@ export class CapsuleEngine {
       if (halted) return halted;
       run.workingDirectory = this.cwdFor(session, project);
       this.repos.updateRun(run);
+      // Setting a goal replaces whatever the agent still held.
+      if (!goal) await this.goals.settle(session.id);
       if (!this.usingMock && !isAcpSessionKey(session.openclawSessionKey)) {
         // Sending anyway would reach the Gateway's default agent instead of this one.
         this.log(`${harnessId} has no agent session key; refusing to send to the Gateway's default agent.`);
@@ -3092,13 +3206,19 @@ export class CapsuleEngine {
     await baseline;
     if (run.workingDirectory !== startingCwd) await this.captureTurnBaseline(run, session);
 
-    if (hookContext.length) {
+    const goalAlone = Boolean(goal) && !this.usingMock && session.harnessId === "claude";
+    if (goalAlone && hookContext.length) {
+      this.appendEvent(run.id, "hook.context", "Context added by a PromptSubmit hook was left out: Claude takes a goal on its own.", { context: hookContext });
+    } else if (hookContext.length) {
       runtimePrompt = `${runtimePrompt}\n\n${hookContext.join("\n\n")}`;
       this.appendEvent(run.id, "hook.context", "Context added by a PromptSubmit hook", { context: hookContext });
     }
 
-    if (!reachedAgentBefore) {
-      const standing = await this.firstTurnStanding(session, project, run.id);
+    if (goal && !goalAlone) runtimePrompt = `Work toward this goal until it is met. It is already set for this conversation, so do not set it again.\n\n${goal.objective}`;
+    if (!instructedBefore) {
+      // The profile's mode and effort are settings, so they apply from the first turn whatever it says.
+      const problems = reached.length ? [] : await this.applyProfileControls(session, project);
+      const standing = await this.firstTurnStanding(session, project, run.id, problems, goalAlone || agentCommand(prompt));
       if (standing) runtimePrompt = `${standing}\n\n${runtimePrompt}`;
     }
     const halted = ended();
@@ -3172,6 +3292,13 @@ export class CapsuleEngine {
       if (!this.usingMock) carriedHistory = handoffContext(brief) + carriedHistory;
       this.appendEvent(run.id, "lifecycle", "Carried the handoff summary to the agent.", { step: "harness", streamKind: "lifecycle" });
     }
+    if (isSideChat(session)) {
+      const beside = this.sideChats.context(this.requireSession(session.id), run.id);
+      if (beside) {
+        if (!this.usingMock) carriedHistory = beside + carriedHistory;
+        this.appendEvent(run.id, "lifecycle", "Shared the main conversation's latest activity with the side chat.", { step: "harness", streamKind: "lifecycle" });
+      }
+    }
     const carried = await carryTurnMode(turnMode, {
       route: this.usingMock ? "mock" : isDirectSessionKey(session.openclawSessionKey) ? "direct" : "gateway",
       harnessId,
@@ -3227,7 +3354,7 @@ export class CapsuleEngine {
       ...(session.permissionProfile
         ? { permissionProfile: session.permissionProfile as HarnessPermissionProfile }
         : {}),
-      content: (carried.instruction ? planPrompt : (text: string) => text)(carriedHistory + applyAgentInstructionHints(runtimePrompt + skillInstruction, settings)),
+      content: goal && (goalAlone || this.usingMock) ? `/goal ${goal.objective}` : (carried.instruction ? planPrompt : (text: string) => text)(carriedHistory + applyAgentInstructionHints(runtimePrompt + skillInstruction, settings)),
       attachments,
       turnMode,
       sessionId: this.usingMock ? session.id : (session.openclawSessionKey ?? session.id),
@@ -3250,7 +3377,7 @@ export class CapsuleEngine {
         .then((blocks) => {
           const currentRun = this.repos.getRun(run.id);
           if (!currentRun || !["running", "waiting", "approval_required"].includes(currentRun.status)) throw new Error("The turn stopped before its attachments were sent.");
-          return this.direct.send(key, attachments.length ? blocks : runtimeMessage.content);
+          return this.direct.send(key, attachments.length ? blocks : runtimeMessage.content, goal);
         })
         .then((result) => {
           // The turn went through; a note that could not be saved does not make it a failure.
@@ -3500,10 +3627,10 @@ export class CapsuleEngine {
   }
 
   listLatestRunStates() {
-    return this.repos.listLatestRunStates().map((run) => this.shownRun(run));
+    return this.repos.listLatestRunStates().filter((run) => !this.beside(run.sessionId)).map((run) => this.shownRun(run));
   }
 
-  listLatestRuns() { return this.repos.listLatestRuns().map((run) => this.shownRun(run)); }
+  listLatestRuns() { return this.repos.listLatestRuns().filter((run) => !this.beside(run.sessionId)).map((run) => this.shownRun(run)); }
 
   listRunEvents(runId: string): RunEvent[] {
     return this.repos.listRunEvents(runId);
@@ -3651,13 +3778,18 @@ export class CapsuleEngine {
    * against the questions it sent and go back in the agent's own form; they
    * are not written to the transcript, so a secret stays out of history.
    */
-  async answerAgentQuestion(approvalId: string, answers: unknown): Promise<void> {
+  async answerAgentQuestion(approvalId: string, answers: unknown, extras?: { sessionId?: unknown; files?: unknown }): Promise<void> {
     const approval = this.repos.listApprovals("pending").find((item) => item.id === approvalId);
     const direct = this.directApprovals.get(approvalId);
     const questions = approval?.details?.questions;
     if (!approval) throw new Error("That question is no longer waiting for an answer.");
     if (!questions?.length) throw new Error("This request is not a question.");
-    const valid = validateQuestionAnswers(questions, answers);
+    // Everything is checked before the question is marked answered, so a missing file leaves the card as it was.
+    const files = readQuestionFiles(questions, extras?.files);
+    if (Object.keys(files).length && extras?.sessionId !== this.repos.getRun(approval.runId)?.sessionId) throw new Error("Those files belong to another conversation. Attach them again.");
+    for (const [id, given] of Object.entries(files)) files[id] = this.validateAttachments(given);
+    const valid = validateQuestionAnswers(questions, answers, files);
+    const sent = answersWithFiles(valid, files);
     if (!direct) {
       // Only the mock runtime asks questions off the direct route; the Gateway does not carry them.
       if (!this.runtime.answerQuestion) throw new Error("Capsule can't send answers to this agent. Choose Don't answer, then reply in a message.");
@@ -3665,8 +3797,8 @@ export class CapsuleEngine {
       approval.resolvedAt = nowIso();
       this.repos.updateApproval(approval);
       this.events.emit("approval", approval);
-      await this.runtime.answerQuestion(approvalId, valid);
-      this.recordAnswers(approval.runId, questions, valid);
+      await this.runtime.answerQuestion(approvalId, sent);
+      this.recordAnswers(approval.runId, questions, valid, files);
       return;
     }
     if (!direct.answer) throw new Error("This request is not a question.");
@@ -3674,9 +3806,9 @@ export class CapsuleEngine {
     approval.resolvedAt = nowIso();
     this.repos.updateApproval(approval);
     this.directApprovals.delete(approvalId);
-    direct.answer(valid);
+    direct.answer(sent, Object.values(files).flat().map((file) => file.path));
     const run = this.requireRun(direct.runId);
-    this.recordAnswers(run.id, questions, valid);
+    this.recordAnswers(run.id, questions, valid, files);
     if (!run.completedAt && !this.repos.listApprovals("pending").some((item) => item.runId === run.id)) {
       run.status = "running";
       this.repos.updateRun(run);
@@ -3686,9 +3818,10 @@ export class CapsuleEngine {
   }
 
   /** Answers stay in the turn's record, except a secret's, which is never written down. */
-  private recordAnswers(runId: string, questions: readonly AgentQuestion[], valid: AgentQuestionAnswers): void {
+  private recordAnswers(runId: string, questions: readonly AgentQuestion[], valid: AgentQuestionAnswers, files: AgentQuestionFiles): void {
     this.appendEvent(runId, "question.answered", `Answered ${questions.length === 1 ? "a question" : `${questions.length} questions`}`, {
-      questions: questions.map((question) => ({ question: question.question, answer: question.secret ? "(hidden)" : valid[question.id]?.join(", ") ?? "" })),
+      questions: questions.map((question) => ({ question: question.question, answer: question.secret ? "(hidden)" : valid[question.id]?.join(", ") ?? "",
+        ...(files[question.id]?.length ? { files: files[question.id] } : {}) })),
     });
   }
 
@@ -4331,8 +4464,8 @@ export class CapsuleEngine {
     return {
       projects: this.listProjects().filter((project) => project.name.toLowerCase().includes(needle)),
       sessions: searchSessionTitles(this.listSessions(), needle),
-      runs: this.listRuns().filter((run) => run.prompt.toLowerCase().includes(needle)),
-      messages: this.repos.searchMessages(needle),
+      runs: this.listRuns().filter((run) => run.prompt.toLowerCase().includes(needle) && !this.beside(run.sessionId)),
+      messages: this.repos.searchMessages(needle).filter((message) => !this.beside(message.sessionId)),
     };
   }
 
@@ -4376,6 +4509,10 @@ export class CapsuleEngine {
           this.patchSession(session, { directSession: { ...session.directSession, sessionId, clearedAt: nowIso() } });
         }
         if (session) this.events.emit("state", { command: "harness-configuration", sessionId: session.id });
+        return;
+      }
+      if (payload.type === "goal") {
+        if (session) this.goals.report(session.id, payload.goal, this.repos.findReplyRun(session.id));
         return;
       }
       if (payload.type === "wake") { this.recordWake(session, payload.wake); return; }
@@ -4898,6 +5035,10 @@ export class CapsuleEngine {
         stop();
         return;
       }
+    }
+    if (event.type === "goal" && this.usingMock) {
+      this.goals.report(run.sessionId, event.data?.goal as ReportedGoal, run);
+      return;
     }
     const mapped: RunEvent = compactRunEvent({
       ...event,
@@ -6024,16 +6165,14 @@ export class CapsuleEngine {
   /*
    * What the conversation's first turn carries before the person's words:
    * the response style, personal instructions, and the starting profile's
-   * body and skills, plus the profile's effort where the route has an effort
-   * control. Each part that cannot apply is a problem on the run's event,
-   * never a silent drop.
+   * body and skills. Each part that cannot apply is a problem on the run's
+   * event, never a silent drop. `held` is a message that must go alone.
    */
-  private async firstTurnStanding(session: Session, project: Project, runId: string): Promise<string | undefined> {
+  private async firstTurnStanding(session: Session, project: Project, runId: string, controlProblems: string[], held: boolean): Promise<string | undefined> {
     const root = project.workingDirectory;
-    const problems: string[] = [];
+    const problems = [...controlProblems];
     const profile = session.profileId ? this.findProfile(project, session.profileId)?.profile : undefined;
     if (session.profileId && !profile) problems.push(`The profile ${session.profileId} is gone, so its instructions were not sent.`);
-    if (profile) problems.push(...await this.applyProfileControls(session, profile));
     const styleId = profile?.style ?? this.config.extended(root).style ?? styleForOutputDetail(this.projectSettings(project).outputDetail);
     const style = this.config.styles(root).styles.find((entry) => entry.style.id === styleId)?.style;
     if (!style) problems.push(`There is no response style named ${styleId}.`);
@@ -6045,14 +6184,16 @@ export class CapsuleEngine {
       if (skill?.status === "installed" && skill.content?.trim()) skills.push({ name: skill.name, content: skill.content });
       else problems.push(`The skill ${id} is not installed, so the profile's copy of it was not sent.`);
     }
-    const text = standingPreamble({ style, personal: personal?.text, ...(profile ? { profile: { name: profile.name, instructions: profile.instructions } } : {}), skills });
+    const visuals = this.projectSettings(project).visualReplies;
+    const text = standingPreamble({ style, ...(visuals ? { visuals: VISUAL_REPLIES_GUIDE } : {}), personal: personal?.text, ...(profile ? { profile: { name: profile.name, instructions: profile.instructions } } : {}), skills });
     if (text || problems.length) {
-      this.appendEvent(runId, "standing.instructions", text ? "Standing instructions sent with the first turn" : "No standing instructions sent", {
+      this.appendEvent(runId, "standing.instructions", !text ? "No standing instructions sent"
+        : held ? "Standing instructions wait for the next message, because a command goes to the agent on its own" : "Standing instructions sent with the first turn", {
         style: styleId, ...(profile ? { profile: profile.id } : {}), ...(personal?.text ? { personal: personal.path } : {}),
-        skills: skills.map((skill) => skill.name), problems,
+        skills: skills.map((skill) => skill.name), visuals, problems, ...(held ? { held } : {}),
       });
     }
-    return text;
+    return held ? undefined : text;
   }
 
   /*
@@ -6060,7 +6201,9 @@ export class CapsuleEngine {
    * reported per agent; set each where the agent reports a control that
    * takes the profile's value. Returns why each one could not be set.
    */
-  private async applyProfileControls(session: Session, profile: AgentProfile): Promise<string[]> {
+  private async applyProfileControls(session: Session, project: Project): Promise<string[]> {
+    const profile = session.profileId ? this.findProfile(project, session.profileId)?.profile : undefined;
+    if (!profile) return [];
     const current = this.requireSession(session.id);
     const wanted = [
       ...(profile.effort ? [{ label: "effort", value: profile.effort, categories: ["thought_level"] }] : []),

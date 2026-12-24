@@ -48,7 +48,7 @@ export async function runCommitControlRegressions(host: HTMLElement) {
     gitPush: async (options?: { toDefaultBranch?: boolean }) => { calls.push(["push", options?.toDefaultBranch ?? false]); return pushWorks; },
     gitPull: async (mode?: string) => { calls.push(["pull", mode]); return true; },
     gitCreateBranch: async (name: string) => { calls.push(["branch", name]); return true; },
-    gitCreatePullRequest: async () => { calls.push(["pr"]); return true; },
+    setPullRequestForm: (value?: object) => { calls.push(["form", value]); },
   });
   const show = async (git: GitStatus) => {
     (window as unknown as { testWorkspace: unknown }).testWorkspace = workspace(git);
@@ -127,7 +127,7 @@ export async function runCommitControlRegressions(host: HTMLElement) {
     assert(host.querySelector(".session-details-action")?.textContent === "Up to date", `A clean, synced branch says ${host.querySelector(".session-details-action")?.textContent}`);
     assert(!document.querySelector(".commit-menu textarea") && !menuButton("Commit"), "A clean tree offers a commit");
     menuButton("Create pull request")!.click();
-    await until(() => calls.some(([name]) => name === "pr"));
+    await until(() => calls.some(([name]) => name === "form") && !document.querySelector(".commit-menu"));
     root.unmount();
 
     // Clean with nowhere to push: there is no remote to be level with.

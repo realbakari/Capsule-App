@@ -62,7 +62,7 @@ struct RootView: View {
                let item = try? SharedInbox.save(text: "Why does the hourly chart skip midnight?", url: "https://example.com/issue/42", images: []) {
                 router.pendingShare = item
             }
-            // `-CapsuleFixture question|risky|many|working|held|limit|empty|noprojects|links|pair|untrusted|network|offline|computers`: a state the sample doesn't reach by itself.
+            // `-CapsuleFixture question|visual|risky|many|working|held|limit|empty|noprojects|links|pair|untrusted|network|offline|computers`: a state the sample doesn't reach by itself.
             if let fixture = UserDefaults.standard.string(forKey: "CapsuleFixture") {
                 if fixture == "pair" {
                     workspace.showFixture("computers")

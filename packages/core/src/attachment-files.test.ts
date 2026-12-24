@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync 
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import type { MessageAttachment, Session } from "@capsule/shared";
 import { CapsuleEngine } from "./engine.js";
 
@@ -79,5 +79,28 @@ it("removes the files of a deleted project's conversations", async () => {
   const image = f.file();
   f.say(await f.thread(), image);
   await f.engine.deleteProject(f.project.id);
+  expect(existsSync(image.path)).toBe(false);
+});
+
+it("sends a picture with an answer, keeps the question open when the file is gone, and cleans up with the conversation", async () => {
+  const f = await fixture();
+  const [thread, other] = [await f.thread(), await f.thread()];
+  const { run } = await f.engine.sendMessage({ sessionId: thread.id, content: "[question] pick a database", mode: "chat", agentId: "general" });
+  await vi.waitFor(() => expect(f.engine.listApprovals("pending")).toHaveLength(1), { timeout: 8000 });
+  const asked = f.engine.listApprovals("pending")[0]!.id;
+  const image = f.file();
+  const answers = { db: [], checks: ["Lint"] };
+  await expect(f.engine.answerAgentQuestion(asked, answers, { sessionId: thread.id, files: { db: [{ ...image, path: `${image.path}.gone` }] } })).rejects.toThrow("Attach it again");
+  await expect(f.engine.answerAgentQuestion(asked, answers, { sessionId: other.id, files: { db: [image] } })).rejects.toThrow("another conversation");
+  expect(f.engine.listApprovals("pending")).toHaveLength(1);
+  await f.engine.answerAgentQuestion(asked, answers, { sessionId: thread.id, files: { db: [image] } });
+  expect(f.engine.listRunEvents(run.id).find((event) => event.type === "question.answered")?.data?.questions)
+    .toMatchObject([{ answer: "", files: [{ name: image.name, path: image.path }] }, { answer: "Lint" }]);
+  await vi.waitFor(() => expect(f.engine.getRun(run.id)?.result).toContain(`the attached image "${image.name}"`), { timeout: 8000 });
+  // Another conversation shows the same picture: it stays until both are gone.
+  f.say(other, image);
+  await f.engine.deleteSession(other.id);
+  expect(existsSync(image.path)).toBe(true);
+  await f.engine.deleteSession(thread.id);
   expect(existsSync(image.path)).toBe(false);
 });

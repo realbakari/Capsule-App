@@ -102,9 +102,12 @@ configured. It is described below.
     browser link is never accepted on the phone listener.
   - The phone listener rejects any request with an `Origin` header, which
     keeps every web page off it, and it serves no static files.
-- **Ready frame.** The `ready` frame also carries `protocol` (currently 1)
+- **Ready frame.** The `ready` frame also carries `protocol` (currently 2)
   and the desktop's `version`. The app shows the version in Settings and
-  asks for an update when `protocol` is below the app's.
+  asks for an update when `protocol` is below the one it needs (1). Protocol 2
+  takes files with an answer (`answerAgentQuestion`'s third argument, uploaded
+  paths only). An older computer would drop them silently, so the app offers
+  photos in an answer only from 2.
 - **Lifetime.** A phone session lasts 30 days and renews on every `ready`.
   The `ready` frame carries `expiresAt`, and the app saves it. Browser
   sessions keep their 12 hours.
@@ -357,6 +360,14 @@ Rules the code keeps:
 - **Streaming replies.** `LiveReply` redraws about twelve times a second.
   `StreamedMarkdown` keeps the blocks before the last blank line and parses only
   what follows; nothing unfinished goes into the Markdown or code caches.
+- **Charts and mockups.** `ChartSpec` reads a closed `chart` fence by the same
+  rules as `chart-spec.ts` on the computer, so change both together. Bars whose
+  names don't fit become rows with the name and value over the bar; the rest is
+  Swift Charts. A mockup (`html preview`) loads in a `WKWebView` with scripts
+  off, no stored data, a `default-src 'none'` policy and every navigation but
+  its own refused. `-CapsuleFixture visual` shows one of each.
+- **Goals.** `GoalStrip` shows the thread's goal over the message field from
+  the state the host sends; Resume and Clear need a control pairing.
 - **Uploads.** The host remembers uploaded files only while it runs.
   `Uploads.send` recognises its refusal, uploads the kept data again and
   resends once. The refusal comes before anything is recorded.
@@ -364,7 +375,7 @@ Rules the code keeps:
   computer was last heard, so a saved copy never looks current. The widget
   stops presenting its counts as current after 15 minutes.
 - **Sample project.** `SampleProject` fills the project sheet. In debug builds,
-  `-CapsuleFixture question|held|limit|empty|noprojects|links|pair|untrusted|network|offline` with
+  `-CapsuleFixture question|visual|held|limit|empty|noprojects|links|pair|untrusted|network|offline` with
   `-CapsuleSample YES` opens states the sample doesn't reach by itself.
 - **Links.** `TextLinks` handles taps in replies, Markdown files and pull
   requests. `LinkRule` opens http, https and mailto; anything else shows its

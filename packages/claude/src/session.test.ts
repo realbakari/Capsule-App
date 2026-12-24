@@ -285,3 +285,83 @@ it("counts the background tasks Claude lists between turns", async () => {
     expect(f.session.backgroundTasks).toBe(0);
   } finally { await f.cleanup(); }
 });
+
+it("reads a file attached to an answer without asking again, and only that file", async () => {
+  const f = setup("question");
+  try {
+    await f.session.start();
+    const permission = vi.fn();
+    f.session.on("permission", permission);
+    const turn = f.session.prompt("Choose");
+    await vi.waitFor(() => expect(permission).toHaveBeenCalledTimes(1));
+    permission.mock.calls[0]![0].answer({ q0: ["Grid", 'Attached image "shot.png": "/shots/shot.png"'] }, ["/shots/shot.png"]);
+    // The read went through on its own; writing it, and reading its neighbour, still ask.
+    for (const [at, title] of [[1, "Allow Write?"], [2, "Allow Read?"]] as const) {
+      await vi.waitFor(() => expect(permission).toHaveBeenCalledTimes(at + 1));
+      expect(permission.mock.calls[at]![0].title).toBe(title);
+      permission.mock.calls[at]![0].deny();
+    }
+    await turn.catch(() => undefined);
+    expect(f.wire()).toContain('Grid, Attached image');
+  } finally { await f.cleanup(); }
+});
+
+/** A goal's judgement is only in the saved conversation, so these agents save theirs in the test's own folder. */
+async function goalSetup(scenario: string) {
+  const root = mkdtempSync(path.join(tmpdir(), "capsule-claude-goal-"));
+  vi.stubEnv("CLAUDE_CONFIG_DIR", path.join(root, "config"));
+  const f = setup(scenario);
+  const goals: Array<{ status: string; checks?: number; lastCheck?: string }> = [];
+  f.session.on("goal", ({ objective, ...goal }) => { expect(objective).toBe("the tests pass"); goals.push(goal); });
+  await f.session.start();
+  const sent = () => f.wire().split("\n").filter(Boolean).map((line) => JSON.parse(line)).filter((row) => row.type === "user").map((row) => row.message.content);
+  return { ...f, goals, sent, cleanup: async () => { await f.cleanup(); rmSync(root, { recursive: true, force: true }); } };
+}
+
+it("follows a goal through its checks to how Claude judged it", async () => {
+  const f = await goalSetup("goal-met");
+  try {
+    expect(await f.session.prompt("ignored: Claude takes the goal alone", { objective: "the tests pass" })).toEqual({ stopReason: "end_turn" });
+    expect(f.goals).toEqual([{ status: "active" }, { status: "active", checks: 1, lastCheck: "2 tests still fail" }, { status: "complete", checks: 1, lastCheck: "All tests pass." }]);
+    // Claude Code's own replies about the goal are not part of its answer.
+    expect(f.output).toEqual(["Working on it.", "Fixed them."]);
+    expect(f.sent()).toEqual(["/goal the tests pass", "/goal clear"]);
+  } finally { await f.cleanup(); }
+});
+
+it.each([
+  ["goal-failed", { status: "blocked", checks: 1, lastCheck: "The server is gone." }],
+  ["goal-waits", { status: "paused", checks: 1, lastCheck: "2 tests still fail" }],
+  // Nothing says how it was judged, so nothing here claims it was met.
+  ["goal-unsaid", { status: "ended", checks: 1, lastCheck: "2 tests still fail" }],
+])("never calls a goal met unless Claude judged it so: %s", async (scenario, last) => {
+  const f = await goalSetup(scenario);
+  try {
+    await f.session.prompt("", { objective: "the tests pass" });
+    expect(f.goals.at(-1)).toEqual(last);
+  } finally { await f.cleanup(); }
+});
+
+it("says why Claude dropped a goal over an error, and fails the turn with that error", async () => {
+  const f = await goalSetup("goal-dropped");
+  try {
+    await expect(f.session.prompt("", { objective: "the tests pass" })).rejects.toThrow("Credit balance is too low");
+    expect(f.goals.at(-1)).toMatchObject({ status: "blocked", lastCheck: expect.stringContaining("credit balance too low") });
+  } finally { await f.cleanup(); }
+});
+
+it("takes a stopped goal back before the turn ends, so the next message is an ordinary one", async () => {
+  const f = await goalSetup("goal-wait");
+  try {
+    const turn = f.session.prompt("", { objective: "the tests pass" });
+    await vi.waitFor(() => expect(f.goals).toEqual([{ status: "active" }]));
+    await f.session.cancel();
+    expect(await turn).toEqual({ stopReason: "cancelled" });
+    expect(f.goals.at(-1)).toEqual({ status: "paused" });
+    expect(f.sent()).toEqual(["/goal the tests pass", "/goal clear"]);
+    expect(f.session.busy).toBe(false);
+    f.output.length = 0;
+    await f.session.clearGoal();
+    expect(f.output).toEqual([]);
+  } finally { await f.cleanup(); }
+});

@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 /*
@@ -5,7 +6,7 @@ import SwiftUI
  *
  * One question at a time, with progress when there are several. A single
  * choice and a typed answer replace each other; several choices and a typed
- * one go together. "Don't answer" lets the agent carry on with its own
+ * one go together. Photos go with either, or answer on their own. "Don't answer" lets the agent carry on with its own
  * judgement. An answer is sent once: if it can't be confirmed, the card
  * says so and leaves the choice to the user rather than resending.
  */
@@ -18,6 +19,8 @@ struct QuestionCard: View {
     let model: ThreadModel
     @State private var busy = false
     @State private var error: String?
+    @State private var choosingPhotos = false
+    @State private var chosen: [PhotosPickerItem] = []
     @FocusState private var typing: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -26,7 +29,9 @@ struct QuestionCard: View {
         var other = ""
         /// A choice was tapped after typing: the text is kept, but the choice is the answer.
         var otherSetAside = false
-        var isAnswered: Bool { !picked.isEmpty || !other.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        /// On their way to the computer, or there already.
+        var photos: [PendingAttachment] = []
+        var isAnswered: Bool { !photos.isEmpty || !picked.isEmpty || !other.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 
     struct Progress: Equatable {
@@ -73,6 +78,12 @@ struct QuestionCard: View {
                     .accessibilityAddTraits(.isHeader)
                 if !question.options.isEmpty { options(question) }
                 if question.allowOther { otherField(question) }
+                if drafts[question.id]?.photos.isEmpty == false {
+                    PendingStrip(items: photos(question.id)) { photo in Task { await upload(photo.id, for: question.id) } }
+                        // The strip insets itself for the message box; here the card already does.
+                        .padding(.horizontal, -16)
+                        .disabled(busy)
+                }
                 if let error {
                     Text(error).font(.footnote).foregroundStyle(Color.failure)
                 }
@@ -81,6 +92,63 @@ struct QuestionCard: View {
             .decisionCard()
             .accessibilityElement(children: .contain)
             .onChange(of: approval.id) { error = nil }
+            .photosPicker(isPresented: $choosingPhotos, selection: $chosen, maxSelectionCount: max(1, min(4, room)), selectionBehavior: .ordered, matching: .images)
+            .onChange(of: chosen) { _, items in
+                guard !items.isEmpty else { return }
+                chosen = []
+                error = nil
+                let places = PendingAttachment.places(for: items, room: room)
+                drafts[question.id, default: Draft()].photos += places
+                for place in places { Task { await read(place, for: question.id) } }
+            }
+        }
+    }
+
+    /// The computer refuses an answer with more than this, across all its questions.
+    private var room: Int { 8 - drafts.values.reduce(0) { $0 + $1.photos.count } }
+    private var uploading: Bool { drafts.values.contains { $0.photos.blockSending } }
+
+    private func photos(_ questionID: String) -> Binding<[PendingAttachment]> {
+        Binding(get: { drafts[questionID]?.photos ?? [] }, set: { drafts[questionID, default: Draft()].photos = $0 })
+    }
+
+    private func change(_ id: UUID, for questionID: String, _ change: (inout PendingAttachment) -> Void) {
+        guard let index = drafts[questionID]?.photos.firstIndex(where: { $0.id == id }) else { return }
+        change(&drafts[questionID]!.photos[index])
+    }
+
+    private func read(_ place: PendingAttachment, for questionID: String) async {
+        let data = try? await place.picked?.loadTransferable(type: Data.self)
+        change(place.id, for: questionID) { $0.fill(with: data.flatMap(UIImage.init(data:))) }
+        await upload(place.id, for: questionID)
+    }
+
+    /// Also what a tap on a failed photo does: fetches it again when it never arrived, then sends it up.
+    private func upload(_ id: UUID, for questionID: String) async {
+        guard let photo = drafts[questionID]?.photos.first(where: { $0.id == id }) else { return }
+        guard !photo.data.isEmpty else {
+            guard photo.error != nil, !photo.reading else { return }
+            change(id, for: questionID) { $0.error = nil; $0.reading = true }
+            let data = try? await photo.picked?.loadTransferable(type: Data.self)
+            change(id, for: questionID) { $0.fill(with: data.flatMap(UIImage.init(data:))) }
+            guard drafts[questionID]?.photos.first(where: { $0.id == id })?.error == nil else { return }
+            await upload(id, for: questionID)
+            return
+        }
+        guard photo.data.count <= 3 * 1024 * 1024 else { return }
+        change(id, for: questionID) { $0.error = nil; $0.uploaded = nil }
+        do {
+            let stored = try await workspace.upload(photo.data, name: photo.name, mimeType: photo.mimeType, threadID: model.threadID)
+            change(id, for: questionID) { $0.uploaded = stored }
+        } catch {
+            change(id, for: questionID) { $0.error = error.localizedDescription }
+        }
+    }
+
+    static func files(_ questions: [AgentQuestion], _ drafts: [String: Draft]) -> [String: [MessageAttachment]] {
+        questions.reduce(into: [:]) { files, question in
+            let stored = drafts[question.id]?.photos.compactMap(\.uploaded) ?? []
+            if !stored.isEmpty { files[question.id] = stored }
         }
     }
 
@@ -148,18 +216,35 @@ struct QuestionCard: View {
                 if !question.multiSelect, !value.trimmingCharacters(in: .whitespaces).isEmpty { draft.picked = [] }
                 drafts[question.id] = draft
             })
-        Group {
+        HStack(alignment: .bottom, spacing: 0) {
+          Group {
             if question.secret {
                 SecureField(prompt, text: text, prompt: Text(prompt).foregroundStyle(Color.textTertiary))
             } else {
                 TextField(prompt, text: text, prompt: Text(prompt).foregroundStyle(Color.textTertiary), axis: .vertical).lineLimit(1...5)
             }
         }
-        .focused($typing)
-        .textInputAutocapitalization(question.secret ? .never : .sentences)
-        .autocorrectionDisabled(question.secret)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+          .focused($typing)
+          .textInputAutocapitalization(question.secret ? .never : .sentences)
+          .autocorrectionDisabled(question.secret)
+          .padding(.horizontal, 12)
+          .padding(.vertical, 12)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          if !question.secret, workspace.canAttachToAnswers {
+            Button {
+                guard room > 0 else { error = String(localized: "An answer can carry up to 8 photos."); return }
+                choosingPhotos = true
+            } label: {
+                Image(systemName: "photo.on.rectangle")
+                    .font(.body)
+                    .foregroundStyle(Color.textSecondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Add photos to this answer"))
+          }
+        }
         .background(Color.subtle, in: .rect(cornerRadius: 12, style: .continuous))
         .disabled(!answerable)
     }
@@ -193,7 +278,7 @@ struct QuestionCard: View {
                         .disabled(busy || !workspace.canControl)
                         .accessibilityHint(Text("The agent continues with its own judgement."))
                     DecisionButton(title: last ? "Send answer" : "Next", busy: busy, prominent: true) { advance(question: question, last: last) }
-                        .disabled(busy || (last && !workspace.canControl))
+                        .disabled(busy || (last && (!workspace.canControl || uploading)))
                 }
                 if !workspace.canControl {
                     Label("Waiting for your computer…", systemImage: "bolt.horizontal").font(.footnote).foregroundStyle(Color.textMuted)
@@ -217,7 +302,7 @@ struct QuestionCard: View {
 
     private func advance(question: AgentQuestion, last: Bool) {
         guard drafts[question.id]?.isAnswered == true else {
-            error = String(localized: "Choose an answer, or type one.")
+            error = question.options.isEmpty ? String(localized: "Type an answer.") : String(localized: "Choose an answer, or type one.")
             return
         }
         typing = false
@@ -236,13 +321,22 @@ struct QuestionCard: View {
         Task {
             defer { busy = false }
             do {
-                try await workspace.answer(approval, Self.answers(questions, drafts))
+                do { try await send() } catch where Uploads.wereForgotten(error) {
+                    // The computer restarted and no longer knows them. Nothing was answered yet, so hand them over again.
+                    for question in questions { for photo in drafts[question.id]?.photos ?? [] { await upload(photo.id, for: question.id) } }
+                    if uploading { throw error }
+                    try await send()
+                }
                 Haptics.success()
             } catch {
                 self.error = error.localizedDescription
                 Haptics.warning()
             }
         }
+    }
+
+    private func send() async throws {
+        try await workspace.answer(approval, Self.answers(questions, drafts), files: Self.files(questions, drafts), threadID: model.threadID)
     }
 
     private func decline() {

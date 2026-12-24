@@ -140,7 +140,8 @@ replies show, not their Markdown, counts every occurrence, and highlights each
 one, with the current match brighter. **Enter** goes to the next match and
 **Shift-Enter** to the previous one. The conversation scrolls to the match and
 opens what hides it: a folded older turn, a turn's **Worked for** section, or a
-long prompt. Diagrams, typeset math and images are not searched. When older
+long prompt. Diagrams, typeset math and images are not searched, and a chart or mockup is
+found by its title. When older
 messages are not loaded yet, the find bar says **Searching loaded messages**
 and offers **Load older**.
 
@@ -176,8 +177,15 @@ still be inside the conversation's allowed workspace. Image links open a file
 preview or web destination only when clicked, without loading remote images
 automatically. Review links continue to resolve against their web page.
 
-Replies can draw diagrams, typeset math and show images:
+Replies can draw charts, diagrams and mockups, typeset math and show images:
 
+- A **chart** shows numbers as bars, lines, areas or dots. Point at it to read
+  the values, or focus it and use the arrow keys. **Table** shows every number,
+  and the copy button copies them for a spreadsheet. A chart Capsule cannot
+  draw shows what the agent wrote, with the reason.
+- A **mockup** shows a first look at a screen inside the reply. It is a still
+  page: scripts, links and web files are off. **Source** shows the HTML, and
+  the expand button opens it larger, where **Run scripts** is up to you.
 - A `mermaid` code block appears as a diagram once the block is complete, in
   the current light or dark theme. **Source** shows the text behind it, the
   expand button opens it larger, and a diagram with a syntax error shows its
@@ -194,6 +202,11 @@ Replies can draw diagrams, typeset math and show images:
 - An `html` code block has a **Preview** button. The preview runs offline in an
   isolated frame with scripts off. Turn on **Run scripts** only for code you
   trust; even then the page cannot reach the network, Capsule, or your files.
+
+Ask for one in your own words, such as "chart the build times for the last two
+weeks". Capsule tells the agent at the start of a conversation that a reply can
+show these. To stop that, turn off **Charts and mockups** in **Settings →
+Agents**; charts and mockups already in a conversation still show.
 
 Paragraph spacing, list markers and medium-weight emphasis keep long replies
 readable without changing your chosen conversation text size or rewriting
@@ -411,6 +424,13 @@ needed** or **Question waiting**. A card ignores clicks for a moment after it
 appears, so a double click never answers a request you have not read. An
 unfinished answer is kept if you look at another conversation, and picking a
 choice keeps what you typed: click it to answer with it instead.
+
+Show an agent what you mean by attaching files to an answer: paste a screenshot,
+drop files on the card, or use the paperclip beside your own answer. They go with
+a choice or with typed text, or answer on their own, up to eight in all. The agent
+is given each file's location and may read that file without asking again. An
+answer marked secret, and a question that takes only its own choices, carry no
+files. Attach files from the desktop app or the iPhone app, not from a browser.
 
 A card starts with what will happen, such as "Run `npm test` in weather-app", then
 says which agent asks and why. A card turns red when the request deletes files,
@@ -865,6 +885,54 @@ The summary is written from the transcript rather than asked of the agent, so
 it works for every agent, on direct mode and through the Gateway, and whether
 or not the agent is still running. It costs no turn.
 
+## Setting a goal
+
+Type `/goal` and what should be true when the work is done, such as
+`/goal every date test passes`. The agent works, checks its own result against the
+goal and starts its next step until the goal is met. Claude Code and Codex keep
+goals when they run on this computer.
+
+The goal sits above the message field with how it stands. Click it to read the
+whole goal and what the last check said. The checks are also in the turn's work
+log.
+
+- **Stop** pauses the goal. **Resume** picks it up again, and so does `/goal resume`.
+- **Edit** puts the goal back in the message field so you can change it and send it.
+- **✕** clears it. While the agent works, that also stops the turn.
+- **Goal met** is the agent's own verdict, so look at the work before you rely on
+  it. **Blocked** shows why the agent gave up.
+- If Capsule quits during the work, the goal is paused and nothing continues on
+  its own.
+
+A goal uses your plan for as long as it runs, and can run for a long time. Be exact
+about the finish line: a test that passes is easier to check than "make it better".
+A goal is text only, up to 4,000 characters, and needs Act rather than Plan. The
+next ordinary message puts a met goal away.
+
+## Asking beside a conversation
+
+A side chat answers a quick question about the work without adding to it or
+interrupting it. Open **Side chat** in the panel, press ⌘⇧K, or type `/side` and
+your question in the message field and send it. `/btw` does the same. It works
+while the main agent is still busy.
+
+- The side chat uses the same agent, model and folder as the conversation. With
+  each question it is given what the conversation has done since your last one,
+  including a turn that is still running.
+- It asks before changing anything, even when the main conversation has full
+  access. If it needs an approval, the request appears in the side chat.
+- Close the panel and the answer still arrives. Capsule tells you when it does.
+- Point at an answer and choose **Quote in the main conversation** to bring it
+  into your next message there.
+- **Keep** saves the side chat as a conversation of its own. **Start over**
+  closes it for a fresh one.
+
+A side chat is not saved, does not appear in the sidebar or in search, and goes
+when you quit Capsule or delete its conversation. Its turns use your plan like any
+other. It takes text only. A project command named `side` or `btw` keeps its name.
+A device that can only read shows an existing side chat but cannot ask one, and
+the iPhone app does not show side chats yet.
+
 ## Working with a reply
 
 Select part of an agent's reply for a small toolbar:
@@ -873,6 +941,8 @@ Select part of an agent's reply for a small toolbar:
 - **Comment** lets you write a note on it first; the quote and the note go into
   your message together. Add as many as you like, then send them at once.
 - **Copy** copies exactly what you selected.
+- **Ask on the side** opens the [side chat](#asking-beside-a-conversation) with
+  the quote in it, ready for your question.
 - **Ask in new conversation** starts a conversation with the quote in it.
 
 Quote and Comment complete a word you selected only part of. The toolbar works

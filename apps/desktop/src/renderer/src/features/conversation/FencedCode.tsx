@@ -1,11 +1,17 @@
+import { readMockup } from "@capsule/shared";
+import { ChartBlock } from "./ChartBlock";
 import { CodeBlock } from "./CodeBlock";
 import { MathTex } from "./MathTex";
 import { MermaidBlock } from "./MermaidBlock";
+import { MockupBlock } from "./MockupBlock";
 
-/** A fence whose language has a richer view: diagrams and formulas draw once the fence is closed. */
-export function FencedCode({ code, language, closed, onTypeCommand }: { code: string; language?: string; closed: boolean; onTypeCommand?: (command: string) => void }) {
+/** A fence whose language has a richer view: charts, diagrams, mockups and formulas draw once the fence is closed. */
+export function FencedCode({ code, language, info, closed, onTypeCommand }: { code: string; language?: string; info?: string; closed: boolean; onTypeCommand?: (command: string) => void }) {
   const kind = language?.toLowerCase();
   if (kind === "mermaid") return <MermaidBlock code={code} closed={closed} />;
+  if (kind === "chart") return <ChartBlock code={code} closed={closed} />;
+  const mockup = closed && code.trim() ? readMockup(info) : undefined;
+  if (mockup) return <MockupBlock html={code} height={mockup.height} title={mockup.title} />;
   if (kind === "math" && closed && code.trim()) return <MathTex tex={code.trim()} display />;
   return <CodeBlock code={code} language={language} closed={closed} onTypeCommand={onTypeCommand} />;
 }

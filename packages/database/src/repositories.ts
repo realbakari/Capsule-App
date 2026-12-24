@@ -87,7 +87,8 @@ function readTags(value: string | null | undefined): string[] | undefined {
   return Array.isArray(tags) && tags.length ? tags.filter((tag): tag is string => typeof tag === "string") : undefined;
 }
 
-type SessionRow = Omit<Session, "directSession" | "carryOver" | "pendingStart" | "doneAt" | "forkedFrom" | "groupId" | "origin" | "pullRequest" | "paused" | "tags"> & {
+type SessionRow = Omit<Session, "directSession" | "carryOver" | "pendingStart" | "doneAt" | "forkedFrom" | "groupId" | "origin" | "pullRequest" | "paused" | "goal" | "tags"> & {
+  goal?: string | null;
   tags?: string | null;
   groupId?: string | null;
   pullRequest?: string | null;
@@ -124,6 +125,7 @@ function normalizeSession(row: SessionRow): Session {
     origin: parseJson<Session["origin"]>(row.origin, undefined),
     pullRequest: parseJson<Session["pullRequest"]>(row.pullRequest, undefined),
     paused: parseJson<Session["paused"]>(row.paused, undefined),
+    goal: parseJson<Session["goal"]>(row.goal, undefined),
     tags: readTags(row.tags),
     pinned: Boolean(row.pinned),
     pinOrder: typeof row.pinOrder === "number" ? row.pinOrder : undefined,
@@ -145,7 +147,7 @@ const SESSION_COLUMNS = `id, workspace_id AS workspaceId, project_id AS projectI
                 permission_profile AS permissionProfile, model_override AS modelOverride,
                 pinned, pin_order AS pinOrder, working_directory AS workingDirectory, workspace_mode AS workspaceMode,
                 worktree_branch AS worktreeBranch, worktree_base_ref AS worktreeBaseRef, direct_session AS directSession, carry_over AS carryOver,
-                pending_start AS pendingStart, done_at AS doneAt, forked_from AS forkedFrom, turn_mode AS turnMode, group_id AS groupId, origin, pull_request AS pullRequest, paused, tags,
+                pending_start AS pendingStart, done_at AS doneAt, forked_from AS forkedFrom, turn_mode AS turnMode, group_id AS groupId, origin, pull_request AS pullRequest, paused, goal, tags,
                 profile_id AS profileId, automation_id AS automationId, created_at AS createdAt, updated_at AS updatedAt,
                 last_viewed_at AS lastViewedAt, settled_at AS settledAt, snoozed_until AS snoozedUntil`;
 const SESSION_ORDER = "ORDER BY pinned DESC, COALESCE(pin_order, 2147483647) ASC, updated_at DESC";
@@ -341,6 +343,10 @@ export class CapsuleRepositories {
 
   setSessionPaused(sessionId: string, paused: Session["paused"]): void {
     this.db.sqlite.prepare("UPDATE sessions SET paused = ? WHERE id = ?").run(paused ? JSON.stringify(paused) : null, sessionId);
+  }
+
+  setSessionGoal(sessionId: string, goal: Session["goal"]): void {
+    this.db.sqlite.prepare("UPDATE sessions SET goal = ? WHERE id = ?").run(goal ? JSON.stringify(goal) : null, sessionId);
   }
 
   /** Written once, when a comparison creates the thread; turn updates never carry it. */
@@ -952,12 +958,19 @@ export class CapsuleRepositories {
 
   /**
    * Where a file still appears: messages, saved settings such as queued
-   * prompts, turns parked for Redo, and cards waiting to start. One entry per
+   * prompts, turns parked for Redo, answers to an agent, and cards waiting to start. One entry per
    * place, so the lists of two stores can be joined.
    */
   attachmentReferences(token: string): string[] {
     const found = (table: string, column: string) => this.db.sqlite.prepare(`SELECT 1 FROM ${table} WHERE instr(${column}, ?) > 0 LIMIT 1`).get(token) ? [table] : [];
-    return [...found("messages", "attachments"), ...found("messages", "content"), ...found("settings", "value"), ...found("restore_points", "parked_rows"), ...found("sessions", "pending_start")];
+    return [...found("messages", "attachments"), ...found("messages", "content"), ...found("settings", "value"), ...found("restore_points", "parked_rows"), ...found("sessions", "pending_start"),
+      ...(this.db.sqlite.prepare("SELECT 1 FROM run_events WHERE type = 'question.answered' AND instr(data, ?) > 0 LIMIT 1").get(token) ? ["run_events"] : [])];
+  }
+
+  /** The data of one kind of event across a conversation's turns, oldest first. */
+  listSessionEventData(sessionId: string, type: RunEvent["type"]): Array<Record<string, unknown>> {
+    return (this.db.sqlite.prepare("SELECT e.data FROM runs r JOIN run_events e ON e.run_id = r.id WHERE r.session_id = ? AND e.type = ? ORDER BY e.timestamp, e.rowid")
+      .all(sessionId, type) as Array<{ data: string | null }>).flatMap((row) => row.data ? [JSON.parse(row.data) as Record<string, unknown>] : []);
   }
 
   /** One indexed lookup per visible thread, without loading prompts or result JSON. */

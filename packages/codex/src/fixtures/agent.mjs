@@ -11,9 +11,23 @@ let counter = 0;
 let model = "model-one";
 let approvalId;
 let turnSettings;
+let goal = scenario === "goal-active" ? { objective: "Old goal", status: "active" } : undefined;
+let steps = 0;
 let archived = scenario.startsWith("archived");
 const notify = (method, params) => send({ method, params: { threadId, turnId, ...params } });
 const finish = (status = "completed", message) => notify("turn/completed", { turn: { id: turnId, status, error: message ? { message } : null } });
+const goalReply = () => ({ ...goal, threadId, createdAt: 0, updatedAt: 0, timeUsedSeconds: 0, tokensUsed: 0 });
+const goalChanged = () => send({ method: "thread/goal/updated", params: { threadId, goal: goalReply() } });
+// Codex runs a goal's steps itself: each is a native turn it starts when the last one ends.
+const step = () => {
+  turnId = `turn-${++counter}`; steps += 1;
+  notify("turn/started", { turn: { id: turnId, status: "inProgress" } });
+  notify("item/completed", { item: { id: `step-${steps}`, type: "agentMessage", text: `Step ${steps}. ` } });
+  if (scenario === "goal-wait") return;
+  if (steps === 3) { goal.status = scenario === "goal-blocked" ? "blocked" : "complete"; goalChanged(); }
+  finish();
+  if (goal?.status === "active" && scenario !== "goal-idle") setTimeout(() => { if (goal?.status === "active") step(); }, 20);
+};
 const respond = () => {
   send({ method: "item/agentMessage/delta", params: { threadId: "foreign", turnId, itemId: "foreign", delta: "Wrong thread" } });
   notify("turn/plan/updated", { plan: [{ step: "Inspect", status: "completed" }] });
@@ -48,15 +62,34 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     notify("item/agentMessage/delta", { itemId: "history", delta: "Old history must not replay" });
     if (method === "thread/resume" && scenario === "long-history" && params.excludeTurns !== true) { reply(id, { thread: { id: threadId, turns: [{ id: "old", status: "completed", items: ["x".repeat(40 * 1024 * 1024)] }] } }); return; }
     reply(id, { thread: { id: threadId, ephemeral: scenario === "ephemeral", status: { type: scenario === "active" ? "active" : "idle" } }, model, cwd: scenario === "wrong-folder" ? "/other" : params.cwd });
+    // Loading a conversation with an active goal starts a turn nobody sent.
+    if (scenario === "goal-active") setTimeout(() => { turnId = "unasked"; notify("turn/started", { turn: { id: turnId, status: "inProgress" } }); }, 10);
   } else if (method === "thread/unarchive") {
     if (!archived || params.threadId !== "native-thread") throw new Error("Unexpected unarchive");
     if (scenario === "archived-denied") { send({ id, error: { code: -32000, message: "Unarchive denied" } }); return; }
     archived = scenario === "archived-still";
     reply(id, {});
+  } else if (method === "thread/goal/get") {
+    if (scenario === "no-goals") send({ id, error: { code: -32601, message: "Method not found" } });
+    else reply(id, { goal: goal ? goalReply() : null });
+  } else if (method === "thread/goal/clear") {
+    if (scenario === "no-goals") { send({ id, error: { code: -32601, message: "Method not found" } }); return; }
+    reply(id, { cleared: Boolean(goal) }); if (goal) send({ method: "thread/goal/cleared", params: { threadId } }); goal = undefined;
+  } else if (method === "thread/goal/set") {
+    if (params.origin !== "user") throw new Error("A goal the user set must say so");
+    const working = goal?.working;
+    goal = { ...goal, ...(params.objective ? { objective: params.objective } : {}), status: params.status, working };
+    reply(id, { goal: goalReply() }); goalChanged();
+    if (goal.status === "active" && steps === 1 && scenario !== "goal-idle" && scenario !== "goal-wait") setTimeout(step, 20);
   } else if (method === "turn/start") {
     turnSettings = { model: params.model, effort: params.effort, approvalPolicy: params.approvalPolicy, sandboxPolicy: params.sandboxPolicy };
     turnId = `turn-${++counter}`;
     model = params.model ?? model;
+    if (scenario === "goal-active" && !goal?.interrupted) throw new Error("The unasked turn was left running");
+    if (goal && scenario !== "goal-active") {
+      if (goal.status !== "paused") throw new Error("The goal was active before its first turn");
+      steps = 0; counter -= 1; reply(id, { turn: { id: `turn-${counter + 1}`, status: "inProgress" } }); step(); return;
+    }
     const acknowledge = () => reply(id, { turn: { id: turnId, status: "inProgress" } });
     if (scenario !== "early") acknowledge();
     notify("turn/started", { turn: { id: turnId, status: "inProgress" } });
@@ -85,6 +118,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     if (scenario === "early") acknowledge();
   } else if (method === "turn/interrupt") {
     reply(id, {});
+    if (scenario === "goal-active") goal.interrupted = params.turnId;
+    if (goal?.status === "active") throw new Error("Interrupted a step while its goal would start another");
     if (scenario === "missing-interrupt") return;
     if (scenario === "slow-interrupt") setTimeout(() => finish("interrupted"), 150);
     else finish("interrupted");

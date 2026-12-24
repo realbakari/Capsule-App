@@ -34,3 +34,4 @@ export {
   type DirectActivity,
   type NativeSessionFactory,
 } from "./host.js";
+export { claudeOneShotArgs, codexOneShotArgs, runOneShot, type OneShotLaunch, type OneShotRequest } from "./one-shot.js";

@@ -83,6 +83,8 @@ export function noticeChannels(kind: NoticeKind, focus: NoticeFocus, settings: N
 export interface Notice {
   kind: NoticeKind;
   sessionId?: string;
+  /** About the side chat beside that thread; opening it opens the side chat. */
+  side?: boolean;
   threadTitle: string;
   project?: string;
   /** The specifics: the question, what wants approving, why it failed, when a limit lifts. */
@@ -145,21 +147,21 @@ export function desktopText(notice: Notice): { title: string; body: string } {
  * its latest notice, since an approval followed by a finish was answered, and
  * clicking opens the most urgent thread.
  */
-export function coalesceNotices(notices: readonly Notice[]): { title: string; body: string; sessionId?: string } | undefined {
+export function coalesceNotices(notices: readonly Notice[]): { title: string; body: string; sessionId?: string; side?: boolean } | undefined {
   const byThread = new Map<string, Notice>();
   notices.forEach((notice, index) => {
-    const key = notice.sessionId ?? `notice:${index}`;
+    const key = notice.sessionId ? `${notice.sessionId}${notice.side ? ":side" : ""}` : `notice:${index}`;
     byThread.delete(key);
     byThread.set(key, notice);
   });
   const ordered = [...byThread.values()].sort((left, right) => RULES[left.kind].rank - RULES[right.kind].rank);
   const [first] = ordered;
   if (!first) return undefined;
-  if (ordered.length === 1) return { ...desktopText(first), sessionId: first.sessionId };
+  if (ordered.length === 1) return { ...desktopText(first), sessionId: first.sessionId, ...(first.side ? { side: true } : {}) };
   const needYou = ordered.filter((notice) => RULES[notice.kind].rank < 2).length;
   const title = needYou > 0
     ? `${needYou} conversation${needYou === 1 ? " needs" : "s need"} you`
     : `${ordered.length} conversations finished`;
   const body = ordered.map((notice) => toastText(notice).title).join(" · ");
-  return { title, body, sessionId: first.sessionId };
+  return { title, body, sessionId: first.sessionId, ...(first.side ? { side: true } : {}) };
 }

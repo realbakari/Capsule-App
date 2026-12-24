@@ -8,12 +8,12 @@ export type GitRunner = (work: () => Promise<boolean>) => Promise<boolean>;
 const direct: GitRunner = (work) => work();
 
 /**
- * Push, commit-and-push and open-a-pull-request, each asking first on the
- * default branch. The question offers the safer road as well: the same work
+ * Push and commit-and-push, each asking first on the default branch, and the
+ * pull request form, which says there what it will do. The question offers the safer road as well: the same work
  * on a new branch named from it. Every surface that pushes goes through here.
  */
 export function useGitActions() {
-  const { git, settings, session, setConfirm, gitCommit, gitPush, gitFailure, gitCreateBranch, gitCreatePullRequest, setNotice } = useWorkspace();
+  const { git, settings, session, setConfirm, gitCommit, gitPush, gitFailure, gitCreateBranch, setPullRequestForm, setNotice } = useWorkspace();
 
   async function onBranch(target: Target, work: (toDefaultBranch: boolean) => Promise<boolean>): Promise<boolean> {
     if (typeof target === "object" && !await gitCreateBranch(target.branch)) return false;
@@ -25,7 +25,7 @@ export function useGitActions() {
    * branch and runs the chosen work through `run` once answered. A question
    * resolves false straight away.
    */
-  function guard(kind: "push" | "commit" | "pull-request", words: string | undefined, work: (target: Target) => Promise<boolean>, run: GitRunner): Promise<boolean> {
+  function guard(kind: "push" | "commit", words: string | undefined, work: (target: Target) => Promise<boolean>, run: GitRunner): Promise<boolean> {
     if (!git || !onDefaultBranch(git)) return run(() => work("current"));
     const branch = git.branch!;
     const name = suggestBranch(settings?.branchPrefix, words || session?.title, [...git.branches, ...(git.remoteBranches ?? []).map((ref) => ref.slice(ref.indexOf("/") + 1))]);
@@ -34,15 +34,6 @@ export function useGitActions() {
       void run(() => work(target));
     };
     const where = git.pushRemote ? `${git.pushRemote}/${branch}` : branch;
-    if (kind === "pull-request") {
-      setConfirm({
-        title: "Open the pull request from a new branch?",
-        detail: `${branch} is the default branch, and a pull request needs a branch of its own. This moves your work to ${name} and opens the pull request from there.`,
-        confirmLabel: `Create ${name}`,
-        onConfirm: choose({ branch: name }),
-      });
-      return Promise.resolve(false);
-    }
     const ahead = git.ahead ?? 0;
     setConfirm({
       title: kind === "commit" ? `Commit and push to ${branch}?` : `Push to ${branch}?`,
@@ -68,7 +59,7 @@ export function useGitActions() {
         setNotice(gitFailure(`Your commit is saved here, but it was not pushed. `));
         return false;
       }), run),
-    createPullRequest: (title?: string, run: GitRunner = direct) =>
-      guard("pull-request", title, (target) => onBranch(target, () => gitCreatePullRequest(title ? { title } : undefined)), run),
+    /** Opens the form. Nothing is pushed or opened until the person says so there. */
+    createPullRequest: (title?: string) => setPullRequestForm(title ? { title } : {}),
   };
 }

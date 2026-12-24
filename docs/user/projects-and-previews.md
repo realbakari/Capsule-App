@@ -565,7 +565,7 @@ Large patches show ten files per page, with large files initially collapsed.
 An expanded file shows up to 160 rows per page. Use **Next**, **Previous**, or
 the page number to reach the rest. Review notes still use the original file
 line numbers, not page-relative numbers. Notes you have not used yet stay with
-their pull request until you quit, even if you open another panel. Saved turn diffs use these controls too.
+their pull request. Saved turn diffs use these controls too.
 HTML review badges appear as labelled links instead of raw tags, and hidden bot
 metadata is omitted. Tables retain their columns, and expandable sections can
 be opened in place. Code examples remain literal, including nested fences.
@@ -574,13 +574,28 @@ Timeline groups consecutive comments and reviews; expand a group to read them,
 or select a commit title to inspect that commit's diff. Merge and close events
 use the dates reported by GitHub. The newest events appear first by default.
 Collapsing a comment only changes this view; it does not resolve a conversation
-on GitHub. Review-thread resolution and publishing reviews are not available here.
+on GitHub. Resolving review threads is not available here.
 
-Use a line's **+** control in the full-PR diff to write a review note. Notes keep
-track of the old or new side of the diff. **Use in thread** places notes into your draft so you can review them before
-sending them to the agent;
-**Copy notes** copies them instead. These controls do not publish reviews or
-comments to GitHub. Use **Open on GitHub** to submit a review on GitHub.
+### Review a pull request
+
+Use a line's **+** in **Code**, with **All commits** chosen, to comment on it. The
+comment stays under its line. **Review**, at the foot of every tab, opens your
+review: the line comments, a summary and a verdict.
+
+- **Comment**, **Approve** or **Request changes**, then **Post to GitHub**. Capsule
+  asks once more, then posts it as the account `gh` is signed in to. Nothing is
+  posted before that, and an agent never posts a review through this.
+- Your review is about the code you read. If new commits arrived, or a line you
+  commented on now reads differently, nothing is posted and Capsule says why.
+- On your own pull request GitHub only lets you comment.
+- If GitHub does not confirm in time, the review may still have been posted.
+  Refresh before you try again.
+- **Add to message** hands the same notes to the agent in this conversation
+  instead, and **Copy** copies them.
+
+Your review also says what you decided last time, and whether that was about an
+earlier version. Posting works from the desktop app. A paired browser and the
+iPhone app can read pull requests but not post to them.
 
 Review notes you have not sent are kept when you close the panel or restart Capsule. With the keyboard, `Tab`
 reaches the **+** once per block of changes, and `↑` and `↓` move it from line to line.

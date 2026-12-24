@@ -1,4 +1,4 @@
-import { imageMimeFromFilename } from "@capsule/shared";
+import { imageMimeFromFilename, MOCKUP_VARIABLES } from "@capsule/shared";
 import { markdownFilePath, markdownHref } from "./markdown";
 
 /*
@@ -57,7 +57,7 @@ export function svgImageUrl(svg: string): string {
  * local service, and the frame's sandbox keeps it away from Capsule and from
  * navigating the window. Scripts run only when the reader turns them on.
  */
-export function htmlPreviewDocument(html: string, scripts: boolean): string {
+export function htmlPreviewDocument(html: string, scripts: boolean, theme = ""): string {
   const policy = [
     "default-src 'none'",
     "img-src data:",
@@ -68,8 +68,26 @@ export function htmlPreviewDocument(html: string, scripts: boolean): string {
     "form-action 'none'",
     "base-uri 'none'",
   ].join("; ");
-  const body = html.replace(/^﻿?\s*<!doctype[^>]*>/i, "");
-  return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${policy}"><meta charset="utf-8">${body}`;
+  // A content policy does not cover connection hints, so links to other files are left out.
+  const body = html.replace(/^﻿?\s*<!doctype[^>]*>/i, "").replace(/<link\b[^>]*>/gi, "");
+  // The window refuses to follow a link from here, which would leave an empty frame: in a still page links keep their look and go nowhere.
+  const still = scripts ? body : `<style>a,area{color:LinkText;text-decoration:underline}</style>${body.replace(/<(?:a|area)\b[^>]*>/gi, (tag) => tag.replace(/\s(?:xlink:)?href\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, ""))}`;
+  return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${policy}"><meta http-equiv="x-dns-prefetch-control" content="off"><meta charset="utf-8">${theme}${still}`;
 }
 
 export const HTML_PREVIEW_SANDBOX = { off: "", on: "allow-scripts" } as const;
+
+const MOCKUP_TOKENS: Record<(typeof MOCKUP_VARIABLES)[number], string> = {
+  background: "--bg", foreground: "--text", muted: "--text-muted", surface: "--bg-elevated",
+  border: "--border-color", accent: "--accent", "accent-foreground": "--accent-fg",
+};
+
+/**
+ * The reader's colours for a mockup that asks for them. One that does not is
+ * left on a browser's plain white page: it may set one colour and not the other.
+ */
+export function mockupTheme(html: string, dark: boolean, token: (name: string) => string): string {
+  if (!MOCKUP_VARIABLES.some((name) => html.includes(`var(--${name}`))) return "";
+  const variables = MOCKUP_VARIABLES.map((name) => `--${name}:${token(MOCKUP_TOKENS[name]).replace(/[<>{};]/g, "").trim()}`).join(";");
+  return `<style>:root{color-scheme:${dark ? "dark" : "light"};${variables}}body{margin:16px;background:var(--background);color:var(--foreground);font:14px/1.5 system-ui,sans-serif}</style>`;
+}

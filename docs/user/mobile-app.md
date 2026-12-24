@@ -66,6 +66,9 @@ skips animated panel changes.
   came of it, or **Failed** and why. A bold title marks what's new since you last looked.
   **Group by project** in the **…** menu lists conversations under their
   project instead.
+- **Follow a goal.** When an agent works toward a goal, it sits above the message
+  box with how it stands. Tap it for the whole goal and the last check. **Resume** and
+  **✕** work with a control pairing. Start one with `/goal` and what should be true.
 - **Tidy the list.** Swipe right to pin or mark as read or unread; swipe left
   to archive. Touch and hold for **Rename**, and the same actions. Each one
   offers **Undo** for a few seconds. Deleting a conversation stays on your
@@ -94,6 +97,8 @@ skips animated panel changes.
   **Show full message**.
 - **Files in replies.** When a reply names a file in code, such as
   `src/app.ts:42`, tap it to open the file, at that line when it names one.
+- **Charts and mockups.** Tap a chart to read the values there, or the table
+  button for every number. A mockup is a still page, with scripts and links off.
 - **Jump back down.** When you scroll up, a button takes you to the end. It
   says **Approval waiting** or **Question waiting** when that's what's down
   there.
@@ -201,7 +206,9 @@ skips animated panel changes.
 - **Questions.** When an agent stops to ask, a card shows its question with
   the choices it offers. Pick one (or several, when it allows), or type your
   own answer, then **Send answer**. With several questions you answer one at
-  a time. **Don't answer** lets the agent carry on with its own judgement.
+  a time. The photo button beside your own answer adds photos, which go with
+  your answer or answer on their own; it appears when the paired computer's
+  Capsule can take them. **Don't answer** lets the agent carry on with its own judgement.
   An answer the agent marked secret is hidden as you type.
 - **New conversation.** The compose button starts a conversation in your most
   recent project, ready for your message; touch and hold it to pick another.

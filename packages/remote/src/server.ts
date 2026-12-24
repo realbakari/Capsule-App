@@ -73,7 +73,7 @@ export interface RemoteServerOptions {
   /** Calls the same handlers the desktop window calls. */
   invoke: (channel: string, args: unknown[], caller: { transport: RemoteTransport }) => Promise<unknown>;
   /** Subscribes to the events the desktop window receives. */
-  subscribe: (send: (event: string, payload: unknown) => void) => () => void;
+  subscribe: (send: (event: string, payload: unknown) => void, caller?: { transport: RemoteTransport }) => () => void;
   onChange?: () => void;
   /** Read-only links to one thread. Absent: a share secret is refused like any unknown token. */
   share?: ShareAccess;
@@ -394,7 +394,7 @@ export async function startRemoteServer(
           protocol: REMOTE_PROTOCOL, ...(options.appVersion ? { version: options.appVersion } : {}) }));
         unsubscribe = options.subscribe((event, payload) => {
           send({ type: "event", event, payload });
-        });
+        }, { transport });
         options.onChange?.();
         return;
       }
@@ -543,7 +543,7 @@ export async function startRemoteServer(
  * The remote protocol revision. Bump it when a paired client needs to know
  * the computer behaves differently (a new required field, a changed reply).
  */
-export const REMOTE_PROTOCOL = 1;
+export const REMOTE_PROTOCOL = 2;
 
 /** The longest delay setTimeout accepts (2^31 − 1 ms). */
 const MAX_TIMER_MS = 2_147_483_647;

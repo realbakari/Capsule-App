@@ -20,5 +20,5 @@ export function commitMessageUsed(folder: string, committed: string): void {
 }
 
 export function useCommitMessage(folder: string): string {
-  return useSyncExternalStore(subscribe, () => messages.get(folder) ?? "");
+  return useSyncExternalStore(subscribe, () => messages.get(folder) ?? "", () => "");
 }

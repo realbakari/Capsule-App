@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import type { DiffPlace } from "@capsule/shared";
 import { KeptMap } from "./kept-map";
 
 /**
@@ -19,7 +20,7 @@ export interface ReviewComment {
 }
 
 /** A line of a diff, as a note names it. */
-export type ReviewLine = Pick<ReviewComment, "path" | "line" | "side" | "lineText">;
+export type ReviewLine = DiffPlace;
 
 /** Whether two notes, or a note and a diff line, mean the same line. */
 export function sameLine(a: ReviewLine, b: ReviewLine): boolean {
@@ -30,11 +31,11 @@ const isNotes = (value: unknown): value is readonly ReviewComment[] => Array.isA
   typeof note?.id === "string" && typeof note.path === "string" && typeof note.line === "number" && (note.side === "left" || note.side === "right")
   && typeof note.lineText === "string" && typeof note.text === "string");
 /* Per thread, kept across a reload: a note is a draft, and drafts are not lost. */
-const threads = new KeptMap<readonly ReviewComment[]>("capsule.reviewNotes", 40, isNotes);
+const threads = new KeptMap<readonly ReviewComment[]>("capsule.reviewNotes", 80, isNotes);
 const listeners = new Set<() => void>();
 const NONE: readonly ReviewComment[] = [];
 /* Notes being written. They live here, not in the editor, which unmounts when its file folds or its page turns. */
-const drafts = new KeptMap<readonly ReviewComment[]>("capsule.reviewNoteDrafts", 40, isNotes);
+const drafts = new KeptMap<readonly ReviewComment[]>("capsule.reviewNoteDrafts", 80, isNotes);
 /* Starts past any note kept from an earlier window. */
 let sequence = Date.now();
 
@@ -104,11 +105,11 @@ export function clearReviewComments(thread: string): void {
 }
 
 export function useReviewComments(thread: string): readonly ReviewComment[] {
-  return useSyncExternalStore((listener) => { listeners.add(listener); return () => listeners.delete(listener); }, () => reviewComments(thread));
+  return useSyncExternalStore((listener) => { listeners.add(listener); return () => listeners.delete(listener); }, () => reviewComments(thread), () => reviewComments(thread));
 }
 
 export function useReviewDrafts(thread: string): readonly ReviewComment[] {
-  return useSyncExternalStore((listener) => { listeners.add(listener); return () => listeners.delete(listener); }, () => reviewDrafts(thread));
+  return useSyncExternalStore((listener) => { listeners.add(listener); return () => listeners.delete(listener); }, () => reviewDrafts(thread), () => reviewDrafts(thread));
 }
 
 function where(comment: ReviewComment): string {

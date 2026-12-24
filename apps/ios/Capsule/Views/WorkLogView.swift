@@ -192,8 +192,15 @@ nonisolated enum WorkEntry: Identifiable, Equatable {
     private static let notes: [String: String] = [
         "approval.resolved": "hand.raised",
         "question.answered": "questionmark.bubble",
+        "goal": "target",
         "compaction": "arrow.down.right.and.arrow.up.left",
     ]
+
+    /// A check of the goal says what it found, not only that it ran.
+    private static func noteText(_ event: RunEvent) -> String {
+        guard event.type == "goal", let reason = event.data?["reason"]?.string, !reason.isEmpty else { return event.message }
+        return "\(event.message). \(reason)"
+    }
 
     /// Steps, notes, reasoning and interim messages merged by time. Event types the
     /// phone doesn't know are left out rather than shown raw.
@@ -226,7 +233,7 @@ nonisolated enum WorkEntry: Identifiable, Equatable {
             if event.type == "tool" { continue }
             closeThought()
             if let symbol = notes[event.type], !event.message.isEmpty {
-                entries.append(.note(id: event.id, symbol: symbol, text: event.message, at: event.timestamp))
+                entries.append(.note(id: event.id, symbol: symbol, text: noteText(event), at: event.timestamp))
             }
         }
         closeThought()

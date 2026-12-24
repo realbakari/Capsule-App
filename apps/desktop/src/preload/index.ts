@@ -99,6 +99,10 @@ const api = {
   listImportableSessions: (projectId: string): Promise<import("@capsule/shared").ImportListing> => ipcRenderer.invoke(IPC_CHANNELS.listImportableSessions, projectId),
   importSession: (input: import("@capsule/shared").ImportSessionInput): Promise<import("@capsule/shared").Session> => ipcRenderer.invoke(IPC_CHANNELS.importSession, input),
   suggestProjects: (): Promise<import("@capsule/shared").SuggestedProject[]> => ipcRenderer.invoke(IPC_CHANNELS.suggestProjects),
+  getSideChat: (sessionId: string): Promise<import("@capsule/shared").Session | undefined> => ipcRenderer.invoke(IPC_CHANNELS.getSideChat, sessionId),
+  startSideChat: (sessionId: string): Promise<import("@capsule/shared").Session> => ipcRenderer.invoke(IPC_CHANNELS.startSideChat, sessionId),
+  clearSessionGoal: (sessionId: string): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.clearSessionGoal, sessionId),
+  endSideChat: (sideChatId: string): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.endSideChat, sideChatId),
   handoffDraft: (sessionId: string): Promise<{ summary: string }> => ipcRenderer.invoke(IPC_CHANNELS.handoffDraft, sessionId),
   handoffSession: (input: import("@capsule/shared").HandoffInput): Promise<import("@capsule/shared").Session> => ipcRenderer.invoke(IPC_CHANNELS.handoffSession, input),
   worktreeApplyStatus: (sessionId: string): Promise<import("@capsule/shared").WorktreeApplyStatus> => ipcRenderer.invoke(IPC_CHANNELS.worktreeApplyStatus, sessionId),
@@ -299,12 +303,18 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.gitPull, projectId, sessionId, mode ?? "ff-only"),
   gitFetch: (projectId: string, sessionId?: string): Promise<boolean> =>
     ipcRenderer.invoke(IPC_CHANNELS.gitFetch, projectId, sessionId),
-  gitCreatePullRequest: (
-    projectId: string,
-    input?: { title?: string; body?: string; sessionId?: string; },
-  ) => ipcRenderer.invoke(IPC_CHANNELS.gitCreatePullRequest, projectId, input),
+  gitCreatePullRequest: (projectId: string, input?: import("@capsule/shared").NewPullRequestInput) =>
+    ipcRenderer.invoke(IPC_CHANNELS.gitCreatePullRequest, projectId, input),
+  pullRequestStart: (projectId: string, sessionId?: string): Promise<import("@capsule/shared").PullRequestStart> =>
+    ipcRenderer.invoke(IPC_CHANNELS.pullRequestStart, projectId, sessionId),
+  writeGitText: (projectId: string, request: import("@capsule/shared").GitTextRequest, sessionId?: string): Promise<import("@capsule/shared").GitTextDraft> =>
+    ipcRenderer.invoke(IPC_CHANNELS.writeGitText, projectId, request, sessionId),
+  cancelGitText: (projectId: string, kind: import("@capsule/shared").GitTextKind, sessionId?: string): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.cancelGitText, projectId, kind, sessionId),
   gitMergePullRequest: (projectId: string, sessionId?: string, target?: string, headCommit?: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.gitMergePullRequest, projectId, sessionId, target, headCommit),
+  gitSubmitPullRequestReview: (projectId: string, review: unknown, sessionId?: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.gitSubmitPullRequestReview, projectId, review, sessionId),
   gitMergePullRequestStack: (projectId: string, action: unknown, sessionId?: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.gitMergePullRequestStack, projectId, action, sessionId),
   gitRebasePullRequestStack: (projectId: string, action: unknown, sessionId?: string) =>
@@ -392,8 +402,8 @@ const api = {
   deleteTag: (tag: string): Promise<number> => ipcRenderer.invoke(IPC_CHANNELS.deleteTag, tag),
   keepSession: (id: string): Promise<import("@capsule/shared").Session> => ipcRenderer.invoke(IPC_CHANNELS.keepSession, id),
   listGithubIssues: (projectId: string): Promise<{ items?: import("@capsule/shared").GithubIssue[]; error?: string }> => ipcRenderer.invoke(IPC_CHANNELS.listGithubIssues, projectId),
-  answerAgentQuestion: (approvalId: string, answers: import("@capsule/shared").AgentQuestionAnswers): Promise<void> =>
-    ipcRenderer.invoke(IPC_CHANNELS.answerAgentQuestion, approvalId, answers),
+  answerAgentQuestion: (approvalId: string, answers: import("@capsule/shared").AgentQuestionAnswers, extras?: import("@capsule/shared").AgentQuestionExtras): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.answerAgentQuestion, approvalId, answers, extras),
   reorderProjects: (orderedIds: string[]) => ipcRenderer.invoke(IPC_CHANNELS.reorderProjects, orderedIds),
   triageSession: (id: string, action: import("@capsule/shared").ThreadTriageAction): Promise<import("@capsule/shared").Session> =>
     ipcRenderer.invoke(IPC_CHANNELS.triageSession, id, action),

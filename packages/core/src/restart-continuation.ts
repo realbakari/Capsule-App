@@ -1,4 +1,4 @@
-import type { FollowUpPrompt, MessageAttachment, Run, Session } from "@capsule/shared";
+import { goalCommand, type FollowUpPrompt, type MessageAttachment, type Run, type Session } from "@capsule/shared";
 
 export interface InterruptedTurn {
   run: Pick<Run, "id" | "sessionId" | "prompt" | "createdAt" | "skillId">;
@@ -37,6 +37,8 @@ export function continuationsAfterRestart(
     if (turn.route === "gateway" || !active.has(sessionId)) continue;
     if (now - Date.parse(turn.run.createdAt) > CONTINUE_WITHIN_MS) continue;
     const original = turn.run.prompt.trim();
+    // Its goal is on the conversation, paused. Hours of work are the person's to restart.
+    if (goalCommand(original)) continue;
     // Already a continuation: whatever ended Capsule twice in this turn may do so again.
     if (original.includes(RESTART_PREAMBLE)) continue;
     // A command is only recognised at the start of a message, so there the note follows it.

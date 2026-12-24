@@ -16,12 +16,17 @@ import {
 } from "@capsule/shared";
 
 import { explainDirectFailure, readCliError } from "./errors.js";
+import { runOneShot, type OneShotRequest } from "./one-shot.js";
 import { DirectAcpSession, type DirectAcpOptions, type AcpMcpServer, type DirectAcpEvents } from "./session.js";
 
 /** Protocol-neutral surface used by the workspace; transports own their wire formats. */
 export type DirectAgentSession = Pick<DirectAcpSession,
   "on" | "busy" | "running" | "sessionId" | "models" | "reportedCapabilities" |
-  "reportedContext" | "reportedCommands" | "start" | "prompt" | "cancel" | "close" | "setConfig"> & {
+  "reportedContext" | "reportedCommands" | "start" | "cancel" | "close" | "setConfig"> & {
+    /** With a goal, the turn lasts until the agent is done with it, however many steps of its own that takes. */
+    prompt(input: string | AgentPromptBlock[], goal?: { objective: string }): Promise<{ stopReason?: string }>;
+    /** Take back a goal the agent still holds, without a turn. Absent where the agent keeps none. */
+    clearGoal?: () => Promise<void>;
     readonly reportedSubscriptionUsage?: ProviderSubscriptionUsage;
     /** Tasks the agent still runs between turns, where it reports them. */
     readonly backgroundTasks?: number;
@@ -37,6 +42,7 @@ export type DirectActivity =
   | { type: "plan"; sessionKey: string; plan: Parameters<DirectAcpEvents["plan"]>[0] }
   | { type: "permission"; sessionKey: string; request: Parameters<DirectAcpEvents["permission"]>[0] }
   | { type: "wake"; sessionKey: string; wake: Parameters<DirectAcpEvents["wake"]>[0] }
+  | { type: "goal"; sessionKey: string; goal: Parameters<DirectAcpEvents["goal"]>[0] }
   | { type: "compaction"; sessionKey: string; compaction: Parameters<DirectAcpEvents["compaction"]>[0] };
 
 /*
@@ -144,6 +150,25 @@ export class DirectAcpHost {
   private readonly signIns = new Map<HarnessId, DirectAcpSession>();
   /** Sign-ins given up on whose process is still going down; quitting waits for them too. */
   private readonly endingSignIns = new Set<DirectAcpSession>();
+  /** One-off questions being answered; quitting stops them. */
+  private readonly questions = new Map<AbortController, Promise<unknown>>();
+
+  /**
+   * One question, one structured answer, no conversation. The person's extra
+   * launch arguments stay out: they can hand tools back.
+   */
+  async ask(harnessId: HarnessId, request: OneShotRequest): Promise<unknown> {
+    if (this.closing) throw new Error("The agent host is shutting down.");
+    const preset = PRESET_HARNESSES.find((item) => item.id === harnessId);
+    const native = preset?.nativeCommand;
+    if (!native || native.protocol === "msp") throw new Error(`${preset?.name ?? harnessId} cannot answer without a conversation.`);
+    const stop = new AbortController();
+    const signal = request.signal ? AbortSignal.any([request.signal, stop.signal]) : stop.signal;
+    const env = this.launchEnv(harnessId);
+    const answer = runOneShot({ protocol: native.protocol, command: this.executable(native.command, harnessId), name: preset.name, ...(env ? { env } : {}) }, { ...request, signal });
+    this.questions.set(stop, answer);
+    try { return await answer; } finally { this.questions.delete(stop); }
+  }
 
   /** A bounded, prompt-free handshake; never creates a Capsule conversation. */
   async discover(harnessId: HarnessId, cwd: string, model?: string, legacyAcp = false): Promise<HarnessDiscovery> {
@@ -266,6 +291,8 @@ export class DirectAcpHost {
   }
   /** The agent's own id for this conversation; it changes when the agent clears it. */
   sessionId(key: string): string | undefined { return this.sessions.get(key)?.sessionId; }
+  /** The slash commands a running agent says it has. */
+  commandNames(key: string): string[] { return this.sessions.get(key)?.reportedCommands?.map((command) => command.name) ?? []; }
   capabilities(key: string) { return this.sessions.get(key)?.reportedCapabilities; }
 
   /** Snapshot only: never spawns a session or asks a provider for fresh data. */
@@ -427,15 +454,22 @@ export class DirectAcpHost {
    * Returns how the turn ended. The caller decides what that means for the
    * run: a prompt that resolves has not necessarily produced an answer.
    */
-  async send(sessionKey: string, prompt: string | AgentPromptBlock[]): Promise<{ stopReason?: string }> {
+  async send(sessionKey: string, prompt: string | AgentPromptBlock[], goal?: { objective: string }): Promise<{ stopReason?: string }> {
     const session = this.sessions.get(sessionKey);
     if (!session) throw new Error("That agent is no longer running. Start it again.");
     if (session.busy) throw new Error("This agent already has an active turn. Stop it or wait before sending again.");
+    if (goal && !session.clearGoal) throw new Error("This agent doesn't keep goals.");
     try {
-      return await session.prompt(prompt);
+      return await session.prompt(prompt, goal);
     } finally {
       this.emitter.emit("acp-reply", { sessionKey, done: true });
     }
+  }
+
+  /** Take back a goal a running agent still holds. An agent that is not running has nothing to work with. */
+  async clearGoal(sessionKey: string): Promise<void> {
+    const session = this.sessions.get(sessionKey);
+    if (session?.running && !session.busy) await session.clearGoal?.();
   }
 
   async steerAcp(_sessionKey: string, _instruction: string): Promise<void> {
@@ -470,6 +504,8 @@ export class DirectAcpHost {
 
   private async closeOwnedSessions(): Promise<void> {
     const keys = [...this.sessions.keys()];
+    for (const stop of this.questions.keys()) stop.abort();
+    await Promise.allSettled(this.questions.values());
     const results = await Promise.allSettled([...keys.map((key) => this.closeAcp(key)), ...[...this.signIns.keys()].map((id) => this.cancelSignIn(id)), ...[...this.endingSignIns].map((session) => this.endSignIn(session)), ...[...this.discoveries].map(async (session) => {
       await session.close(); this.discoveries.delete(session);
     })]);
@@ -548,6 +584,7 @@ export class DirectAcpHost {
       this.emitter.emit("activity", { type: "tool", sessionKey: key, tool });
     });
     session.on("plan", (plan) => this.emitter.emit("activity", { type: "plan", sessionKey: key, plan }));
+    session.on("goal", (goal) => this.emitter.emit("activity", { type: "goal", sessionKey: key, goal }));
     session.on("compaction", (compaction) => this.emitter.emit("activity", { type: "compaction", sessionKey: key, compaction }));
     session.on("wake", (wake) => {
       // Nobody listening still lets the agent finish; its turn is simply not recorded.

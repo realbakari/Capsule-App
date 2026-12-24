@@ -214,6 +214,16 @@ export function FileIcon(props: IconProps) {
   );
 }
 
+export function GoalIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="12" cy="12" r="8.5" />
+      <circle cx="12" cy="12" r="4.5" />
+      <circle cx="12" cy="12" r="0.75" />
+    </Svg>
+  );
+}
+
 export function ListTodoIcon(props: IconProps) {
   return (
     <Svg {...props}>
@@ -421,6 +431,15 @@ export function MessageSquareIcon(props: IconProps) {
   return (
     <Svg {...props}>
       <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+    </Svg>
+  );
+}
+
+export function QuoteIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M10 7H5a1 1 0 0 0-1 1v5h5a1 1 0 0 0 1-1V7zm0 0v5a5 5 0 0 1-4 5" />
+      <path d="M20 7h-5a1 1 0 0 0-1 1v5h5a1 1 0 0 0 1-1V7zm0 0v5a5 5 0 0 1-4 5" />
     </Svg>
   );
 }

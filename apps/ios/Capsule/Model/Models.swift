@@ -35,7 +35,11 @@ nonisolated struct ChatThread: Codable, Identifiable, Hashable, Sendable {
     var pinOrder: Double?
     var createdAt: String
     var updatedAt: String
+    /// What the agent keeps working toward. Absent from an older Capsule.
+    var goal: ThreadGoal?
 
+    /// A goal cleared while its agent wasn't running is kept only so the agent can be told.
+    var shownGoal: ThreadGoal? { goal?.forget == true ? nil : goal }
     var isArchived: Bool { state == "archived" }
     var isPlanning: Bool { turnMode == "plan" }
     /// The direct route asks again for each request, so it can't allow for a whole thread.
@@ -51,6 +55,56 @@ nonisolated protocol OpenEnum: RawRepresentable, Codable where RawValue == Strin
 nonisolated extension OpenEnum {
     init(from decoder: Decoder) throws {
         self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+    }
+}
+
+/// A finish line the agent checks its own work against.
+nonisolated struct ThreadGoal: Codable, Hashable, Sendable {
+    enum Status: String, OpenEnum, Sendable {
+        case active, paused, blocked, usageLimited = "usage-limited", budgetLimited = "budget-limited", complete, ended, unknown
+    }
+    var objective: String
+    var status: Status
+    /// How many times the agent checked and found it not met yet.
+    var checks: Int?
+    var lastCheck: String?
+    var forget: Bool?
+
+    /// Active with no turn running was interrupted, so it reads as paused.
+    func label(working: Bool) -> String {
+        switch status {
+        case .active: working ? String(localized: "Working toward") : String(localized: "Paused")
+        case .paused: String(localized: "Paused")
+        case .blocked: String(localized: "Blocked")
+        case .usageLimited: String(localized: "Usage limit reached")
+        case .budgetLimited: String(localized: "Budget reached")
+        case .complete: String(localized: "Goal met")
+        case .ended: String(localized: "Goal ended")
+        case .unknown: String(localized: "Goal")
+        }
+    }
+
+    var checksLabel: String? {
+        guard let checks, checks > 0 else { return nil }
+        return checks == 1 ? String(localized: "1 check") : String(localized: "\(checks) checks")
+    }
+
+    func canResume(working: Bool) -> Bool {
+        switch status {
+        case .active, .paused, .blocked, .usageLimited, .budgetLimited: !working
+        case .complete, .ended, .unknown: false
+        }
+    }
+
+    /// How a message about the goal reads in the conversation, or nil for an ordinary message.
+    enum Prompt: Equatable { case set(String), resumed }
+    static func prompt(_ content: String) -> Prompt? {
+        let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.lowercased().hasPrefix("/goal"), let next = text.dropFirst(5).first, next.isWhitespace else { return nil }
+        let rest = text.dropFirst(5).trimmingCharacters(in: .whitespacesAndNewlines)
+        if ["resume", "continue"].contains(rest.lowercased()) { return .resumed }
+        if ["pause", "stop", "clear", "off", "none", "reset"].contains(rest.lowercased()) { return nil }
+        return .set(rest)
     }
 }
 

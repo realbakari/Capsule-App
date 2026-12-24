@@ -3,6 +3,7 @@ import { openPullRequest } from "../../lib/pull-requests";
 import type { GitChange, GitCommitScope, GitStatus } from "@capsule/shared";
 
 import { useWorkspace } from "../../lib/workspace";
+import { useCommitWriter, WriteButton, WriteNote } from "../git-writing/GitWriting";
 import { commitMessageUsed, setCommitMessage, useCommitMessage } from "../../lib/commit-draft";
 import { commitPlan, conflictsReason, plural, pushBlocked, syncState, type SyncState } from "../../lib/git-plan";
 import { ArrowDownIcon, ArrowUpIcon, CheckIcon, ChevronDownIcon, CloudUploadIcon, GitCommitIcon, GitPullRequestIcon } from "./icons";
@@ -44,15 +45,16 @@ export function CommitControl({ startOpen = false }: { startOpen?: boolean }) {
     if (open) void gitFetch();
   }, [open, gitFetch]);
 
-  if (!git?.isRepo) return null;
-
-  const plan = commitPlan(git.files);
-  const sync = syncState(git);
+  const plan = commitPlan(git?.files ?? []);
   const files = plan.kind === "choose" ? [...plan.tracked, ...plan.untracked] : [];
   const chosen = files.map((file) => file.path).filter((item) => !excluded.has(item));
   const scope: GitCommitScope | undefined = plan.kind === "staged" ? { staged: true } : chosen.length ? { paths: chosen } : undefined;
+  const writer = useCommitWriter(folder, scope);
+  if (!git?.isRepo) return null;
+
+  const sync = syncState(git);
   const text = message.trim();
-  const ready = Boolean(scope && text) && !busy;
+  const ready = Boolean(scope && text) && !busy && !writer.busy;
   const hooks = git.hooks ?? [];
   const commitHooks = hooks.some((hook) => hook !== "pre-push");
   const pushHook = hooks.includes("pre-push");
@@ -103,21 +105,28 @@ export function CommitControl({ startOpen = false }: { startOpen?: boolean }) {
       </button>
       {open && (
         <HeaderPopover anchor={anchor} label="Commit changes" className="commit-menu" onClose={() => setOpen(false)}>
-          {plan.kind !== "clean" ? <textarea
-            className="commit-menu-message"
-            placeholder="Commit message"
-            aria-label="Commit message"
-            title="The first line is the subject. ⌘Return commits."
-            rows={2}
-            value={message}
-            disabled={Boolean(busy)}
-            onChange={(event) => setCommitMessage(folder, event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
-              event.preventDefault();
-              commit();
-            }}
-          /> : null}
+          {plan.kind !== "clean" ? <>
+            <div className="git-write-box">
+              <textarea
+                className="commit-menu-message"
+                placeholder="Commit message"
+                aria-label="Commit message"
+                title="The first line is the subject. ⌘Return commits."
+                rows={2}
+                value={message}
+                disabled={Boolean(busy)}
+                readOnly={writer.busy}
+                onChange={(event) => setCommitMessage(folder, event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
+                  event.preventDefault();
+                  commit();
+                }}
+              />
+              <WriteButton writer={writer} what="a commit message" disabled={Boolean(busy)} disabledReason={scope ? undefined : "Choose what to commit first."} />
+            </div>
+            <WriteNote writer={writer} text={message} />
+          </> : null}
           {plan.kind === "conflicts" ? <p className="commit-menu-note">{conflictsReason(plan.count)}</p> : null}
           {plan.kind === "staged" && plan.count < git.files.length ? (
             <p className="commit-menu-note">Only staged changes are committed. The rest stay in the working tree.</p>
@@ -183,10 +192,10 @@ export function CommitControl({ startOpen = false }: { startOpen?: boolean }) {
             <button
               type="button"
               disabled={Boolean(busy)}
-              onClick={() => void actions.createPullRequest((plan.kind !== "clean" && text) || undefined, runner("Opening pull request…", finished))}
+              onClick={() => { close(); actions.createPullRequest(); }}
             >
               <GitPullRequestIcon size={14} />
-              Create pull request
+              Create pull request…
             </button>
           )}
           {git.pullRequest && (

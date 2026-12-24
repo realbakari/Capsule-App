@@ -238,6 +238,23 @@ export function hookFailure(output: string, hook: string | undefined, work: "com
 }
 
 /** Subjects and bodies of the commits on HEAD that `base` lacks, oldest first. */
+/** The latest subjects on this branch, to write the next one like them. */
+export async function recentSubjects(cwd: string, count = 12): Promise<string[]> {
+  const result = await git(cwd, ["log", `--max-count=${count}`, "--no-merges", "--format=%s"]);
+  return result.ok ? result.stdout.split("\n").map((line) => line.trim().slice(0, 200)).filter(Boolean) : [];
+}
+
+const TEMPLATES = [".github/pull_request_template.md", ".github/PULL_REQUEST_TEMPLATE.md", "pull_request_template.md", "PULL_REQUEST_TEMPLATE.md", "docs/pull_request_template.md", "docs/PULL_REQUEST_TEMPLATE.md"];
+
+/** The repository's pull request template, as committed, so a link in the working tree cannot point elsewhere. */
+export async function pullRequestTemplate(cwd: string): Promise<string | undefined> {
+  for (const name of TEMPLATES) {
+    const result = await git(cwd, ["cat-file", "blob", `HEAD:${name}`]);
+    if (result.ok && result.stdout.trim()) return result.stdout.trim();
+  }
+  return undefined;
+}
+
 export async function commitsSince(cwd: string, base: string): Promise<Array<{ subject: string; body: string; }>> {
   const result = await git(cwd, ["log", "--reverse", "--format=%s%x00%b%x1e", `${base}..HEAD`, "--"]);
   if (!result.ok) return [];

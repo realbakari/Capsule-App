@@ -13,13 +13,13 @@ import { canReadAloud, readAloud, stopReading, useReading } from "../../lib/read
 import { dayBreaks, dayLabel } from "../../lib/day-dividers";
 import { delegatedTasks, type DelegatedTask } from "@capsule/shared";
 import { quietMinutes, workingAgents } from "../../lib/live-status";
-import { AlertTriangleIcon, ChevronDownIcon, DiffIcon, FileIcon, HistoryIcon, SparkIcon, TerminalIcon, VolumeIcon, XIcon } from "../shell/icons";
+import { AlertTriangleIcon, ChevronDownIcon, DiffIcon, FileIcon, GoalIcon, HistoryIcon, SparkIcon, TerminalIcon, VolumeIcon, XIcon } from "../shell/icons";
 import { RunElapsed } from "./RunElapsed";
 import { ThreadFind } from "./ThreadFind";
 import type { FindMatch } from "./thread-find";
 import { PromptJump } from "./PromptJump";
 import { TurnMinimap } from "./TurnMinimap";
-import { detectUsageLimit, formatResetTime, tasksFromRunEvents } from "@capsule/shared";
+import { goalCommand, detectUsageLimit, formatResetTime, tasksFromRunEvents } from "@capsule/shared";
 import { useWorkspace } from "../../lib/workspace";
 import { useScopedState } from "../../lib/scoped-state";
 import { formatUserError } from "../../lib/errors";
@@ -51,6 +51,7 @@ import { LongPrompt } from "./LongPrompt";
 import { CompactionDivider, isCompactionTurn } from "./CompactionDivider";
 import { PlanHandoff } from "./PlanHandoff";
 import { useHandoff } from "../handoff/Handoff";
+import { SideChatWatch } from "../side-chat/use-side-chat";
 import { ThreadOrigin } from "../import/ThreadOrigin";
 import { EmptyThreadFolder } from "./EmptyThreadFolder";
 import { TurnFilesCard } from "./TurnFilesCard";
@@ -98,6 +99,8 @@ const MessageRow = memo(function MessageRow({
   onNotice: (text: string) => void;
 }) {
   const reading = useReading(message.id);
+  const command = message.role === "user" ? goalCommand(message.content) : undefined;
+  const goal = command?.type === "set" || command?.type === "resume" ? command : undefined;
   const reply = message.role === "assistant" && message.content ? {
     quote: onQuote ? () => onQuote(message.content) : undefined,
     copyPlain: () => { navigator.clipboard.writeText(plainText(message.content)).catch(() => onNotice("Couldn’t copy the reply.")); },
@@ -110,7 +113,9 @@ const MessageRow = memo(function MessageRow({
         {message.role === "user" ? (message.kind === "steer" ? "You, steering" : "You") : "Agent"}
       </h2>
       {message.content ? message.role === "user"
-        ? <LongPrompt messageId={message.id}><MessageBody content={message.content} threadImages /></LongPrompt>
+        ? <LongPrompt messageId={message.id}>{goal
+          ? <div className="goal-prompt"><span className="goal-prompt-label"><GoalIcon size={13} aria-hidden />{goal.type === "set" ? "Goal" : "Resumed the goal"}</span>{goal.type === "set" ? <MessageBody content={goal.objective} threadImages /> : null}</div>
+          : <MessageBody content={message.content} threadImages />}</LongPrompt>
         : <MessageBody content={message.content} threadImages /> : null}
       {message.contentTruncated ? <p className="faint">Display excerpt. The full message is retained in local history.</p> : null}
       <MessageAttachments message={message} onOpen={onOpenAttachment} />
@@ -680,6 +685,7 @@ export function Conversation() {
           </button>
         </div>
       )}
+      <SideChatWatch />
       {api.isDesktop !== false && <QuoteSelection key={session?.id ?? "new"} scroller={scroller} />}
       <TrustNotice />
       {threadFind && <ThreadFind key={`${threadFindMessage ?? ""}:${threadFindQuery}`} initialQuery={threadFindQuery} initialMessage={threadFindMessage} turns={turns} scroller={scroller} onReveal={revealMatch} onClose={() => setThreadFind(false)} />}

@@ -133,7 +133,7 @@ final class Workspace {
     func showFixture(_ name: String) {
         let model = model(for: SampleData.testsThread)
         switch name {
-        case "question":
+        case "question", "question-photo":
             var question = SampleData.approval
             question.details = .object(["questions": .array([
                 .object(["id": .string("zone"), "header": .string("Time zones"), "question": .string("Which time zone should the date tests use?"), "allowOther": .bool(true),
@@ -143,6 +143,15 @@ final class Workspace {
                          "options": .array([.object(["label": .string("DateTests")]), .object(["label": .string("ForecastTests")])])]),
             ])])
             pendingApprovals = [question]
+            if name == "question-photo" {
+                let drawn = UIGraphicsImageRenderer(size: CGSize(width: 640, height: 480)).image { context in
+                    UIColor.systemTeal.setFill(); context.fill(CGRect(x: 0, y: 0, width: 640, height: 480))
+                }
+                var photo = PendingAttachment(name: "Photo.jpg", mimeType: "image/jpeg", data: Data())
+                photo.fill(with: drawn)
+                photo.uploaded = MessageAttachment(name: photo.name, path: "sample/Photo.jpg")
+                model.answersInProgress[question.id] = .init(index: 0, drafts: ["zone": .init(photos: [photo])])
+            }
         case "risky":
             var risky = SampleData.approval
             risky.reason = "The cache is stale."
@@ -174,6 +183,30 @@ final class Workspace {
                                             data: .object(["toolCallId": .string("sample-running"), "status": .string("in_progress"), "kind": .string("execute"),
                                                            "title": .string("npm test -- dates --reporter=verbose --coverage")])))
             }
+        case "goal", "goal-blocked", "goal-met":
+            loadSample(model)
+            pendingApprovals = []
+            let ended = name != "goal"
+            if var run = latestRuns[model.threadID] {
+                run.status = ended ? .completed : .running
+                run.updatedAt = Date.now.formatted(.iso8601)
+                run.completedAt = ended ? run.updatedAt : nil
+                latestRuns[model.threadID] = run
+                model.apply(run: run)
+                model.apply(event: RunEvent(id: "sample-goal", runId: run.id, timestamp: run.updatedAt, type: "goal", message: "Checked the goal: not met yet",
+                                            data: .object(["reason": .string("Two date tests still fail in Kiritimati.")])))
+            }
+            if let index = threads.firstIndex(where: { $0.id == model.threadID }) {
+                threads[index].goal = ThreadGoal(objective: "Every date test passes in every time zone, including the days the clocks change.",
+                                                 status: name == "goal" ? .active : name == "goal-met" ? .complete : .blocked, checks: 1,
+                                                 lastCheck: name == "goal" ? "Two date tests still fail in Kiritimati." : name == "goal-met" ? "All 48 tests pass." : "The test server can't be reached from here.")
+            }
+            model.apply(message: ChatMessage(id: "sample-goal-prompt", sessionId: model.threadID, role: .user,
+                                             content: "/goal Every date test passes in every time zone, including the days the clocks change.", createdAt: Date.now.formatted(.iso8601)))
+        case "visual":
+            pendingApprovals = []
+            if var run = latestRuns[model.threadID] { run.status = .completed; run.completedAt = run.updatedAt; latestRuns[model.threadID] = run; model.apply(run: run) }
+            model.apply(message: ChatMessage(id: "sample-visual", sessionId: model.threadID, role: .assistant, content: SampleData.visualReply, createdAt: Date.now.formatted(.iso8601)))
         case "held":
             model.apply(followUps: FollowUps(queue: [QueuedPrompt(id: "q1", content: "Then update the changelog.", createdAt: SampleData.approval.createdAt,
                                                                   attachments: [MessageAttachment(name: "notes.md", path: "sample/notes.md", size: 320, mimeType: "text/markdown", thumbnail: nil)]),
@@ -1101,6 +1134,23 @@ final class Workspace {
         model.apply(followUps: result)
     }
 
+    /// Whether this thread's agent keeps a goal the computer can follow.
+    func canSetGoal(threadID: String) -> Bool {
+        guard let thread = thread(threadID), mayControl else { return false }
+        return isSample || (computerProtocol >= 2 && thread.isDirect && ["claude", "codex"].contains(thread.harnessId ?? ""))
+    }
+
+    /// Forgets the thread's goal. The computer stops a turn working toward it first.
+    func clearGoal(in model: ThreadModel) async throws {
+        if isSample {
+            if let live = model.liveRun { try await stop(live) }
+            if let index = threads.firstIndex(where: { $0.id == model.threadID }) { threads[index].goal = nil }
+            return
+        }
+        guard let connection, canControl else { throw RemoteError.notConnected }
+        try await connection.call("clearSessionGoal", [.string(model.threadID)], as: JSONValue?.self)
+    }
+
     func stop(_ run: Run) async throws {
         try await stop(run, channel: "stopRun")
     }
@@ -1185,11 +1235,19 @@ final class Workspace {
     }
 
     /// Answers an agent's question: question id to the chosen labels and any typed answer.
-    func answer(_ approval: Approval, _ answers: [String: [String]]) async throws {
+    /// Photos in an answer came with the computer's second protocol. An older one would drop them without a word.
+    var canAttachToAnswers: Bool { isSample || (canAttach && computerProtocol >= 2) }
+
+    func answer(_ approval: Approval, _ answers: [String: [String]], files: [String: [MessageAttachment]] = [:], threadID: String? = nil) async throws {
         if isSample { pendingApprovals.removeAll { $0.id == approval.id }; forgetAnswer(approval.id); return }
         guard let connection, canControl else { throw RemoteError.notConnected }
         let payload = JSONValue.object(answers.mapValues { .array($0.map(JSONValue.string)) })
-        _ = try await connection.call("answerAgentQuestion", [.string(approval.id), payload])
+        var arguments: [JSONValue] = [.string(approval.id), payload]
+        if !files.isEmpty, let threadID {
+            let named = files.mapValues { JSONValue.array($0.map { .object(["name": .string($0.name), "path": .string($0.path ?? "")]) }) }
+            arguments.append(.object(["sessionId": .string(threadID), "files": .object(named)]))
+        }
+        _ = try await connection.call("answerAgentQuestion", arguments)
         if connection === self.connection { answered(approval.id) }
     }
 

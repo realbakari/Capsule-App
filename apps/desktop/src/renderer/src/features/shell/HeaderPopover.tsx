@@ -31,7 +31,7 @@ export function HeaderPopover({ anchor, label, className = "", onClose, children
     const observer = new ResizeObserver(place);
     observer.observe(node);
     observer.observe(trigger);
-    const focusTarget = node.querySelector<HTMLElement>("input:not(:disabled), button:not(:disabled), [tabindex='0']");
+    const focusTarget = node.querySelector<HTMLElement>("input:not(:disabled), textarea:not(:disabled), button:not(:disabled), [tabindex='0']");
     (focusTarget ?? node).focus({ preventScroll: true });
     /*
      * A menu opened from a row inside this popover is portalled to the body,

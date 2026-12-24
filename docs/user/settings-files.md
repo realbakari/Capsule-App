@@ -265,11 +265,15 @@ settings folder.
 
 Capsule sends both, labelled as standing instructions and not as your
 words, before your first message in a conversation, with any agent and on
-either route. They are advice the agent reads, not a mode Capsule can
+either route. When that message is one of the agent's own commands, such as
+`/compact`, they go with the next one. They are advice the agent reads, not a mode Capsule can
 enforce. An older `outputDetail` value in your file still works until you
 choose a style. Capsule cannot tell when an agent compacts its context, so the
 instructions are not sent again after that. A [profile](./profiles.md) can
 choose its own style.
+
+`visualReplies` adds one more part: how to write a chart, a diagram or a
+mockup in a reply. It is on unless you or a project set it to `false`.
 
 ## What a project can set
 

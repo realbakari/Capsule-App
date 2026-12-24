@@ -31,6 +31,7 @@ const HANDLERS: Record<string, (args: unknown[]) => unknown> = {
   listRunPage: ([query]) => engine.listRunPage(query as never),
   getRun: ([id]) => engine.getRun(String(id)),
   listRunEvents: ([id]) => engine.listRunEvents(String(id)),
+  listRunEventPage: ([id]) => engine.listRunEventPage(String(id)),
   listSessions: () => engine.listSessions(),
   listProjects: () => engine.listProjects(),
   getSettings: () => engine.getSettings(),
@@ -109,6 +110,15 @@ describe("share links", () => {
       expect(projects[0]!.workingDirectory).toBeUndefined();
       const messages = (await viewer.call("listMessages", [shared.id])).result as Array<{ content: string }>;
       expect(messages.some((message) => message.content === "Explain the build")).toBe(true);
+      // A file is named, and where it is kept is not.
+      const attachment = { name: "shot.png", path: "/Users/someone/Desktop/shot.png", size: 3 };
+      engine.repos.insertMessage({ id: "with-file", sessionId: shared.id, role: "user", content: "See", attachments: [attachment], createdAt: new Date().toISOString() });
+      engine.repos.insertRunEvent({ id: "with-answer", runId: sharedRun.id, type: "question.answered", message: "Answered a question", timestamp: new Date().toISOString(), data: { questions: [{ question: "Which?", answer: "", files: [attachment] }] } });
+      for (const [channel, args] of [["listMessages", [shared.id]], ["listMessagePage", [shared.id, {}]], ["listRunEvents", [sharedRun.id]], ["listRunEventPage", [sharedRun.id]]] as const) {
+        const text = JSON.stringify((await viewer.call(channel, [...args])).result ?? null);
+        expect(text, channel).toContain("shot.png");
+        expect(text, channel).not.toContain("/Users/someone");
+      }
       const run = (await viewer.call("getRun", [sharedRun.id])).result as Run;
       expect(run.id).toBe(sharedRun.id);
       expect(run.workingDirectory).toBeUndefined();

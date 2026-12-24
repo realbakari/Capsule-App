@@ -7,4 +7,4 @@ Read docs/internals/harness.md and openclaw.md. Keep Gateway protocol min and ma
 
 Check each affected preset including Claude Code, Codex, Grok Build and other supported acpx ids. Verify capability discovery, unavailable state and the session route on resume. Check both reply and run result paths. Keep control commands out of transcripts. A dedicated project must use its live harness session.
 
-Use pnpm verify:agents for transport fixtures. Mock scenarios include [approval], [question], [fail], [verify], [multi], [long], [buzz], [tool] and [work]. Identify simulated results. Live tests require an authorized provider and disposable project. Confirm refusal, cancellation and timeout do not escalate or retry a decision.
+Use pnpm verify:agents for transport fixtures. Mock scenarios include [approval], [question], [fail], [verify], [multi], [long], [buzz], [tool], [visual] and [work]. Identify simulated results. Live tests require an authorized provider and disposable project. Confirm refusal, cancellation and timeout do not escalate or retry a decision.

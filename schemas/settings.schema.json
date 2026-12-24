@@ -313,6 +313,10 @@
       "type": "string",
       "description": "Folder for new worktrees. Empty uses Capsule's own. User settings only."
     },
+    "visualReplies": {
+      "type": "boolean",
+      "description": "Tell agents that a reply can show charts, diagrams and mockups."
+    },
     "gitForceWithLease": {
       "type": "boolean",
       "description": "Ask agents to push with --force-with-lease."

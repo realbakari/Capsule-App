@@ -1,5 +1,5 @@
 import { IpcArgumentError, type ArgParser } from "@capsule/contracts";
-import type { GitCommitScope } from "@capsule/shared";
+import { parseGitTextKind, parseGitTextNotes, type GitCommitScope, type GitTextRequest } from "@capsule/shared";
 
 const MAX_PATHS = 2_000;
 
@@ -14,4 +14,13 @@ export const commitScope: ArgParser<GitCommitScope> = (value, channel, index) =>
     throw new IpcArgumentError(channel, index, `must be { staged: true } or 1 to ${MAX_PATHS} file paths`);
   }
   return { paths: raw.paths as string[] };
+};
+
+/** What to write, and for a commit, about which files. */
+export const gitTextRequest: ArgParser<GitTextRequest> = (value, channel, index) => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new IpcArgumentError(channel, index, "must be an object");
+  const raw = value as { kind?: unknown; scope?: unknown; notes?: unknown };
+  const kind = parseGitTextKind(raw.kind);
+  const notes = parseGitTextNotes(raw.notes);
+  return kind === "commit" ? { kind, scope: commitScope(raw.scope, channel, index), ...(notes ? { notes } : {}) } : { kind, ...(notes ? { notes } : {}) };
 };

@@ -1,4 +1,4 @@
-import type { ChatMessage } from "@capsule/shared";
+import { readChartSpec, readMockup, type ChatMessage } from "@capsule/shared";
 import { parseMarkdown } from "../../lib/markdown";
 import { normalizeGitHubMarkdown } from "../../lib/github-markdown";
 import { splitFences } from "../../lib/fences";
@@ -62,8 +62,15 @@ class Segments {
   }
 }
 
-function writeFence(out: Segments, code: string, language: string | undefined, closed: boolean) {
+function writeFence(out: Segments, code: string, language: string | undefined, closed: boolean, info?: string) {
   out.flush();
+  // A drawn chart or mockup shows its name, and a chart what it says; the data behind it is not on screen.
+  const chart = closed && language?.toLowerCase() === "chart" ? readChartSpec(code) : undefined;
+  const mockup = closed && code.trim() ? readMockup(info) : undefined;
+  if (mockup || (chart && "spec" in chart)) {
+    for (const text of mockup ? [mockup.title ?? "Mockup"] : [chart && "spec" in chart ? chart.spec.title : "", chart && "spec" in chart ? chart.spec.summary ?? "" : ""]) { out.add(text); out.flush(); }
+    return;
+  }
   // A closed math fence is typeset; any other fence shows its source, a diagram until it is drawn.
   // A code block shows its text without the newline that closes the fence, as CodeBlock draws it.
   if (!(language?.toLowerCase() === "math" && closed && code.trim())) out.addPre(language?.toLowerCase() === "mermaid" ? code : fenceText(code));
@@ -78,7 +85,7 @@ function writeParsed(out: Segments, text: string, inline: boolean, allowHtml: bo
 
 function writeHtml(out: Segments, raw: string, inline: boolean, inLink: boolean) {
   for (const segment of splitFences(raw)) {
-    if (segment.kind === "code") { writeFence(out, segment.text, segment.language, segment.closed !== false); continue; }
+    if (segment.kind === "code") { writeFence(out, segment.text, segment.language, segment.closed !== false, segment.info); continue; }
     const text = normalizeGitHubMarkdown(segment.text, "");
     if (text) writeParsed(out, text, inline, false, inLink);
   }
@@ -109,7 +116,7 @@ function writeNode(out: Segments, node: MarkdownNode, inLink: boolean): void {
       out.add(ref ? `${ref.name}${ref.line ? `:${ref.line}` : ""}` : token.content);
       return;
     }
-    case "fence": writeFence(out, token.content, token.info.trim().split(/\s+/)[0], fenceClosed(token.meta)); return;
+    case "fence": writeFence(out, token.content, token.info.trim().split(/\s+/)[0], fenceClosed(token.meta), token.info); return;
     case "code_block": writeFence(out, token.content, undefined, true); return;
     case "math_inline": return;
     case "math_block": out.flush(); return;
@@ -222,8 +229,8 @@ const BLOCK_TAGS = new Set([
   "summary", "table", "tbody", "td", "th", "thead", "tr", "ul",
 ]);
 
-/* Chrome around a reply's text that the search above never sees: code bar, task mark, pictures, typeset math. */
-const IGNORED_CLASSES = ["msg-code-bar", "md-task-mark", "md-math", "md-math-source", "md-image", "md-image-card", "md-diagram"];
+/* Chrome around a reply's text that the search above never sees: code bar, task mark, pictures, typeset math, plotted data. */
+const IGNORED_CLASSES = ["msg-code-bar", "md-task-mark", "md-math", "md-math-source", "md-image", "md-image-card", "md-diagram", "md-diagram-tools", "md-chart-legend", "md-chart-plot", "md-chart-axis", "md-chart-table", "md-mockup-source"];
 
 function ignored(element: FindNode, tag: string): boolean {
   return tag === "svg" || tag === "img" || element.getAttribute?.("aria-hidden") === "true"
