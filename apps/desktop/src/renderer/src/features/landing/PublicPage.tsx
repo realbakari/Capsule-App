@@ -62,16 +62,16 @@ function About() {
 function Updates() {
   return <div className="site-changelog">
     <article className="site-release">
-      <aside><span className="site-release-version">{RELEASE}</span><time dateTime={RELEASE_DATE}>December 21, 2026</time></aside>
+      <aside><span className="site-release-version">{RELEASE}</span><time dateTime={RELEASE_DATE}>December 24, 2026</time></aside>
       <div>
-        <h2>Approvals in chat, searchable drafts, and project filters</h2>
+        <h2>Side chats, goals, and pull request reviews</h2>
         <ul>
-          <li>Check the command and working folder before you approve a request. Choose Deny and reply to suggest a different approach.</li>
-          <li>Search your saved drafts by project, skill, or filename. Restore a prompt with its attachments when you’re ready to continue.</li>
-          <li>Filter the sidebar to the projects you’re working on. Each project has a distinct icon.</li>
-          <li>Browse installed skills by provider or find new ones in Marketplace.</li>
-          <li>Jump to a file in a long review and see matching text in search results, even on long lines.</li>
-          <li>Retry a stalled workspace from the opening screen.</li>
+          <li>Ask a quick question beside a conversation while the agent keeps working.</li>
+          <li>Set a goal, and Claude Code or Codex works until it is met. Stop pauses it.</li>
+          <li>Answer an agent’s question with a screenshot or a file.</li>
+          <li>Comment on lines of a pull request and post them to GitHub as one review.</li>
+          <li>Have a commit message or a pull request description drafted, then edit it before you send it.</li>
+          <li>See charts and mockups inside replies.</li>
         </ul>
         <p className="site-fine">Your projects, conversations, and settings carry over when you update. The macOS app is signed and notarized. The Windows preview is unsigned.</p>
         <div className="site-release-links"><a className="site-text-link" href={RELEASE_URL}>Full release notes and checksums<Arrow external /></a><a className="site-text-link" href="/docs/updating">Updating Capsule<Arrow /></a></div>

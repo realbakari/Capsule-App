@@ -36,7 +36,7 @@ export function ReleaseHighlights() {
     <div className="home-heading"><h2 id="latest-update">Latest release</h2><a className="site-text-link" href="/updates">Full changelog<Arrow /></a></div>
     <a href="/updates" className="home-release">
       <time dateTime={RELEASE_DATE}>{date}</time><strong>{RELEASE}</strong>
-      <span>Find requests in the menu bar, commit from Review, and browse installed skills.</span>
+      <span>Ask a side question, set a goal, and post a pull request review.</span>
     </a>
   </section>;
 }
