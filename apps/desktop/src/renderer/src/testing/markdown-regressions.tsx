@@ -72,8 +72,11 @@ export async function runMarkdownRegressions(host: HTMLElement) {
         for (const size of [15, 20]) {
           for (const review of [false, true]) {
             const identity = `${theme}-${width}-${size}-${review}`;
-            root.render(<div className={review ? "inspector" : undefined} data-markdown-fixture={identity} style={{ ...appearanceCssVars(palette), width, fontSize: size }}>
-              <MarkdownBody content={MARKDOWN_PREVIEW} githubBaseUrl={review ? "https://github.com/example/repo/pull/1" : undefined} />
+            // The panel sets its own width in a narrow window, and moves to it, so the measured column sits inside.
+            root.render(<div className={review ? "inspector" : undefined} data-markdown-fixture={identity} style={appearanceCssVars(palette)}>
+              <div data-markdown-column="" style={{ width, fontSize: size }}>
+                <MarkdownBody content={MARKDOWN_PREVIEW} githubBaseUrl={review ? "https://github.com/example/repo/pull/1" : undefined} />
+              </div>
             </div>);
             await until(() => document.querySelector("[data-markdown-fixture]")?.getAttribute("data-markdown-fixture") === identity);
             const fixture = document.querySelector<HTMLElement>("[data-markdown-fixture]")!;
@@ -82,7 +85,7 @@ export async function runMarkdownRegressions(host: HTMLElement) {
             assert(parseFloat(paragraphStyle.lineHeight) / parseFloat(paragraphStyle.fontSize) >= 1.6, "Prose lost its readable line spacing");
             assert(parseFloat(paragraphStyle.marginBottom) >= size * .8, "Paragraph separation became too tight");
             assert(getComputedStyle(paragraph.querySelector("strong")!).fontWeight === "600", "Inline emphasis became excessively heavy");
-            assert(fixture.scrollWidth <= width + 1, `Markdown overflows at ${identity}`);
+            assert(fixture.querySelector("[data-markdown-column]")!.scrollWidth <= width + 1, `Markdown overflows at ${identity}`);
             const code = fixture.querySelector<HTMLElement>(".msg-code")!;
             const styles = getComputedStyle(code);
             assert(parseFloat(styles.fontSize) >= size * 0.89, "Code does not follow the transcript size");
