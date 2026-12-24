@@ -21,7 +21,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/conversation-dark.png" />
-  <img src="assets/screenshots/conversation-light.png" alt="Capsule showing a finished turn: the prompt, a summary of the files the agent read and edited, and its reply, with conversations grouped by project in the sidebar" />
+  <img src="assets/screenshots/conversation-light.png" alt="Capsule showing a finished turn: the prompt, how long the agent worked and in how many steps, and its reply, with recent conversations from three projects in the sidebar and a suggested next message in the composer" />
 </picture>
 
 Plan a release on the project board, delegate work to agents on your computer,
@@ -53,7 +53,7 @@ agent that speaks the [Agent Client Protocol](https://agentclientprotocol.com).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/review-dark.png" />
-  <img src="assets/screenshots/review-light.png" alt="The Review panel beside a conversation, listing the project's open pull requests with their check status, the three changed files, and the diff of a new file" />
+  <img src="assets/screenshots/review-light.png" alt="The Review panel beside a conversation, showing the diff of a new file with Keep and Reject, and the commit message, push and pull request controls below it" />
 </picture>
 
 ---
