@@ -15,6 +15,8 @@ let user;
 let request;
 let planning = false;
 let turns = 0;
+let attached;
+const reads = [];
 const send = (value) => process.stdout.write(JSON.stringify(value) + "\n");
 const respond = (message, response = {}) => send({ type: "control_response", response: { subtype: "success", request_id: message.request_id, response } });
 const failure = (message, error) => send({ type: "control_response", response: { subtype: "error", request_id: message.request_id, error } });
@@ -98,6 +100,9 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     } else if (scenario === "approval") {
       request = randomUUID();
       send({ type: "control_request", request_id: request, request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "pwd" }, tool_use_id: "tool" } });
+    } else if (scenario === "question") {
+      request = randomUUID();
+      send({ type: "control_request", request_id: request, request: { subtype: "can_use_tool", tool_name: "AskUserQuestion", input: { questions: [{ question: "Which layout?", header: "Layout", options: [{ label: "Grid" }], multiSelect: false }] }, tool_use_id: "ask" } });
     } else if (scenario === "work") {
       send({ type: "assistant", session_id: sessionId, parent_tool_use_id: null, uuid: randomUUID(), message: { id: "tool-call", role: "assistant", model,
         content: [{ type: "tool_use", id: "bash", name: "Bash", input: { command: "pnpm build" } }] } });
@@ -115,6 +120,12 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     send({ type: "result", subtype: "error_during_execution", session_id: sessionId, uuid: randomUUID(), user_message_uuid: user.uuid, is_error: true, errors: ["Interrupted"],
       stop_reason: null, duration_ms: 10, duration_api_ms: 5, num_turns: 1, total_cost_usd: 0,
       usage: { input_tokens: 4, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, modelUsage: {}, permission_denials: [] });
+  } else if (message.type === "control_response" && scenario === "question" && reads.length < 3) {
+    // Reads the attached file, writes it, then reads another: only the first was handed over.
+    if (!reads.length) attached = JSON.parse(/Attached image "[^"]*": (".*")$/u.exec(message.response.response.updatedInput.answers["Which layout?"])[1]);
+    const [tool, file_path] = [["Read", attached], ["Write", attached], ["Read", attached + ".key"]][reads.length];
+    request = randomUUID(); reads.push(tool);
+    send({ type: "control_request", request_id: request, request: { subtype: "can_use_tool", tool_name: tool, input: { file_path }, tool_use_id: `read-${reads.length}`, blocked_path: file_path } });
   } else if (message.type === "control_response" && message.response.request_id === request) {
     finish(message.response.response?.behavior !== "allow");
   }

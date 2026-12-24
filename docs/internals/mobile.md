@@ -102,9 +102,12 @@ configured. It is described below.
     browser link is never accepted on the phone listener.
   - The phone listener rejects any request with an `Origin` header, which
     keeps every web page off it, and it serves no static files.
-- **Ready frame.** The `ready` frame also carries `protocol` (currently 1)
+- **Ready frame.** The `ready` frame also carries `protocol` (currently 2)
   and the desktop's `version`. The app shows the version in Settings and
-  asks for an update when `protocol` is below the app's.
+  asks for an update when `protocol` is below the one it needs (1). Protocol 2
+  takes files with an answer (`answerAgentQuestion`'s third argument, uploaded
+  paths only). An older computer would drop them silently, so the app offers
+  photos in an answer only from 2.
 - **Lifetime.** A phone session lasts 30 days and renews on every `ready`.
   The `ready` frame carries `expiresAt`, and the app saves it. Browser
   sessions keep their 12 hours.

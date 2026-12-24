@@ -952,12 +952,19 @@ export class CapsuleRepositories {
 
   /**
    * Where a file still appears: messages, saved settings such as queued
-   * prompts, turns parked for Redo, and cards waiting to start. One entry per
+   * prompts, turns parked for Redo, answers to an agent, and cards waiting to start. One entry per
    * place, so the lists of two stores can be joined.
    */
   attachmentReferences(token: string): string[] {
     const found = (table: string, column: string) => this.db.sqlite.prepare(`SELECT 1 FROM ${table} WHERE instr(${column}, ?) > 0 LIMIT 1`).get(token) ? [table] : [];
-    return [...found("messages", "attachments"), ...found("messages", "content"), ...found("settings", "value"), ...found("restore_points", "parked_rows"), ...found("sessions", "pending_start")];
+    return [...found("messages", "attachments"), ...found("messages", "content"), ...found("settings", "value"), ...found("restore_points", "parked_rows"), ...found("sessions", "pending_start"),
+      ...(this.db.sqlite.prepare("SELECT 1 FROM run_events WHERE type = 'question.answered' AND instr(data, ?) > 0 LIMIT 1").get(token) ? ["run_events"] : [])];
+  }
+
+  /** The data of one kind of event across a conversation's turns, oldest first. */
+  listSessionEventData(sessionId: string, type: RunEvent["type"]): Array<Record<string, unknown>> {
+    return (this.db.sqlite.prepare("SELECT e.data FROM runs r JOIN run_events e ON e.run_id = r.id WHERE r.session_id = ? AND e.type = ? ORDER BY e.timestamp, e.rowid")
+      .all(sessionId, type) as Array<{ data: string | null }>).flatMap((row) => row.data ? [JSON.parse(row.data) as Record<string, unknown>] : []);
   }
 
   /** One indexed lookup per visible thread, without loading prompts or result JSON. */

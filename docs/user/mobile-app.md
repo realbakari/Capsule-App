@@ -201,7 +201,9 @@ skips animated panel changes.
 - **Questions.** When an agent stops to ask, a card shows its question with
   the choices it offers. Pick one (or several, when it allows), or type your
   own answer, then **Send answer**. With several questions you answer one at
-  a time. **Don't answer** lets the agent carry on with its own judgement.
+  a time. The photo button beside your own answer adds photos, which go with
+  your answer or answer on their own; it appears when the paired computer's
+  Capsule can take them. **Don't answer** lets the agent carry on with its own judgement.
   An answer the agent marked secret is hidden as you type.
 - **New conversation.** The compose button starts a conversation in your most
   recent project, ready for your message; touch and hold it to pick another.

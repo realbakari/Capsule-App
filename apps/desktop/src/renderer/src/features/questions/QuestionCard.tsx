@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { AgentQuestion, AgentQuestionAnswers, ApprovalRequest } from "@capsule/shared";
+import { MAX_ANSWER_FILES, type AgentQuestion, type AgentQuestionAnswers, type AgentQuestionFiles, type ApprovalRequest, type MessageAttachment } from "@capsule/shared";
 import { formatUserError } from "../../lib/errors";
 import { harnessDisplayName } from "../../lib/harness";
 import { useWorkspace } from "../../lib/workspace";
+import { FileIcon, PaperclipIcon, XIcon } from "../shell/icons";
 import { dropQuestionProgress, keepQuestionProgress, pruneQuestionProgress, questionProgress, type QuestionDraft as Draft } from "./drafts";
 import "./questions.css";
 
@@ -22,8 +23,19 @@ export function answersFromDrafts(questions: readonly AgentQuestion[], drafts: R
   }));
 }
 
-function isAnswered(question: AgentQuestion, draft: Draft | undefined): boolean {
-  return Boolean(draft && (draft.picked.length > 0 || draft.other.trim()));
+/** The files to send with the answers, without the previews that only this window needs. */
+export function filesFromDrafts(questions: readonly AgentQuestion[], drafts: Record<string, Draft>): AgentQuestionFiles {
+  return Object.fromEntries(questions.flatMap((question) => {
+    const files = drafts[question.id]?.files ?? [];
+    return files.length ? [[question.id, files.map(({ thumbnail: _thumbnail, ...file }) => file)]] : [];
+  }));
+}
+
+/** An agent that takes only its own choices has nowhere to read a file from, and a secret is never written down. */
+const takesFiles = (question: AgentQuestion) => question.allowOther && !question.secret;
+
+function isAnswered(draft: Draft | undefined): boolean {
+  return Boolean(draft && (draft.picked.length > 0 || draft.other.trim() || draft.files?.length));
 }
 
 /**
@@ -31,17 +43,21 @@ function isAnswered(question: AgentQuestion, draft: Draft | undefined): boolean 
  * with progress when there are several; number keys pick, Enter moves on.
  * Unsent answers outlive the card, so give each request its own key.
  * A single choice and typed text replace each other, but the text stays in
- * its field; clicking it, or Enter in it, answers with it again. "Don't answer" lets the
+ * its field; clicking it, or Enter in it, answers with it again. Files go with either,
+ * or answer on their own. "Don't answer" lets the
  * agent carry on with its own judgement.
  */
-export function QuestionCard({ approval }: { approval: ApprovalRequest }) {
-  const { api, approvals, harnesses } = useWorkspace();
+export function QuestionCard({ approval, sessionId }: { approval: ApprovalRequest; sessionId?: string }) {
+  const { api, approvals, harnesses, openPath, session } = useWorkspace();
   const questions = useMemo(() => approval.details?.questions ?? [], [approval.details?.questions]);
   const [index, setIndex] = useState(() => questionProgress(approval.id).index);
   const [drafts, setDrafts] = useState(() => questionProgress(approval.id).drafts);
   const sent = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [preparing, setPreparing] = useState(0);
+  const latest = useRef(drafts);
+  latest.current = drafts;
   const card = useRef<HTMLFormElement>(null);
   const readOnly = api.isDesktop === false && api.remoteMode !== "control";
   const question = questions[index];
@@ -74,6 +90,43 @@ export function QuestionCard({ approval }: { approval: ApprovalRequest }) {
     else update(() => ({ picked: [label] }));
   };
 
+  /* Attaching. The question is named, since moving on while a file is read must not hand it to the next one. */
+  const attachable = takesFiles(question) && api.isDesktop !== false && !readOnly && !busy;
+  async function attach(id: string, paths: () => Promise<string[] | undefined>) {
+    setError(undefined);
+    setPreparing((count) => count + 1);
+    try {
+      const chosen = [...new Set(await paths() ?? [])];
+      if (!chosen.length) return;
+      const files = await api.validateAttachments(chosen.map((path) => ({ name: path.split(/[\\/]/).pop() || path, path }))) as MessageAttachment[];
+      const added = (current: Record<string, Draft>) => files.filter((file) => !current[id]?.files?.some((item) => item.path === file.path));
+      const room = (current: Record<string, Draft>) => MAX_ANSWER_FILES - Object.values(current).reduce((total, item) => total + (item.files?.length ?? 0), 0);
+      if (added(latest.current).length > room(latest.current)) { setError(`An answer can carry up to ${MAX_ANSWER_FILES} files.`); return; }
+      setDrafts((current) => {
+        const before = current[id] ?? { picked: [], other: "" };
+        return { ...current, [id]: { ...before, files: [...before.files ?? [], ...added(current)].slice(0, MAX_ANSWER_FILES) } };
+      });
+    } catch (failure) { setError(formatUserError(failure)); }
+    finally { setPreparing((count) => count - 1); }
+  }
+  /** Files and pictures from a paste or a drop. False when there is only text, which is left to the field. */
+  const take = (data: DataTransfer, pasted: boolean): boolean => {
+    if (!attachable) return false;
+    const files = Array.from(data.files);
+    const paths = files.map((file) => api.getPathForFile(file)).filter(Boolean);
+    if (paths.length) { void attach(question.id, async () => paths); return true; }
+    const picture = files.find((file) => file.type.startsWith("image/"));
+    if (!picture || data.getData("text/plain").trim()) return false;
+    // A picture with no file behind it: its own bytes, or for a paste the clipboard, which converts other formats.
+    void attach(question.id, async () => {
+      if (picture.type === "image/png") return [await api.saveImageAttachment(new Uint8Array(await picture.arrayBuffer()))];
+      const saved = pasted ? await api.saveClipboardImage() as string | undefined : undefined;
+      if (!saved) throw new Error("That picture couldn't be read. Save it as a file, then attach the file.");
+      return [saved];
+    });
+    return true;
+  };
+
   /* The card leaves when the workspace hears the answer, so success keeps it locked. */
   async function send(answer: () => Promise<unknown>) {
     if (sent.current || readOnly) return;
@@ -90,12 +143,15 @@ export function QuestionCard({ approval }: { approval: ApprovalRequest }) {
     }
   }
   const submit = () => {
-    const missing = questions.findIndex((item) => !isAnswered(item, drafts[item.id]));
+    const missing = questions.findIndex((item) => !isAnswered(drafts[item.id]));
     if (missing >= 0) { setIndex(missing); setError("Answer this question to continue."); return; }
-    void send(() => api.answerAgentQuestion(approval.id, answersFromDrafts(questions, drafts)));
+    const files = filesFromDrafts(questions, drafts);
+    void send(() => api.answerAgentQuestion(approval.id, answersFromDrafts(questions, drafts),
+      Object.keys(files).length ? { sessionId: sessionId ?? approval.sessionId ?? session?.id ?? "", files } : undefined));
   };
   const advance = () => {
-    if (!isAnswered(question, draft)) { setError("Choose an answer, or type one."); return; }
+    if (preparing) return;
+    if (!isAnswered(draft)) { setError(question.options.length ? "Choose an answer, or type one." : "Type an answer."); return; }
     if (last) submit();
     else { setError(undefined); setIndex(index + 1); }
   };
@@ -109,13 +165,16 @@ export function QuestionCard({ approval }: { approval: ApprovalRequest }) {
       className="question-card"
       aria-labelledby={`question-${approval.id}`}
       onSubmit={(event) => { event.preventDefault(); advance(); }}
+      onPaste={(event) => { if (take(event.clipboardData, true)) event.preventDefault(); }}
+      onDragOver={(event) => { if (attachable && event.dataTransfer.types.includes("Files")) { event.preventDefault(); event.stopPropagation(); } }}
+      onDrop={(event) => { if (take(event.dataTransfer, false)) { event.preventDefault(); event.stopPropagation(); } }}
       onKeyDown={(event) => {
         if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.metaKey || event.ctrlKey || event.altKey || busy || readOnly) return;
         const options = Array.from(card.current?.querySelectorAll<HTMLElement>("[data-option]") ?? []);
         if (event.key === "Enter") {
           /* Enter continues with what is picked; on a different single choice it picks that one. Space always picks. */
           const at = options.indexOf(event.target as HTMLElement);
-          if (at < 0 || !isAnswered(question, draft)) return;
+          if (at < 0 || !isAnswered(draft)) return;
           if (!question.multiSelect && !draft.picked.includes(question.options[at]!.label)) return;
           event.preventDefault();
           if (!event.repeat) advance();
@@ -168,7 +227,7 @@ export function QuestionCard({ approval }: { approval: ApprovalRequest }) {
           })}
         </div>
       )}
-      {question.allowOther && (
+      {question.allowOther && <div className="question-own">
         <input
           className={`question-other${setAside ? " is-set-aside" : ""}`}
           type={question.secret ? "password" : "text"}
@@ -182,12 +241,22 @@ export function QuestionCard({ approval }: { approval: ApprovalRequest }) {
           onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing && setAside) { event.preventDefault(); answerWithTyped(); } }}
           onChange={(event) => { const other = event.target.value; update((before) => question.multiSelect ? { other } : { other, picked: other.trim() ? [] : before.picked }); }}
         />
-      )}
+        {takesFiles(question) && api.isDesktop !== false && !readOnly && <button type="button" className="icon-btn" title="Attach files to this answer, or paste a screenshot" aria-label="Attach files to this answer" disabled={busy}
+          onClick={() => void attach(question.id, () => api.pickFiles() as Promise<string[] | undefined>)}><PaperclipIcon size={14} /></button>}
+      </div>}
+      {Boolean(draft.files?.length) && <div className="composer-attachments question-files" aria-label="Files with this answer">
+        {draft.files!.map((file) => <span key={file.path} title={file.path} className={`composer-attachment${file.thumbnail ? " composer-attachment--image" : ""}`}>
+          {file.thumbnail
+            ? <button type="button" className="composer-attachment-open" aria-label={`Open ${file.name}`} title={`Open ${file.name}`} onClick={() => void openPath(file.path)}><img className="composer-attachment-thumb" src={file.thumbnail} alt="" /></button>
+            : <><FileIcon size={12} /><span>{file.name}</span></>}
+          <button type="button" aria-label={`Remove ${file.name}`} disabled={busy} onClick={() => update((before) => ({ files: before.files?.filter((item) => item.path !== file.path) }))}><XIcon size={10} /></button>
+        </span>)}
+      </div>}
       {error && <p className="question-error" role="alert">{error}</p>}
       <div className="question-actions">
         <button type="button" className="ghost question-decline" disabled={readOnly || busy} onClick={decline} title="The agent continues with its own judgement">Don't answer</button>
         {index > 0 && <button type="button" className="ghost" disabled={busy} onClick={() => { setError(undefined); setIndex(index - 1); }}>Back</button>}
-        <button type="submit" className="send" disabled={readOnly || busy}>{busy ? "Sending…" : last ? "Send answer" : "Next"}</button>
+        <button type="submit" className="send" disabled={readOnly || busy || preparing > 0}>{busy ? "Sending…" : preparing ? "Attaching…" : last ? "Send answer" : "Next"}</button>
       </div>
       {readOnly && <p className="question-note">Answering needs conversation control. This device can only read.</p>}
     </form>

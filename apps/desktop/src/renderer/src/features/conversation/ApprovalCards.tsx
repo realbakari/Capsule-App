@@ -44,7 +44,7 @@ export function ApprovalCards({ requests, ...props }: CardProps & { requests: re
   return <div ref={list} className="conversation-requests" {...guard}
     onClick={() => { answering.current = true; }} onSubmit={() => { answering.current = true; }}>
     {shown.map((request) => request.details?.questions?.length
-      ? <QuestionCard key={request.id} approval={request} />
+      ? <QuestionCard key={request.id} approval={request} sessionId={props.session?.id} />
       : <ApprovalCard {...props} key={request.id} approval={request} />)}
   </div>;
 }

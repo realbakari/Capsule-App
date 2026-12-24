@@ -730,6 +730,24 @@ struct QuestionTests {
         #expect(answers["a"] == ["typed"])
         #expect(answers["b"] == ["X", "Y", "Z"])
     }
+
+    @Test func aPhotoAnswersOnItsOwnOnceTheComputerHasIt() {
+        let look = AgentQuestion(id: "look", question: "What does it look like?", options: [])
+        var photo = PendingAttachment(name: "Photo.jpg", mimeType: "image/jpeg", data: Data([1]))
+        var draft = QuestionCard.Draft(photos: [photo])
+        #expect(draft.isAnswered)
+        #expect(draft.photos.blockSending)
+        #expect(QuestionCard.files([look], ["look": draft]).isEmpty)
+        photo.uploaded = MessageAttachment(name: "Photo.jpg", path: "/kept/photo.jpg")
+        draft.photos = [photo]
+        #expect(!draft.photos.blockSending)
+        #expect(QuestionCard.files([look], ["look": draft])["look"]?.map(\.path) == ["/kept/photo.jpg"])
+        #expect(QuestionCard.answers([look], ["look": draft]) == ["look": []])
+    }
+}
+
+@Suite("Goals")
+struct GoalTests {
 }
 
 @Suite("Notices")

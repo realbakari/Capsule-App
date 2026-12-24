@@ -4306,7 +4306,12 @@ event log records them, with secrets hidden. The sidebar shows Question rather
 than Approval, and the status line says Waiting for your answer. Per route: the
 Claude direct session answers its question tool through the tool's `answers`
 input; the Codex direct session answers `item/tool/requestUserInput` by question
-id (it used to end the turn as an unsupported interaction); generic ACP agents
+id (it used to end the turn as an unsupported interaction). No agent takes files in
+an answer, so `answersWithFiles` names each with its path, and the engine checks
+every file before the request is marked answered. The Claude session then allows
+`Read` for exactly those paths until the turn ends. The files are recorded in
+`question.answered`, which attachment clean-up counts as a use, and share links
+drop their paths (`withoutFilePaths`, for messages and queued prompts too). Generic ACP agents
 and the Gateway have no question request, so a question there stays in the
 agent's own reply text. The mock runtime asks two questions on `[question]`.
 

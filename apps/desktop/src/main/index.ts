@@ -1670,8 +1670,8 @@ function registerIpc(): void {
   handle(IPC_CHANNELS.pinSession, (id, pinned) =>
     requireEngine().pinSession(String(id), Boolean(pinned)),
   );
-  handle(IPC_CHANNELS.answerAgentQuestion, (approvalId, answers) =>
-    requireEngine().answerAgentQuestion(String(approvalId), answers),
+  handle(IPC_CHANNELS.answerAgentQuestion, (approvalId, answers, extras) =>
+    requireEngine().answerAgentQuestion(String(approvalId), answers, extras && typeof extras === "object" ? extras : undefined),
   );
   handle(IPC_CHANNELS.reorderProjects, (orderedIds) =>
     requireEngine().reorderProjects(Array.isArray(orderedIds) ? orderedIds.map(String) : []),

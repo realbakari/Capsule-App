@@ -793,7 +793,7 @@ private struct SkillSuggestions: View {
 }
 
 /// A photo or file on its way to the computer, then ready to send.
-struct PendingAttachment: Identifiable {
+struct PendingAttachment: Identifiable, Equatable {
     let id = UUID()
     let name: String
     let mimeType: String
@@ -837,7 +837,7 @@ extension [PendingAttachment] {
     var blockStarting: Bool { contains { $0.reading || $0.error != nil } }
 }
 
-private struct PendingStrip: View {
+struct PendingStrip: View {
     @Binding var items: [PendingAttachment]
     let retry: (PendingAttachment) -> Void
 

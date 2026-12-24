@@ -395,8 +395,8 @@ const api = {
   deleteTag: (tag: string): Promise<number> => ipcRenderer.invoke(IPC_CHANNELS.deleteTag, tag),
   keepSession: (id: string): Promise<import("@capsule/shared").Session> => ipcRenderer.invoke(IPC_CHANNELS.keepSession, id),
   listGithubIssues: (projectId: string): Promise<{ items?: import("@capsule/shared").GithubIssue[]; error?: string }> => ipcRenderer.invoke(IPC_CHANNELS.listGithubIssues, projectId),
-  answerAgentQuestion: (approvalId: string, answers: import("@capsule/shared").AgentQuestionAnswers): Promise<void> =>
-    ipcRenderer.invoke(IPC_CHANNELS.answerAgentQuestion, approvalId, answers),
+  answerAgentQuestion: (approvalId: string, answers: import("@capsule/shared").AgentQuestionAnswers, extras?: import("@capsule/shared").AgentQuestionExtras): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.answerAgentQuestion, approvalId, answers, extras),
   reorderProjects: (orderedIds: string[]) => ipcRenderer.invoke(IPC_CHANNELS.reorderProjects, orderedIds),
   triageSession: (id: string, action: import("@capsule/shared").ThreadTriageAction): Promise<import("@capsule/shared").Session> =>
     ipcRenderer.invoke(IPC_CHANNELS.triageSession, id, action),

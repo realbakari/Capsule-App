@@ -412,6 +412,13 @@ appears, so a double click never answers a request you have not read. An
 unfinished answer is kept if you look at another conversation, and picking a
 choice keeps what you typed: click it to answer with it instead.
 
+Show an agent what you mean by attaching files to an answer: paste a screenshot,
+drop files on the card, or use the paperclip beside your own answer. They go with
+a choice or with typed text, or answer on their own, up to eight in all. The agent
+is given each file's location and may read that file without asking again. An
+answer marked secret, and a question that takes only its own choices, carry no
+files. Attach files from the desktop app or the iPhone app, not from a browser.
+
 A card starts with what will happen, such as "Run `npm test` in weather-app", then
 says which agent asks and why. A card turns red when the request deletes files,
 runs as administrator, discards Git work, sends work out or writes outside the

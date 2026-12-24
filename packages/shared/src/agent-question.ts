@@ -1,3 +1,4 @@
+import type { MessageAttachment } from "./types.js";
 import { sanitizeUntrusted } from "./untrusted.js";
 
 /**
@@ -29,6 +30,15 @@ export interface AgentQuestion {
 
 /** Question id to the chosen labels and any free text, in order. */
 export type AgentQuestionAnswers = Record<string, string[]>;
+
+/** Question id to the files attached to its answer. */
+export type AgentQuestionFiles = Record<string, MessageAttachment[]>;
+
+/** What goes with the answers, and the conversation it was attached in. */
+export interface AgentQuestionExtras { sessionId: string; files: AgentQuestionFiles }
+
+/** Files one reply may carry, across all its questions. */
+export const MAX_ANSWER_FILES = 8;
 
 const MAX_QUESTIONS = 8;
 const MAX_OPTIONS = 12;
@@ -94,22 +104,53 @@ export function readRequestQuestions(params: unknown): AgentQuestion[] {
 /**
  * Checks answers against the questions they answer. Every question needs an
  * answer; a choice must be one that was offered unless free text is allowed;
- * a single-choice question takes one.
+ * a single-choice question takes one. Files answer a question on their own.
  */
-export function validateQuestionAnswers(questions: readonly AgentQuestion[], answers: unknown): AgentQuestionAnswers {
+export function validateQuestionAnswers(questions: readonly AgentQuestion[], answers: unknown, files: AgentQuestionFiles = {}): AgentQuestionAnswers {
   const input = (answers ?? {}) as Record<string, unknown>;
   const out: AgentQuestionAnswers = {};
   for (const question of questions) {
     const given = input[question.id];
     if (!Array.isArray(given)) throw new Error(`Answer “${question.header ?? question.question}”.`);
     const values = given.filter((value): value is string => typeof value === "string").map((value) => value.trim()).filter(Boolean).slice(0, MAX_OPTIONS + 1);
-    if (values.length === 0) throw new Error(`Answer “${question.header ?? question.question}”.`);
+    if (values.length === 0 && !files[question.id]?.length) throw new Error(`Answer “${question.header ?? question.question}”.`);
     if (!question.multiSelect && values.length > 1) throw new Error(`“${question.header ?? question.question}” takes one answer.`);
     const offered = new Set(question.options.map((option) => option.label));
     if (!question.allowOther && values.some((value) => !offered.has(value))) throw new Error("Choose one of the offered answers.");
     out[question.id] = values.map((value) => value.slice(0, 4_000));
   }
   return out;
+}
+
+/**
+ * The files as a person attached them, against the questions asked. A secret
+ * takes none: its answer is never written down, and a file's name would be.
+ */
+export function readQuestionFiles(questions: readonly AgentQuestion[], value: unknown): AgentQuestionFiles {
+  if (value === undefined || value === null) return {};
+  if (typeof value !== "object" || Array.isArray(value)) throw new Error("Those files couldn't be sent. Attach them again.");
+  const out: AgentQuestionFiles = {};
+  let count = 0;
+  for (const [id, given] of Object.entries(value)) {
+    const question = questions.find((item) => item.id === id);
+    if (!question || !Array.isArray(given)) throw new Error("Those files couldn't be sent. Attach them again.");
+    if (!given.length) continue;
+    if (question.secret) throw new Error("A secret answer can't carry files.");
+    count += given.length;
+    if (count > MAX_ANSWER_FILES) throw new Error(`An answer can carry up to ${MAX_ANSWER_FILES} files.`);
+    out[id] = given.map((item) => {
+      const file = item as Partial<MessageAttachment> | null;
+      if (typeof file?.path !== "string" || typeof file.name !== "string") throw new Error("Those files couldn't be sent. Attach them again.");
+      return { name: file.name, path: file.path, size: 0 };
+    });
+  }
+  return out;
+}
+
+/** The answers as the agent hears them. No agent takes files in an answer, so each is named with where to read it. */
+export function answersWithFiles(answers: AgentQuestionAnswers, files: AgentQuestionFiles): AgentQuestionAnswers {
+  return Object.fromEntries(Object.entries(answers).map(([id, values]) => [id, [...values,
+    ...(files[id] ?? []).map((file) => `Attached ${file.mimeType?.startsWith("image/") ? "image" : "file"} ${JSON.stringify(file.name)}: ${JSON.stringify(file.path)}`)]]));
 }
 
 /** The tool form: question text to the answer, several choices joined by a comma. */

@@ -20,6 +20,8 @@ const SESSION_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 type Turn = {
   uuid: string; resolve(value: { stopReason?: string }): void; reject(error: Error): void;
   finished: Promise<void>; settle(): void; cancelling: boolean; hasText: boolean;
+  /** Files the person attached to an answer this turn. */
+  handed: Set<string>;
   /** Claude asked to leave plan mode; its plan is the reply and the turn ends there. */
   planned?: boolean;
   /** The latest root request: its prompt plus reply is what the context window holds now. */
@@ -201,7 +203,7 @@ export class DirectClaudeSession implements DirectAgentSession {
       let settle!: () => void;
       const finished = new Promise<void>((done) => { settle = done; });
       const uuid = randomUUID();
-      this.turn = { uuid, resolve, reject, finished, settle, cancelling: false, hasText: false, clears: CLEARS.test(typeof input === "string" ? input : input.find((block) => block.type === "text")?.text ?? "") };
+      this.turn = { uuid, resolve, reject, finished, settle, cancelling: false, hasText: false, handed: new Set(), clears: CLEARS.test(typeof input === "string" ? input : input.find((block) => block.type === "text")?.text ?? "") };
       try { this.input.push({ type: "user", uuid, session_id: this.nativeId, parent_tool_use_id: null, origin: { kind: "human" }, message: { role: "user", content } }); }
       catch (error) { this.finish(error instanceof Error ? error : new Error(String(error))); }
     });
@@ -380,7 +382,7 @@ export class DirectClaudeSession implements DirectAgentSession {
     const outcome = new Promise<{ stopReason?: string }>((done, fail) => { resolve = done; reject = fail; });
     const finished = new Promise<void>((done) => { settle = done; });
     this.streamed.clear(); this.tools.clear(); this.streamId = undefined;
-    const turn: Turn = { uuid: randomUUID(), resolve, reject, finished, settle, cancelling: false, hasText: false, wake: true };
+    const turn: Turn = { uuid: randomUUID(), resolve, reject, finished, settle, cancelling: false, hasText: false, handed: new Set(), wake: true };
     this.turn = turn;
     if (!this.emitter.emit("wake", { finished: outcome, ...(this.wakeDetail ? { detail: this.wakeDetail } : {}) })) outcome.catch(() => undefined);
     this.wakeDetail = undefined;
@@ -413,6 +415,8 @@ export class DirectClaudeSession implements DirectAgentSession {
     // Claude asks only while it runs a turn, even one it started itself.
     if (!this.turn && !this.closed && !options.signal.aborted) this.wake();
     if (!this.turn || this.turn.cancelling || this.closed || options.signal.aborted || this.approvals.size >= 64) return Promise.resolve({ behavior: "deny", message: "No active user turn can approve this action.", interrupt: true });
+    // A file attached to an answer was handed over to be read. Only that file, only to read, only this turn.
+    if (name === "Read" && typeof input.file_path === "string" && this.turn.handed.has(input.file_path)) return Promise.resolve({ behavior: "allow", updatedInput: input });
     if (name === EXIT_PLAN && this.mode === "plan") {
       // Capsule owns the handoff: the plan is the reply, and Act is the user's next turn.
       const plan = input && typeof input === "object" && "plan" in input && typeof input.plan === "string" ? input.plan.trim() : "";
@@ -439,8 +443,9 @@ export class DirectClaudeSession implements DirectAgentSession {
             if (answered) return; answered = true; this.approvals.delete(cancel); options.signal.removeEventListener("abort", cancel); settle();
             resolve({ behavior: "deny", message: "The user chose not to answer. Continue with your best judgement, or ask again in your reply." });
           },
-          answer: (answers: AgentQuestionAnswers) => {
+          answer: (answers: AgentQuestionAnswers, files: readonly string[] = []) => {
             if (answered) return; answered = true; this.approvals.delete(cancel); options.signal.removeEventListener("abort", cancel); settle();
+            for (const file of files) this.turn?.handed.add(file);
             resolve({ behavior: "allow", updatedInput: { ...input, answers: toolAnswerPayload(questions, answers) } });
           },
         });

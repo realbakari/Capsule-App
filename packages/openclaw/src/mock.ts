@@ -159,7 +159,8 @@ export class MockAgentRuntime implements AgentRuntime {
     approval.status = "approved_once";
     approval.resolvedAt = nowIso();
     this.emit(approval.runId, "approval.resolved", "Question answered", { status: "running" });
-    const chosen = Object.values(answers).map((values) => values.join(", ")).join("; ");
+    const chosen = Object.values(answers).map((values) => values
+      .map((value) => value.replace(/^Attached (image|file) ("(?:[^"\\]|\\.)*"): .*$/u, "the attached $1 $2")).join(", ")).join("; ");
     await this.finishSuccess(approval.runId, `Going with ${chosen}.`);
   }
 

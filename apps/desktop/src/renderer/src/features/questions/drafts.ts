@@ -1,5 +1,7 @@
-/** What a person has picked or typed so far, by question. */
-export interface QuestionDraft { picked: string[]; other: string }
+import type { MessageAttachment } from "@capsule/shared";
+
+/** What a person has picked, typed or attached so far, by question. */
+export interface QuestionDraft { picked: string[]; other: string; files?: MessageAttachment[] }
 export interface QuestionProgress { index: number; drafts: Record<string, QuestionDraft> }
 
 /* Kept in memory for as long as the request waits, so looking at another

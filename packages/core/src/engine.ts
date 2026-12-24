@@ -262,7 +262,10 @@ import {
   type RunEvent,
   type Session,
   type ThreadTriageAction,
+  answersWithFiles,
+  readQuestionFiles,
   validateQuestionAnswers,
+  type AgentQuestionFiles,
   type AgentQuestion,
   type AgentQuestionAnswers,
   type Skill,
@@ -493,7 +496,7 @@ export class CapsuleEngine {
   private userApprovedTools = new Set<string>();
   /** Why a thread's saved agent session could not be resumed, for its next turn to say so. */
   private readonly resumeFallbacks = new Map<string, string>();
-  private directApprovals = new Map<string, { runId: string; canApproveOnce?: boolean; allow: () => void; deny: () => void; cancel: () => void; answer?: (answers: AgentQuestionAnswers) => void }>();
+  private directApprovals = new Map<string, { runId: string; canApproveOnce?: boolean; allow: () => void; deny: () => void; cancel: () => void; answer?: (answers: AgentQuestionAnswers, files?: readonly string[]) => void }>();
   private admittingSessions = new Set<string>();
   /** Gateway sessions Capsule put in the agent's plan mode; an Act turn switches them back. */
   private gatewayPlanSessions = new Set<string>();
@@ -3684,13 +3687,18 @@ export class CapsuleEngine {
    * against the questions it sent and go back in the agent's own form; they
    * are not written to the transcript, so a secret stays out of history.
    */
-  async answerAgentQuestion(approvalId: string, answers: unknown): Promise<void> {
+  async answerAgentQuestion(approvalId: string, answers: unknown, extras?: { sessionId?: unknown; files?: unknown }): Promise<void> {
     const approval = this.repos.listApprovals("pending").find((item) => item.id === approvalId);
     const direct = this.directApprovals.get(approvalId);
     const questions = approval?.details?.questions;
     if (!approval) throw new Error("That question is no longer waiting for an answer.");
     if (!questions?.length) throw new Error("This request is not a question.");
-    const valid = validateQuestionAnswers(questions, answers);
+    // Everything is checked before the question is marked answered, so a missing file leaves the card as it was.
+    const files = readQuestionFiles(questions, extras?.files);
+    if (Object.keys(files).length && extras?.sessionId !== this.repos.getRun(approval.runId)?.sessionId) throw new Error("Those files belong to another conversation. Attach them again.");
+    for (const [id, given] of Object.entries(files)) files[id] = this.validateAttachments(given);
+    const valid = validateQuestionAnswers(questions, answers, files);
+    const sent = answersWithFiles(valid, files);
     if (!direct) {
       // Only the mock runtime asks questions off the direct route; the Gateway does not carry them.
       if (!this.runtime.answerQuestion) throw new Error("Capsule can't send answers to this agent. Choose Don't answer, then reply in a message.");
@@ -3698,8 +3706,8 @@ export class CapsuleEngine {
       approval.resolvedAt = nowIso();
       this.repos.updateApproval(approval);
       this.events.emit("approval", approval);
-      await this.runtime.answerQuestion(approvalId, valid);
-      this.recordAnswers(approval.runId, questions, valid);
+      await this.runtime.answerQuestion(approvalId, sent);
+      this.recordAnswers(approval.runId, questions, valid, files);
       return;
     }
     if (!direct.answer) throw new Error("This request is not a question.");
@@ -3707,9 +3715,9 @@ export class CapsuleEngine {
     approval.resolvedAt = nowIso();
     this.repos.updateApproval(approval);
     this.directApprovals.delete(approvalId);
-    direct.answer(valid);
+    direct.answer(sent, Object.values(files).flat().map((file) => file.path));
     const run = this.requireRun(direct.runId);
-    this.recordAnswers(run.id, questions, valid);
+    this.recordAnswers(run.id, questions, valid, files);
     if (!run.completedAt && !this.repos.listApprovals("pending").some((item) => item.runId === run.id)) {
       run.status = "running";
       this.repos.updateRun(run);
@@ -3719,9 +3727,10 @@ export class CapsuleEngine {
   }
 
   /** Answers stay in the turn's record, except a secret's, which is never written down. */
-  private recordAnswers(runId: string, questions: readonly AgentQuestion[], valid: AgentQuestionAnswers): void {
+  private recordAnswers(runId: string, questions: readonly AgentQuestion[], valid: AgentQuestionAnswers, files: AgentQuestionFiles): void {
     this.appendEvent(runId, "question.answered", `Answered ${questions.length === 1 ? "a question" : `${questions.length} questions`}`, {
-      questions: questions.map((question) => ({ question: question.question, answer: question.secret ? "(hidden)" : valid[question.id]?.join(", ") ?? "" })),
+      questions: questions.map((question) => ({ question: question.question, answer: question.secret ? "(hidden)" : valid[question.id]?.join(", ") ?? "",
+        ...(files[question.id]?.length ? { files: files[question.id] } : {}) })),
     });
   }
 

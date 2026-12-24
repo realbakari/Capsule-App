@@ -9303,7 +9303,8 @@ details[open] > summary > .pr-disclosure-caret { transform: none; }
   max-width: 9rem;
   object-fit: cover;
 }
-.composer-attachment--image > button {
+/* The remove mark, on the picture. The picture is a button too, and keeps its own size. */
+.composer-attachment--image > button:not(.composer-attachment-open) {
   position: absolute;
   top: 0.2rem;
   right: 0.2rem;
@@ -9317,7 +9318,7 @@ details[open] > summary > .pr-disclosure-caret { transform: none; }
   color: #fff;
   cursor: pointer;
 }
-.composer-attachment--image > button:hover { background: rgb(0 0 0 / 0.75); }
+.composer-attachment--image > button:not(.composer-attachment-open):hover { background: rgb(0 0 0 / 0.75); }
 
 /* The qualifier is secondary to the count it corrects. */
 .changed-files-scope { color: var(--text-faint); font-weight: 400; }
@@ -10489,5 +10490,5 @@ div.session-details-row { min-height: var(--control-h-md); margin: 0; }
 .thread-find-count, .composer-branch-changes, .pr-diff-stat, .file-diff-chip, .context-card-stat, .run-summary-duration, .usage-tile-value { font-variant-numeric: tabular-nums; }
 
 /* A small remove button keeps its size and gains a wider place to press. */
-:is(.composer-attachment button:not(.composer-attachment-open), .tag-chip-remove) { position: relative; }
+:is(.composer-attachment:not(.composer-attachment--image) button, .tag-chip-remove) { position: relative; }
 :is(.composer-attachment button:not(.composer-attachment-open), .tag-chip-remove)::after { content: ""; position: absolute; inset: -0.25rem; }

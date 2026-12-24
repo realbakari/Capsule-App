@@ -543,7 +543,7 @@ export async function startRemoteServer(
  * The remote protocol revision. Bump it when a paired client needs to know
  * the computer behaves differently (a new required field, a changed reply).
  */
-export const REMOTE_PROTOCOL = 1;
+export const REMOTE_PROTOCOL = 2;
 
 /** The longest delay setTimeout accepts (2^31 − 1 ms). */
 const MAX_TIMER_MS = 2_147_483_647;

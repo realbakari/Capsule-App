@@ -285,3 +285,24 @@ it("counts the background tasks Claude lists between turns", async () => {
     expect(f.session.backgroundTasks).toBe(0);
   } finally { await f.cleanup(); }
 });
+
+it("reads a file attached to an answer without asking again, and only that file", async () => {
+  const f = setup("question");
+  try {
+    await f.session.start();
+    const permission = vi.fn();
+    f.session.on("permission", permission);
+    const turn = f.session.prompt("Choose");
+    await vi.waitFor(() => expect(permission).toHaveBeenCalledTimes(1));
+    permission.mock.calls[0]![0].answer({ q0: ["Grid", 'Attached image "shot.png": "/shots/shot.png"'] }, ["/shots/shot.png"]);
+    // The read went through on its own; writing it, and reading its neighbour, still ask.
+    for (const [at, title] of [[1, "Allow Write?"], [2, "Allow Read?"]] as const) {
+      await vi.waitFor(() => expect(permission).toHaveBeenCalledTimes(at + 1));
+      expect(permission.mock.calls[at]![0].title).toBe(title);
+      permission.mock.calls[at]![0].deny();
+    }
+    await turn.catch(() => undefined);
+    expect(f.wire()).toContain('Grid, Attached image');
+  } finally { await f.cleanup(); }
+});
+

@@ -53,7 +53,9 @@
 .question-mark.radio { border-radius: var(--radius-full); }
 .question-mark.check { border-radius: var(--radius-xs); }
 .question-option.selected .question-mark { border-color: var(--accent); background: var(--accent); box-shadow: inset 0 0 0 2px var(--bg); }
-.question-other { height: var(--control-h-md); }
+.question-own { display: flex; align-items: center; gap: 0.25rem; }
+.question-other { flex: 1; min-width: 0; height: var(--control-h-md); }
+.question-files { padding: 0; margin: 0; }
 .question-other.is-set-aside { color: var(--text-muted); }
 .question-error { margin: 0; color: var(--red); font-size: var(--text-xs); }
 .question-note { margin: 0; color: var(--text-muted); font-size: var(--text-xs); }
