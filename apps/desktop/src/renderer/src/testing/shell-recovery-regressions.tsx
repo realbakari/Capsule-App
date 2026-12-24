@@ -301,8 +301,10 @@ async function layers(host: HTMLElement, failures: string[]) {
         assert(!menu(), "the menu stayed after its trigger scrolled away");
       }],
       ["Closing a menu", async () => {
-        document.getElementById("shell-near")!.scrollTop = 0;
+        // The scroll is reported a frame later. Arriving after the menu opened, it closes it, as a scroll should.
+        document.getElementById("shell-near")!.scrollTop = 0; await settle(); await settle();
         if (!menu()) await openMenu();
+        assert(menu(), "the menu closed before Escape was pressed");
         press(document.activeElement!, "Escape"); await settle();
         assert(document.activeElement === opener, "Escape in a menu did not return focus to what opened it");
       }],
