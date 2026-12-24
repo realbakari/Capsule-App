@@ -29,7 +29,8 @@
 .review-files-fold[open] { margin-bottom: 0.5rem; }
 .review-foot {
   position: sticky;
-  bottom: 0;
+  /* Past the pane's padding, so no code shows under it. */
+  bottom: -0.85rem;
   z-index: var(--z-sticky);
   margin: 0.85rem -0.85rem -0.85rem;
   padding: 0.65rem 0.85rem;
