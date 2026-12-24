@@ -8,3 +8,4 @@
 @media (prefers-reduced-motion: reduce) {
   .queued-prompt-move { transition: none; }
 }
+.queued-prompts > .queued-prompts-all { height: 1.375rem; margin-top: 0.25rem; padding: 0 0.5rem; border-color: transparent; color: var(--text-muted); font-size: var(--text-xs); }

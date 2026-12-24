@@ -53,6 +53,8 @@ export function QuoteSelection({ scroller }: { scroller: RefObject<HTMLDivElemen
   const [note, setNote] = useState<string>();
   const noting = useRef(false);
   noting.current = note !== undefined;
+  const shown = useRef(false);
+  shown.current = Boolean(picked);
 
   useEffect(() => {
     const root = scroller.current;
@@ -62,13 +64,29 @@ export function QuoteSelection({ scroller }: { scroller: RefObject<HTMLDivElemen
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => { if (!noting.current) setPicked(readSelection(root)); });
     };
-    const clear = () => { if (!noting.current) setPicked(undefined); };
+    /* Scrolling moves the text, so the toolbar moves with it, and goes once the text is out of view. */
+    const follow = () => {
+      if (noting.current) return;
+      const next = readSelection(root);
+      const box = root.getBoundingClientRect();
+      setPicked(next && next.top > box.top && next.top < box.bottom ? next : undefined);
+    };
+    /* Escape puts the toolbar away first; the next one reaches the conversation. */
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || noting.current || !shown.current) return;
+      event.preventDefault();
+      event.stopPropagation();
+      document.getSelection()?.removeAllRanges();
+      setPicked(undefined);
+    };
     document.addEventListener("selectionchange", update);
-    root.addEventListener("scroll", clear, { passive: true });
+    root.addEventListener("scroll", follow, { passive: true });
+    document.addEventListener("keydown", escape, true);
     return () => {
       cancelAnimationFrame(frame);
       document.removeEventListener("selectionchange", update);
-      root.removeEventListener("scroll", clear);
+      root.removeEventListener("scroll", follow);
+      document.removeEventListener("keydown", escape, true);
     };
   }, [scroller]);
 

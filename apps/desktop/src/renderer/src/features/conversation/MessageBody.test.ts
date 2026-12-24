@@ -11,7 +11,7 @@ describe("chat markdown", () => {
     }));
     expect(html).toContain("<mark>Hello @Alex.</mark>");
     expect(html).toContain("<code>@Alex</code>");
-    expect(html).toContain('href="https://example.test/">@Alex</a>');
+    expect(html).toContain('href="https://example.test/" title="https://example.test/">@Alex</a>');
     expect(html).not.toContain("<mark>@Alex</mark>");
   });
   it("keeps long unmatched markers literal and renders many emphasis spans without recursive tails", () => {
@@ -26,7 +26,7 @@ describe("chat markdown", () => {
     const html = renderToStaticMarkup(createElement(MarkdownBody, {
       content: "[`src/main.ts`](https://example.test/source)", onOpenFile() {},
     }));
-    expect(html).toContain('<a href="https://example.test/source">');
+    expect(html).toContain('<a href="https://example.test/source" title="https://example.test/source">');
     expect(html).toContain('class="file-chip"');
     expect(html).not.toContain('role="button"');
   });

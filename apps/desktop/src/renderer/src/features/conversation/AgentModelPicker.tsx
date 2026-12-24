@@ -25,6 +25,8 @@ export function AgentModelPicker(props: {
   onAgent: (id: string) => void; onModel: (id: string) => void;
   loading?: boolean; error?: string; onRetry?: () => void;
   onManage?: () => void; onOpenChange?: (open: boolean) => void; disabled?: boolean;
+  /** Said at the top of the list while it cannot be changed, so grey rows are not a puzzle. */
+  disabledReason?: string;
   /** Favorite keys from settings; without a toggle the stars are read-only. */
   favorites?: readonly string[]; onToggleFavorite?: (modelId: string) => void;
   /** The models saved for Plan and Act with this agent. */
@@ -151,6 +153,7 @@ export function AgentModelPicker(props: {
         <section className="agent-model-list" aria-label={`${agent?.name ?? "Agent"} models`}>
           <header className="agent-model-search" hidden={noModels}><SearchIcon size={14} /><input ref={search} aria-label={choosingHarness ? "Search agents" : "Search models"} placeholder={choosingHarness ? "Search agents…" : "Search models…"} value={query} onChange={(event) => setQuery(event.target.value)} /></header>
           <div className="agent-model-rows">
+          {props.disabled && props.disabledReason ? <small className="agent-model-note">{props.disabledReason}</small> : null}
           {choosingHarness ? <>
             {props.onProfile && props.profiles?.some((profile) => `${profile.name} ${profile.description ?? ""}`.toLowerCase().includes(needle)) && <>
               <p className="agent-model-heading">Profiles</p>

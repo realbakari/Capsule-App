@@ -680,7 +680,7 @@ export function Conversation() {
           </button>
         </div>
       )}
-      {api.isDesktop !== false && <QuoteSelection scroller={scroller} />}
+      {api.isDesktop !== false && <QuoteSelection key={session?.id ?? "new"} scroller={scroller} />}
       <TrustNotice />
       {threadFind && <ThreadFind key={`${threadFindMessage ?? ""}:${threadFindQuery}`} initialQuery={threadFindQuery} initialMessage={threadFindMessage} turns={turns} scroller={scroller} onReveal={revealMatch} onClose={() => setThreadFind(false)} />}
       <div
@@ -925,12 +925,12 @@ export function Conversation() {
           ) : failure && failureKey ? (
             <div className="thread-error" role="status">
               <AlertTriangleIcon size={13} aria-hidden />
-              {/* Long errors clamp to three lines; a click shows the whole text in place. */}
-              <span className={`thread-error-text${errorExpanded ? " expanded" : ""}`} role="button" tabIndex={0}
-                aria-expanded={errorExpanded} onClick={() => toggleError()}
-                onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggleError(); } }}>
-                {failure}
-              </span>
+              {/* Long errors clamp to three lines, with the rest a click away. The text itself stays selectable. */}
+              <span className={`thread-error-text${errorExpanded ? " expanded" : ""}`}>{failure}</span>
+              {(failure.length > 240 || failure.split("\n").length > 3) && (
+                <button type="button" className="chip" aria-expanded={errorExpanded} onClick={() => toggleError()}>{errorExpanded ? "Show less" : "Show more"}</button>
+              )}
+              <CopyButton text={failure} label="Copy error" />
               {failedRun?.signIn && !readOnlyViewer && (
                 <button type="button" className="chip" onClick={() => setView("runtimes")}>Open Agents</button>
               )}

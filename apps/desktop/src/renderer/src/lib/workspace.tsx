@@ -2131,6 +2131,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     return prepareAttachments(unique.length, async () => unique);
   }
 
+  const attachNotice = useRef<string | undefined>(undefined);
   /** Reserve slots before clipboard writes or validation can yield. */
   async function prepareAttachments(count: number, resolvePaths: () => Promise<string[]>, context?: MessageAttachment["context"]) {
     if (!draftScopes.isCurrent(draftScope) || !count) return false;
@@ -2145,12 +2146,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     try {
       const paths = await resolvePaths();
       if (!paths?.length) return false;
-      const validated: MessageAttachment[] = await api.validateAttachments(
-        paths.map((filePath) => ({
-          name: folderBasename(filePath) ?? filePath,
-          path: filePath,
-        })),
-      );
+      const files = paths.map((filePath) => ({ name: folderBasename(filePath) ?? filePath, path: filePath }));
+      let validated: MessageAttachment[];
+      let refused: string[] = [];
+      try { validated = await api.validateAttachments(files); }
+      catch (error) {
+        if (files.length === 1) throw error;
+        /* One of them cannot be attached. Ask again one at a time, so it does not cost the others. */
+        const checks = await Promise.allSettled(files.map((file) => api.validateAttachments([file]) as Promise<MessageAttachment[]>));
+        validated = checks.flatMap((check) => check.status === "fulfilled" ? check.value : []);
+        refused = checks.flatMap((check) => check.status === "rejected" ? [formatUserError(check.reason)] : []);
+        if (!validated.length) throw new Error(refused.join("\n"));
+      }
       if (!draftScopes.isCurrent(draftScope)) return false;
       const existing = new Set(attachmentState.current.value.map((item) => item.path));
       const over = new Set([...existing, ...validated.map((item) => item.path)]).size - MAX_ATTACHMENTS;
@@ -2160,10 +2167,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         for (const item of validated) byPath.set(item.path, context ? { ...item, context } : item);
         return [...byPath.values()];
       });
-      setNotice(undefined);
+      // Only an earlier attachment problem is over; any other notice still stands.
+      const earlier = attachNotice.current;
+      attachNotice.current = refused.length ? refused.join("\n") : undefined;
+      setNotice((current) => attachNotice.current ?? (current === earlier ? undefined : current));
       return true;
     } catch (error) {
-      setNotice(formatUserError(error));
+      attachNotice.current = formatUserError(error);
+      setNotice(attachNotice.current);
       return false;
     } finally {
       const remaining = Math.max(0, (attachmentReservations.get(draftScope) ?? count) - count);

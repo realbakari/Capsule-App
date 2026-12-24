@@ -487,12 +487,13 @@ File paths with spaces are preserved. Search failures and empty results are
 labelled, and an older search cannot replace a newer result. Files selected here
 use the same validation and removable chips as the paperclip.
 
-Choose the paperclip or drop files onto the composer. Text dragged onto the
+Choose the paperclip or drop files anywhere on the conversation. Text dragged onto the
 composer is inserted where you drop it, not attached. Selected files appear as
 removable chips before you send and as openable attachments in the timeline.
 Click an attached picture to see it full size. A folder dropped from inside the
 project becomes a mention of that folder.
-An attachment-only message is allowed.
+An attachment-only message is allowed. If one of several files cannot be attached, the others still are, and
+Capsule says which was left out and why.
 
 On the direct route, compatible agents receive image bytes as native image
 prompts and other files as embedded text or binary resources. Which files work
@@ -583,6 +584,8 @@ whatever you were writing before. If the message goes out before you save,
 your edit stays in the composer as a new message and the earlier draft is kept
 in Stash. Opening another conversation, editing another queued message, or
 removing the one you are editing also keeps your edit in Stash. A message sent while the agent is still starting joins the queue too.
+
+A queue of more than four shows the first three, with **Show all** for the rest.
 
 When a turn is stopped, fails or hits a usage limit, the queue waits instead of
 sending the next message on its own, and says why ("Paused after the turn was

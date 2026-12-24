@@ -59,7 +59,8 @@ function WebLink({ href, title, children, actions }: {
       : <>{children}</>;
   }
   const { onOpenLink, onLinkMenu } = actions;
-  return <a href={safeHref} title={title}
+  /* The address shows before the click: a link's words can say anything. */
+  return <a href={safeHref} title={title || safeHref}
     onClick={(event) => {
       event.preventDefault();
       // Option-click skips the browser panel for the system browser.

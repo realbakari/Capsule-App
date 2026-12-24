@@ -131,6 +131,9 @@ const SWAP_SETTLE_MS = 500;
 /** How soon after an Escape that closed something another Escape is still read as dismissing. */
 const ESCAPE_SETTLE_MS = 600;
 
+/** A drag or drop, from React or from the page. */
+type Dropped = { dataTransfer: DataTransfer; preventDefault: () => void };
+
 export function Composer({
   awayFromLatest = false,
 }: {
@@ -781,25 +784,80 @@ export function Composer({
     return () => window.removeEventListener(KEY_COMMAND_EVENT, onKey);
   }, []);
 
+  function dragOver(event: Dropped) {
+    if (carriesFileRow(event.dataTransfer.types)) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+      setDropping(true);
+      return;
+    }
+    // Only files attach. Dragged text is left to the field, which inserts it where it lands.
+    if (!Array.from(event.dataTransfer.types).includes("Files")) return;
+    event.preventDefault();
+    setDropping(true);
+  }
+
+  function dropFiles(event: Dropped) {
+    // A row dragged from the Files tree is a mention, the same as its menu's Mention in composer.
+    const row = readFileRowDrag(event.dataTransfer);
+    if (row) {
+      event.preventDefault();
+      setDropping(false);
+      workspace.mentionFile(fileRowMention(row, session?.workingDirectory ?? project?.workingDirectory));
+      textareaRef.current?.focus();
+      return;
+    }
+    setDropping(false);
+    if (!Array.from(event.dataTransfer.types).includes("Files")) return;
+    event.preventDefault();
+    try {
+    // A folder cannot be attached, and one among files would have the whole drop refused.
+    const folders = new Set(Array.from(event.dataTransfer.items).filter((item) => item.kind === "file")
+      .flatMap((item, index) => item.webkitGetAsEntry?.()?.isDirectory ? [index] : []));
+    const paths = Array.from(event.dataTransfer.files)
+      .filter((_, index) => !folders.has(index))
+      .map((file) => api.getPathForFile(file))
+      .filter((filePath): filePath is string => Boolean(filePath));
+    if (paths.length > 0) void attachFiles(paths);
+    const within = Array.from(event.dataTransfer.files).flatMap((file, index) => {
+      const relative = folders.has(index) ? relativeFolder(api.getPathForFile(file), folderPath) : undefined;
+      return relative ? [relative] : [];
+    });
+    // A folder of this project is a mention, the same as one dragged from the Files tree.
+    for (const relative of within) workspace.mentionFile(relative);
+    if (within.length) textareaRef.current?.focus();
+    if (folders.size > within.length) workspace.setNotice(`Folders can’t be attached${paths.length ? ", so only the files were added" : ""}. Type @ to mention a folder in this project.`);
+    } catch (error) { workspace.setNotice(formatUserError(error)); }
+  }
+
+  /* The whole conversation takes a drop, since that is where a dragged file is aimed; the composer shows it is ready. */
+  const drops = useRef({ dragOver, dropFiles });
+  drops.current = { dragOver, dropFiles };
+  useEffect(() => {
+    const page = composerRef.current?.closest<HTMLElement>("section.main");
+    if (!page || readOnlyViewer) return;
+    const outside = (event: DragEvent) => event.dataTransfer && !(event.target as Element | null)?.closest?.(".composer-glass");
+    const over = (event: DragEvent) => { if (outside(event)) drops.current.dragOver(event as Dropped); };
+    const drop = (event: DragEvent) => { if (outside(event)) drops.current.dropFiles(event as Dropped); };
+    const leave = (event: DragEvent) => { if (!page.contains(event.relatedTarget as Node | null)) setDropping(false); };
+    page.addEventListener("dragover", over);
+    page.addEventListener("drop", drop);
+    page.addEventListener("dragleave", leave);
+    return () => {
+      page.removeEventListener("dragover", over);
+      page.removeEventListener("drop", drop);
+      page.removeEventListener("dragleave", leave);
+    };
+  }, [readOnlyViewer]);
+
   return (
     <div ref={composerRef} data-keymap-context="composer" className={`composer composer-dock composer-overlay-corner-masks${busy ? " composer-dock--with-activity" : ""}${resting ? " composer--resting" : ""}`}>
       <ComposerTasks tasks={tasks} running={Boolean(activeRun)} actions={planTasks ? <PlanHandoff compact /> : undefined} />
       <div
         className={`composer-glass${dropping ? " dropping" : ""}${resting ? " composer-glass--resting" : ""}`}
-        aria-expanded={!resting}
-        onDragOver={(event) => {
-          if (carriesFileRow(event.dataTransfer.types)) {
-            event.preventDefault();
-            event.dataTransfer.dropEffect = "copy";
-            setDropping(true);
-            return;
-          }
-          // Only files attach. Dragged text is left to the field, which inserts it where it lands.
-          if (!Array.from(event.dataTransfer.types).includes("Files")) return;
-          event.preventDefault();
-          setDropping(true);
-        }}
-        onDragLeave={() => setDropping(false)}
+        onDragOver={dragOver}
+        /* Moving over a button inside is not leaving. */
+        onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false); }}
         /*
          * A pasted screenshot becomes an attachment.
          *
@@ -855,38 +913,7 @@ export function Composer({
             workspace.setNotice(formatUserError(error));
           }
         }}
-        onDrop={(event) => {
-          // A row dragged from the Files tree is a mention, the same as its menu's Mention in composer.
-          const row = readFileRowDrag(event.dataTransfer);
-          if (row) {
-            event.preventDefault();
-            setDropping(false);
-            workspace.mentionFile(fileRowMention(row, session?.workingDirectory ?? project?.workingDirectory));
-            textareaRef.current?.focus();
-            return;
-          }
-          setDropping(false);
-          if (!Array.from(event.dataTransfer.types).includes("Files")) return;
-          event.preventDefault();
-          try {
-          // A folder cannot be attached, and one among files would have the whole drop refused.
-          const folders = new Set(Array.from(event.dataTransfer.items).filter((item) => item.kind === "file")
-            .flatMap((item, index) => item.webkitGetAsEntry?.()?.isDirectory ? [index] : []));
-          const paths = Array.from(event.dataTransfer.files)
-            .filter((_, index) => !folders.has(index))
-            .map((file) => api.getPathForFile(file))
-            .filter((filePath): filePath is string => Boolean(filePath));
-          if (paths.length > 0) void attachFiles(paths);
-          const within = Array.from(event.dataTransfer.files).flatMap((file, index) => {
-            const relative = folders.has(index) ? relativeFolder(api.getPathForFile(file), folderPath) : undefined;
-            return relative ? [relative] : [];
-          });
-          // A folder of this project is a mention, the same as one dragged from the Files tree.
-          for (const relative of within) workspace.mentionFile(relative);
-          if (within.length) textareaRef.current?.focus();
-          if (folders.size > within.length) workspace.setNotice(`Folders can’t be attached${paths.length ? ", so only the files were added" : ""}. Type @ to mention a folder in this project.`);
-          } catch (error) { workspace.setNotice(formatUserError(error)); }
-        }}
+        onDrop={dropFiles}
       >
         {picker && <div className="composer-context-picker">
           <div className="composer-context-tabs">
@@ -917,6 +944,8 @@ export function Composer({
           onPick={(item) => void applyItem(item)}
           empty={menuOpen ? searchKind === "file" ? fileState : searchKind === "skill" ? "No installed skills match." : searchKind === "issue" ? undefined : "No matching commands." : undefined}
         />}
+        {/* What goes out first sits above what is being typed. */}
+        <QueuedPrompts />
         {skillId && <div className="composer-context-chips">
           <span className="composer-skill-chip" title={skills.find((item) => item.id === skillId)?.description}>
             <span>Skill · {skills.find((item) => item.id === skillId)?.name ?? "Unavailable skill"}</span>
@@ -940,7 +969,7 @@ export function Composer({
           enterKeyHint={returnSends ? "send" : "enter"}
           aria-controls={!picker && menuOpen ? menuId : undefined}
           aria-activedescendant={!picker && items[menuIndex] ? `${menuId}-${menuIndex}` : undefined}
-          placeholder={readOnlyViewer ? "Read only on this device" : nextStep.text ?? composerPlaceholder({ running, steer: steerTurn, started: !newThread })}
+          placeholder={readOnlyViewer ? "Read only on this device" : nextStep.text?.replaceAll("`", "") ?? composerPlaceholder({ running, steer: steerTurn, started: !newThread })}
           onChange={(event) => {
             setDraft(event.target.value);
             setCaret(event.target.selectionStart);
@@ -1176,7 +1205,6 @@ export function Composer({
           <span>Editing queued message</span>
           <button type="button" className="ghost" onClick={() => { workspace.cancelQueuedEdit(); textareaRef.current?.focus(); }}>Cancel</button>
         </div>}
-        <QueuedPrompts />
         <div className="composer-row">
           {/* Attach on the left, with a turn setting beside it only while it differs from the usual. */}
           <div className="composer-tools">
@@ -1203,6 +1231,7 @@ export function Composer({
             {runOn.active ? <RunOnSummary runOn={runOn} /> : <AgentModelPicker agents={agents} harnesses={harnesses} agentId={agentId} liveHarnessId={liveHarnessId}
               models={models} currentModel={currentModel} availability={!harnessLive && models?.availableModels.length ? { state: "available", detail: "Reported by the installed agent." } : capabilities.model}
               disabled={busy || Boolean(activeRun) || api.isDesktop !== true}
+              disabledReason={api.isDesktop !== true ? "Change the agent or model on the computer running Capsule." : busy || activeRun ? "The agent and model can change once this turn finishes." : undefined}
               loading={discovery.loading} error={discovery.error} onRetry={discovery.retry}
               onManage={() => setView("runtimes")} onOpenChange={setModelPickerOpen}
               onAgent={setAgentId} onModel={chooseModel}
@@ -1312,7 +1341,9 @@ export function Composer({
               <MenuSelect
                 ariaLabel="Branch"
                 value={git.branch ?? git.branches[0] ?? ""}
-                options={[...git.branches, ...(git.remoteBranches ?? [])].map((item) => ({ id: item, label: item }))}
+                options={[...git.branches, ...(git.remoteBranches ?? [])].map((item) => ({ id: item, label: item,
+                  disabledReason: git.checkedOutElsewhere?.[item] ? `Checked out in ${git.checkedOutElsewhere[item]}` : undefined }))}
+                search={git.branches.length + (git.remoteBranches?.length ?? 0) > 8 ? { label: "Filter branches", placeholder: "Search branches", empty: "No branch matches." } : undefined}
                 onChange={(id) => void checkoutBranch(id)}
               />
             </span>

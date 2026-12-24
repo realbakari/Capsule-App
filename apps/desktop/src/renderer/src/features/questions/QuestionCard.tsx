@@ -6,6 +6,12 @@ import { useWorkspace } from "../../lib/workspace";
 import { dropQuestionProgress, keepQuestionProgress, pruneQuestionProgress, questionProgress, type QuestionDraft as Draft } from "./drafts";
 import "./questions.css";
 
+/** Agents write file and command names between backticks; show them as code, and everything else as written. */
+function InlineCode({ text }: { text: string }) {
+  return <>{text.split(/(`[^`\n]+`)/).map((part, index) => part.length > 2 && part.startsWith("`") && part.endsWith("`")
+    ? <code key={index}>{part.slice(1, -1)}</code> : part)}</>;
+}
+
 export function answersFromDrafts(questions: readonly AgentQuestion[], drafts: Record<string, Draft>): AgentQuestionAnswers {
   return Object.fromEntries(questions.map((question) => {
     const draft = drafts[question.id] ?? { picked: [], other: "" };
@@ -104,7 +110,7 @@ export function QuestionCard({ approval }: { approval: ApprovalRequest }) {
       aria-labelledby={`question-${approval.id}`}
       onSubmit={(event) => { event.preventDefault(); advance(); }}
       onKeyDown={(event) => {
-        if (event.target instanceof HTMLInputElement || event.metaKey || event.ctrlKey || event.altKey || busy || readOnly) return;
+        if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.metaKey || event.ctrlKey || event.altKey || busy || readOnly) return;
         const options = Array.from(card.current?.querySelectorAll<HTMLElement>("[data-option]") ?? []);
         if (event.key === "Enter") {
           /* Enter continues with what is picked; on a different single choice it picks that one. Space always picks. */
@@ -113,6 +119,14 @@ export function QuestionCard({ approval }: { approval: ApprovalRequest }) {
           if (!question.multiSelect && !draft.picked.includes(question.options[at]!.label)) return;
           event.preventDefault();
           if (!event.repeat) advance();
+          return;
+        }
+        const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+        if (step) {
+          /* Moves without picking, so looking at a choice never answers with it. */
+          const at = options.indexOf(event.target as HTMLElement);
+          const next = options[at < 0 ? (step === 1 ? 0 : options.length - 1) : at + step];
+          if (next) { event.preventDefault(); next.focus({ preventScroll: true }); next.scrollIntoView({ block: "nearest" }); }
           return;
         }
         const pick = Number(event.key) - 1;
@@ -127,7 +141,7 @@ export function QuestionCard({ approval }: { approval: ApprovalRequest }) {
         {questions.length > 1 && <span className="question-progress">Question {index + 1} of {questions.length}</span>}
       </header>
       {question.header && <span className="question-tag">{question.header}</span>}
-      <h3 id={`question-${approval.id}`} className="question-text">{question.question}</h3>
+      <h3 id={`question-${approval.id}`} className="question-text"><InlineCode text={question.question} /></h3>
       {question.options.length > 0 && (
         <div className="question-options" role={question.multiSelect ? "group" : "radiogroup"} aria-labelledby={`question-${approval.id}`}>
           {question.options.map((option, optionIndex) => {
@@ -146,7 +160,7 @@ export function QuestionCard({ approval }: { approval: ApprovalRequest }) {
                 <kbd aria-hidden>{optionIndex + 1}</kbd>
                 <span className="question-option-text">
                   <span className="question-option-label">{option.label}</span>
-                  {option.description && <span className="question-option-description">{option.description}</span>}
+                  {option.description && <span className="question-option-description"><InlineCode text={option.description} /></span>}
                 </span>
                 <span className={`question-mark ${question.multiSelect ? "check" : "radio"}`} aria-hidden />
               </button>
