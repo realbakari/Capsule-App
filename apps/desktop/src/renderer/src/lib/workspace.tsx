@@ -169,6 +169,8 @@ export interface PendingResume {
 export interface ConfirmState {
   title: string;
   detail: string;
+  /** What it covers, one row each: a name, a short value beside it and a command below. */
+  items?: ReadonlyArray<{ name: string; value: string; command?: string }>;
   danger?: boolean;
   confirmLabel?: string;
   onConfirm: () => void;
@@ -323,7 +325,8 @@ export interface WorkspaceValue {
   renameSession: (id: string, title: string) => Promise<boolean>;
   deleteSession: (id: string) => void;
   archiveSession: (id: string) => Promise<void>;
-  restoreSession: (id: string) => Promise<void>;
+  /** Whether it came back. A failure has already been said. */
+  restoreSession: (id: string) => Promise<boolean>;
   openTerminal: () => Promise<void>;
   initializeGit: () => Promise<void>;
   saveProjectActions: (actions: ProjectAction[]) => Promise<{ saved: true } | { saved: false; error: string }>;
@@ -448,6 +451,12 @@ export interface WorkspaceValue {
   gitPull: (mode?: GitPullMode) => Promise<boolean>;
   /** A throttled background fetch; quiet whatever happens. */
   gitFetch: () => Promise<void>;
+  /** Read the status and every open diff again. */
+  reloadGit: () => Promise<void>;
+  /** Moves on whenever files may have changed on disk: a turn ended, a restore, or a refresh. */
+  fileRevision: number;
+  /** Why the last git action failed, with `prefix` ahead of it. Read it right after one returns false. */
+  gitFailure: (prefix?: string) => string | undefined;
   gitCreatePullRequest: (input?: { title?: string; body?: string; }) => Promise<boolean>;
   gitMergePullRequest: (shown?: Pick<NonNullable<GitStatus["pullRequest"]>, "url" | "headCommit">) => Promise<void>;
   gitMergePullRequestStack: (action: GitPullRequestStackAction) => Promise<boolean>;
@@ -1103,6 +1112,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     }
   }, [api, scope, projectId, sessionId, selectionExists]);
 
+  const [fileRevision, setFileRevision] = useState(0);
+  const reloadGit = useCallback(async () => {
+    setFileRevision((value) => value + 1);
+    await loadGit();
+  }, [loadGit]);
+
   /* Remote-tracking refs go stale between pushes; a quiet fetch keeps ahead and behind true. Desktop only: it writes refs. */
   const gitFetch = useCallback(async () => {
     if (!projectId || !selectionExists || api.isDesktop === false || !requests.isCurrent(scope)) return;
@@ -1196,6 +1211,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         if (command === "new-task") void shellCommands.current.createTask();
         if (command === "skills") setView("skills");
         if (command === "about") setAboutOpen(true);
+        if (command === "check-updates") { setAboutOpen(true); void api.checkForUpdates?.().catch(() => undefined); }
         // An older link to the list of requests: open the conversation that has waited longest.
         if (command === "approvals") void shellCommands.current.openWaitingThread();
         /*
@@ -1250,8 +1266,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         ) {
           void refresh();
         }
-        if (command === "git-updated" && projectId) {
+        if ((command === "git-updated" || command === "files-updated") && projectId) {
           void loadGit();
+          setFileRevision((value) => value + 1);
         }
       }),
     ];
@@ -1399,10 +1416,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   useEffect(() => {
     if (!reviewShowing || !projectId || !selectionExists) return;
     void loadGit();
-    const onFocus = () => void loadGit();
+    const onFocus = () => void reloadGit();
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [reviewShowing, projectId, selectionExists, loadGit]);
+  }, [reviewShowing, projectId, selectionExists, loadGit, reloadGit]);
 
   useEffect(() => {
     if (!projectId || !selectionExists) {
@@ -2117,6 +2134,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     return prepareAttachments(unique.length, async () => unique);
   }
 
+  const attachNotice = useRef<string | undefined>(undefined);
   /** Reserve slots before clipboard writes or validation can yield. */
   async function prepareAttachments(count: number, resolvePaths: () => Promise<string[]>, context?: MessageAttachment["context"]) {
     if (!draftScopes.isCurrent(draftScope) || !count) return false;
@@ -2131,12 +2149,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     try {
       const paths = await resolvePaths();
       if (!paths?.length) return false;
-      const validated: MessageAttachment[] = await api.validateAttachments(
-        paths.map((filePath) => ({
-          name: folderBasename(filePath) ?? filePath,
-          path: filePath,
-        })),
-      );
+      const files = paths.map((filePath) => ({ name: folderBasename(filePath) ?? filePath, path: filePath }));
+      let validated: MessageAttachment[];
+      let refused: string[] = [];
+      try { validated = await api.validateAttachments(files); }
+      catch (error) {
+        if (files.length === 1) throw error;
+        /* One of them cannot be attached. Ask again one at a time, so it does not cost the others. */
+        const checks = await Promise.allSettled(files.map((file) => api.validateAttachments([file]) as Promise<MessageAttachment[]>));
+        validated = checks.flatMap((check) => check.status === "fulfilled" ? check.value : []);
+        refused = checks.flatMap((check) => check.status === "rejected" ? [formatUserError(check.reason)] : []);
+        if (!validated.length) throw new Error(refused.join("\n"));
+      }
       if (!draftScopes.isCurrent(draftScope)) return false;
       const existing = new Set(attachmentState.current.value.map((item) => item.path));
       const over = new Set([...existing, ...validated.map((item) => item.path)]).size - MAX_ATTACHMENTS;
@@ -2146,10 +2170,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         for (const item of validated) byPath.set(item.path, context ? { ...item, context } : item);
         return [...byPath.values()];
       });
-      setNotice(undefined);
+      // Only an earlier attachment problem is over; any other notice still stands.
+      const earlier = attachNotice.current;
+      attachNotice.current = refused.length ? refused.join("\n") : undefined;
+      setNotice((current) => attachNotice.current ?? (current === earlier ? undefined : current));
       return true;
     } catch (error) {
-      setNotice(formatUserError(error));
+      attachNotice.current = formatUserError(error);
+      setNotice(attachNotice.current);
       return false;
     } finally {
       const remaining = Math.max(0, (attachmentReservations.get(draftScope) ?? count) - count);
@@ -2426,25 +2454,31 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     archiving.current.add(id);
     try {
       const archived = await api.archiveSession(id);
-      if (currentSelection.current.sessionId === id) setSessionId(undefined);
+      const wasOpen = currentSelection.current.sessionId === id;
+      if (wasOpen) setSessionId(undefined);
       toasts.show({
         key: `archive:${id}`,
         title: `Archived “${archived.title}”`,
-        action: { label: "Undo", undo: true, run: () => restoreSession(id) },
+        action: { label: "Undo", undo: true, run: async () => {
+          if (!(await restoreSession(id))) return;
+          // Back to where they were, unless they have opened something else since.
+          if (wasOpen && !currentSelection.current.sessionId && currentSelection.current.projectId === archived.projectId) selectProject(archived.projectId, id);
+        } },
       });
       await refresh();
     } catch (error) { setNotice(formatUserError(error)); }
     finally { archiving.current.delete(id); }
   }
 
-  async function restoreSession(id: string) {
-    if (restoring.current.has(id)) return;
+  async function restoreSession(id: string): Promise<boolean> {
+    if (restoring.current.has(id)) return false;
     restoring.current.add(id);
     try {
       await api.restoreSession(id);
       toasts.dismissKey(`archive:${id}`);
       await refresh();
-    } catch (error) { setNotice(formatUserError(error)); }
+      return true;
+    } catch (error) { setNotice(formatUserError(error)); return false; }
     finally { restoring.current.delete(id); }
   }
 
@@ -2838,7 +2872,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     document.querySelector<HTMLTextAreaElement>(".composer textarea[aria-label='Message']")?.focus();
   }
 
+  const lastGitFailure = useRef<string | undefined>(undefined);
+  const gitFailure = useCallback((prefix = "") => lastGitFailure.current && `${prefix}${lastGitFailure.current}`, []);
+
   async function performGit(operation: () => Promise<GitStatus>): Promise<boolean> {
+    lastGitFailure.current = undefined;
     if (!requests.isCurrent(scope)) return false;
     const current = requests.capture("git");
     try {
@@ -2849,7 +2887,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       setNotice(undefined);
       return true;
     } catch (error) {
-      if (requests.isCurrent(scope)) setNotice(formatUserError(error));
+      lastGitFailure.current = formatUserError(error);
+      if (requests.isCurrent(scope)) setNotice(lastGitFailure.current);
       return false;
     }
   }
@@ -3355,6 +3394,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       gitPush,
       gitPull,
       gitFetch,
+      reloadGit,
+      fileRevision,
+      gitFailure,
       gitCreatePullRequest,
       gitMergePullRequest,
       gitMergePullRequestStack,

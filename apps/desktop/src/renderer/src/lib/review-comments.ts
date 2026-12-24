@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { KeptMap } from "./kept-map";
 
 /**
  * Notes a reader leaves on diff lines in Review, held per thread until they
@@ -25,16 +26,20 @@ export function sameLine(a: ReviewLine, b: ReviewLine): boolean {
   return a.path === b.path && a.line === b.line && a.side === b.side && a.lineText === b.lineText;
 }
 
-/* Per thread, for this window's life: a note is a draft, not a record. */
-const threads = new Map<string, readonly ReviewComment[]>();
+const isNotes = (value: unknown): value is readonly ReviewComment[] => Array.isArray(value) && value.every((note: Partial<ReviewComment> | null) =>
+  typeof note?.id === "string" && typeof note.path === "string" && typeof note.line === "number" && (note.side === "left" || note.side === "right")
+  && typeof note.lineText === "string" && typeof note.text === "string");
+/* Per thread, kept across a reload: a note is a draft, and drafts are not lost. */
+const threads = new KeptMap<readonly ReviewComment[]>("capsule.reviewNotes", 40, isNotes);
 const listeners = new Set<() => void>();
 const NONE: readonly ReviewComment[] = [];
 /* Notes being written. They live here, not in the editor, which unmounts when its file folds or its page turns. */
-const drafts = new Map<string, readonly ReviewComment[]>();
-let sequence = 0;
+const drafts = new KeptMap<readonly ReviewComment[]>("capsule.reviewNoteDrafts", 40, isNotes);
+/* Starts past any note kept from an earlier window. */
+let sequence = Date.now();
 
-function put(store: Map<string, readonly ReviewComment[]>, thread: string, next: readonly ReviewComment[]): void {
-  if (next.length) store.set(thread, next); else store.delete(thread);
+function put(store: KeptMap<readonly ReviewComment[]>, thread: string, next: readonly ReviewComment[]): void {
+  store.set(thread, next.length ? next : undefined);
   for (const listener of listeners) listener();
 }
 

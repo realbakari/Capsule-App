@@ -5,7 +5,10 @@
 .channels-connection-state h2 { margin: .85rem 0 .4rem; font-size: 1rem; font-weight: 600; line-height: 1.4; letter-spacing: -.015em; }
 .channels-connection-state p { margin: 0; color: var(--text-muted); font-size: var(--text-ui); line-height: 1.5; }
 .channels-connection-state button { margin-top: 1rem; max-width: 100%; white-space: normal; }
-.app.channels-shell > .sidebar { display: none; }
+/* The channel directory takes the sidebar's place. The sign-in screen has no directory, so there the sidebar and its own toggle stay. */
+.app.channels-shell:not(:has(.channels-setup)) > .sidebar { display: none; }
+.app.channels-shell:not(.sidebar-collapsed):has(.channels-setup) .page-header { padding-left: 1rem; }
+.app.channels-shell:not(.sidebar-collapsed):has(.channels-setup) .page-header :is(.sidebar-toggle, .topbar-breadcrumb > .ghost) { display: none; }
 .app.channels-shell.sidebar-collapsed .channel-directory { display: none; }
 .channels-layout { display: flex; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
 .channels-toolbar { display: flex; align-items: center; justify-content: space-between; gap: .75rem; min-width: 0; }
@@ -21,16 +24,17 @@
 /* The app's one field spec: every text, URL and key field the same height, corner and border. */
 .channels-setup input:not([type="checkbox"]), .channel-form input, .channel-form select, .channel-mention-menu input { box-sizing: border-box; width: 100%; min-width: 0; height: var(--control-h-lg); border: 1px solid var(--border-color); border-radius: var(--control-radius); background: color-mix(in srgb, var(--text) 3%, transparent); padding: 0 .625rem; font-size: var(--text-sm); font-weight: 450; }
 .channels-setup input:focus, .channel-form input:focus, .channel-form select:focus, .channel-mention-menu input:focus { outline: none; border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 24%, transparent); }
-.channels-setup .primary, .channel-form .primary { border: 0; border-radius: var(--control-radius); background: var(--text); color: var(--bg); height: var(--control-h-lg); padding: 0 1rem; font-weight: 600; }
+.channels-setup .primary, .channel-form .primary { border: 0; border-radius: var(--control-radius); background: var(--accent); color: var(--accent-fg); height: var(--control-h-lg); padding: 0 1rem; font-size: var(--text-ui); font-weight: 600; }
 /* The help text, the main button and what follows it each get room. */
 .channels-setup > .channels-hint { margin-top: .75rem; }
-.channels-setup > button { display: flex; align-items: center; justify-content: center; width: 100%; margin-top: 1rem; }
-.channels-setup > button + * { margin-top: .75rem; }
+/* Full-size here, unlike the compact buttons inside a channel. */
+.channels-view .channels-setup > button { display: flex; align-items: center; justify-content: center; width: 100%; height: var(--control-h-lg); max-height: none; margin-top: 1rem; font-size: var(--text-ui); }
+.channels-view .channels-setup > button + * { margin-top: .75rem; }
 .channels-setup button:disabled, .channel-form button:disabled { opacity: .4; }
 .channels-setup details { margin-top: 1.25rem; font-size: var(--text-ui); color: var(--text-muted); }
 .channels-setup summary { cursor: pointer; }
 .channels-setup .channel-remember { flex-direction: row; align-items: center; gap: .55rem; font-weight: 450; }
-.channels-setup .channel-remember input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--text); }
+.channels-setup .channel-remember input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--accent); }
 
 .channel-directory { display: flex; flex-direction: column; flex: 0 0 16.5rem; padding: .65rem .45rem .5rem; border-right: 1px solid color-mix(in srgb, var(--border-color) 80%, transparent); background: var(--surface-0); min-width: 0; min-height: 0; }
 .channel-community { display: flex; align-items: center; gap: .55rem; margin: .15rem .35rem .7rem; min-height: 2.25rem; }

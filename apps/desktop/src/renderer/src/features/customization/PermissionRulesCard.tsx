@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { parsePermissionRule, type PermissionList, type Provenance } from "@capsule/shared";
 import { shortConfigPath } from "../../lib/config-view";
+import { useToasts } from "../../lib/toasts";
 import { formatUserError } from "../../lib/errors";
 import { FoldedSection } from "../settings/controls";
 import { useWorkspace } from "../../lib/workspace";
@@ -29,6 +30,7 @@ const SCOPE_LABELS: Record<Provenance["scope"], string> = {
  */
 export function PermissionRulesCard() {
   const { api, config, configDiagnostics: diagnostics, projectId } = useWorkspace();
+  const { show: showToast } = useToasts();
   const [text, setText] = useState("");
   const [list, setList] = useState<PermissionList>("allow");
   const [scope, setScope] = useState<"user" | "local">("user");
@@ -82,7 +84,13 @@ export function PermissionRulesCard() {
                         {desktop && own ? (
                           <button type="button" className="ghost doctor-open" disabled={busy}
                             aria-label={`Remove ${entry.value}`}
-                            onClick={() => act(() => api.configEditPermissionRule({ op: "remove", list: name, rule: entry.value, scope: entry.source.scope as "user" | "local", ...(entry.source.scope === "local" ? { projectId: project?.projectId } : {}) }))}>
+                            onClick={() => {
+                              const rule = { list: name, rule: entry.value, scope: entry.source.scope as "user" | "local", ...(entry.source.scope === "local" ? { projectId: project?.projectId } : {}) };
+                              act(async () => {
+                                await api.configEditPermissionRule({ op: "remove", ...rule });
+                                showToast({ key: `rule:${name}:${entry.value}`, title: `Removed ${entry.value}`, action: { label: "Undo", undo: true, run: () => act(() => api.configEditPermissionRule({ op: "add", ...rule })) } });
+                              });
+                            }}>
                             Remove
                           </button>
                         ) : <span className="permission-rule-file">{entry.source.path ? shortConfigPath(entry.source.path, home) : ""}</span>}

@@ -408,7 +408,7 @@ export class Branching {
     for (const copy of copies) {
       if (!(await copyCheckpointRef(copy.cwd, copy.from, copy.to).catch(() => false))) this.host.log(`Could not copy checkpoint ${copy.from} into a fork.`);
     }
-    this.host.log(`Forked ${source.title} at a turn into ${fork.title}${input.workspace === "worktree" ? ` (${fork.worktreeBranch})` : ""}.`);
+    this.host.log(`Forked ${source.id} at a turn into ${fork.id}${input.workspace === "worktree" ? " in its own worktree" : ""}.`);
     this.host.emit("sessions-updated");
     return this.repos.getSession(fork.id) ?? fork;
   }

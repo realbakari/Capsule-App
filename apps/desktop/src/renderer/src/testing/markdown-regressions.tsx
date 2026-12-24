@@ -156,6 +156,29 @@ export async function runMarkdownRegressions(host: HTMLElement) {
     await until(() => host.querySelector(".msg-code")?.textContent === "pnpm test");
     assert(!Array.from(host.querySelectorAll(".msg-code-bar button")).some((button) => button.textContent === "Type in terminal"), "A block with no terminal offered one");
 
+    // A table is copied as what it will be pasted into, and a file's menu names the same place its click opens.
+    const menus: string[] = [];
+    root.render(<div style={{ width: 320 }}><MarkdownBody content={"| Name | Note |\n| --- | --- |\n| a | x, y |\n\nSee `src/app.ts:42` and [the parser](src/parse.ts:7)."} onOpenFile={() => {}} onFileMenu={(path) => menus.push(path)} /></div>);
+    await until(() => host.querySelector(".md-table") && host.querySelector(".md-file-link"));
+    const tableItems: ClipboardItem[] = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { write: async (items: ClipboardItem[]) => { tableItems.push(...items); } } });
+    host.querySelector<HTMLButtonElement>(".md-table-copy")!.click();
+    await until(() => host.querySelector(".md-table-copy")?.getAttribute("aria-label") === "Table copied");
+    const form = async (type: string) => (await tableItems[0]!.getType(type)).text();
+    assert(await form("text/plain") === "| Name | Note |\n| --- | --- |\n| a | x, y |" && (await form("text/html")).includes("<td>x, y</td>"), "The table was not copied as both Markdown and cells");
+    for (const target of [host.querySelector(".file-mention")!, host.querySelector(".md-file-link")!]) target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    assert(menus.join() === "src/app.ts:42,src/parse.ts:7", `The file menu opened for ${menus.join()}`);
+
+    // Long code folds once it is finished, and opens in place.
+    const longCode = Array.from({ length: 60 }, (_, index) => `line ${index}`).join("\n");
+    root.render(<div style={{ width: 320 }}><MarkdownBody content={`\`\`\`text\n${longCode}`} /></div>);
+    await until(() => host.querySelector(".msg-code")?.textContent?.includes("line 59"));
+    assert(!host.querySelector(".msg-code-more"), "Code still being written was folded");
+    root.render(<div style={{ width: 320 }}><MarkdownBody content={`\`\`\`text\n${longCode}\n\`\`\``} /></div>);
+    await until(() => host.querySelector(".msg-code-more")?.textContent === "Show all 60 lines");
+    host.querySelector<HTMLButtonElement>(".msg-code-more")!.click();
+    await until(() => host.querySelector(".msg-code-more")?.getAttribute("aria-expanded") === "true" && !host.querySelector("[data-folded]"));
+
     const wide = `\`\`\`text\n${"x".repeat(400)}\n\`\`\``;
     root.render(<div style={{ width: 320 }}><MarkdownBody content={wide} /></div>);
     await until(() => host.querySelector(".msg-code"));

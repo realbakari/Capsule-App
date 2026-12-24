@@ -19,6 +19,7 @@ import {
   SETTINGS_SECTION_LABELS,
   SECTIONS_WITH_DEFAULTS,
   type SettingsSectionId,
+  resetSummary,
 } from "./settings-search";
 import {
   ChatCard,
@@ -47,6 +48,9 @@ import { PluginsPanel } from "../plugins/PluginsPanel";
 import { ChartIcon, CpuIcon, FileIcon, FolderIcon, GitBranchIcon, GridIcon, HistoryIcon, InfoIcon, KeyboardIcon, LinkIcon, SettingsIcon, SmartphoneIcon, SparkIcon, SunIcon, MoreHorizontalIcon, WrenchIcon } from "../shell/icons";
 import { formatProjectRoot } from "../../lib/paths";
 import { copyAnchor, type MenuAnchor } from "../../lib/action-menu";
+import { formatUserError } from "../../lib/errors";
+import { useToasts } from "../../lib/toasts";
+import { modifiedKeys } from "../../lib/config-view";
 import { dictationUnavailableReason } from "../../lib/dictation";
 import { shortcutLabel } from "../../lib/keybindings";
 import { useWorkspace } from "../../lib/workspace";
@@ -68,7 +72,7 @@ export const SETTINGS_TABS: Array<{ id: SettingsSectionId; label: string; icon: 
   { id: "gateway", label: "Gateway", icon: LinkIcon },
   { id: "projects", label: "Projects", icon: FolderIcon, group: "Code" },
   { id: "sourceControl", label: "Source control", icon: GitBranchIcon },
-  { id: "skills", label: "Skills", icon: SparkIcon },
+  { id: "skills", label: "Skills & commands", icon: SparkIcon },
   { id: "automations", label: "Automations", icon: HistoryIcon },
   { id: "plugins", label: "Plugins", icon: GridIcon },
   { id: "shortcuts", label: "Shortcuts", icon: KeyboardIcon, group: "App" },
@@ -125,6 +129,7 @@ export function SettingsView() {
     keyBindings,
   } = useWorkspace();
 
+  const { show: showToast } = useToasts();
   const [url, setUrl] = useState(userSettings?.gatewayUrl ?? "");
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
@@ -140,8 +145,11 @@ export function SettingsView() {
     if (userSettings?.gatewayUrl) setUrl(userSettings.gatewayUrl);
   }, [userSettings?.gatewayUrl]);
 
+  /* Said above the section, and as a toast, since the row that failed may be far below it. */
   function fail(caught: unknown) {
-    setError(caught instanceof Error ? caught.message : String(caught));
+    const detail = formatUserError(caught);
+    setError(detail);
+    showToast({ key: "settings-save", tone: "error", title: "Setting not saved", detail });
   }
 
   async function save(next: Partial<CapsuleSettings>) {
@@ -263,7 +271,7 @@ export function SettingsView() {
                   onRestore={() =>
                     setConfirm({
                       title: `Restore ${SETTINGS_SECTION_LABELS[tab]} defaults?`,
-                      detail: `Every setting in ${SETTINGS_SECTION_LABELS[tab]} goes back to its default and is removed from your user settings file.${projectConfig ? " Values this project's files set still apply in it." : ""} Other sections, and any saved tokens, are left alone.`,
+                      detail: `${resetSummary(tab, modifiedKeys(config))} Your user settings file no longer sets anything here.${projectConfig ? " Values this project's files set still apply in it." : ""} Other sections, and any saved tokens, are left alone.`,
                       confirmLabel: "Restore defaults",
                       danger: true,
                       onConfirm: () => { setConfirm(undefined); void attempt(restoreDefaults); },
@@ -481,87 +489,81 @@ export function SettingsView() {
                   Deleting a project removes its conversations from Capsule, not its folder.
                   Extra folders stay readable, while Git and new conversations use the first.
                 </p>
-                {projects.map((item) => (
-                  <div className="row project-settings-row" key={item.id}>
-                    <span className="project-settings-icon">
+                {/* The Inbox has its own card above; its folder is set there and it cannot be deleted. */}
+                {projects.filter((item) => item.name !== "Inbox").map((item) => (
+                  <div className="setting project-settings-row" key={item.id}>
+                    <span className="project-settings-icon" aria-hidden>
                       {item.iconDataUrl ? <img src={item.iconDataUrl} alt="" /> : item.name.slice(0, 1).toUpperCase()}
                     </span>
-                    <button
-                      className="list-item"
-                      title={item.workingDirectory}
-                      onClick={() => {
-                        setProjectId(item.id);
-                        setView("chat");
-                      }}
-                    >
-                      {item.name}
-                      <span className="meta">
-                        {formatProjectRoot(item.workingDirectory, {
-                          home: window.capsule.homeDir,
-                          fallback: "no folder",
-                        })}
-                        {item.extraFolders?.length ? ` +${item.extraFolders.length}` : ""}
-                      </span>
-                    </button>
-                    {item.name !== "Inbox" ? (
-                      <>
+                    <div className="setting-copy">
+                      <button
+                        type="button"
+                        className="project-settings-name"
+                        title={`Open ${item.name}`}
+                        onClick={() => {
+                          setProjectId(item.id);
+                          setView("chat");
+                        }}
+                      >
+                        {item.name}
+                      </button>
+                      <p title={item.workingDirectory}>
+                        {formatProjectRoot(item.workingDirectory, { home: window.capsule.homeDir, fallback: "No folder yet" })}
+                        {item.extraFolders?.length ? ` · ${item.extraFolders.length} more ${item.extraFolders.length === 1 ? "folder" : "folders"}` : ""}
+                      </p>
+                    </div>
+                    <div className="setting-control">
+                      <button className="ghost" type="button" aria-label={`Choose a folder for ${item.name}`} onClick={() => void pickProjectDirectory(item.id)}>
+                        Choose folder
+                      </button>
+                      <button
+                        className="ghost"
+                        type="button"
+                        aria-label={`Choose an icon for ${item.name}`}
+                        onClick={() => {
+                          void attempt(async () => {
+                            const paths = (await api.pickFiles()) as string[] | undefined;
+                            const iconPath = paths?.[0];
+                            if (!iconPath) return;
+                            await api.updateProject(item.id, { iconPath });
+                            await refresh();
+                          });
+                        }}
+                      >
+                        Choose icon
+                      </button>
+                      {item.iconPath ? (
                         <button
                           className="ghost"
                           type="button"
+                          title="Go back to the icon Capsule finds in the project"
                           onClick={() => {
-                            void attempt(async () => {
-                              const paths = (await api.pickFiles()) as string[] | undefined;
-                              const iconPath = paths?.[0];
-                              if (!iconPath) return;
-                              await api.updateProject(item.id, { iconPath });
-                              await refresh();
-                            });
+                            void attempt(async () => { await api.updateProject(item.id, { iconPath: null }); await refresh(); });
                           }}
                         >
-                          Choose icon
+                          Automatic icon
                         </button>
-                        {item.iconPath ? (
-                          <button
-                            className="ghost"
-                            type="button"
-                            onClick={() => {
-                              void attempt(async () => { await api.updateProject(item.id, { iconPath: null }); await refresh(); });
-                            }}
-                          >
-                            Automatic
-                          </button>
-                        ) : null}
-                        <button className="danger" onClick={() => deleteProject(item.id)}>
-                          Delete
-                        </button>
-                      </>
-                    ) : null}
+                      ) : null}
+                      <button className="ghost" type="button" aria-label={`Delete ${item.name}`} onClick={() => deleteProject(item.id)}>
+                        Delete…
+                      </button>
+                    </div>
                   </div>
                 ))}
-                <div className="row">
-                  <input
-                    type="text"
-                    placeholder="Project name"
-                    value={newProjectName}
-                    onChange={(event) => setNewProjectName(event.target.value)}
-                  />
-                  <button className="chip" onClick={() => void createProject()}>
-                    Create
-                  </button>
-                  <button className="ghost" onClick={() => void createProjectFromFolder()}>
-                    From folder
-                  </button>
-                </div>
-                {project && (
-                  <SettingRow
-                    label={`${project.name} folder`}
-                    hint={formatProjectRoot(project.workingDirectory, { home: window.capsule.homeDir, fallback: "No folder yet." })}
-                  >
-                    <button className="ghost" type="button" onClick={() => void pickProjectDirectory()}>
-                      Choose folder
-                    </button>
-                  </SettingRow>
-                )}
+                <SettingRow label="Add a project" hint="Open a folder you already have, or name a project and choose its folder later.">
+                  <form className="project-settings-add" onSubmit={(event) => { event.preventDefault(); void createProject(); }}>
+                    <input
+                      type="text"
+                      className="field-select"
+                      aria-label="New project name"
+                      placeholder="Project name"
+                      value={newProjectName}
+                      onChange={(event) => setNewProjectName(event.target.value)}
+                    />
+                    <button className="ghost" type="submit" disabled={!newProjectName.trim()}>Create</button>
+                    <button className="ghost" type="button" onClick={() => void createProjectFromFolder()}>From folder…</button>
+                  </form>
+                </SettingRow>
               </div>
               </>
             )}

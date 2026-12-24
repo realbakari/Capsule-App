@@ -77,7 +77,7 @@ struct DiffView: View {
                     case .patch(let start):
                         TurnFilePager(files: ordered, start: start, actions: actions)
                     case .file(let file):
-                        if let projectID { FilePreviewView(projectID: projectID, path: file, threadID: threadID) }
+                        if let projectID { FilePreviewView(projectID: projectID, path: file, threadID: threadID, root: workspace.ownFolder(threadID: threadID)) }
                     }
                 }
         }
@@ -410,12 +410,7 @@ private struct TurnFilePager: View {
 
     @ToolbarContentBuilder private var pagerToolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
-            Button { step(-1) } label: { Label("Previous file", systemImage: "chevron.up") }
-                .disabled((index ?? 0) == 0)
-                .keyboardShortcut(.upArrow, modifiers: [.command, .option])
-            Button { step(1) } label: { Label("Next file", systemImage: "chevron.down") }
-                .disabled(index.map { $0 >= files.count - 1 } ?? true)
-                .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+            FileSteps(paths: files.map(\.path), current: $current)
         }
         ToolbarItemGroup(placement: .secondaryAction) {
             Toggle("Hide whitespace changes", systemImage: "space", isOn: $ignoreWhitespace)
@@ -426,11 +421,33 @@ private struct TurnFilePager: View {
             }
         }
     }
+}
 
-    private func step(_ delta: Int) {
-        guard let index, files.indices.contains(index + delta) else { return }
-        current = files[index + delta].path
+/// Previous and next through a list of changed files.
+struct FileSteps: View {
+    let paths: [String]
+    @Binding var current: String
+
+    var body: some View {
+        let previous = Self.path(-1, from: current, in: paths), next = Self.path(1, from: current, in: paths)
+        Button { go(previous) } label: { Label("Previous file", systemImage: "chevron.up") }
+            .disabled(previous == nil)
+            .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+        Button { go(next) } label: { Label("Next file", systemImage: "chevron.down") }
+            .disabled(next == nil)
+            .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+    }
+
+    private func go(_ path: String?) {
+        guard let path else { return }
+        current = path
         Haptics.selection()
+    }
+
+    /// The file this many places along, or nil past either end.
+    nonisolated static func path(_ delta: Int, from current: String, in paths: [String]) -> String? {
+        guard let index = paths.firstIndex(of: current), paths.indices.contains(index + delta) else { return nil }
+        return paths[index + delta]
     }
 }
 
@@ -441,31 +458,45 @@ private struct FileHeaderBar: View {
     let actions: ChangeActions
 
     var body: some View {
-        let status = ChangeStatus(turn: file.status)
-        let viewed = actions.isViewed(file)
-        HStack(spacing: 10) {
-            Text(status.spoken.capitalized(with: .current))
-                .foregroundStyle(status == .modified ? Color.textSecondary : StatusLetter.tint(status))
-            LineCounts(added: file.added, removed: file.removed)
-            Spacer(minLength: 8)
-            if let position, position.1 > 1 {
-                Text("\(position.0) of \(position.1)").foregroundStyle(Color.textMuted).monospacedDigit()
+        // Two rows once the text is too big for one, so no word breaks in the middle.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) { change; Spacer(minLength: 8); place; viewedButton }
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 10) { change }.padding(.top, 8)
+                HStack(spacing: 10) { place; Spacer(minLength: 8); viewedButton }
             }
-            Button { actions.toggleViewed(file) } label: {
-                Label("Viewed", systemImage: viewed ? "checkmark.square.fill" : "square")
-                    .labelStyle(.titleAndIcon)
-                    .foregroundStyle(viewed ? Color.textPrimary : Color.textSecondary)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(.isToggle)
-            .accessibilityValue(viewed ? Text("On") : Text("Off"))
         }
         .font(.footnote.weight(.medium))
         .padding(.horizontal, 16)
         .background(.bar)
         .overlay(alignment: .bottom) { Rectangle().fill(Color.hairline).frame(height: 0.5) }
+    }
+
+    @ViewBuilder private var change: some View {
+        let status = ChangeStatus(turn: file.status)
+        Text(status.spoken.capitalized(with: .current))
+            .foregroundStyle(status == .modified ? Color.textSecondary : StatusLetter.tint(status))
+        LineCounts(added: file.added, removed: file.removed)
+    }
+
+    @ViewBuilder private var place: some View {
+        if let position, position.1 > 1 {
+            Text("\(position.0) of \(position.1)").foregroundStyle(Color.textMuted).monospacedDigit()
+        }
+    }
+
+    private var viewedButton: some View {
+        let viewed = actions.isViewed(file)
+        return Button { actions.toggleViewed(file) } label: {
+            Label("Viewed", systemImage: viewed ? "checkmark.square.fill" : "square")
+                .labelStyle(.titleAndIcon)
+                .foregroundStyle(viewed ? Color.textPrimary : Color.textSecondary)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(.isToggle)
+        .accessibilityValue(viewed ? Text("On") : Text("Off"))
     }
 }
 

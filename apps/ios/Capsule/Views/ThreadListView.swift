@@ -18,7 +18,6 @@ struct ThreadListView: View {
     @State private var inspectProject: ChatThread?
     @State private var renaming: ChatThread?
     @State private var renameText = ""
-    @State private var undo: UndoToast.Action?
     @State private var searchResponse: (request: MessageQuery, hits: [SearchResults.MessageHit], failed: Bool)?
     @State private var retry = 0
     /// All of "While you were away", not only its first rows.
@@ -183,7 +182,7 @@ struct ThreadListView: View {
                     ErrorStrip(message: error) { workspace.actionError = nil }
                         .padding(.horizontal, WorkspaceLayout.gutter)
                 }
-                UndoToast(action: $undo, failed: { workspace.actionError = $0.localizedDescription })
+                UndoToast(action: Bindable(workspace).undo, failed: { workspace.actionError = $0.localizedDescription })
             }
             .padding(.bottom, 80)
             .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: workspace.actionError)
@@ -296,9 +295,11 @@ struct ThreadListView: View {
                         undo: { try await workspace.setPinned(thread, thread.pinned == true) }
                 }
                 Button("Rename", systemImage: "pencil") { renameText = thread.title; renaming = thread }
-                Button(thread.isArchived ? "Restore" : "Archive", systemImage: thread.isArchived ? "tray.and.arrow.up" : "archivebox") {
-                    act(thread.isArchived ? "Restored" : "Archived") { try await workspace.setArchived(thread, !thread.isArchived) }
-                        undo: { try await workspace.setArchived(thread, thread.isArchived) }
+                if workspace.mayArchive(thread) {
+                    Button(thread.isArchived ? "Restore" : "Archive", systemImage: thread.isArchived ? "tray.and.arrow.up" : "archivebox") {
+                        act(thread.isArchived ? "Restored" : "Archived") { try await workspace.setArchived(thread, !thread.isArchived) }
+                            undo: { try await workspace.setArchived(thread, thread.isArchived) }
+                    }
                 }
             }
         }
@@ -345,7 +346,7 @@ struct ThreadListView: View {
             do {
                 try await action()
                 Haptics.success()
-                undo = UndoToast.Action(label: done, reverse: reverse)
+                workspace.undo = UndoToast.Action(label: done, reverse: reverse)
             } catch {
                 workspace.actionError = error.localizedDescription
                 Haptics.warning()
@@ -507,11 +508,25 @@ struct ThreadListView: View {
                         .buttonStyle(.bordered)
                 }
             } else if workspace.isConnected && !workspace.isSyncing {
-                ContentUnavailableView("No conversations yet", systemImage: "bubble.left.and.bubble.right",
-                                       description: Text("Start a conversation in Capsule on your computer and it appears here."))
+                ContentUnavailableView {
+                    Label("No conversations yet", systemImage: "bubble.left.and.bubble.right")
+                } description: {
+                    if workspace.projects.isEmpty { Text("Add a project in Capsule on your computer first.") }
+                    else if workspace.canControl { Text("Start one here, or in Capsule on your computer.") }
+                    else { Text("Start a conversation in Capsule on your computer and it appears here.") }
+                } actions: {
+                    if workspace.canControl, let startProject {
+                        Button("New conversation") { newThreadProject = startProject }
+                            .buttonStyle(.bordered)
+                            .controlSize(.large)
+                    }
+                }
             } else if workspace.connectionState == .unauthorized {
                 ContentUnavailableView("Pairing ended", systemImage: "lock.slash",
                                        description: Text("Pair this device again to see your conversations."))
+            } else if workspace.isDeviceOffline {
+                ContentUnavailableView("This device is offline", systemImage: "wifi.slash",
+                                       description: Text("Your conversations load when it's back on a network."))
             } else if !workspace.isConnected {
                 ContentUnavailableView("Waiting for your computer", systemImage: "desktopcomputer",
                                        description: Text("Open Capsule on your computer and keep this device on the same network."))
@@ -608,7 +623,7 @@ struct WaitingCard: View {
                 .accessibilityHint(Text("Opens the conversation."))
             if workspace.mayControl { answers(summary) }
         }
-        .decisionCard(edge: summary?.risks.isEmpty == false ? Color.failure.opacity(0.45) : .hairline)
+        .decisionCard(flagged: summary?.risks.isEmpty == false)
         .onAppear { settled = .now }
         .onChange(of: approval?.id) { settled = .now; sending = nil }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { _ in if !scrolling { settled = .now } }

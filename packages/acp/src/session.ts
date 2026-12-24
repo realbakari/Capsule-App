@@ -5,8 +5,9 @@ import { existsSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 
 import type { AcpModelCatalog, DelegationDetails, ApprovalToolDetails, AgentCapabilityReport, ReportedContextUsage, ReportedTurnUsage, AgentPromptBlock, AgentCommand, RunTask } from "@capsule/shared";
-import { TextBudget, readAgentCapabilities, readReportedTurnUsage, type ToolActivityDetails } from "@capsule/shared";
-import { AcpRpcError, authRequiredOr, readCliError } from "./errors.js";
+import { readAgentCapabilities, readReportedTurnUsage, type ToolActivityDetails } from "@capsule/shared";
+import { AcpRpcError, AgentTimeoutError, authRequiredOr, busyOr, readCliError } from "./errors.js";
+import { FrameReader, MAX_FRAME_BYTES, type OversizedFrame } from "./frames.js";
 import {
   ACP_PROTOCOL_VERSION,
   chooseOption,
@@ -81,7 +82,8 @@ const DEFAULT_TIMEOUT_MS = 30_000;
 const RESUME_TIMEOUT_MS = 180_000;
 /** `authenticate` may open a browser and wait for the person to finish there. */
 const AUTHENTICATE_TIMEOUT_MS = 5 * 60_000;
-export const MAX_ACP_FRAME_BYTES = 4 * 1024 * 1024;
+/** The largest prompt sent. What is read back has its own, larger limit: frames.ts. */
+const MAX_PROMPT_BYTES = 4 * 1024 * 1024;
 // Protocol normalization caps each key/title pair at 768 code units. Combined
 // with this count limit, cached string payloads stay below 768 KiB of UTF-8.
 export const MAX_CACHED_TOOL_TITLES = 256;
@@ -143,7 +145,7 @@ function inFolder({ command, args, cwd }: AcpStdioMcpServer): { command: string;
 export class DirectAcpSession {
   private readonly emitter = new EventEmitter();
   private child: ChildProcessWithoutNullStreams | undefined;
-  private readonly lineBuffer = new TextBudget(MAX_ACP_FRAME_BYTES, MAX_ACP_FRAME_BYTES, 1);
+  private readonly frames = new FrameReader((line) => this.readFrame(line), (frame) => this.skipFrame(frame));
   private readonly decoder = new StringDecoder("utf8");
   private stderr = "";
   private nextId = 1;
@@ -264,7 +266,7 @@ export class DirectAcpSession {
     });
     child.on("close", (code) => {
       this.closed = true;
-      this.lineBuffer.clear();
+      this.frames.clear();
       this.toolTitles.clear();
       if (this.child === child) this.child = undefined;
       this.permissions.clear();
@@ -316,7 +318,7 @@ export class DirectAcpSession {
       this.restoring = true;
       // Capsule already owns its transcript. Loading must not replay old tools,
       // approvals or messages as activity belonging to the new turn.
-      try { created = await this.request(method, { ...setup, sessionId: resumeSessionId }, { timeoutMs: RESUME_TIMEOUT_MS }).catch(authRequired); }
+      try { created = await this.request(method, { ...setup, sessionId: resumeSessionId }, { timeoutMs: RESUME_TIMEOUT_MS }).catch(authRequired).catch((error: unknown) => { throw busyOr(error); }); }
       finally { this.restoring = false; }
     } else created = await this.request("session/new", setup).catch(authRequired);
     const sessionId = resumeSessionId ?? (created as { sessionId?: unknown })?.sessionId;
@@ -360,7 +362,7 @@ export class DirectAcpSession {
       if (block.type === "image" && this.capabilityReport?.images !== true) throw new Error("This agent did not advertise image prompts. Remove the image or choose a compatible agent.");
       if (block.type === "resource" && this.capabilityReport?.embeddedContext !== true) throw new Error("This agent did not advertise embedded resources. Remove the attachment or choose a compatible agent.");
     }
-    if (Buffer.byteLength(JSON.stringify(blocks)) > MAX_ACP_FRAME_BYTES - 8192) throw new Error("The direct prompt exceeds the 4 MB wire budget. Use smaller attachments or less text.");
+    if (Buffer.byteLength(JSON.stringify(blocks)) > MAX_PROMPT_BYTES - 8192) throw new Error("The direct prompt exceeds the 4 MB wire budget. Use smaller attachments or less text.");
     this.cancelling = false;
     this.toolTitles.clear();
     const turn = this.request(
@@ -523,25 +525,29 @@ export class DirectAcpSession {
   }
 
   private absorb(chunk: string): void {
-    if (this.closed) return;
-    try {
-      let offset = 0;
-      while (offset < chunk.length) {
-        const newline = chunk.indexOf("\n", offset);
-        const end = newline < 0 ? chunk.length : newline;
-        this.lineBuffer.append("line", chunk.slice(offset, end));
-        if (newline < 0) break;
-        const message = parseMessage(this.lineBuffer.take("line"));
-        if (message) this.handle(message);
-        offset = newline + 1;
-      }
-    } catch (error) {
-      this.lineBuffer.clear();
-      this.fail(new Error(`${this.options.name ?? "The agent"} sent a reply Capsule couldn't read.`, { cause: `Invalid or oversized frame: ${String(error)}` }));
-      // Only close the child this session spawned. A protocol failure must not
-      // leave an unbounded producer running after its pending turn has failed.
-      void this.close().catch(() => undefined);
+    if (!this.closed) this.frames.push(chunk);
+  }
+
+  private readFrame(line: string): void {
+    const message = parseMessage(line);
+    if (!message || this.closed) return;
+    try { this.handle(message); }
+    catch {
+      // The message was read; something listening to it failed. That is not the
+      // agent's fault, so its process and its turn carry on. Listeners report
+      // their own failures.
     }
+  }
+
+  /** Only a request whose own answer was too large fails. Anything else is skipped and the turn goes on. */
+  private skipFrame(frame: OversizedFrame): void {
+    if (this.closed || frame.kind === "other") return;
+    if (frame.kind === "request") { this.respondError(frame.id, "The request is larger than Capsule reads."); return; }
+    const entry = this.pending.get(frame.id as number);
+    if (!entry) return;
+    this.pending.delete(frame.id as number);
+    if (entry.timer) clearTimeout(entry.timer);
+    entry.reject(new Error(`${this.options.name ?? "The agent"} sent a reply Capsule couldn't read.`, { cause: `Oversized answer: over ${MAX_FRAME_BYTES} bytes` }));
   }
 
   private handle(message: JsonRpcMessage): void {
@@ -727,7 +733,7 @@ export class DirectAcpSession {
         timeoutMs > 0
           ? setTimeout(() => {
               this.pending.delete(id);
-              reject(new Error(`${this.options.name ?? "The agent"} stopped responding. Stop the turn and try again.`, { cause: `${this.options.command} did not answer ${method} within ${timeoutMs} ms` }));
+              reject(new AgentTimeoutError(`${this.options.name ?? "The agent"} stopped responding. Stop the turn and try again.`, { cause: `${this.options.command} did not answer ${method} within ${timeoutMs} ms` }));
             }, timeoutMs)
           : undefined;
       this.pending.set(id, { resolve, reject, timer });

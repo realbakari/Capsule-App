@@ -35,7 +35,7 @@ away. If nothing is waiting, you stay where you are.
 tomorrow morning, next Monday, or a time you pick. Snoozed conversations sit in
 a **Snoozed** shelf showing when they wake. A conversation wakes at that time, or
 earlier if its agent starts a new turn. A conversation that is working or waiting
-for your decision is never hidden.
+for your decision is never hidden. It comes back marked unread.
 
 Settle and snooze both offer **Undo** for a few seconds, also on `⌘Z`.
 
@@ -80,7 +80,7 @@ one. A conversation's newer notification replaces its older one, and a
 notification leaves Notification Center once you have opened its conversation.
 
 The Dock icon counts conversations waiting on you: a decision, a failure, or a
-finished turn you have not read. It goes down as you read. The menu bar extra
+finished turn you have not read. It goes down as you read, failures included. The menu bar extra
 counts only the decisions and failures. Its menu starts with what is waiting
 (or says nothing needs you), lists those conversations with their project, and
 then offers **New Conversation**, a **Recent** list, **Show Capsule**,
@@ -134,7 +134,7 @@ working on them.
 
 Capsule remembers how far you had scrolled in each conversation and takes you
 back there. `F6` moves between the sidebar, the conversation, the message box
-and the side panel.
+and the side panel, and any notification on screen, which waits while you are on it.
 
 When Capsule is watching a pull request for a conversation and the pull request
 merges, that conversation is settled for you. Turn this off in Settings › Source

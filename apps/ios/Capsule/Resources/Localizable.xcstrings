@@ -275,6 +275,9 @@
     "Add 1 comment to message" : {
 
     },
+    "Add a project in Capsule on your computer first." : {
+
+    },
     "Add to message" : {
 
     },
@@ -535,6 +538,9 @@
     "Conversation" : {
 
     },
+    "Conversation not found" : {
+
+    },
     "Conversations from your computer appear in the list." : {
 
     },
@@ -565,10 +571,16 @@
     "Couldn't load" : {
 
     },
+    "Couldn't load agents. Try again." : {
+
+    },
     "Couldn't load changes" : {
 
     },
     "Couldn't load earlier messages · Try again" : {
+
+    },
+    "Couldn't load skills. Try again." : {
 
     },
     "Couldn't load the image" : {
@@ -580,6 +592,12 @@
     "Couldn't load this file" : {
 
     },
+    "Couldn't put it back in the queue. Its text is in the message box." : {
+
+    },
+    "Couldn't put it back in the queue. Its text is in the message box; attach its files again." : {
+
+    },
     "Couldn't reach your computer. Check that Capsule is open and that this device is on the same network. (%@)" : {
 
     },
@@ -587,6 +605,9 @@
 
     },
     "Couldn't read that photo." : {
+
+    },
+    "Couldn't read that photo. Try again." : {
 
     },
     "Couldn't refresh. %@" : {
@@ -859,6 +880,9 @@
     "It expired or was removed on your computer. Pair again to see live updates." : {
 
     },
+    "It may have been deleted on your computer." : {
+
+    },
     "It replaces %@, which was paired at the same address." : {
 
     },
@@ -922,6 +946,9 @@
 
     },
     "Loading conversation…" : {
+
+    },
+    "Loading photo" : {
 
     },
     "Loading steps…" : {
@@ -1266,6 +1293,9 @@
     "Port %@" : {
 
     },
+    "Preparing dictation…" : {
+
+    },
     "Previous file" : {
 
     },
@@ -1336,6 +1366,9 @@
 
     },
     "Remove skill" : {
+
+    },
+    "Removed from the queue" : {
 
     },
     "Removed, old line %@: %@" : {
@@ -1561,6 +1594,9 @@
     "Start a conversation in Capsule on your computer and it appears here." : {
 
     },
+    "Start one here, or in Capsule on your computer." : {
+
+    },
     "Status" : {
 
     },
@@ -1624,6 +1660,9 @@
     "The image is no longer on your computer." : {
 
     },
+    "The link opens a conversation on a computer that isn't paired with this device. Pair with it, then open the link again." : {
+
+    },
     "The message may have been removed or be outside the loaded history. You can still read this conversation." : {
 
     },
@@ -1645,6 +1684,9 @@
     "The conversation is in your list, but the message didn't go. %@" : {
 
     },
+    "The turn has ended." : {
+
+    },
     "Theme" : {
 
     },
@@ -1663,13 +1705,22 @@
     "This code points to %@, the address a device uses for itself, so this device can't reach your computer with it. On your computer, under Remote access, set Who can reach it to This network, then create a new code." : {
 
     },
+    "This computer isn't paired" : {
+
+    },
     "This computer's address isn't valid. Edit it in Settings." : {
+
+    },
+    "This conversation is no longer on your computer." : {
 
     },
     "This conversation loads when your computer is connected." : {
 
     },
     "This device fell behind; refreshing." : {
+
+    },
+    "This device is offline" : {
 
     },
     "This device stops connecting and deletes its saved copy. To cut off access on the computer too, choose Revoke under Paired devices there." : {
@@ -1721,9 +1772,6 @@
 
     },
     "Thought" : {
-
-    },
-    "Conversation" : {
 
     },
     "Conversations" : {
@@ -1826,6 +1874,12 @@
 
     },
     "Upload %@ again" : {
+
+    },
+    "Usage limit reached." : {
+
+    },
+    "Usage limit reached. Resets at %@." : {
 
     },
     "Usage limits" : {
@@ -1931,6 +1985,9 @@
 
     },
     "Your computer took too long to answer. Try again." : {
+
+    },
+    "Your conversations load when it's back on a network." : {
 
     },
     "Your workspace in your pocket" : {

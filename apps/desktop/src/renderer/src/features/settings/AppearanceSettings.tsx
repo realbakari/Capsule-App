@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   DEFAULT_DARK_PALETTE,
   DEFAULT_LIGHT_PALETTE,
@@ -401,6 +401,31 @@ function MiniChrome({ palette, theme }: { palette: AppearancePalette; theme?: Th
   );
 }
 
+/**
+ * A control that is dragged. It follows the hand at once and saves when the
+ * hand pauses, so one drag is one save rather than a hundred file writes.
+ */
+function useSettled<T>(saved: T, save: (value: T) => void): [T, (value: T) => void] {
+  const [value, setValue] = useState(saved);
+  const pending = useRef<{ value: T; timer: number } | undefined>(undefined);
+  const latest = useRef(save);
+  latest.current = save;
+  useEffect(() => { if (!pending.current) setValue(saved); }, [saved]);
+  const flush = () => {
+    const waiting = pending.current;
+    if (!waiting) return;
+    window.clearTimeout(waiting.timer);
+    pending.current = undefined;
+    latest.current(waiting.value);
+  };
+  useEffect(() => () => flush(), []);
+  return [value, (next) => {
+    setValue(next);
+    window.clearTimeout(pending.current?.timer);
+    pending.current = { value: next, timer: window.setTimeout(flush, 160) };
+  }];
+}
+
 function PaletteEditor({
   title,
   hint,
@@ -420,6 +445,7 @@ function PaletteEditor({
   function set<K extends keyof AppearancePalette>(key: K, value: AppearancePalette[K]) {
     onChange({ ...palette, [key]: value });
   }
+  const [contrast, setContrast] = useSettled(palette.contrast, (value) => set("contrast", value));
   const colour = (key: ColourKey) => theme ? theme.colours[key] : palette[key];
   const setColour = (key: ColourKey, value: string) => {
     if (!theme) {
@@ -490,14 +516,14 @@ function PaletteEditor({
           <p>How strongly the sidebar and panels stand apart from the page.</p>
         </div>
         <div className="setting-control contrast-control">
-          <span className="mono">{palette.contrast}</span>
+          <span className="mono">{contrast}</span>
           <input
             type="range"
             min={0}
             max={100}
-            value={palette.contrast}
+            value={contrast}
             aria-label={`${kind} contrast`}
-            onChange={(event) => set("contrast", Number(event.target.value))}
+            onChange={(event) => setContrast(Number(event.target.value))}
           />
         </div>
       </div>
@@ -520,6 +546,7 @@ function ColorField({
   useEffect(() => {
     setDraft(value);
   }, [value]);
+  const [picked, pick] = useSettled(value, onChange);
   const name = `${kind === "light" ? "Light" : "Dark"} ${label.toLowerCase()}`;
   /* Only a changed, complete colour is saved. Anything else goes back to what is in use. */
   const commit = () => {
@@ -535,11 +562,11 @@ function ColorField({
       <div className="setting-control color-control">
         <input
           type="color"
-          value={/^#[0-9a-fA-F]{6}$/.test(value) ? value : "#F3F3EE"}
+          value={/^#[0-9a-fA-F]{6}$/.test(picked) ? picked : "#F3F3EE"}
           aria-label={name}
           onChange={(event) => {
             setDraft(event.target.value.toUpperCase());
-            onChange(event.target.value.toUpperCase());
+            pick(event.target.value.toUpperCase());
           }}
         />
         <input

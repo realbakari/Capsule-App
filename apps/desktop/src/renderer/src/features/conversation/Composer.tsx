@@ -27,7 +27,7 @@ import { useThreadActions } from "../threads/ThreadActions";
 import { FOLDER_REQUIRED, GATEWAY_CONNECTION_REQUIRED, agentSetupNotice } from "../../lib/harness-preflight";
 import { AgentSetupNotice } from "./AgentSetupNotice";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { AcpConfigOption, FileEntry } from "@capsule/shared";
+import type { AcpConfigOption, FileEntry, Skill } from "@capsule/shared";
 import { searchProjectFiles } from "../../lib/bridge";
 import { useWorkspace } from "../../lib/workspace";
 import { formatProjectRoot, projectFolderName } from "../../lib/paths";
@@ -48,10 +48,18 @@ import {
 } from "../shell/icons";
 import { ComposerMenu, detectTrigger, type SuggestItem } from "./ComposerMenu";
 import { StashPanel } from "./StashPanel";
+import { ContextFullNotice, SecretNotice } from "./ComposerNotices";
+import { findSecrets } from "../../lib/composer-secrets";
+import { useNextStep } from "./use-next-step";
+import { useIssueMentions } from "./use-issue-mentions";
+import { stopReading } from "../../lib/read-aloud";
+import { continueList } from "../../lib/list-continuation";
+import { typesIntoComposer } from "../../lib/type-to-composer";
+import { filesInFolder, relativeFolder } from "../../lib/changed-in-folder";
 import { ComposerTasks } from "./ComposerTasks";
 import { QueuedPrompts } from "./QueuedPrompts";
 import { recallablePrompts } from "../../lib/prompt-queue";
-import { searchComposerSkills, skillSource } from "../../lib/composer-skills";
+import { distinctSkills, searchComposerSkills, skillCommand, skillSource } from "../../lib/composer-skills";
 import { composerPlaceholder, shouldRestComposer } from "../../lib/composer-rest";
 import { composerPrimaryAction, PRIMARY_ACTION_LABELS } from "../../lib/composer-primary-action";
 import { openComposerControl } from "../../lib/composer-controls";
@@ -71,9 +79,10 @@ import { carriesFileRow, fileRowMention, readFileRowDrag } from "../shell/file-r
  * the command palette, and choosing an agent belongs to /model.
  */
 function slashCommands(input: {
-  /* Skills belong in this menu too: $ was the only way to reach one, and the
-     only thing that ever said so was a legend under the composer. */
-  skills: Array<Pick<import("@capsule/shared").Skill, "id" | "name" | "provider">>;
+  /* Skills belong in this menu too, but an installed set can run to dozens: they
+     join once something is typed, and one row browses them until then. */
+  skills: Skill[];
+  searching: boolean;
   setSkillId: (id: string) => void;
   createTask: () => void;
   chooseModel: () => void;
@@ -86,6 +95,8 @@ function slashCommands(input: {
   templates: Array<{ template: PromptTemplate; scope: "Project" | "Personal" }>;
   useTemplate: (template: PromptTemplate) => void;
 }): SuggestItem[] {
+  const names = input.skills.map(skillCommand);
+  const repeated = new Set(names.filter((name, index) => names.indexOf(name) !== index));
   return [
     { id: "new", label: "/new", detail: "New conversation", run: () => input.createTask() },
     ...(input.init ? [{ id: "init", label: "/init", detail: "Ask the agent to write or refresh AGENTS.md", run: input.init }] : []),
@@ -100,11 +111,15 @@ function slashCommands(input: {
       badge: scope,
       ...(templateVariables(template.prompt).length ? { run: () => input.useTemplate(template) } : { insert: template.prompt }),
     })),
-    ...input.skills.map((skill) => ({
+    ...(input.skills.length ? [{ id: "skills", label: "/skills", detail: `Browse ${input.skills.length} installed ${input.skills.length === 1 ? "skill" : "skills"}` }] : []),
+    ...(input.searching ? input.skills : []).map((skill) => ({
       icon: <SkillMark skill={skill} />,
       id: `skill-${skill.id}`,
-      label: `/${skill.name.toLowerCase().replace(/\s+/gu, "-")}`,
-      detail: `Use the ${skill.name} skill`,
+      label: skillCommand(skill),
+      detail: skill.description || `Use the ${skill.name} skill`,
+      group: "Skills",
+      // Two skills can share a name and not their instructions, so those say where each is from.
+      ...(repeated.has(skillCommand(skill)) ? { badge: skillSource(skill) } : {}),
       run: () => input.setSkillId(skill.id),
     })),
   ];
@@ -115,6 +130,9 @@ const SWAP_SETTLE_MS = 500;
 
 /** How soon after an Escape that closed something another Escape is still read as dismissing. */
 const ESCAPE_SETTLE_MS = 600;
+
+/** A drag or drop, from React or from the page. */
+type Dropped = { dataTransfer: DataTransfer; preventDefault: () => void };
 
 export function Composer({
   awayFromLatest = false,
@@ -185,6 +203,8 @@ export function Composer({
   const runOn = useRunOn();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const dictation = useDictation({ api, draft, setDraft, field: textareaRef, scope: `${projectId ?? ""}:${session?.id ?? ""}` });
+  /* The microphone would hear a reply being read out. */
+  useEffect(() => { if (dictation.active) stopReading(); }, [dictation.active]);
   const [recall, setRecall] = useState<{ index: number; original: string }>();
   useEffect(() => { setRecall(undefined); }, [session?.id]);
   useEffect(() => {
@@ -221,12 +241,12 @@ export function Composer({
     // animation frame can run first under load and then lose the selection.
     if (pendingSelection.scope === selectionScope) {
       // A source that opened its own picker or form keeps the focus it took.
-      if (!contextPicker && !template && !stashOpen) textareaRef.current?.focus();
+      if (!picker && !contextPicker && !template && !stashOpen) textareaRef.current?.focus();
       textareaRef.current?.setSelectionRange(pendingSelection.position, pendingSelection.position);
       setCaret(pendingSelection.position);
     }
     setPendingSelection(undefined);
-  }, [pendingSelection, selectionScope, contextPicker, template, stashOpen]);
+  }, [pendingSelection, selectionScope, picker, contextPicker, template, stashOpen]);
   const draftNow = useRef(draft);
   draftNow.current = draft;
   const setAsideNow = useRef(workspace.setAsideDraft);
@@ -314,9 +334,11 @@ export function Composer({
   const newThread = !session || (messages.length === 0 && !activeRun);
   const trigger = detectTrigger(draft, caret);
   const menuOpen = Boolean(picker || trigger) && !menuDismissed && !dictation.active;
+  /* A warning about a key has to be seen before the send, so the box opens for it. */
+  const holdsSecret = useMemo(() => findSecrets(draft).length > 0, [draft]);
   const resting = shouldRestComposer({
     awayFromLatest,
-    blocking: Boolean(picker || contextPicker || template || modelPickerOpen || stashOpen || dropping || menuOpen || dictation.state.phase !== "idle"),
+    blocking: Boolean(holdsSecret || picker || contextPicker || template || modelPickerOpen || stashOpen || dropping || menuOpen || dictation.state.phase !== "idle"),
     multiline: draft.includes("\n"),
     hasAttachments: attachments.length > 0 || resolver.pending.length > 0,
     hasSkill: Boolean(skillId),
@@ -378,6 +400,7 @@ export function Composer({
     ];
   }, [project?.projectFile, settings?.composerPrompts]);
 
+  const installedSkills = useMemo(() => distinctSkills(skills), [skills]);
   const commands = workspace.commands?.list?.commands;
   /* Only an agent Capsule runs directly reports its commands; the Gateway route shares no list. */
   const agentCommands = session?.openclawSessionKey?.startsWith("direct:acp:") && !readOnlyViewer ? harnessStatus?.parsed?.availableCommands : undefined;
@@ -396,7 +419,8 @@ export function Composer({
         insert: `/${command.name} `,
       }));
       const builtIn = slashCommands({
-        skills: skills.filter((skill) => skill.status === "installed"),
+        skills: installedSkills,
+        searching: Boolean(trigger.query),
         setSkillId,
         createTask,
         chooseModel: () => { const reason = openComposerControl("model"); if (reason) workspace.setNotice(reason); },
@@ -420,12 +444,12 @@ export function Composer({
           ? { run: async () => { await runAgentCommand(command.name); } }
           : { insert: `/${command.name} ` }),
       }));
-      const grouped = own.length || fromAgent.length;
-      const all = [...own, ...builtIn.map((item) => grouped ? { ...item, group: "Capsule" } : item), ...fromAgent];
+      const grouped = own.length || fromAgent.length || builtIn.some((item) => item.group);
+      const all = [...own, ...builtIn.map((item) => grouped ? { ...item, group: item.group ?? "Capsule" } : item), ...fromAgent];
       return rankGrouped(all, trigger.query, (item) => item.label, (item) => item.detail);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [templates, folderPath, projectId, commands, createTask, skills, setSkillId, trigger, readOnlyViewer, turnMode, compactCommand, runAgentCommand, agentCommands, agentLabel, api.isDesktop],
+    [templates, folderPath, projectId, commands, createTask, installedSkills, setSkillId, trigger, readOnlyViewer, turnMode, compactCommand, runAgentCommand, agentCommands, agentLabel, api.isDesktop],
   );
 
   const skillItems = useMemo<SuggestItem[]>(
@@ -443,17 +467,25 @@ export function Composer({
     [setSkillId, skills, searchQuery],
   );
 
+  /* What the work has touched is what is usually meant, so changed files lead an `@` with nothing typed after it. */
+  const changedHere = useMemo(() => filesInFolder(git), [git]);
   const fileItems = useMemo<SuggestItem[]>(
-    () =>
-      files.filter((item) => item.type === "file").slice(0, 40).map((item) => ({
+    () => {
+      const found = files.filter((item) => item.type === "file");
+      const lead = searchQuery ? [] : changedHere.slice(0, 6).map((path) => ({ path, name: path.split("/").at(-1)! }));
+      const listed = new Set(lead.map((item) => item.path));
+      return [...lead, ...found.filter((item) => !listed.has(item.path))].slice(0, 40).map((item, index) => ({
+        ...(lead.length ? { group: index < lead.length ? "Changed files" : "Project files" } : changedHere.includes(item.path) ? { badge: "Changed" } : {}),
         id: item.path,
         label: item.name,
         detail: item.path.includes("/") ? item.path.slice(0, item.path.lastIndexOf("/")) : "Project root",
         kind: "file" as const,
         run: async () => { if (!folderPath || !await attachFiles([`${folderPath.replace(/\/$/, "")}/${item.path}`])) throw new Error("File was not attached. Check the file or choose another."); },
-      })),
-    [files, folderPath, attachFiles],
+      }));
+    },
+    [files, folderPath, attachFiles, changedHere, searchQuery],
   );
+  const issueItems = useIssueMentions({ api, projectId, query: menuOpen && !picker && trigger?.kind === "issue" ? trigger.query : undefined, attach: workspace.attachContext });
 
   /* `@` offers the context sources first, then files. Each source reaches past this
      window (git, a command, the network), so a paired browser is not offered them. */
@@ -479,7 +511,7 @@ export function Composer({
         ? skillItems
         : searchKind === "file"
           ? [...contextItems, ...fileItems]
-          : [];
+          : searchKind === "issue" ? issueItems : [];
 
   useEffect(() => {
     setMenuIndex(0);
@@ -554,6 +586,7 @@ export function Composer({
       const nextDraft = !picker && trigger ? editDraft(trigger.start, caret, item.insert ?? "") : draft;
       // Clear /stash before moving focus to search, or the native edit dismisses the panel.
       if (trigger?.kind === "slash" && item.id === "stash") setStashOpen(true);
+      if (trigger?.kind === "slash" && item.id === "skills") { openPicker("skill"); return; }
       setPicker(undefined);
       setMenuDismissed(true);
       setPendingSelection({ scope: JSON.stringify([projectId, session?.id, nextDraft]), position });
@@ -683,6 +716,17 @@ export function Composer({
   const returnSends = sendOnEnter && !touchKeyboard;
   const queuedEdit = workspace.queuedEdit;
   const contextLevel = contextUsage ? contextTone(contextUsage.fraction) : "normal";
+  /* Offered only when nothing else is waiting on the person, and never sent for them. */
+  const nextStep = useNextStep({
+    enabled: !running && !busy && !hasContent && !resting && !newThread && !readOnlyViewer && !queuedEdit && !runOn.active && !planTasks
+      && !sendBlockReason && !workspace.queue.length && !workspace.pendingApproval && resolver.pending.length === 0 && !dictation.active,
+    sessionId: session?.id, runs, events: events ?? [], messages,
+  });
+  function takeSuggestion() {
+    if (!nextStep.text) return;
+    const next = editDraft(0, draft.length, nextStep.text);
+    setPendingSelection({ scope: JSON.stringify([projectId, session?.id, next]), position: next.length });
+  }
   const primary = composerPrimaryAction({ running, stopping: Boolean(activeRun && workspace.stoppingRunIds?.includes(activeRun.id)),
     hasContent, bang: Boolean(bang), steer: steerTurn });
   const otherKeys = shortcutLabel("composer-other-action", workspace.keyBindings);
@@ -692,6 +736,18 @@ export function Composer({
   const swap = useRef({ stopShown, at: -Infinity });
   if (swap.current.stopShown !== stopShown) swap.current = { stopShown, at: performance.now() };
   const justSwapped = (event: { detail: number }) => event.detail > 0 && performance.now() - swap.current.at < SWAP_SETTLE_MS;
+  /* Keys pressed while no control has the focus belong to the message. */
+  const keysToComposer = !readOnlyViewer && !dictation.active;
+  useEffect(() => {
+    if (!keysToComposer) return;
+    const onKey = (event: KeyboardEvent) => {
+      const field = textareaRef.current;
+      // Focus moves before the key's own effect, so the character lands in the field.
+      if (field?.offsetParent && typesIntoComposer(event)) field.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [keysToComposer]);
   const keyActions = useRef<Record<string, () => void>>({});
   keyActions.current = {
     "composer-other-action": () => {
@@ -728,25 +784,80 @@ export function Composer({
     return () => window.removeEventListener(KEY_COMMAND_EVENT, onKey);
   }, []);
 
+  function dragOver(event: Dropped) {
+    if (carriesFileRow(event.dataTransfer.types)) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+      setDropping(true);
+      return;
+    }
+    // Only files attach. Dragged text is left to the field, which inserts it where it lands.
+    if (!Array.from(event.dataTransfer.types).includes("Files")) return;
+    event.preventDefault();
+    setDropping(true);
+  }
+
+  function dropFiles(event: Dropped) {
+    // A row dragged from the Files tree is a mention, the same as its menu's Mention in composer.
+    const row = readFileRowDrag(event.dataTransfer);
+    if (row) {
+      event.preventDefault();
+      setDropping(false);
+      workspace.mentionFile(fileRowMention(row, session?.workingDirectory ?? project?.workingDirectory));
+      textareaRef.current?.focus();
+      return;
+    }
+    setDropping(false);
+    if (!Array.from(event.dataTransfer.types).includes("Files")) return;
+    event.preventDefault();
+    try {
+    // A folder cannot be attached, and one among files would have the whole drop refused.
+    const folders = new Set(Array.from(event.dataTransfer.items).filter((item) => item.kind === "file")
+      .flatMap((item, index) => item.webkitGetAsEntry?.()?.isDirectory ? [index] : []));
+    const paths = Array.from(event.dataTransfer.files)
+      .filter((_, index) => !folders.has(index))
+      .map((file) => api.getPathForFile(file))
+      .filter((filePath): filePath is string => Boolean(filePath));
+    if (paths.length > 0) void attachFiles(paths);
+    const within = Array.from(event.dataTransfer.files).flatMap((file, index) => {
+      const relative = folders.has(index) ? relativeFolder(api.getPathForFile(file), folderPath) : undefined;
+      return relative ? [relative] : [];
+    });
+    // A folder of this project is a mention, the same as one dragged from the Files tree.
+    for (const relative of within) workspace.mentionFile(relative);
+    if (within.length) textareaRef.current?.focus();
+    if (folders.size > within.length) workspace.setNotice(`Folders can’t be attached${paths.length ? ", so only the files were added" : ""}. Type @ to mention a folder in this project.`);
+    } catch (error) { workspace.setNotice(formatUserError(error)); }
+  }
+
+  /* The whole conversation takes a drop, since that is where a dragged file is aimed; the composer shows it is ready. */
+  const drops = useRef({ dragOver, dropFiles });
+  drops.current = { dragOver, dropFiles };
+  useEffect(() => {
+    const page = composerRef.current?.closest<HTMLElement>("section.main");
+    if (!page || readOnlyViewer) return;
+    const outside = (event: DragEvent) => event.dataTransfer && !(event.target as Element | null)?.closest?.(".composer-glass");
+    const over = (event: DragEvent) => { if (outside(event)) drops.current.dragOver(event as Dropped); };
+    const drop = (event: DragEvent) => { if (outside(event)) drops.current.dropFiles(event as Dropped); };
+    const leave = (event: DragEvent) => { if (!page.contains(event.relatedTarget as Node | null)) setDropping(false); };
+    page.addEventListener("dragover", over);
+    page.addEventListener("drop", drop);
+    page.addEventListener("dragleave", leave);
+    return () => {
+      page.removeEventListener("dragover", over);
+      page.removeEventListener("drop", drop);
+      page.removeEventListener("dragleave", leave);
+    };
+  }, [readOnlyViewer]);
+
   return (
     <div ref={composerRef} data-keymap-context="composer" className={`composer composer-dock composer-overlay-corner-masks${busy ? " composer-dock--with-activity" : ""}${resting ? " composer--resting" : ""}`}>
       <ComposerTasks tasks={tasks} running={Boolean(activeRun)} actions={planTasks ? <PlanHandoff compact /> : undefined} />
       <div
         className={`composer-glass${dropping ? " dropping" : ""}${resting ? " composer-glass--resting" : ""}`}
-        aria-expanded={!resting}
-        onDragOver={(event) => {
-          if (carriesFileRow(event.dataTransfer.types)) {
-            event.preventDefault();
-            event.dataTransfer.dropEffect = "copy";
-            setDropping(true);
-            return;
-          }
-          // Only files attach. Dragged text is left to the field, which inserts it where it lands.
-          if (!Array.from(event.dataTransfer.types).includes("Files")) return;
-          event.preventDefault();
-          setDropping(true);
-        }}
-        onDragLeave={() => setDropping(false)}
+        onDragOver={dragOver}
+        /* Moving over a button inside is not leaving. */
+        onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false); }}
         /*
          * A pasted screenshot becomes an attachment.
          *
@@ -802,31 +913,7 @@ export function Composer({
             workspace.setNotice(formatUserError(error));
           }
         }}
-        onDrop={(event) => {
-          // A row dragged from the Files tree is a mention, the same as its menu's Mention in composer.
-          const row = readFileRowDrag(event.dataTransfer);
-          if (row) {
-            event.preventDefault();
-            setDropping(false);
-            workspace.mentionFile(fileRowMention(row, session?.workingDirectory ?? project?.workingDirectory));
-            textareaRef.current?.focus();
-            return;
-          }
-          setDropping(false);
-          if (!Array.from(event.dataTransfer.types).includes("Files")) return;
-          event.preventDefault();
-          try {
-          // A folder cannot be attached, and one among files would have the whole drop refused.
-          const folders = new Set(Array.from(event.dataTransfer.items).filter((item) => item.kind === "file")
-            .flatMap((item, index) => item.webkitGetAsEntry?.()?.isDirectory ? [index] : []));
-          const paths = Array.from(event.dataTransfer.files)
-            .filter((_, index) => !folders.has(index))
-            .map((file) => api.getPathForFile(file))
-            .filter((filePath): filePath is string => Boolean(filePath));
-          if (paths.length > 0) void attachFiles(paths);
-          if (folders.size) workspace.setNotice(`Folders can’t be attached${paths.length ? ", so only the files were added" : ""}. Type @ to mention a folder in this project.`);
-          } catch (error) { workspace.setNotice(formatUserError(error)); }
-        }}
+        onDrop={dropFiles}
       >
         {picker && <div className="composer-context-picker">
           <div className="composer-context-tabs">
@@ -855,8 +942,10 @@ export function Composer({
           index={menuIndex}
           onHover={setMenuIndex}
           onPick={(item) => void applyItem(item)}
-          empty={menuOpen ? searchKind === "file" ? fileState : searchKind === "skill" ? "No installed skills match." : "No matching commands." : undefined}
+          empty={menuOpen ? searchKind === "file" ? fileState : searchKind === "skill" ? "No installed skills match." : searchKind === "issue" ? undefined : "No matching commands." : undefined}
         />}
+        {/* What goes out first sits above what is being typed. */}
+        <QueuedPrompts />
         {skillId && <div className="composer-context-chips">
           <span className="composer-skill-chip" title={skills.find((item) => item.id === skillId)?.description}>
             <span>Skill · {skills.find((item) => item.id === skillId)?.name ?? "Unavailable skill"}</span>
@@ -873,14 +962,14 @@ export function Composer({
           rows={1}
           value={draft}
           aria-label="Message"
-          aria-description="Use @ for files, $ for skills and / for commands."
+          aria-description={nextStep.text ? `Suggested: ${nextStep.text}. Press Tab to use it or Escape to dismiss it.` : "Use @ for files, $ for skills, # for issues and / for commands."}
           aria-autocomplete="list"
           aria-haspopup="listbox"
-          aria-expanded={!picker && menuOpen}
+          aria-expanded={!picker && menuOpen && (searchKind !== "issue" || items.length > 0)}
           enterKeyHint={returnSends ? "send" : "enter"}
           aria-controls={!picker && menuOpen ? menuId : undefined}
           aria-activedescendant={!picker && items[menuIndex] ? `${menuId}-${menuIndex}` : undefined}
-          placeholder={readOnlyViewer ? "Read only on this device" : composerPlaceholder({ running, steer: steerTurn, started: !newThread })}
+          placeholder={readOnlyViewer ? "Read only on this device" : nextStep.text?.replaceAll("`", "") ?? composerPlaceholder({ running, steer: steerTurn, started: !newThread })}
           onChange={(event) => {
             setDraft(event.target.value);
             setCaret(event.target.selectionStart);
@@ -934,6 +1023,12 @@ export function Composer({
               event.preventDefault();
               return;
             }
+            /* Tab takes the suggestion only while one shows in an empty field; otherwise it moves on as usual. */
+            if (nextStep.text && !draft && event.key === "Tab" && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
+              event.preventDefault();
+              takeSuggestion();
+              return;
+            }
             if (event.key === "Tab" && event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && !readOnlyViewer) {
               event.preventDefault();
               toggleTurnMode();
@@ -942,6 +1037,7 @@ export function Composer({
             if (event.key === "Escape") {
               if (menuOpen) { event.preventDefault(); setMenuDismissed(true); return; }
               if (queuedEdit) { event.preventDefault(); workspace.cancelQueuedEdit(); return; }
+              if (nextStep.text && !draft) { event.preventDefault(); nextStep.dismiss(); return; }
               /*
                * With nothing to dismiss, Escape stops the running turn, the way
                * the Stop button does. Not a held key, and not straight after an
@@ -998,6 +1094,17 @@ export function Composer({
               void submit(event.shiftKey);
               return;
             }
+            /* The key that makes a new line keeps a list going. */
+            if (event.key === "Enter" && !event.altKey && (event.shiftKey || !returnSends)) {
+              const field = event.currentTarget;
+              const edit = continueList(draft, field.selectionStart, field.selectionEnd);
+              if (edit) {
+                event.preventDefault();
+                const next = editDraft(edit.start, edit.end, edit.text);
+                setPendingSelection({ scope: JSON.stringify([projectId, session?.id, next]), position: edit.start + edit.text.length });
+                return;
+              }
+            }
             /* Enter with nothing to pick from an open menu sends, as it does with the menu closed. */
             if (event.key === "Enter" && !event.shiftKey) {
               if (!returnSends) return;
@@ -1006,7 +1113,15 @@ export function Composer({
             }
           }}
         />
+        {nextStep.text && <button type="button" className="composer-suggestion" title="Use this suggestion · Esc dismisses it" aria-label={`Use suggestion: ${nextStep.text}`}
+          onClick={takeSuggestion}><kbd>Tab</kbd></button>}
         </div>
+        <SecretNotice draft={draft} onReplace={(text) => {
+          editDraft(0, draft.length, text);
+          setPendingSelection({ scope: JSON.stringify([projectId, session?.id, text]), position: text.length });
+        }} />
+        {contextUsage && contextLevel === "critical" && !running && !resting && !readOnlyViewer && !newThread && <ContextFullNotice fraction={contextUsage.fraction} scope={session?.id ?? ""}
+          onCompact={compactCommand ? () => void runAgentCommand(compactCommand) : undefined} onFresh={() => void createTask()} />}
         {bang && (
           <div className="composer-bang-hint" role="status">
             <TerminalIcon size={12} />
@@ -1028,7 +1143,8 @@ export function Composer({
                 {/* An image shows itself. A pasted screenshot as a grey file
                     chip told you nothing about which screenshot it was. */}
                 {attachment.thumbnail ? (
-                  <img className="composer-attachment-thumb" src={attachment.thumbnail} alt="" />
+                  <button type="button" className="composer-attachment-open" aria-label={`Open ${attachment.name}`} title={`Open ${attachment.name}`}
+                    onClick={() => void workspace.openPath(attachment.path)}><img className="composer-attachment-thumb" src={attachment.thumbnail} alt="" /></button>
                 ) : (
                   <FileIcon size={12} />
                 )}
@@ -1089,7 +1205,6 @@ export function Composer({
           <span>Editing queued message</span>
           <button type="button" className="ghost" onClick={() => { workspace.cancelQueuedEdit(); textareaRef.current?.focus(); }}>Cancel</button>
         </div>}
-        <QueuedPrompts />
         <div className="composer-row">
           {/* Attach on the left, with a turn setting beside it only while it differs from the usual. */}
           <div className="composer-tools">
@@ -1116,6 +1231,7 @@ export function Composer({
             {runOn.active ? <RunOnSummary runOn={runOn} /> : <AgentModelPicker agents={agents} harnesses={harnesses} agentId={agentId} liveHarnessId={liveHarnessId}
               models={models} currentModel={currentModel} availability={!harnessLive && models?.availableModels.length ? { state: "available", detail: "Reported by the installed agent." } : capabilities.model}
               disabled={busy || Boolean(activeRun) || api.isDesktop !== true}
+              disabledReason={api.isDesktop !== true ? "Change the agent or model on the computer running Capsule." : busy || activeRun ? "The agent and model can change once this turn finishes." : undefined}
               loading={discovery.loading} error={discovery.error} onRetry={discovery.retry}
               onManage={() => setView("runtimes")} onOpenChange={setModelPickerOpen}
               onAgent={setAgentId} onModel={chooseModel}
@@ -1225,7 +1341,9 @@ export function Composer({
               <MenuSelect
                 ariaLabel="Branch"
                 value={git.branch ?? git.branches[0] ?? ""}
-                options={[...git.branches, ...(git.remoteBranches ?? [])].map((item) => ({ id: item, label: item }))}
+                options={[...git.branches, ...(git.remoteBranches ?? [])].map((item) => ({ id: item, label: item,
+                  disabledReason: git.checkedOutElsewhere?.[item] ? `Checked out in ${git.checkedOutElsewhere[item]}` : undefined }))}
+                search={git.branches.length + (git.remoteBranches?.length ?? 0) > 8 ? { label: "Filter branches", placeholder: "Search branches", empty: "No branch matches." } : undefined}
                 onChange={(id) => void checkoutBranch(id)}
               />
             </span>

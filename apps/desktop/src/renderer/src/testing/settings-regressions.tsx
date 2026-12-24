@@ -180,8 +180,9 @@ export async function runSettingsRegressions(host: HTMLElement) {
       openPath: reject("That folder is missing"), updateProject: reject("Icon not saved"),
     });
     const rows = Array.from(scope.querySelectorAll<HTMLElement>(".project-settings-row"));
-    assert(!button(rows[0]!, "Delete") && button(rows[1]!, "Delete"), "Settings offers Delete on the Inbox");
-    button(rows[1]!, "Automatic")!.click();
+    assert(rows.length === 1 && rows[0]!.textContent!.includes(shop.name) && button(rows[0]!, "Delete…"), "Settings lists the Inbox as a project that can be deleted, or offers no Delete on a real one");
+    assert(button(scope, "Create")!.disabled, "A project can be created without a name");
+    button(rows[0]!, "Automatic icon")!.click();
     await alert(scope, "Icon not saved");
     button(scope, "Show in folder")!.click();
     await alert(scope, "That folder is missing");

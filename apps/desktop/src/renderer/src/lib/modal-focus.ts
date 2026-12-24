@@ -6,6 +6,9 @@ const FOCUSABLE = 'button:not(:disabled), [href], input:not(:disabled), select:n
 /** Open modals, the topmost last. Only that one answers the keyboard. */
 const stack: object[] = [];
 
+/** Whether a dialog is open, so keys meant for the workspace behind it do nothing. */
+export const modalOpen = () => stack.length > 0;
+
 /**
  * A modal owns the keyboard while it is open: focus moves into it, Tab stays
  * inside it, Escape closes it, and focus goes back to whatever opened it. A

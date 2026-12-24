@@ -101,7 +101,7 @@ The sign-in window lists the ways that agent supports:
   it finishes successfully, Capsule checks the agent again. **I'm signed in**
   checks again yourself, for a login that does not exit on its own.
 
-**Sign out** appears for agents that support signing out from Capsule. An agent
+**Sign out** appears for agents that support signing out from Capsule, and asks first. An agent
 that reports it needs a sign-in, when a conversation starts or because its
 sign-in expired partway through one, is marked **Needs sign-in** until you sign
 in, so the next message does not fail the same way. The turn that hit the

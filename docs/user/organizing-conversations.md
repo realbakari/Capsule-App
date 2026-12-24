@@ -79,6 +79,7 @@ Tags are your own labels on conversations, across projects.
   titlebar, or in the **Tags** field of Conversation details. Type a tag and press
   Enter or a comma. Tags you already use are suggested. Backspace in an empty
   field removes the last tag, and each chip has its own remove button.
+- Type `#tag` in the sidebar search or the command palette to see only conversations with that tag.
 - Tags are stored in one spelling: lowercase, without a leading `#`, with spaces
   turned into dashes. "Bug Fix" and "#bug-fix" are the same tag. A conversation
   can have up to 12.
@@ -114,6 +115,18 @@ the sidebar's search row).
 **Keep this conversation** (in the strip, the conversation's menu, or the palette)
 saves it, with its messages, turns and tags, and from then on it is an ordinary
 conversation. Deleting a temporary conversation removes it at once.
+
+## What archiving and deleting clean up
+
+Archiving a conversation closes its agent if the agent is idle. One that is
+still working, waiting for your decision or holding queued messages keeps
+running. Restore the conversation and send a message to pick up the same agent
+session.
+
+Deleting a conversation also deletes the images, long pasted text and phone
+uploads Capsule saved for it, unless another conversation, a queued message or an
+unsent draft still uses them. Files you attached from your own folders are never
+deleted.
 
 ## Start a conversation from a GitHub issue
 

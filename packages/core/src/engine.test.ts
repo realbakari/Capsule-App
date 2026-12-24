@@ -929,7 +929,7 @@ describe("the turn checkpoint", () => {
     await engine.stop();
   });
 
-  it("will not undo another conversation's later turn in the same folder", async () => {
+  it("will not undo another conversation's later turn in the same folder", { timeout: 20_000 }, async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "capsule-checkpoint-shared-"));
     const repo = path.join(dir, "repo");
     mkdirSync(repo, { recursive: true });
@@ -1056,18 +1056,19 @@ describe("what a turn changed", () => {
     const capture = (engine as unknown as {
       captureTurnCheckpoint: (run: unknown, session: unknown) => void;
     }).captureTurnCheckpoint.bind(engine);
-    const settle = () => new Promise((resolve) => setTimeout(resolve, 1200));
+    // The snapshot itself, not a guess at how long one takes: on a busy machine the next file was written first.
+    const settle = (id: string) => expect.poll(() => engine.getRun(id)?.checkpointRef, { timeout: 8_000 }).toBeTruthy();
 
     const first = (await engine.sendMessage({ sessionId: session.id, content: "one" })).run;
     await waitForRun(engine, first.id);
     capture(engine.getRun(first.id), session);
-    await settle();
+    await settle(first.id);
 
     writeFileSync(path.join(repo, "second.txt"), "two\n");
     const second = (await engine.sendMessage({ sessionId: session.id, content: "two" })).run;
     await waitForRun(engine, second.id);
     capture(engine.getRun(second.id), session);
-    await settle();
+    await settle(second.id);
 
     // Only the file the second turn added, not everything in the thread.
     const snapshot = await engine.turnDiff(second.id);

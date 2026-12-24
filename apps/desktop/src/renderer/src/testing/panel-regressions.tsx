@@ -312,7 +312,7 @@ export async function runPanelRegressions(host: HTMLElement, base: Record<string
     assert(byProject.includes("Storefront") && byProject.includes("Other folders") && !byProject.includes("/"), "Usage by project did not name projects or leaked a folder");
     assert(document.body.textContent?.includes("Other agents’ transcripts are not read yet"), "Usage did not say which agents it counts");
     Array.from(document.querySelectorAll("button")).find((button) => button.textContent === "Today")!.click(); await settle();
-    assert(!document.querySelector(".usage-chart") && document.querySelector(".settings-breadcrumb")?.textContent?.includes("today"), "The one-day range was not labelled as today");
+    assert(!document.querySelector(".usage-chart") && document.querySelector('.usage-range [aria-pressed="true"]')?.textContent === "Today", "The one-day range was not labelled as today");
     if (savedRange === null) localStorage.removeItem("capsule.usageWindowDays"); else localStorage.setItem("capsule.usageWindowDays", savedRange);
 
     root.render(null); await settle();

@@ -19,8 +19,11 @@ export function VoiceSettings() {
   useEffect(() => {
     if (unavailable || typeof api.getDictationStatus !== "function") return;
     let alive = true;
-    void api.getDictationStatus().then((value) => { if (alive) setStatus(value); }, () => { if (alive) setError("Could not check speech recognition."); });
-    return () => { alive = false; };
+    const check = () => void api.getDictationStatus().then((value) => { if (alive) { setStatus(value); setError(undefined); } }, () => { if (alive) setError("Could not check speech recognition."); });
+    check();
+    // Coming back from System Settings, the answer may have changed.
+    window.addEventListener("focus", check);
+    return () => { alive = false; window.removeEventListener("focus", check); };
   }, [api, unavailable]);
 
   const open = (pane: DictationSettingsPane) => { void api.openDictationSettings(pane).catch(() => setError("Could not open System Settings.")); };

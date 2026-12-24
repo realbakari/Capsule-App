@@ -1,10 +1,10 @@
-import { useEffect, useState, type RefObject } from "react";
-import { quoteMarkdown } from "../../lib/quote";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { quoteMarkdown, wholeWords } from "../../lib/quote";
 import { insertBlock } from "../../lib/terminal-selection";
 import { useWorkspace } from "../../lib/workspace";
 import "./quote-selection.css";
 
-interface Picked { text: string; top: number; left: number }
+interface Picked { text: string; quote: string; top: number; left: number }
 
 /** The selection, when it lies inside a single reply in this transcript. */
 function readSelection(root: HTMLElement): Picked | undefined {
@@ -15,18 +15,46 @@ function readSelection(root: HTMLElement): Picked | undefined {
   if (!start || start !== reply(selection.focusNode) || !root.contains(start)) return undefined;
   const text = selection.toString().trim();
   if (!text) return undefined;
-  const rect = selection.getRangeAt(0).getBoundingClientRect();
-  return { text, top: rect.top, left: rect.left + rect.width / 2 };
+  const range = selection.getRangeAt(0);
+  const rect = range.getBoundingClientRect();
+  /* A drag that stops inside a word is quoted with the whole word. Copy stays exact, and so does code. */
+  const inCode = (node: Node) => Boolean(node.parentElement?.closest("pre, code"));
+  const before = range.startContainer instanceof Text && !inCode(range.startContainer) ? range.startContainer.data.slice(0, range.startOffset) : "";
+  const after = range.endContainer instanceof Text && !inCode(range.endContainer) ? range.endContainer.data.slice(range.endOffset) : "";
+  return { text, quote: wholeWords(before, selection.toString(), after).trim(), top: rect.top, left: rect.left + rect.width / 2 };
+}
+
+/** Puts a block of Markdown in the message at the caret, with the caret after it. */
+export function insertIntoComposer(setDraft: (update: (current: string) => string) => void, block: string): void {
+  const field = document.querySelector<HTMLTextAreaElement>("textarea.composer-field");
+  let caret = 0;
+  setDraft((current) => {
+    const placed = field && field.value === current && (field.selectionEnd > 0 || document.activeElement === field);
+    const next = insertBlock(current, placed ? field.selectionEnd : current.length, block);
+    caret = next.caret;
+    return next.draft;
+  });
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (!field?.isConnected) return;
+    field.focus();
+    field.setSelectionRange(caret, caret);
+  }));
 }
 
 /**
- * Select part of a reply and Quote puts it in the composer as a Markdown
- * quote at the caret, ready for "why this?". Only inside one reply: a
- * selection across turns is reading, not quoting.
+ * Select part of a reply to act on just that part: quote it, comment on it,
+ * copy it, or take it to a new conversation. Only inside one reply: a
+ * selection across turns is reading, not picking something out.
  */
 export function QuoteSelection({ scroller }: { scroller: RefObject<HTMLDivElement | null> }) {
-  const { setDraft } = useWorkspace();
+  const { setDraft, createTask, setNotice, api } = useWorkspace();
   const [picked, setPicked] = useState<Picked>();
+  /* Set while a comment is being written: moving into its field drops the selection, not what was picked. */
+  const [note, setNote] = useState<string>();
+  const noting = useRef(false);
+  noting.current = note !== undefined;
+  const shown = useRef(false);
+  shown.current = Boolean(picked);
 
   useEffect(() => {
     const root = scroller.current;
@@ -34,45 +62,53 @@ export function QuoteSelection({ scroller }: { scroller: RefObject<HTMLDivElemen
     let frame = 0;
     const update = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => setPicked(readSelection(root)));
+      frame = requestAnimationFrame(() => { if (!noting.current) setPicked(readSelection(root)); });
     };
-    const clear = () => setPicked(undefined);
+    /* Scrolling moves the text, so the toolbar moves with it, and goes once the text is out of view. */
+    const follow = () => {
+      if (noting.current) return;
+      const next = readSelection(root);
+      const box = root.getBoundingClientRect();
+      setPicked(next && next.top > box.top && next.top < box.bottom ? next : undefined);
+    };
+    /* Escape puts the toolbar away first; the next one reaches the conversation. */
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || noting.current || !shown.current) return;
+      event.preventDefault();
+      event.stopPropagation();
+      document.getSelection()?.removeAllRanges();
+      setPicked(undefined);
+    };
     document.addEventListener("selectionchange", update);
-    root.addEventListener("scroll", clear, { passive: true });
+    root.addEventListener("scroll", follow, { passive: true });
+    document.addEventListener("keydown", escape, true);
     return () => {
       cancelAnimationFrame(frame);
       document.removeEventListener("selectionchange", update);
-      root.removeEventListener("scroll", clear);
+      root.removeEventListener("scroll", follow);
+      document.removeEventListener("keydown", escape, true);
     };
   }, [scroller]);
 
-  if (!picked) return null;
-  const quote = () => {
-    const field = document.querySelector<HTMLTextAreaElement>("textarea.composer-field");
-    let caret = 0;
-    setDraft((current) => {
-      const placed = field && field.value === current && (field.selectionEnd > 0 || document.activeElement === field);
-      const next = insertBlock(current, placed ? field.selectionEnd : current.length, quoteMarkdown(picked.text));
-      caret = next.caret;
-      return next.draft;
-    });
-    document.getSelection()?.removeAllRanges();
-    setPicked(undefined);
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      if (!field?.isConnected) return;
-      field.focus();
-      field.setSelectionRange(caret, caret);
-    }));
-  };
+  if (!picked || api.isDesktop === false) return null;
+  const close = () => { document.getSelection()?.removeAllRanges(); setNote(undefined); setPicked(undefined); };
+  const quoted = quoteMarkdown(picked.quote);
+  const place = { top: Math.max(8, picked.top - 40), left: Math.min(Math.max(picked.left, 170), window.innerWidth - 170) };
+
+  if (note !== undefined) return <form className="quote-selection quote-selection-note" style={place}
+    onSubmit={(event) => { event.preventDefault(); if (!note.trim()) return; insertIntoComposer(setDraft, `${quoted}\n\n${note.trim()}`); close(); }}
+    onBlur={(event) => { if (!note.trim() && !event.currentTarget.contains(event.relatedTarget)) close(); }}>
+    <input autoFocus value={note} aria-label="Comment on the selection" placeholder="Your comment" onChange={(event) => setNote(event.target.value)}
+      onKeyDown={(event) => { if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.preventDefault(); close(); } }} />
+    <button type="submit" disabled={!note.trim()}>Add</button>
+  </form>;
+
   return (
-    <button
-      type="button"
-      className="quote-selection"
-      style={{ top: Math.max(8, picked.top - 40), left: picked.left }}
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={quote}
-    >
-      Quote in reply
-    </button>
+    <div className="quote-selection" role="toolbar" aria-label="Selected text" style={place} onMouseDown={(event) => event.preventDefault()}>
+      <button type="button" onClick={() => { insertIntoComposer(setDraft, quoted); close(); }}>Quote</button>
+      <button type="button" onClick={() => setNote("")}>Comment</button>
+      <button type="button" onClick={() => { navigator.clipboard.writeText(picked.text).then(close, () => setNotice("Couldn’t copy the selection.")); }}>Copy</button>
+      <button type="button" onClick={() => { close(); void createTask(undefined, `${quoted}\n\n`); }}>Ask in new conversation</button>
+    </div>
   );
 }

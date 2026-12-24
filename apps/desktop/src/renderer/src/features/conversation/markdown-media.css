@@ -21,6 +21,8 @@
 
 .md-diagram-tools { display: inline-flex; align-items: center; gap: 0.25rem; }
 .msg-code-bar .md-media-button { color: var(--code-muted); border-color: var(--code-border); }
+/* Wrapping is on in every block, so on is the quiet state here. */
+.msg-code-bar .md-media-button[aria-pressed="true"] { background: var(--bg-hover); border-color: transparent; }
 .msg-code-bar .md-media-button:hover { color: var(--code-text); }
 
 /* Mermaid */

@@ -220,7 +220,8 @@ in-app browser, or type another HTTP or HTTPS address above the list. Clicking
 the address selects all of it. An address needs a dot or a port
 (`example.com`, `devbox:3000`) or a local name (`localhost`); a single word or
 several words search the web instead. The arrow at the end of the address opens
-the page in your system browser. The header holds inspect mode, the device
+the page in your system browser. Tabs are kept while the panel is closed or you visit another conversation,
+until Capsule quits. `⌘R` in a page reloads that page. The header holds inspect mode, the device
 size and screenshot capture to the clipboard; the ⋮ menu holds find on page,
 hard reload, DevTools, zoom (the percentage resets it to 100%), and clearing the
 cache or cookies. The Browser home keeps recently used pages
@@ -437,7 +438,9 @@ Search errors are shown separately from an empty result.
 The interactive terminal dock keeps a shell per opened folder. Hiding it,
 switching conversations or visiting Settings does not stop it. Close a shell's
 tab explicitly to stop it. If a command is still running there, Capsule asks
-before closing the tab; on Windows it closes without asking. Quitting Capsule closes its shells. The Inspector's
+before closing the tab, reloading the window, closing it or quitting; on Windows it closes without asking. Quitting Capsule closes its shells.
+On a Mac, `⌘←` and `⌘→` go to the start and end of the command line, `⌘⌫` clears it, and
+`⌥` with the same keys works by word. The Inspector's
 Terminal remains a separate one-shot command runner.
 
 Noisy shell output slows its producer until the terminal has rendered the previous
@@ -579,14 +582,22 @@ sending them to the agent;
 **Copy notes** copies them instead. These controls do not publish reviews or
 comments to GitHub. Use **Open on GitHub** to submit a review on GitHub.
 
+Review notes you have not sent are kept when you close the panel or restart Capsule. With the keyboard, `Tab`
+reaches the **+** once per block of changes, and `↑` and `↓` move it from line to line.
+
+Review reads the changes again when a turn ends and when you come back to the window. **Refresh diff** does it
+now. A file open in Files also follows the disk, unless you are editing it.
+
 Web links in conversation Markdown also open in the embedded browser. Use the
 browser toolbar's external-open action only when you want the system browser.
 The same panel still owns changed files, commits, push, and creating a draft or
 ready pull request for the current branch.
 
-The Review panel keeps your commit message if a commit fails. While a commit
+Each folder has one commit message, shared by the Review panel and the commit menu above the conversation.
+It is kept if you close either, and if a commit fails. If the commit works and the push does not, Capsule says
+the commit is saved here. While a merge has unresolved files, **Commit** says how many to resolve and stage first. While a commit
 is pending, the form prevents duplicate submissions. A successful commit clears
-the message; switching workspaces starts a separate draft. An empty message or
+the message; another folder has its own. An empty message or
 a clean working tree leaves **Commit** unavailable with an explanation.
 
 The pull request action menu can prepare a question, an explanation request or

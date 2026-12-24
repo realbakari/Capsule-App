@@ -29,7 +29,7 @@ function harness(options: { autoResume?: boolean } = {}) {
   };
   const service = new FollowUpService(host, { settleMs: 60_000, retryMs: 60_000, tickMs: 60_000, now: () => now });
   return {
-    service, sent, busy, runs, store,
+    service, sent, busy, runs, store, host,
     fail: (message?: string) => { failWith = message; },
     advance: (ms: number) => { now += ms; },
     tick: () => (service as unknown as { tick: () => void }).tick(),
@@ -52,6 +52,39 @@ describe("follow-ups kept by the engine", () => {
     await service.drain("s1");
     expect(sent.map((item) => item.prompt.content)).toEqual(["Then add tests"]);
     expect(service.get("s1").queue).toEqual([]);
+  });
+
+  it("sends on the next try after the disk had no room to record the send", async () => {
+    const { service, sent, host } = harness();
+    service.apply("s1", { type: "add", prompt: { content: "one", attachments: [] } });
+    const write = host.write;
+    host.write = () => { throw new Error("database or disk is full"); };
+    await service.drain("s1");
+    expect(sent).toEqual([]);
+    host.write = write;
+    expect(service.get("s1").queue.map((item) => item.content)).toEqual(["one"]);
+    await service.drain("s1");
+    expect(sent.map((item) => item.prompt.content)).toEqual(["one"]);
+    expect(service.get("s1").queue).toEqual([]);
+  });
+
+  it("does not send a prompt twice when the disk fills up just after it went", async () => {
+    const { service, sent, host, store } = harness();
+    service.apply("s1", { type: "add", prompt: { content: "one", attachments: [] } });
+    const remove = host.remove;
+    const send = host.send;
+    host.send = async (...args) => {
+      await send(...args);
+      host.remove = () => { throw new Error("database or disk is full"); };
+    };
+    await service.drain("s1");
+    expect(service.get("s1").queue).toEqual([]);
+    host.remove = remove;
+    await service.drain("s1");
+    await service.drain("s1");
+    expect(sent.map((item) => item.prompt.content)).toEqual(["one"]);
+    // Nothing is left that the next launch would take for an unsent prompt.
+    expect([...store.keys()].filter((key) => key.startsWith("followups-sending:"))).toEqual([]);
   });
 
   it("keeps a prompt that could not be sent first in line, with the reason, and sends it later", async () => {

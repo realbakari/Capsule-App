@@ -35,6 +35,7 @@ describe("sync state", () => {
 describe("commit plan", () => {
   it("takes the index when anything is staged, and the checklist otherwise", () => {
     expect(commitPlan([])).toEqual({ kind: "clean" });
+    expect(commitPlan([{ path: "a", code: "UU" }, { path: "b", code: "M " }, { path: "c", code: "AA" }])).toEqual({ kind: "conflicts", count: 2 });
     expect(commitPlan([{ path: "a", code: "M " }, { path: "b", code: " M" }, { path: "c", code: "MM" }])).toEqual({ kind: "staged", count: 2 });
     expect(commitPlan([{ path: "b", code: " M" }, { path: "n", code: "??" }])).toEqual({
       kind: "choose", tracked: [{ path: "b", code: " M" }], untracked: [{ path: "n", code: "??" }],

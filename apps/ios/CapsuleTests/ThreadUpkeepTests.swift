@@ -334,9 +334,11 @@ struct ComputerIdentityTests {
     @Test func aThreadOnAnUnknownComputerOpensNothing() async throws {
         let workspace = Workspace(preview: true)
         let unknown = try #require(ThreadLink.url(threadID: "t", hostID: UUID().uuidString))
-        #expect(await workspace.open(threadLink: unknown) == nil)
+        #expect(await workspace.open(threadLink: unknown) == .notPaired)
         let plain = try #require(ThreadLink.url(threadID: "t", hostID: nil))
-        #expect(await workspace.open(threadLink: plain) == "t")
+        #expect(await workspace.open(threadLink: plain) == .thread("t"))
+        let empty = try #require(URL(string: "capsule://thread"))
+        #expect(await workspace.open(threadLink: empty) == .notALink)
     }
 
     @Test func anActivityIsOnlyAsNewAsWhatWasHeard() {

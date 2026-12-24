@@ -108,6 +108,8 @@ struct ChangedFileRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(name)
                     .font(.body)
+                    // A name has no language: wrapped, it must not gain a hyphen.
+                    .typesettingLanguage(.explicit(Locale.Language(identifier: "zxx")))
                     .strikethrough(status == .deleted, color: .textMuted)
                     .foregroundStyle(viewed || status == .deleted ? Color.textSecondary : Color.textPrimary)
                     .lineLimit(large ? 3 : 1)

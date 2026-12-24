@@ -7,6 +7,9 @@ import type { LoadImage } from "./MarkdownImage";
 import { linkMenuItems, openInSystemBrowser, runLinkAction } from "./link-actions";
 import { requestTerminalCommand } from "../../lib/terminal-requests";
 import type { ActionMenuItem } from "../../lib/action-menu";
+import { useFileRowActions } from "../shell/useFileRowActions";
+import { isFileRowAction, type FileRow } from "../shell/file-row-actions";
+import { splitPathAndPosition, toWorkspaceRelative } from "../../lib/paths";
 
 export { MarkdownBody } from "./MarkdownBody";
 
@@ -38,6 +41,20 @@ export function MessageBody({ content, githubBaseUrl, threadImages = false }: { 
   }, [openLink, setNotice]);
   /* Terminal input is a write channel no paired device holds, so the control is drawn only on the computer. */
   const typeCommand = useCallback((command: string) => { requestTerminalCommand({ kind: "type", command }); setTerminalOpen(true); }, [setTerminalOpen]);
+  const fileActions = useFileRowActions(openFile);
+  const [fileMenu, setFileMenu] = useState<{ row: FileRow; point: { x: number; y: number }; items: ActionMenuItem[] }>();
+  const onFileMenu = useMemo(() => root ? (path: string, point: { x: number; y: number }) => {
+    const relative = toWorkspaceRelative(path, root);
+    // A file outside the conversation's folder is only named by the reply; none of these reach it.
+    const row: FileRow | undefined = /^(\/|[A-Za-z]:|~|\.\.)/.test(splitPathAndPosition(path).path) && !path.replaceAll("\\", "/").startsWith(`${root.replaceAll("\\", "/").replace(/\/$/, "")}/`)
+      ? undefined : { root, path: relative, kind: "file" };
+    if (!row) return;
+    const items = fileActions.items(row.kind);
+    void showNativeContextMenu(items, point).then((picked) => {
+      if (picked === "unavailable") setFileMenu({ row, point, items });
+      else if (picked && isFileRowAction(picked)) fileActions.run(picked, row);
+    });
+  } : undefined, [fileActions, root]);
   const [menu, setMenu] = useState<{ href: string; point: { x: number; y: number }; items: ActionMenuItem[] }>();
   const onLinkMenu = useCallback((href: string, point: { x: number; y: number }) => {
     const items = linkMenuItems(api.isDesktop !== false);
@@ -54,9 +71,12 @@ export function MessageBody({ content, githubBaseUrl, threadImages = false }: { 
       loadImage={loadImage}
       onOpenLink={openLink}
       onLinkMenu={onLinkMenu}
+      onFileMenu={onFileMenu}
       onTypeCommand={api?.isDesktop === true ? typeCommand : undefined}
     />
     {menu && <ActionMenu items={menu.items} point={menu.point} onClose={() => setMenu(undefined)}
       onSelect={(action) => { setMenu(undefined); run(action, menu.href); }} />}
+    {fileMenu && <ActionMenu items={fileMenu.items} point={fileMenu.point} onClose={() => setFileMenu(undefined)}
+      onSelect={(action) => { setFileMenu(undefined); if (isFileRowAction(action)) fileActions.run(action, fileMenu.row); }} />}
   </>;
 }

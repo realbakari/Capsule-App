@@ -16,6 +16,12 @@ The log can name folders on this computer, so read it before you share it.
 **Recent log** shows the same lines on the page. A paired device sees the
 host's card and copies to its own clipboard.
 
+The same lines are kept in a file, `logs/capsule.log`, in Capsule's data folder
+(on macOS, inside Application Support in your Library), so there is something to read after a crash. It holds up to
+1 MB, plus one earlier file. Capsule removes tokens, pairing links and sign-in
+details it recognizes and does not log your prompts, but it can name folders,
+and an agent's error message can quote what it was doing. Nothing is uploaded.
+
 ## Customization
 
 The **Customization** card lists every file that customizes Capsule, strongest
@@ -60,6 +66,13 @@ If the workspace cannot load, the startup screen shows the error and **Retry**
 instead of an empty sidebar. Retry loads the saved workspace again without
 clearing its data. An unavailable agent or Gateway is separate from loading
 your local workspace.
+
+Capsule does not open a workspace file that is damaged, that a newer version of
+Capsule saved, or that is missing while unsaved work for it is still there. It
+says which, and leaves the file exactly as it is. **Show file** opens its folder.
+For a newer file, update Capsule. Otherwise put back a copy from a backup, such
+as Time Machine, including the files beside it whose names start the same way.
+Then quit and reopen Capsule.
 
 When you quit, **Closing Capsule…** replaces the workspace while owned services
 stop. Closing is not a loading error and does not offer Retry. Open Capsule again
@@ -130,8 +143,11 @@ requests cancellation. A saved prefix may be incomplete; it is not a verified
 result. Check the agent's state before retrying. Cancellation can fail separately.
 
 Streamed answers are saved in batches on substantial growth or a one-second
-timer, and flushed when a turn ends. An abrupt crash can lose the latest
-unsaved tail. Ask the agent to put large reports in files instead of printing
+timer, and flushed when a turn ends. If Capsule stops without warning, the reply
+so far is in the conversation when you reopen it; the last second or so can be
+missing. If your disk is full, the turn says so. Capsule holds finished replies
+and keeps trying to save them while it stays open, so free some space before you
+quit. Ask the agent to put large reports in files instead of printing
 them into chat.
 
 History loads a page of run summaries at a time. **Older runs** opens the next

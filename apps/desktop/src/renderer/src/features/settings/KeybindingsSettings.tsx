@@ -342,7 +342,7 @@ function ShortcutRow({ row, desktop, mac, notes, recording, holder, name, onReco
           {row.context !== "global" && <span className="shortcut-context">{CONTEXT_LABELS[row.context]}</span>}
           {row.changed && !row.fixed && row.group !== CUSTOM_GROUP && <span className="shortcut-context">Changed</span>}
         </div>
-        {row.fixed ? <p>Set by the application menu.</p> : row.description ? <p>{row.description}</p> : null}
+        {row.description ? <p>{row.description}</p> : null}
         {notes.map((note) => <p key={note} className="shortcut-warning">{note}</p>)}
         {dead.map((binding) => (
           <p key={formatChordSequence(binding.sequence)} className="shortcut-warning">

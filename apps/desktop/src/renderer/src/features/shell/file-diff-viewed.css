@@ -7,7 +7,7 @@
   align-items: center;
   background: var(--code-header);
 }
-.file-diff-head-row:hover { background: var(--bg-hover); }
+.file-diff-head-row:hover { background: color-mix(in srgb, var(--text) 6%, var(--code-header)); }
 .file-diff-head-row > .file-diff-head {
   position: static;
   flex: 1 1 auto;
@@ -28,7 +28,7 @@
   user-select: none;
 }
 .file-diff-viewed:hover { color: var(--text); }
-.file-diff-viewed input { margin: 0; accent-color: var(--text-muted); cursor: pointer; }
+.file-diff-viewed input { margin: 0; accent-color: var(--accent); cursor: pointer; }
 .file-diff.is-viewed .file-diff-name { color: var(--text-muted); }
 .diff-viewed-count {
   margin-left: auto;

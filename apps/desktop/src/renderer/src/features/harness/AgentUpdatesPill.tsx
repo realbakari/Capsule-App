@@ -8,10 +8,13 @@ import "./agent-store.css";
 /* Release lookups reach the network; opening the app should not wait on them or be the reason they run first. */
 const FIRST_LOOK_MS = 10_000;
 
-function describe(update: PendingUpdate, name: string): string {
-  const versions = `${update.from ? `v${update.from}` : "an older version"} to v${update.to}`;
-  if (update.how.kind === "store") return `${name}, ${versions}, with Capsule's installer.`;
-  return update.how.oneClick ? `${name}, ${versions}, by running ${update.how.command}.` : `${name}, ${versions}: run ${update.how.command} in a terminal.`;
+function describe(update: PendingUpdate, name: string) {
+  const { how } = update;
+  return {
+    name,
+    value: `${update.from ? `v${update.from}` : "Older version"} → v${update.to}`,
+    command: how.kind === "store" ? "Capsule's installer" : how.oneClick ? how.command : `Run yourself: ${how.command}`,
+  };
 }
 
 /**
@@ -43,8 +46,8 @@ export function AgentUpdatesPill() {
     const manual = store.updates.filter((item) => !runnable.includes(item));
     setConfirm({
       title: runnable.length === 1 ? `Update ${nameOf(runnable[0]!.harnessId)}?` : `Update ${runnable.length} agents?`,
-      detail: [...runnable, ...manual].map((item) => describe(item, nameOf(item.harnessId))).join(" ")
-        + " Conversations already open keep their version until they start again.",
+      detail: `${manual.length ? "Capsule runs these, except those marked to run yourself." : `Capsule runs ${runnable.length === 1 ? "this" : "these"} for you.`} Open conversations keep their version until they start again.`,
+      items: [...runnable, ...manual].map((item) => describe(item, nameOf(item.harnessId))),
       confirmLabel: "Update",
       onConfirm: () => {
         setConfirm(undefined);

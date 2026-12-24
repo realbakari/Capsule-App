@@ -36,6 +36,15 @@ export async function runDraftAdmissionRegressions(get: () => ReturnType<typeof 
     await until(() => get().attachments.length === 8 && get().preparingAttachments === 0);
     for (const item of get().attachments) get().removeAttachment(item.path);
     await until(() => get().attachments.length === 0);
+    // One bad file in a batch does not cost the others.
+    api.validateAttachments = async (files) => {
+      if (files.some((file) => file.path.includes("gone"))) throw new Error("gone.txt was moved or deleted. Attach it again.");
+      return files.map((file) => ({ ...file, size: 1 }));
+    };
+    assert(await get().attachFiles(["/fixture/here.txt", "/fixture/gone.txt"]), "A batch with one bad file attached nothing");
+    await until(() => get().attachments.length === 1 && get().notice?.includes("gone.txt was moved"));
+    for (const item of get().attachments) get().removeAttachment(item.path);
+    await until(() => get().attachments.length === 0);
     api.validateAttachments = original.validate;
 
     get().setDraft("Keep this draft"); get().setSkillId("keep-skill");

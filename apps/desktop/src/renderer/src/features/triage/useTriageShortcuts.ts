@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { KEY_COMMAND_EVENT } from "../../lib/keybindings";
 import { useThreadTriage } from "../../lib/thread-triage";
 import { useWorkspace } from "../../lib/workspace";
+import { modalOpen } from "../../lib/modal-focus";
 import { cycleRegion } from "../../lib/regions";
 import { REOPEN_PANEL_EVENT } from "./useReopenPanel";
 
@@ -21,6 +22,7 @@ export function useTriageShortcuts() {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "F6" && !event.metaKey && !event.ctrlKey && !event.altKey) {
         event.preventDefault();
+        if (modalOpen()) return;
         cycleRegion(event.shiftKey ? -1 : 1);
       }
     };

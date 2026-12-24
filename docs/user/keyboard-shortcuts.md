@@ -35,9 +35,11 @@ and tooltips show your own platform's names.
 | During a turn, send the other way: steer instead of queue, or queue instead of steer | `⌥Enter` in the composer |
 | Send the first queued message now (steer it into the turn, or send it when the queue is paused) | `⌥⌘Enter` in the composer |
 | Stop the running turn | `⌘.` from anywhere, `Esc` in the composer, or **Stop the running turn** in the command palette |
-| Put the caret in the composer | `⇧Esc` |
+| Put the caret in the composer | `⇧Esc`, or just start typing |
+| Use or dismiss the suggested next message | `Tab` / `Esc` in an empty composer |
 | Edit the last queued follow-up in place | `⌥↑` in an empty composer |
-| Move focus to the next region (sidebar, conversation, composer, side panel) | `F6`, or `⇧F6` to go back |
+| Move focus to the next region (sidebar, conversation, composer, side panel, notifications) | `F6`, or `⇧F6` to go back |
+| Move through the conversations in the sidebar | `↑` `↓` `Home` `End` while one has focus |
 | Show every shortcut | `⌘/` |
 | Add the terminal selection to the message | `⌘L` in the terminal (`Ctrl+Shift+L` on Windows and Linux) |
 | Open a terminal link in your default browser | `⌘`-click |

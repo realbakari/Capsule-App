@@ -241,7 +241,7 @@ html[data-theme="light"] {
   --surface-message: #e9e6df;
   --surface-sunken: color-mix(in srgb, var(--bg) 60%, var(--crust));
   --bg-sidebar: #efede7;
-  --shadow-raised: 0 8px 24px -12px rgb(0 0 0 / 0.12);
+  --shadow-raised: 0 8px 24px -12px rgb(0 0 0 / 0.18), 0 1px 3px rgb(0 0 0 / 0.08);
   --bg-hover: rgb(0 0 0 / 5%);
   --bg-active: rgb(0 0 0 / 8%);
   --border-color: rgb(0 0 0 / 8%);
@@ -279,7 +279,7 @@ html[data-theme="light"] {
     --surface-message: #e9e6df;
     --surface-sunken: color-mix(in srgb, var(--bg) 60%, var(--crust));
     --bg-sidebar: #efede7;
-    --shadow-raised: 0 8px 24px -12px rgb(0 0 0 / 0.12);
+    --shadow-raised: 0 8px 24px -12px rgb(0 0 0 / 0.18), 0 1px 3px rgb(0 0 0 / 0.08);
     --bg-hover: rgb(0 0 0 / 5%);
     --bg-active: rgb(0 0 0 / 8%);
     --border-color: rgb(0 0 0 / 8%);
@@ -373,6 +373,14 @@ details[open] > summary:not([class]):not([aria-label])::before { transform: tran
     --glass: var(--surface-0) !important;
     --sidebar-filter: none !important;
     --sidebar-fill: var(--bg-sidebar) !important;
+  }
+}
+/* Increase contrast: lines and quiet text step up. Important for the same reason. */
+@media (prefers-contrast: more) {
+  :root {
+    --border-color: color-mix(in srgb, var(--text) 32%, transparent) !important;
+    --border-strong: color-mix(in srgb, var(--text) 50%, transparent) !important;
+    --text-faint: var(--text-muted) !important;
   }
 }
 ::selection { background: color-mix(in srgb, var(--text) 18%, transparent); }

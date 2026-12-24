@@ -1,0 +1,49 @@
+/* Tools on a reply's own parts: its tables, long code, a selection, and the day it was written. */
+.md-table-block { position: relative; margin: 0.6rem 0; container-type: inline-size; }
+.md-table-block .md-table-wrap { margin: 0; }
+/* In the margin beside the table, so it never covers a heading or the text above. */
+.md-table-copy {
+  position: absolute;
+  top: 0.25rem;
+  left: 100%;
+  width: 1.375rem;
+  height: 1.375rem;
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--motion-ease);
+}
+.md-table-block:is(:hover, :focus-within) .md-table-copy, .md-table-copy[data-result] { opacity: 1; }
+/* A narrow conversation has no margin to hold it, and only the scrollbar beyond. */
+@container (max-width: 45rem) { .md-table-copy { left: auto; right: 0; background: var(--bg-elevated); } }
+.md-table-copy[data-result="failed"] { color: var(--red); }
+@media (hover: none) { .md-table-copy { opacity: 1; } }
+
+.msg-code-wrap[data-folded="true"] .msg-code {
+  max-height: 28rem;
+  overflow-y: hidden;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 4rem), transparent);
+}
+.msg-code-more {
+  display: block;
+  width: 100%;
+  padding: 0.375rem 0.9rem;
+  border: 0;
+  border-top: 1px solid var(--reply-code-border);
+  background: transparent;
+  color: var(--code-muted);
+  font: inherit;
+  font-size: var(--text-xs);
+  text-align: start;
+  cursor: pointer;
+}
+.msg-code-more:hover { color: var(--code-text); }
+.msg-code-more:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); }
+
+.thread-day { display: flex; justify-content: center; margin: 1.25rem 0 0.75rem; color: var(--text-muted); font-size: var(--text-xs); }
+
+.msg .who > .msg-reading { opacity: 1; }
+.msg-reading { display: inline-flex; align-items: center; gap: 0.3rem; }
+
+.turn-status-agents { display: grid; gap: 0.125rem; margin: 0.25rem 0 0; padding: 0; list-style: none; color: var(--text-muted); font-size: var(--text-xs); }
+.turn-status-agents li { display: flex; gap: 0.4rem; min-width: 0; }
+.turn-status-agents b { flex: none; color: var(--text); font-weight: var(--weight-medium); }
+.turn-status-agents span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

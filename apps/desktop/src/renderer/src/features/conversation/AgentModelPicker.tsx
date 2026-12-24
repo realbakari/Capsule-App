@@ -25,6 +25,8 @@ export function AgentModelPicker(props: {
   onAgent: (id: string) => void; onModel: (id: string) => void;
   loading?: boolean; error?: string; onRetry?: () => void;
   onManage?: () => void; onOpenChange?: (open: boolean) => void; disabled?: boolean;
+  /** Said at the top of the list while it cannot be changed, so grey rows are not a puzzle. */
+  disabledReason?: string;
   /** Favorite keys from settings; without a toggle the stars are read-only. */
   favorites?: readonly string[]; onToggleFavorite?: (modelId: string) => void;
   /** The models saved for Plan and Act with this agent. */
@@ -65,6 +67,8 @@ export function AgentModelPicker(props: {
   const filtered = models.filter((model) => (!favoritesOnly || favorite(model.modelId)) && (!model.isLegacy || showLegacy || Boolean(needle))
     && `${model.name} ${model.modelId}`.toLowerCase().includes(needle));
   const modelsLocked = props.disabled || props.availability.state === "unavailable";
+  /* With no models and no effort to set there is nothing to search or compare, so the popover is the agents and one line. */
+  const noModels = !choosingHarness && !favoritesOnly && !props.loading && !models.length && !props.settingLabels?.includes("Reasoning effort");
   const jumpable = modelsLocked ? [] : filtered.slice(0, JUMP_KEYS);
   function close() { setOpen(false); setQuery(""); anchor.current?.querySelector<HTMLButtonElement>("button")?.focus(); }
   function pick(modelId: string) { props.onModel(modelId); close(); }
@@ -77,7 +81,9 @@ export function AgentModelPicker(props: {
   useEffect(() => { props.onOpenChange?.(open); return () => props.onOpenChange?.(false); }, [open, props.onOpenChange]);
   /* Search takes focus once the popover is placed: a hidden element cannot take it. */
   useEffect(() => {
-    if (open && position.visibility === "visible" && !panel.current?.contains(document.activeElement)) search.current?.focus();
+    if (open && position.visibility === "visible" && !panel.current?.contains(document.activeElement)) {
+      (search.current?.offsetParent ? search.current : panel.current?.querySelector<HTMLElement>(".agent-model-rail button[aria-pressed='true']:not(:disabled), .agent-model-rail button:not(:disabled)"))?.focus();
+    }
   }, [open, position.visibility]);
   useEffect(() => {
     if (!open) return;
@@ -134,19 +140,20 @@ export function AgentModelPicker(props: {
           rows[next]?.focus();
         }
       }}>
-      <div className="agent-model-picker-body">
-        <nav aria-label="Agents" className="agent-model-rail">
-          <button type="button" className="agent-model-rail-favorites" aria-label="Favorite models" title="Favorite models" aria-pressed={favoritesOnly && !choosingHarness}
+      <div className={`agent-model-picker-body${noModels ? " is-empty" : ""}`}>
+        <nav aria-label="Agents" className="agent-model-rail" data-tooltip-side="start">
+          {!noModels && <><button type="button" className="agent-model-rail-favorites" aria-label="Favorite models" title="Favorite models" aria-pressed={favoritesOnly && !choosingHarness}
             onClick={() => { setChoosingHarness(false); setFavoritesOnly((value) => !value); }}><StarIcon size={18} /></button>
-          <span className="agent-model-rail-rule" aria-hidden="true" />
+          <span className="agent-model-rail-rule" aria-hidden="true" /></>}
           {rail.map((item) => <button type="button" key={item.id} aria-label={item.name} title={railTitle(item)} aria-pressed={item.id === props.agentId && !favoritesOnly && !choosingHarness}
             disabled={props.disabled || Boolean(props.liveHarnessId && props.liveHarnessId !== item.id)}
             onClick={() => { props.onAgent(item.id); setChoosingHarness(false); setFavoritesOnly(false); setQuery(""); setShowLegacy(false); }}><AgentGlyph id={item.id} name={item.name} size={18} /></button>)}
           <button type="button" aria-label="All agents" title="All agents" aria-pressed={choosingHarness} onClick={() => { setChoosingHarness((value) => !value); setQuery(""); }}>…</button>
         </nav>
         <section className="agent-model-list" aria-label={`${agent?.name ?? "Agent"} models`}>
-          <header className="agent-model-search"><SearchIcon size={14} /><input ref={search} aria-label={choosingHarness ? "Search agents" : "Search models"} placeholder={choosingHarness ? "Search agents…" : "Search models…"} value={query} onChange={(event) => setQuery(event.target.value)} /></header>
+          <header className="agent-model-search" hidden={noModels}><SearchIcon size={14} /><input ref={search} aria-label={choosingHarness ? "Search agents" : "Search models"} placeholder={choosingHarness ? "Search agents…" : "Search models…"} value={query} onChange={(event) => setQuery(event.target.value)} /></header>
           <div className="agent-model-rows">
+          {props.disabled && props.disabledReason ? <small className="agent-model-note">{props.disabledReason}</small> : null}
           {choosingHarness ? <>
             {props.onProfile && props.profiles?.some((profile) => `${profile.name} ${profile.description ?? ""}`.toLowerCase().includes(needle)) && <>
               <p className="agent-model-heading">Profiles</p>
@@ -189,6 +196,7 @@ export function AgentModelPicker(props: {
             </div>;
           })}
           {!filtered.length && <p className="agent-model-empty" role="status">{props.loading ? "Loading models…" : props.error ?? (models.length ? "No models found" : harness?.readiness === "missing_cli" ? harness.detail : props.liveHarnessId ? props.availability.detail : "This agent has not reported model choices. Its default will be used.")}</p>}
+          {noModels ? props.reasoning : null}
           {models.some((model) => model.isLegacy) && !needle && <button type="button" className="agent-model-more" aria-expanded={showLegacy} onClick={() => setShowLegacy((value) => !value)}>{showLegacy ? "Show less" : "Show more"}</button>}
           </>}
           </div>
@@ -202,7 +210,7 @@ export function AgentModelPicker(props: {
             </div>
           </div> : null}
         </section>
-        {!choosingHarness && <section className="agent-model-reasoning" aria-label="Reasoning">
+        {!choosingHarness && !noModels && <section className="agent-model-reasoning" aria-label="Reasoning">
           <header><span>Reasoning</span>{modelName ? <span className="agent-model-reasoning-model">{modelName}</span> : null}</header>
           <div className="agent-model-reasoning-body">{props.reasoning}</div>
         </section>}

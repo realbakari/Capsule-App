@@ -1,4 +1,4 @@
-import { FOLLOW_UP_LIMIT, enqueuePrompt, moveQueued, removeQueued, type QueuedPrompt } from "@capsule/shared";
+import { ACT_ON_PLAN_PROMPT, FOLLOW_UP_LIMIT, enqueuePrompt, moveQueued, removeQueued, type QueuedPrompt } from "@capsule/shared";
 
 /**
  * Follow-ups typed while a turn is running. The engine keeps and sends them
@@ -57,7 +57,8 @@ export function recallablePrompts(messages: ReadonlyArray<{ role: string; kind?:
   for (const message of [...messages].reverse()) {
     if (message.role !== "user" || message.kind === "steer") continue;
     const text = message.content.trim();
-    if (!text || out.at(-1) === text) continue;
+    // "Build it" writes this one; nobody typed it.
+    if (!text || text === ACT_ON_PLAN_PROMPT || out.at(-1) === text) continue;
     out.push(text);
     if (out.length >= 50) break;
   }

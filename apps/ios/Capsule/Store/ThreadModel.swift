@@ -224,8 +224,17 @@ final class RunLog {
 /// A reply as it streams, before the computer saves it as a message.
 @Observable
 final class LiveReply {
-    private(set) var text = ""
+    /// Everything received so far. Not observed: words can arrive faster than they're worth drawing.
+    @ObservationIgnored private(set) var text = ""
+    /// What's on screen, at most a few words behind.
+    private(set) var shown = ""
+    private(set) var blocks: [MarkdownBlock] = []
     @ObservationIgnored private let saved: String
+    @ObservationIgnored private var markdown = StreamedMarkdown()
+    @ObservationIgnored private var redraw: Task<Void, Never>?
+    @ObservationIgnored private var drawn = ContinuousClock.now - .seconds(1)
+    /// About twelve updates a second.
+    static let pace: Duration = .milliseconds(80)
 
     init(after saved: String = "") { self.saved = saved }
 
@@ -233,5 +242,47 @@ final class LiveReply {
     func append(_ chunk: String) {
         let chunk = !saved.isEmpty && chunk.hasPrefix(saved) ? String(chunk.dropFirst(saved.count).drop(while: \.isNewline)) : chunk
         text = chunk.hasPrefix(text) ? chunk : text + chunk
+        guard redraw == nil else { return }
+        let wait = Self.pace - (ContinuousClock.now - drawn)
+        guard wait > .zero else { draw(); return }
+        redraw = Task { [weak self] in
+            try? await Task.sleep(for: wait)
+            self?.redraw = nil
+            self?.draw()
+        }
+    }
+
+    private func draw() {
+        guard shown != text else { return }
+        drawn = .now
+        blocks = markdown.update(text)
+        shown = text
+    }
+}
+
+/// Markdown that grows at its end. Blocks before the last blank line are kept as they are, so a
+/// long reply costs no more to follow than its last paragraph.
+struct StreamedMarkdown {
+    private var kept: [MarkdownBlock] = []
+    private var text = ""
+    /// What follows the kept blocks, as received.
+    private var tail = ""
+
+    mutating func update(_ new: String) -> [MarkdownBlock] {
+        if new.utf8.starts(with: text.utf8) {
+            tail += String(decoding: new.utf8.dropFirst(text.utf8.count), as: UTF8.self)
+        } else {
+            kept = []
+            tail = new
+        }
+        text = new
+        let parsed = MarkdownBlock.parsed(tail)
+        let all = kept + parsed.blocks.map { MarkdownBlock(id: kept.count + $0.id, kind: $0.kind) }
+        // A line feed may still follow a carriage return and make one line break of the two.
+        if parsed.settled.lines > 0, tail.utf8.last != 13 {
+            kept = Array(all.prefix(kept.count + parsed.settled.blocks))
+            tail = parsed.lines.dropFirst(parsed.settled.lines).joined(separator: "\n")
+        }
+        return all
     }
 }

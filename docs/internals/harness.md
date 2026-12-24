@@ -213,8 +213,12 @@ validated transport APIs. An unavailable saved value fails visibly instead of
 silently downgrading or widening access. Config changes are refused during a
 turn. Legacy ACP and native sessions retain their original transport identity.
 
-Frames, pending requests and early turn activity are bounded. Timeouts and
-malformed output close the owned process; uncertain writes are never replayed.
+Frames, pending requests and early turn activity are bounded (see
+[Completion and retained output](#completion-and-retained-output) for the frame
+limit). Timeouts and malformed output close the owned process; uncertain writes
+are never replayed. `thread/resume` asks for `excludeTurns: true`, because
+Capsule keeps its own transcript and a long thread's history can be larger than
+a frame. A CLI that rejects the field by name is asked once more without it.
 Discovery resolves the actual executable before spawning it, including known
 user-local binary locations outside the desktop process's PATH. Doctor checks
 the selected transport binary, while sign-in probes still target the agent CLI.
@@ -409,6 +413,13 @@ Approval records settle when Stop or Close is requested, before waiting for
 the agent. They stay cancelled even if process cancellation times out; that
 timeout still leaves the run unconfirmed. Shutdown settles them before closing
 the database.
+Archiving a conversation closes its direct agent when nothing would be cut off:
+no turn or approval, no send being admitted, no queued follow-up, and
+`DirectAcpHost.working` false (a prompt in flight, tool calls still open after
+the turn, a delegation sent to the background, or Claude's own
+`background_tasks_changed` list). `directSession` and the session key stay, so
+the next send after a restore resumes the same native session. There is no idle
+timer: an open conversation keeps its agent.
 Cancellation settles pending requests and waits for the active prompt to end;
 timeout does not pretend the process stopped. Close terminates only the owned
 child and awaits exit. Terminal run records reject late frames.
@@ -432,9 +443,9 @@ replay is ignored while restoring; configuration updates are retained. A
 different folder, harness or launch command cannot reuse the identity.
 
 When restoration fails for any reason other than a sign-in (`AgentAuthRequiredError`
-keeps the identity for a retry after signing in; so does the first failure that
-reads as a timeout or a session in use elsewhere, which fails the turn and asks
-for another try), `spawnHarness` spawns again
+keeps the identity for a retry after signing in; so does the first
+`AgentTimeoutError` or `AgentBusyError`, a slow or in-use session, which fails the
+turn and asks for another try), `spawnHarness` spawns again
 without `resume`, on every direct protocol (ACP, Claude, Codex, Muse). The new
 identity replaces the old one, the saved configuration is reapplied, and the
 thread gets `carryOver.replayTranscript`, so the next prompt carries
@@ -1003,13 +1014,27 @@ event the engine consumes for Gateway runs. Tests cover normal completion,
 refusal, token-limit stops, transport failures and admitting the next turn.
 
 Native stdout is decoded incrementally as UTF-8. An unterminated JSON-RPC frame
-is limited to 4 MiB; an invalid or oversized frame rejects pending calls and
-closes only the child owned by that session. Errors a person reads name the
+is limited to 32 MiB (`FrameReader`); frames Capsule writes stay within 4 MiB.
+An oversized frame does not end the session: a notification is skipped, an
+answer fails only its own request, and a request from the agent is answered with
+an error. Muse numbers its events, so there an oversized frame still ends the
+turn. An invalid frame rejects pending calls and closes only the child owned by
+that session. A listener that throws on a frame does neither. Errors a person reads name the
 agent (`DirectAcpOptions.name`, the preset's name), not its command: a bad
 frame reads "<agent> sent a reply Capsule couldn't read" and an unanswered
 request "<agent> stopped responding". The command, method and parser detail
 stay in the error's `cause`. Tool-title correlation retains at
 most 1,000 IDs. These are transport bounds, not a replacement agent loop.
+
+`ReplyRecorder` in core saves a direct turn's replies. A finished reply that
+cannot be saved (a full disk) stays in memory, in order, and is tried again
+after 1 s, backing off to 30 s; the run and its message are written in one
+transaction. A turn whose ending cannot be saved shows as failed with the
+storage reason until it can be, and holds the queue, hooks and automations until
+then. The reply in progress is saved about once a second in the setting
+`partial-reply:<session>`, and startup recovery turns it into the interrupted
+turn's message exactly once. A permission request that cannot be recorded is
+cancelled, never left waiting.
 
 Core shares a `TextBudget` across reply buffers: 1 MiB per entry, 8 MiB total,
 128 entries. Multiple completed messages must also fit the per-run limit.

@@ -98,8 +98,10 @@ skips animated panel changes.
   says **Approval waiting** or **Question waiting** when that's what's down
   there.
 - **Failed turns.** A failed turn shows why, and the latest one offers
-  **Retry** to send the same message again. Photos or files sent with it
-  aren't sent again.
+  **Retry** to send the same message again, with the photos or files sent
+  from this phone. If files came from your computer, Retry says so and sends
+  nothing; try it again there. When an agent's usage limit stopped the turn, it
+  says so, and when the limit resets if the agent gave a time.
 - **Images.** Photos and screenshots sent with a message show as
   thumbnails; tap one to zoom or share it. The phone shows the computer's
   preview of the image, not the full-size file. An image in an agent's reply
@@ -132,7 +134,8 @@ skips animated panel changes.
 - **Send and queue.** Type in the message box and send. While a turn is
   running, sending adds a follow-up: your message waits and is sent when the
   turn finishes, even if you close the app. The **queued** strip above the box
-  lets you reorder or remove what's waiting. **Stop** is the round button in
+  lets you reorder or remove what's waiting, and names any files going with it.
+  **Undo** puts a removed message back for a few seconds. **Stop** is the round button in
   the message box; once you type something, it sits beside Send. If the agent
   is still going several seconds after Stop, a line above the box says **Not
   responding to Stop** and offers **Force stop**, which asks you to confirm
@@ -142,7 +145,8 @@ skips animated panel changes.
   app is offline; nothing is sent until you tap it.
 - **Dictate.** The microphone beside the send button transcribes on your
   phone. The words go into the message box for you to edit and send; nothing
-  is sent while you speak. The box can't be typed in until you finish. If a call
+  is sent while you speak. The first time, iOS may need to download speech
+  recognition for your language; it says **Preparing dictation…** meanwhile. The box can't be typed in until you finish. If a call
   or an error stops it, the microphone goes off and what was heard stays. **✓** keeps what was heard, **✕** puts the box
   back the way it was.
 - **Agent commands.** Typing **/** also lists the commands the conversation's agent
@@ -168,7 +172,8 @@ skips animated panel changes.
   reads the selected instructions when you send the message.
 - **Attach.** With a phone pairing, **+** attaches photos from your library,
   a photo from the camera, or a text file, up to 3 MB each. Photos are
-  reduced to 2048 pixels before they're sent. If one doesn't upload, tap it to
+  reduced to 2048 pixels before they're sent. A picked photo shows at once, and the
+  message waits until it has loaded. If one doesn't upload, tap it to
   try again or remove it; the message waits so nothing is left out unnoticed. Photos and a chosen skill
   stay with the conversation if you leave it, until the app closes. Files go to a folder Capsule
   keeps on your computer for that conversation; nothing else on your computer can
@@ -205,12 +210,14 @@ skips animated panel changes.
   send. The conversation is named after your first message, and you can rename
   it later. Conversations run under supervised permissions.
 - **Conversation links.** **Copy link** in a conversation's **…** menu gives a link that
-  opens the conversation on any device paired with that computer.
+  opens the conversation on any device paired with that computer. On a device
+  that isn't, the app says so and offers to pair. If the conversation was
+  deleted, it says **Conversation not found**.
 - **Project.** From a conversation's **…** menu, or by touching and holding a
   conversation in the list, open its project. Three tabs:
   - **Changes**: the branch, how many files changed, and whether there are
     commits to push or pull. Below is every uncommitted file with its
-    line-by-line diff.
+    line-by-line diff; the arrows at the top step to the previous or next file.
   - **Files**: browse, or search by name at the bottom, and read the project's
     files.
     Markdown files show formatted, with a switch to the source. **Ask about
@@ -308,6 +315,8 @@ highlight under it.
   finishes or fails, and when an approval arrives. On an approval card, the
   **Actions** rotor offers **Allow once**, **Deny** and, where available,
   **Allow for this conversation**.
+- **Contrast.** With **Increase Contrast** on in iOS Settings, text, outlines and
+  button backgrounds are stronger.
 - **Text size.** Text follows your text size setting. At the largest sizes,
   conversation rows put the project and agent on their own lines instead of
   cutting them off.
@@ -330,7 +339,8 @@ highlight under it.
 - The app keeps a copy of your recent conversations and shows it while offline,
   with a note saying when it was saved.
 - It reconnects on its own, sooner when your network comes back or you
-  return to the app. **Retry now** reconnects at once.
+  return to the app. **Retry now** reconnects at once. **This device is
+  offline** means the phone itself has no network.
 - Anything you were sending when the connection dropped is **not** sent again
   automatically. The message stays in the box; check the conversation before
   sending it again. The same goes when your computer takes too long to
@@ -369,7 +379,9 @@ what the agent wants to do, its question, why a turn failed (the first line
 of the error), or when a usage limit resets. Replies are never shown.
 Stopping a turn yourself doesn't notify. Turns that end together arrive as
 one notification, such as "2 conversations need you", which opens the most urgent
-one. A question's notification opens the conversation to answer it. In
+one. A question's notification opens the conversation to answer it. An
+approval answered elsewhere takes its notification away the next time the app
+connects, and opening a conversation clears what was said about its turns. In
 **Settings** you can see whether iOS itself is blocking them, turn notifications off, turn off approval and question
 notifications, or have finished turns notify **All**, **Only failures** or
 **None**.

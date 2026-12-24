@@ -88,7 +88,7 @@ struct PullRequestDetailView: View {
             List {
                 header(pr)
                 if !pr.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Section("Description") {
+                    Section(titled: "Description") {
                         MarkdownView(text: pr.body)
                     }
                 }
@@ -178,7 +178,7 @@ struct PullRequestDetailView: View {
 
     @ViewBuilder private func checks(_ pr: PullRequestDetail) -> some View {
         if let runs = pr.checkRuns, !runs.isEmpty {
-            Section("Checks") {
+            Section(titled: "Checks") {
                 // Failures first: that's what you opened this for.
                 ForEach(runs.sorted { Self.rank($0.state) < Self.rank($1.state) }, id: \.self) { check in
                     let row = HStack(spacing: 10) {
@@ -206,7 +206,7 @@ struct PullRequestDetailView: View {
     @ViewBuilder private func files(_ pr: PullRequestDetail) -> some View {
         if let files = pr.files, !files.isEmpty {
             let patches = UnifiedDiff.parse(pr.diff ?? "").files
-            Section("Files") {
+            Section(titled: "Files") {
                 ForEach(files, id: \.self) { file in
                     let patch = patches.first { $0.path == file.path }
                     NavigationLink {
@@ -232,7 +232,7 @@ struct PullRequestDetailView: View {
     @ViewBuilder private func activity(_ pr: PullRequestDetail) -> some View {
         let items = pr.conversation
         if !items.isEmpty {
-            Section("Conversation") {
+            Section(titled: "Conversation") {
                 ForEach(items) { item in
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 6) {

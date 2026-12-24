@@ -1,4 +1,6 @@
 import Foundation
+import PhotosUI
+import SwiftUI
 import Testing
 import UIKit
 @testable import Capsule
@@ -473,5 +475,206 @@ struct NewerComputerTests {
         #expect(try JSONDecoder().decode([ChatMessage].self, from: Data(messages.utf8)).first?.role == .unknown)
         let approvals = #"[{"id":"p","runId":"a","action":"x","target":"","reason":"","status":"escalated","createdAt":"1"}]"#
         #expect(try JSONDecoder().decode([Approval].self, from: Data(approvals.utf8)).first?.status == .unknown)
+    }
+}
+
+@Suite("Notifications with nothing left to say")
+struct SettledNotificationTests {
+    private let host = UUID(), other = UUID(), asked = Date(timeIntervalSince1970: 1_000)
+
+    private func note(_ id: String, thread: String = "t", host: UUID? = nil, at seconds: TimeInterval = 900) -> Notifier.Shown {
+        Notifier.Shown(id: id, date: Date(timeIntervalSince1970: seconds), hostID: (host ?? self.host).uuidString, threadID: thread)
+    }
+
+    @Test func onlyApprovalsThatNoLongerWaitGo() {
+        let shown = [note("approval-a"), note("approval-b"), note("run-r")]
+        #expect(Notifier.settledApprovals(shown, hostID: host, before: asked, pending: ["b"]) == ["approval-a"])
+    }
+
+    @Test func anotherComputersApprovalsStay() {
+        #expect(Notifier.settledApprovals([note("approval-a", host: other)], hostID: host, before: asked, pending: []).isEmpty)
+    }
+
+    @Test func oneThatArrivedWhileReadingStays() {
+        #expect(Notifier.settledApprovals([note("approval-new", at: 1_001)], hostID: host, before: asked, pending: []).isEmpty)
+    }
+
+    @Test func anUnconfirmedAnswerIsStillNews() {
+        #expect(Notifier.settledApprovals([note("approval-failed-a")], hostID: host, before: asked, pending: []).isEmpty)
+    }
+
+    @Test func openingAConversationClearsItsFinishedTurnsOnly() {
+        let shown = [note("run-1"), note("run-2", thread: "u"), note("run-3", host: other), note("runs-x"), note("approval-a")]
+        #expect(Notifier.finished(shown, threadID: "t", hostID: host) == ["run-1"])
+    }
+}
+
+@Suite("Keeping up")
+@MainActor
+struct KeepingUpTests {
+    @Test func onlyConversationsOnScreenLoadAgain() {
+        let opened = (1...40).map { "t\($0)" }
+        #expect(opened.filter { Workspace.reloads($0, visible: ["t3", "elsewhere"]) } == ["t3"])
+    }
+
+    @Test func aConversationIsMissingOnlyWhenThatIsKnown() {
+        let workspace = Workspace(preview: true)
+        // Not connected: the lists say nothing about it.
+        #expect(!workspace.isMissing("gone"))
+        workspace.startSample()
+        #expect(workspace.isMissing("gone"))
+        #expect(!workspace.isMissing(SampleData.testsThread))
+    }
+
+    @Test func aMessageTakenOffTheQueueGoesBackToItsPlace() async throws {
+        let workspace = Workspace(preview: true)
+        workspace.startSample()
+        let model = workspace.model(for: SampleData.testsThread)
+        for text in ["one", "two", "three"] { try await workspace.queue(text, in: model) }
+        let first = try #require(model.followUps.queue.first)
+        try await workspace.removeQueued(first.id, in: model)
+        #expect(model.followUps.queue.map(\.content) == ["two", "three"])
+        try await workspace.requeue(first, at: 0, in: model)
+        #expect(model.followUps.queue.map(\.content) == ["one", "two", "three"])
+    }
+
+    @Test func aQueuedMessageNamesItsFiles() throws {
+        func queued(_ json: String) throws -> QueuedPrompt { try JSONDecoder().decode(QueuedPrompt.self, from: Data(json.utf8)) }
+        #expect(try queued(#"{"id":"1","content":"a","createdAt":"x"}"#).attachmentLabel == nil)
+        #expect(try queued(#"{"id":"1","content":"a","createdAt":"x","attachments":[]}"#).attachmentLabel == nil)
+        #expect(try queued(#"{"id":"1","content":"","createdAt":"x","skillId":"s","attachments":[{"name":"a.png","path":"/p","size":3}]}"#).attachmentLabel == "a.png")
+        #expect(try queued(#"{"id":"1","content":"a","createdAt":"x","attachments":[{"name":"a"},{"name":"b"}]}"#).attachmentLabel == "2 files")
+    }
+}
+
+@Suite("Picked photos")
+@MainActor
+struct PickedPhotoTests {
+    private func picked(_ count: Int) -> [PhotosPickerItem] { (0..<count).map { PhotosPickerItem(itemIdentifier: "\($0)") } }
+    private func image(_ side: CGFloat) -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { $0.fill(CGRect(x: 0, y: 0, width: side, height: side)) }
+    }
+
+    @Test func eachHoldsItsPlaceWhateverOrderTheyArriveIn() {
+        var photos = PendingAttachment.places(for: picked(3), room: 8)
+        let order = photos.map(\.id)
+        #expect(photos.map { $0.picked?.itemIdentifier } == ["0", "1", "2"])
+        #expect(photos.blockSending && photos.blockStarting)
+        for index in [2, 0, 1] { photos[index].fill(with: image(CGFloat(10 + index))) }
+        #expect(photos.map(\.id) == order)
+        #expect(photos.map { $0.preview?.size.width } == [10, 11, 12])
+        #expect(!photos.blockStarting)
+    }
+
+    @Test func oneThatCannotBeReadSaysSoAndHoldsTheMessage() {
+        var photos = PendingAttachment.places(for: picked(1), room: 8)
+        photos[0].fill(with: nil)
+        #expect(photos[0].error != nil && !photos[0].reading)
+        #expect(photos.blockSending && photos.blockStarting)
+    }
+
+    @Test func noMoreThanThereIsRoomFor() {
+        #expect(PendingAttachment.places(for: picked(4), room: 2).count == 2)
+        #expect(PendingAttachment.places(for: picked(4), room: -1).isEmpty)
+    }
+}
+
+@Suite("Usage limits in a conversation")
+@MainActor
+struct UsageLimitTitleTests {
+    private let said = Date(timeIntervalSince1970: 1_767_261_600)
+
+    @Test func itSaysWhenTheLimitLifts() throws {
+        let limit = UsageLimit.detect("Usage limit reached. Try again in 2 hours.", now: said)
+        let title = try #require(RunProblem.limitTitle(limit, now: said))
+        #expect(title.contains(UsageLimit.formatReset(said.addingTimeInterval(7_200), now: said)))
+    }
+
+    @Test func aResetAlreadyPastIsNotPromised() {
+        let limit = UsageLimit.detect("Usage limit reached. Try again in 2 hours.", now: said)
+        #expect(RunProblem.limitTitle(limit, now: said.addingTimeInterval(7_201)) == "Usage limit reached.")
+        #expect(RunProblem.limitTitle(UsageLimit.detect("Rate limit exceeded", now: said), now: said) == "Usage limit reached.")
+    }
+
+    @Test func otherFailuresAreLeftAlone() {
+        #expect(RunProblem.limitTitle(UsageLimit.detect("Disk quota exceeded", now: said), now: said) == nil)
+        #expect(RunProblem.limitTitle(UsageLimit.detect("The agent lost its connection.", now: said), now: said) == nil)
+    }
+}
+
+@Suite("Stepping through files")
+struct FileStepTests {
+    @Test func itStopsAtEitherEnd() {
+        let paths = ["a", "b", "c"]
+        #expect(FileSteps.path(1, from: "a", in: paths) == "b")
+        #expect(FileSteps.path(-1, from: "a", in: paths) == nil)
+        #expect(FileSteps.path(1, from: "c", in: paths) == nil)
+        #expect(FileSteps.path(1, from: "gone", in: paths) == nil)
+    }
+}
+
+@Suite("Markdown as it streams")
+@MainActor
+struct StreamedMarkdownTests {
+    static let reply = """
+    # Title
+
+    First paragraph
+    runs on.
+
+    - one
+    - two
+      more
+
+    ```swift
+    let a = 1
+
+    let b = 2
+    ```
+    After.
+
+    <!-- hidden
+
+    still hidden --> shown
+
+    | A | B |
+    |---|---|
+    | 1 | 2 |
+
+    > quote
+
+    > again
+    ---
+    Ünïcode 👩‍👩‍👧 end\
+    of it
+    """
+
+    @Test(arguments: [1, 3, 17], ["\n", "\r\n"])
+    func everyStepReadsAsTheWholeTextWould(_ step: Int, _ newline: String) {
+        let scalars = Array(Self.reply.replacingOccurrences(of: "\n", with: newline).unicodeScalars)
+        var streamed = StreamedMarkdown()
+        for end in stride(from: step, through: scalars.count + step - 1, by: step) {
+            var text = ""
+            text.unicodeScalars.append(contentsOf: scalars.prefix(end))
+            #expect(streamed.update(text) == MarkdownBlock.parse(text))
+        }
+    }
+
+    @Test func aRewrittenReplyStartsOver() {
+        var streamed = StreamedMarkdown()
+        _ = streamed.update("One\n\nTwo\n\nThree")
+        #expect(streamed.update("Other\n\nText") == MarkdownBlock.parse("Other\n\nText"))
+    }
+
+    @Test func wordsArrivingFastAreDrawnTogether() async throws {
+        let reply = LiveReply()
+        reply.append("One")
+        #expect(reply.shown == "One")
+        reply.append(" two"); reply.append(" three")
+        #expect(reply.text == "One two three")
+        #expect(reply.shown == "One")
+        for _ in 0..<100 where reply.shown != reply.text { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(reply.shown == "One two three")
+        #expect(reply.blocks == MarkdownBlock.parse("One two three"))
     }
 }

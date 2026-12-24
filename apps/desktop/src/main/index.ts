@@ -23,7 +23,9 @@ import path from "node:path";
 import { BackgroundBrowsers } from "./background-browsers";
 import { DictationHelper } from "./dictation-helper";
 import { ProductAnalytics } from "./analytics";
+import { usedByDraft } from "./draft-references";
 import { readPngBytes } from "./image-attachments";
+import { LogFile } from "./log-file";
 import { RemoteUploads, remoteControlArgs, phoneSkillList, UPLOAD_LIMIT_BYTES } from "./remote-control";
 import { hunkApplies, hunkApply } from "./hunk-args";
 import { commitScope } from "./git-args";
@@ -72,7 +74,7 @@ import { FirstShow } from "./first-show";
 import { GatewayWake } from "./gateway-wake";
 import { agentsAtWork } from "./keep-awake";
 import { openLocation } from "./open-path";
-import { confirmQuit, liveTurns } from "./quit-prompt";
+import { busyTerminals, confirmQuit, liveTurns, terminalsPrompt } from "./quit-prompt";
 import { RendererRecovery } from "./renderer-recovery";
 import { flashUntilFocused } from "./window-attention";
 import {
@@ -665,8 +667,13 @@ function createWindow(): BrowserWindow {
     // filesystem privileges through a preview. These rules cover redirects too.
     secureBrowserSession(contents.session);
     browserGuestIds.add(contents.id);
-    // A focused page receives ⌘F itself; hand it to the browser's own find bar.
+    // A focused page receives ⌘F itself; hand it to the browser's own find bar. ⌘R there means that page, not all of Capsule.
     contents.on("before-input-event", (event, input) => {
+      if (input.type === "keyDown" && input.key.toLowerCase() === "r" && (input.meta || input.control) && !input.shift && !input.alt) {
+        event.preventDefault();
+        contents.reload();
+        return;
+      }
       if (input.type !== "keyDown" || input.key.toLowerCase() !== "f" || !(input.meta || input.control) || input.shift || input.alt) return;
       event.preventDefault();
       desktopWindow.send(IPC_EVENTS.state, { command: "browser-find", webContentsId: contents.id });
@@ -700,6 +707,7 @@ function createWindow(): BrowserWindow {
   });
   window.webContents.on("render-process-gone", (_event, details) => {
     console.error("Renderer process gone", details);
+    writeLog(`The window stopped: ${details.reason} (${details.exitCode})`);
     // Commands wait for the replacement instead of going to a dead page.
     windowCommands.ready = false;
     stopAllTerminals();
@@ -729,6 +737,17 @@ function createWindow(): BrowserWindow {
     if (isMainFrame && !isSameDocument) windowCommands.ready = false;
   });
   window.webContents.on("did-navigate", () => { stopAllTerminals(); endBrowserSession(); });
+  /* Closing ends the shells, so it asks first when one is running something. Quitting has already asked. */
+  let closeConfirmed = false;
+  window.on("close", (event) => {
+    if (closeConfirmed || quitConfirmed || shutdown.started || terminals.size === 0 || window.webContents.isCrashed()) return;
+    event.preventDefault();
+    void confirmEndingTerminals(window, "close").then((confirmed) => {
+      if (!confirmed || window.isDestroyed()) return;
+      closeConfirmed = true;
+      window.close();
+    });
+  });
   window.on("closed", () => { stopAllTerminals(); endBrowserSession(); });
   /* macOS "swipe between pages" with three fingers: left goes back, as in a browser. Two-finger swipes stay wheel events for the sidebar. */
   window.on("swipe", (_event, direction) => {
@@ -1019,6 +1038,13 @@ function stopTerminalsIn(folder: string): number {
   return stopped;
 }
 
+async function confirmEndingTerminals(window: BrowserWindow, action: "reload" | "close"): Promise<boolean> {
+  const prompt = terminalsPrompt(await busyTerminals(terminals.values(), process.platform), action);
+  if (!prompt) return true;
+  if (window.isDestroyed()) return false;
+  return (await dialog.showMessageBox(window, prompt)).response === 0;
+}
+
 function stopAllTerminals(): void {
   for (const id of new Set([...terminals.keys(), ...terminalOutputs.keys()])) stopTerminal(id);
 }
@@ -1107,7 +1133,7 @@ function refreshDockBadge(): void {
 }
 
 function desktopHasWork(): boolean {
-  return engine ? agentsAtWork(engine.listRuns(), engine.listSessions()) : false;
+  return engine ? agentsAtWork(engine.listActiveRuns(), engine.listSessions()) : false;
 }
 
 function applyKeepAwake(settings?: CapsuleSettings): void {
@@ -2231,6 +2257,11 @@ function registerIpc(): void {
     revokeShareLink: IPC_CHANNELS.revokeShareLink,
     threadPresence: IPC_CHANNELS.threadPresence,
   }, shareContext);
+  // Not through `handle`: it waits for an engine that, here, never started. Desktop only.
+  ipcMain.handle(IPC_CHANNELS.revealDatabase, () => {
+    const file = path.join(userDataDir(), "capsule.sqlite");
+    shell.showItemInFolder([file, `${file}-wal`].find((candidate) => existsSync(candidate)) ?? userDataDir());
+  });
   handle(IPC_CHANNELS.rendererReady, async () => {
     const mainWindow = desktopWindow.current;
     if (mainWindow && !mainWindow.isVisible()) firstShow.show(mainWindow);
@@ -2457,7 +2488,9 @@ function createMenu(): void {
     restart: restartWithSafeMode,
     reload: () => {
       const window = desktopWindow.current;
-      if (window) reloadWorkspace(window);
+      if (!window) return;
+      if (window.webContents.isCrashed()) { reloadWorkspace(window); return; }
+      void confirmEndingTerminals(window, "reload").then((confirmed) => { if (confirmed) reloadWorkspace(window); });
     },
     openUrl: (url) => void shell.openExternal(url),
   })));
@@ -2588,6 +2621,11 @@ async function startEngineOnce(): Promise<void> {
       ownProfile: app.commandLine.hasSwitch("user-data-dir") || Boolean(process.env.CAPSULE_SMOKE_TEST),
     }),
     safeMode,
+    onLog: writeLog,
+    attachments: {
+      directory: path.join(app.getPath("userData"), "attachments"),
+      usedByDraft: (token) => usedByDraft(desktopWindow.current, token),
+    },
     // The Gateway operator token and the skills.sh token; the settings screen
     // calls this the Keychain and now it is one.
     secretEncryptor: {
@@ -2681,6 +2719,19 @@ async function startEngineOnce(): Promise<void> {
  */
 const ownsProfile = app.requestSingleInstanceLock();
 const startup = new Startup(ownsProfile);
+let logFile: LogFile | undefined;
+/** Capsule's own notes, kept on disk so there is something to read after a crash. */
+function writeLog(message: string): void {
+  if (!ownsProfile) return;
+  logFile ??= new LogFile(path.join(app.getPath("userData"), "logs"));
+  logFile.write(message);
+}
+// The monitor only watches: what an uncaught error does to the app is unchanged.
+process.on("uncaughtExceptionMonitor", (error) => writeLog(`Uncaught error: ${String(error)}`));
+process.on("unhandledRejection", (reason) => {
+  console.error("Unhandled rejection", reason);
+  writeLog(`Unhandled rejection: ${String(reason)}`);
+});
 function commandWindow(payload: { command: string; [key: string]: unknown }): void {
   windowCommands.run(payload);
 }
@@ -2789,6 +2840,7 @@ app.whenReady().then(() => startup.run(async () => {
     await starting;
   } catch (error) {
     console.error("Capsule engine failed to start", error);
+    writeLog(`Capsule could not start: ${String(error)}`);
   }
   if (shutdown.started) return;
   await announceRemoteAccess();
@@ -2804,6 +2856,8 @@ app.on("window-all-closed", () => {
  * app is a dialog that teaches people to dismiss dialogs.
  */
 let quitConfirmed = false;
+let quitAsking = false;
+let busyAtQuit: number | undefined;
 /** Arguments for the instance that starts once this one has quit, if any. */
 let pendingRelaunch: string[] | undefined;
 
@@ -2848,13 +2902,22 @@ app.on("before-quit", (event) => {
   event.preventDefault();
   if (shutdown.started) return;
   if (!quitConfirmed) {
-    const confirmed = confirmQuit(liveTurns(engine?.listRuns() ?? []), {
+    // Whether a shell is busy takes a moment to learn, so quitting pauses here and comes back once with the count.
+    if (terminals.size > 0 && busyAtQuit === undefined) {
+      if (quitAsking) return;
+      quitAsking = true;
+      void busyTerminals(terminals.values(), process.platform).then((count) => { busyAtQuit = count; app.quit(); }).finally(() => { quitAsking = false; });
+      return;
+    }
+    const terminalsRunning = busyAtQuit ?? 0;
+    busyAtQuit = undefined;
+    const confirmed = confirmQuit(liveTurns(engine?.listActiveRuns() ?? []), {
       platform: process.platform,
       window: () => desktopWindow.current,
       reveal: revealWindow,
       focusApp: () => app.focus({ steal: true }),
       ask: (options, window) => window ? dialog.showMessageBoxSync(window, options) : dialog.showMessageBoxSync(options),
-    });
+    }, terminalsRunning);
     if (!confirmed) {
       pendingRelaunch = undefined;
       return;

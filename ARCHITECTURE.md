@@ -311,6 +311,10 @@ record of work; replayed agent history is not inserted as a new turn. Background
 browser pages are separate, explicitly started temporary guests, never restored
 implicitly. Sharing their bounded snapshots does not grant remote write access.
 
+A database is probed read-only before it is opened for writing. One that is damaged, was saved by a newer version, or is missing while its write-ahead log still holds work is refused with `DatabaseRefusedError`, and left untouched. The startup screen shows the reason and can reveal the file (`revealDatabase`, desktop only, which answers without an engine).
+
+The engine's log lines also go to `logs/capsule.log` in user data as they are written: 1 MiB, one previous file, `0600`, first line of each message only. `LogFile` removes tokens, pairing links, address credentials and queries. Titles and the branches named after them begin as prompt text, so those lines use ids.
+
 Secrets never go in SQLite or renderer settings. Gateway and catalog tokens use a `0600` file encrypted with Electron safeStorage when available, backed by the macOS Keychain. The adapter has a plaintext fallback when encryption is unavailable. Capsule's Ed25519 device identity and issued device tokens live as `0600` files under the user-data `identity/` directory.
 
 ---

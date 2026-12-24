@@ -58,7 +58,7 @@ export class Handoff {
     next.carryOver = { ...(sameAgent ? carryOverFor(source, false) : {}), brief: summary };
     next.origin = { kind: "handoff", sessionId: source.id, ...(source.harnessId ? { fromHarnessId: source.harnessId } : {}) };
     this.host.repos.insertSession(next);
-    this.host.log(`Continued ${source.title} in a new thread on ${input.harnessId}.`);
+    this.host.log(`Continued ${source.id} in a new thread on ${input.harnessId}.`);
     this.host.emit("sessions-updated");
     return this.host.repos.getSession(next.id) ?? next;
   }

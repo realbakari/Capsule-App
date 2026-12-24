@@ -48,7 +48,7 @@
 .theme-option.active { background: var(--bg-elevated); box-shadow: inset 0 0 0 1px var(--border-strong); }
 .theme-option.active:focus-visible { box-shadow: inset 0 0 0 1px var(--border-strong), 0 0 0 var(--ring-width) var(--ring); }
 .theme-option-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.theme-option-source { font-size: var(--text-2xs); color: var(--text-faint); }
+.theme-option-source { font-size: var(--text-2xs); color: var(--text-muted); }
 .theme-option-warning {
   font-size: var(--text-2xs);
   color: var(--yellow);

@@ -117,10 +117,10 @@ struct ShareView: View {
                         }
                     } footer: {
                         if model.state == .saved {
-                            Label("Open Capsule to choose a project and start the thread.", systemImage: "checkmark.circle.fill")
+                            Label("Open Capsule to choose a project and start the conversation.", systemImage: "checkmark.circle.fill")
                                 .foregroundStyle(Color("Primary"))
                         } else {
-                            Text("Capsule keeps this on your phone until you open the app, pick a project and start the thread. Nothing is sent until then.")
+                            Text("Capsule keeps this on your phone until you open the app, pick a project and start the conversation. Nothing is sent until then.")
                         }
                     }
                 }

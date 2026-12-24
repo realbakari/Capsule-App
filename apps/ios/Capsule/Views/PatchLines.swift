@@ -125,36 +125,21 @@ struct PatchLines: View {
 
     @ViewBuilder private func askBar(_ ask: @escaping (String) -> Void) -> some View {
         if let selection {
-            HStack(spacing: 10) {
-                Button { self.selection = nil } label: {
-                    Image(systemName: "xmark").font(.footnote.weight(.bold)).frame(width: 34, height: 34)
-                        .foregroundStyle(Color.textSecondary).background(Color.subtle, in: .circle)
+            // Side by side where the words fit; at the largest text sizes Ask takes its own row.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    clearButton
+                    if notes != nil { commentButton(selection) }
+                    askButton(selection, ask)
                 }
-                .buttonStyle(ComposerButtonStyle())
-                .accessibilityLabel(Text("Clear selection"))
-                if notes != nil {
-                    Button { commenting = selection } label: {
-                        Label("Comment", systemImage: "plus.bubble")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color.textPrimary)
-                            .padding(.horizontal, 14)
-                            .frame(minHeight: 44)
-                            .background(Color.subtle, in: .capsule)
+                VStack(spacing: 10) {
+                    HStack(spacing: 10) {
+                        clearButton
+                        if notes != nil { commentButton(selection) }
+                        Spacer(minLength: 0)
                     }
-                    .buttonStyle(.plain)
+                    askButton(selection, ask)
                 }
-                Button {
-                    ask(PatchLines.quote(file, selection))
-                    self.selection = nil
-                    Haptics.success()
-                } label: {
-                    let count = PatchLines.codeLines(file, selection).count
-                    Label(count == 1 ? String(localized: "Ask about 1 line") : String(localized: "Ask about \(count) lines"),
-                          systemImage: "text.bubble")
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(PrimaryButtonStyle())
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
@@ -182,6 +167,47 @@ struct PatchLines: View {
             .padding(.bottom, 8)
             .transition(.opacity)
         }
+    }
+
+    private var clearButton: some View {
+        Button { selection = nil } label: {
+            Image(systemName: "xmark").font(.footnote.weight(.bold)).frame(width: 36, height: 36)
+                .foregroundStyle(Color.textSecondary).background(Color.subtle, in: .circle)
+        }
+        .buttonStyle(ComposerButtonStyle())
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .accessibilityLabel(Text("Clear selection"))
+    }
+
+    private func commentButton(_ range: ClosedRange<Int>) -> some View {
+        Button { commenting = range } label: {
+            Label("Comment", systemImage: "plus.bubble")
+                .lineLimit(1)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.textPrimary)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 44)
+                .background(Color.subtle, in: .capsule)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func askButton(_ range: ClosedRange<Int>, _ ask: @escaping (String) -> Void) -> some View {
+        Button {
+            ask(PatchLines.quote(file, range))
+            selection = nil
+            Haptics.success()
+        } label: {
+            let count = PatchLines.codeLines(file, range).count
+            Label(count == 1 ? String(localized: "Ask about 1 line") : String(localized: "Ask about \(count) lines"),
+                  systemImage: "text.bubble")
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .padding(.horizontal, 14)
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(PrimaryButtonStyle(height: 44))
     }
 
     private func tap(_ index: Int) {
@@ -304,6 +330,8 @@ private struct DiffLineRow: View {
     let language: SyntaxHighlighter.Language?
     let key: String
     var selected = false
+    /// Grows with the text, or a large "+" is cut off.
+    @ScaledMetric(relativeTo: .footnote) private var markerWidth: CGFloat = 12
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
@@ -315,7 +343,7 @@ private struct DiffLineRow: View {
             .padding(.trailing, 6)
             .accessibilityHidden(true)
             Text(verbatim: marker)
-                .frame(width: 12, alignment: .leading)
+                .frame(width: markerWidth, alignment: .leading)
                 .foregroundStyle(markerColor)
                 .accessibilityHidden(true)
             Text(styled)
@@ -426,7 +454,7 @@ private struct CommentCard: View {
         }
         .padding(10)
         .background(Color.card, in: .rect(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.hairline, lineWidth: 0.5))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.hairline, lineWidth: 0.5))
         .frame(width: max(width - 24, 200), alignment: .leading)
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
@@ -453,7 +481,7 @@ private struct CommentComposer: View {
                         .lineLimit(3...8)
                         .focused($focused)
                 } footer: {
-                    Text("Comments wait here until you add them to the message.")
+                    Text("Comments wait here until you add them to the message.").foregroundStyle(Color.textMuted)
                 }
             }
             .navigationTitle("Comment")

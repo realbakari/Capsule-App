@@ -119,7 +119,8 @@ export function Inspector() {
     gitCommit,
     gitStage,
     gitDiscard,
-    notice,
+    gitFailure,
+    fileRevision,
     gitMergePullRequestStack,
     gitRebasePullRequestStack,
     setConfirm,
@@ -317,7 +318,11 @@ export function Inspector() {
       saver.change(recovered.contents);
       if (recovered.state !== "pending") saver.pause();
     }
-    return () => { mounted = false; saver.dispose(); };
+    // Leaving the window or closing it must not wait out the pause before a save.
+    const now = () => saver.hurry();
+    window.addEventListener("blur", now);
+    window.addEventListener("pagehide", now);
+    return () => { mounted = false; window.removeEventListener("blur", now); window.removeEventListener("pagehide", now); saver.dispose(); };
   }, [api, editing]);
 
   /*
@@ -709,6 +714,25 @@ export function Inspector() {
       setShowTree(false);
     }
   }, [api, projectId, activeRoot, setInspectorOpen]);
+
+  /* The open file follows the disk when an agent or a restore changes it. A file being edited is left alone: saving it checks for itself. */
+  const shownFile = useRef({ doc: previewDoc, editing: previewEditing });
+  shownFile.current = { doc: previewDoc, editing: previewEditing };
+  useEffect(() => {
+    const { doc, editing: busy } = shownFile.current;
+    if (!fileRevision || !doc?.path || busy || !projectId || !activeRoot) return;
+    const request = fileRequest.current;
+    const requestedScope = fileScope.current;
+    void api.previewFile(projectId, doc.path, activeRoot).then((next) => {
+      if (request !== fileRequest.current || requestedScope !== fileScope.current || shownFile.current.doc !== doc || shownFile.current.editing) return;
+      if (next.revision ? next.revision === doc.revision : next.size === doc.size && next.contents === doc.contents) return;
+      setPreviewDoc(next);
+      setPreview(next.contents ?? "");
+      setEditing(next.kind === "text" && !next.truncated && next.revision
+        ? { projectId, root: activeRoot, path: doc.path, truncated: false, revision: next.revision, ending: lineEnding(next.contents ?? "") } : undefined);
+      setSaveState(next.truncated ? "truncated" : "idle");
+    }, () => undefined /* Gone or unreadable: what was read stays until it is opened again. */);
+  }, [api, fileRevision, projectId, activeRoot]);
 
   /*
    * Follow agent. A path outside the open folder, or a file being edited by
@@ -1214,7 +1238,7 @@ export function Inspector() {
             {/* Pinned to the pane's foot, so committing never waits for the end of a long diff. */}
             {!readOnlyPeer && git?.isRepo !== false && <div className="review-foot">
               {git?.isRepo && <ReviewCommitForm key={`${projectId}/${session?.id ?? ""}/${session?.workingDirectory ?? project?.workingDirectory ?? ""}`}
-                files={git.files ?? []} onCommit={gitCommit} failure={notice} />}
+                files={git.files ?? []} folder={session?.workingDirectory ?? project?.workingDirectory ?? ""} onCommit={gitCommit} failure={gitFailure} />}
               <div className="panel-review-header">
                 <ReviewGitActions />
               </div>
@@ -1230,6 +1254,7 @@ export function Inspector() {
           <InspectorHeadSlot.Provider value={headSlot}>
           <EmbeddedBrowser
             key={`${session?.id ?? projectId ?? "inbox"}:${session?.harnessId ?? ""}:${session?.openclawSessionKey ?? ""}`}
+            memoryKey={session?.id ?? projectId ?? "inbox"}
             address={browserUrl}
             onAddressChange={setBrowserUrl}
             localServers={localServers}

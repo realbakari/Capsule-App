@@ -333,7 +333,7 @@ struct WorkLogView: View {
                     HStack(spacing: 8) {
                         Text(error).font(.footnote).foregroundStyle(Color.failure).lineLimit(2)
                         Button("Try again") { Task { await workspace.loadEvents(for: run.id, in: model) } }
-                            .font(.footnote.weight(.medium)).buttonStyle(.plain).foregroundStyle(Color.textPrimary)
+                            .font(.footnote.weight(.medium)).buttonStyle(InlineButtonStyle()).foregroundStyle(Color.textPrimary)
                     }
                     .padding(.leading, 32)
                 } else if entries.isEmpty {
@@ -366,13 +366,15 @@ struct WorkLogView: View {
             if log.earlier != nil {
                 if log.isLoadingEarlier { ProgressView().controlSize(.mini) } else {
                     Button("Show earlier") { Task { await workspace.loadEarlierEvents(for: run.id, in: model) } }
-                        .font(.footnote.weight(.medium)).buttonStyle(.plain).foregroundStyle(Color.textPrimary)
+                        .font(.footnote.weight(.medium)).buttonStyle(InlineButtonStyle()).foregroundStyle(Color.textPrimary)
                         .disabled(!workspace.isConnected)
                 }
             }
         }
         .padding(.leading, 32)
-        .padding(.vertical, 4)
+        .frame(minHeight: StepLine.height)
+        // Its target reaches over the first step's, which is drawn after it.
+        .zIndex(1)
     }
 
     /// The one step in progress. Tapping it opens the steps before it.
@@ -406,7 +408,7 @@ struct WorkLogView: View {
             .font(.subheadline)
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.hairline, lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.hairline, lineWidth: 0.5))
             .frame(minHeight: 44)
             .contentShape(.rect)
         }
@@ -538,13 +540,27 @@ private struct EntryRow: View {
                 IconTile(symbol: symbol, tint: .textTertiary, background: .clear)
                 Text(text).font(.footnote).foregroundStyle(Color.textTertiary).lineLimit(2)
             }
-            .frame(minHeight: 28)
+            .frame(minHeight: StepLine.height)
         case .thought(_, let text, _):
             ThoughtRow(text: text)
         case .message(let message):
             MessageView(message: message)
                 .padding(.leading, 32)
                 .padding(.vertical, 4)
+        }
+    }
+}
+
+/// Every line of the work is one height, so the list keeps an even rhythm and a step
+/// doesn't grow when its output arrives. The tap target reaches past it on both sides.
+private enum StepLine {
+    static let height: CGFloat = 36
+    static let overlap: CGFloat = 4
+
+    /// Inside a button's label; the button gives `overlap` back with negative padding.
+    struct Target: ViewModifier {
+        func body(content: Content) -> some View {
+            content.frame(minHeight: height).padding(.vertical, overlap).contentShape(.rect)
         }
     }
 }
@@ -572,10 +588,10 @@ private struct ThoughtRow: View {
                     .foregroundStyle(Color.textTertiary)
                     .rotationEffect(.degrees(open ? 180 : 0))
             }
-            .frame(minHeight: 44)
-            .contentShape(.rect)
+            .modifier(StepLine.Target())
         }
         .buttonStyle(.plain)
+        .padding(.vertical, -StepLine.overlap)
         .textSelection(.enabled)
         .accessibilityHint(Text(open ? "Hides the reasoning." : "Shows what the agent was thinking."))
     }
@@ -588,7 +604,7 @@ private struct StepRow: View {
     @State private var showAll = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 6 + StepLine.overlap) {
             Button {
                 Haptics.selection()
                 open.toggle()
@@ -621,10 +637,10 @@ private struct StepRow: View {
                             .padding(.top, spelled ? 8 : 0)
                     }
                 }
-                .frame(minHeight: hasDetail ? 44 : 28)
-                .contentShape(.rect)
+                .modifier(StepLine.Target())
             }
             .buttonStyle(.plain)
+            .padding(.vertical, -StepLine.overlap)
             .accessibilityElement(children: .combine)
             .accessibilityValue(Text(waiting ? "Waiting" : step.state == .running ? "Running" : step.state == .failed ? "Failed" : step.state == .unfinished ? "Not finished" : "Done"))
             .accessibilityHint(hasDetail ? Text(open ? "Hides the output." : "Shows what it ran and returned.") : Text(""))
@@ -640,6 +656,7 @@ private struct StepRow: View {
                 }
             }
         }
+        .padding(.bottom, open && hasDetail ? 4 : 0)
     }
 
     private var outputLabel: LocalizedStringKey {
@@ -684,8 +701,11 @@ private struct DetailBlock: View {
             if lines.count > limit {
                 Button(showAll ? "Show less" : "Show all \(lines.count) lines") { showAll.toggle() }
                     .font(.caption.weight(.medium))
-                    .buttonStyle(.plain)
+                    .buttonStyle(InlineButtonStyle())
                     .foregroundStyle(Color.textMuted)
+                    // Clear of the next line's target, which would take the taps meant for this.
+                    .padding(.top, 2)
+                    .padding(.bottom, 13)
             } else if truncated {
                 Text("Shortened by your computer.").font(.caption).foregroundStyle(Color.textTertiary)
             }

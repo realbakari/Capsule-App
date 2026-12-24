@@ -373,6 +373,14 @@ nonisolated struct QueuedPrompt: Codable, Identifiable, Hashable, Sendable {
     let id: String
     var content: String
     var createdAt: String
+    var attachments: [MessageAttachment]? = nil
+    var skillId: String? = nil
+
+    /// What goes with it, in words: a lone file's name, or how many.
+    var attachmentLabel: String? {
+        guard let attachments, let first = attachments.first else { return nil }
+        return attachments.count == 1 ? first.name : String(localized: "\(attachments.count) files")
+    }
 }
 
 nonisolated struct FollowUps: Codable, Sendable, Equatable {

@@ -67,9 +67,9 @@ describe("the application menu", () => {
   const labels = (item: Electron.MenuItemConstructorOptions) => (item.submenu as Electron.MenuItemConstructorOptions[]).map((entry) => entry.label ?? entry.role ?? entry.type);
 
   it("keeps Settings and restart in the app menu on macOS and in File elsewhere", () => {
-    expect(labels(build(true)[0]!)).toEqual(["About Capsule", "separator", "Settings…", "Restart Normally", "separator", "services", "separator", "hide", "hideOthers", "unhide", "separator", "quit"]);
-    expect(labels(build(true)[1]!)).toEqual(["New Task", "Open Folder…", "Open Files…", "New Project from Folder…", "close"]);
-    expect(labels(build(false)[0]!)).toEqual(["New Task", "Open Folder…", "Open Files…", "New Project from Folder…", "separator", "Settings…", "Restart Normally", "close"]);
+    expect(labels(build(true)[0]!)).toEqual(["About Capsule", "Check for Updates…", "separator", "Settings…", "Restart Normally", "separator", "services", "separator", "hide", "hideOthers", "unhide", "separator", "quit"]);
+    expect(labels(build(true)[1]!)).toEqual(["New Conversation", "Open Folder…", "Open Files…", "New Project from Folder…", "close"]);
+    expect(labels(build(false)[0]!)).toEqual(["New Conversation", "Open Folder…", "Open Files…", "New Project from Folder…", "separator", "Settings…", "Restart Normally", "close"]);
   });
 });
 

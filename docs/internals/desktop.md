@@ -240,9 +240,21 @@ writes `originToward(trigger, panel)` as an inline `transform-origin`, over
 `--motion-instant`. Menus (`.menu-select-pop`, `.action-menu`) and search
 palettes (`.palette`) open many times a day, so they appear without animation.
 Every key cap shares one rule beside the menu rules in `styles.css`; menu rows
-print their shortcut as plain text. Menu rows take `--radius-md` inside
-a panel padded by 0.25rem, so a highlighted row sits concentric in the
-`--popover-radius` panel.
+print their shortcut as plain text. Menu rows take `--radius-xs`, which is
+`--popover-radius` less the panel's 0.25rem padding, so a highlighted row sits concentric in the panel.
+
+Close-up rules, each checked in both themes:
+
+- A prompt bubble has a hairline of the text colour, so it keeps its edge over
+  any backdrop. A prompt sits closer to its answer than to the turn before it.
+- Every block in a reply (paragraph, list, table, code, quote) is 0.8em from the
+  next. A table column keeps its longest word, then the table scrolls.
+- A field is at least `--control-h-md` tall, and a button beside it matches.
+- A sticky header stays opaque on hover. `.file-diff` uses `overflow: clip`,
+  since `hidden` would stop its header sticking.
+- Over a backdrop the conversation fades out above the composer by its own mask.
+- A confirmation that covers several things lists them (`ConfirmState.items`).
+- Increase Contrast strengthens lines and quiet text in `tokens.css`.
 
 Toasts enter by dropping in 0.5rem and leave by rising 0.25rem over
 `--motion-fast`. The stack holds a removed toast for that fade whatever removed
@@ -1354,6 +1366,27 @@ composer is "The message box") and keeps the raw error behind **Details**. Fast 
 ## Chat
 
 How the conversation behaves after the November review:
+- **Suggested next message.** `lib/next-step.ts` derives one from the last turn's
+  facts (unfinished plan steps, a failed command, changes nobody checked) with no model call. It is the
+  field's placeholder, taken with Tab, dismissed with Escape, and never sent by
+  itself.
+- **Key warning.** `lib/composer-secrets.ts` matches only shapes providers
+  reserve for credentials. It never repeats the value or blocks a send, and it
+  keeps the composer from resting so the notice is seen.
+- **Typing anywhere.** `lib/type-to-composer.ts` focuses the composer on a
+  printable key or ⌘V only while no field, dialog or menu is listening.
+- **Reply parts** (`message-tools.css`): a table's one copy button writes
+  `text/html` cells and Markdown as `text/plain`, and sits in the thread's 1.5rem
+  margin so it covers nothing. Closed code blocks over 40 lines fold; streaming
+  ones never do. A day label opens each new day except the first loaded turn,
+  whose earlier turns may not be loaded.
+- **Read aloud** (`lib/read-aloud.ts`) uses `localService` voices only, so reply
+  text never leaves the computer.
+- **Live status.** The status line adds "quiet for Nm" from 60 seconds without
+  an event, and lists running delegated tasks. The settled row adds the step
+  count and failures (`lib/live-status.ts`).
+- **Issue mentions** (`use-issue-mentions.tsx`) are desktop only, cached for five
+  minutes, and attach the issue as fenced, untrusted text.
 - **Entrance motion.** `seenMessages` (per conversation, reseeded while
   history loads) means only a message that arrives after load animates in,
   once. Switching conversations, virtualized turns returning to view and a
@@ -1799,7 +1832,10 @@ the current effort in a muted span ("Opus High"); dictation and the primary
 button. Nothing else by default.
 
 The picker is one popover (`AgentModelPicker.tsx`, 36rem wide via
-`useAnchoredPopover`'s width argument) in three columns and a footer row:
+`useAnchoredPopover`'s width argument) in three columns and a footer row. With no
+models to list (`noModels`) it drops the search, the favorites star and the
+reasoning column, says why in the list, and focus starts on the rail. The rail
+sets `data-tooltip-side="start"`, so its tips open beside it:
 
 - **Rail** (`.agent-model-rail`): a favorites star, a hairline, up to four
   agents and **…** for the full agent list with profiles and **Manage
@@ -2096,6 +2132,14 @@ storage under a project/session-specific key. Prompt stash is also local: `⌘S`
 stores the current draft; `⌘S` on an empty composer or `/stash` restores or removes one of the 20 most
 recent entries, and sending clears only the active draft. Stale paths are
 reported by main-process validation when a restored draft is sent.
+
+Files Capsule saved itself (pasted images and text, phone uploads, all under
+`attachments/` with a UUID in the path) are removed with the last conversation
+that uses them (`AttachmentFiles`). Deleting a conversation or project collects
+its files first, then keeps any that a message, queue or restore point still
+names. The window is asked about drafts and the stash (`draft-references.ts`);
+with no answer the files stay. Only regular files whose real folder is inside
+`attachments/` are removed, and nothing sweeps the folder at startup.
 
 When a stash exists, the composer shows a bookmark with the saved count beside Attach. The picker searches prompts, project names, skills and filenames. Arrow keys and Enter restore a selection without sending it. A nonempty composer requires saving or clearing its draft first. Deleting a saved entry requires confirmation. The read-only viewer has no stash button.
 
@@ -2498,6 +2542,12 @@ cannot leave the next turn's diff claiming its changes. A run with no earlier
 checkpoint snapshots the folder at admission, overlapped with agent startup and
 awaited before the prompt goes out, at `threadSnapshotRef(session, "base",
 runId)`; `turnDiff` uses that when there is no previous checkpoint.
+A folder that `git status` reports clean is captured as `HEAD^{tree}` without
+hashing its files. A capture that fails is tried once more with a two-minute
+limit. If that fails too, the run gets a `snapshot` event with the reason, and
+`turnDiff` rejects with it rather than reporting that there is no snapshot. A
+folder without Git reports nothing. Every ending in a folder also emits `state`
+with `git-updated`, so Git views reread.
 The filesystem adapter caps each patch at 512 KiB and metadata commands at
 1 MiB, stops its Git child at the output limit, and keeps complete records only.
 The list is capped at 2,000 files; omitted rows/counts and partial patches are
@@ -4354,10 +4404,12 @@ differs from the one for folders.
 
 ## Quote, scroll position, queued edit, folder drop
 
-- **Quote in reply** floats over a selection that lies inside one assistant
-  message (`.msg.assistant`), and inserts it as a Markdown quote at the composer
-  caret through the same paragraph insertion the terminal's Add to chat uses. A
-  selection across turns gets no button. Desktop only.
+- **Selection toolbar** (`QuoteSelection.tsx`) floats over a selection that lies
+  inside one assistant message (`.msg.assistant`): Quote, Comment, Copy and Ask
+  in new conversation. Quote and Comment insert a Markdown quote at the composer
+  caret through the same paragraph insertion the terminal's Add to chat uses,
+  with a cut word completed (`wholeWords`, never inside code); Copy is exact. A
+  selection across turns gets no toolbar. Desktop only.
 - **Reading position** per thread is the turn at the top of the view plus the
   offset into it (`lib/turn-anchors.ts`, 64 threads, module memory). A thread
   left following its latest turn has no entry and opens at the bottom.
@@ -4630,3 +4682,19 @@ open Settings → Plugins and start there (`plugin-intent.ts`).
 On a paired device the list, contents and options are visible and every
 button and switch is disabled, since each is a write channel. Safe mode
 lists none.
+
+## Recovery and keeping work
+
+- **Ending terminals.** Reload, closing the window and Quit ask first when a shell is running a program
+  (`busyTerminals`, `terminalsPrompt` and `confirmQuit` in `main/quit-prompt.ts`). `before-quit` learns the
+  count asynchronously, then quits again. Windows cannot tell whether a shell is busy, so it never asks.
+- **Dialogs cover the workspace.** While `modalOpen()` is true, global shortcuts and F6 do nothing behind it.
+- **Drafts.** `KeptMap` (`lib/kept-map.ts`) keeps small drafts in window storage, oldest out first: commit
+  messages by folder, and Review notes by conversation. Browser tabs are kept in memory by conversation.
+- **Fresh diffs.** `fileRevision` in the workspace moves on after `git-updated`, `files-updated`, a refresh and
+  window focus. Review and the open file read again when it does. A failed read keeps the last diff and says so.
+  An edited file is never replaced; `FileSaveCoordinator.hurry` saves it when the window loses focus.
+- **Git results.** `gitFailure()` is read right after an action returns false, so a form shows its own reason,
+  not an older one. `commitPlan` returns `conflicts` for unmerged files, since Git refuses any commit then.
+- **Ages.** `RelativeTime` shares one 30-second clock that stops while the window is hidden.
+- **Dragged settings.** `useSettled` shows a colour or contrast at once and saves when the drag pauses.

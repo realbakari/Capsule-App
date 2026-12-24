@@ -46,7 +46,7 @@
 .board-segmented button:hover { color: var(--text); }
 .board-scope button.active,
 .board-segmented button.active {
-  background: var(--surface-1);
+  background: var(--bg-elevated);
   color: var(--text);
   box-shadow: var(--shadow);
 }

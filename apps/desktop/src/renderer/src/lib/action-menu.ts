@@ -25,6 +25,7 @@ export type ActionMenuIcon =
   | "external"
   | "pause"
   | "play"
+  | "volume"
   | "tag"
   | "bookmark"
   | "check"

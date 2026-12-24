@@ -1,8 +1,13 @@
 import { memo, useState } from "react";
+import { useOpened } from "../../lib/opened";
+import "./message-tools.css";
 import { highlight } from "../../lib/highlight";
 import { fenceText, terminalCommandFrom } from "../../lib/shell-command";
 import { CopyButton } from "./CopyButton";
 import { HtmlPreviewButton } from "./HtmlPreview";
+
+/** Past this a block is folded, so one long file does not push the rest of the reply off screen. */
+const FOLD_LINES = 40;
 
 // Unchanged fences retain their DOM and copy state as later text arrives.
 export const CodeBlock = memo(function CodeBlock({ code, language, closed = true, onTypeCommand }: {
@@ -15,9 +20,13 @@ export const CodeBlock = memo(function CodeBlock({ code, language, closed = true
   const html = /^html?$/i.test(language ?? "");
   const text = fenceText(code);
   const [wrap, setWrap] = useState(true);
+  const lines = text.split("\n").length;
+  /* Code still being written stays open: folding is for reading back. */
+  const foldable = closed && lines > FOLD_LINES;
+  const [open, setOpen] = useOpened(foldable ? `code:${text.length}:${text.slice(0, 80)}` : undefined);
   const command = onTypeCommand ? terminalCommandFrom(code, language, closed) : undefined;
   return (
-    <div className="msg-code-wrap">
+    <div className="msg-code-wrap" data-folded={foldable && !open ? "true" : undefined}>
       <div className="msg-code-bar">
         <span className="msg-code-lang">{language}</span>
         <span className="md-diagram-tools">
@@ -32,6 +41,7 @@ export const CodeBlock = memo(function CodeBlock({ code, language, closed = true
       <pre className="msg-code" data-wrap={wrap ? undefined : "false"} tabIndex={0} aria-label={`${language || "Plain text"} code`}>
         {highlight(text, language)}
       </pre>
+      {foldable && <button type="button" className="msg-code-more" aria-expanded={open} onClick={() => setOpen((value) => !value)}>{open ? "Show less" : `Show all ${lines} lines`}</button>}
     </div>
   );
 });

@@ -50,6 +50,7 @@ export function SignInDialog({ harness, onClose }: { harness: HarnessStatus; onC
   const [phase, setPhase] = useState<Phase>({ at: "loading" });
   const [check, setCheck] = useState<Check>("idle");
   const [signingOut, setSigningOut] = useState(false);
+  const [askSignOut, setAskSignOut] = useState(false);
   const stream = useRef<LoginStream>(undefined);
   const attempt = useRef(0);
   const authenticating = useRef(false);
@@ -233,7 +234,8 @@ export function SignInDialog({ harness, onClose }: { harness: HarnessStatus; onC
   const failedCommand = phase.at === "failed" && phase.method && phase.method.kind !== "agent" ? displayCommand(phase.method.argv) : undefined;
 
   return createPortal(
-    <div className="palette-backdrop center" onClick={onClose}>
+    /* A click beside the dialog closes it only while there is nothing to lose: not over a running sign-in. */
+    <div className="palette-backdrop center" onClick={() => { if (phase.at === "choose" || phase.at === "loading" || phase.at === "signed-in") onClose(); }}>
       <div className="dialog sign-in-dialog" ref={dialog} role="dialog" aria-modal="true" aria-labelledby="sign-in-title" tabIndex={-1}
         onClick={(event) => event.stopPropagation()}>
         <div className="dialog-header">
@@ -247,7 +249,13 @@ export function SignInDialog({ harness, onClose }: { harness: HarnessStatus; onC
         {checkLine}
         <div className="sign-in-footer">
           {options?.canSignOut && writable && phase.at === "choose"
-            ? <button type="button" className="ghost sign-in-footer-start" disabled={signingOut} onClick={() => void signOut()}>{signingOut ? "Signing out…" : "Sign out"}</button>
+            ? askSignOut || signingOut
+              ? <span className="sign-in-footer-start sign-in-confirm" role="group" aria-label={`Sign out of ${harness.name}?`}>
+                <span>Sign out everywhere on this computer?</span>
+                <button type="button" className="ghost" autoFocus disabled={signingOut} onClick={() => setAskSignOut(false)}>Cancel</button>
+                <button type="button" className="danger" disabled={signingOut} onClick={() => { setAskSignOut(false); void signOut(); }}>{signingOut ? "Signing out…" : "Sign out"}</button>
+              </span>
+              : <button type="button" className="ghost sign-in-footer-start" onClick={() => setAskSignOut(true)}>Sign out</button>
             : null}
           {phase.at === "waiting" || phase.at === "review" || phase.at === "starting" || phase.at === "running" || phase.at === "failed"
             ? <button type="button" className="ghost" onClick={back}>{phase.at === "waiting" ? "Cancel" : "Back"}</button>

@@ -63,7 +63,7 @@ export const KEY_COMMANDS: readonly KeyCommand[] = [
   { id: "search-files", label: "Search files", group: "Go to", context: "global", keys: "cmd+p" },
   { id: "search-in-files", label: "Search in files", group: "Go to", context: "global", keys: "cmd+shift+f" },
   // Control on every platform: ⌘Tab never reaches the app.
-  { id: "next-conversation", label: "Next conversation", group: "Go to", description: "By recent activity.", context: "global", keys: "ctrl+tab" },
+  { id: "next-conversation", label: "Next conversation", group: "Go to", description: "The next one down in the sidebar.", context: "global", keys: "ctrl+tab" },
   { id: "previous-conversation", label: "Previous conversation", group: "Go to", context: "global", keys: "ctrl+shift+tab" },
   { id: "history-back", label: "Back", group: "Go to", description: "To the conversation you were in before.", context: "global", keys: "cmd+[" },
   { id: "history-forward", label: "Forward", group: "Go to", context: "global", keys: "cmd+]" },

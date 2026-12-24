@@ -1,17 +1,34 @@
 .quote-selection {
   position: fixed;
   z-index: var(--z-menu);
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
   transform: translateX(-50%);
-  height: var(--control-h-sm);
-  padding-inline: 0.625rem;
+  max-width: calc(100vw - 1rem);
+  padding: 0.1875rem;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-full);
+  border-radius: var(--popover-radius);
   background: var(--bg-elevated);
   box-shadow: var(--shadow-raised);
   color: var(--text);
   font-size: var(--text-xs);
+}
+.quote-selection button {
+  height: var(--control-h-xs);
+  padding-inline: 0.5rem;
+  border: 0;
+  border-radius: var(--control-radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
   font-weight: var(--weight-medium);
+  white-space: nowrap;
   cursor: pointer;
 }
-.quote-selection:hover { background: var(--bg-hover); }
-.quote-selection:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+.quote-selection button:hover:not(:disabled) { background: var(--bg-hover); }
+.quote-selection button:disabled { opacity: 0.45; cursor: default; }
+.quote-selection button:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); }
+.quote-selection-note { width: 20rem; }
+.quote-selection-note input { flex: 1; min-width: 0; height: var(--control-h-xs); padding-inline: 0.5rem; border: 0; background: transparent; color: var(--text); font: inherit; }
+.quote-selection-note input:focus { outline: none; box-shadow: none; }

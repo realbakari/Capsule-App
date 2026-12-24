@@ -209,8 +209,10 @@ control channel; a control channel without rules there is refused.
 - **Force stop.** Eight seconds after Stop with the run still live, the strip
   reads "Not responding to Stop" and offers a confirmed **Force stop**.
 - **Retry.** A failed latest turn offers **Retry**, which sends `run.prompt`
-  again with `sendMessage`. Files sent with the original stay on the
-  computer: the phone never names a path, so they aren't re-attached.
+  again with `sendMessage`, with the files this phone uploaded for it. If any
+  file didn't come from a phone the host refuses, and nothing is sent. When
+  `UsageLimit.detect` recognises the error, measured from when the turn ended,
+  `RunProblem` names the reset time and keeps Retry quiet until then.
 - **Not on the phone yet**, because each needs a new control channel and a
   security decision first:
   - *Git actions*: `gitCommit(projectId, message, sessionId?, scope?)`
@@ -301,7 +303,9 @@ Rules the code keeps:
   up, even with no phone connected. The queue arrives with the thread load
   (`getFollowUps`) and through `follow-ups-updated` state events.
 - **Refetch on ready.** Every `ready` triggers a full read of the list data and
-  any open threads. Events are applied on top; nothing is stitched together
+  the threads on screen (`Workspace.reloads`). Threads opened earlier take only
+  their latest run and load when next opened: reading them all at once would
+  pass the host's limit on calls in flight. Events are applied on top; nothing is stitched together
   from missed events.
 - **Backoff.** Retries start at 1.5 s and double to 30 s, with ±20% jitter.
   A network path change or returning to the foreground retries immediately.
@@ -323,7 +327,10 @@ Rules the code keeps:
   need you") that opens the most urgent; approvals and questions post alone
   because each carries its own answer, and once each: `AnnouncedApprovals`
   remembers the last 200 across reconnects. A thread on screen is skipped only
-  while the app is in the foreground. Replies are never shown. Remote push
+  while the app is in the foreground. After each full read, active and watched
+  computers clear delivered approval notifications that are no longer pending
+  (`Notifier.settledApprovals`; ones delivered after the read began stay), and
+  viewing a thread clears its own `run-` notifications. Replies are never shown. Remote push
   would need a relay service and is not implemented.
 - **Editable while reconnecting.** `Workspace.mayControl` follows the
   pairing's scope even while the socket is down; `canControl` adds "connected
@@ -339,9 +346,17 @@ Rules the code keeps:
   dropped; the next load fetches their steps again, even if they have ended.
 - **Which computer.** Every notification carries its computer's id, the active
   one included. Only another computer is named in the subtitle.
-  Live Activity and widget links carry `host=<id>`; a computer that isn't
-  paired opens nothing. Pairing the same fingerprint again keeps the host's id
+  Live Activity and widget links carry `host=<id>`; a link to a computer that
+  isn't paired opens no thread and offers pairing. `Workspace.isMissing` is true
+  only once the lists were read on this connection, so an unread list never says
+  "Conversation not found". Pairing the same fingerprint again keeps the host's id
   (`PairedHost.joining`).
+- **Picked photos.** `PendingAttachment.places` gives each picked photo its place
+  before its data arrives, so order holds and Send waits. A failure stays on the
+  photo with a retry.
+- **Streaming replies.** `LiveReply` redraws about twelve times a second.
+  `StreamedMarkdown` keeps the blocks before the last blank line and parses only
+  what follows; nothing unfinished goes into the Markdown or code caches.
 - **Uploads.** The host remembers uploaded files only while it runs.
   `Uploads.send` recognises its refusal, uploads the kept data again and
   resends once. The refusal comes before anything is recorded.
@@ -349,7 +364,7 @@ Rules the code keeps:
   computer was last heard, so a saved copy never looks current. The widget
   stops presenting its counts as current after 15 minutes.
 - **Sample project.** `SampleProject` fills the project sheet. In debug builds,
-  `-CapsuleFixture question|held|links|pair|untrusted|network` with
+  `-CapsuleFixture question|held|limit|empty|noprojects|links|pair|untrusted|network|offline` with
   `-CapsuleSample YES` opens states the sample doesn't reach by itself.
 - **Links.** `TextLinks` handles taps in replies, Markdown files and pull
   requests. `LinkRule` opens http, https and mailto; anything else shows its
@@ -357,6 +372,9 @@ Rules the code keeps:
 - **Worktrees.** Files, file search and file links pass the thread's
   `workingDirectory` as the root when it differs from the project's. The host
   checks that it belongs to the project.
+- **Removed from the queue.** Undo adds the prompt again and moves it to its old
+  place. With no turn running, or when the host refuses its files, the text goes
+  back in the message box instead, because adding it would send it at once.
 - **Held queues.** `FollowUps.held` is shown with **Send now**, which sends
   `{type: "release"}`.
 - **Refreshing.** `Loadable` loads again on pull and on reconnect, and keeps
@@ -434,6 +452,12 @@ carries. No server is involved.
 
 - **Palette.** A warm paper canvas (`Screen`) in light mode; in dark mode the
   desktop's warm graphite (`#1A1917`), with cards and bubbles a step above it.
+- **Increase Contrast.** `Hairline`, `Subtle`, `SubtleStrong` and the
+  secondary, muted and tertiary text colours have high-contrast variants in both
+  appearances: hairlines at least 3:1 and text at least 7:1 on the screen and card
+  colours. Change them together so their order holds.
+- **Edges.** A resting surface has a 0.5 pt hairline; only a flagged request's red
+  edge is 1 pt.
 - **Graphite.** Graphite is the primary action colour in both appearances.
   The launch screen uses graphite. Welcome follows the selected theme,
   with a serif heading, pairing steps and an inverted pairing button.

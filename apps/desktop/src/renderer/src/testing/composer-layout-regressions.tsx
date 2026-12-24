@@ -113,11 +113,12 @@ export async function runComposerLayoutRegressions(host: HTMLElement, base: Reco
               assert(rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth + 1 && rect.bottom <= innerHeight + 1, `${label}: picker escaped viewport`);
               const rail = picker.querySelector<HTMLElement>(".agent-model-rail")!.getBoundingClientRect();
               const list = picker.querySelector<HTMLElement>(".agent-model-list")!.getBoundingClientRect();
-              const reasoning = picker.querySelector<HTMLElement>(".agent-model-reasoning");
-              assert(reasoning && rail.right <= list.left + 1 && list.right <= reasoning.getBoundingClientRect().left + 1, `${label}: rail, models and Reasoning are not three columns`);
-              assert(reasoning.querySelector("header")?.textContent?.startsWith("Reasoning") && reasoning.textContent!.length > "Reasoning".length, `${label}: the Reasoning column is empty instead of saying why`);
+              // This agent reports no models, so there is nothing to search or compare: the agents, and one line saying why.
+              assert(rail.right <= list.left + 1 && list.right <= rect.right + 1, `${label}: the agents and the reason are not side by side`);
+              assert(!picker.querySelector(".agent-model-reasoning") && picker.querySelector(".agent-model-empty")?.textContent && picker.querySelector(".agent-model-reasoning-note")?.textContent, `${label}: an agent with no models does not say why`);
+              assert(!picker.querySelector(".agent-model-search")?.getClientRects().length && picker.contains(document.activeElement), `${label}: an empty picker offers a search or loses the keyboard`);
               const footer = picker.querySelector<HTMLElement>(".agent-model-picker-footer");
-              assert(!footer || footer.getBoundingClientRect().top >= reasoning.getBoundingClientRect().bottom - 1, `${label}: the footer does not run under the columns`);
+              assert(!footer || footer.getBoundingClientRect().top >= list.bottom - 1, `${label}: the footer does not run under the columns`);
               assert(!footer || (footer.querySelectorAll("button").length === 1 && footer.querySelector('[data-setting="Permissions"]')), `${label}: the footer holds more than Permissions`);
               assert(!picker.querySelector('[aria-label="Plan mode"]') && !Array.from(picker.querySelectorAll("button")).some((button) => /Compact conversation|Agent commands/.test(button.textContent ?? "")), `${label}: plan, compact or agent commands are back in the picker`);
               const attach = host.querySelector<HTMLElement>('[aria-label="Attach files"]')!.getBoundingClientRect();
@@ -184,6 +185,8 @@ export async function runModelPickerRegressions(host: HTMLElement, base: Record<
     assert(picker()?.querySelector(".agent-model-reasoning header")?.textContent === "ReasoningReasoning model", "The Reasoning column does not name the current model");
     assert(effort("High")?.getAttribute("aria-checked") === "true" && effort("Low")?.getAttribute("aria-checked") === "false", "Effort rows do not check the current level");
     const rows = Array.from(picker()!.querySelectorAll(".agent-model-row"));
+    const [railBox, listBox, reasoningBox] = [".agent-model-rail", ".agent-model-list", ".agent-model-reasoning"].map((name) => picker()!.querySelector<HTMLElement>(name)!.getBoundingClientRect());
+    assert(railBox!.right <= listBox!.left + 1 && listBox!.right <= reasoningBox!.left + 1, "Rail, models and Reasoning are not three columns");
     assert(rows[0]?.querySelector(".agent-model-jump")?.textContent === `${isMac() ? "⌘" : "Ctrl+"}1` && rows[1]?.querySelector(".agent-model-jump")?.textContent === `${isMac() ? "⌘" : "Ctrl+"}2`, "Model rows lack their jump keys");
     assert(!rows[0]?.querySelector("small"), "Model rows still carry an id line");
     effort("Low").click(); await settle();

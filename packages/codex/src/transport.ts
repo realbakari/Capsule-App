@@ -2,10 +2,11 @@ import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { statSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 import { spawnCommand, stopChild } from "@capsule/process";
-import type { DirectAcpOptions } from "@capsule/acp";
+import { AgentTimeoutError, FrameReader, type DirectAcpOptions, type OversizedFrame } from "@capsule/acp";
 
 export const object = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
-const FRAME_LIMIT = 4 * 1024 * 1024;
+/** The largest message sent. What is read back has its own, larger limit. */
+const SEND_LIMIT = 4 * 1024 * 1024;
 
 /** An explicit server rejection, distinct from an uncertain transport failure. */
 export class CodexRequestError extends Error {}
@@ -35,39 +36,8 @@ export class CodexTransport {
     }) as ChildProcessWithoutNullStreams;
     this.child = child;
     const decoder = new StringDecoder("utf8");
-    let buffer = "";
-    child.stdout.on("data", (chunk: Buffer) => {
-      buffer += decoder.write(chunk);
-      let newline: number;
-      while ((newline = buffer.indexOf("\n")) >= 0) {
-        const frame = buffer.slice(0, newline);
-        buffer = buffer.slice(newline + 1);
-        if (!frame.trim()) continue;
-        try {
-          if (Buffer.byteLength(frame) > FRAME_LIMIT) throw new Error("Frame too large");
-          const message = object(JSON.parse(frame));
-          if (!Object.keys(message).length) throw new Error("Invalid frame");
-          if (typeof message.method === "string") this.receive(message);
-          else if (typeof message.id === "number") {
-            const request = this.pending.get(message.id);
-            if (!request) continue;
-            this.pending.delete(message.id); clearTimeout(request.timer);
-            if (message.error) {
-              const error = object(message.error);
-              request.reject(new CodexRequestError(typeof error.message === "string" ? error.message.slice(0, 2000) : "The agent rejected the request."));
-            } else request.resolve(message.result);
-          }
-        } catch {
-          this.fail(new Error("The agent returned an invalid or oversized app-server message."), null);
-          void this.close().catch(() => undefined); return;
-        }
-      }
-      if (Buffer.byteLength(buffer) > FRAME_LIMIT) {
-        buffer = "";
-        this.fail(new Error("The agent exceeded the app-server message limit."), null);
-        void this.close().catch(() => undefined);
-      }
-    });
+    const frames = new FrameReader((line) => this.readFrame(line), (frame) => this.skipFrame(frame));
+    child.stdout.on("data", (chunk: Buffer) => { if (!this.ended) frames.push(decoder.write(chunk)); });
     // Drain without retaining output that may contain credentials or terminal escapes.
     child.stderr.resume();
     child.on("error", () => {
@@ -84,10 +54,49 @@ export class CodexTransport {
     child.on("close", () => { this.pipesClosed = true; this.closed(); });
   }
 
+  private readFrame(line: string): void {
+    if (!line.trim() || this.ended) return;
+    let message: Record<string, unknown>;
+    try {
+      message = object(JSON.parse(line));
+      if (!Object.keys(message).length) throw new Error("Invalid frame");
+    } catch {
+      this.fail(new Error("The agent returned an invalid app-server message."), null);
+      void this.close().catch(() => undefined); return;
+    }
+    if (typeof message.method === "string") {
+      try { this.receive(message); }
+      catch {
+        // Read correctly; something listening to it failed. The agent and its turn carry on.
+      }
+      return;
+    }
+    if (typeof message.id !== "number") return;
+    const request = this.settle(message.id);
+    if (!request) return;
+    if (message.error) {
+      const error = object(message.error);
+      request.reject(new CodexRequestError(typeof error.message === "string" ? error.message.slice(0, 2000) : "The agent rejected the request."));
+    } else request.resolve(message.result);
+  }
+
+  /** Only a request whose own answer was too large fails. A notification is skipped and the turn goes on. */
+  private skipFrame(frame: OversizedFrame): void {
+    if (this.ended || frame.kind === "other") return;
+    if (frame.kind === "response") this.settle(frame.id as number)?.reject(new Error("The agent's answer exceeded the app-server message limit."));
+    else this.send({ id: frame.id, error: { code: -32600, message: "The request is larger than Capsule reads." } });
+  }
+
+  private settle(id: number) {
+    const request = this.pending.get(id);
+    if (request) { this.pending.delete(id); clearTimeout(request.timer); }
+    return request;
+  }
+
   send(message: Record<string, unknown>): void {
     if (!this.running || !this.child) throw new Error("The agent connection is closed.");
     const frame = JSON.stringify(message) + "\n";
-    if (Buffer.byteLength(frame) > FRAME_LIMIT) throw new Error("This message exceeds the agent connection limit.");
+    if (Buffer.byteLength(frame) > SEND_LIMIT) throw new Error("This message exceeds the agent connection limit.");
     this.child.stdin.write(frame);
   }
 
@@ -96,7 +105,7 @@ export class CodexTransport {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
-        const error = new Error(`Codex did not answer ${method}. Check its version and sign-in before retrying.`);
+        const error = new AgentTimeoutError(`Codex did not answer ${method}. Check its version and sign-in before retrying.`);
         this.fail(error, null); void this.close().catch(() => undefined);
       }, this.options.timeoutMs ?? 30_000);
       this.pending.set(id, { resolve, reject, timer });

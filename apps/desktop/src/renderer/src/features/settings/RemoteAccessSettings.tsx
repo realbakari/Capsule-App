@@ -36,6 +36,9 @@ const REACH_HINT: Record<CapsuleSettings["remoteAccess"], string> = {
   off: "Off. Nothing is listening.",
 };
 
+/** How long the host honours a pairing link or code. */
+const PAIRING_LIFE_MS = 5 * 60_000;
+
 export function RemoteAccessSettings({
   settings,
   patch,
@@ -68,6 +71,15 @@ export function RemoteAccessSettings({
     });
     return () => { off(); };
   }, [api, load]);
+
+  const [link, setLink] = useState<{ url: string; expiresAt: number; copied: boolean }>();
+  const [linkExpired, setLinkExpired] = useState(false);
+  useEffect(() => {
+    setLinkExpired(false);
+    if (!link) return;
+    const timer = window.setTimeout(() => setLinkExpired(true), link.expiresAt - Date.now());
+    return () => window.clearTimeout(timer);
+  }, [link]);
 
   if (!api.isDesktop) return <div className="card"><h3>Remote access</h3><p className="muted">Manage pairing and revoke devices on the host computer.</p></div>;
 
@@ -137,7 +149,7 @@ export function RemoteAccessSettings({
                   void (api.remotePair(access) as Promise<string>)
                     .then(async (url) => {
                       setStatus((current) => (current ? { ...current, pairingUrl: url } : current));
-                      await navigator.clipboard.writeText(url).catch(() => setError("The link is below. Copy it by hand."));
+                      setLink({ url, expiresAt: Date.now() + PAIRING_LIFE_MS, copied: await navigator.clipboard.writeText(url).then(() => true, () => false) });
                     })
                     .catch((caught: unknown) =>
                       setError(caught instanceof Error ? caught.message : String(caught)),
@@ -149,13 +161,14 @@ export function RemoteAccessSettings({
             </div>
           </SettingRow>
           {status.phoneAvailable && <PhonePairing local={status.reach !== "network"} create={() => api.remotePair("phone") as Promise<string>} />}
-          {status.pairingUrl && (
-            <p className="faint mono remote-pairing-url">
-              {status.pairingUrl}
+          {status.pairingUrl && !linkExpired && (
+            <p className="faint remote-pairing-url">
+              <span className="mono">{status.pairingUrl}</span>
               <br />
-              It works once. Create another for a second device.
+              <span role="status">{link?.url === status.pairingUrl ? link.copied ? "Copied. " : "Copy it by hand. " : ""}It works once, for five minutes. Create another for a second device.</span>
             </p>
           )}
+          {linkExpired && <p className="faint" role="status">That link has expired. Create another to pair a device.</p>}
 
         </>
       )}
@@ -252,7 +265,7 @@ function PhonePairing({ local, create }: { local: boolean; create: () => Promise
             onClick={() => {
               setError(undefined);
               void create()
-                .then((url) => { setCode({ url, expiresAt: Date.now() + 5 * 60_000 }); setNow(Date.now()); })
+                .then((url) => { setCode({ url, expiresAt: Date.now() + PAIRING_LIFE_MS }); setNow(Date.now()); })
                 .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : String(caught)));
             }}
           >

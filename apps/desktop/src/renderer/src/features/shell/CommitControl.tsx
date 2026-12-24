@@ -3,7 +3,8 @@ import { openPullRequest } from "../../lib/pull-requests";
 import type { GitChange, GitCommitScope, GitStatus } from "@capsule/shared";
 
 import { useWorkspace } from "../../lib/workspace";
-import { commitPlan, plural, pushBlocked, syncState, type SyncState } from "../../lib/git-plan";
+import { commitMessageUsed, setCommitMessage, useCommitMessage } from "../../lib/commit-draft";
+import { commitPlan, conflictsReason, plural, pushBlocked, syncState, type SyncState } from "../../lib/git-plan";
 import { ArrowDownIcon, ArrowUpIcon, CheckIcon, ChevronDownIcon, CloudUploadIcon, GitCommitIcon, GitPullRequestIcon } from "./icons";
 import { HeaderPopover } from "./HeaderPopover";
 import { useGitActions, type GitRunner } from "./use-git-actions";
@@ -16,19 +17,19 @@ import { useGitActions, type GitRunner } from "./use-git-actions";
  * takes what Review staged, or the files ticked here when nothing is.
  */
 export function CommitControl({ startOpen = false }: { startOpen?: boolean }) {
-  const { git, gitCommit, gitPull, gitFetch, notice, project, session } = useWorkspace();
+  const { git, gitCommit, gitPull, gitFetch, gitFailure, project, session } = useWorkspace();
   const actions = useGitActions();
   const [open, setOpen] = useState(false);
-  const [message, setMessage] = useState("");
+  const folder = session?.workingDirectory ?? project?.workingDirectory ?? "";
+  const message = useCommitMessage(folder);
   const [excluded, setExcluded] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState<string>();
   const [failed, setFailed] = useState(false);
   const anchor = useRef<HTMLDivElement>(null);
 
-  // A message typed for one thread is not a message for the next one.
+  // The message belongs to the folder, so it stays; what was ticked belongs to this visit.
   useEffect(() => {
     setOpen(false);
-    setMessage("");
     setExcluded(new Set());
     setFailed(false);
   }, [project?.id, session?.id]);
@@ -72,7 +73,7 @@ export function CommitControl({ startOpen = false }: { startOpen?: boolean }) {
   };
   const close = () => setOpen(false);
   const finished = () => {
-    setMessage("");
+    commitMessageUsed(folder, text);
     setExcluded(new Set());
     setOpen(false);
   };
@@ -110,13 +111,14 @@ export function CommitControl({ startOpen = false }: { startOpen?: boolean }) {
             rows={2}
             value={message}
             disabled={Boolean(busy)}
-            onChange={(event) => setMessage(event.target.value)}
+            onChange={(event) => setCommitMessage(folder, event.target.value)}
             onKeyDown={(event) => {
               if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
               event.preventDefault();
               commit();
             }}
           /> : null}
+          {plan.kind === "conflicts" ? <p className="commit-menu-note">{conflictsReason(plan.count)}</p> : null}
           {plan.kind === "staged" && plan.count < git.files.length ? (
             <p className="commit-menu-note">Only staged changes are committed. The rest stay in the working tree.</p>
           ) : null}
@@ -142,7 +144,7 @@ export function CommitControl({ startOpen = false }: { startOpen?: boolean }) {
             type="button"
             disabled={!ready || sync.kind === "behind" || sync.kind === "diverged" || sync.kind === "no-remote" || sync.kind === "detached"}
             title={sync.kind === "behind" || sync.kind === "diverged" ? blocked : undefined}
-            onClick={() => scope && void actions.commitAndPush(text, scope, runner(commitHooks || pushHook ? "Running hooks, then pushing…" : "Committing and pushing…", finished))}
+            onClick={() => scope && void actions.commitAndPush(text, scope, runner(commitHooks || pushHook ? "Running hooks, then pushing…" : "Committing and pushing…", finished), () => { commitMessageUsed(folder, text); setExcluded(new Set()); })}
           >
             <CloudUploadIcon size={14} />
             {sync.kind === "publish" ? "Commit and publish" : "Commit and push"}
@@ -193,7 +195,7 @@ export function CommitControl({ startOpen = false }: { startOpen?: boolean }) {
             </div>
           )}
           {busy ? <p className="commit-menu-status" role="status">{busy}</p> : null}
-          {failed && !busy && notice ? <p className="commit-menu-error" role="alert">{notice}</p> : null}
+          {failed && !busy && gitFailure() ? <p className="commit-menu-error" role="alert">{gitFailure()}</p> : null}
         </HeaderPopover>
       )}
     </div>

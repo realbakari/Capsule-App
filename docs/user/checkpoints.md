@@ -3,7 +3,8 @@
 Capsule briefly retries temporary Git lock contention while recording a turn.
 It does not remove another process's lock or alter your staging area. If the
 lock remains busy, recording fails visibly; a retry is not proof that a
-checkpoint was saved.
+checkpoint was saved. A folder too large to record in time is tried once more
+with longer to finish. If that fails too, the turn's changes and run log say why.
 
 Every turn that finishes captures the state of your project folder. That
 capture is the turn's checkpoint, and it is what you go back to.

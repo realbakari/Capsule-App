@@ -1,5 +1,5 @@
 import { displayPrefs } from "../../lib/display-prefs";
-import { Fragment, memo, useMemo, useState, type ReactNode } from "react";
+import { Fragment, memo, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import { splitRows, type DiffFile, type DiffHunk, type DiffLine } from "@capsule/shared";
 import { highlight } from "../../lib/highlight";
 import { DIFF_PAGE_ROWS, DiffPager } from "./DiffPager";
@@ -51,6 +51,16 @@ export interface HunkSlot {
 
 /** What a diff draws under one of its lines, such as a review note; nothing for most lines. */
 export type LineNote = (line: number, side: "left" | "right") => ReactNode;
+
+/** Tab stops once per hunk; the arrow keys then move from line to line, so a long diff is not a thousand stops. */
+function moveNoteButton(event: KeyboardEvent<HTMLButtonElement>) {
+  const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+  if (!step || event.metaKey || event.ctrlKey || event.altKey) return;
+  const buttons = Array.from(event.currentTarget.closest("[data-review-file], .file-diff")?.querySelectorAll<HTMLButtonElement>(".diff-gutter-add-btn") ?? []);
+  event.preventDefault();
+  event.stopPropagation();
+  buttons[buttons.indexOf(event.currentTarget) + step]?.focus();
+}
 
 function HunkHeading({ hunk, index, slot }: { hunk: DiffHunk; index: number; slot?: HunkSlot }) {
   if (!slot) return <code className="diff-text">{hunk.header}</code>;
@@ -104,6 +114,9 @@ function UnifiedHunk({
                 <button
                   type="button"
                   className="diff-gutter-add-btn"
+                  tabIndex={index === 0 ? 0 : -1}
+                  onKeyDown={moveNoteButton}
+                  aria-label={`Add review note on line ${lineNum}`}
                   onClick={(e) => {
                     e.stopPropagation();
                     onAddComment(filePath, lineNum, line.kind === "del" ? "left" : "right");
@@ -132,11 +145,14 @@ function UnifiedHunk({
 function SplitCell({
   line,
   side,
+  first = false,
   filePath,
   onAddComment,
 }: {
   line?: DiffLine;
   side: "left" | "right";
+  /** Holds the hunk's one Tab stop. */
+  first?: boolean;
   filePath?: string;
   onAddComment?: (filePath: string, line: number, side: "left" | "right") => void;
 }) {
@@ -156,6 +172,9 @@ function SplitCell({
           <button
             type="button"
             className="diff-gutter-add-btn"
+            tabIndex={first ? 0 : -1}
+            onKeyDown={moveNoteButton}
+            aria-label={`Add review note on line ${target.line}`}
             onClick={(e) => {
               e.stopPropagation();
               onAddComment(filePath, target.line!, target.side);
@@ -202,12 +221,14 @@ function SplitHunk({
               <SplitCell
                 line={row.left}
                 side="left"
+                first={index === 0 && Boolean(row.left)}
                 filePath={filePath}
                 onAddComment={onAddComment}
               />
               <SplitCell
                 line={row.right}
                 side="right"
+                first={index === 0 && !row.left}
                 filePath={filePath}
                 onAddComment={onAddComment}
               />

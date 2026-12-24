@@ -5,8 +5,26 @@ line with attach and send on that same row, so the dock does not cover the
 transcript. On a new conversation the workspace row (folder, branch) stays
 under it. The model control tucks away. Scrolling back to the latest
 messages restores the full composer. A multiline draft, attachments, an
-open picker, a selected skill, or a file drop keeps it expanded. Focusing the field while
+open picker, a selected skill, a warning about a key, or a file drop keeps it
+expanded. Focusing the field while
 reading history does not grow it back.
+
+## Writing a message
+
+You can start typing without clicking the message box first. When nothing else
+is waiting for your keys, the first letter, or a paste, lands in the message.
+
+After a reply, the empty box may suggest a next message in grey, such as fixing
+a check that failed. `Tab` puts it in the box for you to edit, and `Esc` or
+typing something else dismisses it. Nothing is sent until you send it. The
+suggestion is worked out on this computer from what the turn did.
+
+A new line after a list item starts the next one, numbers included. A second
+new line on the empty item ends the list.
+
+If a message contains something shaped like an API key, a token or a private
+key, a line under it says so before you send. **Hide it** replaces the key with
+`[hidden key]`; **Keep** leaves your text alone. Your message is never blocked.
 
 ## Reading while the agent works
 
@@ -18,7 +36,7 @@ spare room below a short reply goes away, so the conversation ends at the
 reply.
 
 Opening or closing something in the conversation, such as **Worked for**, a
-tool's details, **Show full message**, or **Turn details**, keeps what you
+tool's details, **Show full message**, **Show all lines** on long code, or **Turn details**, keeps what you
 clicked where it was and stops following new messages, so the details you
 opened are not pushed out of view. The button that goes back says what has
 arrived since you left: **New reply** or **Failed**. **Scroll to end**, or scrolling back down
@@ -202,7 +220,9 @@ and model with its reasoning effort after it in a quieter tone ("Opus High"),
 then dictation and send. The **Plan** chip, and a permissions chip while the
 conversation's approvals differ from your default, sit just left of the model.
 
-Open the model control for one panel in three columns:
+Open the model control for one panel in three columns. While an agent has not
+reported any models, it shows only the agents and why there is nothing to
+choose.
 
 - **Agents** on the left: a star for your favorite models, then one icon per
   agent, the selected one marked by a short bar. Point at an agent that cannot
@@ -409,7 +429,9 @@ While an agent works, the elapsed time appears above its updates. When
 the agent needs your answer, the request card replaces the timer. Check
 context usage in the ring beside Send. Once the turn ends, expand the time
 row for progress and tool activity, including tools that finished after
-the reply. Hover over that row to see when the turn ended.
+the reply. The row also counts the steps and any that failed, such as **Worked
+for 2m · 14 steps, 2 failed**. While the agent works, the row says when nothing
+has arrived for a minute or more, and names any helpers it has running. Hover over that row to see when the turn ended.
 
 Expand the activity row to see its steps and, when the project has a saved
 check or the turn has a result, **Verification**. Collapsing it preserves your
@@ -456,7 +478,8 @@ unsupported pastes stay inline. If saving or validating the attachment fails,
 the pasted text goes to **Stash** and the existing draft stays untouched.
 
 Type `@` to search the current
-conversation’s folder. It opens at the start of a word, and also right after an
+conversation’s folder. Before you type a name it lists the files that have
+uncommitted changes; in results, those are marked **Changed**. It opens at the start of a word, and also right after an
 opening bracket or quote, so `(@src` works; an address like `me@host` does not
 open it. Results show the file name and parent path. Enter or Tab
 attaches the selected file without sending your draft; Escape closes the picker.
@@ -464,10 +487,13 @@ File paths with spaces are preserved. Search failures and empty results are
 labelled, and an older search cannot replace a newer result. Files selected here
 use the same validation and removable chips as the paperclip.
 
-Choose the paperclip or drop files onto the composer. Text dragged onto the
+Choose the paperclip or drop files anywhere on the conversation. Text dragged onto the
 composer is inserted where you drop it, not attached. Selected files appear as
 removable chips before you send and as openable attachments in the timeline.
-An attachment-only message is allowed.
+Click an attached picture to see it full size. A folder dropped from inside the
+project becomes a mention of that folder.
+An attachment-only message is allowed. If one of several files cannot be attached, the others still are, and
+Capsule says which was left out and why.
 
 On the direct route, compatible agents receive image bytes as native image
 prompts and other files as embedded text or binary resources. Which files work
@@ -495,7 +521,10 @@ asks what your message would do: "What should happen after this?" when it will
 wait its turn, or "What should change now?" when it will steer the running one.
 
 Beside attach, **@** mentions a file and **/** opens commands and skills. Typing
-@, $ or / in the message does the same.
+@, $ or / in the message does the same. `/` alone lists the commands and
+**/skills**, which browses every installed skill; keep typing to find a skill by
+name. Two skills with the same name show where each comes from, and exact copies
+of one skill are listed once.
 
 While a turn is running, Send stays as long as there is something in the
 prompt, and queues or steers that message: its arrow becomes a clock when the
@@ -555,6 +584,8 @@ whatever you were writing before. If the message goes out before you save,
 your edit stays in the composer as a new message and the earlier draft is kept
 in Stash. Opening another conversation, editing another queued message, or
 removing the one you are editing also keeps your edit in Stash. A message sent while the agent is still starting joins the queue too.
+
+A queue of more than four shows the first three, with **Show all** for the rest.
 
 When a turn is stopped, fails or hits a usage limit, the queue waits instead of
 sending the next message on its own, and says why ("Paused after the turn was
@@ -647,6 +678,13 @@ chip says which. Addresses on a private network (your router, another
 machine on the LAN, a cloud metadata address) are refused, including when a
 public page redirects to one. Type `localhost`, `127.0.0.1` or `[::1]` to
 fetch a server on this computer. The request carries no cookies or sign-in.
+
+### GitHub issues
+
+Type `#` and part of a number or title to attach an issue from the project's
+GitHub repository, with its title and text. It uses the GitHub account already
+signed in on this computer, and the list is refreshed every few minutes. A
+heading such as `# Notes` does not open it.
 
 ### Send selection to thread
 
@@ -795,6 +833,10 @@ when the agent offers that command; the card says when it does not. After
 five idle minutes the card notes that the prompt cache has likely expired, the
 cheapest moment to compact.
 
+When the context is nearly full, a line in the composer says so and offers
+**Compact**, when the agent has it, and **New conversation**. Dismiss it and it
+stays away for that conversation.
+
 A compaction shows in the conversation as one divider, **Compacting context**
 while it runs and **Context compacted** once done, rather than as a message and
 a reply. When an agent compacts on its own in the middle of a turn, the turn
@@ -823,8 +865,27 @@ The summary is written from the transcript rather than asked of the agent, so
 it works for every agent, on direct mode and through the Gateway, and whether
 or not the agent is still running. It costs no turn.
 
-## Quoting a reply
+## Working with a reply
 
-Select part of an agent's reply and choose **Quote in reply**. The text goes into
-your message as a quote where your cursor was, so you can ask about exactly that
-part. Quoting works within one reply at a time.
+Select part of an agent's reply for a small toolbar:
+
+- **Quote** puts the text in your message as a quote, where your cursor was.
+- **Comment** lets you write a note on it first; the quote and the note go into
+  your message together. Add as many as you like, then send them at once.
+- **Copy** copies exactly what you selected.
+- **Ask in new conversation** starts a conversation with the quote in it.
+
+Quote and Comment complete a word you selected only part of. The toolbar works
+within one reply at a time.
+
+The **…** beside a finished reply has **Quote reply**, **Read aloud** and **Copy as
+plain text**. Reading aloud uses a voice installed on this computer, mentions code
+without reading it out, and stops with **Stop reading** or when you start dictating.
+
+Point at a table for its copy button. Pasted into a spreadsheet it becomes
+cells; pasted into a text field it is Markdown. Right-click a file named in a
+reply for the same actions the file has elsewhere. Code longer than 40 lines
+shows its start, with **Show all lines** below it.
+
+In a conversation that runs over several days, the day is shown where a new one
+begins.

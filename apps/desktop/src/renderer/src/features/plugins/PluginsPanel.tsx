@@ -60,8 +60,6 @@ export function PluginsPanel() {
       <div className="commands-card-actions">
         <button type="button" className="ghost" disabled={!desktop || Boolean(busy)} title={desktop ? undefined : DESKTOP_ONLY} onClick={() => inspect("folder")}>{busy === "folder" ? "Reading…" : "Install from folder…"}</button>
         <button type="button" className="ghost" disabled={!desktop || Boolean(busy)} title={desktop ? undefined : DESKTOP_ONLY} onClick={() => inspect("zip")}>{busy === "zip" ? "Opening…" : "Install from zip…"}</button>
-        <button type="button" className="ghost" disabled={!desktop || Boolean(busy)} title={desktop ? "Reads a folder in place and reloads it when you save" : DESKTOP_ONLY} onClick={() => inspect("dev")}>Load folder for development…</button>
-        <button type="button" className="ghost" disabled={!desktop || Boolean(busy)} title={desktop ? "Runs the checks and lists what a folder adds, without installing it" : DESKTOP_ONLY} onClick={() => inspect("validate")}>Validate plugin folder…</button>
       </div>
       <form className="plugins-git" onSubmit={(event) => { event.preventDefault(); if (url.trim()) inspect("git"); }}>
         <input type="text" aria-label="Git repository address" placeholder="https://github.com/team/capsule-setup.git" value={url} spellCheck={false} disabled={!desktop || Boolean(busy)} onChange={(event) => setUrl(event.target.value)} />
@@ -71,8 +69,7 @@ export function PluginsPanel() {
       {config?.safeMode && <p className="muted">Safe mode is on, so no plugin loads.</p>}
       {plugins.length === 0 && !config?.safeMode && (
         <div className="commands-card-empty">
-          <p>No plugins yet. A plugin is a folder with <code>capsule-plugin.json</code> at the top:</p>
-          <pre>{EXAMPLE}</pre>
+          <p>No plugins yet. Install one from a folder, a zip or its Git address.</p>
         </div>
       )}
       {plugins.length > 0 && (
@@ -80,6 +77,15 @@ export function PluginsPanel() {
           {plugins.map((plugin) => <PluginRow key={plugin.name} plugin={plugin} desktop={desktop} />)}
         </ul>
       )}
+      <details className="advanced">
+        <summary>Write your own</summary>
+        <p className="muted">A plugin is a folder with <code>capsule-plugin.json</code> at the top:</p>
+        <pre>{EXAMPLE}</pre>
+        <div className="commands-card-actions">
+          <button type="button" className="ghost" disabled={!desktop || Boolean(busy)} title={desktop ? "Reads a folder in place and reloads it when you save" : DESKTOP_ONLY} onClick={() => inspect("dev")}>Load folder for development…</button>
+          <button type="button" className="ghost" disabled={!desktop || Boolean(busy)} title={desktop ? "Runs the checks and lists what a folder adds, without installing it" : DESKTOP_ONLY} onClick={() => inspect("validate")}>Validate plugin folder…</button>
+        </div>
+      </details>
       {shown && <PluginInstallDialog inspection={shown.inspection} validate={shown.validate} onClose={() => setShown(undefined)} />}
     </div>
   );

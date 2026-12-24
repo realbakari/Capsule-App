@@ -101,6 +101,8 @@ export class ThreadTriage {
       const at = Date.parse(session.snoozedUntil);
       if (Number.isFinite(at) && at > now) continue;
       session.snoozedUntil = undefined;
+      // It came back to be looked at, so its last finish reads as unread again.
+      session.lastViewedAt = unreadWatermark(this.host.latestRun(session.id)) ?? session.lastViewedAt;
       this.host.write(session);
       changed = true;
       if (session.state === "active") this.host.woke(session);

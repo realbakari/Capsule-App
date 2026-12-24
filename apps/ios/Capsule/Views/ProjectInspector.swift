@@ -145,11 +145,12 @@ struct GitChangesView: View {
                     .listRowBackground(Color.card)
                     if !status.files.isEmpty {
                         let grouping = FolderGrouping(status.files, path: \.path)
+                        let paths = grouping.groups.flatMap { $0.files.map(\.path) }
                         ForEach(grouping.groups) { group in
                             Section {
                                 ForEach(group.files) { change in
                                     NavigationLink {
-                                        WorkingTreePatchView(projectID: projectID, threadID: threadID, path: change.path)
+                                        WorkingTreePatchView(projectID: projectID, threadID: threadID, paths: paths, start: change.path)
                                     } label: {
                                         ChangedFileRow(path: change.path, status: ChangeStatus(git: change.code), added: change.added, removed: change.removed)
                                     }
@@ -213,14 +214,24 @@ struct BranchSummary: View {
     }
 }
 
+/// One uncommitted file's patch, with the rest of the list a step away.
 struct WorkingTreePatchView: View {
     @Environment(Workspace.self) private var workspace
     let projectID: String
     let threadID: String?
-    let path: String
+    /// In the order the list shows them.
+    let paths: [String]
+    @State private var path: String
+
+    init(projectID: String, threadID: String?, paths: [String], start: String) {
+        self.projectID = projectID
+        self.threadID = threadID
+        self.paths = paths
+        _path = State(initialValue: start)
+    }
 
     var body: some View {
-        Loadable(load: {
+        Loadable(load: { [path] in
             let patch = try await workspace.gitDiff(projectID: projectID, path: path, threadID: threadID)
             return await Task.detached { UnifiedDiff.parse(patch).files.first }.value
         }) { file in
@@ -231,10 +242,17 @@ struct WorkingTreePatchView: View {
                                        description: Text("This file is binary or empty, or only its mode or name changed."))
             }
         }
+        // Another file loads afresh, from its first line.
+        .id(path)
         .background(Color.screen)
         .navigationTitle((path as NSString).lastPathComponent)
         .navigationSubtitle((path as NSString).deletingLastPathComponent)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if paths.count > 1 {
+                ToolbarItemGroup(placement: .primaryAction) { FileSteps(paths: paths, current: $path) }
+            }
+        }
     }
 }
 
@@ -271,7 +289,7 @@ struct FilesRoot: View {
                             HStack(spacing: 12) {
                                 FileGlyph(path: entry.name, size: 28)
                                 VStack(alignment: .leading, spacing: 1) {
-                                    Text(entry.name).font(.body)
+                                    Text(entry.name).font(.body).typesettingLanguage(.explicit(Locale.Language(identifier: "zxx")))
                                     let folder = (entry.path as NSString).deletingLastPathComponent
                                     if !folder.isEmpty { Text(folder).font(.subheadline).foregroundStyle(Color.textMuted).lineLimit(1).truncationMode(.head) }
                                 }
@@ -336,7 +354,7 @@ struct FolderView: View {
                             } else {
                                 FileGlyph(path: entry.name, size: 28)
                             }
-                            Text(entry.name).font(.body)
+                            Text(entry.name).font(.body).typesettingLanguage(.explicit(Locale.Language(identifier: "zxx")))
                         }
                     }
                     .listRowBackground(Color.card)
@@ -349,6 +367,7 @@ struct FolderView: View {
 }
 
 struct FilePreviewView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(Workspace.self) private var workspace
     @Environment(\.fileAsked) private var fileAsked
     let projectID: String
@@ -369,9 +388,8 @@ struct FilePreviewView: View {
             switch preview.kind {
             case "image":
                 if let image = ProjectIconCache.image(for: preview.dataUrl) {
-                    ScrollView([.horizontal, .vertical]) {
-                        Image(uiImage: image).resizable().scaledToFit().padding()
-                    }
+                    ZoomingImage(image: image, name: (path as NSString).lastPathComponent, animated: !reduceMotion)
+                        .ignoresSafeArea(edges: .bottom)
                 } else {
                     ContentUnavailableView("Can't show this image", systemImage: "photo")
                 }

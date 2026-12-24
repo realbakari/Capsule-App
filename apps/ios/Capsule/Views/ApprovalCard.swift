@@ -76,10 +76,7 @@ struct ApprovalCard: View {
                     Button(showAll ? "Show less" : "Show all") { showAll.toggle() }
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(Color.textSecondary)
-                        .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-                        .contentShape(.rect)
-                        .buttonStyle(.plain)
-                        .padding(.vertical, -12)
+                        .buttonStyle(InlineButtonStyle())
                 }
                 if approval.details?["truncated"]?.bool == true {
                     Label("Only part of this request is shown.", systemImage: "exclamationmark.triangle")
@@ -121,7 +118,7 @@ struct ApprovalCard: View {
                     .foregroundStyle(Color.textMuted)
             }
         }
-        .decisionCard(edge: runIsLive && !summary.risks.isEmpty ? Color.failure.opacity(0.45) : .hairline)
+        .decisionCard(flagged: runIsLive && !summary.risks.isEmpty)
         .onAppear { arrived = .now }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Approval needed: \(summary.text)"))
@@ -182,7 +179,7 @@ struct ApprovalCard: View {
             .foregroundStyle(Color.textSecondary)
             .frame(minWidth: 44, maxWidth: stacked ? .infinity : 44, minHeight: 44)
             .background(Color.subtle, in: .capsule)
-            .overlay(Capsule().strokeBorder(Color.hairline))
+            .overlay(Capsule().strokeBorder(Color.hairline, lineWidth: 0.5))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -222,10 +219,11 @@ struct ApprovalCard: View {
 
 extension View {
     /// The surface an approval and a question share: flat, at the message box's level.
-    func decisionCard(edge: Color = .hairline) -> some View {
+    /// The red edge of a flagged request is a warning, so it is drawn heavier than a resting one.
+    func decisionCard(flagged: Bool = false) -> some View {
         padding(16)
             .background(Color.card, in: .rect(cornerRadius: 26, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(edge, lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(flagged ? Color.failure.opacity(0.45) : .hairline, lineWidth: flagged ? 1 : 0.5))
     }
 }
 
@@ -249,7 +247,7 @@ struct DecisionButton: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(prominent ? Color.textPrimary : Color.subtle, in: .capsule)
             // A hairline keeps the quiet choice a button without competing with the filled one.
-            .overlay { if !prominent { Capsule().strokeBorder(Color.hairline) } }
+            .overlay { if !prominent { Capsule().strokeBorder(Color.hairline, lineWidth: 0.5) } }
             .foregroundStyle(prominent ? Color.screen : Color.textPrimary)
         }
         .buttonStyle(.plain)

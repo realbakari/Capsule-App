@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createChordMatcher, SEQUENCE_TIMEOUT_MS, type ChordMatcher, type EffectiveBinding, type KeyChord, type KeymapContext } from "@capsule/shared";
 import { contextStack, isMac } from "./keybindings";
+import { modalOpen } from "./modal-focus";
 
 /*
  * Two matchers: one for every binding, and one without the global context
@@ -41,7 +42,8 @@ export function useKeymap(bindings: readonly EffectiveBinding[], run: (action: s
       // A field recording keys for a binding, or searching by them, gets every key itself.
       if (event.isComposing || (event.target instanceof Element && event.target.closest("[data-keymap-capture]"))) return;
       const typing = event.target instanceof HTMLElement && Boolean(event.target.closest("input, textarea, select, [contenteditable]"));
-      const matcher = typing && !event.metaKey && !event.ctrlKey ? matchers.field : matchers.all;
+      // A dialog covers the workspace: only keys bound to something narrower than the whole app still work.
+      const matcher = (typing && !event.metaKey && !event.ctrlKey) || modalOpen() ? matchers.field : matchers.all;
       const stack: KeymapContext[] = contextStack(event.target);
       const key = stack.join(" ");
       if (matchers.contexts.get(matcher) !== key) {

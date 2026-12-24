@@ -162,7 +162,7 @@
 .panel-pr-fold > summary::-webkit-details-marker { display: none; }
 .panel-pr-fold > summary:hover h4 { color: var(--text); }
 .panel-pr-fold > summary:focus-visible { outline: var(--focus-ring); outline-offset: -1px; }
-.panel-pr-fold > summary svg { flex: none; color: var(--text-faint); }
+.panel-pr-fold > summary svg { flex: none; color: var(--text-faint); transition: transform var(--motion-fast) var(--motion-ease); }
 .panel-pr-fold[open] > summary svg { transform: rotate(90deg); }
 .panel-pr-error { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.35rem; }
 .panel-pr-error .notice { flex: 1 1 14rem; min-width: 0; margin: 0; overflow-wrap: anywhere; }

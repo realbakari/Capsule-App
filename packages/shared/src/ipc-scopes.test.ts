@@ -28,7 +28,7 @@ describe("ipc scopes", () => {
   });
 
   it("keeps share links and presence on the desktop, and lets a reader export what it reads", () => {
-    for (const channel of ["createShareLink", "listShareLinks", "revokeShareLink", "threadPresence", "exportThreadMarkdown"]) {
+    for (const channel of ["revealDatabase", "createShareLink", "listShareLinks", "revokeShareLink", "threadPresence", "exportThreadMarkdown"]) {
       expect(scopeForChannel(channel)).toBe("write");
       expect(isChannelAllowed(channel, ["read", "control"])).toBe(false);
     }

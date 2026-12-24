@@ -12,6 +12,7 @@
 }
 .keybindings-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; }
 .keybindings-head .ghost { flex-shrink: 0; }
+.keybindings-head p { font-size: var(--text-xs); line-height: 1.45; }
 .keybindings-search { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; margin: 0.75rem 0 0; }
 .keybindings-search > :first-child { flex: 1 1 14rem; min-width: 0; }
 .keybindings-keysearch {

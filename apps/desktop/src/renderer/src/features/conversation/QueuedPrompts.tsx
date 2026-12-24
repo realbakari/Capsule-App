@@ -1,7 +1,11 @@
+import { useState } from "react";
 import { canSteerTurn } from "../../lib/harness";
 import { useWorkspace } from "../../lib/workspace";
 import "./queued-prompts.css";
 import { ArrowUpIcon, ArrowDownIcon, PencilIcon, XIcon } from "../shell/icons";
+
+/* A long queue must not push the conversation off the screen. */
+const QUEUE_SHOWN = 3;
 
 /**
  * Follow-ups waiting for the running turn, one compact row each. A row can be
@@ -11,6 +15,7 @@ import { ArrowUpIcon, ArrowDownIcon, PencilIcon, XIcon } from "../shell/icons";
  */
 export function QueuedPrompts() {
   const { api, queue, followUpsBlocked, followUpsHeld, releaseQueued, removeQueued, moveQueued, editQueued, queuedEdit, steerQueued, session, harnesses, harnessStatuses, agentId, activeRun } = useWorkspace();
+  const [all, setAll] = useState(false);
   if (queue.length === 0) {
     // Auto-resume can stop with nothing queued; say so rather than going quiet.
     return followUpsBlocked ? <p className="queued-prompts-blocked" role="status">{followUpsBlocked}</p> : null;
@@ -29,7 +34,7 @@ export function QueuedPrompts() {
       </p>}
       {followUpsBlocked && <p className="queued-prompts-blocked" role="status">On hold: {followUpsBlocked}</p>}
       <ol className="queued-prompts-list">
-        {queue.map((item, index) => (
+        {queue.slice(0, all || queue.length <= QUEUE_SHOWN + 1 ? undefined : QUEUE_SHOWN).map((item, index) => (
           <li key={item.id} className="queued-prompt" aria-current={queuedEdit?.id === item.id ? "true" : undefined}>
             <span className="queued-prompt-text" title={item.content}>{item.content || "(attachments only)"}</span>
             {item.attachments.length > 0 && <span className="queued-prompt-meta">{item.attachments.length} file{item.attachments.length === 1 ? "" : "s"}</span>}
@@ -48,6 +53,7 @@ export function QueuedPrompts() {
           </li>
         ))}
       </ol>
+      {queue.length > QUEUE_SHOWN + 1 && <button type="button" className="ghost queued-prompts-all" aria-expanded={all} onClick={() => setAll((open) => !open)}>{all ? "Show fewer" : `Show all ${queue.length}`}</button>}
     </div>
   );
 }

@@ -334,7 +334,7 @@ struct PairingView: View {
 private extension View {
     func pairingCard() -> some View {
         background(Color.card, in: .rect(cornerRadius: 26, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(Color.hairline, lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(Color.hairline, lineWidth: 0.5))
     }
 }
 

@@ -79,10 +79,14 @@ private struct PromptBubble: View {
                 .tint(Color.userBubbleText)
                 .textSelection(.enabled)
             if fold {
-                Button("Show full message") { expanded = true }
+                Button { expanded = true } label: {
+                    Text("Show full message").frame(minHeight: 44).contentShape(.rect)
+                }
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Color.userBubbleText.opacity(0.8))
                     .buttonStyle(.plain)
+                    // The target is full size; the bubble keeps its height.
+                    .padding(.vertical, -10)
             }
         }
         .padding(.horizontal, 14)
@@ -155,51 +159,66 @@ struct CopyButton: View {
  * never wrapped, so it scrolls sideways instead of reflowing into nonsense.
  */
 struct MarkdownView: View {
-    let text: String
+    let blocks: [MarkdownBlock]
+    /// The last block is still being written: what it holds now isn't worth remembering.
+    let streaming: Bool
+
+    init(text: String) { blocks = MarkdownBlock.cachedParse(text); streaming = false }
+    init(streaming blocks: [MarkdownBlock]) { self.blocks = blocks; streaming = true }
 
     var body: some View {
-        let blocks = MarkdownBlock.cachedParse(text)
-        VStack(alignment: .leading, spacing: 10) {
-            ForEach(blocks) { block in
-                switch block.kind {
-                case .paragraph(let body):
-                    Text(MarkdownBlock.inline(body))
-                        .font(.body)
-                        .lineSpacing(3)
-                        .foregroundStyle(Color.textPrimary)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                case .heading(let level, let body):
-                    Text(MarkdownBlock.inline(body))
-                        .font(level <= 1 ? .title3.weight(.semibold) : level == 2 ? .headline : .callout.weight(.semibold))
-                        .foregroundStyle(Color.textPrimary)
-                        .padding(.top, 6)
-                        .accessibilityAddTraits(.isHeader)
-                case .listItem(let marker, let depth, let body):
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(marker).font(.body.monospacedDigit()).foregroundStyle(Color.textSecondary)
-                            .frame(minWidth: 14, alignment: .trailing)
-                        Text(MarkdownBlock.inline(body)).font(.body).lineSpacing(3).foregroundStyle(Color.textPrimary).textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(.leading, CGFloat(depth) * 16)
-                case .quote(let body):
-                    Text(MarkdownBlock.inline(body))
-                        .font(.body)
-                        .lineSpacing(3)
-                        .foregroundStyle(Color.textSecondary)
-                        .padding(.leading, 12)
-                        .overlay(alignment: .leading) { Capsule().fill(Color.subtleStrong).frame(width: 3) }
-                case .code(let language, let code):
-                    CodeBlock(language: language, code: code)
-                case .image(let alt, let url):
-                    RemoteImageBlock(alt: alt, url: url)
-                case .table(let header, let rows):
-                    MarkdownTable(header: header, rows: rows).fontDesign(.default)
-                case .rule:
-                    Divider()
-                }
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(blocks.enumerated()), id: \.element.id) { index, block in
+                // Its own view, so a block that didn't change isn't built again.
+                MarkdownBlockView(block: block, unfinished: streaming && block.id == blocks.last?.id)
+                    .padding(.top, block.kind.gap(after: index > 0 ? blocks[index - 1].kind : nil))
             }
+        }
+    }
+}
+
+private struct MarkdownBlockView: View {
+    let block: MarkdownBlock
+    let unfinished: Bool
+
+    var body: some View {
+        switch block.kind {
+        case .paragraph(let body):
+            Text(MarkdownBlock.inline(body))
+                .font(.body)
+                .lineSpacing(3)
+                .foregroundStyle(Color.textPrimary)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+        case .heading(let level, let body):
+            let style: Font.TextStyle = level <= 1 ? .title3 : level == 2 ? .headline : .callout
+            Text(MarkdownBlock.inline(body, in: style))
+                .font(.system(style).weight(.semibold))
+                .foregroundStyle(Color.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+        case .listItem(let marker, let depth, let body):
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(marker).font(.body.monospacedDigit()).foregroundStyle(Color.textSecondary)
+                    .frame(minWidth: 14, alignment: .trailing)
+                Text(MarkdownBlock.inline(body)).font(.body).lineSpacing(3).foregroundStyle(Color.textPrimary).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.leading, CGFloat(depth) * 16)
+        case .quote(let body):
+            Text(MarkdownBlock.inline(body))
+                .font(.body)
+                .lineSpacing(3)
+                .foregroundStyle(Color.textSecondary)
+                .padding(.leading, 12)
+                .overlay(alignment: .leading) { Capsule().fill(Color.subtleStrong).frame(width: 3) }
+        case .code(let language, let code):
+            CodeBlock(language: language, code: code, unfinished: unfinished)
+        case .image(let alt, let url):
+            RemoteImageBlock(alt: alt, url: url)
+        case .table(let header, let rows):
+            MarkdownTable(header: header, rows: rows).fontDesign(.default)
+        case .rule:
+            Divider()
         }
     }
 }
@@ -207,7 +226,10 @@ struct MarkdownView: View {
 struct CodeBlock: View {
     let language: String?
     let code: String
+    var unfinished = false
     @State private var copied = false
+    /// Some of the code is past the trailing edge.
+    @State private var moreCode = false
 
     var body: some View {
         content.fontDesign(.default)
@@ -246,7 +268,7 @@ struct CodeBlock: View {
             .padding(.trailing, 6)
             .padding(.vertical, 4)
             ScrollView(.horizontal, showsIndicators: false) {
-                Text(Highlighted.code(code, language: SyntaxHighlighter.language(language), key: language ?? ""))
+                Text(Highlighted.code(code, language: SyntaxHighlighter.language(language), key: language ?? "", keep: !unfinished))
                     .font(.footnote.monospaced())
                     .monospaced()
                     .lineSpacing(2)
@@ -255,6 +277,14 @@ struct CodeBlock: View {
                     .padding(.horizontal, 12)
                     .padding(.bottom, 12)
                     .padding(.top, 2)
+            }
+            .onScrollGeometryChange(for: Bool.self) { $0.contentSize.width - $0.visibleRect.maxX > 1 } action: { moreCode = $1 }
+            // Fading into the block's own colour says there's more to scroll to; a cut letter doesn't.
+            .mask {
+                HStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .black.opacity(moreCode ? 0 : 1)], startPoint: .leading, endPoint: .trailing).frame(width: 16)
+                }
             }
         }
         .background(Color.codeBackground, in: .rect(cornerRadius: 12, style: .continuous))
@@ -272,17 +302,37 @@ nonisolated struct MarkdownBlock: Identifiable, Equatable {
         case table(header: [String], rows: [[String]])
         case image(alt: String, url: String)
         case rule
+
+        var isListItem: Bool { if case .listItem = self { true } else { false } }
+
+        /// The space above this block. A list reads as one thing; a heading belongs to what follows it.
+        func gap(after previous: Kind?) -> CGFloat {
+            guard let previous else { return 0 }
+            if isListItem, previous.isListItem { return 5 }
+            if case .heading = self { return 16 }
+            return 10
+        }
     }
     let id: Int
     let kind: Kind
 
+    /// The size code takes inside text of this style: a step down, as monospace looks larger.
+    static func codeStyle(in style: Font.TextStyle) -> Font.TextStyle {
+        switch style {
+        case .title3: .body
+        case .headline: .callout
+        case .callout: .subheadline
+        default: .footnote
+        }
+    }
+
     /// Inline Markdown, with code spans set as small tinted chips and links underlined.
-    static func inline(_ text: String, onBubble: Bool = false) -> AttributedString {
+    static func inline(_ text: String, in style: Font.TextStyle = .body, onBubble: Bool = false) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible)
         var result = (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
         for run in result.runs {
             if run.inlinePresentationIntent?.contains(.code) == true {
-                result[run.range].font = .system(.footnote, design: .monospaced).weight(.medium)
+                result[run.range].font = .system(codeStyle(in: style), design: .monospaced).weight(style == .body ? .medium : .semibold)
                 result[run.range].backgroundColor = onBubble ? Color.subtleStrong : Color.codeBackground
                 // A file name opens the file; the transcript handles the link.
                 if run.link == nil, let url = FileRef.read(String(result[run.range].characters))?.url {
@@ -313,7 +363,12 @@ nonisolated struct MarkdownBlock: Identifiable, Equatable {
         return blocks
     }
 
-    static func parse(_ text: String) -> [MarkdownBlock] {
+    static func parse(_ text: String) -> [MarkdownBlock] { parsed(text).blocks }
+
+    /// `settled` is where the last blank line between blocks ended: how many lines and blocks
+    /// come before it. Nothing written later changes those, so a streaming reply keeps them.
+    static func parsed(_ text: String) -> (blocks: [MarkdownBlock], lines: [String], settled: (lines: Int, blocks: Int)) {
+        var settled = (lines: 0, blocks: 0)
         var kinds: [Kind] = []
         var paragraph: [String] = []
         var quote: [String] = []
@@ -389,7 +444,12 @@ nonisolated struct MarkdownBlock: Identifiable, Equatable {
                 fence = (open.mark, open.count, line.prefix { $0 == " " }.count, open.language, [])
                 continue
             }
-            if trimmed.isEmpty { flush(); itemOpen = false; continue }
+            if trimmed.isEmpty {
+                flush(); itemOpen = false
+                // The last line may still grow, blank or not.
+                if number < source.count - 1 { settled = (number + 1, kinds.count) }
+                continue
+            }
             if let image = imageLine(trimmed) {
                 flush(); itemOpen = false
                 kinds.append(.image(alt: image.alt, url: image.url))
@@ -435,7 +495,7 @@ nonisolated struct MarkdownBlock: Identifiable, Equatable {
         }
         if let open = fence { kinds.append(.code(open.language, open.lines.joined(separator: "\n"))) }
         flush()
-        return kinds.enumerated().map { MarkdownBlock(id: $0.offset, kind: $0.element) }
+        return (kinds.enumerated().map { MarkdownBlock(id: $0.offset, kind: $0.element) }, source, settled)
     }
 
     /// A line that is only `![alt](url)`.
@@ -573,14 +633,19 @@ struct AttachmentStrip: View {
                         Label(file.name, systemImage: FileKind.of(file.name).symbol)
                             .font(.caption)
                             .lineLimit(1)
+                            // The end of a name tells files apart as often as the start.
+                            .truncationMode(.middle)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 8)
+                            .frame(maxWidth: 220)
                             .background(Color.subtle, in: .capsule)
                             .foregroundStyle(Color.textSecondary)
                     }
                 }
             }
         }
+        // One small image sits over the bubble's edge, not at the start of the strip.
+        .defaultScrollAnchor(.trailing, for: .alignment)
         .frame(maxWidth: 280)
         .sheet(item: $viewing) { request in ImageViewer(request: request) }
     }
@@ -649,7 +714,7 @@ struct ImageViewer: View {
 }
 
 /// An image to pinch, drag and double-tap, as in Photos.
-private struct ZoomingImage: UIViewRepresentable {
+struct ZoomingImage: UIViewRepresentable {
     let image: UIImage
     let name: String
     let animated: Bool

@@ -270,3 +270,18 @@ it("names a missing working folder instead of blaming the installation", async (
   await expect(session.start()).rejects.toThrow("folder is missing");
   await session.close();
 });
+
+it("counts the background tasks Claude lists between turns", async () => {
+  const f = setup();
+  try {
+    const receive = (message: object) => (f.session as unknown as { receive(message: object): void }).receive(message);
+    const list = (...ids: string[]) => receive({ type: "system", subtype: "background_tasks_changed", tasks: ids.map((task_id) => ({ task_id, task_type: "shell", description: "Build" })) });
+    expect(f.session.backgroundTasks).toBe(0);
+    list("a", "b");
+    expect(f.session.backgroundTasks).toBe(2);
+    list("b");
+    expect(f.session.backgroundTasks).toBe(1);
+    list();
+    expect(f.session.backgroundTasks).toBe(0);
+  } finally { await f.cleanup(); }
+});

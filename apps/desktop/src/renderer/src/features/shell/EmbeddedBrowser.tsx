@@ -125,8 +125,11 @@ let tabSequence = 0;
 const newTabId = () => `tab-${Date.now().toString(36)}-${(tabSequence += 1)}`;
 function hostOf(url: string): string { try { return new URL(url).host; } catch { return url; } }
 
+const keptTabs = new Map<string, { tabs: BrowserTab[]; active: string }>();
+
 export function EmbeddedBrowser({
   address,
+  memoryKey,
   onAddressChange,
   localServers,
   serversLoading,
@@ -135,6 +138,8 @@ export function EmbeddedBrowser({
   onOpenExternal,
 }: {
   address: string;
+  /** Whose tabs these are, kept while the panel is closed or another conversation is open. */
+  memoryKey?: string;
   onAddressChange: (value: string) => void;
   localServers: LocalServer[];
   serversLoading: boolean;
@@ -157,8 +162,22 @@ export function EmbeddedBrowser({
    * title, and switching loads the tab's address into the page. That keeps a
    * single registered page for the agent's browser tools.
    */
-  const [tabs, setTabs] = useState<BrowserTab[]>(() => [{ id: newTabId(), url: initialUrl ?? "", title: "" }]);
-  const [activeTab, setActiveTab] = useState(() => tabs[0]!.id);
+  const [tabs, setTabs] = useState<BrowserTab[]>(() => {
+    const kept = memoryKey === undefined ? undefined : keptTabs.get(memoryKey);
+    if (!kept) return [{ id: newTabId(), url: initialUrl ?? "", title: "" }];
+    return kept.tabs.map((tab) => tab.id === kept.active && initialUrl && tab.url !== initialUrl ? { ...tab, url: initialUrl, title: "" } : tab);
+  });
+  const [activeTab, setActiveTab] = useState(() => (memoryKey === undefined ? undefined : keptTabs.get(memoryKey)?.active) ?? tabs[0]!.id);
+  useEffect(() => {
+    if (memoryKey === undefined) return;
+    keptTabs.delete(memoryKey);
+    keptTabs.set(memoryKey, { tabs, active: activeTab });
+    if (keptTabs.size > 40) keptTabs.delete(keptTabs.keys().next().value!);
+  }, [memoryKey, tabs, activeTab]);
+  /* What is being typed over the page's address. A page that finishes loading meanwhile does not take it away. */
+  const [typed, setTyped] = useState<string>();
+  const addressField = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (document.activeElement !== addressField.current) setTyped(undefined); }, [address, activeTab]);
   const front = useRef(activeTab);
   front.current = activeTab;
   const navigations = useRef(new TabNavigations()).current;
@@ -476,6 +495,7 @@ export function EmbeddedBrowser({
       return;
     }
     setError(undefined);
+    setTyped(undefined);
     publishAddress(next);
     navigations.request(front.current, next);
     if (webviewRef.current) loadPage(webviewRef.current, next);
@@ -862,18 +882,19 @@ export function EmbeddedBrowser({
           className="preview-address-group"
           onSubmit={(event) => {
             event.preventDefault();
-            navigate(address);
+            navigate(typed ?? address);
           }}
         >
           <input
             type="text"
             className="preview-address-input"
-            value={address}
-            onChange={(event) => publishAddress(event.target.value)}
+            ref={addressField}
+            value={typed ?? address}
+            onChange={(event) => setTyped(event.target.value)}
             onFocus={(event) => event.currentTarget.select()}
             onKeyDown={(event) => {
               if (event.key === "Escape") {
-                publishAddress(currentUrl);
+                setTyped(undefined);
                 (event.target as HTMLInputElement).blur();
               }
             }}

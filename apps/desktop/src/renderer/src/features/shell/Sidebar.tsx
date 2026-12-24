@@ -18,7 +18,6 @@ import { ThreadPullRequestMark, ThreadTemporaryMark } from "../threads/ThreadMar
 import { NewConversationButton } from "../threads/NewConversationMenu";
 import { CHANNEL_PREFS_EVENT, loadChannelPrefs, unreadChannelCount } from "../../lib/channel-prefs";
 import {
-  compactRelativeTime,
   formatWorkingDurationLabel,
   isWorkingHarnessState,
   latestSidebarRuns,
@@ -67,6 +66,7 @@ import { failureReason, requestsFor, waitingRequest } from "../../lib/thread-wai
 import { requestPlace, requestRisks, summarizeRequest } from "../../lib/request-summary";
 import { SidebarToggle } from "./SidebarControl";
 import { ProjectFilterSummary, SidebarProjectFilter } from "./SidebarProjectFilter";
+import { RelativeTime } from "./RelativeTime";
 import { SidebarThreadPreview } from "./SidebarThreadPreview";
 import { useFolderDrop } from "./useFolderDrop";
 import { formatUserError } from "../../lib/errors";
@@ -153,6 +153,24 @@ function WorkingDuration({ startedAt }: { startedAt: string }) {
   );
 }
 
+/** ↑ and ↓ walk a list of buttons; ↑ from the first returns to the search field above it. */
+function moveInList(event: ReactKeyboardEvent, list: HTMLElement) {
+  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+  const rows = Array.from(list.querySelectorAll<HTMLButtonElement>("button"));
+  const next = rows.indexOf(document.activeElement as HTMLButtonElement) + (event.key === "ArrowDown" ? 1 : -1);
+  event.preventDefault();
+  if (next < 0) list.closest(".sidebar")?.querySelector<HTMLInputElement>("input[type='search']")?.focus();
+  else rows[next]?.focus();
+}
+
+const SIDEBAR_SHELVES_KEY = "capsule.sidebarOpenShelves";
+function readOpenShelves(): Set<string> {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(SIDEBAR_SHELVES_KEY) ?? "[]");
+    return new Set(Array.isArray(saved) ? saved.filter((key): key is string => typeof key === "string") : []);
+  } catch { return new Set(); }
+}
+
 export function Sidebar() {
   const {
     projects,
@@ -207,11 +225,13 @@ export function Sidebar() {
   const sessionActions = useSessionActions();
   const folderDrop = useFolderDrop();
   const triage = useThreadTriage();
-  const [openShelves, setOpenShelves] = useState<Set<string>>(new Set());
+  const [openShelves, setOpenShelves] = useState<Set<string>>(readOpenShelves);
   const toggleShelf = (key: string) => setOpenShelves((current) => {
     const next = new Set(current);
     if (next.has(key)) next.delete(key);
     else next.add(key);
+    try { localStorage.setItem(SIDEBAR_SHELVES_KEY, JSON.stringify([...next])); }
+    catch { /* The fold still works for this window when storage is denied. */ }
     return next;
   });
   const sidebarRef = useRef<HTMLElement>(null);
@@ -370,7 +390,7 @@ export function Sidebar() {
   const statusGroups = useMemo(() => grouping === "status" ? groupSidebarThreads(visibleSessions, projects, latestRuns, needle) : [], [grouping, visibleSessions, projects, latestRuns, needle]);
   /* By tag is across projects, like Recent; a thread with two tags sits under both. */
   const tagGroups = useMemo(() => grouping === "tag" ? groupThreadsByTag([...threadsByProject.values()].flat()
-    .filter((thread) => projectNames.has(thread.projectId) && (!needle || thread.title.toLowerCase().includes(needle)))
+    .filter((thread) => projectNames.has(thread.projectId) && (!needle || thread.title.toLowerCase().includes(needle) || projectNames.get(thread.projectId)!.toLowerCase().includes(needle)))
     .sort((left, right) => activityOf(right).localeCompare(activityOf(left)))) : [], [grouping, threadsByProject, projectNames, needle, latestRuns]);
   const [expandedTags, setExpandedTags] = useState<Set<string>>(new Set());
 
@@ -682,7 +702,8 @@ export function Sidebar() {
     }
     const kind = kindOf(session);
     const activity = activityOf(session);
-    const active = session.id === sessionId;
+    /* Usage and Channels cover the conversation, so its row is not the page being shown there. */
+    const active = session.id === sessionId && (view === undefined || view === "chat");
     const unread = !active && triage.isUnread(session);
     const shelf = threadShelf(session);
     const recede = !unread && shouldRecedeThread(kind, active);
@@ -759,7 +780,7 @@ export function Sidebar() {
           ) : quiet && unread ? (
             <span className="thread-status done"><CheckIcon size={12} />Done</span>
           ) : (
-            <span className="thread-time">{compactRelativeTime(activity)}</span>
+            <span className="thread-time"><RelativeTime at={activity} /></span>
           )}
     </>;
     const jump = jumpLabels?.has(session.id) ? <kbd className="thread-jump-hint" aria-hidden>{jumpLabels.get(session.id)}</kbd> : null;
@@ -824,6 +845,14 @@ export function Sidebar() {
             setProjectId(session.projectId, session.id);
             setView("chat");
           }
+          if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key) && !event.metaKey && !event.altKey && !event.ctrlKey && !event.shiftKey) {
+            /* Rows are read from the screen, so this follows every grouping, fold and search. */
+            const rows = Array.from(sidebarRef.current?.querySelectorAll<HTMLElement>("[data-thread-item]") ?? []).filter((row) => row.getClientRects().length > 0);
+            const at = rows.indexOf(event.currentTarget);
+            const next = event.key === "Home" ? rows[0] : event.key === "End" ? rows.at(-1) : rows[at + (event.key === "ArrowDown" ? 1 : -1)];
+            event.preventDefault();
+            next?.focus();
+          }
           if (event.key === "F2" && !readOnlyPeer) {
             event.preventDefault();
             setEditing({ kind: "session", id: session.id, value: session.title, scope });
@@ -835,7 +864,7 @@ export function Sidebar() {
           <span className="thread-ask-top">
             <span className="thread-title">{titleLine}</span>
             {session.pinned && slot}
-            <span className="thread-meta"><span className="thread-time">{compactRelativeTime(wants?.request.createdAt ?? activity)}</span>{jump}</span>
+            <span className="thread-meta"><span className="thread-time"><RelativeTime at={wants?.request.createdAt ?? activity} /></span>{jump}</span>
           </span>
           {risks.length > 0 && <span className="thread-ask-risk"><AlertTriangleIcon size={12} />{risks.join(" · ")}</span>}
           <span className={`thread-ask-text${wants?.question ? " question" : ""}`}>
@@ -1142,6 +1171,11 @@ export function Sidebar() {
               aria-label="Search settings"
               value={settingsQuery}
               onChange={(event) => setSettingsQuery(event.target.value)}
+              onKeyDown={(event) => {
+                const results = sidebarRef.current?.querySelectorAll<HTMLButtonElement>(".settings-nav button");
+                if (event.key === "ArrowDown") { event.preventDefault(); results?.[0]?.focus(); }
+                else if (event.key === "Enter" && searching && !event.nativeEvent.isComposing) { event.preventDefault(); results?.[0]?.click(); }
+              }}
             />
             {settingsQuery ? (
               <button
@@ -1156,7 +1190,7 @@ export function Sidebar() {
           </label>
         </div>
         <div className="sidebar-scroll">
-          <nav className="settings-nav" aria-label="Settings sections">
+          <nav className="settings-nav" aria-label="Settings sections" onKeyDown={(event) => moveInList(event, event.currentTarget)}>
             {searching ? (
               results.length === 0 ? (
                 <p className="sidebar-empty">{isModifiedQuery(settingsQuery) ? "No settings file sets any of these." : "No setting matches that."}</p>
@@ -1321,7 +1355,8 @@ export function Sidebar() {
           {/* The open thread stays listed past the cut, as it does under a project. */}
           {recentWaiting.length > 0 && <section className="sidebar-waiting" aria-label="Waiting on you">
             <h3>Waiting on you<span>{recentWaiting.length}</span></h3>
-            {recentWaiting.map((thread) => renderThread(thread, "waiting"))}
+            {/* The open one is already in full beside the list, so its row stays one line. */
+              recentWaiting.map((thread) => renderThread(thread, thread.id === sessionId && view === "chat" ? "recent" : "waiting"))}
           </section>}
           {foldComparisons([previewThreads(recentQuiet, recentLimit, sessionId)], bestOfN.groups, recentActive).map((entries) => entries.map((entry) => renderEntry(entry, "recent")))}
           {recentQuiet.length > recentLimit && <button type="button" className="show-more" onClick={() => setRecentLimit((limit) => limit + 20)}>Show more</button>}
