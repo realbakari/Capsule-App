@@ -15,7 +15,7 @@ struct NewThreadView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var project: Project?
     /// Photos picked here or shared from another app, sent with the first message.
-    @State private var images: [Data]
+    @State private var photos: [PendingAttachment]
     /// Set for a share: what to do when it's thrown away instead of started.
     let onDiscard: (() -> Void)?
     /// Set for a share: saves what was typed around it for next time.
@@ -25,10 +25,10 @@ struct NewThreadView: View {
     @State private var working = false
     @State private var error: String?
     @State private var agents: [AgentInfo] = []
+    @State private var agentsFailed = false
     @State private var agentID: String?
     /// Made on an earlier try whose message didn't go; trying again sends there instead of making another.
     @State private var created: ChatThread?
-    @State private var uploaded: [MessageAttachment] = []
     @State private var confirmDiscard = false
     @State private var showPhotos = false
     @State private var showCamera = false
@@ -39,10 +39,11 @@ struct NewThreadView: View {
     @FocusState private var writing: Bool
 
     static let maxPhotos = 4
-    private var photosRefused: Bool { !images.isEmpty && workspace.canControl && !workspace.canAttach }
+    private var photosRefused: Bool { !photos.isEmpty && workspace.canControl && !workspace.canAttach }
     private var trimmed: String { message.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var canStart: Bool {
-        project != nil && workspace.canControl && !working && !photosRefused && !dictation.isActive && (!trimmed.isEmpty || !images.isEmpty)
+        project != nil && workspace.canControl && !working && !photosRefused && !dictation.isActive
+            && !photos.blockStarting && (!trimmed.isEmpty || !photos.isEmpty)
     }
     private var agent: AgentInfo? { agents.first { $0.id == agentID } }
 
@@ -50,7 +51,9 @@ struct NewThreadView: View {
          onCreated: @escaping (ChatThread) -> Void) {
         _project = State(initialValue: project)
         _message = State(initialValue: message)
-        _images = State(initialValue: images)
+        _photos = State(initialValue: images.map { data in
+            PendingAttachment(name: "", mimeType: "image/jpeg", data: data, preview: UIImage(data: data)?.scaledDown(toLongSide: 240))
+        })
         self.onDiscard = onDiscard
         self.onKeep = onKeep
         self.onCreated = onCreated
@@ -99,7 +102,7 @@ struct NewThreadView: View {
         .onChange(of: project?.id) { old, new in if onDiscard == nil { message = Drafts.moveNewThread(message, from: old, to: new) } }
         // A share asks first; anything else is kept as a draft.
         .interactiveDismissDisabled(working || onDiscard != nil)
-        .task { agents = (try? await workspace.agents()) ?? [] }
+        .task(id: workspace.isConnected) { await loadAgents() }
         .onChange(of: dictation.transcript) { _, heard in
             if !heard.isEmpty { message = Dictation.joined(dictationBase, heard) }
         }
@@ -107,19 +110,15 @@ struct NewThreadView: View {
             if case .failed(let reason) = state { error = reason }
         }
         .onDisappear { if dictation.isActive { Task { await dictation.stop() } } }
-        .photosPicker(isPresented: $showPhotos, selection: $picked, maxSelectionCount: max(1, Self.maxPhotos - images.count), matching: .images)
+        .photosPicker(isPresented: $showPhotos, selection: $picked, maxSelectionCount: max(1, Self.maxPhotos - photos.count),
+                      selectionBehavior: .ordered, matching: .images)
         .onChange(of: picked) { _, items in
             guard !items.isEmpty else { return }
             picked = []
-            Task {
-                for item in items {
-                    guard let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else {
-                        error = String(localized: "Couldn't read that photo.")
-                        continue
-                    }
-                    add(image)
-                }
-            }
+            // Their places are taken at once, in the order picked; Start waits for them.
+            let places = PendingAttachment.places(for: items, room: Self.maxPhotos - photos.count)
+            photos += places
+            for place in places { Task { await read(place) } }
         }
         .fullScreenCover(isPresented: $showCamera) { CameraPicker { add($0) }.ignoresSafeArea() }
     }
@@ -132,6 +131,16 @@ struct NewThreadView: View {
             if !agents.isEmpty {
                 Divider().overlay(Color.hairline).padding(.leading, typeSize.isAccessibilitySize ? 16 : 56)
                 agentRow
+            } else if agentsFailed {
+                Divider().overlay(Color.hairline).padding(.leading, 16)
+                Button { Task { await loadAgents() } } label: {
+                    Label("Couldn't load agents. Try again.", systemImage: "arrow.clockwise")
+                        .font(.subheadline).foregroundStyle(Color.textSecondary)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .padding(.horizontal, 16).padding(.vertical, 4)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
             }
         }
         .background(Color.card, in: .rect(cornerRadius: 26, style: .continuous))
@@ -198,7 +207,7 @@ struct NewThreadView: View {
                     Text("Photos can't be sent over this pairing. Pair with a phone code to send them, or start without them.")
                         .font(.footnote).foregroundStyle(Color.textSecondary)
                     Spacer(minLength: 0)
-                    Button("Remove photos") { images = []; uploaded = [] }
+                    Button("Remove photos") { photos = [] }
                         .font(.footnote.weight(.semibold)).frame(minHeight: 44)
                 }
                 .padding(.horizontal, 14)
@@ -211,7 +220,7 @@ struct NewThreadView: View {
                     .padding(.horizontal, 14)
             }
             VStack(spacing: 0) {
-                if !images.isEmpty { photoStrip }
+                if !photos.isEmpty { photoStrip }
                 let prompt = agent.map { String(localized: "What should \($0.name) do?") } ?? String(localized: "What should the agent do?")
                 TextField(prompt, text: $message, prompt: Text(prompt).foregroundStyle(Color.textTertiary), axis: .vertical)
                     .font(.body)
@@ -241,22 +250,20 @@ struct NewThreadView: View {
     private var photoStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(Array(images.enumerated()), id: \.element) { index, data in
-                    if let image = UIImage(data: data) {
-                        Image(uiImage: image).resizable().scaledToFill()
-                            .frame(width: 64, height: 64).clipShape(.rect(cornerRadius: 12, style: .continuous))
-                            .accessibilityLabel(Text("Photo \(index + 1)"))
-                            .overlay(alignment: .topTrailing) {
-                                Button { images.remove(at: index); uploaded = [] } label: {
-                                    Image(systemName: "xmark").font(.caption2.weight(.bold)).foregroundStyle(Color.screen)
-                                        .frame(width: 22, height: 22).background(Color.textPrimary, in: .circle)
-                                        .frame(width: 44, height: 44, alignment: .topTrailing).contentShape(.rect)
-                                }
-                                .buttonStyle(.plain)
-                                .padding(4)
-                                .accessibilityLabel(Text("Remove photo \(index + 1)"))
+                ForEach(Array(photos.enumerated()), id: \.element.id) { index, photo in
+                    photoTile(photo)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityLabel(Text("Photo \(index + 1)"))
+                        .overlay(alignment: .topTrailing) {
+                            Button { photos.removeAll { $0.id == photo.id } } label: {
+                                Image(systemName: "xmark").font(.caption2.weight(.bold)).foregroundStyle(Color.screen)
+                                    .frame(width: 22, height: 22).background(Color.textPrimary, in: .circle)
+                                    .frame(width: 44, height: 44, alignment: .topTrailing).contentShape(.rect)
                             }
-                    }
+                            .buttonStyle(.plain)
+                            .padding(4)
+                            .accessibilityLabel(Text("Remove photo \(index + 1)"))
+                        }
                 }
             }
             .padding(.horizontal, 8)
@@ -266,9 +273,29 @@ struct NewThreadView: View {
         .disabled(working)
     }
 
+    @ViewBuilder private func photoTile(_ photo: PendingAttachment) -> some View {
+        Group {
+            if let preview = photo.preview {
+                Image(uiImage: preview).resizable().scaledToFill()
+            } else if photo.reading {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.subtle)
+                    .accessibilityLabel(Text("Loading photo"))
+            } else {
+                Button { Task { await read(photo) } } label: {
+                    Image(systemName: "arrow.clockwise").font(.body.weight(.semibold)).foregroundStyle(Color.failure)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.failureBackground).contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Couldn't read that photo. Try again."))
+            }
+        }
+        .frame(width: 64, height: 64)
+        .clipShape(.rect(cornerRadius: 12, style: .continuous))
+    }
+
     private var addMenu: some View {
         Menu {
-            if images.count >= Self.maxPhotos {
+            if photos.count >= Self.maxPhotos {
                 Text("A new conversation can start with \(Self.maxPhotos) photos.")
             } else {
                 Button("Photo library", systemImage: "photo.on.rectangle") { showPhotos = true }
@@ -320,9 +347,33 @@ struct NewThreadView: View {
     }
 
     private func add(_ image: UIImage) {
-        guard images.count < Self.maxPhotos, let data = image.scaledDown(toLongSide: 2048).jpegData(compressionQuality: 0.8) else { return }
-        images.append(data)
-        uploaded = []
+        guard photos.count < Self.maxPhotos else { return }
+        var photo = PendingAttachment(name: "", mimeType: "image/jpeg", data: Data(), preview: nil)
+        photo.fill(with: image)
+        photos.append(photo)
+    }
+
+    /// Loads a picked photo into the place it holds.
+    private func read(_ place: PendingAttachment) async {
+        change(place.id) { $0.reading = true; $0.error = nil }
+        let data = try? await place.picked?.loadTransferable(type: Data.self)
+        change(place.id) { $0.fill(with: data.flatMap(UIImage.init(data:))) }
+    }
+
+    private func change(_ id: UUID, _ change: (inout PendingAttachment) -> Void) {
+        if let index = photos.firstIndex(where: { $0.id == id }) { change(&photos[index]) }
+    }
+
+    private func loadAgents() async {
+        do {
+            let loaded = try await workspace.agents()
+            guard !Task.isCancelled else { return }
+            agents = loaded
+            agentsFailed = false
+        } catch {
+            // Without a connection there's nothing to try yet; it loads when there is.
+            if !Task.isCancelled { agentsFailed = workspace.isConnected }
+        }
     }
 
     private func start() async {
@@ -339,18 +390,21 @@ struct NewThreadView: View {
             let model = workspace.model(for: thread.id)
             do {
                 func upload(_ index: Int) async throws -> MessageAttachment {
-                    let stored = try await workspace.upload(images[index], name: "Photo \(index + 1).jpg", mimeType: "image/jpeg", threadID: thread.id)
-                    uploaded.append(stored)
+                    let stored = try await workspace.upload(photos[index].data, name: "Photo \(index + 1).jpg", mimeType: "image/jpeg", threadID: thread.id)
+                    photos[index].uploaded = stored
                     return stored
                 }
-                while uploaded.count < images.count { _ = try await upload(uploaded.count) }
-                try await Uploads.send(Array(images.indices), stored: uploaded, forget: { uploaded = [] }, upload: upload) { files in
+                // One already up from an earlier try stays there.
+                for index in photos.indices where photos[index].uploaded == nil { _ = try await upload(index) }
+                try await Uploads.send(Array(photos.indices), stored: photos.compactMap(\.uploaded), forget: {
+                    for index in photos.indices { photos[index].uploaded = nil }
+                }, upload: upload) { files in
                     try await workspace.send(message.trimmingCharacters(in: .whitespacesAndNewlines), to: model, attachments: files)
                 }
                 Haptics.success()
             } catch {
                 Haptics.warning()
-                guard images.isEmpty else {
+                guard photos.isEmpty else {
                     // Photos live only here: stay, so they can be sent again.
                     self.error = String(localized: "The conversation is in your list, but the message didn't go. \(error.localizedDescription)")
                     return

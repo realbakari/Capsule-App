@@ -21,6 +21,12 @@ final class Dictation {
     /// 0…1, for the level meter.
     private(set) var level: Float = 0
 
+    /// iOS is still fetching the speech model for this language, which can take a while the first time.
+    private(set) var isDownloading = false
+
+    /// Only iOS Settings can change this one, so it's shown with a way there.
+    nonisolated static let refused = String(localized: "Allow the microphone for Capsule in Settings to dictate.")
+
     var transcript: String { (finalText + volatileText).trimmingCharacters(in: .whitespaces) }
     var isActive: Bool { state == .preparing || state == .listening }
 
@@ -52,7 +58,7 @@ final class Dictation {
         let allowed = await askPermission()
         guard mine == attempt else { return }
         guard allowed else {
-            state = .failed(String(localized: "Allow the microphone for Capsule in Settings to dictate."))
+            state = .failed(Self.refused)
             return
         }
         let supported = await SpeechTranscriber.supportedLocale(equivalentTo: .current)
@@ -64,6 +70,8 @@ final class Dictation {
         let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults], attributeOptions: [])
         do {
             if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+                isDownloading = true
+                defer { isDownloading = false }
                 try await request.downloadAndInstall()
             }
             let best = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])

@@ -77,7 +77,7 @@ struct DiffView: View {
                     case .patch(let start):
                         TurnFilePager(files: ordered, start: start, actions: actions)
                     case .file(let file):
-                        if let projectID { FilePreviewView(projectID: projectID, path: file, threadID: threadID) }
+                        if let projectID { FilePreviewView(projectID: projectID, path: file, threadID: threadID, root: workspace.ownFolder(threadID: threadID)) }
                     }
                 }
         }
@@ -410,12 +410,7 @@ private struct TurnFilePager: View {
 
     @ToolbarContentBuilder private var pagerToolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
-            Button { step(-1) } label: { Label("Previous file", systemImage: "chevron.up") }
-                .disabled((index ?? 0) == 0)
-                .keyboardShortcut(.upArrow, modifiers: [.command, .option])
-            Button { step(1) } label: { Label("Next file", systemImage: "chevron.down") }
-                .disabled(index.map { $0 >= files.count - 1 } ?? true)
-                .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+            FileSteps(paths: files.map(\.path), current: $current)
         }
         ToolbarItemGroup(placement: .secondaryAction) {
             Toggle("Hide whitespace changes", systemImage: "space", isOn: $ignoreWhitespace)
@@ -426,11 +421,33 @@ private struct TurnFilePager: View {
             }
         }
     }
+}
 
-    private func step(_ delta: Int) {
-        guard let index, files.indices.contains(index + delta) else { return }
-        current = files[index + delta].path
+/// Previous and next through a list of changed files.
+struct FileSteps: View {
+    let paths: [String]
+    @Binding var current: String
+
+    var body: some View {
+        let previous = Self.path(-1, from: current, in: paths), next = Self.path(1, from: current, in: paths)
+        Button { go(previous) } label: { Label("Previous file", systemImage: "chevron.up") }
+            .disabled(previous == nil)
+            .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+        Button { go(next) } label: { Label("Next file", systemImage: "chevron.down") }
+            .disabled(next == nil)
+            .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+    }
+
+    private func go(_ path: String?) {
+        guard let path else { return }
+        current = path
         Haptics.selection()
+    }
+
+    /// The file this many places along, or nil past either end.
+    nonisolated static func path(_ delta: Int, from current: String, in paths: [String]) -> String? {
+        guard let index = paths.firstIndex(of: current), paths.indices.contains(index + delta) else { return nil }
+        return paths[index + delta]
     }
 }
 

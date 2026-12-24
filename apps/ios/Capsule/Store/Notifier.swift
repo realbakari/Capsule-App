@@ -83,7 +83,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         var extra: [String: String] = [:]
         if !approval.isQuestion { extra[Self.approvalKey] = approval.id }
         if let hostID { extra[Self.hostKey] = hostID.uuidString }
-        post(id: "approval-\(approval.id)", title: notice.threadTitle, subtitle: hostID.flatMap(hostName), body: notice.body,
+        post(id: Self.approvalPrefix + approval.id, title: notice.threadTitle, subtitle: hostID.flatMap(hostName), body: notice.body,
              threadID: thread?.id, timeSensitive: true,
              category: approval.isQuestion ? Self.questionCategory : approval.canApproveOnce ? Self.approvalCategory : Self.denyOnlyCategory,
              extra: extra)
@@ -91,8 +91,55 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
     /// Answered here or anywhere else: its notification has nothing left to ask.
     func approvalSettled(_ approvalID: String) {
-        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["approval-\(approvalID)"])
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.approvalPrefix + approvalID])
     }
+
+    /// Approvals can be answered while nothing here is listening. After the pending ones were read,
+    /// the rest have nothing left to ask. `pending` is asked late, and only notifications from
+    /// `before` the reading count, so one that arrives meanwhile stays.
+    func removeSettledApprovals(from hostID: UUID, before: Date, pending: @escaping () -> Set<String>?) {
+        Task {
+            let center = UNUserNotificationCenter.current()
+            let shown = await center.deliveredNotifications().map(Shown.init)
+            guard let pending = pending() else { return }
+            let gone = Self.settledApprovals(shown, hostID: hostID, before: before, pending: pending)
+            if !gone.isEmpty { center.removeDeliveredNotifications(withIdentifiers: gone) }
+        }
+    }
+
+    /// The conversation is open: what a notification said about its turns is on screen.
+    func removeFinished(threadID: String, from hostID: UUID) {
+        Task {
+            let center = UNUserNotificationCenter.current()
+            let gone = Self.finished(await center.deliveredNotifications().map(Shown.init), threadID: threadID, hostID: hostID)
+            if !gone.isEmpty { center.removeDeliveredNotifications(withIdentifiers: gone) }
+        }
+    }
+
+    /// The parts of a delivered notification that say whether it still matters.
+    nonisolated struct Shown: Sendable {
+        var id: String
+        var date: Date
+        var hostID: String?
+        var threadID: String?
+    }
+
+    nonisolated static func settledApprovals(_ shown: [Shown], hostID: UUID, before: Date, pending: Set<String>) -> [String] {
+        shown.filter { note in
+            // "Couldn't confirm your answer" is news about an answer, not a request.
+            guard note.id.hasPrefix(approvalPrefix), !note.id.hasPrefix(unconfirmedPrefix) else { return false }
+            return note.hostID == hostID.uuidString && note.date < before && !pending.contains(String(note.id.dropFirst(approvalPrefix.count)))
+        }.map(\.id)
+    }
+
+    /// One turn's notification. Several turns that ended together share one ("runs-"), which also speaks for the others.
+    nonisolated static func finished(_ shown: [Shown], threadID: String, hostID: UUID) -> [String] {
+        shown.filter { $0.id.hasPrefix(runPrefix) && $0.threadID == threadID && $0.hostID == hostID.uuidString }.map(\.id)
+    }
+
+    nonisolated private static let approvalPrefix = "approval-"
+    nonisolated private static let unconfirmedPrefix = "approval-failed-"
+    nonisolated private static let runPrefix = "run-"
 
     /// A computer was forgotten: its notifications can't be answered or opened any more.
     func removeAll(from hostID: UUID) {
@@ -142,7 +189,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         let lead = items.first { $0.notice.threadID == summary.threadID } ?? items[0]
         let hosts = Set(items.map(\.hostID))
         let subtitle = hosts.count == 1 ? lead.hostID.flatMap(hostName) : nil
-        post(id: items.count == 1 ? "run-\(lead.runID)" : "runs-\(UUID().uuidString)", title: summary.title, subtitle: subtitle,
+        post(id: items.count == 1 ? Self.runPrefix + lead.runID : "runs-\(UUID().uuidString)", title: summary.title, subtitle: subtitle,
              body: summary.body, threadID: summary.threadID, timeSensitive: false,
              extra: lead.hostID.map { [Self.hostKey: $0.uuidString] } ?? [:])
     }
@@ -197,10 +244,18 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
     /// Not resent automatically: it may have reached the computer already.
     func answerUnconfirmed(approvalID: String, threadID: String?, hostID: UUID?) {
-        post(id: "approval-failed-\(approvalID)", title: String(localized: "Couldn't confirm your answer"),
+        post(id: Self.unconfirmedPrefix + approvalID, title: String(localized: "Couldn't confirm your answer"),
              body: String(localized: "Open Capsule to check the approval before answering again."),
              // Even with notifications off: a button on the Live Activity was just tapped, and this is its answer.
              threadID: threadID, timeSensitive: true, extra: hostID.map { [Self.hostKey: $0.uuidString] } ?? [:], always: true)
+    }
+}
+
+extension Notifier.Shown {
+    nonisolated init(_ notification: UNNotification) {
+        let info = notification.request.content.userInfo
+        self.init(id: notification.request.identifier, date: notification.date,
+                  hostID: info[Notifier.hostKey] as? String, threadID: info[Notifier.threadKey] as? String)
     }
 }
 

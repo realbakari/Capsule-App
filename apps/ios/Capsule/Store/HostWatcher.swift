@@ -100,6 +100,7 @@ final class HostWatcher {
     }
 
     private func refresh(notifyNew: Bool) async {
+        let asked = Date.now
         async let threads = connection.call("listSessions", as: [ChatThread].self)
         async let runs = connection.call("listLatestRuns", as: [Run].self)
         async let approvals = connection.call("listApprovals", [.string("pending")], as: [Approval].self)
@@ -108,6 +109,7 @@ final class HostWatcher {
         self.threads = threads
         latestRuns = Dictionary(runs.map { ($0.sessionId, $0) }, uniquingKeysWith: { $0.createdAt >= $1.createdAt ? $0 : $1 })
         pendingApprovals = approvals
+        notifier.removeSettledApprovals(from: hostID, before: asked) { [weak self] in self.map { Set($0.pendingApprovals.map(\.id)) } }
         for threadID in latestRuns.keys { onChange?(self, threadID) }
         guard notifyNew else { return }
         for approval in approvals where !known.contains(approval.id) { notify(approval) }

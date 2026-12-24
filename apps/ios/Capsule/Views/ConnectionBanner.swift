@@ -104,7 +104,9 @@ struct ConnectionBanner: View {
                            detail: String(localized: "What answered at its address isn't the computer you paired, so nothing was sent. If you reset Capsule there, pair again."),
                            action: ("Pair again", .pair))
         case .waiting(_, let reason):
-            return Content(symbol: "wifi.exclamationmark", tint: .attention, title: "Offline. Retrying.",
+            return Content(symbol: "wifi.exclamationmark", tint: .attention,
+                           // Whose problem it is: this device has no network at all, or the computer didn't answer.
+                           title: workspace.isDeviceOffline ? "This device is offline" : "Offline. Retrying.",
                            // Why matters only when retrying can't fix it; Settings has the last problem otherwise.
                            detail: workspace.activeHost?.baseURL == nil ? reason : savedCopy,
                            action: ("Retry now", .retry))

@@ -330,7 +330,7 @@ enum Highlighted {
     }()
     private final class Box { let value: AttributedString; init(_ value: AttributedString) { self.value = value } }
 
-    static func code(_ code: String, language: SyntaxHighlighter.Language?, key: String) -> AttributedString {
+    static func code(_ code: String, language: SyntaxHighlighter.Language?, key: String, keep: Bool = true) -> AttributedString {
         guard let language else { return AttributedString(code) }
         let cacheKey = "\(key)\u{0}\(code)" as NSString
         if let hit = cache.object(forKey: cacheKey) { return hit.value }
@@ -348,7 +348,7 @@ enum Highlighted {
             case .number: Color("SyntaxNumber")
             }
         }
-        cache.setObject(Box(text), forKey: cacheKey)
+        if keep { cache.setObject(Box(text), forKey: cacheKey) }
         return text
     }
 }

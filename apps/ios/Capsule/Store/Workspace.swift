@@ -28,6 +28,10 @@ final class Workspace {
     var syncError: String?
     /// Why a pin, rename or archive didn't happen; shown over the thread list.
     var actionError: String?
+    /// The last pin, rename or archive, offered back for a few seconds over the thread list.
+    var undo: UndoToast.Action?
+    /// The lists were read since this connection came up, so a thread missing from them is gone.
+    private(set) var isCaughtUp = false
 
     /// Threads on screen, one per window, so notifications skip what the user is reading.
     private(set) var visibleThreadIDs: Set<String> = []
@@ -86,6 +90,12 @@ final class Workspace {
     var isConnected: Bool { if case .ready = connectionState { true } else { false } }
     /// Trying and failing, not just between connections: what was running may have ended since.
     var isOutOfTouch: Bool { !isSample && !isConnected && (lastConnectionProblem != nil || connectionState == .unauthorized) }
+    /// This device has no network at all, which is not the computer's doing.
+    var isDeviceOffline: Bool {
+        if case .waiting(_, let reason) = connectionState { reason == Connection.noNetwork } else { false }
+    }
+    /// The computer no longer has this thread; false while that isn't known.
+    func isMissing(_ threadID: String) -> Bool { (isSample || (isConnected && isCaughtUp)) && thread(threadID) == nil }
     /// Whether this pairing may send, stop and answer, connected or not. The
     /// message box stays usable on it while the connection comes back.
     var mayControl: Bool {
@@ -165,11 +175,29 @@ final class Workspace {
                                                            "title": .string("npm test -- dates --reporter=verbose --coverage")])))
             }
         case "held":
-            model.apply(followUps: FollowUps(queue: [QueuedPrompt(id: "q1", content: "Then update the changelog.", createdAt: SampleData.approval.createdAt),
+            model.apply(followUps: FollowUps(queue: [QueuedPrompt(id: "q1", content: "Then update the changelog.", createdAt: SampleData.approval.createdAt,
+                                                                  attachments: [MessageAttachment(name: "notes.md", path: "sample/notes.md", size: 320, mimeType: "text/markdown", thumbnail: nil)]),
                                                      QueuedPrompt(id: "q2", content: "And run the full suite once more.", createdAt: SampleData.approval.createdAt)],
                                              held: "Paused after the turn was stopped."))
             pendingApprovals = []
             if var run = latestRuns[model.threadID] { run.status = .cancelled; run.completedAt = run.updatedAt; latestRuns[model.threadID] = run }
+        case "limit":
+            // The latest turn stopped on the provider's allowance.
+            loadSample(model)
+            pendingApprovals = []
+            if var run = latestRuns[model.threadID] {
+                run.status = .failed
+                run.prompt = "The date tests fail around midnight. Can you fix them?"
+                run.error = "Usage limit reached. Try again in 2 hours."
+                run.completedAt = Date.now.formatted(.iso8601); run.updatedAt = run.completedAt ?? run.updatedAt
+                latestRuns[model.threadID] = run
+                model.apply(run: run)
+            }
+        case "empty", "noprojects":
+            threads = []; latestRuns = [:]; pendingApprovals = []
+            if name == "noprojects" { projects = [] }
+            // The list only calls itself empty while connected.
+            connectionState = .ready(scopes: ["control"])
         case "links":
             let thread = SampleData.docsThread
             loadSample(self.model(for: thread))
@@ -189,7 +217,7 @@ final class Workspace {
                 computerVersion = "0.16.0"
                 connectionState = .ready(scopes: ["control"])
             }
-        case "untrusted", "network":
+        case "untrusted", "network", "offline":
             isSample = false
             hosts = [PairedHost(id: UUID(), name: "Studio", host: "192.168.1.20", port: 51102, fingerprint: "sample", usesTLS: true, scopes: ["control"],
                                 pairedAt: .now, expiresAt: .now.addingTimeInterval(86_400))]
@@ -199,7 +227,8 @@ final class Workspace {
                 try? await Task.sleep(for: .seconds(2))
                 lastConnectionProblem = "Your computer didn't answer."
                 localNetworkBlocked = name == "network"
-                connectionState = name == "network" ? .waiting(retryAt: .now.addingTimeInterval(60), reason: "Your computer didn't answer.") : .untrusted
+                connectionState = name == "untrusted" ? .untrusted
+                    : .waiting(retryAt: .now.addingTimeInterval(60), reason: name == "offline" ? Connection.noNetwork : "Your computer didn't answer.")
             }
         default: break
         }
@@ -397,6 +426,7 @@ final class Workspace {
         let old = connection
         connection = nil
         if connectionState != .unauthorized { connectionState = .idle }
+        isCaughtUp = false
         grantedScopes = []
         return old
     }
@@ -426,7 +456,7 @@ final class Workspace {
         case .state(let state):
             if isConnected, state != connectionState { lastSynced = .now }
             connectionState = state
-            if !isConnected { noteInterruption() }
+            if !isConnected { noteInterruption(); isCaughtUp = false }
             if case .waiting(_, let reason) = state { lastConnectionProblem = reason }
             if state == .untrusted { lastConnectionProblem = String(localized: "Couldn't verify your computer's identity.") }
             if case .ready(let scopes) = state {
@@ -593,6 +623,7 @@ final class Workspace {
         guard let connection, isConnected else { return }
         isSyncing = true
         defer { isSyncing = false }
+        let asked = Date.now
         do {
             async let projects = connection.call("listProjects", as: [Project].self)
             async let threads = connection.call("listSessions", as: [ChatThread].self)
@@ -606,8 +637,18 @@ final class Workspace {
             self.pendingApprovals = a.filter { $0.status == .pending }
             lastSynced = .now
             syncError = nil
-            for model in threadModels.values { Task { await load(model) } }
+            isCaughtUp = true
+            // A conversation loads whenever it opens, so only what's on screen is read again now.
+            for (id, model) in threadModels {
+                if Self.reloads(id, visible: visibleThreadIDs) { Task { await load(model) } }
+                else if let run = latestRuns[id] { model.apply(run: run) }
+            }
             markVisibleViewed()
+            if let notificationHost {
+                notifier.removeSettledApprovals(from: notificationHost, before: asked) { [weak self] in
+                    self.map { Set($0.pendingApprovals.map(\.id)) }
+                }
+            }
             // Turns may have ended, or asked something, while nothing was listening.
             reconcileActivities()
             scheduleSave()
@@ -615,6 +656,10 @@ final class Workspace {
             if connection === self.connection { syncError = error.localizedDescription }
         }
     }
+
+    /// Whether a conversation opened earlier is read again with the lists. All of them at once would
+    /// be more calls than the computer takes from one device.
+    nonisolated static func reloads(_ threadID: String, visible: Set<String>) -> Bool { visible.contains(threadID) }
 
     /// Refresh, asked for by hand: reconnects first when there's no connection to ask over.
     func refreshNow() async {
@@ -800,15 +845,17 @@ final class Workspace {
     @ObservationIgnored private var commandCache: [String: (list: [AgentCommandInfo], at: Date)] = [:]
 
     /// A thread can use a different worktree even within the same project.
-    func skills(projectID: String, threadID: String?) async -> [SkillInfo] {
+    /// Nil when they couldn't be loaded, which isn't the same as having none.
+    func skills(projectID: String, threadID: String?) async -> [SkillInfo]? {
         if isSample { return SampleData.skills }
-        guard let connection, isConnected else { return [] }
+        guard let connection, isConnected else { return nil }
         var args: [JSONValue] = [.string(projectID)]
         if let threadID { args.append(.string(threadID)) }
-        let list = ((try? await connection.call("listSkills", args, as: [SkillInfo].self)) ?? [])
+        guard let all = try? await connection.call("listSkills", args, as: [SkillInfo].self) else { return nil }
+        let list = all
             .filter { $0.status == nil || $0.status == "installed" }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        guard connection === self.connection, !Task.isCancelled else { return [] }
+        guard connection === self.connection, !Task.isCancelled else { return nil }
         return list
     }
 
@@ -868,19 +915,21 @@ final class Workspace {
         return components.url
     }
 
+    enum LinkedThread: Equatable { case thread(String), notPaired, notALink }
+
     /// Opens a thread link: switches to the computer it belongs to, if paired.
-    func open(threadLink url: URL) async -> String? {
+    func open(threadLink url: URL) async -> LinkedThread {
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        guard let id = items.first(where: { $0.name == "id" })?.value, !id.isEmpty else { return nil }
+        guard let id = items.first(where: { $0.name == "id" })?.value, !id.isEmpty else { return .notALink }
         let hostID = items.first { $0.name == "host" }?.value, prefix = items.first { $0.name == "fp" }?.value
-        guard hostID != nil || prefix != nil else { return id }
+        guard hostID != nil || prefix != nil else { return .thread(id) }
         // A thread id means nothing on another computer: one that isn't paired here opens nothing.
         guard let host = hosts.first(where: { host in
             if let hostID { return host.id.uuidString == hostID }
             return prefix.map { !$0.isEmpty && host.fingerprint?.hasPrefix($0) == true } == true
-        }) else { return nil }
+        }) else { return .notPaired }
         if host.id != activeHostID || isSample { await activate(host.id) }
-        return id
+        return .thread(id)
     }
 
     nonisolated static let markedUnread = "unread"
@@ -934,6 +983,8 @@ final class Workspace {
     }
 
     func markViewed(_ threadID: String) {
+        // Reading it is what its "finished" notification was for.
+        if let notificationHost { notifier.removeFinished(threadID: threadID, from: notificationHost) }
         let stamp = latestRuns[threadID].map { $0.completedAt ?? $0.updatedAt } ?? ISO8601DateFormatter().string(from: .now)
         guard lastViewed[threadID] != stamp else { return }
         lastViewed[threadID] = stamp
@@ -982,7 +1033,8 @@ final class Workspace {
     /// Queues a message behind the running turn. Sent once; never replayed.
     func queue(_ text: String, in model: ThreadModel, skillID: String? = nil, attachments: [MessageAttachment] = []) async throws {
         if isSample {
-            let waiting = QueuedPrompt(id: UUID().uuidString, content: text, createdAt: Date.now.formatted(.iso8601))
+            let waiting = QueuedPrompt(id: UUID().uuidString, content: text, createdAt: Date.now.formatted(.iso8601),
+                                       attachments: attachments.isEmpty ? nil : attachments, skillId: skillID)
             model.apply(followUps: FollowUps(queue: model.followUps.queue + [waiting], blocked: nil))
             return
         }
@@ -1017,6 +1069,17 @@ final class Workspace {
             return
         }
         try await changeFollowUps(model, .object(["type": .string("move"), "id": .string(id), "direction": .string(up ? "up" : "down")]))
+    }
+
+    /// Puts a removed message back where it was. It goes in at the end, as any queued message does, then moves up.
+    func requeue(_ item: QueuedPrompt, at index: Int, in model: ThreadModel) async throws {
+        try await queue(item.content, in: model, skillID: item.skillId, attachments: item.attachments ?? [])
+        guard let added = model.followUps.queue.last?.id else { return }
+        while let at = model.followUps.queue.firstIndex(where: { $0.id == added }), at > index {
+            try await moveQueued(added, up: true, in: model)
+            // Someone else changed the queue meanwhile; it's back, which is what matters.
+            if model.followUps.queue.firstIndex(where: { $0.id == added }) == at { return }
+        }
     }
 
     /// Lets go of a queue the computer holds after a stopped or failed turn.
@@ -1228,7 +1291,7 @@ final class Workspace {
         pendingJump = nil
         projects = []; threads = []; latestRuns = [:]; pendingApprovals = []
         threadModels = [:]; cachedMessages = [:]; lastSynced = nil; grantedScopes = []
-        syncError = nil; actionError = nil; liveSteps = [:]
+        syncError = nil; actionError = nil; undo = nil; liveSteps = [:]
         lastConnected = nil; lastConnectionProblem = nil; computerVersion = nil; computerProtocol = 0
     }
 

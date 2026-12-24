@@ -363,12 +363,15 @@ actor Connection {
         return base * Double.random(in: 0.8...1.2)
     }
 
+    /// Why there's no connection when this device has no network at all.
+    nonisolated static let noNetwork = String(localized: "No network connection.")
+
     static func describe(_ error: Error, closeCode: URLSessionWebSocketTask.CloseCode) -> String {
         if closeCode.rawValue == 1013 { return String(localized: "This device fell behind; refreshing.") }
         if closeCode == .goingAway { return String(localized: "Your computer closed the connection.") }
         if let url = error as? URLError {
             switch url.code {
-            case .notConnectedToInternet: return String(localized: "No network connection.")
+            case .notConnectedToInternet: return noNetwork
             case .cannotConnectToHost, .cannotFindHost, .timedOut: return String(localized: "Can't reach your computer.")
             case .serverCertificateUntrusted, .serverCertificateHasUnknownRoot, .secureConnectionFailed:
                 return String(localized: "Couldn't verify your computer's identity.")

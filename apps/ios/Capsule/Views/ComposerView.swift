@@ -25,6 +25,8 @@ struct ComposerView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var pickingSkill = false
     @State private var skills: [SkillInfo] = []
+    @State private var skillsFailed = false
+    @State private var removed: UndoToast.Action?
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showPhotos = false
     @State private var showCamera = false
@@ -83,11 +85,12 @@ struct ComposerView: View {
             if let error {
                 ErrorStrip(message: error) { self.error = nil }
             }
+            UndoToast(action: $removed, failed: { error = $0.localizedDescription })
             if workspace.mayControl {
                 VStack(spacing: 0) {
                     if let live = model.liveRun, stopAsked?.runID == live.id { ignoredStopStrip(live) }
                     if !model.followUps.queue.isEmpty {
-                        QueueStrip(model: model, error: $model.sendError)
+                        QueueStrip(model: model, error: $model.sendError, removed: offerBack)
                     }
                     if let query = skillQuery, !matchingSkills(query).isEmpty || !matchingCommands(query).isEmpty {
                         SkillSuggestions(skills: matchingSkills(query), commands: matchingCommands(query)) { picked in
@@ -103,7 +106,7 @@ struct ComposerView: View {
                         }
                     }
                     if !attachments.isEmpty {
-                        PendingStrip(items: $model.attachments) { item in Task { await upload(item) } }
+                        PendingStrip(items: $model.attachments) { item in Task { await retry(item) } }
                     }
                     if planning || skill != nil { selectedOptions }
                     field
@@ -137,20 +140,17 @@ struct ComposerView: View {
             }
             focused = true
         }
-        .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: max(1, min(4, room)), matching: .images)
+        .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: max(1, min(4, room)),
+                      selectionBehavior: .ordered, matching: .images)
         .onChange(of: ControlsShown(runID: model.liveRun?.id, content: hasContent)) { _, _ in controlsChanged = .now }
         .onChange(of: photoItems) { _, items in
             guard !items.isEmpty else { return }
             photoItems = []
-            for item in items {
-                Task {
-                    guard let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else {
-                        error = String(localized: "Couldn't read that photo.")
-                        return
-                    }
-                    await attachImage(image)
-                }
-            }
+            // Their places are taken at once, in the order picked: a photo can take a while to
+            // arrive from iCloud, and the message must not leave without it.
+            let places = PendingAttachment.places(for: items, room: room)
+            attachments += places
+            for place in places { Task { await read(place) } }
         }
         .fullScreenCover(isPresented: $showCamera) {
             CameraPicker { image in Task { await attachImage(image) } }.ignoresSafeArea()
@@ -161,8 +161,8 @@ struct ComposerView: View {
             Task { await attachFile(url) }
         }
         .task(id: workspace.isConnected) {
-            guard workspace.canControl, let projectID = workspace.thread(model.threadID)?.projectId else { return }
-            skills = await workspace.skills(projectID: projectID, threadID: model.threadID)
+            guard workspace.canControl else { return }
+            await loadSkills()
             commands = await workspace.agentCommands(threadID: model.threadID)
         }
         .onChange(of: dictation.transcript) { _, heard in
@@ -217,6 +217,8 @@ struct ComposerView: View {
             }
             if !skills.isEmpty {
                 Button("Skill", systemImage: "wand.and.stars") { pickingSkill = true }
+            } else if skillsFailed {
+                Button("Couldn't load skills. Try again.", systemImage: "arrow.clockwise") { Task { await loadSkills() } }
             }
             Toggle(isOn: Binding(get: { planning }, set: { _ in Task { await togglePlan() } })) {
                 Label("Plan first", systemImage: "list.bullet.clipboard")
@@ -314,10 +316,55 @@ struct ComposerView: View {
 
     /// Photos go up as JPEG at most 2048 px on the long side.
     private func attachImage(_ image: UIImage) async {
-        let scaled = image.scaledDown(toLongSide: 2048)
-        guard let data = scaled.jpegData(compressionQuality: 0.8) else { return }
-        let name = "Photo \(Date.now.formatted(.dateTime.hour().minute().second())).jpg"
-        await upload(data, name: name, mimeType: "image/jpeg", preview: scaled.scaledDown(toLongSide: 240))
+        guard room > 0 else { error = String(localized: "A message can carry \(Self.maxFiles) files."); return }
+        let place = PendingAttachment(name: PendingAttachment.photoName(), mimeType: "image/jpeg", data: Data(), preview: nil, reading: true)
+        attachments.append(place)
+        await fill(place, with: image)
+    }
+
+    /// Loads a picked photo into the place it holds.
+    private func read(_ place: PendingAttachment) async {
+        updateAttachment(place.id) { $0.reading = true; $0.error = nil }
+        let data = try? await place.picked?.loadTransferable(type: Data.self)
+        await fill(place, with: data.flatMap(UIImage.init(data:)))
+    }
+
+    private func fill(_ place: PendingAttachment, with image: UIImage?) async {
+        updateAttachment(place.id) { $0.fill(with: image) }
+        // Taken off meanwhile, or unreadable: nothing to send up.
+        guard let photo = attachments.first(where: { $0.id == place.id }), photo.error == nil else { return }
+        await upload(photo)
+    }
+
+    private func retry(_ item: PendingAttachment) async {
+        if item.data.isEmpty, item.picked != nil { await read(item) } else { await upload(item) }
+    }
+
+    private func loadSkills() async {
+        guard let projectID = workspace.thread(model.threadID)?.projectId else { return }
+        let loaded = await workspace.skills(projectID: projectID, threadID: model.threadID)
+        guard !Task.isCancelled else { return }
+        // A failed reload keeps the ones already here.
+        if let loaded { skills = loaded }
+        skillsFailed = loaded == nil && workspace.isConnected
+    }
+
+    /// A message taken off the queue comes back with Undo.
+    private func offerBack(_ item: QueuedPrompt, from index: Int) {
+        let files = item.attachments?.isEmpty == false
+        removed = UndoToast.Action(label: "Removed from the queue") {
+            do {
+                // With no turn to wait behind it would be sent at once, which Undo doesn't ask for.
+                guard model.liveRun != nil else { throw RemoteError(message: String(localized: "The turn has ended.")) }
+                try await workspace.requeue(item, at: index, in: model)
+            } catch {
+                // It went back in, only not to its old place.
+                guard !model.followUps.queue.contains(where: { $0.content == item.content }) else { throw error }
+                text = text.isEmpty ? item.content : text + "\n" + item.content
+                throw RemoteError(message: files ? String(localized: "Couldn't put it back in the queue. Its text is in the message box; attach its files again.")
+                                                 : String(localized: "Couldn't put it back in the queue. Its text is in the message box."))
+            }
+        }
     }
 
     private func attachFile(_ url: URL) async {
@@ -342,6 +389,7 @@ struct ComposerView: View {
 
     private func upload(_ pending: PendingAttachment) async {
         // Its chip shows a failure, with a retry.
+        guard pending.data.count <= 3 * 1024 * 1024 else { return }
         _ = try? await store(pending)
     }
 
@@ -527,6 +575,7 @@ private struct ControlsShown: Equatable { let runID: String?; let content: Bool 
 
 struct ErrorStrip: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openURL) private var openURL
     let message: String
     let dismiss: () -> Void
 
@@ -535,6 +584,15 @@ struct ErrorStrip: View {
             Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Color.failure)
             Text(message).font(.footnote).foregroundStyle(Color.textPrimary)
             Spacer(minLength: 4)
+            if message == Dictation.refused {
+                Button {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                } label: {
+                    Text("Open Settings").font(.footnote.weight(.semibold)).foregroundStyle(Color.textPrimary)
+                        .frame(minHeight: 44).contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            }
             Button(action: dismiss) {
                 Image(systemName: "xmark").font(.caption.weight(.semibold)).foregroundStyle(Color.textMuted)
                     .frame(width: 44, height: 44).contentShape(.rect)
@@ -562,11 +620,13 @@ private struct QueueStrip: View {
     @Environment(Workspace.self) private var workspace
     let model: ThreadModel
     @Binding var error: String?
+    /// A message was taken off, and where it was.
+    let removed: (QueuedPrompt, Int) -> Void
     @State private var expanded = false
 
     var body: some View {
         let queue = model.followUps.queue
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 0) {
             Button {
                 Haptics.selection()
                 expanded.toggle()
@@ -581,6 +641,7 @@ private struct QueueStrip: View {
                         .rotationEffect(.degrees(expanded ? 180 : 0))
                 }
                 .foregroundStyle(Color.textSecondary)
+                .frame(minHeight: 44)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -607,15 +668,25 @@ private struct QueueStrip: View {
                         Text("\(index + 1)")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(Color.textTertiary)
-                        Text(item.content)
-                            .font(.subheadline)
-                            .foregroundStyle(Color.textPrimary)
-                            .lineLimit(2)
+                        VStack(alignment: .leading, spacing: 2) {
+                            if !item.content.isEmpty {
+                                Text(item.content)
+                                    .font(.subheadline)
+                                    .foregroundStyle(Color.textPrimary)
+                                    .lineLimit(2)
+                            }
+                            if let files = item.attachmentLabel {
+                                Label { Text(verbatim: files).lineLimit(1).truncationMode(.middle) } icon: { Image(systemName: "paperclip") }
+                                    .labelIconToTitleSpacing(4)
+                                    .font(.caption)
+                                    .foregroundStyle(Color.textMuted)
+                            }
+                        }
                         Spacer(minLength: 4)
                         Menu {
                             if index > 0 { Button("Move up", systemImage: "arrow.up") { run { try await workspace.moveQueued(item.id, up: true, in: model) } } }
                             if index < queue.count - 1 { Button("Move down", systemImage: "arrow.down") { run { try await workspace.moveQueued(item.id, up: false, in: model) } } }
-                            Button("Remove", systemImage: "trash", role: .destructive) { run { try await workspace.removeQueued(item.id, in: model) } }
+                            Button("Remove", systemImage: "trash", role: .destructive) { run { try await workspace.removeQueued(item.id, in: model); removed(item, index) } }
                         } label: {
                             Image(systemName: "ellipsis")
                                 .foregroundStyle(Color.textMuted)
@@ -629,8 +700,7 @@ private struct QueueStrip: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.top, 10)
-        .padding(.bottom, 2)
+        .padding(.top, 2)
         .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
     }
 
@@ -657,7 +727,8 @@ private struct Chip: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .background(Color.subtleStrong, in: .capsule)
-        .contentShape(.capsule)
+        .frame(minHeight: 44)
+        .contentShape(.rect)
     }
 }
 
@@ -726,15 +797,44 @@ struct PendingAttachment: Identifiable {
     let id = UUID()
     let name: String
     let mimeType: String
-    let data: Data
-    let preview: UIImage?
+    var data: Data
+    var preview: UIImage?
+    /// Still being fetched from the photo library.
+    var reading = false
     var uploaded: MessageAttachment?
     var error: String?
+    /// Where a picked photo comes from, to fetch it again after a failure.
+    var picked: PhotosPickerItem?
+
+    /// One place for each picked photo, in the order they were picked, as far as there's room.
+    static func places(for items: [PhotosPickerItem], room: Int) -> [PendingAttachment] {
+        items.prefix(max(0, room)).enumerated().map { index, item in
+            PendingAttachment(name: photoName(index), mimeType: "image/jpeg", data: Data(), preview: nil, reading: true, picked: item)
+        }
+    }
+
+    static func photoName(_ index: Int = 0) -> String {
+        "Photo \(Date.now.formatted(.dateTime.hour().minute().second()))\(index == 0 ? "" : " \(index + 1)").jpg"
+    }
+
+    /// The photo as it will be sent, or why it can't be.
+    mutating func fill(with image: UIImage?) {
+        reading = false
+        guard let scaled = image?.scaledDown(toLongSide: 2048), let jpeg = scaled.jpegData(compressionQuality: 0.8) else {
+            error = String(localized: "Couldn't read that photo.")
+            return
+        }
+        data = jpeg
+        preview = scaled.scaledDown(toLongSide: 240)
+        error = jpeg.count > 3 * 1024 * 1024 ? String(localized: "That file is over 3 MB.") : nil
+    }
 }
 
 extension [PendingAttachment] {
     /// One that is still uploading or failed holds the message: sending without it would drop it silently.
     var blockSending: Bool { contains { $0.uploaded == nil } }
+    /// Not every photo has arrived from the library yet, or one can't be read.
+    var blockStarting: Bool { contains { $0.reading || $0.error != nil } }
 }
 
 private struct PendingStrip: View {
@@ -762,6 +862,8 @@ private struct PendingStrip: View {
                         Group {
                             if let preview = item.preview {
                                 Image(uiImage: preview).resizable().scaledToFill()
+                            } else if item.reading {
+                                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.subtle)
                             } else {
                                 VStack(spacing: 4) {
                                     Image(systemName: FileKind.of(item.name).symbol).font(.title3)
@@ -776,7 +878,7 @@ private struct PendingStrip: View {
                         .frame(width: 64, height: 64)
                         .clipShape(.rect(cornerRadius: 12, style: .continuous))
                         .overlay {
-                            if item.uploaded == nil && item.error == nil {
+                            if item.uploaded == nil && item.error == nil && !item.reading {
                                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                                     .background(.black.opacity(0.25), in: .rect(cornerRadius: 12))
                             } else if item.error != nil {
@@ -864,6 +966,10 @@ struct DictationControls: View {
     let done: () -> Void
 
     var body: some View {
+        // Fetching the speech model can take a while the first time; four still bars don't say so.
+        if dictation.state == .preparing, dictation.isDownloading {
+            Text("Preparing dictation…").font(.footnote).foregroundStyle(Color.textMuted).lineLimit(1).padding(.trailing, 8)
+        }
         DictationMeter(level: dictation.level, preparing: dictation.state == .preparing)
         Button {
             dictation.cancel()

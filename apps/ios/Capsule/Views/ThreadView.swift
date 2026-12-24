@@ -207,7 +207,11 @@ struct TranscriptView: View {
                     .buttonStyle(.plain)
                 }
                 if model.messages.isEmpty && approvals.isEmpty {
-                    if model.isLoading {
+                    if workspace.isMissing(threadID) {
+                        ContentUnavailableView("Conversation not found", systemImage: "text.bubble",
+                                               description: Text("It may have been deleted on your computer."))
+                            .padding(.top, 60)
+                    } else if model.isLoading {
                         ProgressView("Loading conversation…")
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 60)
@@ -348,7 +352,11 @@ struct TranscriptView: View {
             CoveredBanner()
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            ComposerView(model: model, onSent: jumpToEnd)
+            // Nothing can be sent to a conversation that's gone.
+            Group {
+                if !workspace.isMissing(threadID) { ComposerView(model: model, onSent: jumpToEnd) }
+                else if !model.messages.isEmpty { MissingNote() }
+            }
                 .background {
                     LinearGradient(colors: [.clear, Color.screen.opacity(0.94), Color.screen],
                                    startPoint: .top, endPoint: .bottom)
@@ -380,31 +388,34 @@ struct TranscriptView: View {
             ToolbarItem(placement: .subtitle) {
                 subtitle(needsYou: !approvals.isEmpty).font(.caption).foregroundStyle(Color.textMuted).lineLimit(1)
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    if let thread {
-                        Section {
-                            if let name = AgentName.display(thread.harnessId ?? thread.agentId) {
-                                Label(name, systemImage: "terminal")
-                            }
-                            Button("Copy conversation title", systemImage: "doc.on.doc") { UIPasteboard.general.string = thread.title }
-                            Button("Copy link", systemImage: "link") {
-                                UIPasteboard.general.url = workspace.threadLink(threadID)
-                                Haptics.tap()
+            // Everything in it is about a conversation that's still there.
+            if !workspace.isMissing(threadID) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        if let thread {
+                            Section {
+                                if let name = AgentName.display(thread.harnessId ?? thread.agentId) {
+                                    Label(name, systemImage: "terminal")
+                                }
+                                Button("Copy conversation title", systemImage: "doc.on.doc") { UIPasteboard.general.string = thread.title }
+                                Button("Copy link", systemImage: "link") {
+                                    UIPasteboard.general.url = workspace.threadLink(threadID)
+                                    Haptics.tap()
+                                }
                             }
                         }
+                        if let reviewable = latestReviewableRun {
+                            Button("Latest turn's changes", systemImage: "plusminus") { showProject = false; diffRun = DiffRequest(runID: reviewable.id) }
+                                .keyboardShortcut("d", modifiers: [.command, .shift])
+                        }
+                        Button("Project", systemImage: "folder") { diffRun = nil; showProject = true }
+                            .keyboardShortcut("p", modifiers: [.command, .shift])
+                        if workspace.isSample {
+                            Button("Exit sample workspace", systemImage: "rectangle.portrait.and.arrow.right") { workspace.endSample() }
+                        }
+                    } label: {
+                        Label("Conversation", systemImage: "ellipsis")
                     }
-                    if let reviewable = latestReviewableRun {
-                        Button("Latest turn's changes", systemImage: "plusminus") { showProject = false; diffRun = DiffRequest(runID: reviewable.id) }
-                            .keyboardShortcut("d", modifiers: [.command, .shift])
-                    }
-                    Button("Project", systemImage: "folder") { diffRun = nil; showProject = true }
-                        .keyboardShortcut("p", modifiers: [.command, .shift])
-                    if workspace.isSample {
-                        Button("Exit sample workspace", systemImage: "rectangle.portrait.and.arrow.right") { workspace.endSample() }
-                    }
-                } label: {
-                    Label("Conversation", systemImage: "ellipsis")
                 }
             }
         }
@@ -456,7 +467,12 @@ struct TranscriptView: View {
             if workspace.canControl, workspace.mayArchive(thread) {
                 Button(thread.isArchived ? "Restore" : "Archive", systemImage: thread.isArchived ? "tray.and.arrow.up" : "archivebox") {
                     let archiving = !thread.isArchived
-                    act { try await workspace.setArchived(thread, archiving); if archiving { leave() } }
+                    act {
+                        try await workspace.setArchived(thread, archiving)
+                        // The list shows it, and that's where archiving goes.
+                        workspace.undo = UndoToast.Action(label: archiving ? "Archived" : "Restored") { try await workspace.setArchived(thread, !archiving) }
+                        if archiving { leave() }
+                    }
                 }
             }
         }
@@ -610,11 +626,26 @@ private struct LiveReplyView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             // The words arriving are the sign of life; the dots only stand in until there are some.
-            if reply.text.isEmpty { TypingIndicator() } else { MarkdownView(text: reply.text) }
+            if reply.shown.isEmpty { TypingIndicator() } else { MarkdownView(streaming: reply.blocks) }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text("Agent is replying: \(reply.text)"))
-        .onChange(of: reply.text) { follow() }
+        .accessibilityLabel(Text("Agent is replying: \(reply.shown)"))
+        .onChange(of: reply.shown) { follow() }
+    }
+}
+
+/// Where the message box was, once the conversation is deleted on the computer.
+private struct MissingNote: View {
+    var body: some View {
+        Text("This conversation is no longer on your computer.")
+            .font(.footnote)
+            .foregroundStyle(Color.textMuted)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .glassSurface(cornerRadius: 20)
+            .padding(.horizontal, WorkspaceLayout.gutter)
+            .padding(.bottom, 8)
+            .frame(maxWidth: .infinity)
     }
 }
 
@@ -679,13 +710,18 @@ private struct SidePanel<Panel: View>: ViewModifier {
 }
 
 /// Why a turn failed, with Retry on the thread's latest turn.
-private struct RunProblem: View {
+struct RunProblem: View {
     @Environment(Workspace.self) private var workspace
     let run: Run
     let error: String
     let model: ThreadModel
     @State private var retrying = false
     @State private var retryError: String?
+    /// Set when the limit lifts while this is on screen.
+    @State private var now = Date.now
+
+    /// A time in the agent's words counts from when it said them.
+    private var limit: UsageLimit.Result { UsageLimit.detect(error, now: Timestamp.date(run.completedAt ?? run.updatedAt) ?? .now) }
 
     /// Only the newest turn: retrying an old failure would answer a conversation that moved on.
     private var canRetry: Bool {
@@ -693,13 +729,24 @@ private struct RunProblem: View {
             && model.runs.values.allSatisfy { $0.id == run.id || $0.createdAt <= run.createdAt }
     }
 
+    /// "Usage limit reached. Resets at 4:00 PM."
+    static func limitTitle(_ limit: UsageLimit.Result, now: Date) -> String? {
+        guard limit.limited else { return nil }
+        guard let resets = limit.resetsAt, resets > now else { return String(localized: "Usage limit reached.") }
+        return String(localized: "Usage limit reached. Resets at \(UsageLimit.formatReset(resets, now: now)).")
+    }
+
     var body: some View {
+        let limit = limit, title = Self.limitTitle(limit, now: now)
+        // Trying before the limit lifts only fails again, so it's there but not urged.
+        let waiting = limit.resetsAt.map { $0 > now } ?? false
         HStack(alignment: .top, spacing: 10) {
-            IconTile(symbol: "exclamationmark.triangle.fill", tint: .failure, background: .clear)
+            IconTile(symbol: title == nil ? "exclamationmark.triangle.fill" : "hourglass", tint: title == nil ? .failure : .attention, background: .clear)
             VStack(alignment: .leading, spacing: 8) {
+                if let title { Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Color.textPrimary) }
                 Text(error)
                     .font(.footnote)
-                    .foregroundStyle(Color.textPrimary)
+                    .foregroundStyle(title == nil ? Color.textPrimary : Color.textMuted)
                     .textSelection(.enabled)
                 if let retryError {
                     Text(retryError).font(.footnote).foregroundStyle(Color.failure)
@@ -713,12 +760,15 @@ private struct RunProblem: View {
                             Text("Retry")
                         }
                         .font(.footnote.weight(.semibold))
-                        .padding(.horizontal, 12)
+                        .padding(.horizontal, waiting ? 0 : 12)
                         .padding(.vertical, 6)
-                        .background(Color.subtleStrong, in: .capsule)
+                        .background(waiting ? Color.clear : Color.subtleStrong, in: .capsule)
+                        .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                        .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(Color.textPrimary)
+                    .padding(.vertical, -8)
+                    .foregroundStyle(waiting ? Color.textSecondary : Color.textPrimary)
                     .disabled(retrying || !workspace.canControl)
                     .accessibilityHint(Text("Sends the same message again."))
                 }
@@ -727,7 +777,12 @@ private struct RunProblem: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.failureBackground, in: .rect(cornerRadius: 14, style: .continuous))
+        .background(title == nil ? Color.failureBackground : Color.subtle, in: .rect(cornerRadius: 14, style: .continuous))
+        .task(id: limit.resetsAt) {
+            guard let resets = limit.resetsAt, resets > .now else { return }
+            try? await Task.sleep(for: .seconds(resets.timeIntervalSinceNow))
+            if !Task.isCancelled { now = .now }
+        }
     }
 
     private func retry() async {

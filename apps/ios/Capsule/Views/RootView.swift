@@ -10,6 +10,8 @@ struct RootView: View {
     @State private var columnsBefore: NavigationSplitViewVisibility?
     @State private var pairingLink: PairingSheetRequest?
     @State private var handledShare: String?
+    /// A conversation link named a computer that isn't paired here.
+    @State private var linkNotPaired = false
     private let router = Router.shared
 
     var body: some View {
@@ -60,7 +62,7 @@ struct RootView: View {
                let item = try? SharedInbox.save(text: "Why does the hourly chart skip midnight?", url: "https://example.com/issue/42", images: []) {
                 router.pendingShare = item
             }
-            // `-CapsuleFixture question|risky|many|working|held|links|pair|untrusted|network|computers`: a state the sample doesn't reach by itself.
+            // `-CapsuleFixture question|risky|many|working|held|limit|empty|noprojects|links|pair|untrusted|network|offline|computers`: a state the sample doesn't reach by itself.
             if let fixture = UserDefaults.standard.string(forKey: "CapsuleFixture") {
                 if fixture == "pair" {
                     workspace.showFixture("computers")
@@ -88,7 +90,13 @@ struct RootView: View {
         .onChange(of: router.pendingThreadLink, initial: true) { _, link in
             guard let link else { return }
             router.pendingThreadLink = nil
-            Task { if let id = await workspace.open(threadLink: link) { open(id) } }
+            Task {
+                switch await workspace.open(threadLink: link) {
+                case .thread(let id): open(id)
+                case .notPaired: linkNotPaired = true
+                case .notALink: break
+                }
+            }
         }
         .onChange(of: router.pendingLink, initial: true) { _, link in
             guard let link else { return }
@@ -108,6 +116,12 @@ struct RootView: View {
             // Rotating an iPad or resizing a window keeps the open thread open.
             if size == .compact, let selection, path.isEmpty { path = [selection] }
             if size == .regular, let last = path.last { selection = last; path = [] }
+        }
+        .alert("This computer isn't paired", isPresented: $linkNotPaired) {
+            Button("Pair") { pairingLink = PairingSheetRequest(link: nil) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The link opens a conversation on a computer that isn't paired with this device. Pair with it, then open the link again.")
         }
         .sheet(item: $pairingLink) { request in
             PairingView(initialLink: request.link)
@@ -143,7 +157,8 @@ struct RootView: View {
 
 struct PairingSheetRequest: Identifiable {
     let id = UUID()
-    let link: String
+    /// Nil to scan or paste one.
+    let link: String?
 }
 
 /// First launch, with enough room for larger text and compact windows.
