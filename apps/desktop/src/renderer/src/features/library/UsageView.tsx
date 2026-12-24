@@ -201,9 +201,6 @@ export function UsageView() {
     <section className="panel">
       <div className="panel-inner usage-page">
         <div className="settings-crumbbar">
-          <p className="settings-breadcrumb">
-            Usage <span aria-hidden>/</span> {days === 1 ? "today" : `last ${range.label}`}
-          </p>
           <div className="usage-controls">
             <div className="usage-range" role="group" aria-label="Range">
               {USAGE_RANGES.map((option) => (

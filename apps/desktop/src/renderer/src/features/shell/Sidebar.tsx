@@ -682,7 +682,8 @@ export function Sidebar() {
     }
     const kind = kindOf(session);
     const activity = activityOf(session);
-    const active = session.id === sessionId;
+    /* Usage and Channels cover the conversation, so its row is not the page being shown there. */
+    const active = session.id === sessionId && (view === undefined || view === "chat");
     const unread = !active && triage.isUnread(session);
     const shelf = threadShelf(session);
     const recede = !unread && shouldRecedeThread(kind, active);
@@ -1321,7 +1322,8 @@ export function Sidebar() {
           {/* The open thread stays listed past the cut, as it does under a project. */}
           {recentWaiting.length > 0 && <section className="sidebar-waiting" aria-label="Waiting on you">
             <h3>Waiting on you<span>{recentWaiting.length}</span></h3>
-            {recentWaiting.map((thread) => renderThread(thread, "waiting"))}
+            {/* The open one is already in full beside the list, so its row stays one line. */
+              recentWaiting.map((thread) => renderThread(thread, thread.id === sessionId && view === "chat" ? "recent" : "waiting"))}
           </section>}
           {foldComparisons([previewThreads(recentQuiet, recentLimit, sessionId)], bestOfN.groups, recentActive).map((entries) => entries.map((entry) => renderEntry(entry, "recent")))}
           {recentQuiet.length > recentLimit && <button type="button" className="show-more" onClick={() => setRecentLimit((limit) => limit + 20)}>Show more</button>}
