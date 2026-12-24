@@ -1183,6 +1183,30 @@ needs a comparison thread.
   Gateway and direct routes, for every harness, and in the read-only remote
   viewer (`previewFile` is a read channel).
 
+  A closed `chart` fence is JSON read by `readChartSpec` in `@capsule/shared`:
+  bar, line, area or scatter, at most 6 series (3 for scatter, where any two
+  colours can meet), 60 bars, 500 points and 64 KB. It is data only; anything
+  else in it is ignored. `chart-layout.ts` places everything in pixels with no
+  DOM, and `ChartBlock` draws it as SVG. X values that are all numbers or ISO
+  dates keep their real spacing and run forward; bars start at zero; a missing
+  value breaks a line. Bars whose names don't fit lie on their side, and bars
+  that print their value drop the scale. Series take `--chart-1` to `--chart-6`
+  in order, never by rank. The order and both sets of steps were checked for
+  colour-blind readers on each surface; some light steps are under 3:1, which
+  is why the table and printed values exist. Words never take a series colour.
+  The plot is one focus stop: Left and Right (Up and Down only when bars lie on
+  their side) read values through a live region, Escape clears.
+
+  An `html` fence that says `preview` is a mockup (`readMockup`: height 120 to
+  640, optional title). `MockupBlock` draws it with scripts off in the same
+  offline frame as the HTML preview. It gets the reader's colours only when it
+  uses Capsule's variables; otherwise it keeps a white page, since it may set
+  one colour and not the other. Links lose their address: the window refuses
+  every frame navigation but `about:`, and a refused one would leave a blank
+  frame. `standingPreamble` tells agents about all three when `visualReplies`
+  is on. A chart or mockup costs no tool, server or new IPC channel, and is the
+  same on both routes and in the read-only viewer.
+
   Decision: HTML preview uses a sandboxed offline frame, not the embedded
   Browser. The Browser guest accepts only http(s) pages, shares the
   persistent browsing partition (cookies and logins), and has full network
@@ -2817,7 +2841,7 @@ The renderer does not launch process-table commands while typing or rendering.
 - Do not dump Artifacts or a second “run result” copy of the assistant reply.
 - Composer: actual file attachments, `/` commands, `@` file mentions, `$`
   skills, prompt stash, permission profile, folder chip, Terminal.app.
-- Mock runtime is first-class in explicit test mode (`autoConnect: false`), never a silent production fallback. Prompt tokens: `[approval]` (a command in backticks is what it asks to run; without one it asks to edit a file), `[question]` (the agent asks multiple-choice and free-text questions), `[fail]`, `[verify]`, `[multi]`, `[long]`, `[buzz]`, `[tool]`, `[work]` (a slow run of reads, commands and edits with file paths, one command failing).
+- Mock runtime is first-class in explicit test mode (`autoConnect: false`), never a silent production fallback. Prompt tokens: `[approval]` (a command in backticks is what it asks to run; without one it asks to edit a file), `[question]` (the agent asks multiple-choice and free-text questions), `[fail]`, `[verify]`, `[multi]`, `[long]`, `[buzz]`, `[tool]`, `[visual]` (one of each chart, a mockup and a chart that is wrong), `[work]` (a slow run of reads, commands and edits with file paths, one command failing).
 
 ### Project actions
 

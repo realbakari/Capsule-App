@@ -67,6 +67,7 @@ import type { ProfileEntry } from "@capsule/config";
 import {
   expandMcpSecrets,
   standingPreamble,
+  VISUAL_REPLIES_GUIDE,
   styleForOutputDetail,
   summarizeProfile,
   type AgentProfile,
@@ -3026,8 +3027,11 @@ export class CapsuleEngine {
     const firstTurn = priorRuns.length === 0;
     // A run gets its contract once the agent is ready, so none means no earlier turn reached it.
     const goalOnly = (run: Pick<Run, "agentId" | "prompt">) => run.agentId === "claude" && Boolean(goalCommand(run.prompt));
-    // Claude takes a goal as a message that is nothing else, so what goes with a first message waits for the next.
-    const reachedAgentBefore = priorRuns.some((run) => run.contractId && !goalOnly(run));
+    // An agent reads its own command only at the very start of a message.
+    const agentCommand = (text: string) => /^\/[\w:-]+(?=\s|$)/u.test(text.trim()) && !goalCommand(text) && !this.commandCall(text, project);
+    // Neither can carry what goes with a first message, so that waits for the next.
+    const reached = priorRuns.filter((run) => run.contractId);
+    const instructedBefore = reached.some((run) => !goalOnly(run) && !agentCommand(run.prompt));
     const commandProblems: string[] = [];
     /*
      * A command's profile starts the conversation the way picking that
@@ -3211,8 +3215,10 @@ export class CapsuleEngine {
     }
 
     if (goal && !goalAlone) runtimePrompt = `Work toward this goal until it is met. It is already set for this conversation, so do not set it again.\n\n${goal.objective}`;
-    if (!reachedAgentBefore && !goalAlone) {
-      const standing = await this.firstTurnStanding(session, project, run.id);
+    if (!instructedBefore) {
+      // The profile's mode and effort are settings, so they apply from the first turn whatever it says.
+      const problems = reached.length ? [] : await this.applyProfileControls(session, project);
+      const standing = await this.firstTurnStanding(session, project, run.id, problems, goalAlone || agentCommand(prompt));
       if (standing) runtimePrompt = `${standing}\n\n${runtimePrompt}`;
     }
     const halted = ended();
@@ -6159,16 +6165,14 @@ export class CapsuleEngine {
   /*
    * What the conversation's first turn carries before the person's words:
    * the response style, personal instructions, and the starting profile's
-   * body and skills, plus the profile's effort where the route has an effort
-   * control. Each part that cannot apply is a problem on the run's event,
-   * never a silent drop.
+   * body and skills. Each part that cannot apply is a problem on the run's
+   * event, never a silent drop. `held` is a message that must go alone.
    */
-  private async firstTurnStanding(session: Session, project: Project, runId: string): Promise<string | undefined> {
+  private async firstTurnStanding(session: Session, project: Project, runId: string, controlProblems: string[], held: boolean): Promise<string | undefined> {
     const root = project.workingDirectory;
-    const problems: string[] = [];
+    const problems = [...controlProblems];
     const profile = session.profileId ? this.findProfile(project, session.profileId)?.profile : undefined;
     if (session.profileId && !profile) problems.push(`The profile ${session.profileId} is gone, so its instructions were not sent.`);
-    if (profile) problems.push(...await this.applyProfileControls(session, profile));
     const styleId = profile?.style ?? this.config.extended(root).style ?? styleForOutputDetail(this.projectSettings(project).outputDetail);
     const style = this.config.styles(root).styles.find((entry) => entry.style.id === styleId)?.style;
     if (!style) problems.push(`There is no response style named ${styleId}.`);
@@ -6180,14 +6184,16 @@ export class CapsuleEngine {
       if (skill?.status === "installed" && skill.content?.trim()) skills.push({ name: skill.name, content: skill.content });
       else problems.push(`The skill ${id} is not installed, so the profile's copy of it was not sent.`);
     }
-    const text = standingPreamble({ style, personal: personal?.text, ...(profile ? { profile: { name: profile.name, instructions: profile.instructions } } : {}), skills });
+    const visuals = this.projectSettings(project).visualReplies;
+    const text = standingPreamble({ style, ...(visuals ? { visuals: VISUAL_REPLIES_GUIDE } : {}), personal: personal?.text, ...(profile ? { profile: { name: profile.name, instructions: profile.instructions } } : {}), skills });
     if (text || problems.length) {
-      this.appendEvent(runId, "standing.instructions", text ? "Standing instructions sent with the first turn" : "No standing instructions sent", {
+      this.appendEvent(runId, "standing.instructions", !text ? "No standing instructions sent"
+        : held ? "Standing instructions wait for the next message, because a command goes to the agent on its own" : "Standing instructions sent with the first turn", {
         style: styleId, ...(profile ? { profile: profile.id } : {}), ...(personal?.text ? { personal: personal.path } : {}),
-        skills: skills.map((skill) => skill.name), problems,
+        skills: skills.map((skill) => skill.name), visuals, problems, ...(held ? { held } : {}),
       });
     }
-    return text;
+    return held ? undefined : text;
   }
 
   /*
@@ -6195,7 +6201,9 @@ export class CapsuleEngine {
    * reported per agent; set each where the agent reports a control that
    * takes the profile's value. Returns why each one could not be set.
    */
-  private async applyProfileControls(session: Session, profile: AgentProfile): Promise<string[]> {
+  private async applyProfileControls(session: Session, project: Project): Promise<string[]> {
+    const profile = session.profileId ? this.findProfile(project, session.profileId)?.profile : undefined;
+    if (!profile) return [];
     const current = this.requireSession(session.id);
     const wanted = [
       ...(profile.effort ? [{ label: "effort", value: profile.effort, categories: ["thought_level"] }] : []),

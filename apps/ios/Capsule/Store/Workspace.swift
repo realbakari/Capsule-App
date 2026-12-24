@@ -203,6 +203,10 @@ final class Workspace {
             }
             model.apply(message: ChatMessage(id: "sample-goal-prompt", sessionId: model.threadID, role: .user,
                                              content: "/goal Every date test passes in every time zone, including the days the clocks change.", createdAt: Date.now.formatted(.iso8601)))
+        case "visual":
+            pendingApprovals = []
+            if var run = latestRuns[model.threadID] { run.status = .completed; run.completedAt = run.updatedAt; latestRuns[model.threadID] = run; model.apply(run: run) }
+            model.apply(message: ChatMessage(id: "sample-visual", sessionId: model.threadID, role: .assistant, content: SampleData.visualReply, createdAt: Date.now.formatted(.iso8601)))
         case "held":
             model.apply(followUps: FollowUps(queue: [QueuedPrompt(id: "q1", content: "Then update the changelog.", createdAt: SampleData.approval.createdAt,
                                                                   attachments: [MessageAttachment(name: "notes.md", path: "sample/notes.md", size: 320, mimeType: "text/markdown", thumbnail: nil)]),

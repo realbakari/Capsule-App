@@ -1,0 +1,25 @@
+/* A mockup in a reply: a page in its own frame. */
+
+.md-mockup { margin: 0.8em 0; border: 1px solid var(--border-color); border-radius: var(--radius-md); overflow: hidden; }
+.md-mockup-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.4rem 0.4rem 0.4rem 0.9rem;
+  border-bottom: 1px solid var(--border-color);
+}
+.md-mockup-bar figcaption { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.md-mockup-bar .md-diagram-tools { flex-shrink: 0; }
+.md-mockup-frame {
+  display: block;
+  width: 100%;
+  max-height: 75vh;
+  border: 0;
+  /* A page without its own background reads as one in a browser: light canvas. */
+  color-scheme: light;
+  background: Canvas;
+}
+.md-mockup-frame[data-themed="dark"] { color-scheme: dark; background: var(--bg); }
+.md-mockup-frame[data-themed="light"] { background: var(--bg); }
+.md-mockup-source .msg-code-wrap { margin: 0; border: 0; border-radius: 0; }

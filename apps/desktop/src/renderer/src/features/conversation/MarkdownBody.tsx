@@ -83,7 +83,7 @@ function parsedContent(text: string, actions: MarkdownActions, inline = false, a
 /** Convert presentation HTML only. Markdown links and code never pass through it. */
 function presentationHtml(raw: string, actions: MarkdownActions, inline: boolean): ReactNode {
   return splitFences(raw).map((segment, index) => {
-    if (segment.kind === "code") return <FencedCode key={index} code={segment.text} language={segment.language} closed={segment.closed !== false} onTypeCommand={actions.onTypeCommand} />;
+    if (segment.kind === "code") return <FencedCode key={index} code={segment.text} language={segment.language} info={segment.info} closed={segment.closed !== false} onTypeCommand={actions.onTypeCommand} />;
     const text = normalizeGitHubMarkdown(segment.text, actions.githubBaseUrl ?? "");
     return text ? <Fragment key={index}>{parsedContent(text, actions, inline, false)}</Fragment> : null;
   });
@@ -160,7 +160,7 @@ function renderNode(node: MarkdownNode, actions: MarkdownActions): ReactNode {
     case "softbreak": return "\n";
     case "hardbreak": return <br />;
     case "code_inline": return <InlineCode value={token.content} onOpen={actions.onOpenFile} onMenu={actions.onFileMenu} />;
-    case "fence": return <FencedCode code={token.content} language={token.info.trim().split(/\s+/)[0]} closed={fenceClosed(token.meta)} onTypeCommand={actions.onTypeCommand} />;
+    case "fence": return <FencedCode code={token.content} language={token.info.trim().split(/\s+/)[0]} info={token.info} closed={fenceClosed(token.meta)} onTypeCommand={actions.onTypeCommand} />;
     case "code_block": return <FencedCode code={token.content} closed />;
     case "math_inline": return <MathTex tex={token.content} display={token.markup === "$$"} />;
     case "math_block": return <MathTex tex={token.content} display />;

@@ -146,6 +146,9 @@ export function RepliesCard({ settings, onPatch }: SectionProps) {
       <SettingRow label="Thinking" setting="reasoningSummary" hint="How the agent's thinking shows while a turn runs.">
         <Choice label="Thinking" value={settings.reasoningSummary} options={REASONING_OPTIONS} onChange={(reasoningSummary) => onPatch({ reasoningSummary })} />
       </SettingRow>
+      <SettingRow label="Charts and mockups" setting="visualReplies" hint="Tell agents, at the start of a conversation, that a reply can show a chart, a diagram or a mockup. Off leaves agents to answer in text.">
+        <Switch checked={settings.visualReplies} label="Charts and mockups" onChange={(visualReplies) => onPatch({ visualReplies })} />
+      </SettingRow>
     </div>
   );
 }

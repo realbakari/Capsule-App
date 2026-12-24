@@ -149,6 +149,7 @@ export const DEFAULT_CAPSULE_SETTINGS: CapsuleSettings = {
   autoResumeOnLimit: false,
   continueAfterRestart: false,
   archiveInactiveAfter: "never",
+  visualReplies: true,
   gitForceWithLease: false,
   prDraft: false,
   prMergeMethod: "squash",
@@ -243,6 +244,7 @@ export const SETTINGS_SECTION_KEYS: Record<string, ReadonlyArray<keyof CapsuleSe
     "diffIgnoreWhitespace",
     "worktreesDirectory",
     "branchPrefix",
+    "visualReplies",
     "gitForceWithLease",
     "prDraft",
     "prMergeMethod",
@@ -339,6 +341,8 @@ export interface CapsuleSettings {
   branchPrefix?: string;
   /** Host-local parent for new worktrees; empty keeps the profile default. */
   worktreesDirectory: string;
+  /** Tell agents that a reply can show charts, diagrams and mockups. */
+  visualReplies: boolean;
   gitForceWithLease: boolean;
   prDraft: boolean;
   prMergeMethod: PrMergeMethod;
@@ -636,6 +640,7 @@ export function normalizeCapsuleSettings(input: Partial<CapsuleSettings> = {}): 
     ),
     branchPrefix: normalizeBranchPrefix(input.branchPrefix),
     worktreesDirectory: typeof input.worktreesDirectory === "string" ? input.worktreesDirectory.trim() : "",
+    visualReplies: flag(input.visualReplies, DEFAULT_CAPSULE_SETTINGS.visualReplies),
     gitForceWithLease: flag(input.gitForceWithLease, DEFAULT_CAPSULE_SETTINGS.gitForceWithLease),
     prDraft: flag(input.prDraft, DEFAULT_CAPSULE_SETTINGS.prDraft),
     prMergeMethod: pick(input.prMergeMethod, PR_MERGE, DEFAULT_CAPSULE_SETTINGS.prMergeMethod),

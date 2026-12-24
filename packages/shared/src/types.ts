@@ -63,6 +63,7 @@ export type MockScenario =
   | "buzz_message"
   | "tool_failure"
   | "tool_run"
+  | "visual_reply"
   | "goal"
   | "agent_question";
 

@@ -105,6 +105,21 @@ describe("find in a conversation", () => {
   });
 });
 
+describe("a drawn chart or mockup", () => {
+  const chart = '{"type":"bar","title":"Test runs","summary":"Up all week.","x":{"values":["Mon"]},"series":[{"name":"Passed","values":[48]}]}';
+  it("is found by its name and what it says, not by the data behind it", () => {
+    expect(searchableSegments(`Before\n\n\`\`\`chart\n${chart}\n\`\`\`\n\nAfter`)).toEqual(["Before", "Test runs", "Up all week.", "After"]);
+    expect(searchableSegments('```html preview title="Sign in"\n<p>Email</p>\n```')).toEqual(["Sign in"]);
+  });
+  it("is read the same way from the page", () => {
+    const source = `\`\`\`chart\n${chart}\n\`\`\`\n\nAfter`;
+    expect(mounted(source).map((segment) => segment.text)).toEqual(searchableSegments(source));
+  });
+  it("stays searchable as text when it cannot be drawn", () => {
+    expect(searchableSegments("```chart\n{\"type\":\"pie\"}\n```")).toEqual(['{"type":"pie"}']);
+  });
+});
+
 describe("the chosen match", () => {
   const match = (messageId: string, start = 0) => ({ turnId: messageId, messageId, segment: 0, start, end: start + 2 });
   it("stays chosen when older matches arrive in front of it", () => {

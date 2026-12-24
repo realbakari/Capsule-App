@@ -1,9 +1,17 @@
+import { readMockup } from "@capsule/shared";
 import { splitFences } from "./fences";
+
+function fenceName(info: string): string {
+  const language = info.trim().split(/\s+/)[0]?.toLowerCase();
+  if (language === "chart") return "Chart.";
+  if (language === "mermaid") return "Diagram.";
+  return readMockup(info) ? "Mockup." : "Code block.";
+}
 
 /** A reply as it should be read out: prose only, with code named rather than spelled. */
 export function spokenText(markdown: string): string {
   return markdown
-    .replace(/^\s*(```|~~~)[^\n]*\n[\s\S]*?(?:^\s*\1\s*$|(?![\s\S]))/gm, "\nCode block.\n")
+    .replace(/^\s*(```|~~~)([^\n]*)\n[\s\S]*?(?:^\s*\1\s*$|(?![\s\S]))/gm, (_, _marks: string, info: string) => `\n${fenceName(info)}\n`)
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/https?:\/\/\S+/g, "link")

@@ -782,6 +782,10 @@ function createWindow(): BrowserWindow {
   };
   window.webContents.on("will-navigate", keepAppDocument);
   window.webContents.on("will-redirect", keepAppDocument);
+  // A page drawn in a reply stays that page: a link in it must not open a site inside the conversation.
+  window.webContents.on("will-frame-navigate", (event) => {
+    if (!event.isMainFrame && !event.url.startsWith("about:")) event.preventDefault();
+  });
   if (rendererURL) {
     void window.loadURL(rendererURL);
   } else {

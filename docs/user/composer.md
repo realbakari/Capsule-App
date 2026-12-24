@@ -140,7 +140,8 @@ replies show, not their Markdown, counts every occurrence, and highlights each
 one, with the current match brighter. **Enter** goes to the next match and
 **Shift-Enter** to the previous one. The conversation scrolls to the match and
 opens what hides it: a folded older turn, a turn's **Worked for** section, or a
-long prompt. Diagrams, typeset math and images are not searched. When older
+long prompt. Diagrams, typeset math and images are not searched, and a chart or mockup is
+found by its title. When older
 messages are not loaded yet, the find bar says **Searching loaded messages**
 and offers **Load older**.
 
@@ -176,8 +177,15 @@ still be inside the conversation's allowed workspace. Image links open a file
 preview or web destination only when clicked, without loading remote images
 automatically. Review links continue to resolve against their web page.
 
-Replies can draw diagrams, typeset math and show images:
+Replies can draw charts, diagrams and mockups, typeset math and show images:
 
+- A **chart** shows numbers as bars, lines, areas or dots. Point at it to read
+  the values, or focus it and use the arrow keys. **Table** shows every number,
+  and the copy button copies them for a spreadsheet. A chart Capsule cannot
+  draw shows what the agent wrote, with the reason.
+- A **mockup** shows a first look at a screen inside the reply. It is a still
+  page: scripts, links and web files are off. **Source** shows the HTML, and
+  the expand button opens it larger, where **Run scripts** is up to you.
 - A `mermaid` code block appears as a diagram once the block is complete, in
   the current light or dark theme. **Source** shows the text behind it, the
   expand button opens it larger, and a diagram with a syntax error shows its
@@ -194,6 +202,11 @@ Replies can draw diagrams, typeset math and show images:
 - An `html` code block has a **Preview** button. The preview runs offline in an
   isolated frame with scripts off. Turn on **Run scripts** only for code you
   trust; even then the page cannot reach the network, Capsule, or your files.
+
+Ask for one in your own words, such as "chart the build times for the last two
+weeks". Capsule tells the agent at the start of a conversation that a reply can
+show these. To stop that, turn off **Charts and mockups** in **Settings →
+Agents**; charts and mockups already in a conversation still show.
 
 Paragraph spacing, list markers and medium-weight emphasis keep long replies
 readable without changing your chosen conversation text size or rewriting

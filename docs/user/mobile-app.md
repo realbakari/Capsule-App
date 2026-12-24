@@ -97,6 +97,8 @@ skips animated panel changes.
   **Show full message**.
 - **Files in replies.** When a reply names a file in code, such as
   `src/app.ts:42`, tap it to open the file, at that line when it names one.
+- **Charts and mockups.** Tap a chart to read the values there, or the table
+  button for every number. A mockup is a still page, with scripts and links off.
 - **Jump back down.** When you scroll up, a button takes you to the end. It
   says **Approval waiting** or **Question waiting** when that's what's down
   there.

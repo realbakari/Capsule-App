@@ -87,3 +87,5 @@ export * from "./mcp.js";
 export * from "./automations.js";
 export * from "./status-line.js";
 export * from "./plugin.js";
+export * from "./chart-spec.js";
+export * from "./visual-replies.js";

@@ -64,6 +64,8 @@ export interface StandingInstructions {
   personal?: string;
   profile?: { name: string; instructions: string };
   skills?: Array<{ name: string; content: string }>;
+  /** What a reply can show besides text. */
+  visuals?: string;
 }
 
 export const STANDING_OPEN = "<capsule-standing-instructions>";
@@ -80,6 +82,7 @@ export function standingPreamble(parts: StandingInstructions): string | undefine
   if (parts.personal?.trim()) sections.push(`## Personal instructions\n${parts.personal.trim()}`);
   if (parts.profile?.instructions.trim()) sections.push(`## Profile: ${parts.profile.name}\n${parts.profile.instructions.trim()}`);
   for (const skill of parts.skills ?? []) if (skill.content.trim()) sections.push(`## Skill: ${skill.name}\n${skill.content.trim()}`);
+  if (parts.visuals?.trim()) sections.push(`## Charts, diagrams and mockups\n${parts.visuals.trim()}`);
   if (!sections.length) return undefined;
   return [
     STANDING_OPEN,
@@ -88,4 +91,11 @@ export function standingPreamble(parts: StandingInstructions): string | undefine
     sections.join("\n\n"),
     STANDING_CLOSE,
   ].join("\n");
+}
+
+/** The message alone: what the person wrote, without the block sent before it. */
+export function withoutStanding(text: string): string {
+  if (!text.startsWith(STANDING_OPEN)) return text;
+  const end = text.indexOf(STANDING_CLOSE);
+  return end < 0 ? text : text.slice(end + STANDING_CLOSE.length).trimStart();
 }

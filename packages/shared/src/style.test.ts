@@ -1,3 +1,4 @@
+import { withoutStanding } from "./style.js";
 import { describe, expect, it } from "vitest";
 import { parseStyleFile, standingPreamble, styleForOutputDetail, STANDING_CLOSE, STANDING_OPEN } from "./style.js";
 
@@ -26,4 +27,10 @@ describe("response styles", () => {
   it("sends nothing for Standard with no other part", () => {
     expect(standingPreamble({ style: { name: "Standard", body: "" } })).toBeUndefined();
   });
+});
+
+it("gives back the person's message without the block sent before it", () => {
+  const block = standingPreamble({ visuals: "Use `chart`." })!;
+  expect(withoutStanding(`${block}\n\nFix the parser`)).toBe("Fix the parser");
+  expect(withoutStanding("Fix the parser")).toBe("Fix the parser");
 });

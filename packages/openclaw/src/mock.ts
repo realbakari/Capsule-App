@@ -4,6 +4,7 @@ import {
   createId,
   goalCommand,
   nowIso,
+  withoutStanding,
   type Agent,
   type AgentMessage,
   type AgentRuntime,
@@ -20,6 +21,7 @@ import {
   type Unsubscribe,
 } from "@capsule/shared";
 import { FilesystemAdapter } from "@capsule/filesystem";
+import { MOCK_VISUAL_REPLY } from "./mock-visual.js";
 import { DEFAULT_GATEWAY_HOST, DEFAULT_GATEWAY_PORT, DEFAULT_GATEWAY_URL } from "./discovery.js";
 
 const MOCK_PLAN_STEPS = [
@@ -112,7 +114,9 @@ export class MockAgentRuntime implements AgentRuntime {
   }
 
   async sendMessage(input: AgentMessage): Promise<Run> {
-    const scenario = this.detectScenario(input.content);
+    // The scenario is in the person's words, never in the instructions sent before them.
+    const prompt = withoutStanding(input.content);
+    const scenario = this.detectScenario(prompt);
     const timestamp = nowIso();
     const run: Run = {
       id: createId("run"),
@@ -121,7 +125,7 @@ export class MockAgentRuntime implements AgentRuntime {
       agentId: input.agentId ?? "general",
       skillId: input.skillId,
       status: scenario === "approval_required" ? "approval_required" : "running",
-      prompt: input.content,
+      prompt,
       createdAt: timestamp,
       updatedAt: timestamp,
     };
@@ -184,6 +188,7 @@ export class MockAgentRuntime implements AgentRuntime {
     if (lower.includes("[buzz]")) return "buzz_message";
     if (lower.includes("[tool]")) return "tool_failure";
     if (lower.includes("[work]")) return "tool_run";
+    if (lower.includes("[visual]")) return "visual_reply";
     if (lower.includes("[question]")) return "agent_question";
     return this.scenario;
   }
@@ -310,6 +315,8 @@ export class MockAgentRuntime implements AgentRuntime {
     }
 
     if (scenario === "goal") { await this.simulateGoal(run); return; }
+
+    if (scenario === "visual_reply") { await this.finishSuccess(run.id, MOCK_VISUAL_REPLY); return; }
 
     if (scenario === "tool_run") {
       await this.simulateToolRun(run.id);

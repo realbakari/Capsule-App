@@ -950,14 +950,18 @@ permission, workspace and model through the same fields the composer sets,
 so either route starts with them; the model reaches the spawn through
 `modelOverride`. On the first turn that reaches the agent (no earlier run
 has a contract), `firstTurnStanding` adds the labelled standing block
-(style, personal instructions, the profile's body and skills) to the
+(style, personal instructions, the profile's body and skills, and how to
+write a chart or mockup while `visualReplies` is on) to the
 runtime prompt, which both routes send unchanged, and sets the profile's
 effort, and a coding agent's mode such as `plan`, through the agent's
 reported `thought_level`, `mode` or `permissions` controls. Those are
 direct-only; on the Gateway the `standing.instructions` run event names what
 was not applied. The standing block is still sent once: a compaction is now
 recorded where the route reports one, but nothing re-sends the block after it
-(the seam is `firstTurnStanding`).
+(the seam is `firstTurnStanding`). A first message that is the agent's own
+command (`/compact`, `/init`, a Claude goal) goes alone, since an agent reads a
+command only at the start of a message; the block goes with the next message.
+The profile's effort and mode still apply on that first turn.
 
 ## Permission rules and hooks on both routes
 
