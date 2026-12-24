@@ -37,13 +37,15 @@ export async function runCommitControlRegressions(host: HTMLElement) {
   const previous = (window as unknown as { testWorkspace?: Record<string, unknown> }).testWorkspace;
   const calls: Array<[string, ...unknown[]]> = [];
   let confirm: ConfirmState | undefined;
+  let notice: string | undefined;
+  let pushWorks = true;
   const workspace = (git: GitStatus) => ({
     api: { isDesktop: true }, git, notice: undefined, project: { id: "p" }, session: { id: "s", title: "Rate limit" },
     settings: { branchPrefix: "capsule" },
     setConfirm: (value?: ConfirmState) => { confirm = value; },
-    gitFetch: async () => { calls.push(["fetch"]); },
+    gitFetch: async () => { calls.push(["fetch"]); }, gitFailure: (prefix = "") => `${prefix}The remote refused it.`, setNotice: (value?: string) => { notice = value; },
     gitCommit: async (message: string, scope?: GitCommitScope) => { calls.push(["commit", message, scope]); return true; },
-    gitPush: async (options?: { toDefaultBranch?: boolean }) => { calls.push(["push", options?.toDefaultBranch ?? false]); return true; },
+    gitPush: async (options?: { toDefaultBranch?: boolean }) => { calls.push(["push", options?.toDefaultBranch ?? false]); return pushWorks; },
     gitPull: async (mode?: string) => { calls.push(["pull", mode]); return true; },
     gitCreateBranch: async (name: string) => { calls.push(["branch", name]); return true; },
     gitCreatePullRequest: async () => { calls.push(["pr"]); return true; },
@@ -85,6 +87,29 @@ export async function runCommitControlRegressions(host: HTMLElement) {
     menuButton("Commit 1 file")!.click();
     await until(() => calls.some(([name]) => name === "commit"));
     assert(JSON.stringify(calls.find(([name]) => name === "commit")![2]) === JSON.stringify({ paths: ["src/a.ts"] }), "Unticked file was committed");
+    root.unmount();
+
+    // Committed, then the push fails: the message is used up, and the reason says the commit was made.
+    calls.length = 0;
+    pushWorks = false;
+    root = await show(base);
+    assert(document.querySelector<HTMLTextAreaElement>(".commit-menu textarea")!.value === "", "A committed message came back");
+    typeInto(".commit-menu textarea", "Kept in the folder");
+    await until(() => !menuButton("Commit and push")?.disabled);
+    root.unmount();
+    root = await show({ ...base, changed: 4 });
+    assert(document.querySelector<HTMLTextAreaElement>(".commit-menu textarea")!.value === "Kept in the folder", "Closing the menu lost the message being written");
+    menuButton("Commit and push")!.click();
+    await until(() => notice);
+    assert(notice === "Your commit is saved here, but it was not pushed. The remote refused it.", `A failed push said ${notice}`);
+    await until(() => document.querySelector<HTMLTextAreaElement>(".commit-menu textarea")!.value === "");
+    pushWorks = true;
+    root.unmount();
+
+    // An unresolved merge cannot be committed, and says what to do.
+    root = await show({ ...base, files: [{ path: "src/a.ts", code: "UU" }, { path: "src/b.ts", code: "M " }] });
+    assert(document.querySelector(".commit-menu")?.textContent?.includes("Resolve the conflicts in 1 file, then stage it to commit."), "An unresolved merge is not explained");
+    assert(menuButton("Commit and push")!.disabled, "An unresolved merge can be committed");
     root.unmount();
 
     // Behind: Pull is offered and Push is held back with the reason.

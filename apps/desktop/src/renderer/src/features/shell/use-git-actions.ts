@@ -13,7 +13,7 @@ const direct: GitRunner = (work) => work();
  * on a new branch named from it. Every surface that pushes goes through here.
  */
 export function useGitActions() {
-  const { git, settings, session, setConfirm, gitCommit, gitPush, gitCreateBranch, gitCreatePullRequest } = useWorkspace();
+  const { git, settings, session, setConfirm, gitCommit, gitPush, gitFailure, gitCreateBranch, gitCreatePullRequest, setNotice } = useWorkspace();
 
   async function onBranch(target: Target, work: (toDefaultBranch: boolean) => Promise<boolean>): Promise<boolean> {
     if (typeof target === "object" && !await gitCreateBranch(target.branch)) return false;
@@ -59,9 +59,15 @@ export function useGitActions() {
   return {
     push: (run: GitRunner = direct) =>
       guard("push", undefined, (target) => onBranch(target, (toDefaultBranch) => gitPush({ toDefaultBranch })), run),
-    commitAndPush: (message: string, scope: GitCommitScope, run: GitRunner = direct) =>
-      guard("commit", message, (target) => onBranch(target, async (toDefaultBranch) =>
-        await gitCommit(message, scope) && gitPush({ toDefaultBranch })), run),
+    /** `committed` runs once the commit is made, since a push that then fails has still used the message. */
+    commitAndPush: (message: string, scope: GitCommitScope, run: GitRunner = direct, committed?: () => void) =>
+      guard("commit", message, (target) => onBranch(target, async (toDefaultBranch) => {
+        if (!await gitCommit(message, scope)) return false;
+        committed?.();
+        if (await gitPush({ toDefaultBranch })) return true;
+        setNotice(gitFailure(`Your commit is saved here, but it was not pushed. `));
+        return false;
+      }), run),
     createPullRequest: (title?: string, run: GitRunner = direct) =>
       guard("pull-request", title, (target) => onBranch(target, () => gitCreatePullRequest(title ? { title } : undefined)), run),
   };

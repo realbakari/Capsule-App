@@ -3,7 +3,7 @@ import { DEFAULT_CAPSULE_SETTINGS, type GitPullRequest, type GitPullRequestDetai
 import { useWorkspace } from "../../lib/workspace";
 import { plural, pushBlocked, syncState } from "../../lib/git-plan";
 import { ArrowDownIcon, CloudUploadIcon, GitMergeIcon, GitPullRequestIcon } from "./icons";
-import { useGitActions } from "./use-git-actions";
+import { useGitActions, type GitRunner } from "./use-git-actions";
 
 const METHOD: Record<PrMergeMethod, { verb: string; label: string }> = {
   squash: { verb: "squashed into one commit", label: "Squash and merge" },
@@ -41,6 +41,11 @@ export function ReviewGitActions() {
   const blocked = sync ? pushBlocked(sync) : undefined;
   const desktop = api.isDesktop !== false;
   const [merging, setMerging] = useState<"asking" | "merging">();
+  const [working, setWorking] = useState<"pull" | "push" | "pull-request">();
+  const running = (kind: NonNullable<typeof working>): GitRunner => async (work) => {
+    setWorking(kind);
+    try { return await work(); } finally { setWorking(undefined); }
+  };
   // The question belongs to the pull request on screen when it was asked for.
   const url = git?.pullRequest?.url;
   const shownUrl = useRef<string>(undefined);
@@ -69,31 +74,31 @@ export function ReviewGitActions() {
   return (
     <div className="git-actions">
       {desktop && sync?.kind === "behind" ? (
-        <button className="chip" type="button" onClick={() => void gitPull("ff-only")}>
-          <ArrowDownIcon size={13} />Pull {sync.behind}
+        <button className="chip" type="button" disabled={Boolean(working)} onClick={() => void running("pull")(() => gitPull("ff-only"))}>
+          <ArrowDownIcon size={13} />{working === "pull" ? "Pulling…" : `Pull ${sync.behind}`}
         </button>
       ) : null}
       {desktop && sync?.kind === "diverged" ? (
-        <button className="chip" type="button" title={`${sync.ahead} ahead of ${sync.upstream}, ${sync.behind} behind`} onClick={() => void gitPull("rebase")}>
-          <ArrowDownIcon size={13} />Rebase onto {sync.upstream}
+        <button className="chip" type="button" title={`${sync.ahead} ahead of ${sync.upstream}, ${sync.behind} behind`} disabled={Boolean(working)} onClick={() => void running("pull")(() => gitPull("rebase"))}>
+          <ArrowDownIcon size={13} />{working === "pull" ? "Rebasing…" : `Rebase onto ${sync.upstream}`}
         </button>
       ) : null}
-      <button className="chip" type="button" disabled={Boolean(blocked)} title={blocked} onClick={() => void actions.push()}>
-        <CloudUploadIcon size={13} />{sync?.kind === "publish" ? "Publish" : sync?.kind === "ahead" ? `Push ${plural(sync.ahead, "commit")}` : "Push"}
+      <button className="chip" type="button" disabled={Boolean(blocked) || Boolean(working)} title={blocked} onClick={() => void actions.push(running("push"))}>
+        <CloudUploadIcon size={13} />{working === "push" ? "Pushing…" : sync?.kind === "publish" ? "Publish" : sync?.kind === "ahead" ? `Push ${plural(sync.ahead, "commit")}` : "Push"}
       </button>
       {git?.pullRequest && git.pullRequest.state === "OPEN" ? (
-        <button className="chip" type="button" disabled={Boolean(merging)} title={git.pullRequest.title} onClick={() => void askToMerge(git.pullRequest!)}>
+        <button className="chip" type="button" disabled={Boolean(merging) || Boolean(working)} title={git.pullRequest.title} onClick={() => void askToMerge(git.pullRequest!)}>
           <GitMergeIcon size={13} />{merging === "merging" ? "Merging…" : `Merge #${git.pullRequest.number}`}
         </button>
       ) : (
         <button
           className="chip"
           type="button"
-          disabled={git?.ghAvailable === false}
+          disabled={git?.ghAvailable === false || Boolean(working)}
           title={git?.ghAvailable === false ? "The GitHub CLI (gh) is not installed or not signed in." : undefined}
-          onClick={() => void actions.createPullRequest()}
+          onClick={() => void actions.createPullRequest(undefined, running("pull-request"))}
         >
-          <GitPullRequestIcon size={13} />{settings?.prDraft ? "Draft PR" : "Pull request"}
+          <GitPullRequestIcon size={13} />{working === "pull-request" ? "Opening…" : settings?.prDraft ? "Draft PR" : "Pull request"}
         </button>
       )}
     </div>

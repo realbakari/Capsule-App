@@ -582,14 +582,22 @@ sending them to the agent;
 **Copy notes** copies them instead. These controls do not publish reviews or
 comments to GitHub. Use **Open on GitHub** to submit a review on GitHub.
 
+Review notes you have not sent are kept when you close the panel or restart Capsule. With the keyboard, `Tab`
+reaches the **+** once per block of changes, and `↑` and `↓` move it from line to line.
+
+Review reads the changes again when a turn ends and when you come back to the window. **Refresh diff** does it
+now. A file open in Files also follows the disk, unless you are editing it.
+
 Web links in conversation Markdown also open in the embedded browser. Use the
 browser toolbar's external-open action only when you want the system browser.
 The same panel still owns changed files, commits, push, and creating a draft or
 ready pull request for the current branch.
 
-The Review panel keeps your commit message if a commit fails. While a commit
+Each folder has one commit message, shared by the Review panel and the commit menu above the conversation.
+It is kept if you close either, and if a commit fails. If the commit works and the push does not, Capsule says
+the commit is saved here. While a merge has unresolved files, **Commit** says how many to resolve and stage first. While a commit
 is pending, the form prevents duplicate submissions. A successful commit clears
-the message; switching workspaces starts a separate draft. An empty message or
+the message; another folder has its own. An empty message or
 a clean working tree leaves **Commit** unavailable with an explanation.
 
 The pull request action menu can prepare a question, an explanation request or

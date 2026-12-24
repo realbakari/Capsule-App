@@ -61,6 +61,11 @@ export class FileSaveCoordinator {
     finally { this.inFlight = undefined; }
   }
 
+  /** Write now what was only waiting out its pause. A save that failed or met a conflict still waits for a decision. */
+  hurry(): void {
+    if (this.timer !== null) void this.flush();
+  }
+
   /** Stop scheduling, but never silently discard unsaved text. */
   dispose(): void {
     this.disposed = true;

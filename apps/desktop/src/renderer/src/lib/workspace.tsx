@@ -448,6 +448,12 @@ export interface WorkspaceValue {
   gitPull: (mode?: GitPullMode) => Promise<boolean>;
   /** A throttled background fetch; quiet whatever happens. */
   gitFetch: () => Promise<void>;
+  /** Read the status and every open diff again. */
+  reloadGit: () => Promise<void>;
+  /** Moves on whenever files may have changed on disk: a turn ended, a restore, or a refresh. */
+  fileRevision: number;
+  /** Why the last git action failed, with `prefix` ahead of it. Read it right after one returns false. */
+  gitFailure: (prefix?: string) => string | undefined;
   gitCreatePullRequest: (input?: { title?: string; body?: string; }) => Promise<boolean>;
   gitMergePullRequest: (shown?: Pick<NonNullable<GitStatus["pullRequest"]>, "url" | "headCommit">) => Promise<void>;
   gitMergePullRequestStack: (action: GitPullRequestStackAction) => Promise<boolean>;
@@ -1103,6 +1109,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     }
   }, [api, scope, projectId, sessionId, selectionExists]);
 
+  const [fileRevision, setFileRevision] = useState(0);
+  const reloadGit = useCallback(async () => {
+    setFileRevision((value) => value + 1);
+    await loadGit();
+  }, [loadGit]);
+
   /* Remote-tracking refs go stale between pushes; a quiet fetch keeps ahead and behind true. Desktop only: it writes refs. */
   const gitFetch = useCallback(async () => {
     if (!projectId || !selectionExists || api.isDesktop === false || !requests.isCurrent(scope)) return;
@@ -1251,8 +1263,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         ) {
           void refresh();
         }
-        if (command === "git-updated" && projectId) {
+        if ((command === "git-updated" || command === "files-updated") && projectId) {
           void loadGit();
+          setFileRevision((value) => value + 1);
         }
       }),
     ];
@@ -1400,10 +1413,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   useEffect(() => {
     if (!reviewShowing || !projectId || !selectionExists) return;
     void loadGit();
-    const onFocus = () => void loadGit();
+    const onFocus = () => void reloadGit();
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [reviewShowing, projectId, selectionExists, loadGit]);
+  }, [reviewShowing, projectId, selectionExists, loadGit, reloadGit]);
 
   useEffect(() => {
     if (!projectId || !selectionExists) {
@@ -2839,7 +2852,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     document.querySelector<HTMLTextAreaElement>(".composer textarea[aria-label='Message']")?.focus();
   }
 
+  const lastGitFailure = useRef<string | undefined>(undefined);
+  const gitFailure = useCallback((prefix = "") => lastGitFailure.current && `${prefix}${lastGitFailure.current}`, []);
+
   async function performGit(operation: () => Promise<GitStatus>): Promise<boolean> {
+    lastGitFailure.current = undefined;
     if (!requests.isCurrent(scope)) return false;
     const current = requests.capture("git");
     try {
@@ -2850,7 +2867,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       setNotice(undefined);
       return true;
     } catch (error) {
-      if (requests.isCurrent(scope)) setNotice(formatUserError(error));
+      lastGitFailure.current = formatUserError(error);
+      if (requests.isCurrent(scope)) setNotice(lastGitFailure.current);
       return false;
     }
   }
@@ -3356,6 +3374,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       gitPush,
       gitPull,
       gitFetch,
+      reloadGit,
+      fileRevision,
+      gitFailure,
       gitCreatePullRequest,
       gitMergePullRequest,
       gitMergePullRequestStack,

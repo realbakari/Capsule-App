@@ -40,13 +40,22 @@ export function pushBlocked(state: SyncState): string | undefined {
 /** What Commit takes: the staged index when there is one, else the files the user ticks. */
 export type CommitPlan =
   | { kind: "clean" }
+  /** Files a merge left unresolved. Git refuses any commit until each is staged as resolved. */
+  | { kind: "conflicts"; count: number; }
   | { kind: "staged"; count: number; }
   | { kind: "choose"; tracked: GitChange[]; untracked: GitChange[]; };
 
 const stagedCode = (code: string) => code[0] !== undefined && code[0] !== " " && code[0] !== "?";
 
+const UNMERGED = new Set(["DD", "AU", "UD", "UA", "DU", "AA", "UU"]);
+
+/** Why a commit cannot run while a merge is unresolved. */
+export const conflictsReason = (count: number) => `Resolve the conflicts in ${plural(count, "file")}, then stage ${count === 1 ? "it" : "them"} to commit.`;
+
 export function commitPlan(files: readonly GitChange[]): CommitPlan {
   if (files.length === 0) return { kind: "clean" };
+  const unmerged = files.filter((file) => UNMERGED.has(file.code)).length;
+  if (unmerged) return { kind: "conflicts", count: unmerged };
   const staged = files.filter((file) => stagedCode(file.code)).length;
   if (staged) return { kind: "staged", count: staged };
   return {

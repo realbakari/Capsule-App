@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { GitChange, GitCommitScope } from "@capsule/shared";
 import { formatUserError } from "../../lib/errors";
-import { commitPlan, plural } from "../../lib/git-plan";
+import { commitMessageUsed, setCommitMessage, useCommitMessage } from "../../lib/commit-draft";
+import { commitPlan, conflictsReason, plural } from "../../lib/git-plan";
 
 /**
  * Keep a failed commit recoverable. Mount with a workspace key so drafts never cross folders.
@@ -9,20 +10,25 @@ import { commitPlan, plural } from "../../lib/git-plan";
  * What is staged is what commits. With nothing staged, the files listed
  * above are the checklist: Commit takes all of them, and says so.
  */
-export function ReviewCommitForm({ files, onCommit, failure }: {
+export function ReviewCommitForm({ files, folder, onCommit, failure }: {
   files: readonly GitChange[];
   onCommit: (message: string, scope: GitCommitScope) => Promise<boolean>;
-  /** Why the last git action failed, shown after this form's own commit fails. */
-  failure?: string;
+  /** Whose message this is; the header's commit menu shows the same one. */
+  folder?: string;
+  /** Why the last git action failed, read after this form's own commit fails. */
+  failure?: () => string | undefined;
 }) {
-  const [message, setMessage] = useState("");
+  const own = useId();
+  const draft = folder ?? own;
+  const message = useCommitMessage(draft);
+  const setMessage = (value: string) => setCommitMessage(draft, value);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const pending = useRef(false);
   const plan = commitPlan(files);
   const scope: GitCommitScope | undefined = plan.kind === "staged" ? { staged: true }
     : plan.kind === "choose" ? { paths: files.map((file) => file.path) } : undefined;
-  const reason = !scope ? "The working tree is clean." : !message.trim() ? "Write a commit message first." : undefined;
+  const reason = plan.kind === "conflicts" ? conflictsReason(plan.count) : !scope ? "The working tree is clean." : !message.trim() ? "Write a commit message first." : undefined;
   const label = plan.kind === "staged" ? `Commit ${plan.count} staged` : plan.kind === "choose" ? `Commit all ${files.length}` : "Commit";
 
   async function commit() {
@@ -31,8 +37,9 @@ export function ReviewCommitForm({ files, onCommit, failure }: {
     setBusy(true);
     setError(undefined);
     try {
-      if (await onCommit(message.trim(), scope)) setMessage("");
-      else setError(failure ? `${failure}\nYour message has been kept.` : "Commit did not complete. Your message has been kept.");
+      if (await onCommit(message.trim(), scope)) { commitMessageUsed(draft, message); return; }
+      const why = failure?.();
+      setError(why ? `${why}\nYour message has been kept.` : "Commit did not complete. Your message has been kept.");
     } catch (thrown) {
       setError(formatUserError(thrown));
     } finally {

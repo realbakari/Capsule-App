@@ -20,7 +20,7 @@ import { useWorkspace } from "../../lib/workspace";
 import { DIFF_PAGE_FILES, DiffPager } from "../shell/DiffPager";
 import { FileDiff } from "../shell/FileDiff";
 import { fileRowAbsolutePath } from "../shell/file-row-actions";
-import { ChevronsDownUpIcon, ChevronsUpDownIcon, CopyIcon, ExternalLinkIcon, SearchIcon } from "../shell/icons";
+import { ChevronsDownUpIcon, ChevronsUpDownIcon, CopyIcon, ExternalLinkIcon, RefreshIcon, SearchIcon } from "../shell/icons";
 import { ReviewFileFinder } from "./ReviewFileFinder";
 import { ReviewViewMenu } from "./ReviewViewMenu";
 import { DraftNote, NotesTray, OmittedFiles, SavedNote } from "./ReviewNotes";
@@ -130,7 +130,7 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
   /** More buttons for a file's header, such as Stage and Discard. */
   headerTools?: (file: DiffFile) => ReactNode;
 }) {
-  const { api, git, gitApplyHunk, setConfirm, project, session, settings, setDraft, setNotice } = useWorkspace();
+  const { api, git, fileRevision, reloadGit, gitApplyHunk, setConfirm, project, session, settings, setDraft, setNotice } = useWorkspace();
   useReviewChoices();
   const hideTests = hidesTests(thread);
   const comments = useReviewComments(thread);
@@ -183,12 +183,13 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
     setReading((previous) => previous?.key === key ? previous : undefined);
     readScope(api, projectId, sessionId, selection, path, ignoreWhitespace).then(
       (value) => { if (current) { setReading({ key, value }); setProgress({}); } },
-      (error) => { if (current) setReading({ key, error: formatUserError(error) }); },
+      // The diff already on screen stays, with the reason above it.
+      (error) => { if (current) setReading((previous) => ({ key, value: previous?.key === key ? previous.value : undefined, error: formatUserError(error) })); },
     );
     return () => { current = false; };
     // `selection` and the rest are part of `key`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, key, reload, changes]);
+  }, [api, key, reload, changes, fileRevision]);
 
   const current = reading?.key === key ? reading : undefined;
   const files = current?.value?.files;
@@ -316,6 +317,7 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
               {allOpen ? <ChevronsDownUpIcon size={14} /> : <ChevronsUpDownIcon size={14} />}
             </button>
           ) : null}
+          <button type="button" className="icon-btn" aria-label="Refresh diff" title="Refresh diff" onClick={() => void reloadGit()}><RefreshIcon size={14} /></button>
           <ReviewViewMenu split={split} onSplit={setLayout} narrow={width < SPLIT_MIN_WIDTH} wrap={wrap} onWrap={setWrap}
             ignoreWhitespace={ignoreWhitespace} onIgnoreWhitespace={(value) => rememberIgnoreWhitespace(thread, value, settings?.diffIgnoreWhitespace ?? false)}
             tests={path ? 0 : tests} hideTests={hideTests} onHideTests={(value) => rememberHideTests(thread, value)} />
@@ -325,11 +327,12 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
       {readOnly && (scope === "uncommitted" || scope === "staged" || scope === "unstaged") ? <p className="faint review-diff-note">Keep and Reject are available on the host.</p> : null}
       {!readOnly && ignoreWhitespace && (scope === "uncommitted" || scope === "staged" || scope === "unstaged") ? <p className="faint review-diff-note">Whitespace is hidden. Turn off Ignore whitespace under View to keep or reject hunks.</p> : null}
       {(comments.length > 0 || drafts.length > 0) && !readOnly ? <NotesTray thread={thread} comments={comments} drafts={drafts} inDiff={inDiff} onSend={sendNotes} onDiscard={() => { clearReviewComments(thread); clearReviewDrafts(thread); }} /> : null}
+      {current?.error && current.value ? <p className="faint review-diff-note" role="alert">This diff may be out of date. {current.error}</p> : null}
       {!current ? (
         <div className="review-diff-loading" role="status" aria-label="Loading diff">
           {[52, 38, 64].map((size) => <span key={size} className="review-diff-skeleton" style={{ width: `${size}%` }} />)}
         </div>
-      ) : current.error ? (
+      ) : current.error && !current.value ? (
         <div className="review-diff-error" role="alert">
           <p>{current.error}</p>
           <button type="button" className="chip" onClick={() => setReload((value) => value + 1)}>Try again</button>
