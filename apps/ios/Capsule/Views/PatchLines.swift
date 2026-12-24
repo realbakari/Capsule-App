@@ -86,9 +86,9 @@ struct PatchLines: View {
                 .padding(.horizontal, 12)
                 .padding(.bottom, 6)
             }
-            let anchored = anchored
+            let anchored = anchored, gutter = gutterSample
             ForEach(Array(file.lines.enumerated()), id: \.element.id) { index, line in
-                row(index, line)
+                row(index, line, gutter: gutter)
                 ForEach(anchored[index] ?? []) { comment in
                     CommentCard(comment: comment, width: viewport) { notes?.remove(comment.id) }
                 }
@@ -104,7 +104,7 @@ struct PatchLines: View {
         .textSelection(.enabled)
     }
 
-    @ViewBuilder private func row(_ index: Int, _ line: UnifiedDiff.Line) -> some View {
+    @ViewBuilder private func row(_ index: Int, _ line: UnifiedDiff.Line, gutter: String) -> some View {
         switch line.kind {
         case .hunk:
             HunkSeparator(header: line.text, first: index == file.lines.firstIndex { $0.kind == .hunk })
@@ -115,10 +115,11 @@ struct PatchLines: View {
                 .padding(.leading, 12)
                 .padding(.vertical, 2)
         default:
-            DiffLineRow(line: line, gutter: gutterSample, wrap: wrap, language: language, key: file.path,
+            DiffLineRow(line: line, gutter: gutter, wrap: wrap, language: language, key: file.path,
                         selected: selection?.contains(index) == true)
                 .contentShape(.rect)
                 .onTapGesture { if ask != nil { tap(index) } }
+                .modifier(SelectableLine(enabled: ask != nil) { tap(index) })
         }
     }
 
@@ -129,7 +130,7 @@ struct PatchLines: View {
                     Image(systemName: "xmark").font(.footnote.weight(.bold)).frame(width: 34, height: 34)
                         .foregroundStyle(Color.textSecondary).background(Color.subtle, in: .circle)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ComposerButtonStyle())
                 .accessibilityLabel(Text("Clear selection"))
                 if notes != nil {
                     Button { commenting = selection } label: {
@@ -137,7 +138,7 @@ struct PatchLines: View {
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Color.textPrimary)
                             .padding(.horizontal, 14)
-                            .frame(height: 40)
+                            .frame(minHeight: 44)
                             .background(Color.subtle, in: .capsule)
                     }
                     .buttonStyle(.plain)
@@ -147,7 +148,8 @@ struct PatchLines: View {
                     self.selection = nil
                     Haptics.success()
                 } label: {
-                    Label(selection.count == 1 ? String(localized: "Ask about 1 line") : String(localized: "Ask about \(selection.count) lines"),
+                    let count = PatchLines.codeLines(file, selection).count
+                    Label(count == 1 ? String(localized: "Ask about 1 line") : String(localized: "Ask about \(count) lines"),
                           systemImage: "text.bubble")
                         .lineLimit(1)
                         .frame(maxWidth: .infinity)
@@ -168,16 +170,14 @@ struct PatchLines: View {
                 Spacer(minLength: 4)
                 Button { askHintSeen = true } label: {
                     Image(systemName: "xmark").font(.caption2.weight(.bold)).foregroundStyle(Color.textMuted)
-                        .frame(width: 28, height: 28).contentShape(.rect)
+                        .frame(width: 44, height: 44).contentShape(.rect)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text("Dismiss"))
             }
             .font(.footnote)
             .padding(.leading, 14)
-            .padding(.trailing, 6)
-            .padding(.vertical, 6)
-            .glassSurface(cornerRadius: 20)
+            .glassSurface(cornerRadius: 22)
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
             .transition(.opacity)
@@ -229,8 +229,10 @@ struct PatchLines: View {
 
     /// "`Sources/Forecast.swift` lines 12–18:" and the lines as a diff block.
     static func quote(_ file: UnifiedDiff.FilePatch, _ range: ClosedRange<Int>) -> String {
-        let lines = file.lines[range].filter { [.added, .removed, .context].contains($0.kind) }
-        let numbers = lines.compactMap { $0.newNumber ?? $0.oldNumber }
+        let lines = codeLines(file, range)
+        // One file's numbers, never a mix: the new one's, unless every line was removed.
+        let removed = lines.allSatisfy { $0.kind == .removed }
+        let numbers = lines.compactMap { removed ? $0.oldNumber : $0.newNumber }
         let where_: String = switch (numbers.min(), numbers.max()) {
         case let (low?, high?) where low == high: String(localized: "line \(low)")
         case let (low?, high?): String(localized: "lines \(low)–\(high)")
@@ -239,7 +241,27 @@ struct PatchLines: View {
         let body = lines.map { line in
             (line.kind == .added ? "+" : line.kind == .removed ? "-" : " ") + line.text
         }.joined(separator: "\n")
-        return "`\(file.path)` \(where_):\n```diff\n\(body)\n```\n"
+        // Longer than any run of backticks inside, or the code would end the block.
+        let longest = body.split { $0 != "`" }.map(\.count).max() ?? 0
+        let fence = String(repeating: "`", count: max(3, longest + 1))
+        return "`\(file.path)` \(where_):\n\(fence)diff\n\(body)\n\(fence)\n"
+    }
+}
+
+/// VoiceOver's version of tapping a line to select it.
+private struct SelectableLine: ViewModifier {
+    let enabled: Bool
+    let select: () -> Void
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint(Text("Selects the line, to ask about it or comment."))
+                .accessibilityAction { select() }
+        } else {
+            content
+        }
     }
 }
 
@@ -341,7 +363,7 @@ private struct DiffLineRow: View {
         }
     }
 
-    private var numberColor: Color { line.kind == .removed ? Color.failure.opacity(0.8) : Color.textTertiary }
+    private var numberColor: Color { line.kind == .removed ? Color.failure : Color.textTertiary }
 
     private var marker: String {
         switch line.kind {
@@ -394,10 +416,13 @@ private struct CommentCard: View {
             }
             Spacer(minLength: 4)
             Button(role: .destructive, action: remove) {
-                Image(systemName: "trash").font(.footnote).foregroundStyle(Color.textMuted).frame(width: 28, height: 28).contentShape(.rect)
+                Image(systemName: "trash").font(.footnote).foregroundStyle(Color.textMuted).frame(width: 44, height: 44).contentShape(.rect)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text("Delete comment"))
+            // The target is full size; the card keeps its height.
+            .padding(.vertical, -10)
+            .padding(.trailing, -10)
         }
         .padding(10)
         .background(Color.card, in: .rect(cornerRadius: 12, style: .continuous))
@@ -424,7 +449,7 @@ private struct CommentComposer: View {
                     Text(quote).font(.caption.monospaced()).foregroundStyle(Color.textSecondary).lineLimit(6)
                 }
                 Section {
-                    TextField("What should change here?", text: $text, axis: .vertical)
+                    TextField("What should change here?", text: $text, prompt: Text("What should change here?").foregroundStyle(Color.textTertiary), axis: .vertical)
                         .lineLimit(3...8)
                         .focused($focused)
                 } footer: {
@@ -443,5 +468,7 @@ private struct CommentComposer: View {
             .onAppear { focused = true }
         }
         .presentationDetents([.medium, .large])
+        // Dragged down by accident, it would take the comment with it. Cancel still does.
+        .interactiveDismissDisabled(!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 }

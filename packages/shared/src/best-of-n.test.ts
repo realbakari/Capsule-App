@@ -1,35 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aggregateLeaderboard, candidateOrdinal, candidatePhase, candidateTitle, keepBlocker, readStartBestOfN, type CandidateSummary, type ThreadGroup } from "./best-of-n.js";
-
-describe("the personal leaderboard", () => {
-  it("counts comparisons, keeps and thumbs per agent and model, best first", () => {
-    const rows = aggregateLeaderboard(
-      [
-        { harnessId: "codex", model: "", kept: true },
-        { harnessId: "claude", model: "opus", kept: false },
-        { harnessId: "codex", model: "", kept: false },
-        { harnessId: "claude", model: "sonnet", kept: true },
-        { harnessId: "claude", model: "opus", kept: false },
-      ],
-      [
-        { harnessId: "claude", model: "sonnet", value: 1 },
-        { harnessId: "claude", model: "sonnet", value: 1 },
-        { harnessId: "codex", model: "", value: -1 },
-        { harnessId: "grok", model: "", value: 1 },
-      ],
-    );
-    expect(rows).toEqual([
-      { harnessId: "claude", model: "sonnet", compared: 1, kept: 1, up: 2, down: 0 },
-      { harnessId: "codex", model: "", compared: 2, kept: 1, up: 0, down: 1 },
-      { harnessId: "grok", model: "", compared: 0, kept: 0, up: 1, down: 0 },
-      { harnessId: "claude", model: "opus", compared: 2, kept: 0, up: 0, down: 0 },
-    ]);
-  });
-
-  it("is empty with nothing compared or rated", () => {
-    expect(aggregateLeaderboard([], [])).toEqual([]);
-  });
-});
+import { candidateOrdinal, candidatePhase, candidateTitle, keepBlocker, readStartBestOfN, type CandidateSummary, type ThreadGroup } from "./best-of-n.js";
 
 describe("a start request from the renderer", () => {
   const valid = { projectId: "p", prompt: "Fix the bug", candidates: [{ harnessId: "codex" }, { harnessId: "claude", model: " opus " }] };
@@ -64,7 +34,7 @@ describe("a candidate's state", () => {
     expect(keepBlocker({ ...group, winnerSessionId: "a" }, done)).toBe("Already kept.");
     expect(keepBlocker(group, { ...done, run: { id: "r", status: "running", createdAt: "t" } })).toBe("Wait for this candidate to finish.");
     expect(keepBlocker(group, { ...done, diff: { files: [], added: 0, removed: 0 } })).toBe("This candidate changed no files.");
-    expect(keepBlocker(group, { ...done, archived: true, worktree: "set-aside" })).toBe("Restore this thread first.");
+    expect(keepBlocker(group, { ...done, archived: true, worktree: "set-aside" })).toBe("Restore this conversation first.");
   });
 
   it("titles a candidate after the prompt and its agent", () => {

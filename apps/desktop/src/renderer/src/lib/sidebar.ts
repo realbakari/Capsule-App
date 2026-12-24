@@ -1,5 +1,5 @@
 import { isInternalVerdict } from "./thread-error.js";
-import { threadShelf, type Run, type Session } from "@capsule/shared";
+import { threadShelf, type ApprovalRequest, type Run, type Session } from "@capsule/shared";
 
 export type SidebarGrouping = "project" | "status" | "recent" | "tag";
 export const SIDEBAR_GROUPING_KEY = "capsule.sidebarGrouping";
@@ -7,9 +7,9 @@ export const SIDEBAR_GROUPING_KEY = "capsule.sidebarGrouping";
 export function readSidebarGrouping(read: () => string | null): SidebarGrouping {
   try {
     const stored = read();
-    return stored === "status" || stored === "recent" || stored === "tag" ? stored : "project";
+    return stored === "status" || stored === "project" || stored === "tag" ? stored : "recent";
   }
-  catch { return "project"; }
+  catch { return "recent"; }
 }
 
 /** Folded projects and each project's "Show more" depth, kept across launches. */
@@ -113,6 +113,11 @@ export const STATUS_THREAD_PREVIEW = 20;
 /** Shelves stay folded until opened; the selected thread is the one exception. */
 export const SHELF_GROUPS: ReadonlySet<SidebarStatusGroupId> = new Set(["snoozed", "settled"]);
 
+/** A list cut to its first rows still shows the open thread, wherever it falls. */
+export function previewThreads<T extends { id: string }>(threads: readonly T[], limit: number, selectedId?: string): T[] {
+  return threads.filter((thread, index) => index < limit || thread.id === selectedId);
+}
+
 export function visibleStatusThreads(group: SidebarStatusGroup, expanded: boolean, selectedId?: string): Session[] {
   if (expanded || group.id === "attention" || group.id === "working") return group.threads;
   if (SHELF_GROUPS.has(group.id)) return group.threads.filter((session) => session.id === selectedId);
@@ -133,18 +138,6 @@ export function resolveProjectThreadKind(kinds: readonly SidebarThreadKind[]): S
 /** In-flight ACP only. `waiting` is an idle persistent session, not work. */
 export function isWorkingHarnessState(state: string | undefined): boolean {
   return state === "running" || state === "spawning";
-}
-
-export function latestRunForSession<T extends { sessionId: string; createdAt: string }>(
-  runs: readonly T[],
-  sessionId: string,
-): T | undefined {
-  let latest: T | undefined;
-  for (const run of runs) {
-    if (run.sessionId !== sessionId) continue;
-    if (!latest || run.createdAt > latest.createdAt) latest = run;
-  }
-  return latest;
 }
 
 export function resolveSidebarThreadKind(input: {
@@ -181,7 +174,7 @@ export function compactRelativeTime(iso: string, now = Date.now()): string {
   const then = Date.parse(iso);
   if (!Number.isFinite(then)) return "";
   const seconds = Math.max(0, Math.floor((now - then) / 1000));
-  if (seconds < 45) return "now";
+  if (seconds < 60) return "now";
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return `${minutes}m`;
   const hours = Math.floor(minutes / 60);
@@ -218,6 +211,8 @@ export function splitProjectThreads<T extends { pinned?: boolean; settledAt?: st
   live: T[];
   rest: T[];
   hidden: number;
+  /** How many of those the next "Show more" reveals. */
+  nextReveal: number;
   /** Threads the person called done, newest first; a shelf, folded by default. */
   shelvedSettled: T[];
   /** Threads hidden until a time, soonest wake first. */
@@ -248,6 +243,7 @@ export function splitProjectThreads<T extends { pinned?: boolean; settledAt?: st
     live,
     rest,
     hidden: settled.length - rest.length,
+    nextReveal: settled.slice(preview, preview + SETTLED_THREAD_PREVIEW).filter((thread) => !rest.includes(thread)).length,
     shelvedSettled,
     shelvedSnoozed,
   };
@@ -275,4 +271,36 @@ export function restoredPinOrder(before: readonly string[], pinnedNow: readonly 
     return index < 0 ? before.length + (item.pinOrder ?? Number.MAX_SAFE_INTEGER) : index;
   };
   return [...pinnedNow].sort((a, b) => rank(a) - rank(b)).map((item) => item.id);
+}
+
+/**
+ * A project's whole pinned order after dragging one pinned thread onto
+ * another. The engine takes only a complete order, so this starts from every
+ * pinned thread the project has, including those a search, a tag, a shelf or
+ * the archive keeps off screen. Undefined when nothing moves.
+ */
+export function movePinned(
+  sessions: readonly Pick<Session, "id" | "projectId" | "pinned" | "pinOrder">[],
+  projectId: string,
+  sourceId: string,
+  targetId: string,
+): string[] | undefined {
+  const order = sessions.filter((session) => session.projectId === projectId && session.pinned)
+    .sort((a, b) => (a.pinOrder ?? Number.MAX_SAFE_INTEGER) - (b.pinOrder ?? Number.MAX_SAFE_INTEGER)).map((session) => session.id);
+  const from = order.indexOf(sourceId);
+  const to = order.indexOf(targetId);
+  if (from < 0 || to < 0 || from === to) return undefined;
+  order.splice(from, 1);
+  order.splice(to, 0, sourceId);
+  return order;
+}
+
+/** The conversation whose unanswered request has waited longest, among those still listed. */
+export function oldestWaitingSession(
+  approvals: readonly Pick<ApprovalRequest, "sessionId" | "status" | "createdAt">[],
+  sessions: readonly Pick<Session, "id">[],
+): string | undefined {
+  const listed = new Set(sessions.map((session) => session.id));
+  return approvals.filter((item) => item.status === "pending" && item.sessionId && listed.has(item.sessionId))
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0]?.sessionId;
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FollowUpPrompt, Run } from "@capsule/shared";
-import { AUTO_RESUME_LIMIT, FollowUpService, type FollowUpHost } from "./follow-up-service.js";
+import { AUTO_RESUME_LIMIT, FollowUpService, SEND_ATTEMPT_LIMIT, type FollowUpHost } from "./follow-up-service.js";
 
 function harness(options: { autoResume?: boolean } = {}) {
   const store = new Map<string, string>();
@@ -209,5 +209,99 @@ describe("a conversation that cannot start a turn", () => {
     expect(sent).toEqual(["after login"]);
     expect(service.get("s1").blocked).toBeUndefined();
     service.stop();
+  });
+});
+
+const ended = (id: string, status: Run["status"], error?: string) => ({ ...failedRun(id, error ?? ""), status }) as Run;
+
+describe("a queued prompt that cannot go", () => {
+  it("is tried a few times, then waits for the person with its text and the reason", async () => {
+    const { service, sent, fail } = harness();
+    service.apply("s1", { type: "add", prompt: { content: "one", attachments: [] } });
+    fail("The Gateway refused the send");
+    for (let index = 0; index < SEND_ATTEMPT_LIMIT; index += 1) {
+      expect(service.get("s1").held).toBeUndefined();
+      await service.drain("s1");
+    }
+    expect(service.get("s1")).toMatchObject({ queue: [{ content: "one" }], held: expect.stringContaining("refused the send") });
+    fail(undefined);
+    await service.drain("s1");
+    expect(sent).toEqual([]);
+    service.apply("s1", { type: "release" });
+    await service.drain("s1");
+    expect(sent).toHaveLength(1);
+  });
+
+  it("comes back once if Capsule quit before its turn was recorded, and not at all after", () => {
+    const { service, store } = harness();
+    const item = { id: "q1", content: "one", attachments: [], createdAt: "2026-11-13T10:00:00Z" };
+    store.set("followups-sending:s1", JSON.stringify(item));
+    store.set("followups:s1", JSON.stringify({ queue: [{ ...item, id: "q2", content: "two" }] }));
+    service.start();
+    expect(service.get("s1").queue.map((queued) => queued.content)).toEqual(["one", "two"]);
+    expect(store.has("followups-sending:s1")).toBe(false);
+    service.stop();
+    service.start();
+    expect(service.get("s1").queue).toHaveLength(2);
+    service.stop();
+  });
+});
+
+describe("what a turn's end does to the queue", () => {
+  it("drops a scheduled resume once the person has moved on", () => {
+    const { service, runs, advance, tick, sent } = harness();
+    const resume = { runId: "r1", prompt: "Finish the report", at: Date.parse("2026-11-13T10:05:00Z") };
+    service.apply("s1", { type: "schedule", resume });
+    service.runEnded(ended("r2", "completed"));
+    expect(service.get("s1").resume).toBeUndefined();
+
+    // A newer turn that is still running counts too.
+    service.apply("s1", { type: "schedule", resume });
+    runs.push(ended("r1", "failed"), ended("r3", "running"));
+    advance(10 * 60_000);
+    tick();
+    expect(service.get("s1")).toEqual({ queue: [] });
+    expect(sent).toEqual([]);
+  });
+
+  it("keeps a scheduled resume when the agent takes a turn of its own", () => {
+    const { service, sent, runs, advance, tick } = harness({ autoResume: true });
+    const limited = failedRun("r1", "Usage limit reached. Try again in 2 hours.");
+    runs.push(limited);
+    service.runEnded(limited);
+    const wake = { ...failedRun("r2", ""), prompt: "", status: "completed" } as Run;
+    runs.push(wake);
+    service.runEnded(wake);
+    const { resume } = service.get("s1");
+    expect(resume?.runId).toBe("r1");
+    // The reset is read off the real clock, the service runs on the fixture's.
+    advance(resume!.at - Date.parse("2026-11-13T10:00:00Z"));
+    tick();
+    expect(sent.map((item) => item.prompt.content)).toEqual(["Finish the report"]);
+  });
+
+  it("does not pause a queue the person resumed when the same turn is announced again", () => {
+    const { service } = harness();
+    for (const content of ["one", "two"]) service.apply("s1", { type: "add", prompt: { content, attachments: [] } });
+    const stopped = ended("r1", "cancelled");
+    service.runEnded(stopped);
+    expect(service.get("s1").held).toBeTruthy();
+    service.apply("s1", { type: "release" });
+    service.runEnded({ ...stopped, checkpointRef: "refs/x" } as Run);
+    expect(service.get("s1").held).toBeUndefined();
+  });
+
+  it("holds the queue behind a turn Capsule quit in, and lets its continuation go first", async () => {
+    const { service, sent } = harness();
+    service.apply("s1", { type: "add", prompt: { content: "next", attachments: [] } });
+    const cut = ended("r1", "cancelled");
+    service.interrupted(cut);
+    await service.drain("s1");
+    expect(sent).toEqual([]);
+    service.continueTurn("s1", { content: "again", attachments: [] }, "r1");
+    service.runEnded(cut);
+    await service.drain("s1");
+    expect(sent.map((item) => item.prompt.content)).toEqual(["again"]);
+    expect(service.get("s1")).toMatchObject({ queue: [{ content: "next" }], held: expect.stringContaining("quit") });
   });
 });

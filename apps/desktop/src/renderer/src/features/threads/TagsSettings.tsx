@@ -42,6 +42,7 @@ export function TagsSettings() {
                 <input autoFocus className="tags-settings-input" aria-label={`New name for ${tag}`} value={editing.value}
                   onChange={(event) => setEditing({ tag, value: event.target.value })}
                   onKeyDown={(event) => {
+                    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
                     if (event.key === "Enter") rename();
                     if (event.key === "Escape") setEditing(undefined);
                   }}

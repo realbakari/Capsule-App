@@ -1,3 +1,6 @@
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { mergePath, parseShellEnvironment, readLoginShellEnvironment } from "./shell-env.js";
@@ -40,6 +43,15 @@ describe("mergePath", () => {
 describe("readLoginShellEnvironment", () => {
   it("says nothing on Windows rather than running a POSIX shell", () => {
     expect(readLoginShellEnvironment({ platform: "win32" })).toEqual({});
+  });
+
+  it.skipIf(process.platform === "win32")("still finds PATH when an rc file prints something shaped like an assignment", () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "capsule-shell-"));
+    const shell = path.join(directory, "shell");
+    writeFileSync(shell, '#!/bin/sh\necho "THEME=dark"\nPATH=/fixture/bin:/usr/bin:/bin\nexport PATH\neval "$2"\n');
+    chmodSync(shell, 0o755);
+    try { expect(readLoginShellEnvironment({ shell, platform: "linux" }).PATH).toBe("/fixture/bin:/usr/bin:/bin"); }
+    finally { rmSync(directory, { recursive: true, force: true }); }
   });
 
   it("finds the PATH this machine's shell actually has", () => {

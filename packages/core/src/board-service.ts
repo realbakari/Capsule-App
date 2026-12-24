@@ -20,8 +20,10 @@ import { titleFromPrompt } from "@capsule/sessions";
  * starts what waits on it with the window closed, and a restart picks up
  * whatever was ready when the app quit.
  *
- * A card starts at most once: its pending prompt is cleared before it is sent,
- * and put back only when the send was refused before any turn was recorded.
+ * A card starts at most once: its pending prompt is cleared in the same write
+ * that puts its first turn on record. Quitting before that leaves a draft,
+ * quitting after it a started thread. While it is being sent it counts as
+ * started, so nothing edits or starts it a second time.
  */
 
 export interface BoardHost {
@@ -47,7 +49,7 @@ export class BoardService {
   constructor(private readonly host: BoardHost) {}
 
   /** Create a card. Reusable by anything that makes cards, not only the board UI. */
-  async createCard(input: CreateBoardCardInput, origin?: ThreadOrigin): Promise<Session> {
+  async createCard(input: CreateBoardCardInput, origin?: ThreadOrigin, permissionProfile?: CreateSessionInput["permissionProfile"]): Promise<Session> {
     for (const id of input.dependsOn) {
       if (!this.host.getSession(id)) throw new Error("A card this one depends on no longer exists.");
     }
@@ -56,6 +58,7 @@ export class BoardService {
       title: input.title ?? titleFromPrompt(input.prompt),
       ...(input.agentId ? { agentId: input.agentId } : {}),
       ...(input.workspaceMode ? { workspaceMode: input.workspaceMode } : {}),
+      ...(permissionProfile ? { permissionProfile } : {}),
     }, origin);
     const session: Session = {
       ...created,
@@ -158,17 +161,15 @@ export class BoardService {
     const pending = session?.pendingStart;
     if (!session || !pending) return;
     this.starting.add(sessionId);
-    // Cleared before sending, so a second trigger finds nothing left to start.
-    this.save({ ...session, pendingStart: undefined });
     try {
       await this.host.send(sessionId, pending.prompt);
     } catch (error) {
+      // Capsule quit under the send: what is saved already says whether it started.
+      if (this.stopped) throw error;
       const reason = error instanceof Error ? error.message : String(error);
       const current = this.host.getSession(sessionId);
-      // Refused before a turn was recorded: the card goes back to waiting, with why.
-      if (current && !current.pendingStart && !this.host.latestRuns().has(sessionId)) {
-        this.save({ ...current, pendingStart: { ...pending, error: reason } });
-      }
+      // Refused before a turn was recorded: the card keeps waiting, with why.
+      if (current?.pendingStart) this.save({ ...current, pendingStart: { ...current.pendingStart, error: reason } });
       this.host.log(`A board card could not start: ${reason}`);
       throw error;
     } finally {
@@ -177,7 +178,7 @@ export class BoardService {
   }
 
   private requireDraft(session: Session) {
-    if (!session.pendingStart) throw new Error("This card has already started.");
+    if (!session.pendingStart || this.starting.has(session.id)) throw new Error("This card has already started.");
     return session.pendingStart;
   }
 

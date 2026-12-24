@@ -1,3 +1,4 @@
+import { useOpened } from "../../lib/opened";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 /** About eight lines of a prompt: what a folded prompt shows. */
@@ -17,11 +18,11 @@ export function shouldFoldPrompt(contentHeight: number, foldedHeight: number): b
  * so the reply under it stays on screen. The measure runs on layout and on
  * resize; a prompt that fits never shows the control.
  */
-export function LongPrompt({ children }: { children: ReactNode }) {
+export function LongPrompt({ messageId, children }: { messageId: string; children: ReactNode }) {
   const frame = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const [tall, setTall] = useState(false);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useOpened(`prompt:${messageId}`);
   useLayoutEffect(() => {
     const node = box.current;
     if (!node) return undefined;

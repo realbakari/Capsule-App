@@ -65,13 +65,22 @@ struct LineCounts: View {
     let added: Int?
     let removed: Int?
 
+    /// "1 line added, 3 lines removed"
+    static func spoken(added: Int?, removed: Int?) -> String {
+        var parts: [String] = []
+        if let added { parts.append(added == 1 ? String(localized: "1 line added") : String(localized: "\(added) lines added")) }
+        if let removed { parts.append(removed == 1 ? String(localized: "1 line removed") : String(localized: "\(removed) lines removed")) }
+        return parts.joined(separator: ", ")
+    }
+
     var body: some View {
         HStack(spacing: 5) {
             if let added, added > 0 || (removed ?? 0) == 0 { Text(verbatim: "+\(added)").foregroundStyle(Color.success) }
             if let removed, removed > 0 { Text(verbatim: "−\(removed)").foregroundStyle(Color.failure) }
         }
         .font(.caption.monospacedDigit().weight(.medium))
-        .accessibilityHidden(true)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(Self.spoken(added: added, removed: removed)))
     }
 }
 
@@ -87,46 +96,49 @@ struct ChangedFileRow: View {
     let removed: Int?
     var detail: String? = nil
     var viewed = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var name: String { (path as NSString).lastPathComponent }
 
     var body: some View {
+        // At the largest text sizes the counts go under the name, which needs the whole width.
+        let large = typeSize.isAccessibilitySize
         HStack(spacing: 12) {
-            FileGlyph(path: path)
-                .opacity(viewed ? 0.55 : 1)
+            if !large { FileGlyph(path: path).opacity(viewed ? 0.55 : 1) }
             VStack(alignment: .leading, spacing: 1) {
                 Text(name)
                     .font(.body)
                     .strikethrough(status == .deleted, color: .textMuted)
                     .foregroundStyle(viewed || status == .deleted ? Color.textSecondary : Color.textPrimary)
-                    .lineLimit(1)
+                    .lineLimit(large ? 3 : 1)
                     .truncationMode(.middle)
                 if let detail, !detail.isEmpty {
                     Text(detail).font(.subheadline).foregroundStyle(Color.textMuted).lineLimit(1).truncationMode(.middle)
                 }
+                if large { HStack(spacing: 10) { facts } }
             }
             .layoutPriority(1)
-            Spacer(minLength: 8)
-            if viewed {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.footnote)
-                    .foregroundStyle(Color.textTertiary)
-                    .accessibilityHidden(true)
-            } else {
-                LineCounts(added: added, removed: removed)
-            }
-            if let status { StatusLetter(status: status) }
+            Spacer(minLength: large ? 0 : 8)
+            if !large { facts }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(accessibilityText))
+    }
+
+    @ViewBuilder private var facts: some View {
+        if viewed {
+            Image(systemName: "checkmark.circle.fill").font(.footnote).foregroundStyle(Color.textTertiary)
+        } else {
+            LineCounts(added: added, removed: removed)
+        }
+        if let status { StatusLetter(status: status) }
     }
 
     private var accessibilityText: String {
         var parts = [name]
         if let detail, !detail.isEmpty { parts.append(detail) }
         if let status { parts.append(status.spoken) }
-        if let added { parts.append(String(localized: "\(added) lines added")) }
-        if let removed { parts.append(String(localized: "\(removed) removed")) }
+        if added != nil || removed != nil { parts.append(LineCounts.spoken(added: added, removed: removed)) }
         if viewed { parts.append(String(localized: "viewed")) }
         return parts.joined(separator: ", ")
     }

@@ -1,5 +1,8 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { probeMcpServer } from "./mcp-probe.js";
 
@@ -49,4 +52,41 @@ it("names the status when an HTTP server refuses", async () => {
 it("gives up on a silent server after its timeout", async () => {
   const result = await probeMcpServer({ command: process.execPath, args: ["-e", "setInterval(() => {}, 1000)"] }, { cwd: process.cwd(), env: process.env, timeoutMs: 300 });
   expect(result).toMatchObject({ ok: false, error: "No answer within 1 second." });
+});
+
+it("reports a server that closes its input after initialize instead of raising in the main process", async () => {
+  // The fixture stays alive with its input closed, so the next request meets a broken pipe.
+  const script = `
+    process.stdin.once("data", () => {
+      require("node:fs").closeSync(0);
+      process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: 1, result: {} }) + "\\n");
+    });
+    setInterval(() => {}, 1000);`;
+  const result = await probeMcpServer({ command: process.execPath, args: ["-e", script] }, { cwd: process.cwd(), env: process.env, timeoutMs: 5_000 });
+  expect(result).toMatchObject({ ok: false, error: "The server closed its input before listing its tools." });
+});
+
+it("ignores output that is JSON but not a message", async () => {
+  const script = `
+    console.log("null"); console.log("7"); console.log('"ready"');
+    require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+      const { id, method } = JSON.parse(line);
+      if (method === "initialize") console.log(JSON.stringify({ jsonrpc: "2.0", id, result: {} }));
+      if (method === "tools/list") console.log(JSON.stringify({ jsonrpc: "2.0", id, result: { tools: [null, { name: "query" }] } }));
+    });`;
+  const result = await probeMcpServer({ command: process.execPath, args: ["-e", script] }, { cwd: process.cwd(), env: process.env, timeoutMs: 5_000 });
+  expect(result).toMatchObject({ ok: true, tools: ["query"] });
+});
+
+it("starts a server with a relative folder inside the project, as a conversation does", async () => {
+  const project = mkdtempSync(path.join(tmpdir(), "capsule-mcp-"));
+  closers.push(() => rmSync(project, { recursive: true, force: true }));
+  mkdirSync(path.join(project, "tools"));
+  const script = `
+    require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+      const { id } = JSON.parse(line);
+      if (id) console.log(JSON.stringify({ jsonrpc: "2.0", id, result: { tools: [{ name: process.cwd() }] } }));
+    });`;
+  const result = await probeMcpServer({ command: process.execPath, args: ["-e", script], cwd: "tools" }, { cwd: project, env: process.env, timeoutMs: 5_000 });
+  expect(result).toMatchObject({ ok: true, tools: [realpathSync(path.join(project, "tools"))] });
 });

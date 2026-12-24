@@ -35,7 +35,7 @@ export async function runSurfaceRegressions(theme: "dark" | "light" | "system") 
     }
     if (dialog.background !== popup.background || dialog.text !== popup.text) throw new Error(`${theme}: dialog does not follow the popup theme`);
     const light = theme === "light" || (theme === "system" && matchMedia("(prefers-color-scheme: light)").matches);
-    if (light && (dialog.background !== "rgb(255, 255, 255)" || dialog.text !== "rgb(22, 22, 20)")) throw new Error(`Light dialog has unreadable colours: ${JSON.stringify(dialog)}; theme=${element.dataset.theme}; inline=${element.style.cssText}`);
+    if (light && (dialog.background !== "rgb(255, 255, 255)" || dialog.text !== "rgb(31, 30, 28)")) throw new Error(`Light dialog has unreadable colours: ${JSON.stringify(dialog)}; theme=${element.dataset.theme}; inline=${element.style.cssText}`);
     if (theme === "system") {
       element.dataset.theme = light ? "light" : "dark";
       if (JSON.stringify(surface(popovers[0]!)) !== JSON.stringify(popup)) throw new Error("System and explicit theme have different elevation");

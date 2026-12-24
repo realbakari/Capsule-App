@@ -7,7 +7,7 @@ const groups = {
   "Workspace": ["composer", "projects-and-previews", "organizing-conversations", "board", "best-of-n", "staying-on-top", "exporting-conversations"],
   "Review and test": ["review", "verification", "checkpoints", "simulator"],
   "Customize": ["skills", "profiles", "plugins", "themes", "hooks", "automations"],
-  "Connect": ["mobile-app", "reading-from-another-device", "companion", "channels"],
+  "Connect": ["mobile-app", "reading-from-another-device", "channels"],
   "Reference": ["keyboard-shortcuts", "commands", "settings-files", "project-file", "usage", "usage-reports", "compatibility", "diagnostics"],
 };
 const hrefFor = slug => slug === "quickstart" ? "/docs" : "/docs/" + slug;

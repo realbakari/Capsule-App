@@ -20,6 +20,8 @@ nonisolated enum ConnectionState: Equatable, Sendable {
     case connecting(attempt: Int)
     case ready(scopes: [String])
     case waiting(retryAt: Date, reason: String)
+    /// Something answered at the address with another certificate. Nothing was sent to it.
+    case untrusted
     case unauthorized
 }
 
@@ -47,8 +49,20 @@ nonisolated struct RemoteError: LocalizedError, Sendable {
     let message: String
     var errorDescription: String? { message }
 
-    static let disconnected = RemoteError(message: String(localized: "Lost the connection to your computer. Check the thread before trying again — the request may have gone through."))
+    static let disconnected = RemoteError(message: String(localized: "Lost the connection to your computer. Check the conversation before trying again — the request may have gone through."))
     static let notConnected = RemoteError(message: String(localized: "Not connected to your computer."))
+    /// No answer in time. A read can simply be repeated; a write may have been done all the same.
+    static func timedOut(_ channel: String) -> RemoteError {
+        switch channel {
+        case "sendMessage", "updateFollowUps":
+            RemoteError(message: String(localized: "Your computer didn't confirm the message in time. It may have arrived: check the conversation before sending it again."))
+        case "createSession", "resolveApproval", "answerAgentQuestion", "stopRun", "forceStopRun",
+             "renameSession", "archiveSession", "restoreSession", "pinSession", "setSessionTurnMode":
+            RemoteError(message: String(localized: "Your computer didn't confirm this in time. It may have gone through: check before trying again."))
+        default:
+            RemoteError(message: String(localized: "Your computer took too long to answer. Try again."))
+        }
+    }
     static let tooMany = RemoteError(message: String(localized: "Too many requests are waiting. Try again in a moment."))
 }
 
@@ -68,6 +82,7 @@ actor Connection {
     private var stopped = true
     private var isReady = false
     private var retryTask: Task<Void, Never>?
+    private var handshakeExpired = false
 
     init(host: PairedHost, token: String) {
         self.host = host
@@ -109,6 +124,13 @@ actor Connection {
         connect()
     }
 
+    /// The network changed or the app came back: a socket can look open long after it died.
+    /// Asks it at once, and starts over if there's no answer.
+    func checkNow() async {
+        if isReady, await ping(generation: generation, patience: .seconds(3)) { return }
+        reconnectNow()
+    }
+
     /// Skips the backoff, for when the network or the app just came back.
     func reconnectNow() {
         guard !stopped, !isReady else { return }
@@ -122,9 +144,12 @@ actor Connection {
         generation += 1
         let current = generation
         isReady = false
+        handshakeExpired = false
+        _ = trust.takeRefusal()
         continuation.yield(.state(.connecting(attempt: failures + 1)))
 
-        var request = URLRequest(url: host.socketURL)
+        guard let url = host.socketURL else { addressInvalid(); return }
+        var request = URLRequest(url: url)
         request.timeoutInterval = 15
         if let origin = host.originHeader { request.setValue(origin, forHTTPHeaderField: "origin") }
         let socket = session.webSocketTask(with: request)
@@ -133,6 +158,17 @@ actor Connection {
         socket.resume()
 
         Task { await self.handshake(socket, generation: current) }
+    }
+
+    /// A stored address that can't be one. Looking for the computer on the network, or
+    /// editing the address, can still fix it, so this waits instead of giving up.
+    private func addressInvalid() {
+        task = nil
+        failures += 1
+        let delay = 30.0
+        drop(error: RemoteError.notConnected, emit: .waiting(retryAt: .now + delay, reason: String(localized: "This computer's address isn't valid. Edit it in Settings.")))
+        continuation.yield(.unreachable)
+        scheduleRetry(after: delay)
     }
 
     private func handshake(_ socket: URLSessionWebSocketTask, generation current: Int) async {
@@ -154,6 +190,7 @@ actor Connection {
 
     private func handshakeTimedOut(_ socket: URLSessionWebSocketTask, generation current: Int) {
         guard current == generation, !isReady else { return }
+        handshakeExpired = true
         socket.cancel(with: .goingAway, reason: nil)
     }
 
@@ -251,13 +288,13 @@ actor Connection {
     }
 
     /// A ping that goes unanswered means the socket is dead even if iOS hasn't said so.
-    private func ping(generation current: Int) async -> Bool {
+    private func ping(generation current: Int, patience: Duration = .seconds(10)) async -> Bool {
         guard current == generation, isReady, let socket = task else { return false }
         let answered: Bool = await withCheckedContinuation { done in
             let once = Once()
             socket.sendPing { error in if once.claim() { done.resume(returning: error == nil) } }
             Task {
-                try? await Task.sleep(for: .seconds(10))
+                try? await Task.sleep(for: patience)
                 if once.claim() { done.resume(returning: false) }
             }
         }
@@ -280,13 +317,26 @@ actor Connection {
             return
         }
         guard !stopped else { drop(error: RemoteError.disconnected, emit: .idle); return }
+        if trust.takeRefusal() {
+            // Trying again there won't help, but the computer may be found at another address.
+            failures += 1
+            drop(error: RemoteError.disconnected, emit: .untrusted)
+            continuation.yield(.unreachable)
+            scheduleRetry(after: 30)
+            return
+        }
         let delay = Self.backoff(failures: failures)
         failures += 1
-        let reason = Self.describe(error, closeCode: socket.closeCode)
+        let reason = handshakeExpired ? String(localized: "Your computer didn't answer.") : Self.describe(error, closeCode: socket.closeCode)
         drop(error: RemoteError.disconnected, emit: .waiting(retryAt: .now + delay, reason: reason))
         if let url = error as? URLError, [.cannotConnectToHost, .cannotFindHost, .timedOut, .networkConnectionLost].contains(url.code) {
             continuation.yield(.unreachable)
         }
+        scheduleRetry(after: delay)
+    }
+
+    private func scheduleRetry(after delay: Double) {
+        retryTask?.cancel()
         retryTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled else { return }
@@ -313,14 +363,14 @@ actor Connection {
         return base * Double.random(in: 0.8...1.2)
     }
 
-    private static func describe(_ error: Error, closeCode: URLSessionWebSocketTask.CloseCode) -> String {
+    static func describe(_ error: Error, closeCode: URLSessionWebSocketTask.CloseCode) -> String {
         if closeCode.rawValue == 1013 { return String(localized: "This device fell behind; refreshing.") }
         if closeCode == .goingAway { return String(localized: "Your computer closed the connection.") }
         if let url = error as? URLError {
             switch url.code {
-            case .notConnectedToInternet, .networkConnectionLost: return String(localized: "No network connection.")
+            case .notConnectedToInternet: return String(localized: "No network connection.")
             case .cannotConnectToHost, .cannotFindHost, .timedOut: return String(localized: "Can't reach your computer.")
-            case .cancelled, .serverCertificateUntrusted, .secureConnectionFailed:
+            case .serverCertificateUntrusted, .serverCertificateHasUnknownRoot, .secureConnectionFailed:
                 return String(localized: "Couldn't verify your computer's identity.")
             default: break
             }
@@ -341,7 +391,7 @@ actor Connection {
         // A reply that never comes must not leave a spinner forever.
         Task { [weak self] in
             try? await Task.sleep(for: timeout)
-            await self?.expire(id: id)
+            await self?.expire(id: id, error: .timedOut(channel))
         }
         return try await withCheckedThrowingContinuation { waiter in
             pending[id] = waiter
@@ -355,8 +405,8 @@ actor Connection {
         }
     }
 
-    private func expire(id: Int) {
-        pending.removeValue(forKey: id)?.resume(throwing: RemoteError(message: String(localized: "Your computer took too long to answer. Try again.")))
+    private func expire(id: Int, error: RemoteError) {
+        pending.removeValue(forKey: id)?.resume(throwing: error)
     }
 
     private func failSend(id: Int, generation current: Int) {

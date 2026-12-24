@@ -76,5 +76,8 @@ describe("MockAgentRuntime", () => {
     });
     const event = await waitFor(runtime, run.id, "approval.requested");
     expect(event.data?.approval).toBeTruthy();
+    const other = await runtime.sendMessage({ sessionId: session.id, content: "[approval] `pnpm test`" });
+    const asked = await waitFor(runtime, other.id, "approval.requested");
+    expect(asked.data?.approval).toMatchObject({ target: "pnpm test", details: { kind: "execute", subject: { command: "pnpm test" } } });
   });
 });

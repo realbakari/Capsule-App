@@ -1,4 +1,8 @@
 import { execFile } from "node:child_process";
+import fs from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { git } from "./git-process.js";
 import { FILE_INDEX_TTL_MS, UNINDEXED_DIRECTORIES } from "./file-index.js";
 
 /*
@@ -41,4 +45,44 @@ export async function ignoredPaths(root: string, paths: readonly string[], now =
   if (cache.size > 500) cache.clear();
   cache.set(key, { ignored, at: now });
   return ignored;
+}
+
+/** Paths ignored under the rules on disk now, whether or not Git tracks them. Throws when Git cannot say. */
+export async function checkIgnored(root: string, paths: readonly string[], env: NodeJS.ProcessEnv = process.env): Promise<string[]> {
+  if (paths.length === 0) return [];
+  return new Promise((resolve, reject) => {
+    const child = execFile("git", ["check-ignore", "--no-index", "--stdin", "-z"],
+      { cwd: root, encoding: "utf8", timeout: 30_000, maxBuffer: 64 * 1024 * 1024, env: { ...env, GIT_OPTIONAL_LOCKS: "0" } },
+      (error, stdout, stderr) => {
+        // 1 means none of them is ignored.
+        if (error && error.code !== 1) return reject(new Error(stderr.trim() || "Could not read the ignore rules."));
+        resolve(stdout.split("\0").filter(Boolean));
+      });
+    // A child that exits early reports through the callback, not as an unhandled pipe error.
+    child.stdin?.on("error", () => undefined);
+    child.stdin?.end(paths.join("\0"));
+  });
+}
+
+/** The same question under the .gitignore files a tree holds, written to a scratch folder for Git to read. */
+export async function ignoredByTree(root: string, tree: string, paths: readonly string[]): Promise<string[]> {
+  if (paths.length === 0) return [];
+  const [listing, gitDir] = await Promise.all([
+    git(root, ["ls-tree", "-r", "-z", "--name-only", "--full-tree", tree]),
+    git(root, ["rev-parse", "--absolute-git-dir"]),
+  ]);
+  if (!listing.ok || !gitDir.ok) throw new Error(listing.stderr || gitDir.stderr || "Could not read the ignore rules.");
+  const scratch = await fs.mkdtemp(path.join(tmpdir(), "capsule-ignore-rules-"));
+  try {
+    for (const name of listing.stdout.split("\0")) {
+      if (name !== ".gitignore" && !name.endsWith("/.gitignore")) continue;
+      const rules = await git(root, ["cat-file", "blob", `${tree}:${name}`]);
+      if (!rules.ok) throw new Error(rules.stderr || "Could not read the ignore rules.");
+      await fs.mkdir(path.dirname(path.join(scratch, name)), { recursive: true });
+      await fs.writeFile(path.join(scratch, name), rules.stdout);
+    }
+    return await checkIgnored(scratch, paths, { ...process.env, GIT_DIR: gitDir.stdout.trim(), GIT_WORK_TREE: scratch });
+  } finally {
+    await fs.rm(scratch, { recursive: true, force: true }).catch(() => undefined);
+  }
 }

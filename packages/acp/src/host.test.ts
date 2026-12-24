@@ -295,6 +295,16 @@ it("offers MCP servers to a native session too, and releases them when it closes
   } finally { await host.closeAll(); }
 });
 
+it("reports the id a session has now, not the one it started with", async () => {
+  const agent = { sessionId: "before", running: true, on: () => () => undefined, start: async () => "before", close: async () => undefined };
+  const host = new DirectAcpHost(() => agent as never);
+  const { sessionKey } = await host.spawnAcpSession({ harnessId: "claude", cwd: process.cwd() });
+  agent.sessionId = "after";
+  expect(host.sessionId(sessionKey)).toBe("after");
+  expect(host.sessionId("direct:claude:unknown")).toBeUndefined();
+  await host.closeAll();
+});
+
 describe("signing an agent in through the host", () => {
   const report = {
     logout: true,
@@ -341,6 +351,59 @@ describe("signing an agent in through the host", () => {
     expect(await host.signInOptions("claude")).toEqual({ methods: [], canSignOut: false });
     await expect(host.authenticate("claude", "oauth")).rejects.toThrow("its own login command");
     expect(handshake).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
+  it("starts nothing for a sign-in cancelled while the one before it was still ending", async () => {
+    const { handshake } = fakeHandshake();
+    let ended!: () => void;
+    const ending = new Promise<void>((resolve) => { ended = resolve; });
+    const waiting = new Map<unknown, (error: Error) => void>();
+    vi.spyOn(DirectAcpSession.prototype, "authenticate").mockImplementation(function (this: DirectAcpSession) {
+      return new Promise<void>((_resolve, reject) => { waiting.set(this, reject); });
+    });
+    vi.spyOn(DirectAcpSession.prototype, "close").mockImplementation(async function (this: DirectAcpSession) {
+      const end = waiting.get(this);
+      if (end) { await ending; end(new Error("closed")); }
+    });
+    const host = new DirectAcpHost();
+    const first = expect(host.authenticate("gemini", "oauth")).rejects.toThrow("cancelled");
+    await vi.waitFor(() => expect(waiting.size).toBe(1));
+    const second = expect(host.authenticate("gemini", "oauth")).rejects.toThrow("cancelled");
+    await host.cancelSignIn("gemini");
+    let quit = false;
+    const closing = host.closeAll().then(() => { quit = true; });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(quit).toBe(false);
+    ended();
+    await Promise.all([first, second, closing]);
+    expect(handshake).toHaveBeenCalledTimes(1);
+    vi.restoreAllMocks();
+  });
+
+  it("ends a sign-in that was cancelled or asked for again, and never counts one against quick checks", async () => {
+    fakeHandshake();
+    const waiting = new Map<unknown, (error: Error) => void>();
+    vi.spyOn(DirectAcpSession.prototype, "authenticate").mockImplementation(function (this: DirectAcpSession) {
+      return new Promise<void>((_resolve, reject) => { waiting.set(this, reject); });
+    });
+    const close = vi.spyOn(DirectAcpSession.prototype, "close").mockImplementation(async function (this: DirectAcpSession) { waiting.get(this)?.(new Error("closed")); });
+    const host = new DirectAcpHost(undefined, (command) => `/opt/agents/${command}`);
+    const first = expect(host.authenticate("gemini", "oauth")).rejects.toThrow("Sign-in was cancelled.");
+    await vi.waitFor(() => expect(waiting.size).toBe(1));
+    const others = PRESET_HARNESSES.filter((item) => item.id !== "gemini" && !item.nativeCommand && (item.directCommand ?? item.acpxCommand)).slice(0, 4);
+    const pending = others.map((item) => expect(host.authenticate(item.id, "oauth")).rejects.toThrow("cancelled"));
+    await vi.waitFor(() => expect(waiting.size).toBe(1 + others.length));
+    expect((await host.signInOptions("gemini")).methods.length).toBeGreaterThan(0);
+
+    const second = expect(host.authenticate("gemini", "oauth")).rejects.toThrow("Sign-in was cancelled.");
+    await first;
+    await vi.waitFor(() => expect(waiting.size).toBe(2 + others.length));
+    await host.cancelSignIn("gemini");
+    await second;
+    await host.closeAll();
+    await Promise.all(pending);
+    expect(close).toHaveBeenCalled();
     vi.restoreAllMocks();
   });
 

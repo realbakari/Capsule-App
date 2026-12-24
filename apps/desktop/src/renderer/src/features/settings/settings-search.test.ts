@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { SETTINGS_SCHEMA } from "@capsule/shared";
+import { SETTINGS_SCHEMA, SETTINGS_SECTION_KEYS } from "@capsule/shared";
 import {
+  SECTIONS_WITH_DEFAULTS,
   SETTINGS_SEARCH_ITEMS,
   SETTINGS_SECTION_LABELS,
   searchSettings,
@@ -64,6 +65,10 @@ describe("searchSettings", () => {
 });
 
 describe("the catalog itself", () => {
+  it("offers a reset for exactly the sections that have settings to reset", () => {
+    expect([...SECTIONS_WITH_DEFAULTS].sort()).toEqual(Object.keys(SETTINGS_SECTION_KEYS).filter((section) => SETTINGS_SECTION_KEYS[section]!.length).sort());
+  });
+
   it("points every item at a real section", () => {
     for (const item of SETTINGS_SEARCH_ITEMS) {
       expect(SETTINGS_SECTION_LABELS[item.section], item.title).toBeDefined();
@@ -92,6 +97,7 @@ describe("the catalog against the panels", () => {
     "SettingsView.tsx",
     "ConfigurationSettings.tsx",
     "AppearanceSettings.tsx",
+    "../appearance/ThemePicker.tsx",
     "KeybindingsSettings.tsx",
     "SourceControlTools.tsx",
     "WorktreeStorage.tsx",
@@ -105,6 +111,7 @@ describe("the catalog against the panels", () => {
     "CommandsCard.tsx",
     "RuntimeModeRow.tsx",
     "../customization/ProfilesCard.tsx",
+    "../customization/PermissionRulesCard.tsx",
     "../customization/McpServersSettings.tsx",
     "../automations/AutomationsSettings.tsx",
     "../status-line/StatusLineSettings.tsx",
@@ -130,7 +137,7 @@ describe("the catalog against the panels", () => {
 
   it("finds the words people actually type", () => {
     expect(searchSettings("model").map((item) => item.title)).toContain("Default agent");
-    expect(searchSettings("terminal").map((item) => item.title)).toContain("Custom code font");
+    expect(searchSettings("terminal").map((item) => item.title)).toContain("Code font");
     expect(searchSettings("theme")[0]?.title).toBe("Theme");
   });
 

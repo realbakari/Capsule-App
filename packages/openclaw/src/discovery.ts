@@ -14,10 +14,24 @@ export interface GatewayEndpoint {
   source: "config" | "default" | "manual";
 }
 
-export function parseGatewayUrl(url: string): { host: string; port: number } {
-  const parsed = new URL(url.includes("://") ? url : `ws://${url}`);
-  const port = parsed.port ? Number(parsed.port) : DEFAULT_GATEWAY_PORT;
-  return { host: parsed.hostname || DEFAULT_GATEWAY_HOST, port };
+/*
+ * The address the client will really dial. A secure URL without a port means
+ * 443, as everywhere; a plain one means the Gateway's own port, since nobody
+ * serves a Gateway on 80 without saying so. URL drops a port that is the
+ * scheme's default, so an explicit :80 is read from the text.
+ */
+export function parseGatewayUrl(url: string): { host: string; port: number; url: string } {
+  const text = url.includes("://") ? url : `ws://${url}`;
+  const parsed = new URL(text);
+  const secure = parsed.protocol === "wss:" || parsed.protocol === "https:";
+  const authority = /^[^:]+:\/\/([^/?#]*)/u.exec(text)?.[1] ?? "";
+  const port = parsed.port ? Number(parsed.port) : secure ? 443 : /:80$/u.test(authority) ? 80 : DEFAULT_GATEWAY_PORT;
+  const host = parsed.hostname.replace(/^\[|\]$/gu, "") || DEFAULT_GATEWAY_HOST;
+  if (!secure && !parsed.port && port !== 80) {
+    parsed.port = String(port);
+    return { host, port, url: parsed.toString().replace(/\/$/u, "") };
+  }
+  return { host, port, url: text };
 }
 
 function openClawConfigPath(): string {
@@ -55,7 +69,7 @@ export function readOpenClawGatewayHint(): GatewayEndpoint | undefined {
     if (json.gateway?.remote?.url) {
       const parsed = parseGatewayUrl(json.gateway.remote.url);
       return {
-        url: json.gateway.remote.url,
+        url: parsed.url,
         host: parsed.host,
         port: parsed.port,
         source: "config",
@@ -88,7 +102,7 @@ export function defaultGatewayEndpoint(overrideUrl?: string): GatewayEndpoint {
   if (overrideUrl) {
     const parsed = parseGatewayUrl(overrideUrl);
     return {
-      url: overrideUrl.includes("://") ? overrideUrl : `ws://${overrideUrl}`,
+      url: parsed.url,
       host: parsed.host,
       port: parsed.port,
       source: "manual",

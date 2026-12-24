@@ -1,3 +1,5 @@
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, expect, it } from "vitest";
 import type { DirectAcpEvents } from "@capsule/acp";
@@ -189,4 +191,14 @@ it("puts the agent's questions to the person and returns the answers by id", asy
   });
   expect(await session.prompt("Set up storage")).toEqual({ stopReason: "end_turn" });
   expect(text.join("")).toBe("Using Postgres with 1 token");
+});
+
+it("names a missing working folder instead of blaming the installation", async () => {
+  const missing = path.join(tmpdir(), "capsule-codex-missing-folder", "gone");
+  const start = (command: string, cwd: string) => {
+    const session = new DirectCodexSession({ command, args: [fixture, "normal"], cwd, timeoutMs: 3000, env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } });
+    sessions.push(session); return session.start();
+  };
+  await expect(start(process.execPath, missing)).rejects.toThrow("folder is missing");
+  await expect(start(path.join(missing, "codex"), process.cwd())).rejects.toThrow("Could not start Codex");
 });

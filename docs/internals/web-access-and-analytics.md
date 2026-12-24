@@ -58,6 +58,21 @@ The `threadPresence` channel and every share-link channel are writes in the
 scope table, so neither kind of viewer can list other devices or links.
 `threadMarkdown` is a read: it is the thread a reader can already see.
 
+Turning access off forgets every pairing. `RemoteAccessLifecycle.follow` clears
+the stored phone sessions once the listener has stopped and before another can
+start, so off and on again loads none of them. Starting with access off and
+quitting are not that change and keep them. If the listener cannot stop, or the
+stored sessions cannot be cleared, the error shows in Settings, the next settings
+save retries, and no listener starts until the sessions are gone. Share grants are separate and stay until revoked or expired.
+
+Two kinds of event leave main. `EventFanout.broadcast` carries conversation
+news to the window and every subscriber. `EventFanout.toWindow` carries commands
+given on this computer (menu, tray, notification, `capsule://` link)
+and the agent browser's open and access requests. These never reach a paired
+device: it runs the same renderer and would act on them. `WindowCommands` holds
+one command until the workspace has painted, so it survives a closed window, a
+reload and a renderer crash.
+
 The browser bridge now maps wire event names (`capsule:event:message`) to the
 renderer's keys (`message`). Before this, paired browsers received no live
 events and relied on reconnect refreshes.

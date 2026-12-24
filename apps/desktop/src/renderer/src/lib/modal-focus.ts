@@ -1,10 +1,15 @@
 import { useEffect, useRef, type RefObject } from "react";
+import { captureOpener, floatingLayerAbove, returnFocus } from "./focus-return";
 
 const FOCUSABLE = 'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
+/** Open modals, the topmost last. Only that one answers the keyboard. */
+const stack: object[] = [];
+
 /**
  * A modal owns the keyboard while it is open: focus moves into it, Tab stays
- * inside it, Escape closes it, and focus goes back to whatever opened it.
+ * inside it, Escape closes it, and focus goes back to whatever opened it. A
+ * menu opened inside it, or a modal opened over it, gets Escape and Tab first.
  */
 export function useModalFocus(ref: RefObject<HTMLElement | null>, open: boolean, onClose: () => void, initial?: string): void {
   /* Held in a ref so an inline onClose does not re-run the effect and bounce focus. */
@@ -12,15 +17,21 @@ export function useModalFocus(ref: RefObject<HTMLElement | null>, open: boolean,
   close.current = onClose;
   useEffect(() => {
     if (!open) return;
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
     const node = ref.current;
+    const opener = captureOpener(node);
+    const entry = {};
+    stack.push(entry);
     const first = (initial && node?.querySelector<HTMLElement>(initial)) || node?.querySelector<HTMLElement>(FOCUSABLE);
     (first ?? node)?.focus();
     const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" && event.key !== "Tab") return;
+      /* Escape and Tab during composition belong to the input method. */
+      if (event.isComposing || event.keyCode === 229) return;
+      if (stack.at(-1) !== entry || floatingLayerAbove(ref.current)) return;
       /* A terminal inside the modal needs Tab and Escape for the program it runs. */
       if (event.target instanceof Element && event.target.closest("[data-keyboard-passthrough]")) return;
       if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close.current(); return; }
-      if (event.key !== "Tab" || !ref.current) return;
+      if (!ref.current) return;
       const controls = Array.from(ref.current.querySelectorAll<HTMLElement>(FOCUSABLE));
       if (!controls.length) { event.preventDefault(); return; }
       const inside = ref.current.contains(document.activeElement);
@@ -30,7 +41,8 @@ export function useModalFocus(ref: RefObject<HTMLElement | null>, open: boolean,
     document.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("keydown", onKey, true);
-      if (opener?.isConnected) opener.focus();
+      stack.splice(stack.indexOf(entry), 1);
+      returnFocus(opener, node);
     };
   }, [open, ref, initial]);
 }

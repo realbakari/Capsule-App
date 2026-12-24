@@ -111,22 +111,22 @@ export async function runWebAccessRegressions(host: HTMLElement) {
     await until(() => troubleshooting.textContent?.includes("Copied"), "Copy diagnostics did not confirm");
     assert(copied.includes("\"capsuleVersion\": \"9.9.9\"") && copied.includes("Removed 2 checkpoints") && copied.includes("rendererPerformance"), "Copied diagnostics missed the version, log or timings");
     const panes: string[] = [];
-    const voiceApi = { ...api, platform: "darwin", getPetVoiceStatus: async () => ({ inputAvailable: true, outputAvailable: true }),
+    const voiceApi = { ...api, platform: "darwin", getDictationStatus: async () => ({ available: true }),
       openDictationSettings: async (pane: string) => { panes.push(pane); } };
     window.testWorkspace = { api: voiceApi, keyBindings: [] };
     root.render(<VoiceSettings />); await settle();
     await until(() => host.querySelector(".voice-settings")?.textContent?.includes("Available on this Mac"), "Voice did not report speech recognition as available");
     Array.from(host.querySelectorAll<HTMLButtonElement>(".voice-settings button")).find((button) => button.textContent === "Microphone")!.click(); await settle();
     assert(panes.join() === "microphone", "Voice did not open the microphone privacy pane");
-    window.testWorkspace = { api: { ...voiceApi, getPetVoiceStatus: async () => ({ inputAvailable: false, outputAvailable: true, detail: "On-device English recognition is unavailable." }) }, keyBindings: [] };
+    window.testWorkspace = { api: { ...voiceApi, getDictationStatus: async () => ({ available: false, detail: "On-device speech recognition is unavailable." }) }, keyBindings: [] };
     root.render(null); await settle(); root.render(<VoiceSettings />); await settle();
-    await until(() => host.querySelector(".voice-settings")?.textContent?.includes("On-device English recognition is unavailable."), "Voice hid why speech recognition is unavailable");
+    await until(() => host.querySelector(".voice-settings")?.textContent?.includes("On-device speech recognition is unavailable."), "Voice hid why speech recognition is unavailable");
     window.testWorkspace = { api: { ...voiceApi, isDesktop: false, remoteMode: "control" }, keyBindings: [] };
     root.render(null); await settle(); root.render(<VoiceSettings />); await settle();
     assert(host.textContent?.includes("Dictation runs on the Mac") && !host.querySelector(".voice-settings button"), "A paired device was offered the host's privacy settings");
     window.testWorkspace = { api: { ...api, isDesktop: false, remoteMode: "control" } };
     root.render(<RemoteSessionBanner />); await settle();
-    assert(host.textContent?.includes("Conversation control") && host.textContent?.includes("New threads use Ask"), "Browser control permission is not visible");
+    assert(host.textContent?.includes("Conversation control") && host.textContent?.includes("New conversations use Ask"), "Browser control permission is not visible");
     root.render(<RemoteAccessSettings settings={DEFAULT_CAPSULE_SETTINGS} patch={patch} />); await settle();
     assert(host.textContent?.includes("Manage pairing") && !host.querySelector("select"), "Remote browser offered administrative pairing");
   } finally {

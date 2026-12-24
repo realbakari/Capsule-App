@@ -2,7 +2,9 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { summarise, type ProjectOfFolder, type UsageSummary } from "./aggregate.js";
+import { pipeline } from "node:stream";
+import zlib from "node:zlib";
+import { summarise, type ProjectOfFolder, type UsageSkipped, type UsageSummary } from "./aggregate.js";
 import {
   newCodexScanState,
   parseClaudeLine,
@@ -129,8 +131,13 @@ interface CachedFile {
   parsed: number;
   records: UsageRecord[];
   tailRecords: UsageRecord[];
+  /** Lines over the read budget, up to `parsed`, and whether the unfinished one after it is too. */
+  oversized: number;
+  tailOversized: boolean;
   state: CodexScanState;
 }
+
+type OnSkipped = (reason: UsageSkipped["reason"], count: number) => void;
 
 /*
  * Keyed by path, and appended to rather than rebuilt.
@@ -146,6 +153,8 @@ const fileCache = new Map<string, CachedFile>();
 const MAX_CACHED_FILES = 256;
 const MAX_CACHED_RECORDS = 200_000;
 const MAX_LINE_BYTES = 8 * 1024 * 1024;
+/** How Codex names a session it has compressed. */
+const COMPRESSED = ".jsonl.zst";
 
 function cacheFile(file: string, value: CachedFile): void {
   fileCache.delete(file);
@@ -168,6 +177,7 @@ async function transcriptFilesAsync(
   root: string,
   sinceMs: number | undefined,
   unavailable: () => void,
+  compressed = false,
   out: string[] = [],
 ): Promise<string[]> {
   let entries: fs.Dirent[];
@@ -182,10 +192,10 @@ async function transcriptFilesAsync(
   for (const entry of entries) {
     const full = path.join(root, entry.name);
     if (entry.isDirectory()) {
-      await transcriptFilesAsync(full, sinceMs, unavailable, out);
+      await transcriptFilesAsync(full, sinceMs, unavailable, compressed, out);
       continue;
     }
-    if (!entry.isFile() || !entry.name.endsWith(".jsonl")) continue;
+    if (!entry.isFile() || !(entry.name.endsWith(".jsonl") || (compressed && entry.name.endsWith(COMPRESSED)))) continue;
     if (sinceMs !== undefined) {
       try {
         if ((await fsp.stat(full)).mtimeMs < sinceMs) continue;
@@ -210,42 +220,61 @@ async function transcriptFilesAsync(
  * one line at a time however large the file is.
  *
  * Returns the records and the offset of the last complete line, so the next
- * scan resumes exactly where this one stopped rather than mid-line.
+ * scan resumes exactly where this one stopped rather than mid-line. A line over
+ * the budget is counted and passed over, so it cannot hide the lines after it.
  */
 async function parseFrom(
   file: string,
   from: number,
   parse: (line: string) => UsageRecord | undefined,
   expected: fs.Stats,
-): Promise<{ records: UsageRecord[]; parsed: number; tail: string; failed?: boolean }> {
+): Promise<{ records: UsageRecord[]; parsed: number; tail: string; oversized: number; tailOversized: boolean; failed?: boolean }> {
   const records: UsageRecord[] = [];
   let parsed = from;
+  let oversized = 0;
+  /** Bytes of the oversized line being passed over, or 0. */
+  let passing = 0;
   let handle: fsp.FileHandle | undefined;
   try {
     handle = await fsp.open(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
     const opened = await handle.stat();
     if (!opened.isFile()) throw new Error("Transcript is not a regular file.");
     if (opened.dev !== expected.dev || opened.ino !== expected.ino || opened.size < from) throw new Error("Transcript changed before it could be read. Retry the scan.");
-    const stream = handle.createReadStream({ start: from });
+    const source = handle.createReadStream({ start: from });
+    // Errors on either side reach the loop below; the callback only keeps them from being raised twice.
+    const stream: AsyncIterable<Buffer> = file.endsWith(COMPRESSED) ? pipeline(source, zlib.createZstdDecompress(), () => undefined) : source;
     let pending = Buffer.alloc(0);
     for await (const chunk of stream) {
-      const bytes = pending.length ? Buffer.concat([pending, chunk]) : chunk as Buffer;
+      let bytes = pending.length ? Buffer.concat([pending, chunk]) : chunk;
+      if (passing > 0) {
+        const newline = bytes.indexOf(10);
+        if (newline === -1) { passing += bytes.length; continue; }
+        parsed += passing + newline + 1;
+        passing = 0;
+        oversized += 1;
+        bytes = bytes.subarray(newline + 1);
+      }
       let start = 0;
       let end: number;
       while ((end = bytes.indexOf(10, start)) !== -1) {
-        if (end - start > MAX_LINE_BYTES) throw new Error("Transcript line exceeds the read budget.");
-        const record = parse(bytes.subarray(start, end).toString("utf8"));
-        if (record) records.push(record);
+        if (end - start > MAX_LINE_BYTES) oversized += 1;
+        else {
+          const record = parse(bytes.subarray(start, end).toString("utf8"));
+          if (record) records.push(record);
+        }
         parsed += end - start + 1; // Exact byte offsets, including CRLF and UTF-8.
         start = end + 1;
       }
       pending = Buffer.from(bytes.subarray(start));
-      if (pending.length > MAX_LINE_BYTES) throw new Error("Transcript line exceeds the read budget.");
+      if (pending.length > MAX_LINE_BYTES) {
+        passing = pending.length;
+        pending = Buffer.alloc(0);
+      }
     }
     // EOF is not a line boundary: the writer may still be writing this JSON.
-    return { records, parsed, tail: pending.toString("utf8") };
+    return { records, parsed, tail: pending.toString("utf8"), oversized, tailOversized: passing > 0 };
   } catch {
-    return { records, parsed, tail: "", failed: true };
+    return { records, parsed, tail: "", oversized, tailOversized: passing > 0, failed: true };
   } finally {
     await handle?.close().catch(() => undefined);
   }
@@ -255,6 +284,7 @@ async function recordsFor(
   file: string,
   provider: UsageProvider,
   unavailable: () => void,
+  skipped: OnSkipped,
 ): Promise<UsageRecord[]> {
   let stat: fs.Stats;
   try {
@@ -267,20 +297,24 @@ async function recordsFor(
   const cached = fileCache.get(cacheKey);
   const sameFile = cached && cached.dev === stat.dev && cached.ino === stat.ino;
   if (sameFile && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+    skipped("oversized-lines", cached.oversized + Number(cached.tailOversized));
     return cached.records.concat(cached.tailRecords);
   }
   /*
    * Resume where the last scan stopped, unless the file is now smaller than
    * what was read from it — rotated or rewritten, so the old records are no
-   * longer this file's and the whole thing is read again.
+   * longer this file's and the whole thing is read again. A compressed file
+   * has no line offsets to resume from.
    */
-  const from = sameFile && stat.size > cached.size ? cached.parsed : 0;
+  const from = sameFile && !file.endsWith(COMPRESSED) && stat.size > cached.size ? cached.parsed : 0;
   const previous = from > 0 && cached ? cached.records : [];
   const state = from > 0 && cached ? { ...cached.state } : newCodexScanState();
   const parse = (line: string, scanState = state) => provider === "claude" ? parseClaudeLine(line)
-    : parseCodexLine(line, path.basename(file, ".jsonl"), scanState);
-  const { records: added, parsed, tail, failed } = await parseFrom(file, from, parse, stat);
+    : parseCodexLine(line, sessionName(file), scanState);
+  const { records: added, parsed, tail, oversized: passed, tailOversized, failed } = await parseFrom(file, from, parse, stat);
   const records = previous.length === 0 ? added : previous.concat(added);
+  const oversized = (from > 0 && cached ? cached.oversized : 0) + passed;
+  skipped("oversized-lines", oversized + Number(tailOversized));
   // Valid unterminated JSON is visible, but stays provisional. Reparse it on
   // append without caching either its record or model context as committed.
   const tailRecord = tail ? parse(tail, { ...state }) : undefined;
@@ -289,14 +323,39 @@ async function recordsFor(
     unavailable();
     // Retry from a known complete read; don't cache a failed read as success.
     fileCache.delete(cacheKey);
-  } else cacheFile(cacheKey, { mtimeMs: stat.mtimeMs, size: stat.size, dev: stat.dev, ino: stat.ino, parsed, records, tailRecords, state });
+  } else cacheFile(cacheKey, { mtimeMs: stat.mtimeMs, size: stat.size, dev: stat.dev, ino: stat.ino, parsed, records, tailRecords, oversized, tailOversized, state });
   return records.concat(tailRecords);
+}
+
+/** Codex names the file after the session, compressed or not. */
+function sessionName(file: string): string {
+  return path.basename(file).replace(/\.jsonl(?:\.zst)?$/, "");
+}
+
+/**
+ * Codex's live sessions, then the ones it archived beside them. A session
+ * caught in two places, or both plain and compressed, is read once: plain and
+ * live first.
+ */
+async function codexFiles(root: string, sinceMs: number | undefined, unavailable: () => void): Promise<string[]> {
+  const live = await transcriptFilesAsync(root, sinceMs, unavailable, true);
+  const archived = await transcriptFilesAsync(path.join(path.dirname(root), "archived_sessions"), sinceMs, unavailable, true);
+  const plain = live.filter((file) => !file.endsWith(COMPRESSED));
+  const names = new Set(plain.map(sessionName));
+  const copies = [...archived.filter((file) => !file.endsWith(COMPRESSED)), ...live.concat(archived).filter((file) => file.endsWith(COMPRESSED))];
+  return plain.concat(copies.filter((file) => {
+    const name = sessionName(file);
+    if (names.has(name)) return false;
+    names.add(name);
+    return true;
+  }));
 }
 
 export async function collectUsageRecordsAsync(
   roots: UsageRoots,
   sinceMs?: number,
   onUnavailable: (provider: UsageProvider) => void = () => {},
+  onSkipped: (provider: UsageProvider, reason: UsageSkipped["reason"], count: number) => void = () => {},
 ): Promise<UsageRecord[]> {
   const records: UsageRecord[] = [];
   /*
@@ -311,10 +370,12 @@ export async function collectUsageRecordsAsync(
   const claudeUnavailable = () => onUnavailable("claude");
   const codexUnavailable = () => onUnavailable("codex");
   for (const file of await transcriptFilesAsync(roots.claude, sinceMs, claudeUnavailable)) {
-    append(await recordsFor(file, "claude", claudeUnavailable));
+    append(await recordsFor(file, "claude", claudeUnavailable, (reason, count) => onSkipped("claude", reason, count)));
   }
-  for (const file of await transcriptFilesAsync(roots.codex, sinceMs, codexUnavailable)) {
-    append(await recordsFor(file, "codex", codexUnavailable));
+  for (const file of await codexFiles(roots.codex, sinceMs, codexUnavailable)) {
+    // Node gained zstd in 22.15; the app's runtime has it, an older development one may not.
+    if (file.endsWith(COMPRESSED) && !zlib.createZstdDecompress) { onSkipped("codex", "compressed-files", 1); continue; }
+    append(await recordsFor(file, "codex", codexUnavailable, (reason, count) => onSkipped("codex", reason, count)));
   }
   return records;
 }
@@ -325,6 +386,13 @@ export async function readUsageSummaryAsync(
   projectOf?: ProjectOfFolder,
 ): Promise<UsageSummary> {
   const unavailable = new Set<UsageProvider>();
-  const records = await collectUsageRecordsAsync(roots, sinceMs, (provider) => unavailable.add(provider));
-  return { ...summarise(records, sinceMs, projectOf), unavailableSources: [...unavailable] };
+  const skipped: UsageSkipped[] = [];
+  const records = await collectUsageRecordsAsync(roots, sinceMs, (provider) => unavailable.add(provider), (provider, reason, count) => {
+    if (count === 0) return;
+    unavailable.add(provider);
+    const known = skipped.find((item) => item.provider === provider && item.reason === reason);
+    if (known) known.count += count;
+    else skipped.push({ provider, reason, count });
+  });
+  return { ...summarise(records, sinceMs, projectOf), unavailableSources: [...unavailable], skipped };
 }

@@ -12,11 +12,11 @@ install Xcode, download the iOS platform (with a button that copies
 `xcodebuild -downloadPlatform iOS`), and create a device. Each step ticks
 itself off as soon as it is done; there is nothing to reload.
 
-Click **Simulator** in the title bar, or pick **Open iOS Simulator** from the
-command palette. The title bar shows Simulator for an iPhone or iPad project
-(an Xcode project or workspace, a Swift package, or a React Native, Flutter
-or Expo app) and for a conversation with a simulator attached; for any other
-project it is under **More** (⋯). The device picker at the top lists every simulator
+Open the side panel and choose **Simulator**, or pick **Open iOS Simulator** from
+the command palette. The panel lists it for an iPhone or iPad project (an Xcode
+project or workspace, a Swift package, or a React Native, Flutter or Expo app)
+and for a conversation with a simulator attached; for any other project it is in
+the menu at the top of the panel. The device picker at the top lists every simulator
 Xcode knows about with its runtime and whether it is running.
 
 Inside the phone, select the device name to choose another simulator.

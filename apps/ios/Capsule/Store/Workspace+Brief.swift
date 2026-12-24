@@ -3,16 +3,17 @@ import Foundation
 /*
  * "While you were away": what happened since you last had the app open, in
  * one place, so coming back is reading a summary rather than opening every
- * thread. Each line is a turn that finished, failed or stopped, or one that
- * is waiting on you, with the first line of what the agent said.
+ * thread. Each line is a turn that finished, failed or stopped, with the
+ * first line of what the agent said. What waits on you isn't repeated here:
+ * it leads the list just below.
  */
 nonisolated struct Brief: Equatable, Sendable {
     nonisolated struct Item: Identifiable, Equatable, Sendable {
-        enum Outcome: Equatable, Sendable { case needsYou, finished, failed, stopped }
+        enum Outcome: Equatable, Sendable { case finished, failed, stopped }
         let threadID: String
         let title: String
         let outcome: Outcome
-        /// The agent's reply, first sentence, or the approval it's waiting on.
+        /// The first sentence of the agent's reply, or of the error.
         let line: String?
         let at: Date
         var id: String { threadID }
@@ -21,9 +22,16 @@ nonisolated struct Brief: Equatable, Sendable {
     let since: Date
     let items: [Item]
 
-    var needsYou: Int { items.filter { $0.outcome == .needsYou }.count }
     var finished: Int { items.filter { $0.outcome == .finished }.count }
     var failed: Int { items.filter { $0.outcome == .failed }.count }
+
+    /// "2 finished · 1 failed"
+    var summary: String? {
+        var parts: [String] = []
+        if finished > 0 { parts.append(String(localized: "\(finished) finished")) }
+        if failed > 0 { parts.append(String(localized: "\(failed) failed")) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
 
     /// The first sentence of a reply, without Markdown, short enough for one line.
     static func headline(_ markdown: String) -> String? {
@@ -74,31 +82,33 @@ extension Workspace {
         briefDismissed = true
     }
 
-    func brief(now: Date = .now) -> Brief? {
+    /// How a conversation's last turn ended, in one sentence: the agent's, or the error's.
+    func outcome(of thread: ChatThread) -> String? {
+        guard let run = latestRuns[thread.id], !run.status.isLive else { return nil }
+        let reply = { self.cachedReply(threadID: thread.id, runID: run.id).flatMap(Brief.headline) }
+        return [.failed, .blocked].contains(run.status) ? run.error.flatMap(Brief.headline) ?? reply() : reply()
+    }
+
+    func brief() -> Brief? {
         guard let since = awaySince, !briefDismissed else { return nil }
         var items: [Brief.Item] = []
         let open = Dictionary(uniqueKeysWithValues: threads.filter { !$0.isArchived }.map { ($0.id, $0) })
         for (threadID, run) in latestRuns {
             guard let thread = open[threadID] else { continue }
-            let title = thread.title.isEmpty ? String(localized: "Untitled thread") : thread.title
-            if let approval = pendingApprovals.first(where: { $0.runId == run.id }) {
-                let at = Timestamp.date(approval.createdAt) ?? now
-                items.append(.init(threadID: threadID, title: title, outcome: .needsYou, line: approval.headline, at: at))
-                continue
-            }
-            guard !run.status.isLive, let at = Timestamp.date(run.completedAt ?? run.updatedAt), at > since else { continue }
+            let title = thread.title.isEmpty ? String(localized: "Untitled conversation") : thread.title
+            guard !run.status.isLive, run.status != .unknown, !pendingApprovals.contains(where: { $0.runId == run.id }), let at = Timestamp.date(run.completedAt ?? run.updatedAt), at > since else { continue }
+            // What finished with the app open wasn't missed, and neither was what you've read since.
+            if let returned, returned > since, at > returned { continue }
+            if let seen = lastViewed[threadID], seen != Self.markedUnread, seen >= (run.completedAt ?? run.updatedAt) { continue }
             let outcome: Brief.Item.Outcome = switch run.status {
             case .completed: .finished
             case .cancelled: .stopped
             default: .failed
             }
-            let reply = cachedReply(threadID: threadID, runID: run.id).flatMap(Brief.headline)
-            let line = outcome == .failed ? (run.error.flatMap(Brief.headline) ?? reply) : reply
-            items.append(.init(threadID: threadID, title: title, outcome: outcome, line: line, at: at))
+            items.append(.init(threadID: threadID, title: title, outcome: outcome, line: self.outcome(of: thread), at: at))
         }
         guard !items.isEmpty else { return nil }
-        // What needs you first, then newest.
-        items.sort { ($0.outcome == .needsYou ? 0 : 1, -$0.at.timeIntervalSince1970) < ($1.outcome == .needsYou ? 0 : 1, -$1.at.timeIntervalSince1970) }
+        items.sort { $0.at > $1.at }
         return Brief(since: since, items: items)
     }
 }

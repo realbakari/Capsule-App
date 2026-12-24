@@ -2,11 +2,10 @@
 
 The board shows your conversations as cards in columns, so you can see what is
 waiting, what is working and what is finished at a glance. Every card is an
-ordinary conversation: open one and it is the same thread you would reach from
-the sidebar. Nothing on the board is kept anywhere else.
+ordinary conversation, the same one the sidebar opens. Nothing on the board is kept anywhere else.
 
-Open it from the sidebar's grouping menu (**Board**, next to By project, By
-status and Recent) or from the command palette (**Board**). It shows the
+Open it from the sidebar's grouping menu (**Board**, next to Recent, By
+project and By status) or from the command palette (**Board**). It shows the
 current project; switch to **All projects** in the board's top bar to see
 every project at once. Choosing a grouping in the sidebar menu returns to the
 conversation.

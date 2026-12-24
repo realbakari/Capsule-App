@@ -212,6 +212,16 @@ screen, an embedded page, text over an image). The shadcn-style tokens such as
 `--border` and `--muted` hold bare HSL channels and are only valid inside
 `hsl(var(--x))`; use `--border-color` and `--text-muted` as colours.
 
+Icons in the shell come in three sizes: 12px inside rows and chips, 14px in
+buttons and 16px in navigation. `icons.tsx` draws 12px ones with a heavier
+stroke (2.25) so they stay readable.
+
+Text has three levels: `--text`, `--text-muted` and `--text-faint`. With the
+default palettes even the faint one reaches 4.5:1 on the canvas, the sidebar,
+menus and sent messages, and on hovered and selected rows of the first two
+(`theme.test.ts`), so quieter text needs a lighter weight or smaller size, never
+opacity.
+
 Scales live in the same file: type (`--text-3xs` .625rem up to `--text-xl`,
 with `--text-ui` .875rem as the default for UI text and `--text-message`
 .875rem at line-height 1.625 for replies), corners (`--radius-xs`
@@ -224,12 +234,13 @@ popover and menu shares one surface rule at the top of `styles.css`, which the
 surface regression checks across themes; dialogs end on a footer band.
 
 Overlays enter with an ease-out fade from `--enter-scale` and never animate
-`all`. Dialogs grow from the middle of the window. Menus and popovers grow from
-their trigger: each placement path (`useAnchoredPopover`, `MenuSelect`,
-`HeaderPopover`, `ActionMenu`) writes `originToward(trigger, panel)` as an
-inline `transform-origin`, and a context menu grows from the pointer. Search
-palettes (`.palette`) open from the keyboard many times a day, so they and
-their backdrop appear without animation. Menu rows take `--radius-md` inside
+`all`. Dialogs grow from the middle of the window. Popovers grow from
+their trigger: each placement path (`useAnchoredPopover`, `HeaderPopover`)
+writes `originToward(trigger, panel)` as an inline `transform-origin`, over
+`--motion-instant`. Menus (`.menu-select-pop`, `.action-menu`) and search
+palettes (`.palette`) open many times a day, so they appear without animation.
+Every key cap shares one rule beside the menu rules in `styles.css`; menu rows
+print their shortcut as plain text. Menu rows take `--radius-md` inside
 a panel padded by 0.25rem, so a highlighted row sits concentric in the
 `--popover-radius` panel.
 
@@ -301,21 +312,25 @@ a newer one goes out, and closes one once every thread it names has
 `lastViewedAt` after it was sent. The menu bar menu is built as data by
 `trayMenuTemplate` (`main/tray-menu.ts`): a status line, up to eight waiting
 threads with project sublabels, New Conversation, Recent (six active threads by
-activity, minus those listed), Show Capsule, a Desktop Companion checkbox,
-Settings… and Quit Capsule; accelerators are shown, not registered. The Dock badge and the menu bar extra both
+activity, minus those listed), Show Capsule, Settings… and Quit Capsule;
+accelerators are shown, not registered. The Dock badge and the menu bar extra both
 read the latest run per thread (`listLatestRunStates`), so an old failed turn
 is not counted as waiting.
 
 The sidebar footer carries no update text. `UpdateButton` (in
 `features/shell/`) is one round icon button at the right end of the footer row,
-before the Gateway connection dot (not drawn in direct runtime mode, where
-agents run here and the optional Gateway's state is not theirs; the palette's
-**Connect Gateway** entry is left out there too), and `updateButtonView` in `lib/updates.ts` maps the
-merged update status to its glyph, action and tooltip: idle refresh (spins while
-checking or preparing a restart), download arrow with a dot (available), a
+drawn only while an update needs a decision or is on its way; idle, checking
+and development builds draw nothing. It stays mounted then, because the update
+toasts come from it, and Settings › About and the palette still check. The
+footer has no Gateway dot either: a healthy connection says nothing, and the
+titlebar shows its button when the connection drops (never in direct runtime
+mode, where the palette's **Connect Gateway** entry is left out too).
+`updateButtonView` in `lib/updates.ts` maps the
+merged update status to its glyph, action and tooltip: a spinning refresh while
+preparing a restart, download arrow with a dot (available), a
 progress ring (downloading), and a circular arrow with a check badge
 (downloaded). The available, downloading and downloaded states sit on a filled
-round surface. A failed background check returns to idle; a failed download or
+round surface. A failed background check draws nothing; a failed download or
 restart keeps its offer and says "Click to retry". Toasts come only from
 `updateOutcomeToast`, for a check, download or restart the user started (an
 error, or "You're up to date"), and from `updateDownloadedToast` when the status
@@ -333,9 +348,8 @@ install starts. `UpdateButton` shows `updateNotAppliedToast` once with
 About says the same; Retry checks and then downloads (`retryInstall` in
 `useUpdates`) before the usual restart offer. The restart confirm names the version. A development
 build is `development` on the merged status from the first read (main seeds
-`Updater` as unavailable when it cannot install): the button is
-`aria-disabled`, dimmed, and its tooltip reads "Updates unavailable" with the
-reason; About's button is disabled too. The button is not rendered on a paired
+`Updater` as unavailable when it cannot install): the button is not drawn;
+About's button is disabled and gives the reason. The button is not rendered on a paired
 device (`api.isDesktop === false`), since checking, downloading and installing
 are write channels that act on the host.
 
@@ -351,7 +365,7 @@ wrong position first.
 on a font size under 0.9rem or a corner radius of 4px or more written as a raw
 number, and on a declaration whose parentheses do not balance. It fails on a `var(--x)`
 that nothing defines and that has no fallback, on a channel token used as a
-colour, and on any rise in raw colour literals over the count recorded in
+colour, on `--focus-ring` used as part of another outline, and on any rise in raw colour literals over the count recorded in
 `scripts/css-colour-baseline.json`. After removing raw colours, run it with
 `--update` to lower the recorded count; it refuses to raise it.
 
@@ -395,7 +409,10 @@ attachment validation still receives the original native path.
 └─────────┘└────────────────────────────┴──────────────────────────────┘
 ```
 
-- Graphite and off-white. No purple. No app mark in the titlebar.
+- Graphite and off-white, both slightly warm: `#1A1917` and `#F8F7F4` by default.
+  A saved palette that still holds an earlier default moves to these
+  (`RETIRED_DEFAULTS`); a customised one is kept. No purple. No app mark in the
+  titlebar. Readable text is never under 11px (`--text-3xs`).
 - Surface steps are small. The dark palette lifts raised surfaces about 3% off
   the canvas (`appearanceCssVars` `elevatedMix`), borders are about 8% white,
   and `--bg-active` (pressed, selected) sits 3% above `--bg-hover`. Popovers
@@ -428,9 +445,23 @@ attachment validation still receives the original native path.
 
 - **Group conversations → Filter projects…** narrows every conversation grouping and message search to the selected projects. The filter stays in memory until cleared or the sidebar unmounts. Opening an excluded thread clears the filter. Board and global search keep their own scope. The project picker supports search, arrow keys, Enter and Escape.
 
-- **Group conversations** switches between project grouping (default) and status
+- **Recent** is the default list: one flat list across projects in two sizes.
+  What waits on you comes first, in one tray (`.sidebar-waiting`): each
+  conversation there (`.thread-ask`) has its title, what to look twice at, its
+  request or question in full up to eight lines, then its project, how many more
+  requests wait and the agent's mark. It only tells: answers stay on the card in
+  the conversation. Every other conversation is one line (`.thread-quiet`): its
+  project's mark, title, pull request, pin, agent's mark, and status or age, pinned first and
+  then by latest turn. The preview and the row's description name the project,
+  agent, branch, automation and why a turn failed. A comparison stays one row in
+  the quiet list even while a candidate waits. Hover actions take the status's
+  place. Work in flight or waiting on a decision stays in the
+  list whatever its shelf says; the rest of what is snoozed or settled waits in a
+  shelf below (`.sidebar-shelves`), and the **Projects** shelf keeps every
+  project's row, menu and new-conversation button within reach.
+- **Group conversations** switches between Recent, project, status and tag
   grouping. The validated, local-only `capsule.sidebarGrouping` preference falls
-  back to project grouping on invalid or denied storage. Status groups use the
+  back to Recent on invalid or denied storage. Status groups use the
   existing all-project latest-run summaries: Needs you, Working, Ready for review,
   Other conversations, then folded Snoozed and Settled shelves. Each active thread
   appears once, with project-name context. Completed with a result is
@@ -438,13 +469,19 @@ attachment validation still receives the original native path.
   uncapped; settled groups show 20 rows plus expansion, keeping selection visible.
   Pinned rows precede recency/ID ordering; drag reorder is project-mode only.
 
-- Four-column grid: chevron or indent, icon or pin, title, status. Hover actions
-  sit outside the grid. Project rows
+- Project rows are a four-column grid: chevron, icon, title, status. Thread rows
+  have three (`sidebar-rows.css`): one lead slot, title, status, so a title
+  starts under its project's icon and list labels, Show more, shelves and the
+  rename field line up with it (`--sidebar-title-inset`; a project's own rename
+  field uses `--sidebar-project-title-inset`). The lead slot holds the unread
+  dot, else the pin, else the worktree mark. A pinned row with news shows the
+  dot at rest and its Unpin button on hover or focus. A quiet row in Recent leads
+  with its project's mark and keeps the pin beside its status. Hover actions sit outside the grid. Project rows
   show a discovered or user-selected icon when one is available.
   The engine caches icon data for 60 seconds (missing icons for 5 seconds),
   bounded to 128 entries and 16 MiB. Changing a project's icon or root clears
   the cache, as does deleting a project. Warm workspace reads do not reopen icons.
-- Rows show the **project or thread name only**. Do not put folder paths under rows or in the titlebar.
+- Rows show the **project or thread name only**. A card adds its project and branch. Do not put folder paths under rows or in the titlebar.
 - Collapsed project status prioritizes waiting approvals, then working turns,
   then failures, independently of thread order. A collapsed project also shows
   how many conversations it hides (`.project-hidden-count`).
@@ -487,6 +524,14 @@ attachment validation still receives the original native path.
   opens its thread through `findInThread`, which selects it and opens
   `ThreadFind` seeded with the query. Find state carries the thread it belongs
   to, so selecting another thread closes it without an effect racing the seed.
+- Search with nothing found says so, and shows how many more matches a folded
+  project holds. The sidebar edge is a separator: drag it, or focus it and use
+  the arrow keys. The width is saved on release.
+- `F2` or a double-click on a project's row renames the project; a click on a
+  control inside the row does not.
+- Focus: a dialog or menu returns focus to what opened it
+  (`lib/focus-return.ts`). Escape closes only the top layer. Panel keys and
+  palette commands used from Settings or Board return to the conversation.
 - Rename: `F2` on a focused row, double-click, or the menu. Enter during IME
   composition (`isComposing` / key code 229) does not save. One save runs at a
   time; the field always closes and keyboard saves return focus to the row.
@@ -494,10 +539,10 @@ attachment validation still receives the original native path.
   notice and the old title stays. The titlebar field follows the same rules.
 - Unpinning (row glyph, menu or palette, all through `pinSession`) shows an
   **Unpinned** toast with Undo, which re-pins and restores the previous order
-  with `reorderPinnedSessions` (`restoredPinOrder`).
+  with `movePinnedSession` (`restoredPinOrder`).
 - The toolbar is one row: search, the **Group conversations** `MenuSelect`
   as an icon, Add project, and New conversation (a pen icon,
-  `NewConversationButton`). New conversation's context menu holds New temporary
+  `NewConversationButton`, whose tooltip is only its name and shortcut). New conversation's context menu holds New temporary
   conversation and From a GitHub issue…; the palette lists both too. A
   read-only viewer gets neither Add project nor New conversation.
 - Project rows keep their pull request, new conversation (pen,
@@ -506,8 +551,8 @@ attachment validation still receives the original native path.
   width, so only a pull request count, once read, holds space; hover or focus
   opens them side by side. They used to be three absolutely positioned buttons
   at the same spot, so `···` covered the other two.
-- Unpinned worktree threads show a small branch glyph in the pin slot with the
-  branch name in its tooltip.
+- Unpinned worktree threads without news show a small branch glyph in the lead
+  slot; the row's preview names the branch.
   Search and project rows are flat by default;
   the active thread has a muted background. Settled, unpinned threads have no glyph.
 - Hover or focus replaces the row's status column with at most one triage
@@ -520,7 +565,13 @@ attachment validation still receives the original native path.
   right-aligned in a fixed 1.75rem column so they end in one line. Snoozed and
   Settled shelf headers put their count and a chevron that turns when folded
   at the row's end, in the age column.
-  Delayed, portaled previews show full thread titles, project names, and recency;
+  Delayed, portaled previews show full thread titles, project names, and recency,
+  then one line each for what the row only marks or hides on hover: the agent,
+  Paused, Working, a question, an approval, Failed or the wake time, Unread,
+  Pinned, the worktree's branch and its pull request. The row's
+  `aria-description` carries the same facts. Marks that hide on hover have no
+  `title` of their own, and the preview closes while the pointer is on a control
+  inside the row, so one popup shows at a time;
   project previews show conversation counts and the working folder. Escape,
   scrolling, resizing, collapse, and menus dismiss previews.
 - Project mode includes six recent active conversations across projects, ordered
@@ -540,7 +591,7 @@ attachment validation still receives the original native path.
 - `···` opens an in-app **portaled** action menu (the sidebar `backdrop-filter` creates a stacking context that traps `position: fixed` descendants). Right-click uses the native Electron menu (`capsule:showContextMenu`).
 - Project menu: rename, new conversation, change folder, **add folder**, open folder, copy path, delete.
 - Thread menu: Mark unread / Mark as read, Settle / Return to active, Snooze… /
-  Wake now (desktop only), rename, pin, generate title, Copy branch name
+  Wake now (desktop only), rename, pin, Copy branch name
   (worktree threads), Keep / Tags… / Pause or Resume, open/copy folder when one
   exists, Apply to local checkout (the open worktree thread only), Export as
   Markdown…, Copy as Markdown, Share read-only link…, Hand off…, archive,
@@ -561,10 +612,11 @@ attachment validation still receives the original native path.
   `TurnTranscript` toggle: "Worked for {d}" or "You stopped after {d}", with the
   end time available on hover. Trailing tool updates after the final answer
   join this fold when no other messages or notes follow. Verification renders at the foot of that fold. No
-  details row follows a turn that answered; `RunSummary` "Turn details" stays
-  as its own row only for failed or blocked runs and runs that left no
-  assistant message. Live runs add details only when they have work beyond
-  inline tool rows. A request in the dock replaces the live clock until
+  details row follows a turn that answered. A turn that was stopped or ended
+  without a reply folds its work the same way, and with no work to fold it is one
+  line: "You stopped this turn." `RunSummary` "Turn details" stays as its own row
+  for failed or blocked runs, and completed ones that left neither work nor reply. Live runs add details only when they have work beyond
+  inline tool rows. A waiting request replaces the live clock until
   resolved, unless Stop needs to show recovery controls. `RunEventLog`
   ("What the agent reported") mounts only for a failed or blocked run; a turn
   that went fine has no event log in the transcript.
@@ -623,13 +675,15 @@ attachment validation still receives the original native path.
 - The folder-plus control adds a local project. The adjacent Git control opens
   repository cloning; clone is delegated to `git clone -- <url> <destination>`
   with no shell, and a project row is inserted only after it succeeds.
-- The titlebar carries the conversation's name (a menu), the panel icon bar,
+- The titlebar carries the project's mark and name, the conversation's name (a
+  menu), three controls (details, terminal, panel),
   and the connection dot only while the Gateway is down. It has no Stop: the
   composer's Stop button and Esc, the palette's **Stop the running turn** and
   the running turn in Conversation details cover it. Workspace controls live
   in **Conversation details** (`SessionDetails` in `SurfaceBar.tsx`): the
-  folder row with Reveal in Finder and Open in Terminal, the Open in split
-  button (see Open in below), the branch (`BranchRow`: a filterable menu of
+  folder row with Reveal in Finder, the Open in split
+  button (see Open in below; its list ends with Open in Terminal, the system's
+  terminal app, apart from the dock's toggle), the branch (`BranchRow`: a filterable menu of
   local branches, then `GitStatus.remoteBranches` under **Remote**, which
   `checkoutBranch` turns into a local tracking branch with `checkout --track`,
   and a **Create branch <prefixed name>** row through `gitCreateBranch`; a
@@ -782,38 +836,42 @@ write channels). The git work is in `@capsule/filesystem` `apply-to-local.ts`.
 
 ## Inspector
 
-The titlebar's `SurfaceBar` chooses what the panel shows, one surface at a
-time; there are no tabs. Left to right: **Conversation details** (a
+The titlebar's `SurfaceBar` holds the same three controls everywhere, as the words
+Details, Terminal and Panel, or as icons when the header is 44rem or narrower
+(their accessible names stay the same). Left to right: **Conversation details** (a
 `HeaderPopover`: folder and branch (a paired device also says it is reading
-this computer), context used once the agent reports it, changes with
-Review, and `BackgroundTasks`: the running turn and running project actions,
+this computer), context used once the agent reports it, changes, whose
+line counts are the button that opens Review, tags, and `BackgroundTasks`, left out when nothing runs or has finished: the running turn and running project actions,
 each with its elapsed time, a stop button, and, for actions, the last twelve
 lines of output when expanded; it polls action runs only while open), the **terminal** toggle for the bottom dock (left off a paired viewer, which has no shell), then
-**Review**, **Browser**, **Simulator** and **Files**, and **More** with
-**Agents**, **Compare** (a comparison thread only) and any surface the bar
-left out. Keep computer awake lives in Settings only. A control that cannot apply in the current state is not drawn on the
-bar: `Surface.inBar` is either always or a predicate over `SurfaceState`, and
-`onBar` also keeps the surface on show. **Review** leaves the bar for a
-folder known not to be a repository. **Simulator** (a Mac desktop only)
-shows when the folder looks like an app it can run (`looksLikeMobileApp`
-over the top-level names Files already lists: `*.xcodeproj`,
-`*.xcworkspace`, `Package.swift`, `project.yml`, `Podfile`, `ios`,
-`eas.json`) or a simulator is attached to the thread
-(`capsule.simulator.attached:<threadId>`); otherwise it is in More. Clicking
-the surface that is showing closes the panel. `surfaces.ts` is the one table
-of surfaces (label, icon, keymap command, bar or More, and `blockedBy`); a surface
-that cannot open is disabled with its reason as the tooltip. The workspace's
-`inspectorTab` is the only record of the surface; the panel derives it.
+**Toggle panel**. The panel shows one surface at a time; there are no tabs. Its
+header starts with **Switch panel**, a menu of every surface `offered` on this
+machine: Review, Browser, Simulator (a Mac desktop only), Files, Agents and
+Compare (a comparison thread only). The browser and simulator, which draw their
+own header controls, show it as an icon. Keep computer awake lives in Settings
+only. The empty panel lists only what `applies`: `Surface.inList` is either
+always or a predicate over `SurfaceState`. **Review** leaves the list for a
+folder known not to be a repository. **Simulator** joins it when the folder looks
+like an app it can run (`looksLikeMobileApp` over the top-level names Files
+already lists: `*.xcodeproj`, `*.xcworkspace`, `Package.swift`, `project.yml`,
+`Podfile`, `ios`, `eas.json`) or a simulator is attached to the thread
+(`capsule.simulator.attached:<threadId>`). `surfaces.ts` is the one table of
+surfaces (label, icon, keymap command and `blockedBy`); a surface that cannot
+open is disabled with its reason. The workspace's `inspectorTab` is the only
+record of the surface; the panel derives it.
 
 Each surface has one header row: its title (Files with the open path, Git with
 the branch, Browser with the URL, Agents) or its own controls, then
 the tree toggle for Files, maximize and close. A surface portals controls into
 that row through `InspectorHeadSlot`; the simulator puts its Edit / Device /
 View menus there. Opening the panel with no surface chosen (`⌘\` on a fresh
-window) shows the chooser cards under **Open a panel**. The chooser offers only
+window) shows the chooser under **Open a panel**: one centred column of at most
+20rem (`launcher.css`), 2rem rows of icon, name and key, with what the panel is
+for in the tooltip. A row that cannot open shows its reason in place of the
+key. The chooser offers only
 the surfaces that apply (`applies` in `surfaces.ts`): one the bar draws
 conditionally appears only when its condition holds, so a folder that is not a
-repository has no Review card, a web project no Simulator card, and Compare
+repository has no Review row, a web project no Simulator row, and Compare
 needs a comparison thread.
 - **Files** is a split: preview on the left, expandable tree on the right. Folders expand **in place**. There is no navigate-into-directory / `← ..` stack and no `dir` current-path state.
   Complete Markdown files open in `MarkdownBody`. The preview/source
@@ -903,32 +961,55 @@ needs a comparison thread.
   `fileKind(name).icon` (`lib/file-kind.ts`) and coloured with theme tokens
   (`--syntax-*`, `--yellow`, `--green`, `--red`, `--text-*`), so both themes
   follow. The same table keeps the two-character `label` used by inline file
-  chips. Arrow keys walk rows in DOM order (`walkTree`). Rows stay ordinary
-  tab stops; there is no roving `tabindex` or `role="tree"`.
+  chips. Arrow keys walk rows in DOM order (`walkTree`). The list is
+  a `role="tree"` with one Tab stop: the row last focused, else the open file,
+  else the first row, set on the nodes after each render so moving focus does
+  not redraw the tree. Down in the search field enters the list. A changed file
+  shows its status letter; a folder with changes inside shows only a dot
+  (`file-tree.css`).
 - **Review** opens with a scope bar: a select of **Uncommitted / Staged /
   Unstaged / Branch changes** or **Turn N · prompt excerpt** (turns of this
   thread with a `checkpointRef`, numbered among all the thread's runs, newest
-  first) and an **Ignore whitespace** toggle. Turn scope replaces the branch
+  first). Turn scope replaces the branch
   header, PR list, file list and commit form with a read-only banner whose
-  button returns to uncommitted changes; the breadcrumb shows "Turn N". The diff
-  below is `ReviewDiff`: every file, paged, with per-hunk actions where the
-  scope allows them, **Collapse/Expand all**, per-file **Viewed** checkboxes and
-  an "N of M viewed" count. Its bar totals the scope ("N files +A −D") and
-  holds **Unified / Split** and **Wrap**; the layout starts from
+  button returns to uncommitted changes; the breadcrumb shows "Turn N". The other
+  scopes read top to bottom: scope row, **Changed files (N)** (a `details` fold,
+  closed until opened), the diff, the pull request row, and `.review-foot`,
+  which holds the commit form and `ReviewGitActions` pinned to the pane's foot
+  (`review-panel.css`). A file is therefore listed once: its diff header carries
+  Copy path, Open in editor and, for Uncommitted and Unstaged on the host,
+  **Stage** (only while something in it is unstaged) and **Discard**, passed to
+  `ReviewDiff` as `headerTools`. The fold keeps the same two for files the diff
+  leaves out and for the other scopes. The diff
+  is `ReviewDiff`: every file, paged, with per-hunk actions where the
+  scope allows them and per-file **Viewed** checkboxes. One row
+  (`review-diff-bar`) totals the scope ("N files +A −D"), counts "N of M
+  viewed" and ends in **Jump to file** and **Collapse/Expand all** as labelled
+  icons and the **View** menu (`ReviewViewMenu`, a `HeaderPopover` of
+  checkboxes): **Side by side**, **Wrap long lines**, **Ignore whitespace** and,
+  when the diff has any, **Hide test files**. View shows a dot, and its
+  accessible name says what, while whitespace or tests are hidden. The pager
+  takes a row of its own past ten files. The layout starts from
   `settings.diffLayout` only when the pane is at least 640px wide
-  (`reviewSplit`), and a choice in the bar lasts while the pane is mounted.
+  (`reviewSplit`), and a choice in the menu lasts while the pane is mounted.
+  `PullRequestList` is a closed `details` row, **Open pull requests (N)**, that
+  stays as it was left for the window's life; search and sort appear only above
+  eight pull requests, a failed read and its **Retry** stay outside the fold,
+  and a folder without a GitHub remote says so on the row.
   File headers use `FileTypeIcon`, the same glyph as Files. Clicking a changed
   file narrows it to that file with an **All files** chip; each changed-file
   row shows `+added −removed` and one status letter from `changeStatus`
   (`??` reads as U, a conflict as !), with staged or not in its title. The
-  branch shows only in the panel breadcrumb; the action row under it
+  branch shows only in the panel breadcrumb; the action row in the foot
   (`ReviewGitActions`: Pull or Rebase onto when behind or diverged, Push /
-  Publish, Pull request / Merge PR) is left off a paired viewer. States: a skeleton
+  Publish, Pull request / **Merge #N**, which reads the pull request again and
+  confirms its base, method, checks and conflicts, then passes the `url` and
+  `headCommit` it asked about, so the host refuses if the branch moved) is left off a paired viewer. States: a skeleton
   while loading, an error sentence with **Try again**, "no earlier
   checkpoint" for a first turn, and empty per scope ("No uncommitted changes",
   "No changes besides whitespace", "This turn changed no files"). Turn scope's
-  read-only wording lives in its banner only; Branch and Commit keep their
-  own note. Branch and Commit add an **against** base select; files the read
+  read-only wording lives in its banner only; Branch and Commit say it in the
+  scope select's tooltip. Branch and Commit add an **against** base select; files the read
   left out are listed under "N files not shown" (see Review below).
 - **Review** is git status, stage / discard / commit, diff, push, open-PR
   discovery, and PR creation via local `git` + `gh` when present.
@@ -938,7 +1019,11 @@ needs a comparison thread.
   resets those paths to HEAD after a hook's `git add` reached only the
   temporary index, and unstages what it added if the commit fails. The header
   `CommitControl` uses `commitPlan`: staged → **Commit N staged files**, else a
-  checklist (tracked, then **Untracked**), all ticked. `ReviewCommitForm` takes
+  checklist (tracked, then **Untracked**), all ticked. Its label is the next
+  step: **Commit & push** (**Commit** with no remote or detached), **Push N commits**, **Pull N commits**, **Pull &
+  push**, **Publish branch**, **Up to date** (clean and level with the
+  upstream) or **Nothing to commit** (clean, no remote or detached). A clean
+  tree leaves the message and commit buttons out of the menu. `ReviewCommitForm` takes
   the staged index or every listed file and says which. Both messages are
   textareas (first line subject, ⌘Return commits). Commits wait
   `COMMIT_TIMEOUT` (10 minutes) and pushes and pulls `REMOTE_TIMEOUT`; the menu
@@ -976,16 +1061,19 @@ needs a comparison thread.
   The list has local title/author/branch/number filtering, update/creation sorting,
   and a refresh that bypasses the two-minute cache. It loads up to 50 open PRs;
   filters are explicitly scoped to those loaded results. Listing reads omit the
-  heavyweight check rollup; individual checks load in the detail view.
+  heavyweight check rollup and reviews, so the sidebar's list says only **Open**
+  or **Draft**; individual checks load in the detail view, with more than three
+  settled ones folded into a count. A merged or closed pull request
+  (`openPullRequest`) neither counts as open nor blocks creating the next.
   GitHub.com stacks appear as a `3/16` badge on list rows. Opening a stacked
-  pull request shows every layer with the base at the bottom. **Merge stack**
+  pull request folds every layer, base at the bottom, under **Stack 3/16**. **Merge stack**
   lands the selected pull request and every unmerged layer below it through
   GitHub's async merge, using the Review merge method from Settings, and GitHub
   rebases the rest. **Rebase stack** is offered on the top layer and rewrites
   remote branches from the bottom up without changing the local checkout. Both
   confirm the scope first. Stack membership is github.com-only; a failed stack
   read leaves the rest of the pull request visible. Stack merge and rebase are
-  write channels. The current-branch **Merge PR** control is unchanged.
+  write channels. The current-branch **Merge #N** control asks separately.
   Empty or malformed JSON is a failed read, not an empty list. Idempotent JSON
   reads retry incomplete responses and transient 502/503/504 failures once within
   one timeout budget. Writes are never automatically retried. Failed refreshes
@@ -1011,6 +1099,8 @@ needs a comparison thread.
   counterparts aligned; disabling Wrap lines restores horizontal scrolling. File
   headers use flat separators and tabs use one segmented control. Line notes are available only for the
   full PR and retain old/new-side coordinates in an in-panel editor.
+  Notes and the review summary are held per pull request for the window's life
+  (`lib/pull-request-notes.ts`), so Back or another panel does not lose them.
   Review notes and comment drafts can be copied or placed into the thread
   composer; they do not post, approve, or request changes on GitHub. Check links
   open in Capsule's Browser. These reads work independently of the runtime route
@@ -1079,7 +1169,7 @@ needs a comparison thread.
   Thread-resolution state is not fetched or inferred; collapsed is not resolved.
   Timeline avatars sit on the event rail beside the author; heading contrast,
   wrapping and type scale are scoped to the PR reader rather than chat.
-- There is no command-runner surface; its `execInProject` channel is gone (the engine method remains, behind strict command policy). **Terminal** means the bottom xterm dock, opened from the conversation header, command palette, or `⌘J`, not a navigation destination or a duplicate composer button. `PersistentTerminals` retains panes by folder; the chat host stays mounted but hidden in other views. Hide and Settings do not kill shells; closing a pane or quitting does. Main checks strict command policy on start and input, not just on the command runner. Existing processes are not retroactively stopped. PTYs hold a folder activity lease until exit, excluding checkpoint restore.
+- There is no command-runner surface; its `execInProject` channel is gone (the engine method remains, behind strict command policy). **Terminal** means the bottom xterm dock, opened from the conversation header, command palette, or `⌘J`, not a navigation destination or a duplicate composer button. `PersistentTerminals` retains panes by folder; the chat host stays mounted but hidden in other views. Hide and Settings do not kill shells; closing a pane or quitting does. A tab's X asks first (`requestClose`) when `terminalIdle` says something holds the shell's foreground; an exited shell, an idle one and any shell on Windows, where idle cannot be read, close at once. A shell takes the keyboard only when someone asks for it (`focusWanted`: a tab chosen, a new terminal, a command sent, opening the dock) or when it follows the focused one that ended; resizing, another tab ending and changing folder leave focus alone. Main checks strict command policy on start and input, not just on the command runner. Existing processes are not retroactively stopped. PTYs hold a folder activity lease until exit, excluding checkpoint restore.
 - Terminal dock details (`features/terminal/TerminalDock.tsx`). Tabs are "Terminal N", numbered as a pane joins the list (`nextTerminalNumber`, lowest free), never by folder name, which every tab in a dock shares; the tab's title is the shell's OSC 7 folder. A `terminalExit` with code 0 and no error closes the tab (the last one hides the dock through `onEmpty`); any other code keeps it, marked "exited N" or "stopped" for -1, so the output stays readable. The hide button is a chevron so it never reads as the tabs' close X. Height: default 280px, at least 140px, at most 75% of the window (`maxTerminalHeight`), clamped again on window resize without forgetting the stored preference; the rail is a focusable `role="separator"` (arrows step 24px, Home/End, double-click resets). xterm gets 10,000 lines of scrollback, `--mono` as its font, and all sixteen ANSI colours from the `--terminal-*` tokens, resolved through a probe element because they are `light-dark()` pairs; a `MutationObserver` on `<html>` and the colour-scheme query restyle open panes when Appearance changes. The context menu is Add Selection to Chat, Attach Selection as Context (desktop), Copy, Paste, Select All, Scroll to Bottom, Clear. Errors pass through `formatUserError`.
 - **Browser** polls `capsule:listLocalServers` while open. The filesystem adapter
   reads loopback listeners with `lsof`, performs bounded HTTP/HTTPS probes, and
@@ -1096,8 +1186,10 @@ needs a comparison thread.
   is described by `describeLoadFailure`, which names the host and maps common
   network codes (refused, unresolved, offline, timed out, reset, unreachable,
   certificate, SSL, redirect loop) to plain words, keeping an unknown code in
-  brackets; the banner's action is Reload. Other failures pass through
-  `formatUserError`.
+  brackets; the banner's action is Reload, which asks for the address that
+  failed, not the last page that loaded. A rejected `loadURL` goes through the
+  same wording, and an aborted load (another one replaced it) is not a failure.
+  Other failures pass through `formatUserError`.
   Committed main-frame navigation updates the address and external-open target
   without resetting guest `src`. Main forces `persist:capsule-browser` on guest
   attachment, tracks guest ownership, and limits clear-data IPC to owned guests.
@@ -1141,7 +1233,7 @@ needs a comparison thread.
   HTTP(S)-only. Grants require a direct thread and a concrete harness identity.
   Update restart
   admission asks the user to close background pages. Dock activation tests the
-  main workspace window, not the count of hidden/companion windows. The paired viewer gets
+  main workspace window, not the count of hidden windows. The paired viewer gets
   read-only, explicitly shared snapshots here, not a webview or write channel.
 - **Simulator** is the iOS Simulator surface, built on `@capsule/simulator`,
   a wrapper over Apple's `simctl`. Nothing is installed: Xcode's own tools
@@ -1330,12 +1422,52 @@ How the conversation behaves after the November review:
   partial reply says "The agent stopped before finishing". A turn
   interrupted by quitting says so, with **Send again**; so does a completed
   turn with no reply.
-- **Approval card.** In chat, `ApprovalCards` sits between the transcript
-  and composer. The oldest waiting request opens first. The pager selects
-  by request ID, with a collapsible header and bounded scrolling. Inactive
-  cards stay mounted so paging keeps question drafts and pending decisions.
-  The sidebar Approvals view lists all cards grouped by conversation. Each
-  card locks every decision while sending and surfaces failures inline.
+- **Requests.** `requestsFor` (`lib/thread-waiting.ts`) matches a pending
+  request on its `sessionId`, so it shows in its conversation even when its
+  turn is older than the loaded page. The run decides only for a host that
+  sends no `sessionId`.
+- **What waits below.** The scroll pill adds "· New reply" or "· Failed" when
+  one arrived after the reader left the end (`threadEnd`, `waitingBelow`).
+- **What was opened stays open.** `useOpened` (`lib/opened.ts`) keeps the state of
+  work folds, tool steps, thoughts and long prompts in memory for the open
+  conversation, so a turn unmounted far from the view returns as it was left.
+- **How a turn ended.** Its fold reads "Worked for", "Failed after",
+  "Interrupted after" or "You stopped after", with the time.
+- **Find holds a match, not a number.** `targetIndex` keeps the chosen match
+  when older messages load in front of it, and a search hit passes its message
+  so find opens there. ⌘F returns to the field of an open find; from the field
+  it closes find.
+- **Send and Stop share a place.** Pointer clicks on the button are ignored for
+  500 ms after it changes, so a double click on Send cannot stop the turn.
+  Keyboard presses and Esc are not delayed.
+- **Live activity, once.** With the tools shown in the reply, the card under a
+  running turn holds only the files, with Discard, and a failure that belongs
+  to no tool. With them hidden it holds the whole activity list.
+- **Approval card.** `ApprovalCards` ends the transcript with every waiting
+  request, in the order they arrived; a late one goes last, so nothing moves
+  under the pointer. A card leads with a sentence that says what will happen,
+  "Run `pnpm test` in app" (`summarizeRequest`, shared with the sidebar). What
+  does not fit in the sentence, such as a long command, several files or a
+  proposed change, follows in an inset box that scrolls past 10rem and says so.
+  Then the agent and its reason, beside Deny, Approve once and a
+  "…" menu (`useWiderAnswers`) with the wider answers and Deny and reply. The
+  project is named only when the request is known to stay in it. `requestRisks`
+  names what to look twice at (deleting files, administrator rights, discarding
+  Git work, sending work out, writing outside the project): the card turns red,
+  says so above the sentence, and its Approve is outlined, not filled. It only
+  ever warns. No warning never means safe, no copy may say so, and it decides
+  nothing. While
+  the reader is scrolled up, the scroll pill reads "Approval needed" or
+  "Question waiting".
+  `useArrivalGuard` drops clicks, Enter, Space and digits for 600ms after a
+  card appears, and restarts the wait on each, so
+  a double click cannot answer the next request. When the keyboard answered,
+  focus moves to the next card itself, never to one of its buttons.
+  There is no separate list of requests: the sidebar marks the waiting thread
+  and its collapsed project, and notifications and the menu bar open it.
+  `capsule://approvals` opens the thread that has waited longest, or says that
+  nothing is waiting. Each card
+  locks every decision while sending and surfaces failures inline.
   Read-only devices see the operation without the decision controls.
 - **Shelf note.** Under the last turn of a settled or snoozed thread,
   `ShelfNote` (`features/triage/`) says "Settled…" or "Snoozed until <time>"
@@ -1358,7 +1490,8 @@ file. Other kinds count calls. Failures are counted per kind, never dropped.
 While the group is live its header carries a clock from the first tool's
 timestamp, and the current step shows beneath it. An expanded command shows
 its text behind a `$` prompt with a copy control, then its output. A user
-message's hover actions are Copy and **Continue in a new conversation**,
+message's hover actions are Copy, **Edit from here** and the turn menu
+(`TurnMenu`, **Turn actions**), which holds **Continue in a new conversation**,
 which starts a thread in the same project with that prompt as the draft.
 
 Usage limits: `usage-limit.ts` recognises a limit stop in a failed run's
@@ -1493,27 +1626,48 @@ is on screen and with the window closed. `getFollowUps` is a read channel and
 release) is a control channel; every change emits `follow-ups-updated`. The
 remote bridge passes `release` through and treats `replace` like `add`: a
 paired device may name only files it uploaded, so it can rewrite a queued
-prompt's text but not one that carries this computer's files. A send that
-fails puts the prompt back first with a `blocked` reason and retries every
-30 s, so nothing is dropped.
+prompt's text but not one that carries this computer's files. A send refused
+before its turn is on record puts the prompt back first with a `blocked` reason
+and retries every 30 s, five times at most; after that, or once a try has
+recorded a failed turn, the prompt goes back with `held` set. While it is being
+sent the prompt is kept under `followups-sending:<sessionId>`. That key is
+removed in the transaction that inserts the run and its message, so quitting in
+between neither loses the prompt nor sends it twice. Board drafts clear
+`pendingStart` in the same transaction.
 
 A run that ends `cancelled`, `failed` (usage limit included) or `blocked` with
 follow-ups waiting sets `held` on the queue ("Paused after the turn was
-stopped." and so on), and `drain` sends nothing while it is set. Only the
-person releases it: `sendMessage(input, "person")`, which the `sendMessage` and
-`startRun` IPC handlers pass and nothing else does, lifts the hold when the
+stopped." and so on), and `drain` sends nothing while it is set. Each run counts
+once, however often its end is announced; a run cut off by a quit holds the
+queue at the next start. Only the
+person releases it: `sendMessage(input, "person")`, which the `sendMessage`
+IPC handler passes and nothing else does, lifts the hold when the
 turn is admitted and puts it back if admission throws; a `release` op (Resume
 queue, a row's **Send now**, Retry now on a limit stop) lifts it and can move one
 prompt to the front. Automations, channels, hook follow-ups and the queue itself
 send as `automatic` and never release it. A due scheduled resume enters the
-queue first, marked `resumeOf`, and goes even while the rest stays held. A
+queue first, marked `resumeOf`, and goes even while the rest stays held. It is
+dropped instead when its run is no longer the conversation's latest. A
 completed run does not release a hold.
 
+Between Send and the run being on record the agent is starting
+(`turnStarting`); a message sent then queues as it would during the turn.
+Steer, Retry and Send again act once however often they are pressed.
 `QueuedPrompts` above the composer row lists the queue as compact
 rows, with no explanatory paragraph: Steer (route permitting, a running turn,
 and text only, since `steerHarness` carries no files or skill), Send now (held
 and idle), move, edit and remove, the `held` reason with **Resume queue**, and
 the `blocked` reason inline ("On hold: …"). Its region label carries the count.
+The arrows are left out for a single row and otherwise appear on hover, focus
+and touch screens. Text the person wrote is never replaced silently: leaving the
+conversation during an edit, editing another row, removing the row being edited,
+a follow-up the queue refuses after more was typed, and a command put into a
+composer in use all move it to Stash and say so. Stashing waits while an
+attachment is still being added.
+Shift keeps its own meaning while a suggestion menu is open: `⇧Tab` switches
+Plan and `⇧↑`/`⇧↓` select text. A menu closed with Esc stays closed until the
+next `/`, `@` or `$`. A paste with both words and a picture goes in as words
+(`pastesAsText`).
 Edit is in place: `editQueued` sets `queuedEdit` (draft-scoped) holding the
 row's original and the draft it set aside, fills the composer from the row,
 and the composer shows **Editing queued message** with Cancel and an **Update
@@ -1633,10 +1787,9 @@ touch, pointer or key input. Keeping the old view still first would raise
 latest. Each later remeasure re-aims the smooth scroll instead of assigning
 `scrollTop`, which would cancel it.
 
-Conversation details shows `+added −removed` from Git status beside
-**Review** when the checkout is dirty; pull requests are created from Commit &
-push or from Review. The icon bar's More menu offers Agents and any surface the
-bar left out; keep-awake-while-running is a Settings switch.
+Conversation details shows `+added −removed` from Git status when the checkout
+is dirty, as a button that opens Review; pull requests are created from Commit &
+push or from Review. The panel's title menu offers every surface; keep-awake-while-running is a Settings switch.
 
 The composer is one box: the prompt, then one footer row. Left: attach.
 Right, in order: a **Plan** chip only while plan mode is on; a Permissions
@@ -1732,13 +1885,16 @@ attach, the Plan chip only while plan mode is on, and the permissions chip only 
 it differs from the default (a new conversation's row always has it); a started conversation's context row shows
 `.composer-branch-status` (branch and changed count, opens Review). The resting
 pill hides `.composer-tools`. The placeholder is
-`composerPlaceholder`: "Ask anything" when idle, with @, $ and / described for assistive technology,
-"Queue a follow-up" or "Steer this turn" while a turn runs, never a key glyph.
+`composerPlaceholder`: "Describe the work, in a line or a page" before the first
+message, "What’s next?" after it, and "What should happen after this?" or "What
+should change now?" while a turn runs, never a key glyph. `.composer-key` buttons
+after attach insert @ and / (the / on a new line when the draft has text, since the
+menu opens only at a line's start); they go when the row is 24rem or narrower.
 
 The `/` menu holds only conversation actions: `/new`, `/init`, `/model` (opens
 the picker), `/plan`, `/compact` (when the agent offers it), `/stash`, saved
 prompts, skills, and the repository's own commands. Navigation (panel,
-terminal, folder, Agents, Approvals, Settings) is the command palette's, and
+terminal, folder, Agents, Settings) is the command palette's, and
 choosing an agent is `/model`'s.
 Attach and send share the controls row in the expanded layout at both narrow
 and wide widths. In compact mode those actions share the prompt line; the
@@ -1755,7 +1911,9 @@ Reading older messages rests that box to a single prompt line (attach and
 send on the same row) so the dock shrinks instead of covering the
 transcript. Focus does not expand it; the live edge, a multiline draft,
 attachments, or an open picker does. Layout height from rest must not
-rejoin live-edge following on its own.
+rejoin live-edge following on its own. Only scrolling up leaves the live
+edge: content that grows under a still view, or an approval card that takes
+room from it, keeps following.
 
 An empty conversation centers its project-aware heading and composer as one
 unit. After the first turn, the composer returns to the bottom dock so the
@@ -1826,11 +1984,16 @@ Success refreshes the diff without unmounting it and refocuses the hunk at the
 same position. Turn, Branch and Commit are read only. File headers carry
 **Copy path** and **Open in editor** (`FileDiff` `headerActions`, shown on
 hover or focus-within, always on touch); binary files show a Binary chip
-instead of counts. **Hide tests** (`isTestPath`, per thread for the window's
+instead of counts. **Hide test files** in the View menu (`isTestPath`, per thread for the window's
 life) filters files that look like tests. Line notes: `FileDiff`'s gutter
 **+** (`onAddComment`) opens a `NoteEditor` under the line (`lineNote`); notes
-live per thread in `lib/review-comments.ts` for the window's life, with Edit
-and Remove on each and a `NotesTray` that counts them, and **Add to message**
+live per thread in `lib/review-comments.ts` for the window's life, and so do
+unfinished ones and unsaved edits, so folding a file, turning a page or
+starting another note loses nothing. A note keeps its line's text and shows
+inline only where path, side, number and text all match (`linesOf`; an
+unchanged line counts as the new file's, from either column). Otherwise the
+tray says **Not in this diff**, keeps an unfinished note open, and the block
+quotes the line. There are Edit and Remove on each and a `NotesTray` that counts them, and **Add to message**
 appends `reviewCommentsBlock` ("Review comments:" then `- path:line — note`)
 to the composer draft through `setDraft` and clears them. A paired viewer gets
 no gutter **+**, no notes tray and no Open in editor. Hunk headings are focusable when
@@ -1882,7 +2045,7 @@ confirm shows a toast whose **Close agent** calls `closeHarness`.
 Direct permissions become persisted approvals with approve-once/deny callbacks;
 session-wide approval is refused. Completion, Stop, Close, and output-budget
 failure cancel pending requests rather than recording a user denial. Cancelled
-approvals leave both the conversation and Approvals queue; late decisions cannot
+approvals leave the conversation; late decisions cannot
 reopen them. Unsupported live options fail before local persistence and their
 errors reach the UI.
 
@@ -1947,8 +2110,8 @@ The pure view model is `usage-model.ts`: `dailySeries` fills idle days so the
 chart's x-axis is real time, `niceCeiling` gives round y ticks, and
 `limitTone` / `pacePercent` / `resetText` drive the limit meters (amber at
 80%, red at 100%, words alongside colour; a pace tick where even use would be,
-weekly windows taken as seven days). Tokens show four tiles (Today, range
-total, Requests with sessions, Cost **Not reported**), a per-day column chart
+weekly windows taken as seven days). Tokens show three tiles (Today, range
+total, Requests with sessions), a per-day column chart
 (today in the accent, others de-emphasised, hover tooltip, **Daily figures**
 table as the non-hover path; hidden for Today), ranked bars by agent, by
 project and by token type on one baseline, and a model table capped at fifteen rows plus a
@@ -1957,7 +2120,11 @@ via `aria-busy`. Transcript tokens carry the label "From transcripts on this
 computer", and a line naming the agents counted (`PROVIDER_LABELS`) and saying
 other agents' transcripts are not read yet; limits carry "Reported by running
 agents". Only native Muse reports limits today; the card's agent name comes from
-the report's `providerId` through `harnessDisplayName`, and with no report it
+the report's `providerId` through `harnessDisplayName`. Its header gives the
+report's age, with the source conversation and exact time in the tooltip; the
+exact time is a visible line only when the report is stale, failed or from a
+skewed clock. The pace tick is explained in the window's tooltip and the bar's
+`aria-valuetext`. With no report it
 says **No limits reported**, which agent reports them, and that other agents do
 not (the footer note shows only beside a report).
 **By project** comes from `UsageSummary.byProject`: each transcript record keeps
@@ -2022,117 +2189,32 @@ full list is open. Settled file summaries show the count and line totals.
 The native disclosure reveals file rows and restore options. **View diff**
 opens saved changes directly, independent of the disclosure.
 
-The desktop companion is a separate transparent, initially inactive window,
-available from General settings, the palette and the app menu. Main remembers
-where it was (by its bottom edge, so a window hidden with the tray open returns
-where the capsule stood) for the rest of the session, clamped to the display
-it lands on.
+### Composer dictation
 
-Click-through: the window is a 320×208 rectangle around a much smaller capsule.
-The renderer hit-tests each pointer move against the capsule, the hover bar,
-the caption and the tray, and asks main to `setIgnoreMouseEvents(true,
-{ forward: true })` everywhere else; forwarded moves keep hover, gaze and the
-hit test working while clicks pass to the window behind. An open tray always
-takes the pointer. `setPetPassthrough` is local to the companion's main frame,
-like voice, and absent from the remote handler map; a renderer crash or
-navigation turns click-through off so a fresh renderer starts clickable.
-
-The mascot is one SVG rig. Groups nest from slow to fast so motion composes
-instead of replacing: `capsule-place` (state pose, pointer lean, hover perk;
-transitions on a sampled-spring `linear()` easing) > `capsule-shift` (a WAAPI
-squash-and-rise on each state change) > `capsule-reaction` (gesture keyframes)
-> `capsule-motion` (float, or the Needs you hop) > `capsule-breathe` > per arm
-pose > arm play (gesture) > arm idle. Idle periods are unrelated (4.6s breath,
-7.3s float, 11.3s blink with one double blink) so no loop is visible; every
-keyframe set ends where it began. Face parts are paths with a fixed command
-structure, so moods morph through CSS `d` transitions; the mood table lives
-in `CapsuleMascot.tsx`, and `moodFor` in `behavior.ts` picks it from the state
-plus greeting, rest or yawn.
-
-Each state has a silhouette that reads with motion off: Working pulls the arms
-in, taps them and scans a blue band; Ready opens the arms and draws its check;
-Needs you raises the right arm and hops every 4.8s; Stopped slumps with a slow
-sigh and no float. Band, core glyph and caption carry the same state. The
-mascot keeps its own palette in both themes (it sits on the desktop); the
-caption, hover bar and tray use the app's popover surface tokens.
-
-Gestures (`petPlay*` keyframes, durations in `REACTION_DURATION`) start and end
-at rest on their own layers, with anticipation, action and follow-through.
-Replaying one rewinds only `petPlay*` tracks, so blinking and breathing keep
-their phase and the SVG is never remounted. Gaze: a document-level pointer
-handler (rAF-throttled) writes `--look-x`, `--look-y` and `--lean` through
-`gaze()`, which saturates softly at the eye's edge; eyes ease in 150ms, the
-face in 300ms and the body lean in 620ms, so the eyes lead. Without a recent
-pointer, `nextGlance()` picks uneven waits (2.6–8s) and holds.
-
-The caption names the most urgent thread for Needs you, Stopped and Ready and
-opens it on click (`captionFor`); Working and idle captions appear on hover,
-focus or with the tray open. The tray lists five threads, then Play (Roll,
-Bounce, Dance), companion controls, the idle-gesture switch and Voice.
-Pause motion and reduced motion remove animations and transitions from the
-rig; reduced motion also stills the tray and caption. A hidden window only
-pauses animation play state and stops the glance and gaze work.
-
-Hidden-renderer regressions explicitly emulate both reduced motion and no
-preference in Chromium's CSS engine, independent of the host's accessibility
-settings. They check rendered transforms, that a gesture leaves breathing
-running, gesture replay without remounting, the jump shadow, pause/resume,
-tray navigation, click-through, the raised arm and named caption for Needs
-you, and that reduced motion keeps every part still.
-Activity reads coalesce at 250ms with only one outstanding request; tool-output
-frames do not trigger reads. An indexed lookup selects each non-archived thread's
-newest run state without loading historical prompts, results or verification JSON.
-Only that newest run contributes to attention; errors never imply idle success.
-Read-only remote viewers can query pet state but cannot toggle or resize it.
-
-Companion idle behaviour is a bounded timer sequence: stretch at 45 seconds,
-yawn at 90 seconds, then rest at 120 seconds. Pointer entry and manual gestures
-restart the sequence. Only idle, visible, unpaused companions with a working
-status source schedule it. The tray and reduced motion suppress automatic
-gestures. A running-to-ready transition can trigger a 3.6-second dance.
-The saved `capsule.pet.autonomous` preference controls these local gestures,
-not agent execution.
-
-Companion voice uses a packaged macOS Swift helper over bounded JSON lines.
+Dictation uses a packaged macOS Swift helper over bounded JSON lines.
 macOS packaging runs the full application build, including native helper
 compilation, before collecting resources and signing; it must not call the
 renderer bundler directly and omit those resources on a clean checkout.
-It checks `supportsOnDeviceRecognition` and sets `requiresOnDeviceRecognition`
-before capture, with no online fallback. The helper requests microphone and
-speech permissions only after Talk, limits capture to ten seconds, and exits
-within forty seconds including permission prompts. Main enforces a second
-deadline, a 4 KiB output limit, one active input, and a 256-character transcript
-limit. A fixed phrase parser accepts only companion gestures, tray navigation,
-motion controls, and spoken status. Transcripts never reach the engine.
+The helper checks `supportsOnDeviceRecognition` and sets
+`requiresOnDeviceRecognition` before capture, with no online fallback.
 
-`PetVoice` owns the native processes. Closing or hiding the window, navigating
-its renderer, a renderer crash, system sleep, and shutdown cancel them. Read
-status invokes the system speech utility with aggregate attention counts, not
-thread text. Opt-in announcements last for the open tray and are rate-limited.
-Voice IPC validates the companion's top-level sender; it is absent from the
-remote handler map even for write-scoped viewers. The one exception is
-`getPetVoiceStatus`, a capability check that never opens the microphone: the
-desktop window's main frame may call it too, for Settings › General › Voice. Windows reports unsupported
-voice explicitly. Tests use fixture processes, never live microphone capture.
-
-### Composer dictation
-
-The same helper has a `--dictate` mode: free text, a 120-second cap, partial
+Its `--dictate` mode captures free text with a 120-second cap, partial
 results as `{"type":"partial"}` lines, a coarse `level` meter, punctuation on
 macOS 13 and later, and the system locale when it supports on-device
 recognition (US English otherwise). Errors carry a `settings` pane
 (`microphone`, `speech`, `dictation`) so the composer can open the right page of
 System Settings through `openDictationSettings`, which accepts only those three.
-`PetVoice` keeps one microphone owner (`companion` or `dictation`): hiding the
-companion cancels only its own capture, and either one waits while the other
-listens. Main bounds a pending line at 32 KiB instead of the companion's 4 KiB
-stream cap, since every partial repeats the transcript; the final text is capped
-at 8000 characters. A helper that macOS aborts before it reports listening (an
-app copy without a speech usage description, such as the development Electron)
-is reported as a Speech Recognition settings problem, not a crash.
+`DictationHelper` (`main/dictation-helper.ts`) owns the native processes and
+allows one capture at a time. Main bounds a pending line at 32 KiB, since every
+partial repeats the transcript; the final text is capped at 8000 characters.
+System sleep and shutdown cancel capture. A helper that macOS aborts before it
+reports listening (an app copy without a speech usage description, such as the
+development Electron) is reported as needing the installed app, not as a crash.
 
-`startDictation`, `finishDictation`, `cancelDictation` and
-`openDictationSettings` are writes, registered with `ipcMain.handle` only after
+`getDictationStatus` is a capability check that never opens the microphone, for
+Settings › General › Voice. It, `startDictation`, `finishDictation`,
+`cancelDictation` and `openDictationSettings` are classified as writes,
+registered with `ipcMain.handle` only after
 checking that the sender is the desktop window's main frame, and are absent from
 the remote handler map. `startDictation` resolves a `DictationOutcome`; expected
 failures are values, not rejections. Partial text and levels go to the sender
@@ -2190,7 +2272,8 @@ messages). Reply headings remain below those boundaries. Hidden labels are
 nonselectable and do not change copied message text or visible layout.
 
 ACP `plan` updates and todo-writing tools become a **Tasks** card above the
-composer: current step, `n/m complete`, and an expandable list. Empty plan
+composer: current step, `n/m complete`, and a list that opens only when
+asked, since the closed line already names the step. Empty plan
 payloads stay off-screen. The card is in the composer column so it does not
 cover the transcript. Plan entries are sanitised and capped.
 
@@ -2219,6 +2302,9 @@ only when opened. Nested output and group scrollers contain overscroll; nested
 scroll events cannot change timeline following. Both runtime routes normalize the
 same display facts; no raw image data or arbitrary JSON is rendered as prose.
 
+Quitting asks about running turns even when no window is open. A crashed
+workspace reloads once; if it crashes again within 60 seconds Capsule asks
+instead. A window that was maximized maximizes when it is first shown.
 Startup is owned by the profile-lock winner. Quit cancels pending window reveals,
 waits for in-flight startup before cleanup, and publishes a closing state rather
 than a retryable load error. Deep-link routes wait for renderer readiness. IPC waits
@@ -2258,7 +2344,7 @@ bonuses for word starts and consecutive runs, an affine gap cost, shorter labels
 winning ties, then input order (threads are pre-sorted by recency). Groups
 follow their best row, so the top row is always the best answer. Keywords match
 only by word prefix and rank below any label match; they are not highlighted.
-Group caps (5 recent threads with no query, 30 with one, 20 projects) apply after
+Group caps (8 recent threads with no query, 30 with one, 20 projects) apply after
 ranking. Message hits from `api.search` are appended unranked.
 
 With no query `rankPalette` lists what can run now: `searchOnly` and disabled
@@ -2271,9 +2357,17 @@ conversations, projects); on an equal score they rank below commands, so `new`
 picks **New conversation** over a thread titled "New…". A leading `>` drops
 those groups and skips message search.
 
-Search-only in the root list: projects, browser sizes, Review scopes, approval
-presets, the Customization group, the four Settings shortcuts, agent commands
-(`Run command: /x`) and the desktop companion pair. The recent-conversation
+An empty palette is short: recent conversations and `OPENING_ROWS` in
+`Palette.tsx` (New conversation, New conversation in…, New temporary
+conversation, Open folder, Go to file, Search in files, Review, terminal, Board,
+Settings), plus rows that apply only now: Stop the running turn, Compare
+candidates, Redo last restore, a waiting update and Connect Gateway while it is
+down. Every other row becomes `searchOnly` there; typing finds it, and a lone
+`>` lists every command that can run.
+
+Search-only even after `>`: projects, browser sizes, Review scopes, approval
+presets, the Customization group, the four Settings shortcuts, and agent
+commands (`Run command: /x`). The recent-conversation
 group is named "Recent conversations" with no query and "Conversations" with
 one; each row carries `meta`, `compactRelativeTime(updatedAt)` from
 `lib/sidebar.ts`.
@@ -2295,7 +2389,10 @@ toggle like `open-review` and `open-browser`: on their own surface the row reads
 
 `SearchDialog` rows also take `meta` (right-aligned, tabular numerals) and draw a
 chevron on `keepOpen` rows. With `onBack`, a Back button replaces the search
-glyph. `status` shows in the list area only while there are no rows; with rows
+glyph and Escape goes back one page; on the first page it closes the dialog.
+`name` gives a row a full accessible name and tooltip, and `summary` counts the
+list in the footer. Shift with an arrow, Home or End stays with the text field.
+`status` shows in the list area only while there are no rows; with rows
 on screen it sits at the end of the footer, so the list does not shift.
 
 The shortcut beside a row is `shortcutLabel(command, keymapFrom(settings))`,
@@ -2547,6 +2644,8 @@ Content search uses the thread's owned cwd and filesystem-read policy; it reads
 four files at once, at most 400 KB each, excludes binary and escaping symlink
 targets, and retains at most three hits per file and sixty overall. A failed
 repository listing does not fall back to a walk that bypasses its ignore rules.
+Git marks match a file's whole path: `GitStatus.prefix` says where the folder
+sits in its repository, so a changed `docs/README.md` never marks the root one.
 The Files pane memoizes roots, sorting and indexed Git marks; editor keystrokes
 do not rebuild the tree. Content-search results open the selected preview.
 
@@ -2651,7 +2750,7 @@ The renderer does not launch process-table commands while typing or rendering.
 - Do not dump Artifacts or a second “run result” copy of the assistant reply.
 - Composer: actual file attachments, `/` commands, `@` file mentions, `$`
   skills, prompt stash, permission profile, folder chip, Terminal.app.
-- Mock runtime is first-class in explicit test mode (`autoConnect: false`), never a silent production fallback. Prompt tokens: `[approval]`, `[question]` (the agent asks multiple-choice and free-text questions), `[fail]`, `[verify]`, `[multi]`, `[long]`, `[buzz]`, `[tool]`, `[work]` (a slow run of reads, commands and edits with file paths, one command failing).
+- Mock runtime is first-class in explicit test mode (`autoConnect: false`), never a silent production fallback. Prompt tokens: `[approval]` (a command in backticks is what it asks to run; without one it asks to edit a file), `[question]` (the agent asks multiple-choice and free-text questions), `[fail]`, `[verify]`, `[multi]`, `[long]`, `[buzz]`, `[tool]`, `[work]` (a slow run of reads, commands and edits with file paths, one command failing).
 
 ### Project actions
 
@@ -2736,6 +2835,10 @@ side effect of reconnecting, and read-only authorization is unchanged.
 
 ## Settings
 
+Headings, hints, cards and plain lists on a Settings page share the page
+title's left edge; only text inside a card is inset. A section does not repeat
+the page title.
+
 Settings writes are serialized. New values and client credentials are published
 only after persistence succeeds. Settings, derived policies, Inbox binding and
 automatic archive changes share one SQLite transaction. Secure-store changes
@@ -2746,8 +2849,9 @@ not a process or machine crash between the secure store and SQLite commits.
 
 Settings takes over the sidebar: the section list, a search box, and Back.
 The panel shows one section with a `Settings / <Section>` breadcrumb and, for
-sections that own settings, a **Restore defaults** control that resets only
-that section. Keychain-backed tokens are never reset by it.
+sections that own settings, a menu (`SectionMenu`, the three dots) with
+**Restore defaults**, which resets only that section. For Appearance it also clears `theme`, `themeOverrides` and
+`statusLine`. It is off in safe mode. Keychain-backed tokens are never reset by it.
 
 A settings section (a `.card` inside `.settings-body`) is a 1rem semibold
 heading, then its rows in one rounded box with hairlines between them. The box
@@ -2758,7 +2862,11 @@ bottom, so text or a picker between rows starts a new box. A row is
 0.875rem medium) and its source chip, the description under it (0.75rem,
 muted, at most 42rem), the control on the right. `AdvancedRows` folds rows
 nobody needs on first read into a closed `<details>` labelled **Advanced** at
-the foot of the box. Route internals live only there (**Where agents run**
+the foot of the box; its `summary` names switches in it that act without
+asking (pull request automation). `FoldedSection` folds a whole section to one
+2.75rem row with its name and what it holds now, such as "2 tags". Diagnostics
+keeps the process monitor and local performance in one, and the monitor samples
+only while that is open. Route internals live only there (**Where agents run**
 under Agents → New conversations; Gateway connection details, the Gateway
 agent list and API keys under Gateway).
 
@@ -2766,14 +2874,15 @@ Searching the sidebar matches a setting's title or the words someone would
 type instead, including a renamed row's old name ("review delivery" finds
 Send check fixes to). Each result names its section. Picking one calls
 `revealSetting(title)` (`features/settings/reveal.ts`): the section mounts,
-the row is found by its label, every enclosing `<details>` opens, the row
+the row is found by its label, a `data-reveal` title or a folded section's
+name, every enclosing `<details>` opens, the row
 scrolls to the middle and pulses twice (a steady ring under reduced motion).
 
 | Section | Owns |
 |---------|------|
-| General | Notifications (Notify me, sound; per-kind switches, Dock bounce and badge under Advanced); Chat (send key, follow-ups); Conversations (resume after usage limits, continue after a restart, archive inactive, mark blocked or done); Confirmations; System (launch at login, menu bar, keep awake, download updates; companion and simulator access under Advanced); Voice (`VoiceSettings`: speech-recognition availability from `getPetVoiceStatus`, the dictation chord, and buttons that open the Microphone, Speech Recognition and Keyboard panes through `openDictationSettings`; a paired device sees only `dictationUnavailableReason`); saved prompts; tags; usage reports |
-| Appearance | System / Light / Dark; Themes (a list per appearance with swatches, live preview on hover or arrow-key focus, Escape or leaving reverts, click or Enter chooses; paste a share string, import a file or drop a `.json` on the import row (a Capsule theme or an editor colour theme with `colors`/`tokenColors`, mapped by `editorThemeToCapsule` in `@capsule/shared` and saved as a Capsule theme; dropped files reach main as `{ from: "dropped", text, name }`, never a path), copy a share string, open the themes folder; contrast pairs under 4.5:1 behind a disclosure); Backdrop (None and five scenes with hover preview; opacity, dim and blur as one slider per row, then fit for an image; Choose image…, Reset, a one-line desktop-only note for images; over an image, muted and faint text are lifted toward the text colour and transcript text and icons get a soft page-colour halo, except inside sent messages and code; over any backdrop, code blocks and inline code sit on the page colour with a hairline); per-theme accent / background / foreground (a Customize layer over a non-built-in theme), UI and code fonts, translucent sidebar, contrast, transcript size / width, code text size (`codeTextSize` s/m/l sets `--code-scale` 0.9/1/1.15, multiplied into `.msg-code`, `.diff-view`, `.file-diff-body` and `.file-preview-code`), terminal font size (`terminalFontSize`, one of `TERMINAL_FONT_SIZES` in px, default 12, applied to open xterm panes with a refit), with live type previews |
-| Agents | New conversations (default agent, workspace, permissions, web search; sandbox and where agents run under Advanced); Replies (thinking; output detail under Advanced); Plan mode; profiles; response style; permission rules; installed agents |
+| General | Notifications (Notify me, sound; per-kind switches, Dock bounce and badge under Advanced); Chat (send key, follow-ups, follow agent in Files); Conversations (resume after usage limits, continue after a restart, archive inactive, confirm before deleting or archiving); System (launch at login, menu bar, keep awake, download updates; simulator access under Advanced); Voice (`VoiceSettings`: speech-recognition availability from `getDictationStatus`, the dictation chord, and buttons that open the Microphone, Speech Recognition and Keyboard panes through `openDictationSettings`; a paired device sees only `dictationUnavailableReason`); saved prompts; tags; usage reports. Voice, saved prompts, tags and usage reports are folded |
+| Appearance | One **Theme** card: Light / Dark / System tiles drawn in the theme each uses, then the themes (a list per appearance with swatches, live preview on hover or arrow-key focus, Escape or leaving reverts, click or Enter chooses; a closed **Import and share** row holds pasting a share string, importing a file, copying either chosen theme and opening the themes folder; a `.json` can be dropped anywhere on the Theme card (a Capsule theme or an editor colour theme with `colors`/`tokenColors`, mapped by `editorThemeToCapsule` in `@capsule/shared` and saved as a Capsule theme; dropped files reach main as `{ from: "dropped", text, name }`, never a path); contrast pairs under 4.5:1 behind a disclosure); Backdrop (None and five scenes with hover preview; opacity, dim and blur as one slider per row, then fit for an image; Choose image…, Reset, a one-line desktop-only note for images; over an image, muted and faint text are lifted toward the text colour and transcript text and icons get a soft page-colour halo, except inside sent messages and code; over any backdrop, code blocks and inline code sit on the page colour with a hairline); under a folded **Customize colours** row that counts each side's changes, per-theme accent / background / foreground (a Customize layer over a non-built-in theme; a translucent token shows flattened over the page by `themeColorOver`), translucent sidebar, contrast; one Interface font (writes both palettes) and one Code font for both themes (a built-in choice writes both palettes and clears `customCodeFont`; Another font… names one), transcript size / width, code text size (`codeTextSize` s/m/l sets `--code-scale` 0.9/1/1.15, multiplied into `.msg-code`, `.diff-view`, `.file-diff-body` and `.file-preview-code`), terminal font size (`terminalFontSize`, one of `TERMINAL_FONT_SIZES` in px, default 12, applied to open xterm panes with a refit), with live type previews |
+| Agents | New conversations (default agent, workspace, permissions, web search; sandbox and where agents run under Advanced); Replies (thinking); folded: Plan mode, profiles, response style, permission rules. **Open Agents** sits in the header, with the file that set `agentOverrides` |
 | Gateway | URL, token in Keychain, status with connect / disconnect; connection details and API-key guidance under Advanced (agent readiness lives in the Agents view, not here) |
 | Projects | Inbox folder; create, delete, attach primary folder, choose or reset project icon |
 | Source control | Tooling; worktree location; Diffs (layout, files, whitespace); Pull requests (draft, merge method, watch and fix, where check fixes go, auto-merge, settle merged; watching until merged and PR instructions under Advanced); Commits and branches (branch prefix, force-with-lease; commit instructions under Advanced) |
@@ -2984,8 +3093,11 @@ command palette (`palette`).
 **Search in files** shares `SearchDialog` with the palette and file picker.
 It needs a folder and two trimmed characters. Arrow keys, Home and End keep
 the active result visible, Retry returns focus to the field, and Enter opens
-the selected path and line. Each preview includes up to 160 characters near
-the match. Closing clears the query.
+the selected path and line. Matches are grouped under their file's path; a row
+is the line of code with the match marked and its line number at the right, and
+its accessible name carries the path. The footer counts matches and files, or
+says "First 60 matches" when the list was cut. Each preview includes up to 160
+characters near the match. Closing clears the query.
 
 | Action | Keys | |
 |--------|------|---|
@@ -3085,16 +3197,20 @@ and capped. The login terminal carries `data-keyboard-passthrough`, which
 Close still works.
 
 **First run** (`features/onboarding/FirstRun.tsx`) opens when
-`settings.firstRunDone` is false, there are no projects, and the window is the
-desktop app. It is one page, not a wizard: **Agent** (featured presets with
-store controls, Sign in and Check again) and **Folder** (Open a folder, Clone a
+`settings.firstRunDone` is false, there are no projects besides the Inbox, and
+the window is the desktop app. It is one page, not a wizard: **Agent** (featured presets with
+store controls, Sign in and Check again, or Open Agents for a state fixed there) and **Folder** (Open a folder, Clone a
 repository, or the chosen folder with Choose another). Above the folder choices,
 `suggestProjects` (engine, `core/project-suggestions.ts`) lists folders with at
 least three sessions in the last 30 days in the Claude Code and Codex histories
 that import reads, grouped by repository root (a linked worktree counts for its
 main repository), excluding existing projects, home, temporary folders and
 Capsule's own data and worktrees. Only file names, times and each session's
-recorded `cwd` are read. All are chosen; **Add N projects** creates each, and
+recorded `cwd` are read. All are chosen; **Add N projects** creates each, skips a folder that has
+a project by then, carries on past one that fails and names it, and shows
+"Adding 2 of 5". Closing is blocked until it ends, so a failure is never hidden.
+The conversation then starts in the most recently active one added, and a select
+lists the others.
 **Bring in their recent conversations** imports up to ten sessions per project
 from the last 30 days. `suggestProjects` is not a read channel, since it names
 host folders beyond the project list. An agent installed in a terminal appears
@@ -3124,7 +3240,7 @@ viewer sees text only, because install, sign-in and first run are write
 channels.
 
 **Empty thread** (the `empty-thread` block in `Conversation.tsx`). A project
-with a folder asks "What should we build in X?", with or without a selected
+with a folder asks "What needs doing in X?", with or without a selected
 thread. With no thread, the composer is a draft and send creates the thread.
 With no folder it asks "What should we work on?", and `EmptyThreadFolder` says
 why a folder matters. A named project gets **Attach folder** for itself. With
@@ -3156,6 +3272,8 @@ attachment channel. Debounced search rejects stale responses; no new IPC is adde
 Inspector **Agents** and the palette’s Show thread agents entry default to the latest turn's
 events. A selector opens earlier loaded runs through `listRunEventPage`, retaining
 one bounded page with independent loading, error and partial-history states.
+Delegated tasks lead. The latest turn has no card of its own, because the
+conversation shows it; an earlier turn adds a **Primary agent** card below.
 Reads are scoped by project/thread/run and never replace the live event window.
 Only structured delegation inputs create task rows. Rows retain
 spawn order, partial history and last-reported states after the parent ends;
@@ -3183,7 +3301,8 @@ composer, and shows any problem as a notice; a status line reads "Expanding
 /name for review…" meanwhile. A paired device sends it instead.
 
 The palette has a **Commands** group, "Run command: /name", which puts
-`/name ` in the composer of the open conversation.
+`/name ` in the composer of the open conversation. Text already there goes to
+Stash first, with a notice saying so.
 
 **Settings → Skills → Commands** lists each command with its path, source,
 "review first" and its shell state ("runs shell", or "shell waits for trust"
@@ -3530,14 +3649,13 @@ files over 200 lines.
 
 The user-facing name for the agent catalog and its harness records is
 **Agents**; "harness" stays in code. Each panel surface's header carries its own
-name (Review, Agents, Open a panel) and the body starts with
-content. Settings pages show the section name once, and **Restore {Section}
-defaults** says what it resets; Shortcuts can restore too, since its section
+name, a menu of the others, and the body starts with
+content. The titlebar reads **Settings / Section**. **Open settings.json** and **Restore {Section}
+defaults** sit in the section's "…" menu, and restoring says what it resets; Shortcuts can restore too, since its section
 now owns `keybindings`. Settings search matches section names and the words
 people type (model, terminal, dark mode). The sidebar's grouping menu offers
-**By project**, **By status** and **Recent**; Recent replaces the project tree
-rather than repeating it underneath. The desktop companion is a switch that
-reads `getPetState` on mount, after each change and on window focus.
+**Recent**, **By project**, **By status** and **By tag**; Recent replaces the project tree
+rather than repeating it underneath.
 
 ## Narrow screens and paired browsers
 
@@ -3555,9 +3673,9 @@ time, and Approval and Failed carry icons.
 Each surface in `surfaces.ts` has a one-letter `key` (R Review, B Browser, M
 Simulator, F Files, A Agents, C Compare). While the panel's launcher shows,
 pressing it opens that surface unless the surface is blocked or the key was
-typed into a field; the card shows the letter, with the global shortcut in its
+typed into a field; the row shows the letter, with the global shortcut in its
 tooltip. Settings sections carry an icon and sit under group headings (Runtime,
-Code, App); **Restore defaults** carries the undo icon.
+Code, App).
 
 ## Display preferences and behaviour settings
 
@@ -3575,7 +3693,9 @@ cleanup beyond deleting a conversation are not built.
 The panel is a sibling of `.workspace`, not inside it: it runs the window's
 full height and its header sits in the titlebar's row as a window drag region
 with its controls exempt. `available()` in `Inspector.tsx` measures the window
-less a docked sidebar. Surfaces in `HEAD_SLOT_TOOLS` (Simulator, Browser) draw
+less a docked sidebar. In a window of 1100px or less the panel floats at a fixed
+width below the titlebar, so the surface buttons stay reachable, and has no
+resize rail. Surfaces in `HEAD_SLOT_TOOLS` (Simulator, Browser) draw
 their own controls into that header through `InspectorHeadSlot`.
 
 The Browser's header holds its tabs, a new-tab button and its actions; back,
@@ -3585,16 +3705,14 @@ loads the tab's address, so in-page state does not survive a switch, and links
 that open a new window are not routed into tabs yet. Menus over the live page
 drop `backdrop-filter`, which composited wrongly with the webview layer.
 
-`SurfaceBar` measures the titlebar and keeps only the panel icons that fit
-beside a 13rem title; the rest move to the top of More, the open surface always
-staying in the bar. With the sidebar collapsed the titlebar adds back and
-forward beside the sidebar toggle.
+With the sidebar collapsed the titlebar adds back and forward beside the sidebar
+toggle.
 
 ## Board
 
 The board (`view === "board"`, `features/board/`) is a view over threads, not
-a second store. Opt-in: the sidebar grouping menu offers **Board** after By
-project, By status and Recent, and the palette has **Board** and **New board
+a second store. Opt-in: the sidebar grouping menu offers **Board** after Recent,
+By project, By status and By tag, and the palette has **Board** and **New board
 card**. Picking a grouping while the board is open returns to the
 conversation. The home screen is unchanged.
 
@@ -3625,7 +3743,7 @@ conversation. The home screen is unchanged.
 - **Card.** Agent glyph and title, branch badge (or "Local"), project name in
   All projects, elapsed time (live while running), the latest step from the
   latest run's events via `activityFromEvents` (polled every 4 s while running,
-  at most 40 cards), and the needs-you reason. Drafts show their prompt's first
+  at most 40 cards; a finished turn shows the first line of its reply), and the needs-you reason. Drafts show their prompt's first
   line and **After …** links. Actions: **Start** / **Start anyway**,
   **Depends on** (checkbox menu), **Mark done** (Review, or a failed card),
   **Reopen** (Done).
@@ -3684,11 +3802,13 @@ the agent's only other choice is the act mode.
 latest completed plan turn and, compact, at the foot of `ComposerTasks`. Act
 switches the thread to Act (applying the Act model) and sends
 `ACT_ON_PLAN_PROMPT`. Keep planning stays in Plan and focuses the prompt. Both
-are hidden from a read-only viewer and from a running turn.
+are hidden from a read-only viewer and from a running turn. They appear once:
+in the Tasks card when the plan left a task list, otherwise under the turn.
 
-Model picker rows gain **Plan** and **Act** buttons that save the row's model in
-`settings.modeModels[agentId]`; pressing a chosen one clears it. They appear on
-row hover or focus and stay visible when chosen. Favorites moved from the
+Under the model list, **Use <model> for** has one **Plan** and one **Act** button
+for the chosen model. They save it in `settings.modeModels[agentId]`; pressing a
+chosen one clears it. A row shows only a plain Plan or Act mark when its model
+is saved for that mode. Favorites moved from the
 window's `capsule.model-favorites` storage into `settings.favoriteModels`
 (`[agentId, modelId]` keys); the old key is imported once on the desktop and
 removed. `⌥⌘M` (`cycle-favorite-model`) dispatches `CYCLE_FAVORITE_MODEL_EVENT`;
@@ -3836,7 +3956,7 @@ Git project.
   candidates (session id, agent, model) and `winnerSessionId` / `decidedAt`.
   Each candidate is an ordinary worktree thread with `Session.groupId`, titled
   "<prompt> · <agent>[/<model>]". Migration 24 adds `sessions.group_id`,
-  `thread_groups` and `run_ratings`. A fork of a candidate is not a candidate.
+  `thread_groups` and `run_ratings`, a table nothing reads or writes any more. A fork of a candidate is not a candidate.
 - **Run on….** In the composer's context row, only for a new conversation in a
   Git project on the desktop. A popover lists agents (ready first; Muse left
   out); one that cannot start is disabled with its readiness reason, except
@@ -3845,11 +3965,10 @@ Git project.
   turn send into **Run on N agents**, and the agent picker, Plan chip, approvals
   chip and single-agent preflight give way to the picked agents' marks; the
   **×** beside the trigger clears them.
-  Each agent row carries the leaderboard hint ("Kept 2 of 3 · 4 up"). The
-  palette's **Run on several agents…** opens the picker in the untouched new
+  The palette's **Run on several agents…** opens the picker in the untouched new
   conversation, or a new one. That untouched placeholder thread is deleted once
   the comparison starts, so it does not linger empty in the sidebar.
-- **Compare surface.** Panel surface `compare` (More menu, launcher key C),
+- **Compare surface.** Panel surface `compare` (More, launcher key C),
   offered only when the selected thread has a `groupId`, with the one header
   row (maximize, close) every surface has. Summary: prompt (3 lines), agent
   count and working count, "Kept <agent>", and a **Candidates / Same file**
@@ -3858,7 +3977,7 @@ Git project.
   Changes (files, +/− from the Branch diff scope), Checks (verification state),
   Usage (reported tokens and cost, or "Not reported"), the reply excerpt or the
   failure reason, then **Open conversation**, **View diff** (Review on that worktree
-  in Branch scope), thumbs, and **Keep this one** (disabled with the reason from
+  in Branch scope), and **Keep this one** (disabled with the reason from
   `keepBlocker`). Data is one read, `compareThreadGroup`, refetched on run
   events (debounced) and after every write. Loading shows skeleton cards; a
   read error says so.
@@ -3878,15 +3997,11 @@ Git project.
   quick action). It expands to the candidate rows, named by agent and model, and
   starts expanded when the
   open thread is a candidate. By status and Recent list candidates as threads.
-- **Ratings and Your results.** Every completed agent turn has thumbs up and
-  down under its outcome; pressing the same one clears it. Ratings and keeps
-  total per agent and model in **Your results** on the Usage view. Local only.
 - **Routes and harnesses.** See [harness.md](./harness.md#best-of-n-candidates).
-- **Remote viewer.** `listThreadGroups`, `compareThreadGroup`, `runRatings` and
-  `resultsLeaderboard` are reads; `startBestOfN`, `keepCandidate`,
-  `setAsideCandidates` and `rateRun` are writes. A paired device sees the
-  sidebar group, Compare and Your results, with no Run on…, Keep, Set aside,
-  Restore or rating controls.
+- **Remote viewer.** `listThreadGroups`, `compareThreadGroup` are reads;
+  `startBestOfN`, `keepCandidate` and `setAsideCandidates` are writes. A paired
+  device sees the sidebar group and Compare, with no Run on…, Keep, Set aside or
+  Restore controls.
 - **Not on the board.** The board's New card makes one thread; a group of N
   with chains has no defined meaning there, so it is not offered.
 
@@ -4062,7 +4177,7 @@ bumps `updated_at`, so reading a thread does not reorder the sidebar.
   cancelled are not. The thread on screen is marked read while the window has
   focus: on opening, on focus returning, and when one of its turns finishes in
   front of you. Mark unread sets the mark a millisecond before the latest finish.
-  The sidebar shows a dot in the existing first status slot and a bolder title;
+  The sidebar shows a dot in the row's lead slot, ahead of a pin or worktree mark, and a bolder title;
   rows still show names only.
 - **New since your last visit**: the transcript draws a rule above the first
   turn whose reply arrived after the mark that was current when the thread was
@@ -4080,7 +4195,7 @@ bumps `updated_at`, so reading a thread does not reorder the sidebar.
   next: a decision, then an unread finish, then an unread failure, newest first.
   With nothing waiting it stays and the toast says so. ⇧⌘U marks the open thread
   unread. Every triage action offers Undo, also on ⌘Z.
-- **Attention summary** (menu bar, companion, Dock badge) counts a finished
+- **Attention summary** (menu bar, Dock badge) counts a finished
   thread as ready only while unread and not shelved; a decision on a shelved
   thread still counts.
 - Paired viewers see triage state but get no triage actions: the channel is a
@@ -4107,11 +4222,13 @@ updates. The Dock badge counts threads waiting on a person (decisions, failures,
 unread finishes) and falls as you read rather than clearing on focus. Settings ›
 General adds Dock badge and Notification sound.
 
-**Agent questions.** A question the agent stops to ask arrives as a pending
+**Agent questions.** Unsent answers are kept in memory by request
+(`features/questions/drafts.ts`) until it ends, so leaving the conversation loses
+nothing. A question the agent stops to ask arrives as a pending
 approval whose `details.questions` holds `AgentQuestion`s (header, question,
 options, multi-select, free text, secret). The conversation shows a question card
 in place of the approval card: one question at a time with progress, number keys
-pick, Enter moves on, a free answer replaces a single choice, a secret is masked.
+pick and move focus to the choice, Enter moves on, typed text and a single choice replace each other while the text stays in its field, a secret is masked.
 Don't answer declines and the agent continues on its own judgement. Answers go
 back through `answerAgentQuestion` (conversation control, like approvals), are
 checked against the questions, and are not written to the transcript; the run's
@@ -4125,8 +4242,10 @@ agent's own reply text. The mock runtime asks two questions on `[question]`.
 
 **Continue after a restart.** Off by default because it spends a turn the person
 did not send. When on, the engine queues each thread's latest turn that the last
-quit interrupted, as an ordinary follow-up: a line saying the turn was cut off and
-changes are on disk, then the original prompt and files. Direct and local threads
+quit interrupted, ahead of its other follow-ups: a line saying the turn was cut off and
+changes are on disk, then the original prompt and files. A command keeps its
+place at the start, with the line after it. A continuation that is itself
+interrupted is not queued again. Direct and local threads
 only; a Gateway may still be running its turn. Archived threads and turns older
 than a day are skipped.
 
@@ -4167,7 +4286,8 @@ Files preview bar (target: the previewed file).
   target, `displayNameAtPath` for names, and `iconForFile` drawn to a 64px PNG
   for icons (`app.getFileIcon` returns one generic icon for every bundle).
   No native module and no list of app names. Results are
-  cached per kind of target (folder, or file extension) for a minute. Capsule's
+  cached per kind of target (folder, or file extension) for a minute. An app
+  installed twice is listed once (`onePerApp`, by bundle id). Capsule's
   own bundle is left out. Elsewhere the list is a `default` entry
   (`shell.openPath`) plus added programs.
 - `openInApp(appId, projectId, sessionId?, path?)` and `addOpenInApp()` are
@@ -4185,7 +4305,9 @@ Files preview bar (target: the previewed file).
   held, because macOS turns ⌥O into "ø" in `event.key`.
 - Paired viewer: the button and the Settings card render nothing.
 
-Decisions. `⌘O` stays Open folder: it is a menu accelerator and fires before
+Decisions. `⌘O` stays Open folder: it always opens a project of its own, or the
+project that already uses that folder, and never replaces the current one's.
+It is a menu accelerator and fires before
 the renderer, and overloading it by context would make one chord mean two
 things. The Option variant is free and sits next to it. The list is what
 LaunchServices reports, which misses editors that never declared they open
@@ -4245,6 +4367,15 @@ differs from the one for folders.
   needs local paths.
 - **F6 / ⇧F6** move focus between sidebar, conversation, composer and side
   panel (`lib/regions.ts`), skipping hidden regions.
+- **Browser tabs** share one page. `TabNavigations` (`lib/browser-tabs.ts`)
+  gives an address or title to the tab that began the navigation, from the
+  page's own events, so moving on before a tab loads keeps its address.
+- **Line endings.** An editor field turns every ending into a newline. Files
+  records the file's ending on open and puts it back on save
+  (`lineEnding`, `withLineEnding` in `lib/file-save.ts`).
+- **Discard on a turn's file card** resolves the shown path against the git
+  status (`changedFiles`) and asks once through the same discard as Review. No
+  match, or more than one, says so instead of guessing.
 - **Find on page** in the Browser uses the webview's own `findInPage`, so no
   channel is added. A focused page receives ⌘F itself; main catches it with the
   guest's `before-input-event` and sends `browser-find` to this window only. ⌘F
@@ -4280,7 +4411,7 @@ Gateway URL draw `SettingSource` themselves. With a project open, sections
 that hold a `both` key show **Save to** (You, This project, This project only
 me); rows show that layer's merged values, and user-only rows say on hover
 that they save to the user file. The section header has **Open
-settings.json** (or `settings.local.json`) beside **Restore defaults**, and
+settings.json** (or `settings.local.json`) beside the section's menu, and
 save errors show under the header in every section.
 
 Settings → Diagnostics opens with the **Customization** card: sources in
@@ -4307,9 +4438,9 @@ trust and restart are hidden there, or disabled in the palette.
 
 ### Permission rules, hooks and always-allow
 
-Chat and Approvals show **Deny** and **Approve once**. **More approval
+The request card shows **Deny** and **Approve once**. **More
 options** reveals **Deny and reply**, which declines before focusing the
-composer and opens the asking thread from Approvals. Escape closes the options.
+composer. Escape closes the options.
 The operation uses plain text in an isolated code block. Control characters
 and bidi marks are made visible. A separate preview can expand, and a
 truncation warning stays outside the disclosure.
@@ -4329,7 +4460,7 @@ user or local file, and an add row (list, rule, save to) that checks the
 rule's syntax as it is typed. Settings → Diagnostics' Customization card
 gains **Hooks** (`HooksList.tsx`) above Recent runs: each hook's event and
 matcher, on or off, command or URL, file, and its last run. The palette has
-**Open hooks settings**. A blocked prompt reaches the composer as the
+**Open user settings**, which is where they live. A blocked prompt reaches the composer as the
 send's error, so the notice above the thread reads **Blocked by hook:** and
 the draft is restored. Work-log lines `approval.auto`, `hook.context` and
 `hook.follow-up` are recorded on the run and show under **What the agent
@@ -4384,8 +4515,9 @@ the profile's dot and name, or its id if the file is gone.
 **Response style.** Settings → Agents has a **Response style** card under
 Profiles: a select over the snapshot's styles (built-ins, then files marked
 yours or project), writing `style` to the user file, and a **Personal
-instructions** path field writing `personalInstructions`. **Output detail**
-sits under Replies → Advanced; its hint says a style replaces it.
+instructions** path field writing `personalInstructions`. The older
+`outputDetail` setting has no control; the select shows the style it stands for
+until one is chosen.
 
 **Tools (MCP).** A Settings tab under Agents (`McpServersSettings.tsx`).
 Each configured server shows its name, Local command or HTTP, the file that
@@ -4399,7 +4531,7 @@ what the server printed behind an expansion. Servers waiting for trust are
 listed in an open expansion. **Where these servers reach** is a collapsed
 table from `mcpDelivery`: per agent, local command and HTTP on direct, and
 Gateway threads, which never get them. The empty state shows an
-`mcpServers` example with `${env:NAME}`. The palette has **MCP servers**.
+`mcpServers` example with `${env:NAME}` and **Copy example**. The palette has **MCP servers**.
 
 A paired device sees all three read-only: the lists come with the config
 snapshot, and Test, the switches and profile files are write channels. A
@@ -4426,7 +4558,10 @@ checkboxes for each item with up and down buttons to order the chosen ones,
 a preview drawn from sample values (or the live line when a command is
 set), the command and refresh fields with a Save button and a note that
 only the user file can set a command, and **What the command reads** behind
-an expansion. The palette has **Status line**.
+an expansion. Edits build on each other and save in order. When a plugin sets
+the line the card says so and never copies the plugin's command into the user
+file; when the project's file sets it the card is read only. The palette has
+**Status line**.
 
 **Automations.** Settings → Automations (`features/automations/
 AutomationsSettings.tsx`, under Code in the nav) lists each automation:
@@ -4440,7 +4575,8 @@ form: name, message (a `/command` works), when (weekdays, every day, every
 week on a day, at a time; every hour; every 5 to 30 minutes), where threads go
 (Inbox, or the open project's local file) and, in a Git project, its own
 worktree. `scheduleRule` in `@capsule/shared` builds the RRULE and the form
-reads it back with `describeRRule` and the first run. `automationFromDraft`
+reads it back with `describeRRule` and the first run, counting an interval
+from now as the scheduler does. `automationFromDraft`
 validates it in the form and again in `Engine.createAutomation`, which writes
 it on through `addAutomation`; nothing opens a file. Schedules the form does not
 offer, and profiles, are written by hand: **Write one by hand** (collapsed)
@@ -4485,8 +4621,7 @@ profiles, styles and skills. A form for its options follows. The buttons
 are Cancel and the install verb, or Close in Validate and when it has
 errors. Closing discards the staged copy.
 
-Diagnostics' Customization card has **Validate plugin folder…** beside
-Reload. Its Recent runs show a run's stderr through `MessageBody`, or
+In Diagnostics' Customization card, Recent runs show a run's stderr through `MessageBody`, or
 `DiffView` when `isUnifiedDiff` (`lib/run-output.ts`) says it is a patch. The palette has **Install plugin from folder**, **Install plugin from
 zip**, **Validate plugin folder**, **Load plugin from folder
 (development)**, **Turn on/off plugin <name>** and **Plugins**; the first four

@@ -4,7 +4,6 @@ import {
   IPC_CHANNELS,
   IPC_EVENTS,
   type FilePreview,
-  type FileReadResult,
   type OpenInCatalog,
   type MessagePage,
   type PopupMenuRequest,
@@ -68,7 +67,6 @@ const api = {
   listProjects: () => ipcRenderer.invoke(IPC_CHANNELS.listProjects),
   createProject: (input: unknown) => ipcRenderer.invoke(IPC_CHANNELS.createProject, input),
   cloneRepository: (input: unknown) => ipcRenderer.invoke(IPC_CHANNELS.cloneRepository, input),
-  getProject: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.getProject, id),
   listAgents: () => ipcRenderer.invoke(IPC_CHANNELS.listAgents),
   listSkills: (projectId?: string, sessionId?: string) => ipcRenderer.invoke(IPC_CHANNELS.listSkills, projectId, sessionId),
   listSkillFiles: (skillId: string, relative = ".", projectId?: string, sessionId?: string) =>
@@ -116,9 +114,6 @@ const api = {
   compareThreadGroup: (groupId: string): Promise<import("@capsule/shared").GroupComparison> => ipcRenderer.invoke(IPC_CHANNELS.compareThreadGroup, groupId),
   keepCandidate: (groupId: string, sessionId: string): Promise<import("@capsule/shared").ApplyResult> => ipcRenderer.invoke(IPC_CHANNELS.keepCandidate, groupId, sessionId),
   setAsideCandidates: (groupId: string): Promise<{ archived: string[]; failed: Array<{ sessionId: string; reason: string }> }> => ipcRenderer.invoke(IPC_CHANNELS.setAsideCandidates, groupId),
-  rateRun: (runId: string, value: import("@capsule/shared").RatingValue | 0): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.rateRun, runId, value),
-  runRatings: (sessionId: string): Promise<Record<string, import("@capsule/shared").RatingValue>> => ipcRenderer.invoke(IPC_CHANNELS.runRatings, sessionId),
-  resultsLeaderboard: (): Promise<import("@capsule/shared").LeaderboardRow[]> => ipcRenderer.invoke(IPC_CHANNELS.resultsLeaderboard),
   listWorktreeBases: (projectId: string): Promise<import("@capsule/shared").WorktreeBases> =>
     ipcRenderer.invoke(IPC_CHANNELS.listWorktreeBases, projectId),
   setSessionWorktreeBase: (sessionId: string, ref: string): Promise<import("@capsule/shared").Session> =>
@@ -143,7 +138,6 @@ const api = {
     options?: { limit?: number; before?: { createdAt: string; id: string; }; },
   ): Promise<MessagePage> => ipcRenderer.invoke(IPC_CHANNELS.listMessagePage, sessionId, options),
   sendMessage: (input: unknown) => ipcRenderer.invoke(IPC_CHANNELS.sendMessage, input),
-  startRun: (input: unknown) => ipcRenderer.invoke(IPC_CHANNELS.startRun, input),
   stopRun: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.stopRun, id),
   forceStopRun: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.forceStopRun, id),
   getRun: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.getRun, id),
@@ -160,8 +154,6 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.resolveApproval, id, decision),
   readFile: (projectId: string, relative: string, root?: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.readFile, projectId, relative, root),
-  readFileVersioned: (projectId: string, relative: string, root?: string): Promise<FileReadResult> =>
-    ipcRenderer.invoke(IPC_CHANNELS.readFileVersioned, projectId, relative, root),
   previewFile: (projectId: string, relative: string, root?: string): Promise<FilePreview> =>
     ipcRenderer.invoke(IPC_CHANNELS.previewFile, projectId, relative, root),
   writeFile: (
@@ -175,7 +167,7 @@ const api = {
   openTerminal: (projectId: string, sessionId?: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.openTerminal, projectId, sessionId),
   processHistory: () => ipcRenderer.invoke(IPC_CHANNELS.processHistory),
-  rendererReady: (surface?: "pet") => ipcRenderer.invoke(IPC_CHANNELS.rendererReady, surface),
+  rendererReady: () => ipcRenderer.invoke(IPC_CHANNELS.rendererReady),
   remoteStatus: () => ipcRenderer.invoke(IPC_CHANNELS.remoteStatus),
   remoteMode: "desktop" as "desktop" | "read" | "control" | "connecting" | "share",
   remoteError: undefined as string | undefined,
@@ -254,7 +246,6 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.automationsDismissMissed, input),
   automationsCreate: (input: import("@capsule/shared").AutomationCreateInput): Promise<string> =>
     ipcRenderer.invoke(IPC_CHANNELS.automationsCreate, input),
-  sessionsMarkRead: (sessionId: string): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.sessionsMarkRead, sessionId),
   /** Copies or fetches a plugin and lists exactly what it adds. Folders and zips are picked here in main; undefined when the pick is cancelled. */
   pluginsInspect: (input: import("@capsule/shared").PluginsInspectInput): Promise<import("@capsule/shared").PluginInspection | undefined> =>
     ipcRenderer.invoke(IPC_CHANNELS.pluginsInspect, input),
@@ -310,8 +301,8 @@ const api = {
     projectId: string,
     input?: { title?: string; body?: string; sessionId?: string; },
   ) => ipcRenderer.invoke(IPC_CHANNELS.gitCreatePullRequest, projectId, input),
-  gitMergePullRequest: (projectId: string, sessionId?: string, target?: string) =>
-    ipcRenderer.invoke(IPC_CHANNELS.gitMergePullRequest, projectId, sessionId, target),
+  gitMergePullRequest: (projectId: string, sessionId?: string, target?: string, headCommit?: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.gitMergePullRequest, projectId, sessionId, target, headCommit),
   gitMergePullRequestStack: (projectId: string, action: unknown, sessionId?: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.gitMergePullRequestStack, projectId, action, sessionId),
   gitRebasePullRequestStack: (projectId: string, action: unknown, sessionId?: string) =>
@@ -355,20 +346,11 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.emulateBrowserDevice, webContentsId, device),
   copyBrowserScreenshot: (webContentsId: number) =>
     ipcRenderer.invoke(IPC_CHANNELS.copyBrowserScreenshot, webContentsId),
-  togglePet: (visible?: boolean) => ipcRenderer.invoke(IPC_CHANNELS.togglePet, visible),
-  getPetVoiceStatus: (): Promise<import("@capsule/shared").PetVoiceStatus> => ipcRenderer.invoke(IPC_CHANNELS.getPetVoiceStatus),
-  listenPetCommand: (): Promise<string | undefined> => ipcRenderer.invoke(IPC_CHANNELS.listenPetCommand),
-  finishPetCommand: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.finishPetCommand),
-  cancelPetVoice: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.cancelPetVoice),
-  speakPetStatus: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.speakPetStatus),
+  getDictationStatus: (): Promise<import("@capsule/shared").DictationAvailability> => ipcRenderer.invoke(IPC_CHANNELS.getDictationStatus),
   startDictation: (): Promise<import("@capsule/shared").DictationOutcome> => ipcRenderer.invoke(IPC_CHANNELS.startDictation),
   finishDictation: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.finishDictation),
   cancelDictation: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.cancelDictation),
   openDictationSettings: (pane: import("@capsule/shared").DictationSettingsPane): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.openDictationSettings, pane),
-  getPetState: (): Promise<{ visible: boolean; summary: import("@capsule/shared").AttentionSummary }> => ipcRenderer.invoke(IPC_CHANNELS.getPetState),
-  setPetExpanded: (expanded: boolean) => ipcRenderer.invoke(IPC_CHANNELS.setPetExpanded, expanded),
-  setPetPassthrough: (passthrough: boolean): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.setPetPassthrough, passthrough),
-  focusSession: (sessionId: string) => ipcRenderer.invoke(IPC_CHANNELS.focusSession, sessionId),
   validateAttachments: (attachments: Array<{ name: string; path: string; }>) =>
     ipcRenderer.invoke(IPC_CHANNELS.validateAttachments, attachments),
   listHarnesses: () => ipcRenderer.invoke(IPC_CHANNELS.listHarnesses),
@@ -380,6 +362,7 @@ const api = {
   agentStoreUninstall: (harnessId: string): Promise<import("@capsule/shared").AgentStoreEntry> => ipcRenderer.invoke(IPC_CHANNELS.agentStoreUninstall, harnessId),
   agentSignInOptions: (harnessId: string): Promise<import("@capsule/shared").AgentSignInOptions> => ipcRenderer.invoke(IPC_CHANNELS.agentSignInOptions, harnessId),
   agentAuthenticate: (harnessId: string, methodId: string): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.agentAuthenticate, harnessId, methodId),
+  agentCancelSignIn: (harnessId: string): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.agentCancelSignIn, harnessId),
   agentSignOut: (harnessId: string): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.agentSignOut, harnessId),
   agentLoginTerminalStart: (harnessId: string, methodId: string, size?: { cols?: number; rows?: number }): Promise<import("@capsule/shared").AgentLoginTerminal> => ipcRenderer.invoke(IPC_CHANNELS.agentLoginTerminalStart, harnessId, methodId, size),
   dedicateHarness: (projectId: string, harnessId: string) =>
@@ -416,7 +399,6 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.reorderPinnedSessions, projectId, orderedIds),
   searchFiles: (projectId: string, query?: string, root?: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.searchFiles, projectId, query, root),
-  regenerateTitle: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.regenerateTitle, id),
   setPermissionProfile: (id: string, profile: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.setPermissionProfile, id, profile),
   showContextMenu: (request: PopupMenuRequest): Promise<string | null> =>
@@ -428,7 +410,7 @@ contextBridge.exposeInMainWorld("capsule", api);
 
 // The document becomes interactive before deferred modules run. Keep a
 // recovery path even if a rebuilt renderer bundle cannot be loaded.
-if (process.isMainFrame && location.hash !== "#pet") {
+if (process.isMainFrame) {
   document.addEventListener("readystatechange", () => {
     if (document.readyState !== "interactive") return;
     const root = document.getElementById("root");

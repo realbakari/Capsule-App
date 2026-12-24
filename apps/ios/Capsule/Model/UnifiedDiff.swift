@@ -65,59 +65,52 @@ nonisolated struct UnifiedDiff: Equatable, Sendable {
 
         func finish() { if let current { files.append(current) } }
 
-        for raw in patch.components(separatedBy: "\n") {
+        // After a file's first "@@", a leading "+", "-" or space is always content: a removed
+        // "-- comment" reads "--- comment" there and is not a file header.
+        var inHunk = false
+
+        for raw in patch.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r\n" }).map(String.init) {
             if raw.hasPrefix("diff --git ") {
                 finish()
-                let path = raw.components(separatedBy: " b/").last ?? raw
-                current = FilePatch(path: path, lines: [], added: 0, removed: 0, isBinary: false)
+                inHunk = false
+                current = FilePatch(path: headerPath(String(raw.dropFirst("diff --git ".count))), lines: [], added: 0, removed: 0, isBinary: false)
                 continue
             }
             guard current != nil else { continue }
             counter += 1
-            if raw.hasPrefix("+++ ") {
-                let target = String(raw.dropFirst(4))
-                if target != "/dev/null" { current?.path = target.hasPrefix("b/") ? String(target.dropFirst(2)) : target }
-                continue
-            }
-            if raw.hasPrefix("--- ") || raw.hasPrefix("index ") || raw.hasPrefix("similarity ") { continue }
-            // Said once in the file's header rather than as rows of the patch.
-            if raw.hasPrefix("new file") { current?.status = .added; continue }
-            if raw.hasPrefix("deleted file") { current?.status = .deleted; continue }
-            if raw.hasPrefix("rename from ") {
-                current?.status = .renamed
-                current?.oldPath = String(raw.dropFirst("rename from ".count))
-                continue
-            }
-            if raw.hasPrefix("rename to ") || raw.hasPrefix("copy ") { continue }
-            if raw.hasPrefix("old mode") || raw.hasPrefix("new mode") {
-                current?.lines.append(Line(id: counter, kind: .meta, text: raw, oldNumber: nil, newNumber: nil))
-                continue
-            }
-            if raw.hasPrefix("Binary files") {
-                current?.isBinary = true
-                continue
-            }
             if raw.hasPrefix("@@") {
+                inHunk = true
                 let hunk = Hunk.parse(raw)
                 oldLine = hunk?.oldStart ?? 0
                 newLine = hunk?.newStart ?? 0
                 current?.lines.append(Line(id: counter, kind: .hunk, text: raw, oldNumber: nil, newNumber: nil))
                 continue
             }
-            if raw.hasPrefix("+") {
-                current?.lines.append(Line(id: counter, kind: .added, text: String(raw.dropFirst()), oldNumber: nil, newNumber: newLine))
+            guard inHunk else {
+                if let meta = readHeader(raw, into: &current!) {
+                    current?.lines.append(Line(id: counter, kind: .meta, text: meta, oldNumber: nil, newNumber: nil))
+                }
+                continue
+            }
+            // By scalar: a combining mark after the sign would otherwise hide it.
+            let text = String(raw.unicodeScalars.dropFirst())
+            switch raw.unicodeScalars.first {
+            case "+":
+                current?.lines.append(Line(id: counter, kind: .added, text: text, oldNumber: nil, newNumber: newLine))
                 current?.added += 1
                 newLine += 1
-            } else if raw.hasPrefix("-") {
-                current?.lines.append(Line(id: counter, kind: .removed, text: String(raw.dropFirst()), oldNumber: oldLine, newNumber: nil))
+            case "-":
+                current?.lines.append(Line(id: counter, kind: .removed, text: text, oldNumber: oldLine, newNumber: nil))
                 current?.removed += 1
                 oldLine += 1
-            } else if raw.hasPrefix(" ") {
-                current?.lines.append(Line(id: counter, kind: .context, text: String(raw.dropFirst()), oldNumber: oldLine, newNumber: newLine))
+            case " ":
+                current?.lines.append(Line(id: counter, kind: .context, text: text, oldNumber: oldLine, newNumber: newLine))
                 oldLine += 1
                 newLine += 1
-            } else if raw.hasPrefix("\\") {
+            case "\\":
                 current?.lines.append(Line(id: counter, kind: .meta, text: raw, oldNumber: nil, newNumber: nil))
+            default:
+                break
             }
         }
         finish()
@@ -126,6 +119,72 @@ nonisolated struct UnifiedDiff: Equatable, Sendable {
             file.lines = markWordChanges(file.lines)
             return file
         })
+    }
+
+    /// Reads one line between "diff --git" and the first hunk. Returns text only for a line worth showing as a row.
+    private static func readHeader(_ raw: String, into file: inout FilePatch) -> String? {
+        func value(_ prefix: String) -> String? { raw.hasPrefix(prefix) ? String(raw.dropFirst(prefix.count)) : nil }
+        if let target = value("+++ ").map(fileName) {
+            if target != "/dev/null" { file.path = strip("b/", target) }
+        } else if let source = value("--- ").map(fileName) {
+            // The path of a deleted file; "+++" replaces it for every other.
+            if source != "/dev/null" { file.path = strip("a/", source) }
+        } else if raw.hasPrefix("new file") {
+            file.status = .added
+        } else if raw.hasPrefix("deleted file") {
+            file.status = .deleted
+        } else if let source = value("rename from ") {
+            file.status = .renamed
+            file.oldPath = fileName(source)
+        } else if let target = value("rename to ") {
+            file.path = fileName(target)
+        } else if raw.hasPrefix("Binary files") || raw.hasPrefix("GIT binary patch") {
+            file.isBinary = true
+        } else if raw.hasPrefix("old mode") || raw.hasPrefix("new mode") {
+            return raw
+        }
+        return nil
+    }
+
+    private static func strip(_ prefix: String, _ path: String) -> String {
+        path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : path
+    }
+
+    /// The path in "a/x b/x", for files with no "+++" line: binary files and mode changes.
+    private static func headerPath(_ header: String) -> String {
+        if header.hasSuffix("\""), let open = header.range(of: " \"", options: .backwards) {
+            return strip("b/", fileName(String(header[open.lowerBound...].dropFirst())))
+        }
+        // Both halves name the same file unless it was renamed, which "rename to" settles.
+        let characters = Array(header)
+        let half = characters.count / 2
+        if characters.count % 2 == 1, characters[half] == " " {
+            let old = strip("a/", String(characters[..<half])), new = strip("b/", String(characters[(half + 1)...]))
+            if old == new { return new }
+        }
+        return header.components(separatedBy: " b/").last ?? header
+    }
+
+    /// Git ends a name containing spaces with a tab, and quotes one with special characters, writing its bytes in octal.
+    static func fileName(_ raw: String) -> String {
+        guard raw.hasPrefix("\"") else { return raw.hasSuffix("\t") ? String(raw.dropLast()) : raw }
+        let source = Array(raw.utf8)
+        var bytes: [UInt8] = []
+        var index = 1
+        while index < source.count, source[index] != UInt8(ascii: "\"") {
+            guard source[index] == UInt8(ascii: "\\"), index + 1 < source.count else { bytes.append(source[index]); index += 1; continue }
+            let digits = source[(index + 1)...].prefix(3).prefix { (UInt8(ascii: "0")...UInt8(ascii: "7")).contains($0) }
+            if digits.count == 3 {
+                bytes.append(UInt8(truncatingIfNeeded: digits.reduce(0) { $0 * 8 + Int($1 - UInt8(ascii: "0")) }))
+                index += 4
+                continue
+            }
+            let escapes: [UInt8: UInt8] = [UInt8(ascii: "a"): 7, UInt8(ascii: "b"): 8, UInt8(ascii: "t"): 9, UInt8(ascii: "n"): 10,
+                                           UInt8(ascii: "v"): 11, UInt8(ascii: "f"): 12, UInt8(ascii: "r"): 13]
+            bytes.append(escapes[source[index + 1]] ?? source[index + 1])
+            index += 2
+        }
+        return String(decoding: bytes, as: UTF8.self)
     }
 
     /*

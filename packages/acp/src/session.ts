@@ -1,6 +1,7 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { spawnCommand as spawn, stopChild } from "@capsule/process";
 import { EventEmitter } from "node:events";
+import { existsSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 
 import type { AcpModelCatalog, DelegationDetails, ApprovalToolDetails, AgentCapabilityReport, ReportedContextUsage, ReportedTurnUsage, AgentPromptBlock, AgentCommand, RunTask } from "@capsule/shared";
@@ -21,6 +22,9 @@ import {
   LEGACY_MODE_CONFIG_ID,
   type AcpAuthReport,
 } from "./protocol.js";
+
+/** How long an agent and what it started get to end by themselves once asked. */
+const CLOSE_GRACE_MS = 3_000;
 
 /*
  * One coding agent, spoken to directly.
@@ -121,8 +125,19 @@ export type AcpMcpServer = AcpHttpMcpServer | AcpStdioMcpServer;
 /** What `session/new` receives: stdio always, HTTP only when the agent said it takes it. */
 export function sessionMcpServers(servers: readonly AcpMcpServer[], httpMcp: boolean | undefined): unknown[] {
   return servers.flatMap((server): unknown[] => "command" in server
-    ? [{ name: server.name, command: server.command, args: server.args, env: server.env }]
+    ? [{ name: server.name, ...inFolder(server), env: server.env }]
     : httpMcp === true ? [{ ...server, headers: server.headers ?? [] }] : []);
+}
+
+/**
+ * ACP's stdio server has no `cwd`, so a shell enters the folder and then
+ * becomes the server. Folder, command and arguments go as positional
+ * parameters: nothing in them is read as shell text. Windows has no such
+ * shell; there the server starts in the conversation's folder.
+ */
+function inFolder({ command, args, cwd }: AcpStdioMcpServer): { command: string; args: string[] } {
+  if (!cwd || process.platform === "win32") return { command, args };
+  return { command: "/bin/sh", args: ["-c", 'CDPATH= cd -- "$1" && shift && exec "$@"', "capsule-mcp", cwd, command, ...args] };
 }
 
 export class DirectAcpSession {
@@ -220,12 +235,17 @@ export class DirectAcpSession {
   }
 
   private async initialize(): Promise<unknown> {
+    if (this.closed) throw new Error("This agent session was closed. Start a new one.");
     if (this.child) throw new Error("This session is already running.");
+    // Node reports a missing folder as a missing program, which reads as "install the CLI".
+    if (this.options.cwd && !existsSync(this.options.cwd)) throw new Error(`The conversation's folder is gone: ${this.options.cwd}. Put it back or choose another folder, then send again.`);
     const child = spawn(this.options.command, this.options.args, {
       cwd: this.options.cwd,
       env: this.options.env ?? process.env,
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
+      // Its own process group on macOS and Linux, so closing reaches what it started too.
+      detached: process.platform !== "win32",
     }) as ChildProcessWithoutNullStreams;
     this.child = child;
 
@@ -452,15 +472,33 @@ export class DirectAcpSession {
     } catch {
       // Already gone; the kill below is what matters.
     }
+    const askedAt = Date.now();
     await new Promise<void>((resolve, reject) => {
-      const force = setTimeout(() => stopChild(child, "SIGKILL"), 3000);
+      const force = setTimeout(() => stopChild(child, "SIGKILL", true), CLOSE_GRACE_MS);
       const timeout = setTimeout(() => {
         clearTimeout(force);
         reject(new Error("The agent process has not exited. It may still be working."));
       }, 10_000);
       child.once("close", () => { clearTimeout(force); clearTimeout(timeout); resolve(); });
-      stopChild(child);
+      stopChild(child, "SIGTERM", true);
     });
+    await this.endLeftovers(child, askedAt + CLOSE_GRACE_MS);
+  }
+
+  /*
+   * The CLI is gone, but a dev server or wrapper it started may not be. The
+   * group was already asked to stop; what remains gets the rest of the same
+   * grace period, then is killed. The group keeps its id while anything is
+   * in it, so a check that finds it alive cannot be about someone else's.
+   */
+  private async endLeftovers(child: ChildProcessWithoutNullStreams, deadline: number): Promise<void> {
+    if (process.platform === "win32" || !child.pid) return;
+    const group = -child.pid;
+    const occupied = () => { try { process.kill(group, 0); return true; } catch { return false; } };
+    while (occupied()) {
+      if (Date.now() >= deadline) { stopChild(child, "SIGKILL", true); return; }
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
   }
 
   private exitReason(code: number | null): string {

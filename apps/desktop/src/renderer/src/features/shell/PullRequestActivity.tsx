@@ -33,8 +33,8 @@ export function PullRequestComment({ activity, avatars, baseUrl, onOpenUrl, defa
       <Avatar login={activity.author} avatars={avatars} size={20} />
       <b>{activity.author || "Reviewer"}</b>
       <ActivityTime value={activity.createdAt} />
-      <span className="pr-activity-state">{activity.kind === "review" ? reviewStateLabel(activity.state) : "Comment"}</span>
-      <ChevronDownIcon size={13} className="pr-disclosure-caret" />
+      <span className="pr-activity-state">{activity.kind === "review" ? reviewStateLabel(activity.state) : activity.path ? `${activity.path}${activity.line ? `:${activity.line}` : ""}` : "Comment"}</span>
+      <ChevronDownIcon size={14} className="pr-disclosure-caret" />
     </summary>
     <div className="pr-comment-content">
       {body ? <MarkdownBody content={body} githubBaseUrl={baseUrl} onOpenLink={onOpenUrl} /> : <p className="faint">No written comment.</p>}

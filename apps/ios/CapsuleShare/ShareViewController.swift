@@ -1,3 +1,4 @@
+import ImageIO
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -29,6 +30,8 @@ final class ShareModel {
     var text = ""
     var url: String?
     var images: [UIImage] = []
+    /// Saving didn't work. The form stays, so what was typed isn't lost.
+    var saveError: String?
 
     private weak var context: NSExtensionContext?
 
@@ -54,12 +57,13 @@ final class ShareModel {
     }
 
     func save() {
-        let photos = images.compactMap { $0.reduced(toLongSide: 2048).jpegData(compressionQuality: 0.8) }
+        saveError = nil
+        let photos = images.compactMap { $0.jpegData(compressionQuality: 0.8) }
         do {
             _ = try SharedInbox.save(text: text, url: url, images: photos)
             state = .saved
         } catch {
-            state = .failed(String(localized: "Couldn't save this for Capsule."))
+            saveError = String(localized: "Couldn't save this for Capsule. Try again.")
         }
     }
 
@@ -67,10 +71,14 @@ final class ShareModel {
 
     func cancel() { context?.cancelRequest(withError: CocoaError(.userCancelled)) }
 
+    /// Reduced while it's read from its file: an extension has too little memory for a full-size photo.
     private static func image(from provider: NSItemProvider) async -> UIImage? {
         await withCheckedContinuation { continuation in
-            provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
-                continuation.resume(returning: data.flatMap(UIImage.init(data:)))
+            provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, _ in
+                let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                               kCGImageSourceThumbnailMaxPixelSize: 2048] as CFDictionary
+                let image = url.flatMap { CGImageSourceCreateWithURL($0 as CFURL, nil) }.flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options) }
+                continuation.resume(returning: image.map { UIImage(cgImage: $0) })
             }
         }
     }
@@ -88,6 +96,9 @@ struct ShareView: View {
                 case .failed(let message):
                     Text(message).foregroundStyle(.secondary)
                 case .ready, .saved:
+                    if let error = model.saveError {
+                        Section { Label(error, systemImage: "exclamationmark.triangle") }
+                    }
                     Section {
                         TextField("Message", text: $model.text, axis: .vertical).lineLimit(3...10)
                         if let url = model.url {
@@ -114,7 +125,7 @@ struct ShareView: View {
                     }
                 }
             }
-            .navigationTitle("New thread")
+            .navigationTitle("New conversation")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -130,17 +141,5 @@ struct ShareView: View {
             }
         }
         .tint(Color("Primary"))
-    }
-}
-
-private extension UIImage {
-    func reduced(toLongSide limit: CGFloat) -> UIImage {
-        let long = max(size.width, size.height)
-        guard long > limit else { return self }
-        let scale = limit / long
-        let target = CGSize(width: size.width * scale, height: size.height * scale)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        return UIGraphicsImageRenderer(size: target, format: format).image { _ in draw(in: CGRect(origin: .zero, size: target)) }
     }
 }

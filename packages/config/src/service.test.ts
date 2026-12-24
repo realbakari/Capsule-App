@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -219,6 +219,17 @@ describe("settings files", () => {
     ]));
   });
 
+  it("loads a file that still names a setting Capsule no longer has, without a warning", () => {
+    const { open, write, userFile } = fixture();
+    write(userFile, JSON.stringify({ transcriptSize: "l", openWith: [{ id: "editor", label: "Editor", command: "editor" }] }));
+    const service = open();
+    expect(service.settings().transcriptSize).toBe("l");
+    expect(service.diagnostics().problems).toEqual([]);
+    // Changing another setting leaves the person's own line where it was.
+    service.setValue({ key: "transcriptSize", value: "m", scope: "user" });
+    expect(readFileSync(userFile, "utf8")).toContain("openWith");
+  });
+
   it("serves a broken file's last good copy, across a restart, and points at the error", () => {
     const { open, write, userFile } = fixture();
     write(userFile, JSON.stringify({ transcriptWidth: "wide" }));
@@ -380,4 +391,22 @@ describe("key registry", () => {
     expect(gated.length).toBeGreaterThan(0);
     for (const key of gated) expect(hasTrustGate(key)).toBe(true);
   });
+});
+
+it("writes through a linked personal settings file, but never through a project's link", () => {
+  const f = fixture();
+  const mine = path.join(f.home, "dotfiles.json");
+  const outside = path.join(f.home, "outside.json");
+  f.write(mine, "{}\n");
+  f.write(outside, "{}\n");
+  mkdirSync(f.userDir, { recursive: true });
+  mkdirSync(path.dirname(f.projectFile), { recursive: true });
+  symlinkSync(mine, f.userFile);
+  symlinkSync(outside, f.projectFile);
+  const service = f.open();
+  service.setValues("user", { transcriptSize: "l" });
+  service.setValues("project", { defaultWorkspaceMode: "worktree" }, f.project);
+  expect(lstatSync(f.userFile).isSymbolicLink()).toBe(true);
+  expect(readFileSync(mine, "utf8")).toContain('"transcriptSize": "l"');
+  expect(readFileSync(outside, "utf8")).toBe("{}\n");
 });

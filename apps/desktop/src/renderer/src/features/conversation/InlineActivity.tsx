@@ -1,3 +1,4 @@
+import { openedRows, useOpened } from "../../lib/opened";
 import { displayPrefs } from "../../lib/display-prefs";
 import { useState, type ComponentType, type SVGProps } from "react";
 import { summarizeToolRun, type Run } from "@capsule/shared";
@@ -54,7 +55,7 @@ function StateLabel({ state }: { state: string }) {
 /** Compact observed work, never a claim that the turn was verified. */
 export function InlineActivity({ tools, run, stopping, onOpenFile }: { tools: ToolObservation[]; run: Run; stopping?: boolean; onOpenFile?: (path: string) => void }) {
   /* Settings › Appearance › Tool calls: folded to one line, or listed from the start. */
-  const [open, setOpen] = useState(() => displayPrefs().toolCallDisplay === "expanded");
+  const [open, setOpen] = useOpened(tools[0] && `tools:${run.id}:${tools[0].id}`, displayPrefs().toolCallDisplay === "expanded");
   const [expandedToolId, setExpandedToolId] = useState<string>();
   const failedCount = tools.filter((tool) => tool.status === "failed").length;
   const newest = [...tools].reverse();
@@ -79,13 +80,13 @@ export function InlineActivity({ tools, run, stopping, onOpenFile }: { tools: To
     </button>
     {!open && !paused && active && <div className="inline-activity-current">
       <button type="button" className="activity-step-toggle" aria-expanded={false}
-        onClick={() => { setExpandedToolId(hasToolDetails(active) ? active.id : undefined); setOpen(true); }}>
+        onClick={() => { openedRows.set(`tool:${run.id}:${active.id}`, hasToolDetails(active)); setExpandedToolId(hasToolDetails(active) ? active.id : undefined); setOpen(true); }}>
         <ToolKindIcon kind={active.kind} /><span className="activity-step-title" title={active.title}>{active.title}</span>
         <StateLabel state={toolObservationState(active, run, stopping)} /><ChevronRightIcon size={12} aria-hidden />
       </button>
     </div>}
     {open && <ul className="inline-activity-tools">{tools.map((tool) => <li key={tool.id}>
-      <ToolStep tool={tool} initiallyOpen={tool.id === expandedToolId} state={toolObservationState(tool, run, stopping)} onOpenFile={onOpenFile} />
+      <ToolStep tool={tool} rowKey={`tool:${run.id}:${tool.id}`} initiallyOpen={tool.id === expandedToolId} state={toolObservationState(tool, run, stopping)} onOpenFile={onOpenFile} />
     </li>)}</ul>}
   </div>;
 }
@@ -94,8 +95,8 @@ function hasToolDetails(tool: ToolObservation): boolean {
   return Boolean(tool.details?.input || tool.details?.output || tool.details?.locations?.length);
 }
 
-function ToolStep({ tool, state, initiallyOpen = false, onOpenFile }: { tool: ToolObservation; state: string; initiallyOpen?: boolean; onOpenFile?: (path: string) => void }) {
-  const [open, setOpen] = useState(initiallyOpen);
+function ToolStep({ tool, rowKey, state, initiallyOpen = false, onOpenFile }: { tool: ToolObservation; rowKey: string; state: string; initiallyOpen?: boolean; onOpenFile?: (path: string) => void }) {
+  const [open, setOpen] = useOpened(rowKey, initiallyOpen);
   const details = tool.details;
   const hasDetails = hasToolDetails(tool);
   // A non-zero exit is news even on a row that otherwise reads as finished.

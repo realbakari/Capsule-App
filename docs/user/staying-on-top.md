@@ -45,12 +45,16 @@ reached it from search or a link rather than the shelf.
 
 ## Approvals
 
-**Approvals** in the sidebar collects every request waiting on you across your
-projects, grouped by the conversation that asked, with its project and **Open
-conversation**. Each card offers the same decisions as in chat. Choose
-**Approve once** or **Deny**, or open **More approval options**. **Deny and
-reply** declines the request and opens the conversation with the message box
-ready. A paired device with read-only access can inspect the request.
+When an agent needs your permission, its conversation moves to **Waiting on you**
+at the top of the sidebar with the request written out, and the request appears
+at the end of the conversation. A collapsed project
+shows the mark too, and a notification or the menu bar opens the conversation
+directly. If several requests are waiting, each has its own card, oldest first.
+
+Choose **Approve once** or **Deny**, or open **More options** (**···**). **Deny and
+reply** declines the request and puts you in the message box, so you can say
+what to do instead. A paired device with read-only access can inspect the
+request.
 
 ## Notifications
 
@@ -79,8 +83,8 @@ The Dock icon counts conversations waiting on you: a decision, a failure, or a
 finished turn you have not read. It goes down as you read. The menu bar extra
 counts only the decisions and failures. Its menu starts with what is waiting
 (or says nothing needs you), lists those conversations with their project, and
-then offers **New Conversation**, a **Recent** list, **Show Capsule**, the
-**Desktop Companion** switch, **Settings…** and **Quit Capsule**. The window title shows the same count, for example
+then offers **New Conversation**, a **Recent** list, **Show Capsule**,
+**Settings…** and **Quit Capsule**. The window title shows the same count, for example
 "Capsule (3)".
 
 Settings › General starts with **Notify me**, which sets what reaches you while
@@ -134,7 +138,7 @@ and the side panel.
 
 When Capsule is watching a pull request for a conversation and the pull request
 merges, that conversation is settled for you. Turn this off in Settings › Source
-control › **Settle merged conversations**.
+control › Pull requests › Advanced › **Settle merged conversations**.
 
 ## Arranging projects
 

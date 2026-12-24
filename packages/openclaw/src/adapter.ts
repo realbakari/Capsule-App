@@ -6,7 +6,7 @@ import {
   GATEWAY_CLIENT_IDS,
   GATEWAY_CLIENT_MODES,
 } from "@openclaw/gateway-protocol/client-info";
-import { classifyGatewayConnectFailure } from "@openclaw/gateway-protocol/connect-error-details";
+import { ConnectErrorDetailCodes, classifyGatewayConnectFailure, readConnectErrorDetailCode } from "@openclaw/gateway-protocol/connect-error-details";
 import { PROTOCOL_VERSION } from "@openclaw/gateway-protocol/version";
 import type { EventFrame, HelloOk } from "@openclaw/gateway-protocol/frame-guards";
 import {
@@ -52,6 +52,7 @@ import {
   parseGatewayUrl,
   probeTcp,
   readLocalGatewayBootstrapToken,
+  type GatewayEndpoint,
 } from "./discovery.js";
 import {
   acpxAgentPatch,
@@ -76,6 +77,7 @@ import {
   classifyRuntimeEvent,
   compactParams,
   explainAcpFailure,
+  isAcpControlOutput,
   isAcpFailureText,
   extractAcpSessionKey,
   extractGatewayText,
@@ -128,6 +130,18 @@ function describeConnectError(error: unknown): Error {
   const wrapped = new Error(text);
   wrapped.cause = err;
   return wrapped;
+}
+
+function isPairingRequired(error: unknown): boolean {
+  return error instanceof GatewayClientRequestError && readConnectErrorDetailCode(error.details) === ConnectErrorDetailCodes.PAIRING_REQUIRED;
+}
+
+async function stopClient(client: GatewayClient): Promise<void> {
+  try {
+    await client.stopAndWait({ timeoutMs: 1500 });
+  } catch {
+    client.stop();
+  }
 }
 
 function asOptionalString(value: unknown): string | undefined {
@@ -183,84 +197,142 @@ export class OpenClawAdapter implements AgentRuntime {
   private cachedAgents: Agent[] = [];
   private cachedSessionCount = 0;
   private activeRunCount = 0;
-  private connectedGatewayHost?: string;
+  private connectedEndpoint?: GatewayEndpoint;
   private agentMap: GatewayAgentMap = { defaultId: "main", configuredIds: ["main"] };
 
-  constructor(private readonly options: OpenClawAdapterOptions = {}) {}
+  /** Rejects the connect in flight, if any, and stops the client it opened. */
+  private abandonConnect?: (reason: Error) => void;
+  /** A client the Gateway wants approved first. It keeps asking, and takes over once it is let in. */
+  private pairingClient: GatewayClient | undefined;
 
-  async connect(): Promise<void> {
-    await this.disconnect();
+  constructor(private options: OpenClawAdapterOptions = {}) {}
+
+  /**
+   * Open a new socket and, once it says hello, retire the one before it.
+   *
+   * The earlier client stays in charge until then: it reconnects on its own,
+   * so a Connect pressed while the Gateway is still down must not take away
+   * what would have recovered. Whichever client loses is stopped, never left
+   * retrying with nobody holding it. Run and session subscriptions belong to
+   * the adapter, so a turn in flight keeps its listeners across the change.
+   */
+  async connect(options?: Partial<OpenClawAdapterOptions>): Promise<void> {
+    this.abandonConnect?.(new Error("A newer Gateway connection attempt replaced this one."));
+    this.stopPairing();
+    if (options) this.options = { ...this.options, ...options };
     const endpoint = defaultGatewayEndpoint(this.options.gatewayUrl);
-    this.connectedGatewayHost = endpoint.host;
-    const reachable = await probeTcp(endpoint.host, endpoint.port);
-    if (!reachable) {
-      this.connectionState = "disconnected";
-      this.lastError = `No OpenClaw Gateway at ${endpoint.host}:${endpoint.port}`;
-      throw new Error(this.lastError);
-    }
-
-    this.connectionState = "connecting";
-    const token = this.options.token ?? readLocalGatewayBootstrapToken(endpoint.host);
-    const hostDeps = createGatewayHostDeps(this.options.identityDir);
-    await new Promise<void>((resolve, reject) => {
-      let settled = false;
-      const fail = (error: unknown) => {
-        if (settled) return;
-        settled = true;
-        const wrapped = describeConnectError(error);
-        const message = wrapped.message || "Gateway connection failed";
-        this.connectionState =
-          message.toLowerCase().includes("pair") || message.toLowerCase().includes("device identity")
-            ? "authentication_required"
-            : "error";
-        this.lastError = message;
-        reject(wrapped);
-      };
-
-      const client: GatewayClient = new GatewayClient({
-        url: endpoint.url.replace(/^http/, "ws"),
-        token,
-        bootstrapToken: token,
-        clientName: GATEWAY_CLIENT_IDS.CLI,
-        clientDisplayName: "Capsule",
-        clientVersion: this.options.clientVersion ?? "0.1.0",
-        platform: process.platform === "darwin" ? "macos" : process.platform,
-        mode: GATEWAY_CLIENT_MODES.UI,
-        role: "operator",
-        scopes: CAPSULE_SCOPES,
-        caps: CAPSULE_CAPS,
-        minProtocol: PROTOCOL_VERSION,
-        maxProtocol: PROTOCOL_VERSION,
-        hostDeps,
-        onHelloOk: (hello) => {
-          if (this.client !== client) return;
-          this.hello = hello;
-          this.connectionState = "connected";
-          this.lastError = undefined;
-          this.emitter.emit("connection", this.connectionState);
-          if (!settled) {
+    let abandoned: Error | undefined;
+    let onAbandon: ((reason: Error) => void) | undefined;
+    const abandon = (reason: Error) => {
+      abandoned = reason;
+      onAbandon?.(reason);
+    };
+    this.abandonConnect = abandon;
+    const failed = (state: ConnectionState, message: string) => {
+      if (this.abandonConnect !== abandon) return;
+      this.lastError = message;
+      if (!this.connected) this.connectionState = this.client ? "disconnected" : state;
+    };
+    try {
+      const reachable = await probeTcp(endpoint.host, endpoint.port);
+      if (abandoned) throw abandoned;
+      if (!reachable) {
+        const message = `No OpenClaw Gateway at ${endpoint.host}:${endpoint.port}`;
+        failed("disconnected", message);
+        throw new Error(message);
+      }
+      if (!this.connected) this.connectionState = "connecting";
+      const token = this.options.token ?? readLocalGatewayBootstrapToken(endpoint.host);
+      const hostDeps = createGatewayHostDeps(this.options.identityDir);
+      await new Promise<void>((resolve, reject) => {
+        let settled = false;
+        const giveUp = (error: Error) => {
+          settled = true;
+          reject(error);
+          void stopClient(client);
+        };
+        const takeOver = () => {
+          const previous = this.client;
+          this.client = client;
+          this.connectedEndpoint = endpoint;
+          this.controlKey = undefined;
+          if (previous) void stopClient(previous);
+        };
+        const fail = (error: unknown) => {
+          if (settled) return;
+          const wrapped = describeConnectError(error);
+          const message = wrapped.message || "Gateway connection failed";
+          failed(
+            message.toLowerCase().includes("pair") || message.toLowerCase().includes("device identity")
+              ? "authentication_required"
+              : "error",
+            message,
+          );
+          if (this.abandonConnect === abandon && isPairingRequired(error)) {
+            // Approving the device on the Gateway is all that is missing, so the client goes on asking.
             settled = true;
-            resolve();
-          }
-          for (const key of this.watchedSessions) void this.subscribeSession(key).catch(() => undefined);
-        },
-        onEvent: (event) => {
-          if (this.client === client) this.handleEvent(event);
-        },
-        onConnectError: (error) => fail(error),
-        onClose: (_code, reason) => {
-          if (this.client !== client) return;
-          if (this.connectionState === "connecting") {
-            fail(new Error(reason || "Gateway closed during handshake"));
+            this.pairingClient = client;
+            reject(wrapped);
             return;
           }
-          this.connectionState = "disconnected";
-          this.emitter.emit("connection", this.connectionState);
-        },
+          giveUp(wrapped);
+        };
+
+        const client: GatewayClient = new GatewayClient({
+          url: endpoint.url.replace(/^http/, "ws"),
+          token,
+          bootstrapToken: token,
+          clientName: GATEWAY_CLIENT_IDS.CLI,
+          clientDisplayName: "Capsule",
+          clientVersion: this.options.clientVersion ?? "0.1.0",
+          platform: process.platform === "darwin" ? "macos" : process.platform,
+          mode: GATEWAY_CLIENT_MODES.UI,
+          role: "operator",
+          scopes: CAPSULE_SCOPES,
+          caps: CAPSULE_CAPS,
+          minProtocol: PROTOCOL_VERSION,
+          maxProtocol: PROTOCOL_VERSION,
+          hostDeps,
+          onHelloOk: (hello) => {
+            let letIn = false;
+            if (!settled) {
+              settled = true;
+              takeOver();
+              resolve();
+            } else if (this.pairingClient === client) {
+              this.pairingClient = undefined;
+              takeOver();
+              letIn = true;
+            }
+            if (this.client !== client) return;
+            this.hello = hello;
+            this.connectionState = "connected";
+            this.lastError = undefined;
+            this.emitter.emit("connection", this.connectionState);
+            // Nobody is waiting in connect() any more to read what this Gateway has.
+            if (letIn) void this.refreshSnapshot().catch(() => undefined);
+            for (const key of this.watchedSessions) void this.subscribeSession(key).catch(() => undefined);
+          },
+          onEvent: (event) => {
+            if (this.client === client) this.handleEvent(event);
+          },
+          onConnectError: (error) => fail(error),
+          onClose: (_code, reason) => {
+            if (!settled) {
+              fail(new Error(reason || "Gateway closed during handshake"));
+              return;
+            }
+            if (this.client !== client) return;
+            this.connectionState = "disconnected";
+            this.emitter.emit("connection", this.connectionState);
+          },
+        });
+        onAbandon = (reason) => { if (!settled) giveUp(reason); };
+        client.start();
       });
-      this.client = client;
-      client.start();
-    });
+    } finally {
+      if (this.abandonConnect === abandon) this.abandonConnect = undefined;
+    }
 
     try {
       await this.refreshAgentMap();
@@ -270,22 +342,26 @@ export class OpenClawAdapter implements AgentRuntime {
     }
   }
 
+  private stopPairing(): void {
+    const waiting = this.pairingClient;
+    this.pairingClient = undefined;
+    if (waiting) void stopClient(waiting);
+  }
+
   async disconnect(): Promise<void> {
+    this.abandonConnect?.(new Error("The Gateway connection was closed."));
+    this.stopPairing();
     const current = this.client;
     this.client = undefined;
+    this.connectedEndpoint = undefined;
     this.hello = undefined;
     this.connectionState = "disconnected";
-    if (current) {
-      try {
-        await current.stopAndWait({ timeoutMs: 1500 });
-      } catch {
-        current.stop();
-      }
-    }
+    if (current) await stopClient(current);
   }
 
   async getStatus(): Promise<RuntimeStatus> {
-    const endpoint = defaultGatewayEndpoint(this.options.gatewayUrl);
+    // While connected, the Gateway in use; a new address applies once it answers.
+    const endpoint = (this.connected ? this.connectedEndpoint : undefined) ?? defaultGatewayEndpoint(this.options.gatewayUrl);
     const parsed = parseGatewayUrl(endpoint.url);
     return {
       state: this.connectionState,
@@ -728,7 +804,7 @@ export class OpenClawAdapter implements AgentRuntime {
   private gatewayCwd(cwd: string | undefined): Promise<string | undefined> {
     return gatewayAcpCwd(
       cwd,
-      this.connectedGatewayHost ?? defaultGatewayEndpoint(this.options.gatewayUrl).host,
+      (this.connectedEndpoint ?? defaultGatewayEndpoint(this.options.gatewayUrl)).host,
       this.options.cwdAliasRoot,
     );
   }
@@ -785,8 +861,10 @@ export class OpenClawAdapter implements AgentRuntime {
         if (chunks.sizeOf("reply") > 0) resolve(chunks.take("reply"));
         else reject(new Error("Timed out waiting for ACP reply"));
       }, timeoutMs);
-      const onReply = (payload: { sessionKey?: string; text?: string; done?: boolean; error?: string }) => {
+      const onReply = (payload: { sessionKey?: string; text?: string; done?: boolean; control?: boolean; error?: string }) => {
         if (payload.sessionKey && payload.sessionKey !== sessionKey) return;
+        // A turn's own words on the same session do not answer a control command.
+        if (payload.control === false) return;
         try {
           if (payload.error) throw new Error(payload.error);
           if (payload.text) chunks.append("reply", `${chunks.sizeOf("reply") ? "\n" : ""}${payload.text}`);
@@ -993,7 +1071,7 @@ export class OpenClawAdapter implements AgentRuntime {
       const message = asRecord(payload.message);
       if (!sessionKey || message.role !== "assistant") return;
       const text = extractGatewayText({ message });
-      const control = this.isAcpControl(sessionKey);
+      const control = this.isAcpControl(sessionKey) && !this.isTurnFrame(openclawRunId, text);
       if (!text || (!control && isAcpFailureText(text))) return;
       const timestamp = typeof message.timestamp === "number"
         ? message.timestamp : Date.parse(asString(message.timestamp));
@@ -1024,7 +1102,7 @@ export class OpenClawAdapter implements AgentRuntime {
     const outcome = isProseFrame && isAcpFailureText(frameText) ? "failed" : gatewayTurnOutcome(payload);
     // A protocol failure is not the agent speaking, however prose-shaped its
     // frame is. It reaches the user through the error path instead.
-    const control = sessionKey ? this.isAcpControl(sessionKey) : false;
+    const control = sessionKey ? this.isAcpControl(sessionKey) && !this.isTurnFrame(openclawRunId, frameText) : false;
     const text = control || (isProseFrame && outcome !== "failed" && outcome !== "cancelled") ? frameText : "";
     const controlError = control && (outcome === "failed" || outcome === "cancelled")
       ? { error: explainAcpFailure(frameText) ?? "Control command did not complete." } : {};
@@ -1045,9 +1123,8 @@ export class OpenClawAdapter implements AgentRuntime {
         ...controlError,
       });
     }
-    // Control replies are consumed by their request waiter, not by the parent
-    // run. A status refresh must not complete a concurrently working turn.
-    if (control) return;
+    // Before control frames are dropped: a control command never asks for
+    // permission, so an agent waiting on one must reach the person.
     if (
       event.event === "exec.approval.requested" ||
       event.event === "plugin.approval.requested" ||
@@ -1061,6 +1138,9 @@ export class OpenClawAdapter implements AgentRuntime {
       });
       return;
     }
+    // Control replies are consumed by their request waiter, not by the parent
+    // run. A status refresh must not complete a concurrently working turn.
+    if (control) return;
     // Run events describe what happened, so they keep the frame's own text
     // even when it is activity rather than prose.
     const frameSummary = frameText || asString(payload.summary, asString(payload.errorMessage));
@@ -1121,6 +1201,15 @@ export class OpenClawAdapter implements AgentRuntime {
     if (until > Date.now()) return true;
     this.recentAcpControls.delete(sessionKey);
     return false;
+  }
+
+  /**
+   * Whether a frame carries the id of a prompt this adapter sent. It is then
+   * the turn's own, even while a status read is open on the same session. A
+   * status dump is still a dump whatever id it arrives under.
+   */
+  private isTurnFrame(openclawRunId: string, text: string | undefined): boolean {
+    return Boolean(openclawRunId) && this.runSessions.has(openclawRunId) && !isAcpControlOutput(text);
   }
 
   private emit(runId: string, type: string, message: string, data?: Record<string, unknown>): void {

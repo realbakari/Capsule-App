@@ -27,10 +27,16 @@ export function AgentStoreControls({ harnessId, name, inline = false }: { harnes
   const store = useAgentStore();
   const row = store.row(harnessId);
   const act = store.enabled;
+  const retry = { install: store.install, uninstall: store.uninstall, update: store.updateUserCopy };
 
   switch (row.kind) {
     case "none":
-      return null;
+      return typeof store.load === "object" && !inline
+        ? <div className="agent-store" role="alert">
+          <span className="agent-store-error" title={store.load.error}>{store.load.error}</span>
+          <button type="button" className="chip" onClick={() => void store.reload()}>Try again</button>
+        </div>
+        : null;
     case "user": {
       if (inline) return null;
       const { update } = row;
@@ -53,7 +59,10 @@ export function AgentStoreControls({ harnessId, name, inline = false }: { harnes
       </div>;
     }
     case "unavailable":
-      return <p className="agent-store-note">{row.reason}</p>;
+      return <div className="agent-store">
+        <p className="agent-store-note">{row.reason}</p>
+        {act && !inline && <button type="button" className="chip" disabled={store.load === "loading"} onClick={() => void store.reload()}>{store.load === "loading" ? "Checking…" : "Check again"}</button>}
+      </div>;
     case "busy":
       return <div className="agent-store agent-store-busy" role="status" aria-live="polite">
         <span className="agent-store-label">{row.label}{row.bytes ? <span className="agent-store-bytes"> · {row.bytes}</span> : "…"}</span>
@@ -64,7 +73,8 @@ export function AgentStoreControls({ harnessId, name, inline = false }: { harnes
     case "failed":
       return <div className="agent-store" role="alert">
         <span className="agent-store-error" title={row.error}>{row.error}</span>
-        {act && row.canRetry ? <button type="button" className="chip" onClick={() => void store.install(harnessId)}>Try again</button> : null}
+        {act && row.canRetry ? <button type="button" className="chip" onClick={() => void retry[row.operation](harnessId)}>Try again</button> : null}
+        {act ? <button type="button" className="ghost" onClick={() => store.dismiss(harnessId)}>Dismiss</button> : null}
       </div>;
     case "offer":
       return act

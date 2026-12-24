@@ -16,12 +16,14 @@ demand.
 
 ## The update button
 
-The round button at the right end of the sidebar's bottom row is the update
-control. Its icon shows where an update stands, and its tooltip names the
+When an update needs you, a round button appears at the right end of the
+sidebar's bottom row. While nothing is waiting there is no button; to check
+yourself, use Settings → About or **Check for updates** in the command palette.
+If nothing newer exists, a notice says you are up to date.
+
+The button's icon shows where the update stands, and its tooltip names the
 version and what pressing it does:
 
-- A circular arrow checks for updates. It spins while a check runs. When you
-  press it and nothing newer exists, a notice says you are up to date.
 - A download arrow with a dot means a version is ready to download. Press it to
   download inside Capsule.
 - A ring fills around the arrow while the update downloads.
@@ -39,7 +41,7 @@ downloads alone never trigger a restart or install on quit.
 
 Settings → About shows the same progress and the same **Restart & install**
 action. The command palette's update row does what the sidebar button would do
-next: **Check for updates**, **Download update** or **Restart & install**, and
+next, or checks when nothing is waiting: **Check for updates**, **Download update** or **Restart & install**, and
 reports the result the same way. **About Capsule** in the palette shows the
 version you are running.
 
@@ -64,7 +66,7 @@ reading your workspace does not show it, because updating replaces the app on
 that computer.
 
 Development builds and incompatible signatures cannot update in place. In a
-development build the update button is dimmed and its tooltip says why.
+development build Settings → About says why.
 The **Release notes** link in About, and the one on the "downloaded" notice,
 open the release page for the version on offer, where a manual download
 remains available for recovery. Checking for an update does not open
@@ -75,13 +77,13 @@ an unexplained signature warning.
 
 | Update button tooltip | Settings → About button | What it means |
 |---|---|---|
-| Check for updates | Check for updates | Nothing is pending. Press to check now. |
-| Checking for updates… | Checking for updates… | A check is still in progress. |
+| No button | Check for updates | Nothing is pending. Press to check now. |
+| No button | Checking for updates… | A check is still in progress. |
 | Update X ready to download | Download update | A compatible version can be downloaded inside Capsule. |
 | Downloading update (N%) | Downloading update · N% | The download is in progress. |
 | Update X downloaded. Click to restart and install. | Restart & install | The update is ready; restarting asks first. |
 | Download failed for X. Click to retry. | Retry download | The download failed; the update is still offered. |
 | Restart failed for X. Click to retry. | Retry restart & install | The restart was refused or failed; the download is kept. |
-| Check for updates | Retry update check | The last check failed; About shows why. |
+| No button | Retry update check | The last check failed; About shows why. |
 | Capsule X didn’t install. Click to try again. | Retry update | A restart to install came back on the old version. |
-| Updates unavailable | Check for updates (dimmed) | This build cannot update itself. |
+| No button | Check for updates (dimmed) | This build cannot update itself. |

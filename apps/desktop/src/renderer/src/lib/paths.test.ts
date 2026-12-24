@@ -4,6 +4,8 @@ import {
   formatProjectRoot,
   formatWorkspaceRelativePath,
   projectFolderName,
+  projectForFolder,
+  sameFolder,
   splitPathAndPosition,
 } from "./paths.js";
 
@@ -135,5 +137,21 @@ describe("owningRoot", () => {
   it("refuses an absolute path outside every folder instead of reading it as relative", () => {
     expect(owningRoot("/var/folders/bz/T/review.md", roots)).toBeNull();
     expect(owningRoot("/repository/x.ts", roots)).toBeNull();
+  });
+});
+
+describe("sameFolder", () => {
+  it("matches one folder written differently, and never two folders", () => {
+    expect(sameFolder("/tmp/app", "/private/tmp/app/")).toBe(true);
+    expect(sameFolder("C:\\Work\\App", "c:/work/app/")).toBe(true);
+    expect(sameFolder("/work/App", "/work/app")).toBe(false);
+    expect(sameFolder("/work/app", "/work/app-two")).toBe(false);
+    expect(sameFolder("", "")).toBe(false);
+    expect(sameFolder(undefined, "/work/app")).toBe(false);
+  });
+  it("finds the project that already has a folder", () => {
+    const projects = [{ id: "inbox" }, { id: "app", workingDirectory: "/tmp/app" }];
+    expect(projectForFolder(projects, "/private/tmp/app/")?.id).toBe("app");
+    expect(projectForFolder(projects, "/tmp/other")).toBeUndefined();
   });
 });

@@ -19,10 +19,17 @@ export class BrowserAccess {
   }
 
   allow(owner: string, allowed: boolean): void {
-    if (owner !== this.owner) throw new Error("Open this thread’s Browser panel first.");
+    if (owner !== this.owner) throw new Error("Open this conversation’s Browser panel first.");
     if (this.allowed !== allowed) this.generation++;
     this.allowed = allowed;
   }
+
+  /**
+   * The window's document was replaced, closed or crashed. Its panel is gone
+   * without saying so, and the next one shows control as off, so the grant ends
+   * here even if the same thread comes back.
+   */
+  reset(): void { this.owner = undefined; this.allowed = false; this.generation++; }
 
   revoke(owner: string): void { if (owner === this.owner) { this.allowed = false; this.generation++; } }
 
@@ -33,7 +40,7 @@ export class BrowserAccess {
       if (page) { page.check?.(); return; }
       if (owner !== this.owner || !this.allowed) {
         this.refused?.(owner);
-        throw new Error("Browser access is off for this thread. Capsule has asked the user to allow it: they can press Allow on the notice, or open the Browser panel, press the shield button and choose Allow agent control. Switching threads or closing the panel ends access.");
+        throw new Error("Browser access is off for this conversation. Capsule has asked the user to allow it: they can press Allow on the notice, or open the Browser panel, press the shield button and choose Allow agent control. Switching threads or closing the panel ends access.");
       }
     };
     return {

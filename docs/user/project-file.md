@@ -83,6 +83,10 @@ app-wide default:
   own saved prompts from **Settings › General › Saved prompts** follow, marked
   **Personal**; one with the same name as a project prompt is hidden.
 
+Shared actions are commands someone else wrote, so they run only after you trust
+the project, whether you press one, `@diagnostics` calls it or a new worktree
+would start it. Everything else in the file works without trust.
+
 A shared action cannot be edited or deleted from the project screen. It comes
 from the file; change it there and everyone gets the change.
 

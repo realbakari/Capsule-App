@@ -29,6 +29,8 @@ nonisolated struct ChatThread: Codable, Identifiable, Hashable, Sendable {
     var openclawSessionKey: String?
     /// "plan" or "act": how the computer sends the next message.
     var turnMode: String?
+    /// The worktree this thread works in, when it has one of its own.
+    var workingDirectory: String?
     var pinned: Bool?
     var pinOrder: Double?
     var createdAt: String
@@ -40,8 +42,20 @@ nonisolated struct ChatThread: Codable, Identifiable, Hashable, Sendable {
     var isDirect: Bool { openclawSessionKey?.hasPrefix("direct:") == true }
 }
 
+/// A value from the computer's fixed lists. One added by a newer Capsule reads as `unknown`
+/// instead of failing the whole list it came in.
+nonisolated protocol OpenEnum: RawRepresentable, Codable where RawValue == String {
+    static var unknown: Self { get }
+}
+
+nonisolated extension OpenEnum {
+    init(from decoder: Decoder) throws {
+        self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+    }
+}
+
 nonisolated struct ChatMessage: Codable, Identifiable, Hashable, Sendable {
-    enum Role: String, Codable, Sendable { case user, assistant, system }
+    enum Role: String, OpenEnum, Sendable { case user, assistant, system, unknown }
     let id: String
     var sessionId: String
     var role: Role
@@ -71,10 +85,10 @@ nonisolated struct MessagePage: Codable, Sendable {
     var hasMore: Bool
 }
 
-nonisolated enum RunStatus: String, Codable, Sendable {
+nonisolated enum RunStatus: String, OpenEnum, Sendable {
     case queued, running, waiting
     case approvalRequired = "approval_required"
-    case completed, failed, cancelled, blocked
+    case completed, failed, cancelled, blocked, unknown
 
     /// Statuses the desktop will still change on its own.
     var isLive: Bool {
@@ -98,6 +112,14 @@ nonisolated struct Run: Codable, Identifiable, Hashable, Sendable {
     var createdAt: String
     var updatedAt: String
     var completedAt: String?
+
+    /// Whether this copy of a turn should replace `known`. Answers and events can arrive
+    /// out of order; a turn that ended must not look like it's running again.
+    func supersedes(_ known: Run?) -> Bool {
+        guard let known else { return true }
+        guard known.id == id else { return known.createdAt <= createdAt }
+        return known.status.isLive || !status.isLive || known.updatedAt < updatedAt
+    }
 }
 
 nonisolated struct RunEvent: Codable, Identifiable, Hashable, Sendable {
@@ -119,8 +141,8 @@ nonisolated struct RunEventPage: Codable, Sendable {
 }
 
 nonisolated struct Approval: Codable, Identifiable, Hashable, Sendable {
-    enum Status: String, Codable, Sendable {
-        case pending
+    enum Status: String, OpenEnum, Sendable {
+        case pending, unknown
         case approvedOnce = "approved_once"
         case approvedSession = "approved_session"
         case denied, cancelled
@@ -148,6 +170,12 @@ extension Approval {
         if case .object(let input)? = details?["rawInput"], let command = input["command"]?.string { return command }
         if let title = details?["title"]?.string, !title.isEmpty { return title }
         return nil
+    }
+
+    /// Where it would act, unless the agent didn't say.
+    nonisolated var namedTarget: String? {
+        let target = target.trimmingCharacters(in: .whitespacesAndNewlines)
+        return target.isEmpty || target == "Target not reported by the agent" ? nil : target
     }
 
     /// Set when the agent stopped to ask rather than to be allowed something.
@@ -351,6 +379,8 @@ nonisolated struct FollowUps: Codable, Sendable, Equatable {
     var queue: [QueuedPrompt]
     /// Why the next queued message couldn't be sent; it stays first and is retried.
     var blocked: String?
+    /// Why the whole queue waits for you: the turn before it was stopped, blocked or failed.
+    var held: String?
 }
 
 // MARK: Search

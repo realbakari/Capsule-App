@@ -1,6 +1,7 @@
 import { BACKDROP_SCENES, backdropWithScene, SCENE_LABELS, type ConfigSnapshot, type ThemeSelection } from "@capsule/shared";
 import { settingsFileTarget } from "../../lib/config-view";
 import { formatUserError } from "../../lib/errors";
+import { chooseImportedTheme } from "../appearance/theme-import";
 import type { SearchDialogItem } from "../shell/SearchDialog";
 import type { PluginIntent } from "../plugins/plugin-intent";
 import { ChartIcon, FileIcon, FolderIcon, GridIcon, HistoryIcon, KeyboardIcon, RefreshIcon, ShieldIcon, SunIcon } from "../shell/icons";
@@ -20,6 +21,7 @@ export function customizationCommands(input: {
   showProblems: () => void;
   /** Settings → Plugins, optionally starting an install or a validation there. */
   openPlugins: (intent?: PluginIntent) => void;
+  /** Shows a sentence above the conversation: a failure, or what an import did. */
   onError: (message: string) => void;
 }): SearchDialogItem[] {
   const { api, config, showProblems, openPlugins, onError } = input;
@@ -30,18 +32,21 @@ export function customizationCommands(input: {
   const group = "Customization";
   const writable = desktopOnly ?? (config?.safeMode ? "Safe mode loads no plugin." : undefined);
   return [
-    { id: "config-open-user", label: "Open user settings", group, icon: <FileIcon size={15} />, disabledReason: desktopOnly,
+    { id: "config-open-user", label: "Open user settings", detail: "Hooks and permission rules live here too", group, icon: <FileIcon size={15} />, disabledReason: desktopOnly,
       onSelect: run(() => api.configOpenFile(settingsFileTarget("user"))) },
     { id: "config-open-project", label: "Open project settings", group, icon: <FileIcon size={15} />, disabledReason: needsProject,
       onSelect: run(() => api.configOpenFile(settingsFileTarget("project", project?.projectId))) },
     { id: "config-open-local", label: "Open project local settings", group, icon: <FileIcon size={15} />, disabledReason: needsProject,
       onSelect: run(() => api.configOpenFile(settingsFileTarget("local", project?.projectId))) },
-    { id: "config-open-hooks", label: "Open hooks settings", detail: "Hooks live in your user settings file", group, icon: <FileIcon size={15} />, disabledReason: desktopOnly,
-      onSelect: run(() => api.configOpenFile(settingsFileTarget("user"))) },
     { id: "config-open-keybindings", label: "Open keybindings file", group, icon: <KeyboardIcon size={15} />, disabledReason: desktopOnly,
       onSelect: run(() => api.configOpenFile({ kind: "keybindings" })) },
     { id: "theme-import", label: "Import theme from a file", group, icon: <SunIcon size={15} />, disabledReason: desktopOnly,
-      onSelect: run(() => api.themesImport({ from: "file" })) },
+      onSelect: run(async () => {
+        // The file dialog can stay open for long, so the theme in use is read once it closes.
+        const said = await chooseImportedTheme(await api.themesImport({ from: "file" }), async (change) =>
+          api.configSetValue({ key: "theme", value: change((await api.configGetEffective(project?.projectId)).themes.selection ?? {}), scope: "user" }));
+        if (said) onError(said);
+      }) },
     { id: "theme-open-folder", label: "Open themes folder", group, icon: <FolderIcon size={15} />, disabledReason: desktopOnly,
       onSelect: run(() => api.configOpenFile({ kind: "folder", folder: "themes", scope: "user" })) },
     { id: "backdrop-clear", label: "Clear backdrop", group, icon: <GridIcon size={15} />,
@@ -61,7 +66,7 @@ export function customizationCommands(input: {
     ...(config?.automations ?? []).map((automation) => ({
       id: `automation-run-${automation.key}`,
       label: `Run automation ${automation.name}`,
-      detail: automation.missed ? `Missed ${automation.missed.count} while closed` : automation.scheduleText,
+      detail: automation.missed ? `Missed ${automation.missed.count >= 1000 ? "1,000+" : automation.missed.count} while closed` : automation.scheduleText,
       group,
       icon: <HistoryIcon size={15} />,
       disabledReason: (api.isDesktop === true && !config?.safeMode ? undefined : "Available in the desktop app.") ?? (automation.running ? "It is still running." : automation.problem),

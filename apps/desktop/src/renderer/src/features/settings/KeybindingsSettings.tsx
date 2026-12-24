@@ -43,13 +43,17 @@ function useSequenceRecorder(onDone: (sequence: ChordSequence) => void) {
     setRecorded([]);
     if (sequence.length) done.current(sequence);
   };
-  const onKeyDown = (event: KeyboardEvent<HTMLElement>, cancel: () => void) => {
+  /* Leaving the control gives up the keys pressed so far; its timer must not save them later. */
+  const cancel = () => {
+    window.clearTimeout(timer.current);
+    setRecorded([]);
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>, onCancel: () => void) => {
     event.preventDefault();
     event.stopPropagation();
     if (event.key === "Escape" && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
-      window.clearTimeout(timer.current);
-      setRecorded([]);
       cancel();
+      onCancel();
       return;
     }
     const chord = chordFromEvent(event.nativeEvent);
@@ -60,14 +64,14 @@ function useSequenceRecorder(onDone: (sequence: ChordSequence) => void) {
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => finish(next), SEQUENCE_TIMEOUT_MS);
   };
-  return { recorded, onKeyDown };
+  return { recorded, onKeyDown, cancel };
 }
 
 function Keys({ sequence }: { sequence: ChordSequence }) {
   return (
     <>
       {sequenceSymbols(sequence).map((chord, index) => (
-        <span key={index} className="shortcut-chord">{chord.map((symbol, at) => <kbd key={at}>{symbol}</kbd>)}</span>
+        <span key={index} className="shortcut-chord shortcut-keys">{chord.map((symbol, at) => <kbd key={at}>{symbol}</kbd>)}</span>
       ))}
     </>
   );
@@ -363,8 +367,8 @@ function ShortcutRow({ row, desktop, mac, notes, recording, holder, name, onReco
           aria-label={`${row.label}: ${row.fixed ? sequenceLabel(row.fixed, mac) : row.bindings.length ? row.bindings.map((binding) => sequenceLabel(binding.sequence, mac)).join(", ") : "not bound"}${editable ? ". Press to record new keys" : ""}`}
           data-keymap-capture={recording ? "" : undefined}
           title={row.fixed ? "Set by the application menu, which receives this key first." : editable ? "Click, then press one key or two in a row. Esc cancels." : undefined}
-          onClick={() => { pending.clear(); onRecord(!recording); }}
-          onBlur={() => recording && onRecord(false)}
+          onClick={() => { pending.clear(); recorder.cancel(); onRecord(!recording); }}
+          onBlur={() => { if (!recording) return; recorder.cancel(); onRecord(false); }}
           onKeyDown={(event) => { if (recording) recorder.onKeyDown(event, () => onRecord(false)); }}
         >
           {recording ? (
@@ -416,8 +420,8 @@ function AddBinding({ choices, value, mac, holder, name, onChange, onCancel, onD
           className={`shortcut-keys${recording ? " capturing" : ""}`}
           data-keymap-capture={recording ? "" : undefined}
           disabled={!value.action}
-          onClick={() => { pending.clear(); setRecording(!recording); }}
-          onBlur={() => setRecording(false)}
+          onClick={() => { pending.clear(); recorder.cancel(); setRecording(!recording); }}
+          onBlur={() => { recorder.cancel(); setRecording(false); }}
           onKeyDown={(event) => { if (recording) recorder.onKeyDown(event, () => setRecording(false)); }}
         >
           {recorder.recorded.length ? <Keys sequence={recorder.recorded} /> : <span className="shortcut-capturing">{recording ? "Press keys…" : "Record keys"}</span>}

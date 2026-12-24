@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { ChatMessage } from "@capsule/shared";
 import { turnsFromMessages } from "../../lib/turns";
 import { MarkdownBody } from "./MarkdownBody";
-import { alignSegments, collectTextSegments, findInTurns, findOccurrences, matchBounds, searchableSegments, type FindNode } from "./thread-find";
+import { alignSegments, collectTextSegments, findInTurns, findOccurrences, matchBounds, searchableSegments, targetIndex, type FindNode } from "./thread-find";
 
 /* Just enough HTML parsing to read React's static markup back as nodes. */
 const VOID = new Set(["br", "hr", "img", "input", "wbr", "source", "col", "area"]);
@@ -102,5 +102,21 @@ describe("find in a conversation", () => {
     const searched = ["first", "diagram source", "last"];
     const shown = [{ text: "first", nodes: [] }, { text: "last", nodes: [] }];
     expect(alignSegments(searched, shown).map((segment) => segment?.text)).toEqual(["first", undefined, "last"]);
+  });
+});
+
+describe("the chosen match", () => {
+  const match = (messageId: string, start = 0) => ({ turnId: messageId, messageId, segment: 0, start, end: start + 2 });
+  it("stays chosen when older matches arrive in front of it", () => {
+    expect(targetIndex([match("b"), match("b", 9), match("c")], match("b", 9), 1)).toBe(1);
+    expect(targetIndex([match("a"), match("a", 4), match("b"), match("b", 9), match("c")], match("b", 9), 1)).toBe(3);
+  });
+  it("opens on the message a search hit named, once that message is loaded", () => {
+    expect(targetIndex([match("b"), match("c")], { messageId: "a" }, 0)).toBe(0);
+    expect(targetIndex([match("z"), match("a", 4), match("b")], { messageId: "a" }, 0)).toBe(1);
+  });
+  it("falls back within range when nothing is chosen or the match is gone", () => {
+    expect(targetIndex([match("a")], undefined, 5)).toBe(0);
+    expect(targetIndex([], match("a"), 2)).toBe(0);
   });
 });

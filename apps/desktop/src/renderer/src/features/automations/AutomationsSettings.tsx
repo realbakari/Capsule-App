@@ -60,7 +60,7 @@ export function AutomationsSettings() {
   return (
     <div className="card commands-card automations-card">
       <p className="muted">
-        A prompt or command Capsule sends on a schedule while it is open. Each run starts a new thread, marked unread until you open it.
+        A prompt or command Capsule sends on a schedule while it is open. Each run starts a new conversation, marked unread until you open it.
         Yours go to the Inbox; a project's go to that project.
       </p>
       <div className="commands-card-actions">
@@ -117,7 +117,7 @@ export function AutomationsSettings() {
                 )}
                 {view.missed && (
                   <div className="automation-missed" role="status">
-                    <span>Missed while closed: {view.missed.count}{view.missed.count === 1 ? ` (${automationWhen(view.missed.last)})` : `, last ${automationWhen(view.missed.last)}`}</span>
+                    <span>Missed while closed: {view.missed.count >= 1000 ? "1,000+" : view.missed.count}{view.missed.count === 1 ? ` (${automationWhen(view.missed.last)})` : `, last ${automationWhen(view.missed.last)}`}</span>
                     <button type="button" className="chip" disabled={!desktop || view.running || Boolean(busy)} title={desktop ? "Runs it once now" : DESKTOP_ONLY}
                       onClick={() => run(view.key, () => api.automationsRunNow({ key: view.key, ...scoped }))}>Run now</button>
                     <button type="button" className="ghost" disabled={!desktop || Boolean(busy)} title={desktop ? undefined : DESKTOP_ONLY}
@@ -185,7 +185,9 @@ function NewAutomation({ projectName, projectId, onClose }: { projectName?: stri
 
   const schedule = scheduleRule(choiceOf(when, time, day, every));
   const parsed = parseRRule(schedule);
-  const next = parsed.ok ? nextOccurrence(parsed.rule, new Date()) : undefined;
+  /* The scheduler counts an interval from when it first sees the rule, which is about now. */
+  const now = new Date();
+  const next = parsed.ok ? nextOccurrence(parsed.rule, now, now) : undefined;
   const offerWorktree = where === "local" && git?.isRepo === true;
   const draft = { name, schedule, prompt, ...(offerWorktree && worktree ? { workspace: "worktree" as const } : {}) };
 
@@ -246,7 +248,7 @@ function NewAutomation({ projectName, projectId, onClose }: { projectName?: stri
           </label>
         )}
         <label>
-          <span>Threads go to</span>
+          <span>Conversations go to</span>
           <select value={where} onChange={(event) => setWhere(event.target.value as "user" | "local")}>
             <option value="user">Inbox</option>
             {projectId && <option value="local">{projectName}</option>}

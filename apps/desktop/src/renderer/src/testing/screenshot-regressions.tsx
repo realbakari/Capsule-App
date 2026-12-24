@@ -140,8 +140,19 @@ export async function runScreenshotRegressions(host: HTMLElement) {
     window.testWorkspace = { ...base, runs: [taskRun], eventLoad: { runId: "r", state: "loading" } };
     root.render(<Inspector />);
     await until(() => host.textContent?.includes("Loading activity"));
+    // Only an earlier turn has a card for the agent that ran it.
+    assert(!host.querySelector(".thread-agent-card"), "Agents repeats the latest turn");
+    window.testWorkspace = { ...base, runs: [taskRun, { ...taskRun, id: "r0", status: "completed" }], api: { listRunEventPage: async () => ({ events: [], hasMore: false }) } };
+    root.render(<Inspector />);
+    await until(() => host.querySelector('[aria-label="Agent activity turn"]'));
+    const turn = host.querySelector<HTMLSelectElement>('[aria-label="Agent activity turn"]')!;
+    turn.value = "r0"; turn.dispatchEvent(new Event("change", { bubbles: true }));
+    await until(() => host.querySelector(".thread-agent-card"));
     assert(getComputedStyle(host.querySelector(".thread-agent-card")!).borderTopStyle === "solid", "Agents card border token is invalid");
     assert(getComputedStyle(host.querySelector(".thread-agent-heading .agent-glyph")!).marginLeft === "0px", "Fallback agent mark pushes its name to the right");
+    turn.value = "latest"; turn.dispatchEvent(new Event("change", { bubbles: true }));
+    await until(() => !host.querySelector(".thread-agent-card"));
+    window.testWorkspace = { ...base, runs: [taskRun] };
     window.testWorkspace = { ...window.testWorkspace, eventLoad: { runId: "r", state: "loaded" }, events: [{ runId: "r", type: "tool", data: { toolCallId: "child", status: "completed", delegation: { role: "reviewer", background: true, totalTokens: 0 } } }] };
     root.render(<Inspector />);
     await until(() => host.textContent?.includes("Started in the background"));

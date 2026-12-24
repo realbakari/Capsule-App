@@ -19,7 +19,8 @@ can store up to 24 local actions.
 Use the folder-plus button in the sidebar to add a folder that already exists.
 Use the Git branch button beside it to clone an HTTPS or SSH repository: choose
 the parent directory, optionally change the folder name, then choose **Clone
-and open**. Capsule creates the project only after Git finishes successfully.
+and open**. The dialog shows the folder it will create, such as **Creates
+~/Projects/name**, and remembers the parent directory for next time. Capsule creates the project only after Git finishes successfully. For a slow clone, choose **Continue in background**: the project opens when it is ready, and Capsule tells you if it fails.
 
 Project rows use a common icon found in the project folder when one is
 available. To choose another PNG, JPEG, WebP, AVIF, GIF, ICO, or SVG file, open
@@ -30,7 +31,7 @@ file outside Capsule, it can take up to a minute to appear.
 ## Open in another app
 
 **Open in** opens the conversation's folder, or a file, in an app installed on
-this computer. Find it in **Conversation details** (the list icon in the
+this computer. Find it in **Conversation details** (**Details** in the
 titlebar), under the folder, and beside **Open** when you preview a file in
 **Files**.
 
@@ -66,8 +67,8 @@ path contains spaces, use a whitespace-free folder alias on the Gateway host.
 This also applies to a remote Gateway reached through a local tunnel. Capsule
 does not switch a thread's runtime route or move its project to work around it.
 
-When a folder is not a Git repository, open **Conversation details** (the list
-icon in the titlebar) and choose **Initialize Git in this folder**. Git worktree conversations need at least one commit before Capsule
+When a folder is not a Git repository, open **Conversation details** (**Details**
+in the titlebar) and choose **Initialize Git in this folder**. Git worktree conversations need at least one commit before Capsule
 can create their branch.
 
 The composer offers two workspace choices for Git projects:
@@ -152,12 +153,14 @@ conversation over another to save a new pinned order.
 
 ## Conversation details
 
-The list icon in the titlebar opens **Conversation details**, which holds the
-workspace controls in one place: the folder with **Reveal in Finder** and
-**Open in Terminal**, the branch, **Add project action** or a **Run** button
+**Details** in the titlebar opens **Conversation details**, which holds the
+workspace controls in one place: the folder with **Reveal in Finder**, **Open
+in** (its list also has **Open in Terminal**), the branch, **Add project action** or a **Run** button
 for the project's actions, **Commit & push** (commit, push and create a pull request), and
 **Initialize Git in this folder** when the folder has no repository. The
-titlebar itself carries only the conversation's name and the panel icons.
+titlebar itself carries only the conversation's project and name, and
+**Details**, **Terminal** and **Panel**. In a narrow window those three show as
+icons.
 
 ## Instructions for agents
 
@@ -169,14 +172,15 @@ every turn, and long files bury the rules that matter.
 
 ## Saved project actions
 
-Open **Conversation details** (the list icon in the titlebar) and choose **Add project action** to save a command such as `pnpm dev` or
+Open **Conversation details** (**Details** in the titlebar) and choose **Add project action** to save a command such as `pnpm dev` or
 `npm run storybook`. Actions belong to the project and run in the current
 conversation’s folder.
 
 Once a project has actions, the row becomes a split button. **Run dev** (named
 after the action you ran last in this project, or the first one) runs it in one
-click; the arrow beside it lists every action, with **Edit**, **Delete** and
-**New action…**. Capsule remembers the last action per project on this
+click; the arrow beside it lists every action, with a pencil to edit it and
+**New action…**. **Delete action…** is in the editor. An action marked
+**shared** comes from the project file and is changed there. Capsule remembers the last action per project on this
 computer.
 
 An action runs in the terminal under the conversation, in a tab named after
@@ -342,6 +346,9 @@ folders are dimmed. Only `.git` and `.DS_Store` are left out.
 Arrow keys move through the tree: up and down move between rows, right opens a
 folder or steps into it, left closes it or steps back to its parent, and Home
 and End jump to the first and last row. Enter opens a file or toggles a folder.
+Press down in **Search files** to move into the list. Tab enters the tree once,
+at the row you used last, and leaves it again. A changed file shows a status
+letter, and a folder with changes inside shows a dot.
 
 Right-click a file or folder for its menu, or press Shift-F10 or the
 context-menu key on a selected row. A file offers **Open**, which previews it,
@@ -360,6 +367,7 @@ close the panel, and changing folders never shows the previous folder's files.
 
 An open file keeps the project, folder and revision it was read from. Navigating
 elsewhere flushes its pending edit to that original file, never the new folder.
+Saving keeps the line endings the file already used.
 Conflicts require an explicit reload or overwrite decision.
 
 If a branch disappears after you opened the branch picker, checkout fails without
@@ -385,7 +393,7 @@ while a different query or folder loads. Failed searches show **Retry**, not an
 empty result.
 
 To watch the agent work, turn on **Follow agent** with the pointer button in
-the Files header (also in Settings › Appearance and the command palette). While
+the Files header (also in Settings › General and the command palette). While
 a turn runs, Files opens the file the agent is reading or editing and expands
 the folders above it. As soon as you open a file, a folder or a search
 yourself, following pauses for the rest of that turn; **Follow again** resumes
@@ -416,8 +424,9 @@ Images over 6 MB and text over 1 MB are shown as too large to preview.
 
 **Search in files** searches the current conversation's folder, including its
 worktree. Type at least two characters. Use ↑ and ↓ to move through matches,
-or Home and End to jump to the first or last one. Each result shows the file
-path, line number and a preview near the match. Press Enter or click a result
+or Home and End to jump to the first or last one. Matches are grouped under
+their file; each shows its line of code with the match marked, and the line
+number. The footer counts them, or says when only the first 60 are listed. Press Enter or click a result
 to open that line without adding it to your draft.
 Search runs in the background and ignores stale replies when you change the
 query or folder. Git projects use their tracked and non-ignored files. Results
@@ -427,13 +436,14 @@ Search errors are shown separately from an empty result.
 
 The interactive terminal dock keeps a shell per opened folder. Hiding it,
 switching conversations or visiting Settings does not stop it. Close a shell's
-tab explicitly to stop it. Quitting Capsule closes its shells. The Inspector's
+tab explicitly to stop it. If a command is still running there, Capsule asks
+before closing the tab; on Windows it closes without asking. Quitting Capsule closes its shells. The Inspector's
 Terminal remains a separate one-shot command runner.
 
 Noisy shell output slows its producer until the terminal has rendered the previous
 frame. If the producer exceeds the safety limit, that shell is stopped with an
 error rather than silently dropping output. Shell completion appears after queued
-output has been rendered. Scrollback keeps 1,000 lines per tab. You can retain
+output has been rendered. Scrollback keeps 10,000 lines per tab. You can retain
 eight tabs per folder and 16 terminal folders; close tabs to free space.
 
 Strict local-command policy blocks new commands, terminal starts and shell
@@ -476,15 +486,15 @@ layer below it, then GitHub rebases whatever remains. **Rebase stack** is
 available on the top layer and updates remote branches without changing your
 local checkout. Both ask for confirmation. A draft in the merge set, a stack
 that changed since it was loaded, or GitHub.com not reporting stacks hides
-those actions. Merging the current branch's pull request from the Review header
-is unchanged.
+those actions. The layers are folded under the stack's position; open it to move
+between them. Merging the current branch's pull request from Review asks
+separately. See [Reviewing changes](./review.md).
 
 ### A project's pull requests from the sidebar
 
 Each project row has a pull request button. It lists the project's open pull
-requests: the title, whether it is a draft, ready, approved or has changes
-requested, its number, and failing checks. Choose one to open it in that
-project's Review panel. The count on the row appears once the list has been
+requests: the title, whether it is open or a draft, and its number. Choose one
+to open it in that project's Review panel, which reads its reviews and checks. The count on the row appears once the list has been
 read, so Capsule does not ask GitHub about every project when it starts.
 
 ### Hand a pull request back to the agent
@@ -533,20 +543,26 @@ and waits for an in-progress check before starting another. Stopping that
 conversation's turn also stops its watch; late check results cannot start a repair
 or merge. Repairs delivered to a new conversation use the same checkout, not a
 fresh worktree. A worktree still used by another conversation is kept when you
-delete its original conversation. Creating a new pull request explicitly starts a new watch when watching
+delete its original conversation. Auto-merge happens while Capsule is watching,
+and only once checks have passed. A pull request that reports no checks is left
+for you to merge. Creating a new pull request explicitly starts a new watch when watching
 is enabled. Turning watching off and back on also clears the stop.
 
 In **Code**, choose **All commits** or an individual commit to inspect its
 changes without checking out another branch. Switch between split and unified
 diffs, collapse a file, or expand and collapse the current page. **Summary** renders
-comment Markdown and lists checks with links to their output.
+comment Markdown and lists checks with links to their output, the failed and
+unfinished ones first and more than three finished ones folded into a count. A
+line under the title says when the pull request conflicts with its base branch
+or is behind it.
 Code is syntax-coloured, and long lines wrap by default while keeping both sides
 aligned. Turn **Wrap lines** off to scroll horizontally instead. File headers
 remain compact when collapsed.
 Large patches show ten files per page, with large files initially collapsed.
 An expanded file shows up to 160 rows per page. Use **Next**, **Previous**, or
 the page number to reach the rest. Review notes still use the original file
-line numbers, not page-relative numbers. Saved turn diffs use these controls too.
+line numbers, not page-relative numbers. Notes you have not used yet stay with
+their pull request until you quit, even if you open another panel. Saved turn diffs use these controls too.
 HTML review badges appear as labelled links instead of raw tags, and hidden bot
 metadata is omitted. Tables retain their columns, and expandable sections can
 be opened in place. Code examples remain literal, including nested fences.
@@ -558,8 +574,8 @@ Collapsing a comment only changes this view; it does not resolve a conversation
 on GitHub. Review-thread resolution and publishing reviews are not available here.
 
 Use a line's **+** control in the full-PR diff to write a review note. Notes keep
-track of the old or new side of the diff. **Use in thread** places notes or a
-comment into your draft so you can review it before sending it to the agent;
+track of the old or new side of the diff. **Use in thread** places notes into your draft so you can review them before
+sending them to the agent;
 **Copy notes** copies them instead. These controls do not publish reviews or
 comments to GitHub. Use **Open on GitHub** to submit a review on GitHub.
 
@@ -573,8 +589,9 @@ is pending, the form prevents duplicate submissions. A successful commit clears
 the message; switching workspaces starts a separate draft. An empty message or
 a clean working tree leaves **Commit** unavailable with an explanation.
 
-The pull request action menu can prepare a question, explanation request or
-fix request in your thread draft. These actions do not send the message for you.
+The pull request action menu can prepare a question, an explanation request or
+a fix request in your thread draft. When a check is failing or a reviewer has
+commented, the fix requests are the ones for those. These actions do not send the message for you.
 Escape closes the menu and returns focus to its button.
 
 After **Capture screenshot** in the browser, the notice offers **Attach to

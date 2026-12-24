@@ -32,7 +32,7 @@ export class BackgroundBrowsers {
     if (command.kind === "close") { this.close(owner); return { exists: false }; }
     let page = this.pages.get(owner);
     if (command.kind === "start") {
-      if (page) throw new Error("This thread already has a background page. Close it before starting another.");
+      if (page) throw new Error("This conversation already has a background page. Close it before starting another.");
       if (this.pages.size >= MAX_PAGES) throw new Error("At most four background pages can run. Close one first.");
       const { url, detail } = readNavigableUrl(command.url);
       if (!url) throw new Error(detail);
@@ -78,10 +78,10 @@ export class BackgroundBrowsers {
         entry.error = failure instanceof Error ? failure.message : String(failure);
       }
     } else {
-      if (!page || page.window.isDestroyed()) throw new Error("No background page is running for this thread.");
+      if (!page || page.window.isDestroyed()) throw new Error("No background page is running for this conversation.");
       if (command.kind === "agent") {
         if (typeof command.allowed !== "boolean") throw new Error("Invalid agent grant.");
-        if (command.allowed && !harnessId) throw new Error("Start a direct agent in this thread before allowing background control.");
+        if (command.allowed && !harnessId) throw new Error("Start a direct agent in this conversation before allowing background control.");
         page.agentAllowed = command.allowed; page.harnessId = harnessId; page.agentGeneration++;
       } else if (command.kind === "share") {
         if (typeof command.allowed !== "boolean") throw new Error("Invalid remote sharing grant.");
@@ -97,7 +97,7 @@ export class BackgroundBrowsers {
     if (!page) return undefined;
     const check = () => {
       if (this.pages.get(owner) !== page || page.window.isDestroyed() || !page.agentAllowed || page.harnessId !== harnessId) {
-        throw new Error("Background page access is off for this agent. Enable it in this thread's Browser panel.");
+        throw new Error("Background page access is off for this agent. Enable it in this conversation's Browser panel.");
       }
     };
     return {

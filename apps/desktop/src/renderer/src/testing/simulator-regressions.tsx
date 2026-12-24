@@ -88,7 +88,7 @@ export async function runSimulatorRegressions(host: HTMLElement, base: Record<st
     // where it can never run (a paired viewer, a non-Mac) it is not drawn at all.
     window.testWorkspace = fixture;
     root.render(<Inspector />); await settle();
-    const card = () => Array.from(document.querySelectorAll<HTMLButtonElement>(".panel-launcher-card")).find((node) => node.textContent?.includes("Simulator"));
+    const card = () => Array.from(document.querySelectorAll<HTMLButtonElement>(".panel-launcher-row")).find((node) => node.textContent?.includes("Simulator"));
     assert(card() && !card()!.disabled, "Chooser hid the simulator for an app folder without a project");
     window.testWorkspace = { ...fixture, files: [{ name: "package.json", path: "package.json", type: "file" }] };
     root.render(<Inspector />); await settle();

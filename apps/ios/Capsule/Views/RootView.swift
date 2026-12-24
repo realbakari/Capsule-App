@@ -7,6 +7,7 @@ struct RootView: View {
     @State private var selection: String?
     @State private var path: [String] = []
     @State private var columns = NavigationSplitViewVisibility.all
+    @State private var columnsBefore: NavigationSplitViewVisibility?
     @State private var pairingLink: PairingSheetRequest?
     @State private var handledShare: String?
     private let router = Router.shared
@@ -20,7 +21,7 @@ struct RootView: View {
                 NavigationStack(path: $path) {
                     ThreadListView(selection: openBinding)
                         .navigationDestination(for: String.self) { id in
-                            ThreadView(threadID: id)
+                            ThreadView(threadID: id).id(id)
                         }
                 }
             } else {
@@ -31,7 +32,7 @@ struct RootView: View {
                         ThreadView(threadID: selection)
                             .id(selection)
                     } else {
-                        ContentUnavailableView("Choose a thread", systemImage: "bubble.left.and.text.bubble.right",
+                        ContentUnavailableView("Choose a conversation", systemImage: "bubble.left.and.text.bubble.right",
                                                description: Text("Conversations from your computer appear in the list."))
                             .background(Color.screen)
                     }
@@ -39,7 +40,11 @@ struct RootView: View {
                 .navigationSplitViewStyle(.balanced)
                 // An open inspector takes the sidebar's room; closing it gives it back.
                 .environment(\.sidebarRoom, SidebarRoom { needed in
-                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.26)) { columns = needed ? .detailOnly : .all }
+                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.26)) {
+                        // Back to how the sidebar was, hidden if you had hidden it.
+                        if needed { columnsBefore = columnsBefore ?? columns; columns = .detailOnly }
+                        else { columns = columnsBefore ?? .all; columnsBefore = nil }
+                    }
                 })
             }
         }
@@ -48,11 +53,6 @@ struct RootView: View {
             #if DEBUG
             // Screen checks without touch input: `-CapsuleSample YES -CapsuleOpen <thread id>`.
             if UserDefaults.standard.bool(forKey: "CapsuleSample") { workspace.startSample() }
-            // `-CapsuleBackdrop mesh` (or grain, night, dots, paper): draw that scene as if the computer set it.
-            if let name = UserDefaults.standard.string(forKey: "CapsuleBackdrop"), let scene = Backdrop.Scene(rawValue: name) {
-                let backdrop = Backdrop(scene: scene, opacity: 1, blur: 0, dim: 0)
-                workspace.debugSetBackdrop(BackdropPair(light: backdrop, dark: backdrop))
-            }
             // `-CapsuleActivity YES` with the sample: the approval's Live Activity, for checking the Lock Screen.
             if UserDefaults.standard.bool(forKey: "CapsuleActivity") { workspace.supervise(.approval(SampleData.approval)) }
             // `-CapsuleShare YES`: a share as if it came from another app's share sheet.
@@ -60,19 +60,30 @@ struct RootView: View {
                let item = try? SharedInbox.save(text: "Why does the hourly chart skip midnight?", url: "https://example.com/issue/42", images: []) {
                 router.pendingShare = item
             }
+            // `-CapsuleFixture question|risky|many|working|held|links|pair|untrusted|network|computers`: a state the sample doesn't reach by itself.
+            if let fixture = UserDefaults.standard.string(forKey: "CapsuleFixture") {
+                if fixture == "pair" {
+                    workspace.showFixture("computers")
+                    router.pendingLink = "capsule://pair?host=192.168.1.50&port=51102&fp=\(String(repeating: "ab", count: 32))&token=sample&name=Workshop"
+                } else {
+                    workspace.showFixture(fixture)
+                }
+            }
             if let id = UserDefaults.standard.string(forKey: "CapsuleOpen") {
                 Task { try? await Task.sleep(for: .milliseconds(600)); open(id) }
             }
             #endif
-            workspace.notifier.onOpenThread = { [workspace] id, hostID in
-                // A notification from another computer makes it the active one first.
-                guard let hostID, hostID != workspace.activeHostID else { open(id); return }
-                Task { await workspace.activate(hostID); open(id) }
+        }
+        .onChange(of: router.pendingThread, initial: true) { _, request in
+            guard let request else { return }
+            router.pendingThread = nil
+            // A notification from another computer makes it the active one first.
+            guard let hostID = request.hostID, hostID != workspace.activeHostID else {
+                if workspace.isSample, workspace.thread(request.threadID) == nil { workspace.endSample() }
+                open(request.threadID)
+                return
             }
-            workspace.installApprovalHandling()
-            workspace.notifier.onApprovalAction = { [workspace] id, decision, hostID in
-                await workspace.resolveFromNotification(approvalID: id, decision, hostID: hostID)
-            }
+            Task { await workspace.activate(hostID); open(request.threadID) }
         }
         .onChange(of: router.pendingThreadLink, initial: true) { _, link in
             guard let link else { return }
@@ -86,9 +97,10 @@ struct RootView: View {
         }
         .onChange(of: workspace.isSample) { wasSample, isSample in
             // Never carry a sample thread into a paired workspace or a later visit.
+            // A thread a notification or link just opened isn't one, and stays.
             if wasSample && !isSample {
-                path = []
-                selection = nil
+                if let last = path.last, workspace.thread(last) == nil { path = [] }
+                if let selection, workspace.thread(selection) == nil { self.selection = nil }
                 columns = .all
             }
         }
@@ -101,12 +113,17 @@ struct RootView: View {
             PairingView(initialLink: request.link)
         }
         .sheet(item: Bindable(router).pendingShare, onDismiss: {
-            // Started or cancelled, the share is done with.
-            if let id = handledShare { SharedInbox.remove(id); handledShare = nil }
+            // Only a share that was started or thrown away is done with; swiping the sheet down keeps it.
+            if let id = handledShare { router.postponedShares.insert(id); handledShare = nil }
         }) { item in
             NewThreadView(project: workspace.projects.count == 1 ? workspace.projects.first : nil,
-                          message: item.message, images: SharedInbox.imageData(item)) { thread in open(thread.id) }
-                .onAppear { handledShare = item.id }
+                          message: item.message, images: SharedInbox.imageData(item),
+                          onDiscard: { SharedInbox.remove(item.id) },
+                          onKeep: { SharedInbox.rewrite(item, message: $0) }) { thread in
+                SharedInbox.remove(item.id)
+                open(thread.id)
+            }
+            .onAppear { handledShare = item.id }
         }
     }
 
@@ -173,7 +190,7 @@ struct WelcomeView: View {
                         .foregroundStyle(Color.textSecondary)
                         .buttonStyle(ComposerButtonStyle())
                         .padding(.top, 8)
-                        .accessibilityHint(Text("Explore Capsule with made-up threads. Nothing is sent anywhere."))
+                        .accessibilityHint(Text("Explore Capsule with made-up conversations. Nothing is sent anywhere."))
                 }
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Color.textPrimary)

@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { app, BrowserWindow, dialog, shell } from "electron";
 import {
   mergeOpenInApps,
+  onePerApp,
   OPEN_IN_DEFAULT_APP,
   type CapsuleSettings,
   type OpenInApp,
@@ -33,7 +34,11 @@ const LAUNCH_SERVICES_SCRIPT = `function run(argv) {
     $.NSGraphicsContext.restoreGraphicsState;
     return "data:image/png;base64," + bitmap.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $()).base64EncodedStringWithOptions(0).js;
   };
-  const described = (p) => ({ id: p, name: files.displayNameAtPath(p).js, icon: icon(p) });
+  const bundleOf = (p) => {
+    const bundle = $.NSBundle.bundleWithPath(p);
+    return bundle.isNil() || bundle.bundleIdentifier.isNil() ? undefined : bundle.bundleIdentifier.js;
+  };
+  const described = (p) => ({ id: p, name: files.displayNameAtPath(p).js, bundle: bundleOf(p), icon: icon(p) });
   const target = $.NSURL.fileURLWithPath(argv[0]);
   const urls = workspace.URLsForApplicationsToOpenURL(target);
   const paths = [];
@@ -59,7 +64,7 @@ const LAUNCH_SERVICES_SCRIPT = `function run(argv) {
   return JSON.stringify({ handlers, added: argv.slice(1).map(described) });
 }`;
 
-type Named = Omit<OpenInApp, "added">;
+type Named = Omit<OpenInApp, "added"> & { bundle?: string };
 const LIST_TTL_MS = 60_000;
 const lists = new Map<string, { at: number; value: Promise<{ handlers: Named[]; added: Named[] }> }>();
 const icons = new Map<string, Promise<string | undefined>>();
@@ -115,7 +120,7 @@ export async function openInCatalog(settings: CapsuleSettings, target?: string):
   const own = ownBundle();
   const added = (settings.openInApps ?? []).filter((id) => existsSync(id));
   const { handlers, added: addedNamed } = await systemList(target ?? homedir(), added);
-  const merged = mergeOpenInApps(handlers.filter((item) => item.id !== own), addedNamed, settings.openInHidden ?? []);
+  const merged = mergeOpenInApps(onePerApp(handlers.filter((item) => item.id !== own), [settings.openInFavorite]).map(({ bundle: _bundle, ...item }) => item), addedNamed.map(({ bundle: _bundle, ...item }) => item), settings.openInHidden ?? []);
   const apps = await Promise.all(merged.map(async (item) => ({ ...item, icon: item.icon ?? await iconFor(item.id) })));
   return {
     apps,

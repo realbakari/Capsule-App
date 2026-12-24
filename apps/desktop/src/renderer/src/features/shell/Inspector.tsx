@@ -12,7 +12,7 @@ import type {
 import { mergePrompt, rebasePrompt } from "../../lib/pull-request-stack";
 import { folderBasename, conversationFolderRoots } from "@capsule/shared";
 import { useRememberedScroll } from "../../lib/remembered-scroll";
-import { FileSaveCoordinator, isConflictError } from "../../lib/file-save";
+import { FileSaveCoordinator, isConflictError, lineEnding, withLineEnding } from "../../lib/file-save";
 import { fileDrafts, fileOwnerKey } from "../../lib/file-drafts";
 import { RecoverableFiles } from "./RecoverableFiles";
 import { DirectoryListings } from "../../lib/directory-listings";
@@ -32,10 +32,13 @@ import { fileRowMention } from "./file-row-actions";
 import { useFileRowActions } from "./useFileRowActions";
 import { ThreadAgents } from "./ThreadAgents";
 import { ComparePane } from "../best-of-n/ComparePane";
-import { SURFACES, applies, tabForTool, toolFromTab, type InspectorTool } from "./surfaces";
+import { SURFACES, applies, offered, tabForTool, toolFromTab, type InspectorTool } from "./surfaces";
 import { InspectorHeadSlot } from "./inspector-slot";
 import { useFollowAgent } from "./use-follow-agent";
 import "./follow-agent.css";
+import "./launcher.css";
+import { MenuSelect } from "./MenuSelect";
+import "./review-panel.css";
 import { GitPullRequestDetail as PullRequestDetailView } from "./PullRequestDetail";
 import { PullRequestList } from "./PullRequestList";
 import { PullRequestCheckoutDialog } from "../worktree-base/PullRequestCheckoutDialog";
@@ -48,7 +51,6 @@ import {
   changeStatus,
   chooseReview,
   ignoreWhitespaceFor,
-  rememberIgnoreWhitespace,
   reviewBase,
   reviewSelection,
   setReviewBase,
@@ -58,14 +60,12 @@ import {
 import {
   ColumnsIcon,
   DiffIcon,
-  FileIcon,
   MaximizeIcon,
   MinimizeIcon,
   MousePointerClickIcon,
   PlusIcon,
   UndoIcon,
-  XIcon,
-} from "./icons";
+  XIcon, PanelRightIcon, } from "./icons";
 
 /** Bump when the inspector shell changes so a stuck error panel remounts. */
 export const INSPECTOR_REVISION = 3;
@@ -203,7 +203,7 @@ export function Inspector() {
   const [previewEditing, setPreviewEditing] = useState(false);
   /* The line a transcript reference pointed at; a fresh object each time, so the same line can be shown again. */
   const [previewLine, setPreviewLine] = useState<{ path: string; line: number }>();
-  const [editing, setEditing] = useState<{ projectId: string; root: string; path: string; truncated: boolean; revision: string }>();
+  const [editing, setEditing] = useState<{ projectId: string; root: string; path: string; truncated: boolean; revision: string; ending: "\r\n" | "\n" }>();
   const [saveState, setSaveState] = useState<
     "idle" | "pending" | "saving" | "saved" | "error" | "truncated" | "conflict"
   >("idle");
@@ -294,7 +294,7 @@ export function Inspector() {
       debounceMs: 600,
       persist: async (contents) => {
         if (mounted) setSaveState("saving");
-        const written = await api.writeFile(owner.projectId, owner.path, contents, {
+        const written = await api.writeFile(owner.projectId, owner.path, withLineEnding(contents, owner.ending), {
           origin: "user",
           expectedRevision: revision.value,
           root: owner.root,
@@ -537,33 +537,21 @@ export function Inspector() {
 
   useEffect(() => () => { fileRequest.current += 1; }, []);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const typing =
-        event.target instanceof HTMLElement &&
-        Boolean(event.target.closest("input, textarea, select, [contenteditable]"));
-      if (typing) return;
-      if (event.ctrlKey && (event.key === "`" || event.code === "Backquote")) {
-        event.preventDefault();
-        setTerminalOpen(true);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
   // Once per listing, not per render: typing in the editor must not walk the tree.
   const folderNames = useMemo(() => files.map((entry) => entry.name), [files]);
   const launcherState = {
     projectId, git, desktop: api.isDesktop !== false, platform: api.platform, groupId: session?.groupId,
     folderNames, simulatorAttached: api.isDesktop !== false && simulatorAttachedTo(session?.id),
   };
+  const PanelMark = SURFACES.find((surface) => surface.tool === activeTool)?.icon ?? PanelRightIcon;
   const launcherSurfaces = SURFACES.filter((surface) => applies(surface, launcherState));
   /* While the chooser shows, a surface's letter opens it, as the hint on each card says; typing in a field stays typing. */
   const launcherKeys = useRef<(event: KeyboardEvent) => void>(() => undefined);
   launcherKeys.current = (event) => {
     if (activeTool !== "launcher" || event.metaKey || event.ctrlKey || event.altKey) return;
-    if (event.target instanceof HTMLElement && event.target.closest("input, textarea, select, [contenteditable]")) return;
+    if (event.target instanceof HTMLElement && event.target.closest("input, textarea, select, [contenteditable], .sidebar, [role='dialog'], [role='menu'], [role='listbox']")) return;
+    // The chooser is not in front while a dialog or menu is open over it.
+    if (document.querySelector("[aria-modal='true'], .action-menu, .menu-select-pop, .header-popover")) return;
     const surface = launcherSurfaces.find((item) => item.key === event.key.toLowerCase());
     if (!surface || surface.blockedBy(launcherState)) return;
     event.preventDefault();
@@ -696,6 +684,7 @@ export function Inspector() {
               path: relative,
               truncated: false,
               revision: recovered?.revision ?? doc.revision ?? "",
+              ending: lineEnding(doc.contents ?? ""),
             }
           : undefined,
       );
@@ -758,6 +747,22 @@ export function Inspector() {
   const expandAllByHand = useCallback(() => { pauseFollow(); setExpandingAll(true); }, [pauseFollow]);
   const collapseAllByHand = useCallback(() => { pauseFollow(); setExpandingAll(false); setExpanded(new Set()); }, [pauseFollow]);
 
+  /** Stage and Discard for one file, on its diff header. A file with nothing left to stage offers only Discard. */
+  function reviewFileActions(file: { path: string }) {
+    const entry = git?.files?.find((item) => item.path === file.path);
+    if (!entry) return null;
+    return <>
+      {entry.code[1] !== " " ? (
+        <button type="button" className="icon-btn" title="Stage file" aria-label={`Stage ${entry.path}`} onClick={() => void gitStage(entry.path)}>
+          <PlusIcon size={14} />
+        </button>
+      ) : null}
+      <button type="button" className="icon-btn change-row-discard" title="Discard changes" aria-label={`Discard changes to ${entry.path}`} onClick={() => gitDiscard(entry.path)}>
+        <UndoIcon size={14} />
+      </button>
+    </>;
+  }
+
   function showFileDiff(relative: string) {
     if (!projectId) return;
     setReviewPath(relative);
@@ -781,8 +786,7 @@ export function Inspector() {
 
       {/*
         * One row: what this surface is on the left, the panel's own controls on
-        * the right. The titlebar's icon bar chooses the surface, so there are no
-        * tabs to manage here.
+        * the right. The name is a menu of the other surfaces.
         */}
       <div className="panel-tab-bar inspector-head">
         {/*
@@ -792,11 +796,20 @@ export function Inspector() {
           */}
         {/* Surfaces with their own header controls draw them here, in the titlebar's row. */}
         <span className="inspector-head-slot" ref={setHeadSlot} hidden={!HEAD_SLOT_TOOLS.has(activeTool)} />
+        <MenuSelect
+          ariaLabel="Switch panel"
+          value={activeTool}
+          placeholder="Open a panel"
+          iconOnly={HEAD_SLOT_TOOLS.has(activeTool)}
+          icon={<PanelMark size={14} />}
+          options={SURFACES.filter((surface) => offered(surface, launcherState)).map((surface) => ({
+            id: surface.tool, label: surface.label, icon: <surface.icon size={14} />, disabledReason: surface.blockedBy(launcherState),
+          }))}
+          onChange={(id) => { const surface = SURFACES.find((item) => item.tool === id); if (surface) selectTool(surface.tool); }}
+        />
         <span className="panel-breadcrumb inspector-title truncate" hidden={HEAD_SLOT_TOOLS.has(activeTool)}>
           {activeTool === "files" ? (
             <>
-              <span>Files</span>
-              <span className="panel-breadcrumb-slash">/</span>
               {activeRoot ? (
                 <span className="panel-breadcrumb-root">{folderBasename(activeRoot)}</span>
               ) : (
@@ -813,8 +826,6 @@ export function Inspector() {
             </>
           ) : activeTool === "review" ? (
             <>
-              <span>Review</span>
-              {git?.isRepo ? <span className="panel-breadcrumb-sep">·</span> : null}
               {git?.isRepo ? <span className="mono" title={git.branch}>{git.branch ?? "Detached HEAD"}</span> : null}
               {diffScope.kind === "turn" && !selectedPullRequest ? (
                 <span className="panel-breadcrumb-count">{diffTurn ? `Turn ${diffTurn.number}` : "Saved turn"}</span>
@@ -824,17 +835,12 @@ export function Inspector() {
             </>
           ) : activeTool === "browser" ? (
             <>
-              <span>Browser</span>
-              {browserUrl ? <><span className="panel-breadcrumb-sep">·</span><span className="truncate">{browserUrl}</span></> : null}
+              {browserUrl ? <span className="truncate">{browserUrl}</span> : null}
             </>
           ) : activeTool === "simulator" ? (
             null
-          ) : activeTool === "agents" ? (
-            <span>Agents</span>
-          ) : activeTool === "compare" ? (
-            <span>Compare</span>
           ) : (
-            <span>Open a panel</span>
+            null
           )}
         </span>
         <div className="panel-chrome-actions">
@@ -878,7 +884,7 @@ export function Inspector() {
             aria-label="Close panel"
             onClick={toggleInspector}
           >
-            <XIcon size={15} />
+            <XIcon size={16} />
           </button>
         </div>
       </div>
@@ -887,34 +893,29 @@ export function Inspector() {
         {activeTool === "launcher" && (
           <div className="panel-launcher">
             {/*
-              * A chooser, not a bare grid of buttons. Each surface says what it
-              * opens, and one that cannot open says why instead of being a
-              * button that does nothing when clicked — a disabled control with
-              * no reason is a dead end.
+              * A short list: icon, name, key. What a panel is for sits in its
+              * tooltip; one that cannot open says why on the row, because a
+              * disabled control with no reason is a dead end.
               */}
-            {/* The panel header already says "Open a panel"; the body starts with the choice. */}
-            <p className="panel-launcher-hint">Choose what to show in this panel.</p>
-            <div className="panel-launcher-cards">
+            <div className="panel-launcher-list">
               {launcherSurfaces.map((surface) => {
                 const Icon = surface.icon;
                 const blocked = surface.blockedBy(launcherState);
+                const keys = surface.command ? shortcutLabel(surface.command, keyBindings) : undefined;
                 return (
                   <button
                     key={surface.tool}
                     type="button"
-                    className="panel-launcher-card squish-click"
+                    className="panel-launcher-row"
                     disabled={Boolean(blocked)}
-                    title={blocked ?? `Open ${surface.label}`}
+                    aria-keyshortcuts={blocked ? undefined : surface.key.toUpperCase()}
+                    title={blocked ? undefined : `${surface.detail}${keys ? ` (${keys})` : ""}`}
                     onClick={() => selectTool(surface.tool)}
                   >
-                    <span className="panel-launcher-lead">
-                      <span className="panel-launcher-icon">
-                        <Icon size={16} />
-                      </span>
-                      <span className="panel-launcher-label">{surface.label}</span>
-                      <kbd className="panel-launcher-kbd" title={surface.command && shortcutLabel(surface.command, keyBindings) ? `Also ${shortcutLabel(surface.command, keyBindings)} from anywhere` : undefined}>{surface.key.toUpperCase()}</kbd>
-                    </span>
-                    <span className="panel-launcher-detail">{blocked ?? surface.detail}</span>
+                    <Icon size={16} />
+                    <span className="panel-launcher-name">{surface.label}</span>
+                    {blocked ? <span className="panel-launcher-reason">{blocked}</span>
+                      : <kbd className="panel-launcher-kbd" aria-hidden>{surface.key.toUpperCase()}</kbd>}
                   </button>
                 );
               })}
@@ -998,11 +999,7 @@ export function Inspector() {
                   />
                 ) : (
                   <div className="panel-empty-file-state">
-                    <div className="panel-empty-file-icon" aria-hidden>
-                      <FileIcon size={46} />
-                    </div>
-                    <h3>Open file</h3>
-                    <p>Select a file from the workspace tree</p>
+                    <p>{activeRoot ? "Select a file to read it here." : "Attach a folder to browse its files."}</p>
                     {!activeRoot && (
                       <div className="actions" style={{ marginTop: 14 }}>
                         <button className="send-btn-pill" onClick={() => void pickProjectDirectory()}>
@@ -1030,6 +1027,7 @@ export function Inspector() {
                   activeRoot={activeRoot}
                   previewPath={previewDoc?.path}
                   gitFiles={git?.files}
+                  gitPrefix={git?.prefix}
                   refreshing={refreshingFiles}
                   onRefresh={refreshFiles}
                   onExpandAll={expandAllByHand}
@@ -1130,8 +1128,6 @@ export function Inspector() {
               onBase={(base) => { if (projectId) setReviewBase(projectId, base); }}
               hasThread={Boolean(session)}
               onChoose={(value) => { if (projectId) chooseReview(projectId, reviewThread, value); }}
-              ignoreWhitespace={ignoreWhitespace}
-              onIgnoreWhitespace={(value) => rememberIgnoreWhitespace(reviewThread, value, settings?.diffIgnoreWhitespace ?? false)}
             />
             {diffScope.kind === "turn" ? (
               <>
@@ -1155,32 +1151,10 @@ export function Inspector() {
               * definite "not a repository" collapses it. Nothing here invents a branch.
               */}
             {git && !git.isRepo ? <p className="faint review-git-state">This folder is not a git repository.</p> : <>
-            {/* The branch is already in the panel header; this row is only what can be done with it. */}
-            {!readOnlyPeer && <div className="panel-review-header">
-              <ReviewGitActions />
-            </div>}
-
-            <PullRequestList
-              key={`${projectId}/${session?.id ?? ""}`}
-              items={pullRequests}
-              loading={pullRequestsLoading}
-              error={pullRequestsError}
-              onSelect={openPullRequest}
-              onWork={workOnPullRequest}
-              onRefresh={() => {
-                forceNextListRead.current = true;
-                setListRefreshVersion((value) => value + 1);
-              }}
-            />
-
-            <div className="panel-review-files">
-              <h4>Changed files{git ? ` (${git.files?.length ?? 0})` : ""}</h4>
-              {!git ? (
-                <p className="faint">Reading git status…</p>
-              ) : (git.files ?? []).length === 0 ? (
-                <p className="faint">Working tree clean.</p>
-              ) : (
-                git?.files?.map((entry) => (
+            {/* The diff lists every file under its own header, so this list stays folded until someone wants the short view. */}
+            {git?.files?.length ? <details className="panel-review-files review-files-fold">
+              <summary>Changed files ({git.files.length})</summary>
+              {git.files.map((entry) => (
                   <div className="change-row" key={entry.path}>
                     <button className="list-item" onClick={() => showFileDiff(entry.path)}>
                       <DiffIcon size={12} />
@@ -1192,24 +1166,21 @@ export function Inspector() {
                     </button>
                     {!readOnlyPeer && <span className="change-row-actions">
                       <button type="button" className="icon-btn" title={`Stage ${entry.path}`} aria-label={`Stage ${entry.path}`} onClick={() => void gitStage(entry.path)}>
-                        <PlusIcon size={13} />
+                        <PlusIcon size={14} />
                       </button>
                       <button type="button" className="icon-btn change-row-discard" title={`Discard changes to ${entry.path}`} aria-label={`Discard changes to ${entry.path}`} onClick={() => gitDiscard(entry.path)}>
-                        <UndoIcon size={13} />
+                        <UndoIcon size={14} />
                       </button>
                     </span>}
                   </div>
-                ))
-              )}
-            </div>
+              ))}
+            </details> : null}
             </>}
-
-            {git?.isRepo && !readOnlyPeer && <ReviewCommitForm key={`${projectId}/${session?.id ?? ""}/${session?.workingDirectory ?? project?.workingDirectory ?? ""}`}
-              files={git.files ?? []} onCommit={gitCommit} failure={notice} />}
 
             {git?.isRepo && projectId ? (
               <ReviewDiff key={`${projectId}/${session?.id ?? ""}`} projectId={projectId} sessionId={session?.id} thread={reviewThread}
-                selection={diffScope} ignoreWhitespace={ignoreWhitespace} path={reviewPath} onShowAll={() => setReviewPath(undefined)} onShowFile={showFileDiff} />
+                selection={diffScope} ignoreWhitespace={ignoreWhitespace} path={reviewPath} onShowAll={() => setReviewPath(undefined)} onShowFile={showFileDiff}
+                headerTools={readOnlyPeer || (diffScope.kind !== "uncommitted" && diffScope.kind !== "unstaged") ? undefined : reviewFileActions} />
             ) : (
               <div className="panel-diff-section">
                 <h4>Diff</h4>
@@ -1226,6 +1197,28 @@ export function Inspector() {
                 )}
               </div>
             )}
+
+            {git && !git.isRepo ? null : <PullRequestList
+              key={`pulls:${projectId}/${session?.id ?? ""}`}
+              items={pullRequests}
+              loading={pullRequestsLoading}
+              error={pullRequestsError}
+              onSelect={openPullRequest}
+              onWork={workOnPullRequest}
+              onRefresh={() => {
+                forceNextListRead.current = true;
+                setListRefreshVersion((value) => value + 1);
+              }}
+            />}
+
+            {/* Pinned to the pane's foot, so committing never waits for the end of a long diff. */}
+            {!readOnlyPeer && git?.isRepo !== false && <div className="review-foot">
+              {git?.isRepo && <ReviewCommitForm key={`${projectId}/${session?.id ?? ""}/${session?.workingDirectory ?? project?.workingDirectory ?? ""}`}
+                files={git.files ?? []} onCommit={gitCommit} failure={notice} />}
+              <div className="panel-review-header">
+                <ReviewGitActions />
+              </div>
+            </div>}
               </>
             )}
               </>

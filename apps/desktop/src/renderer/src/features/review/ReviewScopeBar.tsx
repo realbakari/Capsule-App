@@ -64,7 +64,7 @@ export function useReviewTargets(projectId: string | undefined, sessionId: strin
   return { ...state.value, loading: state.key !== key || state.loading };
 }
 
-export function ReviewScopeBar({ selection, turns, loadingTurns, targets, onBase, hasThread, onChoose, ignoreWhitespace, onIgnoreWhitespace }: {
+export function ReviewScopeBar({ selection, turns, loadingTurns, targets, onBase, hasThread, onChoose }: {
   selection: ReviewSelection;
   turns: ReviewTurn[];
   loadingTurns: boolean;
@@ -75,8 +75,6 @@ export function ReviewScopeBar({ selection, turns, loadingTurns, targets, onBase
   /** Turns belong to a conversation; without one only git's scopes are offered. */
   hasThread: boolean;
   onChoose: (value: string) => void;
-  ignoreWhitespace: boolean;
-  onIgnoreWhitespace: (value: boolean) => void;
 }) {
   const selectedTurn = selection.kind === "turn" ? turns.find((turn) => turn.runId === selection.runId) : undefined;
   const commits = targets?.commits ?? [];
@@ -84,13 +82,14 @@ export function ReviewScopeBar({ selection, turns, loadingTurns, targets, onBase
   const value = selectionValue(selection);
   const scope = DIFF_SCOPES.find((item) => item.id === selection.kind);
   const comparing = selection.kind === "branch" || selection.kind === "commit";
+  const detail = selectedTurn?.label ?? (selectedCommit ? `${selectedCommit.subject} · ${selectedCommit.author}` : scope?.detail);
   const base = targets?.base;
   const bases = targets?.bases ?? NO_TARGETS.bases;
   return <div className="review-scope-bar">
     <label className="review-scope-select">
       <span className="sr-only">Compare</span>
       <select className="field-select" value={value} onChange={(event) => onChoose(event.target.value)}
-        title={selectedTurn?.label ?? (selectedCommit ? `${selectedCommit.subject} · ${selectedCommit.author}` : scope?.detail)}>
+        title={comparing ? `${detail}. Read only: Keep and Reject work on uncommitted changes.` : detail}>
         {DIFF_SCOPES.filter((item) => item.id !== "turn" && item.id !== "commit").map((item) => <option key={item.id} value={item.id}>{GIT_LABEL[item.id]}</option>)}
         {selection.kind === "commit" && !selectedCommit ? <option value={value}>{targets?.loading ? "Loading commits…" : "No commits on this branch"}</option> : null}
         {commits.length ? (
@@ -121,11 +120,6 @@ export function ReviewScopeBar({ selection, turns, loadingTurns, targets, onBase
         </select>
       </label>
     ) : null}
-    <button type="button" className={`chip review-ws-toggle${ignoreWhitespace ? " active" : ""}`} aria-pressed={ignoreWhitespace}
-      title={ignoreWhitespace ? "Showing changes with whitespace ignored" : "Hide changes that only touch whitespace"}
-      onClick={() => onIgnoreWhitespace(!ignoreWhitespace)}>
-      Ignore whitespace
-    </button>
   </div>;
 }
 

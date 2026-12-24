@@ -71,4 +71,17 @@ describe("browser ownership", () => {
     access.target("thread").contents();
     expect(asked).toEqual(["thread", "other"]);
   });
+
+  it("ends the grant when the window's document is replaced, even for the same thread", () => {
+    const page = {} as never;
+    const access = new BrowserAccess({ contents: () => page });
+    access.select("thread"); access.allow("thread", true);
+    const target = access.target("thread");
+    const lease = target.acquire!();
+    access.reset();
+    expect(() => target.contents()).toThrow("Browser access is off");
+    access.select("thread");
+    expect(() => target.contents()).toThrow("Browser access is off");
+    expect(() => lease.contents()).toThrow(/changed/);
+  });
 });

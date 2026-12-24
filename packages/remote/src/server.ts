@@ -45,6 +45,8 @@ export interface RemoteServerOptions {
    */
   tls?: TlsIdentity;
   phonePort?: number;
+  /** This computer's network addresses, read afresh each time; injected by tests. */
+  addresses?: () => string[];
   /** Shown on the phone as the computer's name. */
   hostName?: string;
   /** This Capsule's version, told to paired devices so they can say "update". */
@@ -111,16 +113,17 @@ const MIME: Record<string, string> = {
   ".ico": "image/x-icon",
 };
 
-/** The address another device would use, when the server is reachable at all. */
-export function lanAddress(): string | undefined {
+/** Every address another device could reach this computer at right now. */
+export function lanAddresses(): string[] {
+  const addresses: string[] = [];
   for (const entries of Object.values(networkInterfaces())) {
     for (const entry of entries ?? []) {
       // Node types this as a string; older runtimes reported the number 4.
       const family = entry.family as string | number;
-      if (!entry.internal && (family === "IPv4" || family === 4)) return entry.address;
+      if (!entry.internal && (family === "IPv4" || family === 4)) addresses.push(entry.address);
     }
   }
-  return undefined;
+  return addresses;
 }
 
 /** Resolves a request path inside the served directory, or nothing. */
@@ -151,7 +154,24 @@ export async function startRemoteServer(
   const grants: PairingGrant[] = [];
   const external = publicOrigin(options.publicUrl);
   if (external && options.reach !== "loopback") throw new Error("Use This computer with an HTTPS proxy; do not expose its plaintext listener to the network.");
-  let localOrigin = "";
+  /*
+   * The addresses this server answers to, read when asked rather than once:
+   * a computer that joins another network keeps its listener but not its
+   * address. The Host header must still be an address this computer has at
+   * this moment, so a name pointed at it (DNS rebinding) is refused as before.
+   */
+  const ownAddresses = (): string[] => {
+    const found = options.reach === "network" ? (options.addresses ?? lanAddresses)() : [];
+    return found.length ? found : ["127.0.0.1"];
+  };
+  let port = 0;
+  const browserOrigin = (): string => `http://${ownAddresses()[0]}:${port}`;
+  const browserHosts = (): string[] => ownAddresses().map((address) => `${address}:${port}`);
+  /** The origin of the page this request came from, if it is one this server serves. */
+  const localOriginOf = (request: IncomingMessage): string => {
+    const own = request.headers.host ?? "";
+    return browserHosts().includes(own) ? `http://${own}` : "";
+  };
   let sessions: RemoteSession[] = options.tls && options.phoneSessions
     ? pruneExpired(options.phoneSessions.load()).filter((session) => session.transport === "phone")
     : [];
@@ -195,11 +215,14 @@ export async function startRemoteServer(
    * Origin on a cross-site request; refusing any Origin there means no web
    * page can reach it, even one a user was tricked into trusting.
    */
-  const phoneHosts = (): string[] => phoneOrigin ? [new URL(phoneOrigin).host, `127.0.0.1:${phonePort}`] : [];
-  const admitted = (request: IncomingMessage, transport: RemoteTransport): boolean => transport === "phone"
-    ? phoneHosts().includes(request.headers.host ?? "") && request.headers.origin === undefined
-    : [localOrigin, external].filter(Boolean).map((value) => new URL(value!).host).includes(request.headers.host ?? "") &&
-      trustedOrigin(request.headers.origin, localOrigin, external);
+  const phoneHosts = (): string[] => phoneServer ? [...ownAddresses(), "127.0.0.1"].map((address) => `${address}:${phonePort}`) : [];
+  const admitted = (request: IncomingMessage, transport: RemoteTransport): boolean => {
+    const own = request.headers.host ?? "";
+    if (transport === "phone") return phoneHosts().includes(own) && request.headers.origin === undefined;
+    if (external && own === new URL(external).host) return trustedOrigin(request.headers.origin, browserOrigin(), external);
+    const local = localOriginOf(request);
+    return local !== "" && trustedOrigin(request.headers.origin, local, external);
+  };
 
   const handleRequest = (transport: RemoteTransport): RequestListener => (request, response) => {
     response.setHeader("referrer-policy", "no-referrer");
@@ -221,7 +244,7 @@ export async function startRemoteServer(
           // control additionally needs loopback or the HTTPS proxy.
           const ownGrants = grants.filter((grant) => (grant.transport ?? "browser") === transport);
           const eligibleGrants = transport === "phone" ||
-            secureControl(request.headers.origin, localOrigin, external, request.socket.remoteAddress)
+            secureControl(request.headers.origin, localOriginOf(request) || browserOrigin(), external, request.socket.remoteAddress)
             ? ownGrants : ownGrants.filter((grant) => !grant.scopes.includes("control"));
           const result = exchangeGrant({
             grants: pruneExpired(eligibleGrants),
@@ -265,7 +288,6 @@ export async function startRemoteServer(
   const phoneServer = options.tls
     ? createTlsServer({ key: options.tls.key, cert: options.tls.cert, minVersion: "TLSv1.2" }, handleRequest("phone"))
     : undefined;
-  let phoneOrigin = "";
   let phonePort = 0;
 
   const attachSockets = (target: Server, transport: RemoteTransport) => {
@@ -346,7 +368,7 @@ export async function startRemoteServer(
         // nowhere else: a phone's control token never crosses plain HTTP.
         if (!candidate || (candidate.transport ?? "browser") !== transport ||
             transport === "browser" && candidate.scopes.includes("control") &&
-            !secureControl(request.headers.origin, localOrigin, external, request.socket.remoteAddress)) {
+            !secureControl(request.headers.origin, localOriginOf(request) || browserOrigin(), external, request.socket.remoteAddress)) {
           socket.close(4401, "unauthenticated");
           return;
         }
@@ -440,7 +462,7 @@ export async function startRemoteServer(
       resolve(typeof address === "object" && address ? address.port : 0);
     });
   });
-  const port = await listen(server, options.port);
+  port = await listen(server, options.port);
   if (phoneServer) {
     try {
       const preferred = options.phonePort ?? options.phonePortStore?.load();
@@ -460,10 +482,6 @@ export async function startRemoteServer(
     }
   }
 
-  const displayHost = options.reach === "network" ? (lanAddress() ?? "127.0.0.1") : "127.0.0.1";
-  const url = `http://${displayHost}:${port}`;
-  localOrigin = url;
-  if (phoneServer) phoneOrigin = `https://${displayHost}:${phonePort}`;
   const computerName = (options.hostName ?? hostname()).replace(/\.local$/u, "").slice(0, 60) || "Capsule";
   // Only on This network: a loopback listener can't be reached from a phone.
   const withdrawAdvert = phoneServer && options.reach === "network" && options.advertise
@@ -471,7 +489,7 @@ export async function startRemoteServer(
     : undefined;
 
   return {
-    url: external ?? url,
+    get url() { return external ?? browserOrigin(); },
     port,
     controlAvailable: options.reach === "loopback",
     phoneAvailable: Boolean(phoneServer),
@@ -486,12 +504,12 @@ export async function startRemoteServer(
       if (transport === "phone") {
         // Everything the phone needs to find this computer and know it is
         // this one: where to connect, and the certificate it must present.
-        const query = new URLSearchParams({ host: displayHost, port: String(phonePort), fp: options.tls!.fingerprint, token, name: computerName });
+        const query = new URLSearchParams({ host: ownAddresses()[0]!, port: String(phonePort), fp: options.tls!.fingerprint, token, name: computerName });
         return `capsule://pair?${query.toString()}`;
       }
       // The secret rides in the fragment: a fragment is never sent to the
       // server, so it stays out of logs and out of any proxy in between.
-      return `${external ?? url}/#pair=${token}`;
+      return `${external ?? browserOrigin()}/#pair=${token}`;
     },
     sessions: () => {
       sessions = pruneExpired(sessions);

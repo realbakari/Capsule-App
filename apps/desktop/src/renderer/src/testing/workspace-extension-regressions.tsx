@@ -188,7 +188,11 @@ export async function runWorkspaceExtensionRegressions(host: HTMLElement, base: 
     await until(() => finishMerge);
     Array.from(document.querySelectorAll<HTMLButtonElement>(".pr-stack-layer")).find((item) => item.textContent?.includes("#43"))!.click();
     await until(() => document.querySelector('.pr-stack-layer[aria-current="page"]')?.textContent?.includes("#43"));
-    const comment = document.querySelector<HTMLTextAreaElement>('[aria-label="Comment draft for the thread"]')!;
+    button("Code").click();
+    await until(() => document.querySelector(".pr-floating-review-btn"));
+    document.querySelector<HTMLButtonElement>(".pr-floating-review-btn")!.click();
+    await until(() => document.querySelector('[aria-label="Review summary draft"]'));
+    const comment = document.querySelector<HTMLTextAreaElement>('[aria-label="Review summary draft"]')!;
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(comment, "Keep this new review draft");
     comment.dispatchEvent(new Event("input", { bubbles: true }));
     const beforeRefresh = detailReads;
@@ -196,6 +200,6 @@ export async function runWorkspaceExtensionRegressions(host: HTMLElement, base: 
     await until(() => detailReads > beforeRefresh);
     await new Promise((resolve) => setTimeout(resolve, 30));
     assert(document.querySelector('.pr-stack-layer[aria-current="page"]')?.textContent?.includes("#43"), "Stack completion reselected the original PR");
-    assert(document.querySelector<HTMLTextAreaElement>('[aria-label="Comment draft for the thread"]')?.value === "Keep this new review draft", "Stack refresh discarded another PR's draft");
+    assert(document.querySelector<HTMLTextAreaElement>('[aria-label="Review summary draft"]')?.value === "Keep this new review draft", "Stack refresh discarded another PR's draft");
   } finally { root.unmount(); window.capsule = originalApi; }
 }

@@ -144,3 +144,92 @@ it("does not give a thread on the shared checkout the branch's pull request", as
     expect(fixture.engine.listSessions(fixture.project.id)[0]?.pullRequest).toBeUndefined();
   } finally { await fixture.dispose(); }
 });
+
+const settled = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+it("auto-merges once checks pass, and never while none are reported", async () => {
+  const fixture = await setup();
+  const logs = vi.spyOn(fixture.engine as unknown as { log(message: string): void }, "log");
+  const tick = () => (fixture.engine as unknown as { tickPrWatch(id: string): Promise<void> }).tickPrWatch(fixture.project.id);
+  remote.merge.mockResolvedValue({ ok: true, detail: "Merged." });
+  try {
+    await fixture.engine.updateSettings({ prAutoMerge: true });
+    for (const checks of ["none", undefined, "pending"]) {
+      remote.poll.mockResolvedValue({ known: true, value: { ...openPr, checks } });
+      if (checks === "none") await fixture.engine.gitCreatePullRequest(fixture.project.id, { sessionId: fixture.session.id });
+      await settled();
+      await tick();
+    }
+    expect(remote.merge).not.toHaveBeenCalled();
+    expect(logs.mock.calls.filter(([message]) => message?.includes("reports no checks"))).toHaveLength(1);
+    remote.poll.mockResolvedValue({ known: true, value: { ...openPr, checks: "success" } });
+    await tick(); await tick();
+    expect(remote.merge).toHaveBeenCalledOnce();
+  } finally { await fixture.dispose(); }
+});
+
+it("does not watch, refresh or settle again for a pull request that is already merged", async () => {
+  const fixture = await setup(true);
+  const refreshes = vi.fn();
+  fixture.engine.events.on("state", (event: { command: string }) => { if (event.command === "git-updated") refreshes(); });
+  try {
+    remote.poll.mockResolvedValue({ known: true, value: { ...openPr, checks: "success" } });
+    await fixture.engine.gitStatus(fixture.project.id, fixture.session.id);
+    await settled();
+    refreshes.mockClear();
+    remote.enrich.mockReturnValue({ pullRequest: { ...openPr, state: "MERGED" }, pullRequestKnown: true });
+    remote.poll.mockResolvedValue({ known: true, value: { ...openPr, state: "MERGED" } });
+    await (fixture.engine as unknown as { tickPrWatch(id: string): Promise<void> }).tickPrWatch(fixture.project.id);
+    const read = () => fixture.engine.repos.getSession(fixture.session.id);
+    expect(read()?.settledAt).toBeTruthy();
+    fixture.engine.triageSession(fixture.session.id, { kind: "unsettle" });
+    refreshes.mockClear();
+    for (let index = 0; index < 3; index += 1) { await fixture.engine.gitStatus(fixture.project.id, fixture.session.id); await settled(); }
+    expect(refreshes).not.toHaveBeenCalled();
+    expect(read()?.settledAt).toBeFalsy();
+  } finally { await fixture.dispose(); }
+});
+
+it("follows a project's own stricter settings, and lets an untrusted project loosen nothing", async () => {
+  const fixture = await setup();
+  const root = fixture.project.workingDirectory!;
+  const policy = () => (fixture.engine as unknown as { projectPolicy(project: unknown): Record<string, unknown> }).projectPolicy(fixture.project);
+  const project = (values: Record<string, unknown>) => fixture.engine.config.setValues("project", values, root);
+  try {
+    await fixture.engine.updateSettings({ prAutoMerge: true, prWatchAndFix: false, sandbox: "ask", prDraft: true });
+    project({ prAutoMerge: false, sandbox: "strict", branchPrefix: "team", prMergeMethod: "rebase" });
+    await vi.waitFor(() => expect(policy()).toMatchObject({ prAutoMerge: false, sandbox: "strict", prMergeMethod: "rebase" }), { timeout: 4000 });
+    expect(() => fixture.engine.beginLocalCommand(root)).toThrow("Strict sandbox");
+    const thread = await fixture.engine.createSession({ projectId: fixture.project.id, workspaceMode: "worktree" });
+    expect(thread.worktreeBranch).toMatch(/^team\//);
+
+    await fixture.engine.updateSettings({ prAutoMerge: false, sandbox: "strict" });
+    project({ prAutoMerge: true, prWatchAndFix: true, sandbox: "off", prDraft: false });
+    await vi.waitFor(() => expect(fixture.engine.config.forProject(root).settings.sandbox).toBe("off"), { timeout: 4000 });
+    expect(policy()).toMatchObject({ prAutoMerge: false, prWatchAndFix: false, sandbox: "strict", prDraft: true });
+    fixture.engine.config.trust(root, true);
+    expect(policy()).toMatchObject({ prAutoMerge: true, prWatchAndFix: true, sandbox: "off", prDraft: false });
+  } finally { await fixture.dispose(); }
+});
+
+it("names branches without a prefix when the prefix was cleared", async () => {
+  const fixture = await setup();
+  try {
+    const before = await fixture.engine.createSession({ projectId: fixture.project.id, workspaceMode: "worktree" });
+    expect(before.worktreeBranch).toMatch(/^capsule\//);
+    await fixture.engine.updateSettings({ branchPrefix: "" });
+    const after = await fixture.engine.createSession({ projectId: fixture.project.id, workspaceMode: "worktree" });
+    expect(after.worktreeBranch).not.toContain("/");
+  } finally { await fixture.dispose(); }
+});
+
+it("switches a new conversation to a worktree, back, and to a worktree again", async () => {
+  const fixture = await setup();
+  try {
+    const first = await fixture.engine.setSessionWorkspaceMode(fixture.session.id, "worktree");
+    await fixture.engine.setSessionWorkspaceMode(fixture.session.id, "local");
+    const second = await fixture.engine.setSessionWorkspaceMode(fixture.session.id, "worktree");
+    expect(second.worktreeBranch).toContain(first.worktreeBranch!);
+    expect(existsSync(second.workingDirectory!)).toBe(true);
+  } finally { await fixture.dispose(); }
+});

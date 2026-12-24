@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { CapsuleSettings, HarnessStatus } from "@capsule/shared";
+import type { CapsuleSettings, HarnessStatus, Project } from "@capsule/shared";
 
 /*
  * How far a new user is through setup. `firstRunDone` in settings says the
@@ -19,6 +19,16 @@ const READY = new Set<HarnessStatus["readiness"]>(["ready", "dedicated", "runnin
 
 export function agentIsReady(harness: HarnessStatus): boolean {
   return READY.has(harness.readiness);
+}
+
+/** The person's own projects. Every profile has the Inbox, so it says nothing about setup. */
+export function ownProjects<T extends Pick<Project, "name">>(projects: readonly T[]): T[] {
+  return projects.filter((project) => project.name !== "Inbox");
+}
+
+/** Projects an agent can start in. */
+export function projectsWithFolder<T extends Pick<Project, "name" | "workingDirectory">>(projects: readonly T[]): T[] {
+  return ownProjects(projects).filter((project) => project.workingDirectory);
 }
 
 export function setupChecklist(input: { harnesses: HarnessStatus[]; projectCount: number }): SetupItem[] {
@@ -45,7 +55,7 @@ export function firstRunAgent(harnesses: HarnessStatus[], pickedId: string | und
 
 /**
  * First run opens by itself only for a profile that has never finished or put
- * it off and has no projects yet. An existing profile has projects, and a
+ * it off and has no projects of its own yet. An existing profile has projects, and a
  * paired device cannot run installs or sign-ins, so neither ever sees it.
  */
 export function shouldOpenFirstRun(input: { desktop: boolean; settings?: Pick<CapsuleSettings, "firstRunDone">; projectCount: number }): boolean {

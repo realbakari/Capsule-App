@@ -1,0 +1,133 @@
+import { EventEmitter } from "node:events";
+import { describe, expect, it, vi } from "vitest";
+import { FirstShow } from "./first-show";
+import { GatewayWake } from "./gateway-wake";
+import { agentsAtWork } from "./keep-awake";
+import { openLocation } from "./open-path";
+import { confirmQuit, liveTurns } from "./quit-prompt";
+import { RendererRecovery } from "./renderer-recovery";
+import { flashUntilFocused } from "./window-attention";
+
+describe("quitting", () => {
+  const host = (choice: number, open: boolean, platform: NodeJS.Platform = "darwin") => ({
+    platform, window: () => open ? "window" : undefined, reveal: vi.fn(), focusApp: vi.fn(), ask: vi.fn(() => choice),
+  });
+
+  it("asks about running turns with the window closed", () => {
+    const closed = host(1, false);
+    expect(confirmQuit(2, closed)).toBe(false);
+    expect(closed.ask).toHaveBeenCalledWith(expect.objectContaining({ message: "2 turns are still running." }), undefined);
+    expect(closed.focusApp).toHaveBeenCalledOnce();
+    expect(confirmQuit(1, host(0, false))).toBe(true);
+  });
+
+  it("asks over the open window, and never when idle", () => {
+    const open = host(1, true);
+    expect(confirmQuit(1, open)).toBe(false);
+    expect(open.ask).toHaveBeenCalledWith(expect.objectContaining({ message: "A turn is still running." }), "window");
+    expect(open.reveal).toHaveBeenCalledOnce();
+    const idle = host(1, false);
+    expect(confirmQuit(0, idle)).toBe(true);
+    expect(idle.ask).not.toHaveBeenCalled();
+  });
+
+  it("reopens the window for Keep working where closing it was the quit", () => {
+    const windows = host(1, false, "win32");
+    confirmQuit(1, windows);
+    expect(windows.reveal).toHaveBeenCalledOnce();
+    const mac = host(1, false);
+    confirmQuit(1, mac);
+    expect(mac.reveal).not.toHaveBeenCalled();
+    const leaving = host(0, false, "win32");
+    confirmQuit(1, leaving);
+    expect(leaving.reveal).not.toHaveBeenCalled();
+  });
+
+  it("counts turns that would be lost", () => {
+    expect(liveTurns(["running", "queued", "waiting", "approval_required", "completed", "failed"].map((status) => ({ status })))).toBe(4);
+  });
+});
+
+it("keeps the computer awake for a turn or a starting agent, not a connected idle one", () => {
+  const done = [{ status: "completed" }];
+  for (const harnessState of ["waiting", "running", "closed", undefined]) expect(agentsAtWork(done, [{ harnessState }])).toBe(false);
+  expect(agentsAtWork(done, [{ harnessState: "spawning" }])).toBe(true);
+  for (const status of ["running", "waiting", "approval_required"]) expect(agentsAtWork([{ status }], [])).toBe(true);
+});
+
+describe("waking the computer", () => {
+  const gateway = (state: string) => ({ state, kind: "openclaw" });
+
+  it("reconnects a Gateway that was connected at sleep, until it succeeds", () => {
+    const wake = new GatewayWake();
+    wake.observe(gateway("connected"));
+    wake.suspend();
+    wake.observe(gateway("disconnected"));
+    expect(wake.shouldReconnect).toBe(true);
+    // A brief wake with no network, then sleep again.
+    wake.suspend();
+    expect(wake.shouldReconnect).toBe(true);
+    wake.observe(gateway("connected"));
+    expect(wake.shouldReconnect).toBe(false);
+  });
+
+  it("leaves alone a Gateway never used, disconnected by the person, or already lost", () => {
+    const wake = new GatewayWake();
+    wake.observe(gateway("disconnected"));
+    wake.observe({ state: "connected", kind: "mock" });
+    wake.suspend();
+    expect(wake.shouldReconnect).toBe(false);
+    wake.observe(gateway("connected"));
+    wake.disconnected();
+    wake.suspend();
+    expect(wake.shouldReconnect).toBe(false);
+    wake.observe(gateway("connected"));
+    wake.suspend();
+    wake.disconnected();
+    expect(wake.shouldReconnect).toBe(false);
+  });
+});
+
+it("reports a file or folder that could not be opened", async () => {
+  const opener = { openExternal: vi.fn(async () => {}), openPath: vi.fn(async (path: string) => path === "/gone" ? "The file doesn't exist." : "") };
+  await expect(openLocation("/gone", opener)).rejects.toThrow("The file doesn't exist.");
+  await expect(openLocation("/here", opener)).resolves.toBeUndefined();
+  await openLocation("https://example.test", opener);
+  await openLocation("", opener);
+  expect(opener.openExternal).toHaveBeenCalledExactlyOnceWith("https://example.test");
+  expect(opener.openPath).toHaveBeenCalledTimes(2);
+});
+
+it("reloads a crashed workspace once, then asks instead of looping", () => {
+  let now = 0;
+  const recovery = new RendererRecovery(() => now);
+  expect(recovery.gone("clean-exit")).toBe("none");
+  expect(recovery.gone("crashed")).toBe("reload");
+  now = 59_999;
+  expect(recovery.gone("oom")).toBe("ask");
+  now = 60_000;
+  expect(recovery.gone("crashed")).toBe("reload");
+});
+
+it("maximizes a window saved maximized only as it is first shown, and focuses it", () => {
+  const calls: string[] = [];
+  const window = { isDestroyed: () => false, maximize: () => calls.push("maximize"), show: () => calls.push("show") };
+  const firstShow = new FirstShow<typeof window>();
+  firstShow.maximizeWhenShown(window);
+  expect(calls).toEqual([]);
+  expect(firstShow.isPending(window)).toBe(true);
+  firstShow.show(window);
+  firstShow.show(window);
+  expect(calls).toEqual(["maximize", "show", "show"]);
+  expect(firstShow.isPending(window)).toBe(false);
+});
+
+it("keeps one focus listener however many notices flash the taskbar", () => {
+  const window = Object.assign(new EventEmitter(), { isDestroyed: () => false, flashFrame: vi.fn() });
+  for (let i = 0; i < 20; i += 1) flashUntilFocused(window);
+  expect(window.listenerCount("focus")).toBe(1);
+  window.emit("focus");
+  expect(window.flashFrame).toHaveBeenLastCalledWith(false);
+  flashUntilFocused(window);
+  expect(window.listenerCount("focus")).toBe(1);
+});

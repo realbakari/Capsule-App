@@ -11,13 +11,15 @@
  *    count may only go down.
  *
  * Run by `pnpm lint`. `--update` lowers the recorded raw-colour count after a
- * cleanup; it refuses to raise it.
+ * cleanup; it refuses to raise it. `--root <dir>` checks another tree with the
+ * same layout, which is how the test feeds it a bad stylesheet.
  */
 import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const rootArg = process.argv.indexOf("--root");
+const root = rootArg === -1 ? path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..") : path.resolve(process.argv[rootArg + 1]);
 const renderer = path.join(root, "apps/desktop/src/renderer/src");
 const tokens = path.join(root, "packages/ui/src/tokens.css");
 const baselineFile = path.join(root, "scripts/css-colour-baseline.json");
@@ -66,7 +68,7 @@ for (const [file, text] of cssByFile) {
 /* --focus-ring is a whole outline ("2px solid …"). Inside another outline or as a colour it makes the declaration invalid, and the focus ring silently disappears. */
 for (const [file, text] of cssByFile) {
   text.split("\n").forEach((line, index) => {
-    if (/(?:solid|dashed|dotted|color:|shadow:)[^;]*var\(--focus-ring\)/.test(line)) problems.push(`${path.relative(root, file)}:${index + 1} uses --focus-ring as a colour; it is a whole outline. Write outline: var(--focus-ring), or use --ring for the colour`);
+    if (/(?:solid|dashed|dotted|color:|shadow:)[^;]*var\(\s*--focus-ring\s*[,)]/.test(line)) problems.push(`${path.relative(root, file)}:${index + 1} uses --focus-ring as a colour; it is a whole outline. Write outline: var(--focus-ring), or use --ring for the colour`);
   });
 }
 

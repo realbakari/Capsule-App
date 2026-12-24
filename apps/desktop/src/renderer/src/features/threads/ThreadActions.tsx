@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useMemo, useRef, useState, type
 import { collectTags, type Session } from "@capsule/shared";
 import type { ThreadMenuState } from "../../lib/action-menu";
 import { formatUserError } from "../../lib/errors";
+import { applyTagEdit, type TagEdit } from "../../lib/tag-edits";
+import { useToasts } from "../../lib/toasts";
 import { useModalFocus } from "../../lib/modal-focus";
 import { useWorkspace } from "../../lib/workspace";
 import { TagEditor } from "./TagEditor";
@@ -23,7 +25,8 @@ interface ThreadActionsValue {
   resume: (sessionId: string) => Promise<void>;
   /** Every tag in use, for suggestions. */
   allTags: string[];
-  setTags: (sessionId: string, tags: string[]) => Promise<void>;
+  /** Adds or removes tags. Edits to one thread save in order, each on top of the last. */
+  editTags: (session: Session, edit: TagEdit) => Promise<void>;
   openTags: (sessionId: string) => void;
   /** Persist a temporary thread. */
   keep: (sessionId: string) => Promise<void>;
@@ -38,7 +41,7 @@ const ThreadActionsContext = createContext<ThreadActionsValue>({
   pause: async () => undefined,
   resume: async () => undefined,
   allTags: [],
-  setTags: async () => undefined,
+  editTags: async () => undefined,
   openTags: () => undefined,
   keep: async () => undefined,
   openIssuePicker: () => undefined,
@@ -49,7 +52,8 @@ export function useThreadActions(): ThreadActionsValue {
 }
 
 export function ThreadActionsProvider({ children }: { children: ReactNode }) {
-  const { api, refresh, setNotice, sessions, projectId, projects } = useWorkspace();
+  const { api, refresh, sessions, projectId, projects } = useWorkspace();
+  const { show } = useToasts();
   const writable = api.isDesktop !== false;
   const [tagging, setTagging] = useState<string>();
   const [picking, setPicking] = useState<string>();
@@ -59,36 +63,47 @@ export function ThreadActionsProvider({ children }: { children: ReactNode }) {
   }, [writable, projectId, projects]);
   const allTags = useMemo(() => collectTags(sessions).map((item) => item.tag), [sessions]);
 
-  const setTags = useCallback(async (sessionId: string, tags: string[]) => {
-    try { await api.setSessionTags(sessionId, tags); }
-    catch (error) { setNotice(formatUserError(error)); }
-    await refresh();
-  }, [api, refresh, setNotice]);
+  /* These act on a thread that is often not the one on screen, so they report in a toast that names what happened. */
+  const failed = useCallback((title: string, error: unknown) => { show({ key: title, tone: "error", title, detail: formatUserError(error) }); }, [show]);
+
+  const tagSaves = useRef(new Map<string, Promise<void>>());
+  const editTags = useCallback((session: Session, edit: TagEdit) => {
+    const save = async () => {
+      try {
+        const latest = (await api.listSessions(session.projectId) as Session[]).find((item) => item.id === session.id) ?? session;
+        await api.setSessionTags(session.id, applyTagEdit(latest.tags ?? [], edit));
+      } catch (error) { failed("Could not change the tags", error); }
+      await refresh();
+    };
+    const next = (tagSaves.current.get(session.id) ?? Promise.resolve()).then(save, save);
+    tagSaves.current.set(session.id, next);
+    return next;
+  }, [api, refresh, failed]);
   const openTags = useCallback((sessionId: string) => { if (writable) setTagging(sessionId); }, [writable]);
 
   const keep = useCallback(async (sessionId: string) => {
     try {
       await api.keepSession(sessionId);
-      setNotice("Kept. This conversation is saved like any other.");
-    } catch (error) { setNotice(formatUserError(error)); }
+      show({ key: `keep:${sessionId}`, tone: "success", title: "Conversation kept", detail: "It is saved like any other." });
+    } catch (error) { failed("Could not keep the conversation", error); }
     await refresh();
-  }, [api, refresh, setNotice]);
+  }, [api, refresh, show, failed]);
 
   const pause = useCallback(async (sessionId: string) => {
     try {
       await api.pauseSession(sessionId);
-      setNotice("Paused. The worktree is saved and its terminals and project actions are stopped.");
-    } catch (error) { setNotice(formatUserError(error)); }
+      show({ key: `pause:${sessionId}`, tone: "success", title: "Conversation paused", detail: "The worktree is saved and its terminals and project actions are stopped." });
+    } catch (error) { failed("Could not pause the conversation", error); }
     await refresh();
-  }, [api, refresh, setNotice]);
+  }, [api, refresh, show, failed]);
 
   const resume = useCallback(async (sessionId: string) => {
     try {
       const result = await api.resumeSession(sessionId);
-      setNotice(result.detail);
-    } catch (error) { setNotice(formatUserError(error)); }
+      show({ key: `pause:${sessionId}`, tone: "info", title: "Conversation resumed", detail: result.detail });
+    } catch (error) { failed("Could not resume the conversation", error); }
     await refresh();
-  }, [api, refresh, setNotice]);
+  }, [api, refresh, show, failed]);
 
   const menuState = useCallback((session: Session): ThreadMenuState => {
     if (!writable) return {};
@@ -107,7 +122,7 @@ export function ThreadActionsProvider({ children }: { children: ReactNode }) {
     return false;
   }, [pause, resume, openTags, keep]);
 
-  const value = useMemo(() => ({ writable, menuState, run, pause, resume, allTags, setTags, openTags, keep, openIssuePicker }), [writable, menuState, run, pause, resume, allTags, setTags, openTags, keep, openIssuePicker]);
+  const value = useMemo(() => ({ writable, menuState, run, pause, resume, allTags, editTags, openTags, keep, openIssuePicker }), [writable, menuState, run, pause, resume, allTags, editTags, openTags, keep, openIssuePicker]);
   return (
     <ThreadActionsContext.Provider value={value}>
       {children}
@@ -120,7 +135,7 @@ export function ThreadActionsProvider({ children }: { children: ReactNode }) {
 /** Tags for one thread, from its menu. Each change is saved as it is made. */
 function TagsDialog({ sessionId, onClose }: { sessionId: string; onClose: () => void }) {
   const { sessions } = useWorkspace();
-  const { allTags, setTags } = useThreadActions();
+  const { allTags, editTags } = useThreadActions();
   const session = sessions.find((item) => item.id === sessionId);
   const dialog = useRef<HTMLDivElement>(null);
   useModalFocus(dialog, true, onClose, "input");
@@ -130,7 +145,7 @@ function TagsDialog({ sessionId, onClose }: { sessionId: string; onClose: () => 
       <div className="dialog tags-dialog" ref={dialog} role="dialog" aria-modal="true" aria-labelledby="tags-title" tabIndex={-1} onClick={(event) => event.stopPropagation()}>
         <h3 id="tags-title">Tags</h3>
         <p className="tags-dialog-lede">For “{session.title}”. Group by tag in the sidebar, or search with #tag.</p>
-        <TagEditor tags={session.tags ?? []} suggestions={allTags} autoFocus onChange={(next) => void setTags(session.id, next)} />
+        <TagEditor tags={session.tags ?? []} suggestions={allTags} autoFocus onEdit={(edit) => void editTags(session, edit)} />
         <div className="actions">
           <button className="send" data-cancel onClick={onClose}>Done</button>
         </div>

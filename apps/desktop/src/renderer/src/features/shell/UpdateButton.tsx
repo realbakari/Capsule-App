@@ -22,9 +22,10 @@ function UpdateGlyph({ view }: { view: UpdateButtonView }) {
 }
 
 /**
- * The sidebar footer's one update control. Its glyph carries the state, its
- * tooltip the version and the next step; nothing about updates sits in the
- * footer as text.
+ * The sidebar footer's one update control, drawn only while an update needs a
+ * decision or is on its way. Its glyph carries the state, its tooltip the
+ * version and the next step. It stays mounted while it draws nothing, because
+ * the update toasts come from here; Settings › About and the palette check.
  */
 export function UpdateButton() {
   const { show } = useToasts();
@@ -51,13 +52,14 @@ export function UpdateButton() {
   }, [notApplied, show, update.status]);
 
   const view = updateButtonView(update.status, update.working);
+  /* Nothing pending, or a check for something: no button. A download that is starting keeps its place. */
+  if (view.icon === "idle" || (view.icon === "checking" && state !== "update-available")) return null;
   const label = view.detail ? `${view.tooltip}: ${view.detail}` : view.tooltip;
   const spinning = view.icon === "checking" || view.icon === "installing";
-  const prominent = !["idle", "checking"].includes(view.icon);
   return (
     <button
       type="button"
-      className={`icon-btn update-button${prominent ? " has-update" : ""}${spinning ? " is-spinning" : ""}`}
+      className={`icon-btn update-button has-update${spinning ? " is-spinning" : ""}`}
       title={label}
       aria-label={label}
       aria-disabled={view.action ? undefined : true}

@@ -22,14 +22,6 @@
   outline: var(--focus-ring);
   outline-offset: var(--focus-offset);
 }
-.terminal-add-to-chat kbd {
-  padding: 0.05rem 0.3rem;
-  border-radius: calc(var(--control-radius) - 2px);
-  background: var(--bg-active);
-  color: var(--text-muted);
-  font-family: inherit;
-  font-size: var(--text-3xs);
-}
 
 .terminal-link-hint {
   position: absolute;

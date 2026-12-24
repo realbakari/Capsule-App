@@ -7,6 +7,7 @@ import {
   type AgentOverride,
   type HarnessStatus,
 } from "@capsule/shared";
+import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
 import { SettingRow, Switch } from "../settings/controls";
 import { displayCommand } from "./agent-store-model";
@@ -33,8 +34,14 @@ export function AgentLaunchSettings({ harness }: { harness: HarnessStatus }) {
   const editable = api.isDesktop !== false;
   const launches = Boolean(harness.nativeCommand ?? harness.directCommand ?? harness.acpxCommand);
 
-  const save = (patch: AgentOverride) =>
-    void updateSettings({ agentOverrides: patchAgentOverrides(settings?.agentOverrides, harness.id, patch) }).catch(() => undefined);
+  const [error, setError] = useState<string>();
+  useEffect(() => setError(undefined), [harness.id]);
+
+  const save = (patch: AgentOverride) => {
+    setError(undefined);
+    void updateSettings({ agentOverrides: patchAgentOverrides(settings?.agentOverrides, harness.id, patch) })
+      .catch((caught: unknown) => setError(`Not saved. ${formatUserError(caught)}`));
+  };
 
   return <>
     <div className="setting harness-dedication">
@@ -46,6 +53,7 @@ export function AgentLaunchSettings({ harness }: { harness: HarnessStatus }) {
         <Switch checked={enabled} disabled={!editable} onChange={(value) => save({ enabled: value })} label={`Show ${harness.name}`} />
       </div>
     </div>
+    {error && <p className="commands-card-error" role="alert">{error}</p>}
     {launches ? <LaunchOptions harness={harness} override={override} editable={editable} save={save} /> : null}
   </>;
 }

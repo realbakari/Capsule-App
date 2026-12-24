@@ -43,9 +43,8 @@ const samples = new Map<string, string | null>();
 const THEME_KEY = "capsule.appearanceTheme";
 /*
  * The resolved background too. The theme alone is not the colour: the palette
- * is a setting, and its dark background is #181818 while the stylesheet's own
- * default is #0a0a0a — so a first paint that knew only "dark" was visibly
- * darker than the app, and lightened as soon as settings arrived.
+ * is a setting, so a first paint that knew only "dark" drew the stylesheet's
+ * own default and changed as soon as a chosen background arrived.
  */
 const BACKGROUND_KEY = "capsule.appearanceBackground";
 

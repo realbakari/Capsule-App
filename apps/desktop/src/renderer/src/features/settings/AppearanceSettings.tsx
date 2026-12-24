@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import {
-  appearanceCssVars,
   DEFAULT_DARK_PALETTE,
   DEFAULT_LIGHT_PALETTE,
   type AppearanceCodeFont,
@@ -17,13 +16,15 @@ import {
 } from "@capsule/shared";
 import {
   resolveThemeTokens,
-  themeColorHex,
+  BUILTIN_TOKENS,
+  themeColorOver,
 } from "@capsule/shared";
-import { SettingRow, Switch } from "./controls";
+import { FoldedSection, SettingRow } from "./controls";
 import { SettingSource } from "../customization/SettingSource";
 import { BackdropCard } from "../appearance/BackdropCard";
 import { ThemesCard } from "../appearance/ThemePicker";
 import { formatUserError } from "../../lib/errors";
+import { themeVars } from "../../lib/theme-apply";
 import { useWorkspace } from "../../lib/workspace";
 
 /** The token each palette colour stands for, when a theme other than the built-in is chosen. */
@@ -41,6 +42,9 @@ function useThemeColours(appearance: "light" | "dark") {
   const theme = state?.themes.find((item) => item.id === state[appearance]);
   if (!state || !theme || theme.builtin) return undefined;
   const resolved = resolveThemeTokens({ id: theme.id, name: theme.name, appearance: theme.appearance, tokens: theme.tokens }, theme.appearance);
+  /* A theme may let the page show through a colour. A picker takes a solid one, so it gets what is seen. */
+  const base = themeColorOver(resolved.base, BUILTIN_TOKENS[appearance].base) ?? BUILTIN_TOKENS[appearance].base;
+  const over = (key: ColourKey) => themeColorOver(resolved[COLOUR_TOKENS[key]], base) ?? base;
   const own = state.overrides[theme.id] ?? {};
   const write = (next: Record<string, string>) => setConfigValue({
     key: "themeOverrides",
@@ -49,14 +53,23 @@ function useThemeColours(appearance: "light" | "dark") {
   });
   return {
     theme,
-    colours: Object.fromEntries((Object.keys(COLOUR_TOKENS) as ColourKey[]).map((key) => [key, themeColorHex(resolved[COLOUR_TOKENS[key]]) ?? "#000000"])) as Record<ColourKey, string>,
-    customized: (Object.values(COLOUR_TOKENS) as string[]).some((token) => token in own),
+    colours: { background: base, accent: over("accent"), foreground: over("foreground") } as Record<ColourKey, string>,
+    changes: (Object.values(COLOUR_TOKENS) as string[]).filter((token) => token in own).length,
     set: (key: ColourKey, value: string) => write({ ...own, [COLOUR_TOKENS[key]]: value }),
     reset: () => write(Object.fromEntries(Object.entries(own).filter(([token]) => !(Object.values(COLOUR_TOKENS) as string[]).includes(token)))),
   };
 }
 
 export type ThemeColours = NonNullable<ReturnType<typeof useThemeColours>>;
+
+/** How far one appearance is from its defaults, for the folded row. Fonts have rows of their own. */
+function changesLabel(palette: AppearancePalette, defaults: AppearancePalette, theme: ThemeColours | undefined): string {
+  const own = (["translucentSidebar", "contrast"] as const).filter((key) => palette[key] !== defaults[key]).length;
+  const colours = theme ? theme.changes
+    : (Object.keys(COLOUR_TOKENS) as ColourKey[]).filter((key) => palette[key].toUpperCase() !== defaults[key].toUpperCase()).length;
+  const changes = own + colours;
+  return changes === 0 ? "default" : `${changes} ${changes === 1 ? "change" : "changes"}`;
+}
 
 const THEMES: Array<{ id: AppearanceTheme; label: string }> = [
   { id: "system", label: "System" },
@@ -100,11 +113,12 @@ export function AppearanceSettings({
   const dark = settings.appearanceDark ?? DEFAULT_DARK_PALETTE;
   const lightTheme = useThemeColours("light");
   const darkTheme = useThemeColours("dark");
+  const themes = useWorkspace().config?.themes;
+  const chosen = (appearance: "light" | "dark") => themes?.themes.find((item) => item.id === themes[appearance]);
 
   return (
     <div className="appearance-page">
-      <div className="card">
-        <h3>Theme<SettingSource setting="appearanceTheme" /></h3>
+      <ThemesCard>
         <div className="theme-picker" role="radiogroup" aria-label="Theme">
           {THEMES.map((item) => (
             <ThemeCard
@@ -114,16 +128,23 @@ export function AppearanceSettings({
               selected={settings.appearanceTheme === item.id}
               light={light}
               dark={dark}
+              lightTheme={chosen("light")}
+              darkTheme={chosen("dark")}
               onSelect={() => onPatch({ appearanceTheme: item.id })}
             />
           ))}
         </div>
+      </ThemesCard>
+      <BackdropCard />
+      <div className="card">
+        <h3>Text and layout</h3>
         <SettingRow
           label="Text size" setting="transcriptSize"
           hint="Size of the text in conversations."
         >
           <select
             className="field-select"
+            aria-label="Text size"
             value={settings.transcriptSize}
             onChange={(event) =>
               onPatch({ transcriptSize: event.target.value as TranscriptSize })
@@ -142,6 +163,7 @@ export function AppearanceSettings({
         >
           <select
             className="field-select"
+            aria-label="Code text size"
             value={settings.codeTextSize}
             onChange={(event) => onPatch({ codeTextSize: event.target.value as CodeTextSize })}
           >
@@ -154,6 +176,7 @@ export function AppearanceSettings({
         >
           <select
             className="field-select"
+            aria-label="Terminal font size"
             value={settings.terminalFontSize}
             onChange={(event) => onPatch({ terminalFontSize: Number(event.target.value) })}
           >
@@ -175,6 +198,7 @@ export function AppearanceSettings({
         >
           <select
             className="field-select"
+            aria-label="Conversation width"
             value={settings.transcriptWidth}
             onChange={(event) =>
               onPatch({ transcriptWidth: event.target.value as TranscriptWidth })
@@ -190,6 +214,7 @@ export function AppearanceSettings({
         <SettingRow label="Time format" setting="timeFormat" hint="How message times are written.">
           <select
             className="field-select"
+            aria-label="Time format"
             value={settings.timeFormat}
             onChange={(event) => onPatch({ timeFormat: event.target.value as CapsuleSettings["timeFormat"] })}
           >
@@ -201,6 +226,7 @@ export function AppearanceSettings({
         <SettingRow label="Tool calls" setting="toolCallDisplay" hint="Whether the commands, edits and searches in a turn start folded to one line or listed in full.">
           <select
             className="field-select"
+            aria-label="Tool calls"
             value={settings.toolCallDisplay}
             onChange={(event) => onPatch({ toolCallDisplay: event.target.value as CapsuleSettings["toolCallDisplay"] })}
           >
@@ -208,45 +234,107 @@ export function AppearanceSettings({
             <option value="expanded">Listed in full</option>
           </select>
         </SettingRow>
-        <SettingRow label="Follow agent in Files" hint="While a turn runs, Files shows the file the agent is reading or editing. Opening a file yourself pauses it until the next turn.">
-          <Switch checked={settings.followAgent} label="Follow agent in Files" onChange={(followAgent) => onPatch({ followAgent })} />
-        </SettingRow>
-        <SettingRow
-          label="Custom code font" setting="customCodeFont"
-          hint="A monospace font for code and the terminal, used ahead of the Code font below. Leave empty to use that one."
+        <InterfaceFontRow light={light} dark={dark} onPatch={onPatch} />
+        <CodeFontRow settings={settings} light={light} dark={dark} onPatch={onPatch} />
+      </div>
+      <FoldedSection title="Customize colours" summary={`Light: ${changesLabel(light, DEFAULT_LIGHT_PALETTE, lightTheme)} · Dark: ${changesLabel(dark, DEFAULT_DARK_PALETTE, darkTheme)}`} sections>
+        <PaletteEditor
+          title="Light theme"
+          hint="Used when Theme is Light, or when System follows a light Mac."
+          palette={light}
+          kind="light"
+          theme={lightTheme}
+          onChange={(appearanceLight) => onPatch({ appearanceLight })}
+        />
+        <PaletteEditor
+          title="Dark theme"
+          hint="Used when Theme is Dark, or when System follows a dark Mac."
+          palette={dark}
+          kind="dark"
+          theme={darkTheme}
+          onChange={(appearanceDark) => onPatch({ appearanceDark })}
+        />
+      </FoldedSection>
+    </div>
+  );
+}
+
+/** One interface font for both themes. Each palette keeps its own value, so older files still read. */
+function InterfaceFontRow({ light, dark, onPatch }: {
+  light: AppearancePalette;
+  dark: AppearancePalette;
+  onPatch: (next: Partial<CapsuleSettings>) => void;
+}) {
+  const differs = light.uiFont !== dark.uiFont;
+  return (
+    <SettingRow label="Interface font" hint="For everything except code, in both themes.">
+      <select
+        className="field-select"
+        aria-label="Interface font"
+        value={differs ? "differs" : light.uiFont}
+        onChange={(event) => {
+          const uiFont = event.target.value as AppearanceUiFont;
+          onPatch({ appearanceLight: { ...light, uiFont }, appearanceDark: { ...dark, uiFont } });
+        }}
+      >
+        {differs && <option value="differs" disabled>Different in each theme</option>}
+        {UI_FONTS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+      </select>
+    </SettingRow>
+  );
+}
+
+/**
+ * One font for code and the terminal in both themes. A built-in choice is
+ * kept in each palette; a name of your own goes ahead of them.
+ */
+function CodeFontRow({ settings, light, dark, onPatch }: {
+  settings: CapsuleSettings;
+  light: AppearancePalette;
+  dark: AppearancePalette;
+  onPatch: (next: Partial<CapsuleSettings>) => void;
+}) {
+  const saved = settings.customCodeFont ?? "";
+  const [naming, setNaming] = useState(false);
+  const custom = naming || Boolean(saved);
+  const differs = light.codeFont !== dark.codeFont;
+  return (
+    <SettingRow label="Code font" setting="customCodeFont" hint="For code and the terminal, in both themes. Choose Another font to name one installed on this computer.">
+      <div className="setting-stack">
+        <select
+          className="field-select"
+          aria-label="Code font"
+          value={custom ? "custom" : differs ? "differs" : light.codeFont}
+          onChange={(event) => {
+            if (event.target.value === "custom") { setNaming(true); return; }
+            const codeFont = event.target.value as AppearanceCodeFont;
+            setNaming(false);
+            onPatch({ appearanceLight: { ...light, codeFont }, appearanceDark: { ...dark, codeFont }, customCodeFont: "" });
+          }}
         >
+          {differs && !custom && <option value="differs" disabled>Different in each theme</option>}
+          {CODE_FONTS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+          <option value="custom">Another font…</option>
+        </select>
+        {custom && (
           <input
             className="field-select"
-            key={settings.customCodeFont ?? ""}
-            defaultValue={settings.customCodeFont ?? ""}
-            placeholder="e.g. JetBrains Mono"
+            aria-label="Code font name"
+            key={saved}
+            defaultValue={saved}
+            placeholder="e.g. Iosevka"
             spellCheck={false}
-            onBlur={(event) => onPatch({ customCodeFont: event.target.value })}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") event.currentTarget.blur();
+            autoFocus={naming}
+            onBlur={(event) => {
+              const next = event.target.value.trim();
+              setNaming(false);
+              if (next !== saved) onPatch({ customCodeFont: next });
             }}
+            onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
           />
-        </SettingRow>
+        )}
       </div>
-      <ThemesCard />
-      <BackdropCard />
-      <PaletteEditor
-        title="Light theme"
-        hint="Used when Theme is Light, or when System follows a light Mac."
-        palette={light}
-        kind="light"
-        theme={lightTheme}
-        onChange={(appearanceLight) => onPatch({ appearanceLight })}
-      />
-      <PaletteEditor
-        title="Dark theme"
-        hint="Used when Theme is Dark, or when System follows a dark Mac."
-        palette={dark}
-        kind="dark"
-        theme={darkTheme}
-        onChange={(appearanceDark) => onPatch({ appearanceDark })}
-      />
-    </div>
+    </SettingRow>
   );
 }
 
@@ -256,6 +344,8 @@ function ThemeCard({
   selected,
   light,
   dark,
+  lightTheme,
+  darkTheme,
   onSelect,
 }: {
   id: AppearanceTheme;
@@ -263,9 +353,10 @@ function ThemeCard({
   selected: boolean;
   light: AppearancePalette;
   dark: AppearancePalette;
+  lightTheme?: ThemeSummary;
+  darkTheme?: ThemeSummary;
   onSelect: () => void;
 }) {
-  const preview = id === "light" ? light : dark;
   return (
     <button
       type="button"
@@ -277,11 +368,11 @@ function ThemeCard({
       <span className="theme-card-stage" data-kind={id === "system" ? "split" : id}>
         {id === "system" ? (
           <>
-            <MiniChrome palette={light} />
-            <MiniChrome palette={dark} />
+            <MiniChrome palette={light} theme={lightTheme} />
+            <MiniChrome palette={dark} theme={darkTheme} />
           </>
         ) : (
-          <MiniChrome palette={preview} />
+          <MiniChrome palette={id === "light" ? light : dark} theme={id === "light" ? lightTheme : darkTheme} />
         )}
       </span>
       <span>{label}</span>
@@ -289,15 +380,15 @@ function ThemeCard({
   );
 }
 
-function MiniChrome({ palette }: { palette: AppearancePalette }) {
-  const vars = appearanceCssVars(palette);
+function MiniChrome({ palette, theme }: { palette: AppearancePalette; theme?: ThemeSummary }) {
+  const vars = themeVars(palette, theme);
   return (
     <span
       className="theme-mini"
       style={{
         background: vars["--bg"],
         color: vars["--text"],
-        ["--preview-accent" as string]: palette.accent,
+        ["--preview-accent" as string]: vars["--accent"] ?? palette.accent,
       }}
     >
       <span className="theme-mini-sidebar" style={{ background: vars["--bg-sidebar"] }} />
@@ -335,17 +426,16 @@ function PaletteEditor({
       set(key, value);
       return;
     }
-    if (!/^#?[0-9a-f]{6}$/i.test(value.trim())) return;
     setError(undefined);
-    void theme.set(key, value.trim().startsWith("#") ? value.trim() : `#${value.trim()}`).catch((reason: unknown) => setError(formatUserError(reason)));
+    void theme.set(key, value).catch((reason: unknown) => setError(formatUserError(reason)));
   };
   return (
     <div className="card appearance-editor" data-kind={kind}>
       <div className="appearance-editor-head">
         <div>
           <h3>{theme ? `${title} · ${theme.theme.name}` : title}</h3>
-          <p className="muted">{theme ? `The colours below customize ${theme.theme.name}. Fonts, contrast and the sidebar apply to every theme.` : hint}</p>
-          {theme?.customized && (
+          <p className="muted">{theme ? `The colours below customize ${theme.theme.name}. Contrast and the sidebar apply to every theme.` : hint}</p>
+          {theme && theme.changes > 0 && (
             <button type="button" className="ghost palette-reset" onClick={() => void theme.reset().catch((reason: unknown) => setError(formatUserError(reason)))}>
               Use {theme.theme.name}'s own colours
             </button>
@@ -361,55 +451,22 @@ function PaletteEditor({
       </div>
       <ColorField
         label="Accent"
+        kind={kind}
         value={colour("accent")}
         onChange={(accent) => setColour("accent", accent)}
       />
       <ColorField
         label="Background"
+        kind={kind}
         value={colour("background")}
         onChange={(background) => setColour("background", background)}
       />
       <ColorField
         label="Foreground"
+        kind={kind}
         value={colour("foreground")}
         onChange={(foreground) => setColour("foreground", foreground)}
       />
-      <label className="setting">
-        <div className="setting-copy">
-          <div><span className="setting-label">Interface font</span></div>
-        </div>
-        <div className="setting-control">
-          <select
-            className="field-select"
-            value={palette.uiFont}
-            onChange={(event) => set("uiFont", event.target.value as AppearanceUiFont)}
-          >
-            {UI_FONTS.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-        </div>
-      </label>
-      <label className="setting">
-        <div className="setting-copy">
-          <div><span className="setting-label">Code font</span></div>
-        </div>
-        <div className="setting-control">
-          <select
-            className="field-select"
-            value={palette.codeFont}
-            onChange={(event) => set("codeFont", event.target.value as AppearanceCodeFont)}
-          >
-            {CODE_FONTS.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-        </div>
-      </label>
       <div className="setting">
         <div className="setting-copy">
           <div><span className="setting-label">Translucent sidebar</span></div>
@@ -420,7 +477,7 @@ function PaletteEditor({
             <input
               type="checkbox"
               checked={palette.translucentSidebar}
-              aria-label="Translucent sidebar"
+              aria-label={`${kind === "light" ? "Light" : "Dark"} translucent sidebar`}
               onChange={(event) => set("translucentSidebar", event.target.checked)}
             />
             <span />
@@ -450,10 +507,12 @@ function PaletteEditor({
 
 function ColorField({
   label,
+  kind,
   value,
   onChange,
 }: {
   label: string;
+  kind: "light" | "dark";
   value: string;
   onChange: (next: string) => void;
 }) {
@@ -461,6 +520,13 @@ function ColorField({
   useEffect(() => {
     setDraft(value);
   }, [value]);
+  const name = `${kind === "light" ? "Light" : "Dark"} ${label.toLowerCase()}`;
+  /* Only a changed, complete colour is saved. Anything else goes back to what is in use. */
+  const commit = () => {
+    const hex = /^#?([0-9a-f]{6})$/i.exec(draft.trim())?.[1]?.toUpperCase();
+    if (hex && `#${hex}` !== value.toUpperCase()) onChange(`#${hex}`);
+    else setDraft(value);
+  };
   return (
     <label className="setting color-field">
       <div className="setting-copy">
@@ -470,7 +536,7 @@ function ColorField({
         <input
           type="color"
           value={/^#[0-9a-fA-F]{6}$/.test(value) ? value : "#F3F3EE"}
-          aria-label={label}
+          aria-label={name}
           onChange={(event) => {
             setDraft(event.target.value.toUpperCase());
             onChange(event.target.value.toUpperCase());
@@ -478,11 +544,12 @@ function ColorField({
         />
         <input
           className="mono color-hex"
+          aria-label={`${name} hex`}
           data-color-field={label}
           value={draft}
           spellCheck={false}
           onChange={(event) => setDraft(event.target.value)}
-          onBlur={() => onChange(draft)}
+          onBlur={commit}
           onKeyDown={(event) => {
             if (event.key === "Enter") {
               event.currentTarget.blur();

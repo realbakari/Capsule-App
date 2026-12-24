@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { Run, Session } from "@capsule/shared";
 import {
+  movePinned,
+  previewThreads,
+  splitProjectThreads as splitThreads,
   compactRelativeTime,
   formatWorkingDurationLabel,
   resolveSidebarThreadKind,
@@ -9,6 +12,7 @@ import {
   splitProjectThreads,
   groupSidebarThreads,
   latestSidebarRuns,
+  oldestWaitingSession,
   readSidebarGrouping,
   visibleStatusThreads,
   indexSidebarThreads,
@@ -92,11 +96,11 @@ describe("cross-project status groups", () => {
   });
 
   it("defaults safely when the local preference is absent, invalid or denied", () => {
-    for (const value of [null, "", "unexpected", "project"]) expect(readSidebarGrouping(() => value)).toBe("project");
+    for (const value of [null, "", "unexpected", "recent"]) expect(readSidebarGrouping(() => value)).toBe("recent");
     expect(readSidebarGrouping(() => "status")).toBe("status");
-    expect(readSidebarGrouping(() => "recent")).toBe("recent");
+    expect(readSidebarGrouping(() => "project")).toBe("project");
     expect(readSidebarGrouping(() => "tag")).toBe("tag");
-    expect(readSidebarGrouping(() => { throw new Error("Denied"); })).toBe("project");
+    expect(readSidebarGrouping(() => { throw new Error("Denied"); })).toBe("recent");
   });
 });
 
@@ -137,6 +141,7 @@ describe("sidebar time labels", () => {
   it("compacts relative time", () => {
     const now = Date.parse("2026-08-26T12:00:00.000Z");
     expect(compactRelativeTime("2026-08-26T11:59:30.000Z", now)).toBe("now");
+    expect(compactRelativeTime("2026-08-26T11:59:10.000Z", now)).toBe("now");
     expect(compactRelativeTime("2026-08-26T11:10:00.000Z", now)).toBe("50m");
     expect(compactRelativeTime("2026-08-25T12:00:00.000Z", now)).toBe("1d");
   });
@@ -267,5 +272,40 @@ describe("restoring a pin", () => {
     const before = ["a", "b", "c"];
     expect(restoredPinOrder(before, [{ id: "a", pinOrder: 0 }, { id: "c", pinOrder: 2 }, { id: "b", pinOrder: 3 }])).toEqual(["a", "b", "c"]);
     expect(restoredPinOrder(before, [{ id: "new", pinOrder: 3 }, { id: "c", pinOrder: 2 }, { id: "b", pinOrder: 4 }])).toEqual(["b", "c", "new"]);
+  });
+});
+
+describe("movePinned", () => {
+  const pinned = [
+    { id: "c", projectId: "p", pinned: true, pinOrder: 2 },
+    { id: "a", projectId: "p", pinned: true, pinOrder: 0 },
+    { id: "hidden", projectId: "p", pinned: true, pinOrder: 1 },
+    { id: "loose", projectId: "p", pinned: false },
+    { id: "elsewhere", projectId: "q", pinned: true, pinOrder: 0 },
+  ];
+  it("returns the project's whole pinned order, so a filtered list can still be reordered", () => {
+    expect(movePinned(pinned, "p", "c", "a")).toEqual(["c", "a", "hidden"]);
+    expect(movePinned(pinned, "p", "a", "c")).toEqual(["hidden", "c", "a"]);
+  });
+  it("does nothing for a drop onto itself, an unpinned thread or another project", () => {
+    expect(movePinned(pinned, "p", "a", "a")).toBeUndefined();
+    expect(movePinned(pinned, "p", "a", "loose")).toBeUndefined();
+    expect(movePinned(pinned, "p", "elsewhere", "a")).toBeUndefined();
+  });
+});
+
+it("keeps the open thread past the cut, and says how many the next step reveals", () => {
+  const threads = Array.from({ length: 9 }, (_, index): { id: string; pinned?: boolean } => ({ id: String(index) }));
+  expect(previewThreads(threads, 2, "7").map((item) => item.id)).toEqual(["0", "1", "7"]);
+  const split = splitThreads(threads, () => "ready", (thread) => String(9 - Number(thread.id)), 3, threads[4]);
+  expect(split).toMatchObject({ hidden: 5, nextReveal: 2 });
+});
+
+describe("oldestWaitingSession", () => {
+  const ask = (sessionId: string | undefined, createdAt: string, status: "pending" | "denied" = "pending") => ({ sessionId, createdAt, status });
+  it("picks the longest wait among listed conversations", () => {
+    const listed = [{ id: "a" }, { id: "b" }, { id: "c" }];
+    expect(oldestWaitingSession([ask("b", "2026-01-03"), ask("a", "2026-01-02"), ask("gone", "2026-01-01"), ask(undefined, "2026-01-01"), ask("c", "2026-01-01", "denied")], listed)).toBe("a");
+    expect(oldestWaitingSession([], listed)).toBeUndefined();
   });
 });

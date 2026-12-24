@@ -1,3 +1,4 @@
+import { useId } from "react";
 import type { PluginContents as Contents, PluginOption, PluginOptionValue, PluginProblem } from "@capsule/shared";
 import { Switch } from "../settings/controls";
 
@@ -92,11 +93,13 @@ export function PluginOptionsForm({ options, draft, current, disabled, onChange 
   disabled?: boolean;
   onChange: (key: string, value: PluginOptionValue | null) => void;
 }) {
+  /* Two plugins can name an option alike. */
+  const form = useId();
   if (options.length === 0) return null;
   return (
     <div className="plugin-options">
       {options.map((option) => {
-        const id = `plugin-option-${option.key}`;
+        const id = `${form}-${option.key}`;
         const value = option.key in draft ? draft[option.key] : option.value ?? option.default;
         const label = <label htmlFor={id}>{option.title}{option.required && <span className="faint"> required</span>}</label>;
         const hint = option.description ? <p className="plugin-option-hint">{option.description}</p> : null;
@@ -104,7 +107,7 @@ export function PluginOptionsForm({ options, draft, current, disabled, onChange 
           return (
             <div key={option.key} className="plugin-option plugin-option-inline">
               <div>{label}{hint}</div>
-              <Switch label={option.title} checked={value === true} disabled={disabled} onChange={(next) => onChange(option.key, next)} />
+              <Switch id={id} label={option.title} checked={value === true} disabled={disabled} onChange={(next) => onChange(option.key, next)} />
             </div>
           );
         }

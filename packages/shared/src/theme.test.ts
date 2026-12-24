@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { appearanceCssVars, contrastRatio, DEFAULT_DARK_PALETTE, DEFAULT_LIGHT_PALETTE, mixHex } from "./appearance.js";
 import {
   BUNDLED_THEMES,
   decodeThemeShareString,
@@ -8,6 +9,7 @@ import {
   parseTheme,
   resolveThemeTokens,
   THEME_SHARE_PREFIX,
+  themeColorOver,
   themeContrastWarnings,
   type Theme,
 } from "./theme.js";
@@ -102,6 +104,42 @@ describe("themeContrastWarnings", () => {
   });
 });
 
+/* What a window draws with the default palettes: the palette's surfaces under the built-in text tokens. */
+describe("quiet text on the default palettes", () => {
+  const over = (background: string, wash: string) => {
+    const [, ink, alpha] = /^rgb\((\d+) \d+ \d+ \/ ([\d.]+)\)$/.exec(wash)!;
+    return mixHex(background, ink === "0" ? "#000000" : "#FFFFFF", Number(alpha));
+  };
+
+  it.each([
+    ["light", DEFAULT_LIGHT_PALETTE],
+    ["dark", DEFAULT_DARK_PALETTE],
+  ] as const)("%s keeps faint, muted and text apart and readable, on hovered and selected rows too", (appearance, palette) => {
+    const vars = appearanceCssVars(palette);
+    const tokens = BUILTIN_TOKENS[appearance];
+    const canvas = vars["--bg"]!;
+    const sidebar = vars["--bg-sidebar"]!;
+    const menu = vars["--bg-elevated"]!;
+    const hover = vars["--bg-hover"]!;
+    const active = vars["--bg-active"]!;
+    const surfaces = {
+      canvas, sidebar, menu,
+      "canvas hover": over(canvas, hover), "canvas active": over(canvas, active),
+      "sidebar hover": over(sidebar, hover), "sidebar active": over(sidebar, active),
+      "menu hover": over(menu, hover),
+      message: tokens["surface-message"],
+    };
+    for (const [name, surface] of Object.entries(surfaces)) {
+      for (const token of ["overlay-1", "subtext-0", "yellow"] as const) {
+        expect(contrastRatio(tokens[token], surface), `${token} on ${name}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    const [faint, muted, text] = [tokens["overlay-1"], tokens["subtext-0"], vars["--text"]!].map((colour) => contrastRatio(colour, canvas)) as [number, number, number];
+    expect(muted / faint).toBeGreaterThan(1.25);
+    expect(text / muted).toBeGreaterThan(1.25);
+  });
+});
+
 describe("bundled themes", () => {
   it("are the two built-ins and four originals, two of each appearance", () => {
     expect(BUNDLED_THEMES.map((t) => t.id)).toEqual(["capsule-light", "capsule-dark", "paper", "meadow", "harbor", "ember"]);
@@ -160,4 +198,10 @@ describe("share strings and backdrops", () => {
     expect(theme?.backdrop).toEqual({ scene: "dots" });
     expect(problems.map((p) => p.key)).toEqual(["backdrop.image", "backdrop.opacity"]);
   });
+});
+
+it("shows a translucent colour as it looks on the page, and refuses one with no solid page under it", () => {
+  expect(themeColorOver("#ffffff80", "#102030")?.toUpperCase()).toBe("#889098");
+  expect(themeColorOver("#abcdef", "#102030")?.toUpperCase()).toBe("#ABCDEF");
+  expect(themeColorOver("#ffffff80", "#10203080")).toBeUndefined();
 });

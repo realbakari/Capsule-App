@@ -2,7 +2,6 @@ import { APPROVAL_PRESETS, approvalPreset, LONG_COMMAND_SECONDS } from "@capsule
 import type {
   ArchiveInactiveAfter,
   CapsuleSettings,
-  OutputDetail,
   PrMergeMethod,
   PrReviewDelivery,
   ReasoningSummary,
@@ -10,9 +9,7 @@ import type {
   WebAccess,
 } from "@capsule/shared";
 import type { ReactNode } from "react";
-import { useWorkspace } from "../../lib/workspace";
 import { AdvancedRows, SettingRow, Switch } from "./controls";
-import { PetControl } from "../pet/PetControl";
 
 const WEB_OPTIONS: Array<{ id: WebAccess; label: string }> = [
   { id: "on", label: "On" },
@@ -24,12 +21,6 @@ const SANDBOX_OPTIONS: Array<{ id: SandboxMode; label: string }> = [
   { id: "ask", label: "Ask first" },
   { id: "off", label: "Off" },
   { id: "strict", label: "Strict" },
-];
-
-const OUTPUT_OPTIONS: Array<{ id: OutputDetail; label: string }> = [
-  { id: "concise", label: "Concise" },
-  { id: "standard", label: "Standard" },
-  { id: "verbose", label: "Verbose" },
 ];
 
 const REASONING_OPTIONS: Array<{ id: ReasoningSummary; label: string }> = [
@@ -73,7 +64,7 @@ function Choice<T extends string>({ value, options, label, onChange, disabled }:
   );
 }
 
-/** A text setting saved when the field loses focus, so typing does not write the file on every key. */
+/** A text setting saved when the field loses focus after a change. Tabbing past it writes nothing, least of all into a file a project shares. */
 function TextSetting({ value, placeholder, label, multiline, onSave }: {
   value: string;
   placeholder: string;
@@ -81,8 +72,9 @@ function TextSetting({ value, placeholder, label, multiline, onSave }: {
   multiline?: boolean;
   onSave: (next: string) => void;
 }) {
+  const save = (next: string) => { if (next !== value) onSave(next); };
   if (multiline) {
-    return <textarea className="field-select" aria-label={label} key={value} defaultValue={value} placeholder={placeholder} rows={3} onBlur={(event) => onSave(event.target.value)} />;
+    return <textarea className="field-select" aria-label={label} key={value} defaultValue={value} placeholder={placeholder} rows={3} onBlur={(event) => save(event.target.value)} />;
   }
   return (
     <input
@@ -92,7 +84,7 @@ function TextSetting({ value, placeholder, label, multiline, onSave }: {
       defaultValue={value}
       placeholder={placeholder}
       spellCheck={false}
-      onBlur={(event) => onSave(event.target.value)}
+      onBlur={(event) => save(event.target.value)}
       onKeyDown={(event) => {
         if (event.key === "Enter") event.currentTarget.blur();
       }}
@@ -153,11 +145,6 @@ export function RepliesCard({ settings, onPatch }: SectionProps) {
       <SettingRow label="Thinking" setting="reasoningSummary" hint="How the agent's thinking shows while a turn runs.">
         <Choice label="Thinking" value={settings.reasoningSummary} options={REASONING_OPTIONS} onChange={(reasoningSummary) => onPatch({ reasoningSummary })} />
       </SettingRow>
-      <AdvancedRows>
-        <SettingRow label="Output detail" setting="outputDetail" hint="How much the agent writes when no response style is chosen. A response style replaces it.">
-          <Choice label="Output detail" value={settings.outputDetail} options={OUTPUT_OPTIONS} onChange={(outputDetail) => onPatch({ outputDetail })} />
-        </SettingRow>
-      </AdvancedRows>
     </div>
   );
 }
@@ -285,6 +272,9 @@ export function ChatCard({ settings, onPatch }: SectionProps) {
           onChange={(followUpBehavior) => onPatch({ followUpBehavior })}
         />
       </SettingRow>
+      <SettingRow label="Follow agent in Files" setting="followAgent" hint="While a turn runs, Files shows the file the agent is reading or editing. Opening a file yourself pauses it until the next turn.">
+        <Switch checked={settings.followAgent} label="Follow agent in Files" onChange={(followAgent) => onPatch({ followAgent })} />
+      </SettingRow>
     </div>
   );
 }
@@ -302,17 +292,6 @@ export function ConversationsCard({ settings, onPatch }: SectionProps) {
       <SettingRow label="Archive inactive conversations" setting="archiveInactiveAfter" hint="Running and pinned conversations are never archived.">
         <Choice label="Archive inactive conversations" value={settings.archiveInactiveAfter} options={ARCHIVE_OPTIONS} onChange={(archiveInactiveAfter) => onPatch({ archiveInactiveAfter })} />
       </SettingRow>
-      <SettingRow label="Mark blocked or done" setting="autoClassifySessions" hint="Set a conversation's status from how its latest turn ended. Conversations with a live agent session stay unmarked.">
-        <Switch checked={settings.autoClassifySessions} label="Mark blocked or done" onChange={(autoClassifySessions) => onPatch({ autoClassifySessions })} />
-      </SettingRow>
-    </div>
-  );
-}
-
-export function ConfirmationsCard({ settings, onPatch }: SectionProps) {
-  return (
-    <div className="card">
-      <h3>Confirmations</h3>
       <SettingRow label="Confirm before deleting" setting="confirmDelete" hint="Ask before deleting a conversation. Deleting a project always asks.">
         <Switch checked={settings.confirmDelete} label="Confirm before deleting" onChange={(confirmDelete) => onPatch({ confirmDelete })} />
       </SettingRow>
@@ -340,9 +319,6 @@ export function DesktopCard({ settings, onPatch }: SectionProps) {
         <Switch checked={settings.autoDownloadUpdates} label="Download updates automatically" onChange={(autoDownloadUpdates) => onPatch({ autoDownloadUpdates })} />
       </SettingRow>
       <AdvancedRows>
-        <SettingRow label="Desktop companion" hint="A small capsule on the desktop that shows activity across projects. Click it to open conversations.">
-          <PetControl />
-        </SettingRow>
         <SettingRow label="Agent simulator access" setting="agentSimulatorAccess" hint="Let an agent on this computer see and drive the iOS Simulator attached in a conversation's Simulator panel.">
           <Switch checked={settings.agentSimulatorAccess} label="Agent simulator access" onChange={(agentSimulatorAccess) => onPatch({ agentSimulatorAccess })} />
         </SettingRow>
@@ -407,6 +383,13 @@ export function SkillCatalogCard({ settings, onPatch }: SectionProps) {
 
 /** Diffs, pull requests, then commits and branches: three sections, the order someone reviewing work meets them. */
 export function GitCard({ settings, onPatch }: SectionProps) {
+  /* These act without asking, so the folded row says which are on. */
+  const automations = [
+    settings.prWatchAndFix && "Watch and fix",
+    settings.prAutoMerge && "Auto-merge",
+    settings.autoSettleMerged && "Settle merged",
+    settings.prWatchUntilMerged && "Watch until merged",
+  ].filter(Boolean);
   return (
     <>
       <div className="card">
@@ -417,7 +400,7 @@ export function GitCard({ settings, onPatch }: SectionProps) {
         <SettingRow label="Diff files" setting="diffFileState" hint="Whether each changed file starts open or folded.">
           <Choice label="Diff files" value={settings.diffFileState} options={[{ id: "expanded", label: "Open" }, { id: "collapsed", label: "Folded" }]} onChange={(diffFileState) => onPatch({ diffFileState })} />
         </SettingRow>
-        <SettingRow label="Ignore whitespace" setting="diffIgnoreWhitespace" hint="Review starts with whitespace-only changes hidden. The Review header can switch it per conversation.">
+        <SettingRow label="Ignore whitespace" setting="diffIgnoreWhitespace" hint="Review starts with whitespace-only changes hidden. Review's View menu can switch it per conversation.">
           <Switch checked={settings.diffIgnoreWhitespace} label="Ignore whitespace in Review" onChange={(diffIgnoreWhitespace) => onPatch({ diffIgnoreWhitespace })} />
         </SettingRow>
       </div>
@@ -430,19 +413,19 @@ export function GitCard({ settings, onPatch }: SectionProps) {
         <SettingRow label="Pull request merge method" setting="prMergeMethod" hint="Used when Capsule merges a pull request.">
           <Choice label="Pull request merge method" value={settings.prMergeMethod} options={MERGE_OPTIONS} onChange={(prMergeMethod) => onPatch({ prMergeMethod })} />
         </SettingRow>
-        <SettingRow label="Watch and fix pull requests" setting="prWatchAndFix" hint="When checks fail, ask the agent to fix them and push.">
-          <Switch checked={settings.prWatchAndFix} label="Watch and fix pull requests" onChange={(prWatchAndFix) => onPatch({ prWatchAndFix })} />
-        </SettingRow>
-        <SettingRow label="Send check fixes to" setting="prReviewDelivery" hint="Where the prompt to fix failing checks goes.">
-          <Choice label="Send check fixes to" value={settings.prReviewDelivery} options={REVIEW_OPTIONS} onChange={(prReviewDelivery) => onPatch({ prReviewDelivery })} />
-        </SettingRow>
-        <SettingRow label="Auto-merge when ready" setting="prAutoMerge" hint="Turn on GitHub auto-merge after opening a pull request, so it merges when checks pass.">
-          <Switch checked={settings.prAutoMerge} label="Auto-merge when ready" onChange={(prAutoMerge) => onPatch({ prAutoMerge })} />
-        </SettingRow>
-        <SettingRow label="Settle merged conversations" setting="autoSettleMerged" hint="When a watched pull request merges, settle the conversation that opened it. A new message brings it back.">
-          <Switch checked={settings.autoSettleMerged} label="Settle merged conversations" onChange={(autoSettleMerged) => onPatch({ autoSettleMerged })} />
-        </SettingRow>
-        <AdvancedRows>
+        <AdvancedRows summary={automations.length ? `On: ${automations.join(", ")}` : undefined}>
+          <SettingRow label="Watch and fix pull requests" setting="prWatchAndFix" hint="When checks fail, ask the agent to fix them and push.">
+            <Switch checked={settings.prWatchAndFix} label="Watch and fix pull requests" onChange={(prWatchAndFix) => onPatch({ prWatchAndFix })} />
+          </SettingRow>
+          <SettingRow label="Send check fixes to" setting="prReviewDelivery" hint="Where the prompt to fix failing checks goes.">
+            <Choice label="Send check fixes to" value={settings.prReviewDelivery} options={REVIEW_OPTIONS} onChange={(prReviewDelivery) => onPatch({ prReviewDelivery })} />
+          </SettingRow>
+          <SettingRow label="Auto-merge when ready" setting="prAutoMerge" hint="Merge the pull request once its checks pass. Capsule must be running.">
+            <Switch checked={settings.prAutoMerge} label="Auto-merge when ready" onChange={(prAutoMerge) => onPatch({ prAutoMerge })} />
+          </SettingRow>
+          <SettingRow label="Settle merged conversations" setting="autoSettleMerged" hint="When a watched pull request merges, settle the conversation that opened it. A new message brings it back.">
+            <Switch checked={settings.autoSettleMerged} label="Settle merged conversations" onChange={(autoSettleMerged) => onPatch({ autoSettleMerged })} />
+          </SettingRow>
           <SettingRow label="Continue watching until merged" setting="prWatchUntilMerged" hint="Keep checking an open pull request until it is merged or closed.">
             <Switch checked={settings.prWatchUntilMerged} label="Continue watching until merged" onChange={(prWatchUntilMerged) => onPatch({ prWatchUntilMerged })} />
           </SettingRow>
@@ -466,36 +449,5 @@ export function GitCard({ settings, onPatch }: SectionProps) {
         </AdvancedRows>
       </div>
     </>
-  );
-}
-
-/*
- * A pointer, not a second list. Agents already renders every agent with its
- * readiness, path and Doctor; listing them again here gave two places for them
- * to disagree.
- */
-export function HarnessProvidersCard() {
-  const { harnesses, setView } = useWorkspace();
-  const ready = (harnesses ?? []).filter((harness) => harness.readiness === "ready").length;
-  const total = (harnesses ?? []).length;
-
-  return (
-    <div className="card">
-      <h3>Installed agents</h3>
-      <SettingRow label="Agents on this computer" hint={total === 0 ? "No agents detected." : `${ready} of ${total} ready.`}>
-        <button type="button" className="ghost" onClick={() => setView("runtimes")}>
-          Open Agents
-        </button>
-      </SettingRow>
-      <SettingRow
-        label="Agent launch options"
-        setting="agentOverrides"
-        hint="Turn an agent off, or give it its own binary, arguments or environment, such as a config folder for a second account. Each agent's detail in Agents has them."
-      >
-        <button type="button" className="ghost" onClick={() => setView("runtimes")}>
-          Edit in Agents
-        </button>
-      </SettingRow>
-    </div>
   );
 }

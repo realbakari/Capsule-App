@@ -127,7 +127,7 @@ export function TurnFilesCard({
                   title={`Discard changes to ${file.path}`}
                   aria-label={`Discard changes to ${file.path}`}
                 >
-                  Undo
+                  Discard
                 </button>
               )}
             </div>

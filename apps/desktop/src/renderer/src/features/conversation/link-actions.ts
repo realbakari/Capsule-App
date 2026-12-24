@@ -1,7 +1,5 @@
 import type { ActionMenuItem } from "../../lib/action-menu";
 
-export type LinkAction = "open" | "system" | "copy";
-
 /**
  * The system browser. In the desktop app the main process routes a new
  * window for a web or mail address to the system's handler and refuses the

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { resolveWorkspaceSelection } from "./workspace-selection";
+import { resolveWorkspaceSelection, selectionFor } from "./workspace-selection";
 
 const projects = [{ id: "first" }, { id: "second" }];
 const sessions = [
@@ -37,4 +37,11 @@ it("supports first launch and an empty workspace without retaining invalid ids",
   expect(resolveWorkspaceSelection(projects, sessions))
     .toEqual({ projectId: "first", sessionId: "active" });
   expect(resolveWorkspaceSelection([], sessions, "deleted", "other")).toEqual({});
+});
+
+it("opens a thread in its own project, and keeps the open one when its project is chosen again", () => {
+  expect(selectionFor(sessions, "active", "second", "other")).toEqual({ projectId: "second", sessionId: "other" });
+  expect(selectionFor(sessions, "active", "first")).toEqual({ projectId: "first", sessionId: "active" });
+  expect(selectionFor(sessions, "other", "first")).toEqual({ projectId: "first", sessionId: "active" });
+  expect(selectionFor(sessions, "active", "empty")).toEqual({ projectId: "empty", sessionId: undefined });
 });

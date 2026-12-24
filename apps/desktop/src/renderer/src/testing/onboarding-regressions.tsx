@@ -23,7 +23,7 @@ const codex = { ...PRESET_HARNESSES.find((item) => item.id === "codex")!, runtim
 /** A bridge whose terminal events the test drives by hand. */
 function fakeApi(options: () => Promise<AgentSignInOptions>) {
   const handlers = new Map<string, Set<(payload: unknown) => void>>();
-  const calls = { starts: [] as string[], inputs: [] as string[], stops: [] as string[], doctors: 0, authenticate: [] as string[], installs: [] as string[] };
+  const calls = { starts: [] as string[], inputs: [] as string[], stops: [] as string[], doctors: 0, authenticate: [] as string[], cancels: 0, installs: [] as string[] };
   let ready = false;
   let finishAuth: (() => void) | undefined;
   let finishInstall: (() => void) | undefined;
@@ -37,6 +37,7 @@ function fakeApi(options: () => Promise<AgentSignInOptions>) {
     },
     agentSignInOptions: options,
     agentAuthenticate: (_harness: string, method: string) => { calls.authenticate.push(method); return new Promise<void>((resolve) => { finishAuth = resolve; }); },
+    agentCancelSignIn: async () => { calls.cancels += 1; },
     agentSignOut: async () => {},
     agentLoginTerminalStart: async (_harness: string, method: string) => { calls.starts.push(method); return { id: `login-${calls.starts.length}`, argv: ["claude", "auth", "login"] }; },
     terminalInput: async (_id: string, data: string) => { calls.inputs.push(data); },

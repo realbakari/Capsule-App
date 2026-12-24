@@ -24,16 +24,16 @@ export function shouldFollowLatest(input: {
   distanceFromBottom: number;
   scrollDelta: number;
 }): boolean {
-  if (input.following) return input.distanceFromBottom < LEAVE_LATEST_PX;
+  // Only scrolling up leaves the end. New content under a still view also puts the end far away.
+  if (input.following) return input.scrollDelta >= 0 || input.distanceFromBottom < LEAVE_LATEST_PX;
   return input.scrollDelta > 1 && input.distanceFromBottom < JOIN_LATEST_PX;
 }
 
-/**
- * While a turn runs, explain what sending the next message will do.
- */
-export function composerPlaceholder(input: { running: boolean; steer?: boolean }): string {
-  if (input.running) return input.steer ? "Steer this turn" : "Queue a follow-up";
-  return "Ask anything";
+/** What the empty field asks for: the work, what follows it, or what a message would do to the turn that is running. */
+export function composerPlaceholder(input: { running: boolean; steer?: boolean; started?: boolean }): string {
+  if (input.running) return input.steer ? "What should change now?" : "What should happen after this?";
+  if (input.started) return "What’s next?";
+  return "Describe the work, in a line or a page";
 }
 
 /** What a page key leaves for the transcript: the overlap kept on screen between pages. */

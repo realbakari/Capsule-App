@@ -1,5 +1,5 @@
 import type { RunEvent } from "@capsule/shared";
-import { activityFromEvents } from "./activity";
+import { ACTIVITY_LABELS, activityFromEvents } from "./activity";
 
 /** Asked for from the command palette before the board is on screen. */
 export const NEW_BOARD_CARD_EVENT = "capsule:new-board-card";
@@ -52,6 +52,8 @@ export function latestStep(events: RunEvent[], finished: boolean): string | unde
   const phase = activityFromEvents(events, finished).at(-1);
   if (!phase) return undefined;
   const line = (phase.detail ?? phase.label).split("\n").find((part) => part.trim())?.trim();
+  // A finished turn is no longer writing; its words are the news.
+  if (finished && phase.label === ACTIVITY_LABELS.message && phase.detail) return line;
   return line && line !== phase.label && phase.detail ? `${phase.label} · ${line}` : line;
 }
 

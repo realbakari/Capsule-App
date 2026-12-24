@@ -8,7 +8,9 @@ const STALE_AFTER_MS = 5 * 60_000;
 
 export function quotaObservationLabel(report: ProviderSubscriptionUsage, now: number, failed = false): string {
   if (report.observedAtMs - now > STALE_AFTER_MS) return "Reported clock differs from this device";
-  return failed || now - report.observedAtMs > STALE_AFTER_MS ? "Last reported · may be out of date" : "Reported observation";
+  if (failed || now - report.observedAtMs > STALE_AFTER_MS) return "Last reported · may be out of date";
+  const minutes = Math.floor(Math.max(0, now - report.observedAtMs) / 60_000);
+  return minutes === 0 ? "Reported just now" : `Reported ${minutes} min ago`;
 }
 
 const WEEK_MINS = 7 * 24 * 60;
@@ -16,14 +18,17 @@ const TONE_NOTE = { ok: "", near: " · near limit", over: " · at limit" } as co
 
 function QuotaWindow({ label, quota, durationMins, now }: { label: string; quota: ReportedQuotaWindow; durationMins: number; now: number }) {
   const fill = Math.min(100, quota.usedPercent);
-  const tone = limitTone(quota.usedPercent);
+  /* Past its reset, the figure describes a window that is over. */
+  const expired = quota.resetsAtMs <= now;
+  const tone = expired ? "ok" : limitTone(quota.usedPercent);
   const pace = pacePercent(quota.resetsAtMs, durationMins, now);
-  return <div className="provider-quota-window" data-tone={tone}>
-    <div className="provider-quota-window-heading"><span>{label}</span><strong>{quota.usedPercent}% used{TONE_NOTE[tone]}</strong></div>
+  const even = pace === undefined ? undefined : `Even use would be ${pace}% by now`;
+  return <div className="provider-quota-window" data-tone={tone} title={even && `${even}, where the tick is.`}>
+    <div className="provider-quota-window-heading"><span>{label}</span><strong>{quota.usedPercent}% used{expired ? " before the reset" : TONE_NOTE[tone]}</strong></div>
     <div className="provider-quota-track" role="progressbar" aria-label={label}
-      aria-valuemin={0} aria-valuemax={100} aria-valuenow={fill} aria-valuetext={`${quota.usedPercent}% used`}>
-      <span style={{ width: `${fill}%` }} data-over-limit={quota.usedPercent >= 100} />
-      {pace !== undefined && <i className="provider-quota-pace" style={{ left: `${pace}%` }} title={`Even use would be ${pace}% by now`} aria-hidden />}
+      aria-valuemin={0} aria-valuemax={100} aria-valuenow={fill} aria-valuetext={`${quota.usedPercent}% used${even ? `. ${even}` : ""}`}>
+      <span style={{ width: `${fill}%` }} data-over-limit={tone === "over"} />
+      {pace !== undefined && <i className="provider-quota-pace" style={{ left: `${pace}%` }} aria-hidden />}
     </div>
     <p>{resetText(quota.resetsAtMs, now)}</p>
   </div>;
@@ -31,20 +36,19 @@ function QuotaWindow({ label, quota, durationMins, now }: { label: string; quota
 
 export function ProviderQuotaCard({ source, now, failed = false }: { source: ProviderUsageSource; now: number; failed?: boolean }) {
   const { report } = source;
-  const ageMinutes = Math.floor(Math.max(0, now - report.observedAtMs) / 60_000);
+  const observed = new Date(report.observedAtMs);
+  const trusted = !failed && Math.abs(now - report.observedAtMs) <= STALE_AFTER_MS;
   const duration = report.window.windowDurationMins;
   const windowLabel = duration % 60 === 0 ? `${duration / 60}-hour window` : `${duration}-minute window`;
   const agent = harnessDisplayName(report.providerId);
   return <article className="provider-quota-card" aria-label={`${agent} subscription reported by ${source.title}`}>
-    <header><strong>{agent} <span>· {report.tier}</span></strong><span>{quotaObservationLabel(report, now, failed)}</span></header>
-    <p className="provider-quota-source">From {source.title}</p>
-    <p className="provider-quota-observed">As of <time dateTime={new Date(report.observedAtMs).toISOString()}>{new Date(report.observedAtMs).toLocaleString()}</time>
-      {report.observedAtMs <= now && ` · ${ageMinutes === 0 ? "less than a minute ago" : `${ageMinutes} min ago`}`}</p>
+    <header><strong>{agent} <span>· {report.tier}</span></strong><span title={`From ${source.title}. As of ${observed.toLocaleString()}.`}>{quotaObservationLabel(report, now, failed)}</span></header>
+    {/* The exact time matters once the label says not to rely on the figures. */}
+    {!trusted && <p className="provider-quota-observed">As of <time dateTime={observed.toISOString()}>{observed.toLocaleString()}</time></p>}
     <div className="provider-quota-windows">
       <QuotaWindow label={windowLabel} quota={report.window} durationMins={duration} now={now} />
       <QuotaWindow label="Weekly window" quota={report.weekly} durationMins={WEEK_MINS} now={now} />
     </div>
-    <p className="provider-quota-legend">The tick on each bar is where even use across the window would be now.</p>
   </article>;
 }
 
@@ -114,6 +118,9 @@ export function ProviderQuota({ refreshNonce = 0 }: { refreshNonce?: number }) {
   useEffect(() => { requestRefresh.current(); }, [refreshNonce]);
   const reports = snapshot?.reports ?? [];
   const selected = reports.find((source) => source.sessionId === selectedId) ?? reports[0];
+  /* Reports arrive newest first. Hold on to the one shown, so another conversation's report does not swap it. */
+  const shownId = selected?.sessionId;
+  useEffect(() => { if (shownId) setSelectedId(shownId); }, [shownId]);
 
   return <section className="card provider-quotas" aria-label="Limits" aria-busy={loading}>
     <header className="provider-quotas-heading"><h3>Limits</h3><span className="usage-source">Reported by running agents</span></header>

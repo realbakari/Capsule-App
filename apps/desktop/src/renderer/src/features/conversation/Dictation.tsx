@@ -138,7 +138,7 @@ export function useDictation({ api, draft, setDraft, field, scope }: {
     generation.current++;
     void api.cancelDictation?.().catch(() => {});
   }, [api, scope]);
-  useEffect(() => { setState((current) => isDictating(current) ? { phase: "idle" } : current); }, [scope]);
+  useEffect(() => { setState((current) => current.phase === "idle" ? current : { phase: "idle" }); }, [scope]);
 
   return { state, active, toggle, cancel, finish, dismiss: () => setState({ phase: "idle" }) };
 }
@@ -181,9 +181,9 @@ export function DictationStatus({ state, api, onCancel, onFinish, onDismiss }: {
   }
   const clock = listening ? recordingClock(now - state.startedAt, state.limitMs) : undefined;
   const level = listening ? state.level : 0;
-  return <div className={`dictation-status${clock?.ending ? " is-ending" : ""}`} role="status" aria-live="polite">
+  return <div className={`dictation-status${clock?.ending ? " is-ending" : ""}`}>
     <span className={`dictation-dot${listening ? " is-live" : ""}`} aria-hidden />
-    <span className="dictation-message">{state.phase === "starting" ? "Starting dictation…" : state.phase === "finishing" ? "Finishing…" : "Listening"}</span>
+    <span className="dictation-message" role="status">{state.phase === "starting" ? "Starting dictation…" : state.phase === "finishing" ? "Finishing…" : "Listening"}</span>
     {listening && <span className="dictation-level" aria-hidden>{[0.15, 0.35, 0.6, 0.85].map((step) => <i key={step} className={level >= step ? "on" : undefined} />)}</span>}
     {clock && <span className="dictation-clock" aria-label={clock.ending ? clock.label : `Recording for ${clock.label}`}>{clock.label}</span>}
     <span className="dictation-actions">

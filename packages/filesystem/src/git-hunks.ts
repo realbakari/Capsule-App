@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { GitDiffOptions, GitDiffScope, HunkApply, PatchApplication, ScopedDiff } from "@capsule/shared";
-import { git, inRepository } from "./git-process.js";
+import { git, inRepository, repositoryRoot } from "./git-process.js";
 import { readCommitPatch, readReviewPatch, readWorkingTreePatch, reviewBase } from "./review-diff.js";
 
 export async function readScopedDiff(cwd: string, scope: GitDiffScope, relative?: string, options: GitDiffOptions = {}): Promise<ScopedDiff> {
@@ -67,14 +67,18 @@ async function check(cwd: string, parts: Array<[Target, PatchApplication, string
 export async function applyHunk(cwd: string, apply: HunkApply): Promise<{ ok: boolean; detail: string }> {
   return inRepository(cwd, () => withPatchFiles(apply, async (parts) => {
     if (parts.length === 0) return { ok: false, detail: "Nothing to apply." };
-    const refused = await check(cwd, parts);
+    // Text that did not decode carries replacement characters; applying it would write them into the file.
+    if (parts.some(([, part]) => part.patch.includes("\uFFFD"))) return { ok: false, detail: "This file is not UTF-8 text, so Capsule cannot change part of it safely. Stage or discard the whole file instead." };
+    // From a subfolder, git skips every file outside it and still reports success.
+    const root = await repositoryRoot(cwd);
+    const refused = await check(root, parts);
     if (refused) return { ok: false, detail: refused };
     const done: Array<[Target, PatchApplication, string]> = [];
     for (const [target, part, file] of parts) {
-      const result = await git(cwd, applyArgs(target, part, file, false));
+      const result = await git(root, applyArgs(target, part, file, false));
       if (!result.ok) {
         for (const [undoTarget, undoPart, undoFile] of done.reverse()) {
-          await git(cwd, applyArgs(undoTarget, { ...undoPart, reverse: !undoPart.reverse }, undoFile, false));
+          await git(root, applyArgs(undoTarget, { ...undoPart, reverse: !undoPart.reverse }, undoFile, false));
         }
         return { ok: false, detail: gitError(result.stderr) };
       }
@@ -87,9 +91,10 @@ export async function applyHunk(cwd: string, apply: HunkApply): Promise<{ ok: bo
 /** Whether each action would still apply, without changing anything. */
 export async function checkHunks(cwd: string, applies: readonly HunkApply[]): Promise<boolean[]> {
   return inRepository(cwd, async () => {
+    const root = await repositoryRoot(cwd);
     const results: boolean[] = [];
     for (const apply of applies) {
-      results.push(await withPatchFiles(apply, async (parts) => parts.length > 0 && !(await check(cwd, parts))));
+      results.push(await withPatchFiles(apply, async (parts) => parts.length > 0 && !(await check(root, parts))));
     }
     return results;
   }, JSON.stringify(["checkHunks", cwd, applies]));

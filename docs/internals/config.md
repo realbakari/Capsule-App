@@ -153,7 +153,7 @@ stored in SQLite (`config.trustedFolders`). Until a folder is trusted:
   restrict. `permissions.allow` waits for trust.
 
 Some keys are user-only and are never read from a project file. These are
-`statusLine.command`, hooks of type `http`, MCP `command` and `env`, `openWith`,
+`statusLine.command`, hooks of type `http`, MCP `command` and `env`,
 `commandSources`, `plugins` and `remoteAccess`. A project that sets one gets a
 warning in the doctor, and the value is ignored. Top-level user-only keys
 come from the registry's `scope`; the parts of a key a project may otherwise
@@ -176,6 +176,12 @@ watched through its parent: on macOS a folder watch streams events for the
 whole tree beneath it, and a project root's tree holds its dependencies.
 After each quiet period a watch whose path was replaced is re-attached,
 which follows editors that save by rename.
+
+Each watch also re-reads the files once, a second after it starts, because a
+new `fs.watch` reports nothing until the system has set it up. The poll looks
+at the path itself rather than using `fs.watchFile`, which on a busy machine
+can take a folder made just after launch for one that was always there and
+never report it.
 
 The service tells its listeners only about changes it finds on disk. Its own
 writes and trust changes return synchronously and the caller publishes them,
@@ -477,8 +483,7 @@ no other entry uses.
 
 Unread is the thread triage mark, not a field of its own: a new thread has
 no `lastViewedAt`, so its finished turn reads as unread until someone views
-it (see Thread triage in [desktop.md](./desktop.md)). `markSessionRead` is
-the triage `viewed` action.
+it (see Thread triage in [desktop.md](./desktop.md)).
 
 Migration 140 adds `profile_id` and `automation_id` only where they are
 missing. Builds of this work recorded them as migrations 20 and 21, numbers
@@ -627,7 +632,6 @@ landed while the save ran is not lost.
 | `capsule:automations:setEnabled` | write | pause or resume an automation in its file |
 | `capsule:automations:dismissMissed` | write | let missed runs go |
 | `capsule:automations:create` | write | add a template's automation, paused, then open the file |
-| `capsule:sessions:markRead` | write | mark a thread viewed, the triage `viewed` action |
 | `capsule:plugins:inspect` | write | copy, unzip or clone a plugin into a temporary folder and list what it adds |
 | `capsule:plugins:install` | write | install what inspect staged, or register a development folder, with option values |
 | `capsule:plugins:discard` | write | drop a staged copy when the install screen closes |
@@ -705,9 +709,14 @@ Decisions made while building this, and why.
   exist, or be a harness id.
 - **`defaultMode` stays applied by the renderer.** A project record always
   carries a mode, so an engine fallback to the file would never be reached.
-- **Not yet project-aware.** Git and pull request actions (branch prefix,
-  force-with-lease, draft, merge method, auto-merge, review delivery) still
-  read the user-level settings. They should read the project's layers next.
+- **Project policy.** What the engine does by itself in a project (sandbox,
+  watching, fixing and merging pull requests, drafts, merge method, delivery)
+  reads `projectPolicy(project)`: the project's value where its files set one,
+  the user's otherwise. For an untrusted folder only the stricter of the two
+  counts. A terminal's folder is matched to its project, so a project's strict
+  sandbox stops it too. Force-with-lease still reads the user's setting.
+- **An empty branch prefix is a choice.** It is stored as `""` and means no
+  prefix. Only a prefix nobody set falls back to `capsule`.
 - **Commands expand in the engine, not in an agent.** An agent's own command
   system differs per harness and route. Expanding in `sendMessage` gives one
   behaviour for every agent and every way a message arrives, and the thread
@@ -832,10 +841,11 @@ Decisions made while building this, and why.
   relative paths against home, but no project file is read for hooks.
 - **A command's worktree needs no trust gate.** A command's `workspace:
   worktree` switch starts the setup actions saved on the project record,
-  which are the person's own; the repository's `capsule.json` setup actions
-  are not run by that switch, which reads the stored project. A test fails if
-  the switch ever starts the repository's scripts; that is the point to add
-  a trust gate.
+  which are the person's own. The repository's `capsule.json` actions, setup
+  or not, are gated where actions run (`runProjectAction`): they start only
+  when the config trust store holds the project's folder. In an untrusted
+  folder the worktree is still created and the skipped action is logged. One
+  the person edited on this machine is their own and needs no trust.
 - **`theme.mode` was dropped.** `appearanceTheme` already says which
   appearance shows; a second key for the same choice would disagree with it.
   `theme` holds the two theme ids and the backdrop.
@@ -950,7 +960,7 @@ Decisions made while building this, and why.
   runs and missed counts reach a paired device in the snapshot.
 - **Unread is the thread's triage mark.** An automation's thread is unread
   once its turn finishes, like any other, and a paired device shows the same
-  mark. `capsule:sessions:markRead` stays a desktop write.
+  mark.
 - **The anchor is when Capsule first saw the automation.** Interval rules
   such as every 2 weeks count from there, and nothing before it is missed.
 

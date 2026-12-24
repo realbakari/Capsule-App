@@ -2,13 +2,15 @@ import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { agentEnabled, type AgentInstallProgress, type AgentStoreEntry, type HarnessId } from "@capsule/shared";
 import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
-import { pendingUpdates, storeRow, type StoreActivity } from "./agent-store-model";
+import { pendingUpdates, storeRow, type StoreActivity, type StoreOperation } from "./agent-store-model";
 
 type Api = typeof window.capsule;
 
 interface StoreSnapshot {
   entries: Partial<Record<string, AgentStoreEntry>>;
   activity: Partial<Record<string, StoreActivity>>;
+  /** The latest thing asked of each agent. Progress events do not carry it. */
+  operations: Partial<Record<string, StoreOperation>>;
   load: "idle" | "loading" | "loaded" | { error: string };
 }
 
@@ -17,7 +19,7 @@ interface StoreSnapshot {
  * still in flight when the Agents view or first run opens, so its progress
  * belongs to the app, not to whichever control started it.
  */
-let snapshot: StoreSnapshot = { entries: {}, activity: {}, load: "idle" };
+let snapshot: StoreSnapshot = { entries: {}, activity: {}, operations: {}, load: "idle" };
 const listeners = new Set<() => void>();
 let subscribedApi: Api | undefined;
 
@@ -31,6 +33,11 @@ function setActivity(harnessId: string, activity: StoreActivity | undefined): vo
   if (activity) next[harnessId] = activity;
   else delete next[harnessId];
   update({ activity: next });
+}
+
+function begin(activity: StoreActivity, operation: StoreOperation): void {
+  update({ operations: { ...snapshot.operations, [activity.harnessId]: operation } });
+  setActivity(activity.harnessId, activity);
 }
 
 function setEntry(entry: AgentStoreEntry): void {
@@ -67,7 +74,7 @@ const subscribe = (listener: () => void) => {
 
 /** Resets the window's store. Tests only. */
 export function resetAgentStore(): void {
-  snapshot = { entries: {}, activity: {}, load: "idle" };
+  snapshot = { entries: {}, activity: {}, operations: {}, load: "idle" };
   subscribedApi = undefined;
   for (const listener of listeners) listener();
 }
@@ -94,7 +101,7 @@ export function useAgentStore({ autoload = true }: { autoload?: boolean } = {}) 
 
   const install = useCallback(async (harnessId: HarnessId) => {
     if (!enabled) return;
-    setActivity(harnessId, { harnessId, phase: "resolving" });
+    begin({ harnessId, phase: "resolving" }, "install");
     try {
       setEntry(await api.agentStoreInstall(harnessId));
       setActivity(harnessId, undefined);
@@ -106,7 +113,7 @@ export function useAgentStore({ autoload = true }: { autoload?: boolean } = {}) 
 
   const uninstall = useCallback(async (harnessId: HarnessId) => {
     if (!enabled) return;
-    setActivity(harnessId, { harnessId, phase: "removing" });
+    begin({ harnessId, phase: "removing" }, "uninstall");
     try {
       setEntry(await api.agentStoreUninstall(harnessId));
       setActivity(harnessId, undefined);
@@ -119,7 +126,7 @@ export function useAgentStore({ autoload = true }: { autoload?: boolean } = {}) 
   /* The owning tool replaces the copy; Capsule only asked first and reports what happened. */
   const updateUserCopy = useCallback(async (harnessId: HarnessId) => {
     if (!enabled) return;
-    setActivity(harnessId, { harnessId, phase: "updating", detail: "" });
+    begin({ harnessId, phase: "updating", detail: "" }, "update");
     try {
       setEntry(await api.agentStoreUpdateUserCopy(harnessId));
       setActivity(harnessId, undefined);
@@ -131,7 +138,9 @@ export function useAgentStore({ autoload = true }: { autoload?: boolean } = {}) 
 
   const ensureLoaded = useCallback(() => (snapshot.load === "idle" ? loadStore(api) : Promise.resolve()), [api]);
   const relist = useCallback(() => loadStore(api), [api]);
-  const row = useCallback((harnessId: string) => storeRow(state.entries[harnessId], state.activity[harnessId]), [state]);
+  const row = useCallback((harnessId: string) => storeRow(state.entries[harnessId], state.activity[harnessId], state.operations[harnessId]), [state]);
+  const dismiss = useCallback((harnessId: string) => setActivity(harnessId, undefined), []);
+  const reload = useCallback(() => loadStore(api, true), [api]);
   const overrides = settings?.agentOverrides;
   const updates = useMemo(
     () => pendingUpdates(Object.values(state.entries), (harnessId) => agentEnabled(overrides, harnessId) && !state.activity[harnessId]),
@@ -146,10 +155,13 @@ export function useAgentStore({ autoload = true }: { autoload?: boolean } = {}) 
     install,
     uninstall,
     updateUserCopy,
+    /** Puts a failure away and brings the usual controls back. */
+    dismiss,
     /** Lists if nothing has yet. */
     ensureLoaded,
     /** Lists again without asking the registries, after an agent appeared or moved on this computer. */
     relist,
-    reload: () => loadStore(api, true),
+    /** Lists again and asks the registries, for someone who pressed a button to look again. */
+    reload,
   };
 }

@@ -2,12 +2,25 @@ import { describe, expect, it } from "vitest";
 import { indexGitMarks, searchTree, sortTreeEntries } from "./FileTree";
 
 describe("sortTreeEntries", () => {
-  it("indexes file suffixes and ancestors once, preserving first-match precedence", () => {
+  it("marks a changed file and the folders above it, the first status winning", () => {
     const marks = indexGitMarks([{ path: "src/a.ts", code: " M" }, { path: "src/b.ts", code: " D" }, { path: "nested/src/a.ts", code: " A" }]);
-    expect(marks.file.get("a.ts")).toBe("M");
+    expect(marks.file.get("src/a.ts")).toBe("M");
     expect(marks.directory.get("src")).toBe("M");
     expect(marks.file.get("nested/src/a.ts")).toBe("A");
+    expect(marks.directory.get("nested")).toBe("A");
     expect(marks.file.get("not-changed.ts")).toBeUndefined();
+  });
+  it("leaves unchanged files alone when a file or folder of the same name changed deeper down", () => {
+    const marks = indexGitMarks([{ path: "docs/README.md", code: " M" }, { path: "app/src/index.ts", code: " M" }]);
+    expect(marks.file.has("README.md")).toBe(false);
+    expect(marks.file.has("index.ts")).toBe(false);
+    expect(marks.directory.has("src")).toBe(false);
+  });
+  it("matches a project folder inside a larger repository by its own place in it", () => {
+    const marks = indexGitMarks([{ path: "apps/site/src/a.ts", code: " M" }, { path: "src/b.ts", code: " D" }], "apps/site/");
+    expect(marks.file.get("src/a.ts")).toBe("M");
+    expect(marks.directory.get("src")).toBe("M");
+    expect(marks.file.has("src/b.ts")).toBe(false);
   });
   it("does not scan changed files again for each visible row", () => {
     let reads = 0;

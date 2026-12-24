@@ -1,10 +1,11 @@
 import type { FileEntry, GitChange } from "@capsule/shared";
-import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { folderBasename } from "@capsule/shared";
 import { copyAnchor, type ActionMenuItem, type MenuAnchor } from "../../lib/action-menu";
 import { showNativeContextMenu } from "../../lib/bridge";
 import type { DirectoryListing } from "../../lib/directory-listings";
 import { FILES_FIND_EVENT } from "../../lib/browser-find";
+import "./file-tree.css";
 import { ActionMenu } from "./ActionMenu";
 import { FileTypeIcon } from "./FileTypeIcon";
 import { isFileRowAction, writeFileRowDrag, type FileRow } from "./file-row-actions";
@@ -30,18 +31,20 @@ export function sortTreeEntries(entries: FileEntry[]): FileEntry[] {
     });
 }
 
-export function indexGitMarks(files: readonly GitChange[] = []) {
+/** Marks by tree path. Git names files from the repository's root; `prefix` is where this folder sits in it. */
+export function indexGitMarks(files: readonly GitChange[] = [], prefix = "") {
   const file = new Map<string, string>();
   const directory = new Map<string, string>();
   for (const change of files) {
+    const name = change.path;
+    if (!name.startsWith(prefix)) continue;
     const mark = change.code?.trim().charAt(0) ?? "";
-    const parts = change.path.split("/");
-    // Preserve the first matching status, including paths relative to a nested root.
-    for (let start = 0; start < parts.length; start += 1) {
-      const suffix = parts.slice(start).join("/");
-      if (!file.has(suffix)) file.set(suffix, mark);
-      if (!directory.has(suffix)) directory.set(suffix, mark);
-    }
+    const path = name.slice(prefix.length);
+    const parts = path.split("/");
+    if (!file.has(path)) file.set(path, mark);
+    // A nested repository is one change named as a folder.
+    const folder = path.replace(/\/$/, "");
+    if (!directory.has(folder)) directory.set(folder, mark);
     for (let end = 1; end < parts.length; end += 1) {
       const ancestor = parts.slice(0, end).join("/");
       if (!directory.has(ancestor)) directory.set(ancestor, mark);
@@ -135,14 +138,19 @@ function TreeEntries({
       {entries.map((entry) => {
         const open = expanded.has(entry.path);
         const gitMark = gitMarks[entry.type === "directory" ? "directory" : "file"].get(entry.path);
-        const badge = gitMark ? <span className="panel-git-badge" title="Changed in the working tree">{gitMark}</span> : null;
+        const badge = !gitMark ? null : entry.type === "directory"
+          ? <span className="panel-git-dot" role="img" aria-label="contains changes" />
+          : <span className="panel-git-badge" title="Changed in the working tree">{gitMark}</span>;
         const ignored = entry.ignored ? " ignored" : "";
         if (entry.type === "directory") {
           const kids = childrenByDir[entry.path];
           return (
-            <div key={entry.path} className="panel-tree-group">
+            <div key={entry.path} className="panel-tree-group" role="none">
               <button
                 type="button"
+                role="treeitem"
+                aria-level={depth + 1}
+                tabIndex={-1}
                 className={`panel-tree-item${ignored}`}
                 style={indent}
                 title={entry.ignored ? `${entry.path} (ignored)` : entry.path}
@@ -190,6 +198,10 @@ function TreeEntries({
           <button
             key={entry.path}
             type="button"
+            role="treeitem"
+            aria-level={depth + 1}
+            aria-selected={previewPath === entry.path}
+            tabIndex={-1}
             className={`panel-tree-item${previewPath === entry.path ? " active" : ""}${ignored}`}
             style={indent}
             title={entry.ignored ? `${entry.path} (ignored)` : entry.path}
@@ -224,6 +236,7 @@ export const FileTreePane = memo(function FileTreePane({
   activeRoot,
   previewPath,
   gitFiles,
+  gitPrefix,
   refreshing,
   onRefresh,
   onExpandAll,
@@ -249,6 +262,8 @@ export const FileTreePane = memo(function FileTreePane({
   activeRoot?: string;
   previewPath?: string;
   gitFiles?: GitChange[];
+  /** Where this folder sits in its repository, from Git status. */
+  gitPrefix?: string;
   refreshing?: boolean;
   onRefresh: () => void;
   onExpandAll: () => void;
@@ -264,7 +279,7 @@ export const FileTreePane = memo(function FileTreePane({
   rowActions?: FileRowActions;
 }) {
   const rootEntries = useMemo(() => sortTreeEntries(listing), [listing]);
-  const gitMarks = useMemo(() => indexGitMarks(gitFiles), [gitFiles]);
+  const gitMarks = useMemo(() => indexGitMarks(gitFiles, gitPrefix), [gitFiles, gitPrefix]);
   const found = useMemo(() => (searchHits ? searchTree(searchHits) : undefined), [searchHits]);
   // Folders closed by hand while a search shows; a new query opens them all again.
   const [searchClosed, setSearchClosed] = useState<{ query: string; paths: Set<string> }>();
@@ -286,6 +301,20 @@ export const FileTreePane = memo(function FileTreePane({
     window.addEventListener(FILES_FIND_EVENT, focusSearch);
     return () => window.removeEventListener(FILES_FIND_EVENT, focusSearch);
   }, []);
+
+  /*
+   * One Tab stop for the whole tree: the row last focused, else the open file,
+   * else the first row. Set on the nodes rather than through props, so moving
+   * the focus does not draw every row again.
+   */
+  const list = useRef<HTMLDivElement>(null);
+  const lastRow = useRef<string>(undefined);
+  const setTabStop = useCallback(() => {
+    const rows = Array.from(list.current?.querySelectorAll<HTMLElement>(ROW) ?? []);
+    const stop = rows.find((row) => row.dataset.path === lastRow.current) ?? rows.find((row) => row.dataset.path === previewPath) ?? rows[0];
+    for (const row of rows) { const next = row === stop ? 0 : -1; if (row.tabIndex !== next) row.tabIndex = next; }
+  }, [previewPath]);
+  useLayoutEffect(setTabStop);
 
   const [rowMenu, setRowMenu] = useState<{ row: FileRow; element: HTMLElement; items: ActionMenuItem[]; point: { x: number; y: number }; anchor?: MenuAnchor; keyboard: boolean }>();
   const rowAt = (target: EventTarget | null): { element: HTMLElement; row: FileRow } | undefined => {
@@ -336,7 +365,7 @@ export const FileTreePane = memo(function FileTreePane({
           aria-busy={refreshing || undefined}
           onClick={onRefresh}
         >
-          <RefreshIcon size={13} className={refreshing ? "panel-tree-refreshing" : undefined} />
+          <RefreshIcon size={14} className={refreshing ? "panel-tree-refreshing" : undefined} />
         </button>
         <div className="panel-tree-search-wrap">
           <input
@@ -349,6 +378,11 @@ export const FileTreePane = memo(function FileTreePane({
             value={fileSearch}
             onChange={(event) => onFileSearchChange(event.target.value)}
             onKeyDown={(event) => {
+              if (event.key === "ArrowDown" && !event.nativeEvent.isComposing) {
+                const first = list.current?.querySelector<HTMLElement>(ROW);
+                if (first) { event.preventDefault(); first.focus(); }
+                return;
+              }
               if (event.key !== "Escape") return;
               event.preventDefault();
               onClearSearch();
@@ -357,7 +391,7 @@ export const FileTreePane = memo(function FileTreePane({
           />
           {fileSearch ? (
             <button type="button" className="panel-tree-search-clear" onClick={onClearSearch} aria-label="Clear search" title="Clear search">
-              <XIcon size={11} />
+              <XIcon size={12} />
             </button>
           ) : null}
         </div>
@@ -369,7 +403,7 @@ export const FileTreePane = memo(function FileTreePane({
             title={anyOpen ? "Collapse all folders" : "Expand all folders"}
             onClick={anyOpen ? onCollapseAll : onExpandAll}
           >
-            {anyOpen ? <ChevronsDownUpIcon size={13} /> : <ChevronsUpDownIcon size={13} />}
+            {anyOpen ? <ChevronsDownUpIcon size={14} /> : <ChevronsUpDownIcon size={14} />}
           </button>
         ) : null}
       </div>
@@ -390,8 +424,16 @@ export const FileTreePane = memo(function FileTreePane({
       ) : null}
 
       <div
+        ref={list}
         className="panel-tree-list"
+        role="tree"
         aria-label="Files"
+        onFocus={(event) => {
+          const row = event.target.closest<HTMLElement>(ROW);
+          if (!row || row.dataset.path === lastRow.current) return;
+          lastRow.current = row.dataset.path;
+          setTabStop();
+        }}
         onKeyDown={(event) => {
           if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) void openRowMenu(event, true);
           else walkTree(event, found ? toggleSearchFolder : onToggleFolder);

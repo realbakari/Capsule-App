@@ -2,7 +2,7 @@ import { useEffect } from "react";
 
 /*
  * A search result names a row, not only a section. Picking one opens the
- * section, unfolds the Advanced group the row sits in, scrolls it to the
+ * section, unfolds every group the row sits in, scrolls it to the
  * middle and pulses it once. The title stays pending until the row renders,
  * because picking a result in another section mounts that section first.
  */
@@ -21,6 +21,11 @@ function findRow(title: string): HTMLElement | undefined {
   const row = rows.find((item) => item.querySelector(".setting-label")?.textContent === title)
     ?? rows.find((item) => item.querySelector(".setting-copy > div")?.textContent?.startsWith(title));
   if (row) return row;
+  /* A control or section that says which title it answers to, and a folded section by the name on its row. */
+  const named = Array.from(page.querySelectorAll<HTMLElement>("[data-reveal]")).find((item) => item.dataset.reveal === title);
+  if (named) return named;
+  const fold = Array.from(page.querySelectorAll<HTMLElement>(".settings-fold-title")).find((item) => item.textContent === title)?.closest<HTMLElement>("details");
+  if (fold) return fold;
   return Array.from(page.querySelectorAll<HTMLElement>(".card > h3, .card h3")).find((heading) => heading.textContent?.startsWith(title))?.closest<HTMLElement>(".card") ?? undefined;
 }
 

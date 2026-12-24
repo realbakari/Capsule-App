@@ -1,10 +1,13 @@
 import { spawn } from "node:child_process";
+import path from "node:path";
 import { createInterface } from "node:readline";
 import type { McpServerConfig, McpTestResult } from "@capsule/shared";
 
 const PROTOCOL_VERSION = "2025-06-18";
 const CLIENT = { name: "capsule", version: "1" };
 const MAX_TOOLS = 500;
+/** After a broken pipe, how long the exit has to arrive: "exited (code 1)" says more than a closed input. */
+const EXIT_WAIT_MS = 250;
 
 /**
  * Start or reach one server, initialize, and list its tools. It runs the
@@ -27,13 +30,13 @@ export async function probeMcpServer(config: McpServerConfig, options: { cwd: st
 function toolNames(result: unknown): string[] {
   const tools = (result as { tools?: unknown } | null)?.tools;
   if (!Array.isArray(tools)) throw new Error("The server answered tools/list without a tools array.");
-  return tools.slice(0, MAX_TOOLS).map((tool) => String((tool as { name?: unknown }).name ?? "")).filter(Boolean);
+  return tools.slice(0, MAX_TOOLS).map((tool) => String((tool as { name?: unknown } | null)?.name ?? "")).filter(Boolean);
 }
 
 function probeStdio(config: Extract<McpServerConfig, { command: string }>, options: { cwd: string; env: NodeJS.ProcessEnv }, timeoutMs: number, silent: string): Promise<string[]> {
   return new Promise((resolve, reject) => {
     const child = spawn(config.command, config.args ?? [], {
-      cwd: config.cwd ?? options.cwd, env: { ...options.env, ...config.env }, stdio: ["pipe", "pipe", "pipe"],
+      cwd: config.cwd ? path.resolve(options.cwd, config.cwd) : options.cwd, env: { ...options.env, ...config.env }, stdio: ["pipe", "pipe", "pipe"],
       detached: process.platform !== "win32", windowsHide: true,
     });
     let stderr = "";
@@ -52,11 +55,15 @@ function probeStdio(config: Extract<McpServerConfig, { command: string }>, optio
     const timer = setTimeout(() => finish(new Error(silent)), timeoutMs);
     const send = (message: object) => child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
     child.on("error", (error) => finish(new Error(`Could not start ${config.command}: ${error.message}`)));
+    child.stdin.on("error", () => {
+      setTimeout(() => finish(new Error("The server closed its input before listing its tools.")), EXIT_WAIT_MS);
+    });
     child.on("exit", (code) => finish(new Error(`The server exited (code ${code ?? "none"}) before listing its tools.`)));
     child.stderr.on("data", (chunk: Buffer) => { stderr = (stderr + chunk.toString()).slice(-8192); });
     createInterface({ input: child.stdout }).on("line", (line) => {
-      let message: { id?: number; result?: unknown; error?: { message?: string } };
+      let message: { id?: number; result?: unknown; error?: { message?: string } } | null;
       try { message = JSON.parse(line); } catch { return; }
+      if (typeof message !== "object" || message === null) return;
       if (message.error && (message.id === 1 || message.id === 2)) return finish(new Error(message.error.message ?? "The server returned an error."));
       if (message.id === 1) {
         send({ method: "notifications/initialized" });

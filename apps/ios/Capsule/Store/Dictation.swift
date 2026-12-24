@@ -24,20 +24,40 @@ final class Dictation {
     var transcript: String { (finalText + volatileText).trimmingCharacters(in: .whitespaces) }
     var isActive: Bool { state == .preparing || state == .listening }
 
+    /// The message with what was heard after it.
+    nonisolated static func joined(_ base: String, _ heard: String) -> String {
+        guard !base.isEmpty, !heard.isEmpty else { return base + heard }
+        return base + (base.last?.isWhitespace == true ? "" : " ") + heard
+    }
+
     @ObservationIgnored private var engine: AVAudioEngine?
     @ObservationIgnored private var analyzer: SpeechAnalyzer?
     @ObservationIgnored private var input: AsyncStream<AnalyzerInput>.Continuation?
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
+    /// Changes whenever dictation starts, stops or is cancelled, so a start that was waiting
+    /// (for permission, a download) finds out it's no longer wanted before opening the microphone.
+    @ObservationIgnored private var attempt = 0
+    @ObservationIgnored private let askPermission: () async -> Bool
+
+    init(askPermission: @escaping () async -> Bool = { await AVAudioApplication.requestRecordPermission() }) {
+        self.askPermission = askPermission
+    }
 
     func start() async {
         guard !isActive else { return }
+        attempt += 1
+        let mine = attempt
         finalText = ""; volatileText = ""; level = 0
         state = .preparing
-        guard await AVAudioApplication.requestRecordPermission() else {
+        let allowed = await askPermission()
+        guard mine == attempt else { return }
+        guard allowed else {
             state = .failed(String(localized: "Allow the microphone for Capsule in Settings to dictate."))
             return
         }
-        guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: .current) else {
+        let supported = await SpeechTranscriber.supportedLocale(equivalentTo: .current)
+        guard mine == attempt else { return }
+        guard let locale = supported else {
             state = .failed(String(localized: "Dictation isn't available in your language on this device."))
             return
         }
@@ -46,9 +66,10 @@ final class Dictation {
             if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
                 try await request.downloadAndInstall()
             }
-            guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
-                throw DictationError.noFormat
-            }
+            let best = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])
+            // Nothing below waits until the microphone is running, so this is the last point to back out.
+            guard mine == attempt else { return }
+            guard let format = best else { throw DictationError.noFormat }
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.record, mode: .measurement, options: .duckOthers)
             try session.setActive(true, options: .notifyOthersOnDeactivation)
@@ -61,16 +82,28 @@ final class Dictation {
             tasks.append(Task { [weak self] in
                 do {
                     for try await result in transcriber.results {
+                        // Not by attempt: the last words arrive while stopping.
+                        guard let self, self.analyzer === analyzer else { return }
                         let text = String(result.text.characters)
                         if result.isFinal {
-                            self?.finalText += text
-                            self?.volatileText = ""
+                            self.finalText += text
+                            self.volatileText = ""
                         } else {
-                            self?.volatileText = text
+                            self.volatileText = text
                         }
                     }
                 } catch {
-                    if self?.isActive == true { self?.state = .failed(String(localized: "Dictation stopped.")) }
+                    self?.recogniserFailed(attempt: mine)
+                }
+            })
+            // A call or another app took the microphone: keep what was heard and let go of it.
+            tasks.append(Task { [weak self] in
+                let interruptions = NotificationCenter.default.notifications(named: AVAudioSession.interruptionNotification)
+                    .compactMap { $0.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt }
+                for await kind in interruptions where kind == AVAudioSession.InterruptionType.began.rawValue {
+                    guard let self, mine == self.attempt else { return }
+                    Task { await self.stop() }
+                    return
                 }
             })
 
@@ -85,30 +118,48 @@ final class Dictation {
             }
             node.installTap(onBus: 0, bufferSize: 4096, format: micFormat,
                             block: Self.tap(converter: converter, format: format, into: continuation, meter: meter))
+            // Kept first, so a failure from here on stops it.
+            self.engine = engine
             engine.prepare()
             try engine.start()
-            self.engine = engine
             try await analyzer.start(inputSequence: stream)
+            guard mine == attempt else { return }
             state = .listening
         } catch {
+            guard mine == attempt else { return }
             teardown()
             state = .failed(String(localized: "Dictation couldn't start. Try the keyboard's microphone instead."))
         }
     }
 
+    /// The recogniser gave up midway. The microphone goes off with it; what was heard stays.
+    func recogniserFailed(attempt failed: Int? = nil) {
+        guard isActive, failed ?? attempt == attempt else { return }
+        attempt += 1
+        if !volatileText.isEmpty { finalText += volatileText; volatileText = "" }
+        let old = analyzer
+        teardown()
+        Task { await old?.cancelAndFinishNow() }
+        state = .failed(String(localized: "Dictation stopped. What was heard is in the message box."))
+    }
+
     /// Stops listening and keeps what was heard.
     func stop() async {
         guard isActive else { return }
+        attempt += 1
+        let mine = attempt
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
         input?.finish()
         try? await analyzer?.finalizeAndFinishThroughEndOfInput()
+        guard mine == attempt else { return }
         if !volatileText.isEmpty { finalText += volatileText; volatileText = "" }
         teardown()
         state = .idle
     }
 
     func cancel() {
+        attempt += 1
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
         input?.finish()
@@ -121,6 +172,11 @@ final class Dictation {
     private func teardown() {
         tasks.forEach { $0.cancel() }
         tasks = []
+        if let engine {
+            engine.inputNode.removeTap(onBus: 0)
+            engine.stop()
+        }
+        input?.finish()
         engine = nil; analyzer = nil; input = nil; level = 0
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }

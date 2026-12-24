@@ -8,7 +8,7 @@ export function ChordHint() {
   if (!keyChordPending) return null;
   return (
     <div className="chord-hint" role="status" aria-live="polite">
-      <span className="shortcut-chord">{chordSymbols(keyChordPending).map((symbol, index) => <kbd key={index}>{symbol}</kbd>)}</span>
+      <span className="shortcut-chord shortcut-keys">{chordSymbols(keyChordPending).map((symbol, index) => <kbd key={index}>{symbol}</kbd>)}</span>
       <span>… waiting for the next key</span>
     </div>
   );

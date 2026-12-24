@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { ProjectAction } from "@capsule/shared";
 import { formatUserError } from "../../lib/errors";
-
+import { useModalFocus } from "../../lib/modal-focus";
 import { Switch } from "../settings/controls";
 import { XIcon } from "./icons";
+import "./project-actions.css";
 
 function withScheme(value: string): string {
   const trimmed = value.trim();
@@ -15,17 +16,20 @@ function withScheme(value: string): string {
 }
 
 /**
- * The editor for one project action, used by the top-bar menu and the project
+ * The editor for one project action, used by Conversation details and the project
  * screen. A modal rather than a panel inside the menu: the form is a task of
  * its own, and a menu that reflows into a form loses the list behind it.
  */
 export function ProjectActionDialog({
   action,
   onSave,
+  onDelete,
   onClose,
 }: {
   action: ProjectAction;
   onSave: (next: ProjectAction) => Promise<{ saved: true } | { saved: false; error: string }>;
+  /** Absent for a new action, and where the list has its own Delete. */
+  onDelete?: () => void;
   onClose: () => void;
 }) {
   const [name, setName] = useState(action.name);
@@ -43,16 +47,9 @@ export function ProjectActionDialog({
   const pending = useRef(false);
   const savedId = useRef(action.id);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        if (!pending.current) onClose();
-      }
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose]);
+  const dialog = useRef<HTMLFormElement>(null);
+  const close = () => { if (!pending.current) onClose(); };
+  useModalFocus(dialog, true, close, "input");
 
   const previewUrl = withScheme(url);
 
@@ -88,8 +85,10 @@ export function ProjectActionDialog({
   }
 
   return createPortal(
-    <div className="palette-backdrop center" onClick={() => { if (!pending.current) onClose(); }}>
+    <div className="palette-backdrop center" onClick={close}>
       <form
+        ref={dialog}
+        tabIndex={-1}
         className="dialog project-action-dialog"
         role="dialog"
         aria-modal="true"
@@ -104,7 +103,7 @@ export function ProjectActionDialog({
         <div className="dialog-header">
           <div>
             <h3>{action.id ? "Edit Action" : "Add Action"}</h3>
-            <p>Actions are project-scoped commands you can run from the top bar or keybindings.</p>
+            <p>A command this project can run from Conversation details, the command palette or a shortcut.</p>
           </div>
           <button type="button" className="dialog-close" aria-label="Close" disabled={saving} onClick={onClose}>
             <XIcon size={14} />
@@ -114,7 +113,6 @@ export function ProjectActionDialog({
         <label>
           <span>Name</span>
           <input
-            autoFocus
             type="text"
             value={name}
             maxLength={60}
@@ -190,6 +188,7 @@ export function ProjectActionDialog({
         </fieldset>
         {error && <p className="project-action-error" role="alert">{error}</p>}
         <div className="actions">
+          {onDelete ? <button className="danger project-action-delete" type="button" disabled={saving} onClick={onDelete}>Delete action…</button> : null}
           <button className="ghost" type="button" disabled={saving} onClick={onClose}>
             Cancel
           </button>

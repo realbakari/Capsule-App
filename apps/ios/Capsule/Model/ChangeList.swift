@@ -143,8 +143,14 @@ nonisolated struct ViewedMarks: Codable, Equatable, Sendable {
     }
 }
 
+/// The changes a note was written on: one turn in one thread.
+nonisolated struct ReviewScope: Hashable, Sendable {
+    let threadID: String
+    let runID: String
+}
+
 /*
- * A note left on diff lines, held per thread until it goes to the message box
+ * A note left on diff lines, held per turn until it goes to the message box
  * with the others as one block. A draft, not a record: it lives as long as the
  * app does. `removed` says the line numbers count in the old file.
  */

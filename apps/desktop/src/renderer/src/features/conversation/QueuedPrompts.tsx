@@ -1,5 +1,6 @@
 import { canSteerTurn } from "../../lib/harness";
 import { useWorkspace } from "../../lib/workspace";
+import "./queued-prompts.css";
 import { ArrowUpIcon, ArrowDownIcon, PencilIcon, XIcon } from "../shell/icons";
 
 /**
@@ -37,8 +38,10 @@ export function QueuedPrompts() {
               {/* Steering carries text only, so a row with files or a skill waits for its turn. */}
               {canSteer && !item.attachments.length && !item.skillId && <button type="button" className="queued-prompt-steer" title="Send into the running turn now" onClick={() => void steerQueued(item.id)}>Steer</button>}
               {sendNow && <button type="button" className="queued-prompt-steer" title="Send this one now, then the rest in order" onClick={() => releaseQueued(item.id)}>Send now</button>}
+              {queue.length > 1 && <span className="queued-prompt-move">
               <button type="button" className="icon-btn" title="Move up" aria-label="Move up" disabled={index === 0} onClick={() => moveQueued(item.id, "up")}><ArrowUpIcon size={12} /></button>
               <button type="button" className="icon-btn" title="Move down" aria-label="Move down" disabled={index === queue.length - 1} onClick={() => moveQueued(item.id, "down")}><ArrowDownIcon size={12} /></button>
+              </span>}
               <button type="button" className="icon-btn" title="Edit in place" aria-label="Edit queued message" aria-pressed={queuedEdit?.id === item.id} onClick={() => editQueued(item.id)}><PencilIcon size={12} /></button>
               <button type="button" className="icon-btn" title="Remove from queue" aria-label="Remove from queue" onClick={() => removeQueued(item.id)}><XIcon size={12} /></button>
             </span>}

@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { ApplyRecord, ApplyResult } from "@capsule/shared";
-import { readWorktreeRevision } from "./checkpoints.js";
-import { git, inRepository } from "./git-process.js";
+import { readWorktreeRevision, unsavedInTheWay } from "./checkpoints.js";
+import { FOLDER_WRITE_TIMEOUT, WITHOUT_HOOKS, git, inRepository, repositoryRoot } from "./git-process.js";
 
 /**
  * Land a worktree conversation's work on the project's own checkout.
@@ -22,6 +22,8 @@ import { git, inRepository } from "./git-process.js";
  */
 
 const REF_ROOT = "refs/capsule/apply-undo";
+/** Edits made after an apply, kept when that apply is undone. */
+const UNDONE_ROOT = "refs/capsule/apply-undone";
 const META_MARKER = "capsule-apply-to-local";
 const CAPSULE_IDENTITY = { GIT_AUTHOR_NAME: "Capsule", GIT_AUTHOR_EMAIL: "capsule@localhost", GIT_COMMITTER_NAME: "Capsule", GIT_COMMITTER_EMAIL: "capsule@localhost" };
 
@@ -117,7 +119,7 @@ export async function checkoutBlocker(checkout: string): Promise<string | undefi
   return undefined;
 }
 
-function recordMessage(record: Omit<ApplyRecord, "undoRef">): string {
+function recordMessage(record: Omit<ApplyRecord, "undoRef"> & { appliedTree?: string }): string {
   return `${META_MARKER}\n\n${JSON.stringify(record)}\n`;
 }
 
@@ -154,20 +156,25 @@ async function restorePaths(checkout: string, tree: string, paths: string[]): Pr
   const tempIndex = path.join(commonDir, `capsule-apply-restore-index-${randomUUID()}`);
   const pathspec = path.join(commonDir, `capsule-apply-paths-${randomUUID()}`);
   try {
-    const current = await readWorktreeRevision(checkout);
+    const current = await readWorktreeRevision(checkout, paths);
     const env = { ...process.env, GIT_INDEX_FILE: tempIndex };
     const seeded = await git(checkout, ["read-tree", current.tree], env);
     if (!seeded.ok) return { ok: false, detail: seeded.stderr };
     // restore rejects a path neither side has, e.g. a created file the user since deleted.
-    const known = new Set<string>();
-    for (const side of [tree, current.tree]) {
-      const listed = await git(checkout, ["--literal-pathspecs", "ls-tree", "-r", "--name-only", "-z", side, "--", ...paths]);
-      for (const entry of listed.stdout.split("\0")) if (entry) known.add(entry);
-    }
-    const restorable = paths.filter((entry) => known.has(entry));
+    const list = async (side: string) => {
+      const listed = await git(checkout, ["ls-tree", "-r", "--name-only", "-z", "--full-tree", side]);
+      if (!listed.ok) throw new Error(listed.stderr || "Could not read the saved files.");
+      return new Set(listed.stdout.split("\0").filter(Boolean));
+    };
+    const [before, now] = [await list(tree), await list(current.tree)];
+    // Where a file comes back in place of a folder, restoring the file already clears what was in it.
+    const underFile = (entry: string) => paths.some((other) => entry.startsWith(`${other}/`) && before.has(other));
+    const restorable = paths.filter((entry) => (before.has(entry) || now.has(entry)) && !underFile(entry));
     if (restorable.length === 0) return { ok: true, detail: "" };
+    const blocked = await unsavedInTheWay(checkout, now, restorable.filter((entry) => before.has(entry) && !now.has(entry)));
+    if (blocked.length) return { ok: false, detail: `Nothing was undone. ${blocked[0]} is in the way of files that are ignored, which could not be brought back. Move them first.` };
     await fs.writeFile(pathspec, restorable.join("\0"));
-    const restored = await git(checkout, ["--literal-pathspecs", "restore", "--source", tree, "--worktree", `--pathspec-from-file=${pathspec}`, "--pathspec-file-nul"], env);
+    const restored = await git(checkout, [...WITHOUT_HOOKS, "--literal-pathspecs", "restore", "--source", tree, "--worktree", `--pathspec-from-file=${pathspec}`, "--pathspec-file-nul"], env, FOLDER_WRITE_TIMEOUT);
     return { ok: restored.ok, detail: restored.stderr };
   } finally {
     await fs.rm(tempIndex, { force: true }).catch(() => undefined);
@@ -182,8 +189,10 @@ export async function applyWorktreeChanges(input: {
   branch?: string;
   at?: Date;
 }): Promise<ApplyResult> {
-  const { worktree, checkout, undoRef } = input;
-  return inRepository(checkout, async () => {
+  const { worktree, undoRef } = input;
+  return inRepository(input.checkout, async () => {
+    // Git names every path from the repository root, and the project can be a folder inside it.
+    const checkout = await repositoryRoot(input.checkout);
     const blocker = await checkoutBlocker(checkout);
     if (blocker) return { applied: false, files: [], conflicts: [], detail: blocker };
     const changes = await readChangeSet(worktree, checkout);
@@ -194,16 +203,16 @@ export async function applyWorktreeChanges(input: {
     const patchFile = path.join(commonDir, `capsule-apply-${randomUUID()}.patch`);
     try {
       const before = await readWorktreeRevision(checkout);
-      const patch = await git(checkout, ["diff", "--binary", "--full-index", "-M", "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", changes.base, changes.tree]);
+      // Git writes the file itself: read as text, a patch of a file that is not UTF-8 would arrive damaged.
+      const patch = await git(checkout, ["diff", "--binary", "--full-index", "-M", "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", `--output=${patchFile}`, changes.base, changes.tree]);
       if (!patch.ok) return { applied: false, files: [], conflicts: [], detail: patch.stderr || "Could not build the patch." };
-      await fs.writeFile(patchFile, patch.stdout);
 
       const env = { ...process.env, GIT_INDEX_FILE: tempIndex };
       const seeded = await git(checkout, ["read-tree", before.tree], env);
       if (!seeded.ok) return { applied: false, files: [], conflicts: [], detail: seeded.stderr };
       // read-tree leaves no stat data, and apply would take every file as modified.
       await git(checkout, ["update-index", "-q", "--refresh"], env);
-      const applied = await git(checkout, ["apply", "--3way", "--whitespace=nowarn", patchFile], env);
+      const applied = await git(checkout, ["apply", "--3way", "--whitespace=nowarn", patchFile], env, FOLDER_WRITE_TIMEOUT);
       const unmerged = await git(checkout, ["ls-files", "--unmerged", "-z"], env);
       const conflicts = unmerged.ok ? [...new Set(unmerged.stdout.split("\0").map((entry) => entry.split("\t").slice(1).join("\t")).filter(Boolean))] : [];
 
@@ -215,7 +224,8 @@ export async function applyWorktreeChanges(input: {
       }
 
       const at = (input.at ?? new Date()).toISOString();
-      const message = recordMessage({ at, files: changes.files, paths: changes.paths, conflicts, ...(input.branch ? { branch: input.branch } : {}) });
+      const after = await readWorktreeRevision(checkout, changes.paths).then((revision) => revision.tree, () => undefined);
+      const message = recordMessage({ at, ...(after ? { appliedTree: after } : {}), files: changes.files, paths: changes.paths, conflicts, ...(input.branch ? { branch: input.branch } : {}) });
       const commit = await git(checkout, ["commit-tree", before.tree, "-m", message], { ...process.env, ...CAPSULE_IDENTITY });
       const saved = commit.ok ? await git(checkout, ["update-ref", undoRef, commit.stdout.trim()]) : commit;
       return {
@@ -247,26 +257,59 @@ export async function latestApplyRecord(checkout: string, sessionId: string): Pr
   return newest ? readApplyRecord(checkout, newest) : undefined;
 }
 
+/** The files right after an apply, or undefined for a record written before this was kept. */
+async function readAppliedTree(checkout: string, undoRef: string): Promise<string | undefined> {
+  const message = await git(checkout, ["log", "-1", "--format=%B", `${undoRef}^{commit}`, "--"]);
+  const tree = /"appliedTree":"([0-9a-f]{40,64})"/.exec(message.stdout)?.[1];
+  return tree ? revParse(checkout, `${tree}^{tree}`) : undefined;
+}
+
+/**
+ * Keep a copy of applied files edited since the apply. Returns its ref, or
+ * undefined when none were. Throws when it cannot tell or cannot save.
+ */
+async function saveEditsSinceApply(checkout: string, undoRef: string, paths: string[]): Promise<string | undefined> {
+  const current = await readWorktreeRevision(checkout, paths);
+  const applied = await readAppliedTree(checkout, undoRef);
+  if (applied) {
+    const changed = await git(checkout, ["diff-tree", "-r", "-z", "--no-renames", "--name-only", applied, current.tree]);
+    if (!changed.ok) throw new Error(changed.stderr || "Could not compare the project folder.");
+    const edited = new Set(changed.stdout.split("\0").filter(Boolean));
+    if (!paths.some((entry) => edited.has(entry))) return undefined;
+  }
+  const commit = await git(checkout, ["commit-tree", current.tree, "-m", "capsule files before undoing an apply"], { ...process.env, ...CAPSULE_IDENTITY });
+  const ref = undoRef.replace(REF_ROOT, UNDONE_ROOT);
+  const saved = commit.ok ? await git(checkout, ["update-ref", ref, commit.stdout.trim()]) : commit;
+  if (!saved.ok) throw new Error(saved.stderr || "Could not save the files as they are now.");
+  return ref;
+}
+
 /**
  * Put the paths an apply wrote back to the snapshot, then drop the ref.
- * Other edits in the checkout made since are left alone.
+ * Other edits in the checkout made since are left alone; edits to the applied
+ * files themselves are saved to a ref first.
  */
-export async function undoWorktreeApply(checkout: string, undoRef: string): Promise<{ ok: boolean; detail: string; files: string[] }> {
-  return inRepository(checkout, async () => {
+export async function undoWorktreeApply(folder: string, undoRef: string): Promise<{ ok: boolean; detail: string; files: string[] }> {
+  return inRepository(folder, async () => {
+    const checkout = await repositoryRoot(folder);
     const record = await readApplyRecord(checkout, undoRef);
     const tree = record ? await revParse(checkout, `${undoRef}^{tree}`) : undefined;
     if (!record || !tree) return { ok: false, detail: "That apply can no longer be undone.", files: [] };
+    let edits: string | undefined;
+    try { edits = await saveEditsSinceApply(checkout, undoRef, record.paths); }
+    catch (error) { return { ok: false, detail: `Nothing was undone. ${error instanceof Error ? error.message : String(error)}`, files: [] }; }
     const restored = await restorePaths(checkout, tree, record.paths);
     if (!restored.ok) return { ok: false, detail: restored.detail || "Could not restore the project folder.", files: [] };
     await git(checkout, ["update-ref", "-d", undoRef]);
-    return { ok: true, detail: `Restored ${record.files.length} file${record.files.length === 1 ? "" : "s"}.`, files: record.files };
+    return { ok: true, detail: `Restored ${record.files.length} file${record.files.length === 1 ? "" : "s"}.${edits ? ` Your later edits to them are saved at ${edits}.` : ""}`, files: record.files };
   });
 }
 
 /** Drop every undo point for a session, e.g. when its thread is deleted. */
 export async function deleteApplyRecords(checkout: string, sessionId: string): Promise<number> {
   return inRepository(checkout, async () => {
-    const listed = await git(checkout, ["for-each-ref", "--format=%(refname)", `${applyUndoPrefix(sessionId)}/`]);
+    const prefix = applyUndoPrefix(sessionId);
+    const listed = await git(checkout, ["for-each-ref", "--format=%(refname)", `${prefix}/`, `${prefix.replace(REF_ROOT, UNDONE_ROOT)}/`]);
     if (!listed.ok) return 0;
     let removed = 0;
     for (const ref of listed.stdout.split("\n").map((line) => line.trim()).filter(Boolean)) {

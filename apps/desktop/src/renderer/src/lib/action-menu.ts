@@ -31,49 +31,15 @@ export type ActionMenuIcon =
   | "clock"
   | "dot";
 
-export type SessionActionId =
-  | "rename"
-  | "pin"
-  | "unpin"
-  | "generate-title"
-  | "open-folder"
-  | "copy-path"
-  | "apply-to-local"
-  | "pause"
-  | "resume"
-  | "tags"
-  | "keep"
-  | "export-markdown"
-  | "copy-markdown"
-  | "share-link"
-  | "handoff"
-  | "archive"
-  | "delete"
-  | "mark-unread"
-  | "mark-read"
-  | "settle"
-  | "unsettle"
-  | "snooze"
-  | "wake"
-  | "copy-markdown"
-  | "copy-branch";
-export type ProjectActionId =
-  | "rename"
-  | "new-conversation"
-  | "import-sessions"
-  | "change-folder"
-  | "add-folder"
-  | "open-folder"
-  | "copy-path"
-  | "trust"
-  | "revoke-trust"
-  | "delete";
-
 export interface ActionMenuItem extends PopupMenuItem {
   icon?: ActionMenuIcon;
   shortcut?: string;
   /** Why a disabled item is disabled. */
   title?: string;
+  /** A second line under the label: what the choice covers, or why it is off. */
+  detail?: string;
+  /** The exact text the choice would save, shown as code. */
+  code?: string;
 }
 
 export interface MenuAnchor {
@@ -147,7 +113,6 @@ export function buildSessionActionMenuItems(state: {
       label: state.pinned ? "Unpin" : "Pin",
       icon: state.pinned ? "pin-off" : "pin",
     },
-    { id: "generate-title", label: "Generate title", icon: "refresh" },
     ...(state.share?.exportOffered ? [{ id: "export-markdown" as const, label: "Export as Markdown…", icon: "file" as const, separatorBefore: true }] : []),
     { id: "copy-markdown", label: "Copy as Markdown", icon: "copy", separatorBefore: !state.share?.exportOffered },
     ...(state.share?.shareOffered ? [{ id: "share-link" as const, label: "Share read-only link…", icon: "link" as const }] : []),
@@ -259,8 +224,10 @@ export function typeaheadMenuIndex(
   const selectable = selectableMenuItems(items);
   if (selectable.length === 0) return -1;
   const start = currentId ? selectable.findIndex((item) => item.id === currentId) : -1;
-  for (let offset = 1; offset <= selectable.length; offset += 1) {
-    const index = (Math.max(start, -1) + offset) % selectable.length;
+  // The first letter moves on from the current row; the letters after it narrow the same search, so that row still counts.
+  const from = start < 0 ? 0 : needle.length > 1 ? start : start + 1;
+  for (let offset = 0; offset < selectable.length; offset += 1) {
+    const index = (from + offset) % selectable.length;
     if (selectable[index]?.label.toLowerCase().startsWith(needle)) return index;
   }
   return -1;
@@ -307,4 +274,19 @@ export function placeActionMenu(input: {
   left = Math.min(Math.max(margin, left), maxLeft);
   top = Math.min(Math.max(margin, top), maxTop);
   return { left, top };
+}
+
+/**
+ * Whether scrolling `scroller` moves the thing a menu was opened from: the
+ * page itself, or a box around the trigger. A transcript following a reply
+ * scrolls all the time and must not close a menu in the sidebar.
+ */
+export function scrollMovesAnchor(
+  scroller: { left: number; right: number; top: number; bottom: number } | undefined,
+  point: { x: number; y: number },
+  anchor?: MenuAnchor,
+): boolean {
+  if (!scroller) return true;
+  const at = anchor ? { x: (anchor.left + anchor.right) / 2, y: (anchor.top + anchor.bottom) / 2 } : point;
+  return at.x >= scroller.left && at.x <= scroller.right && at.y >= scroller.top && at.y <= scroller.bottom;
 }

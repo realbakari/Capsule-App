@@ -52,6 +52,7 @@ export function SignInDialog({ harness, onClose }: { harness: HarnessStatus; onC
   const [signingOut, setSigningOut] = useState(false);
   const stream = useRef<LoginStream>(undefined);
   const attempt = useRef(0);
+  const authenticating = useRef(false);
   const mounted = useRef(true);
   const direct = harness.runtimeRoute === "direct";
   const writable = api.isDesktop !== false;
@@ -63,8 +64,10 @@ export function SignInDialog({ harness, onClose }: { harness: HarnessStatus; onC
     return () => {
       mounted.current = false;
       stream.current?.close();
+      // Otherwise the agent goes on waiting for a browser nobody will come back from.
+      if (authenticating.current) void api.agentCancelSignIn(harness.id).catch(() => undefined);
     };
-  }, []);
+  }, [api, harness.id]);
 
   useEffect(() => {
     let current = true;
@@ -104,11 +107,14 @@ export function SignInDialog({ harness, onClose }: { harness: HarnessStatus; onC
     const token = ++attempt.current;
     setCheck("idle");
     setPhase({ at: "waiting", method });
+    authenticating.current = true;
     try {
       await api.agentAuthenticate(harness.id, method.id);
       if (mounted.current && token === attempt.current) await recheck();
     } catch (error) {
       if (mounted.current && token === attempt.current) setPhase({ at: "failed", error: formatUserError(error), method });
+    } finally {
+      if (token === attempt.current) authenticating.current = false;
     }
   };
 
@@ -148,6 +154,10 @@ export function SignInDialog({ harness, onClose }: { harness: HarnessStatus; onC
 
   const back = () => {
     attempt.current += 1;
+    if (authenticating.current) {
+      authenticating.current = false;
+      void api.agentCancelSignIn(harness.id).catch(() => undefined);
+    }
     closeStream();
     setCheck("idle");
     setPhase({ at: "choose" });

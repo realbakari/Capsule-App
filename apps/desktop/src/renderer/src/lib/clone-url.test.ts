@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { cloneFolderName, normalizeCloneUrl } from "./clone-url";
+import { cloneFolderName, cloneTargetName, normalizeCloneUrl } from "./clone-url";
 
 describe("normalizeCloneUrl", () => {
   it("expands the way people name a GitHub repository", () => {
@@ -20,6 +20,14 @@ describe("normalizeCloneUrl", () => {
     expect(normalizeCloneUrl("")).toBeUndefined();
     expect(normalizeCloneUrl("just some words")).toBeUndefined();
     expect(normalizeCloneUrl("owner")).toBeUndefined();
+  });
+});
+
+describe("cloneTargetName", () => {
+  it("names the folder the way the clone does, a typed name winning", () => {
+    expect(cloneTargetName("https://github.com/owner/hello.world.git")).toBe("hello.world");
+    expect(cloneTargetName("https://github.com/owner/repo.git", " my app! ")).toBe("my-app");
+    expect(cloneTargetName("https://github.com/owner/repo.git", "!!")).toBeUndefined();
   });
 });
 

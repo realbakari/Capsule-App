@@ -32,7 +32,7 @@ export async function runPanelRegressions(host: HTMLElement, base: Record<string
   const previous = window.testWorkspace;
   const savedWidth = localStorage.getItem("capsule.inspectorWidth");
   const savedGrouping = localStorage.getItem(SIDEBAR_GROUPING_KEY);
-  localStorage.removeItem(SIDEBAR_GROUPING_KEY);
+  localStorage.setItem(SIDEBAR_GROUPING_KEY, "project");
   localStorage.removeItem(SIDEBAR_FOLDED_KEY);
   localStorage.removeItem(SIDEBAR_SHOW_MORE_KEY);
   const root = createRoot(host);
@@ -185,7 +185,7 @@ export async function runPanelRegressions(host: HTMLElement, base: Record<string
     assert(!document.querySelector('.sidebar-recents'), "Project grouping repeated its threads in a Recents list");
     await chooseGrouping("Recent");
     assert(!document.querySelector('.project-row') && document.querySelector('.sidebar-recents'), "Recent grouping kept the project tree");
-    const recent = document.querySelector<HTMLElement>('.sidebar-recent-row')!;
+    const recent = document.querySelector<HTMLElement>('.sidebar-recents [data-thread-item]')!;
     assert(recent.textContent?.includes("Review access"), "Recents did not start with the latest conversation");
     const selectedRecent = document.querySelector<HTMLElement>('.sidebar-recents [aria-current="page"]');
     assert(selectedRecent?.getAttribute("aria-label")?.startsWith("Working turn"), "Recents lost its selected conversation");
@@ -207,7 +207,32 @@ export async function runPanelRegressions(host: HTMLElement, base: Record<string
     await chooseGrouping("By project");
     root.render(null); await settle(); localStorage.setItem(SIDEBAR_GROUPING_KEY, "malformed");
     root.render(<SidebarFixture base={groupedBase} />); await settle();
-    assert(document.querySelector('.project-row'), "Invalid saved grouping did not fall back to projects");
+    assert(document.querySelector('.sidebar-recents') && !document.querySelector('.project-row'), "Invalid saved grouping did not fall back to the recent list");
+
+    // What waits on you is told in full at the top; every other conversation is one line.
+    root.render(<SidebarFixture base={{ ...groupedBase, sessions: [
+      { ...groupedBase.sessions[0]!, id: "branched", title: "Branched work", workspaceMode: "worktree", worktreeBranch: "feat/search", updatedAt: "2026-09-04T00:00:00Z" },
+      { ...groupedBase.sessions[0]!, id: "put-away", title: "Put away", settledAt: "2026-09-03T00:00:00Z", updatedAt: "2026-09-03T00:00:00Z" },
+      ...groupedBase.sessions.filter((item) => item.id !== "other-approval").slice(1), groupedBase.sessions.at(-1)!,
+    ] }} />); await settle();
+    const branched = document.querySelector<HTMLElement>('.thread-quiet[aria-label^="Branched work"]')!;
+    assert(branched.querySelector('.thread-quiet-mark')?.childElementCount && !branched.querySelector('.thread-project') && branched.getAttribute('aria-description')?.includes("feat/search"),
+      "A quiet conversation omits its project's mark, repeats its name or loses its branch");
+    const tray = document.querySelector<HTMLElement>('.sidebar-waiting[aria-label="Waiting on you"]')!;
+    const waitingRow = tray.querySelector<HTMLElement>('.thread-ask[aria-label^="Review access"]')!;
+    assert(waitingRow.textContent?.includes("Needs your approval") && waitingRow.querySelector('.thread-project')?.textContent, "What waits on you omits its need or its project");
+    assert(tray.querySelector('h3 span')?.textContent === String(tray.querySelectorAll('.thread-ask').length) && document.querySelectorAll('.sidebar-recents [data-thread-item][aria-label^="Review access"]').length === 1,
+      "The waiting count is wrong or a waiting conversation is listed twice");
+    assert(tray.compareDocumentPosition(branched) & Node.DOCUMENT_POSITION_FOLLOWING, "What waits on you is not first");
+    assert(!document.querySelector('[data-thread-item][aria-label^="Put away"]'), "A settled conversation sits among the active ones");
+    const shelf = (name: string) => Array.from(document.querySelectorAll<HTMLButtonElement>('.sidebar-shelf-toggle')).find((item) => item.textContent?.startsWith(name))!;
+    assert(shelf("Settled").textContent === "Settled1", "The settled shelf does not say how many it holds");
+    shelf("Settled").click(); await settle();
+    assert(document.querySelector('[data-thread-item][aria-label^="Put away"]'), "The settled shelf did not open");
+    shelf("Projects").click(); await settle();
+    const flatProjects = document.querySelectorAll('.sidebar-shelves .project-row');
+    assert(flatProjects.length === 2 && !document.querySelector('.sidebar-shelves .project-toggle') && flatProjects[0]!.querySelector('[aria-label="Project actions"]'),
+      "The projects shelf omits a project, its actions, or repeats its conversations");
 
     const localHarness = { ...PRESET_HARNESSES.find((item) => item.id === "claude"), runtimeRoute: "direct",
       readiness: "ready", binaryPath: "/fixture/claude-agent-acp", liveSessionIds: [], dedicatedProjectIds: [] };
@@ -282,7 +307,7 @@ export async function runPanelRegressions(host: HTMLElement, base: Record<string
     root.render(null); await settle(); root.render(<UsageView />); await settle();
     assert(document.querySelectorAll(".usage-col").length === 7, "Idle days were dropped from the daily chart");
     assert(document.querySelectorAll(".usage-col-fill").length === 2, "An idle day drew a bar");
-    assert(document.querySelector(".usage-tiles")?.textContent?.includes("Not reported"), "Usage implied a cost it does not have");
+    assert(!document.querySelector(".usage-tiles")?.textContent?.includes("Cost"), "Usage implied a cost it does not have");
     const byProject = document.querySelector('[aria-label="Tokens by project"]')?.textContent ?? "";
     assert(byProject.includes("Storefront") && byProject.includes("Other folders") && !byProject.includes("/"), "Usage by project did not name projects or leaked a folder");
     assert(document.body.textContent?.includes("Other agents’ transcripts are not read yet"), "Usage did not say which agents it counts");
@@ -319,7 +344,7 @@ export async function runPanelRegressions(host: HTMLElement, base: Record<string
     assert(document.body.textContent?.includes("Reset time passed"), "Quota reset was presented as a new balance");
     const sourceSelect = document.querySelector<HTMLSelectElement>('.provider-quota-select select')!;
     sourceSelect.value = "two"; sourceSelect.dispatchEvent(new Event("change", { bubbles: true })); await settle();
-    assert(document.querySelector('.provider-quota-source')?.textContent === "From Conversation two", "Quota selection combined accounts");
+    assert(document.querySelector('.provider-quota-card')?.getAttribute("aria-label")?.includes("Conversation two"), "Quota selection combined accounts");
     failure = true; invalidate(); await settle(); await settle();
     assert(document.querySelector('[role="alert"]')?.textContent?.includes("Snapshot unavailable"), "Quota failure was hidden");
     assert(document.body.textContent?.includes("Last reported · may be out of date"), "Failed refresh discarded the last observation or left it looking fresh");

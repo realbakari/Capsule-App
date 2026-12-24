@@ -121,6 +121,27 @@ describe("automation scheduler", () => {
     second.stop();
   });
 
+  it("starts the run due now after a gap too long to count, and names the real last missed time", async () => {
+    const h = harness();
+    const first = h.make();
+    first.start();
+    first.stop();
+    // Ten days of five-minute runs is 2,880, well past the counting limit.
+    h.advance(10 * 24 * 60);
+    const second = h.make();
+    second.start();
+    await flush();
+    expect(h.started).toHaveLength(1);
+    const view = second.views()[0]!;
+    expect(view.lastRun).toMatchObject({ trigger: "schedule", status: "running" });
+    expect(view.missed).toEqual({
+      count: 1000,
+      first: new Date(2026, 10, 14, 9, 6).toISOString(),
+      last: new Date(2026, 10, 24, 8, 56).toISOString(),
+    });
+    second.stop();
+  });
+
   it("lets missed occurrences go when dismissed", () => {
     const h = harness();
     const first = h.make();

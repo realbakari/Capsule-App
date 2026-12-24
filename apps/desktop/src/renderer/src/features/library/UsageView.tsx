@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ResultsLeaderboard } from "../best-of-n/Leaderboard";
 import { AgentGlyph } from "../shell/AgentGlyph";
 import { useWorkspace } from "../../lib/workspace";
 import { ProviderQuota } from "./ProviderQuota";
@@ -16,6 +15,7 @@ import {
   TOKEN_TYPES,
   USAGE_RANGES,
   type DayPoint,
+  usageGaps,
   type UsageSummary,
 } from "./usage-model";
 
@@ -158,10 +158,14 @@ export function UsageView() {
       // A browser that refuses storage simply forgets.
     }
   }, [days]);
-  const [summary, setSummary] = useState<UsageSummary | null>(null);
-  const [readAt, setReadAt] = useState<number>();
+  /* Kept per range, so figures never stand under another range's name. */
+  const [reads, setReads] = useState<Partial<Record<number, { summary: UsageSummary; at: number }>>>({});
+  const [failure, setFailure] = useState<{ days: number; text: string }>();
+  const summary = reads[days]?.summary ?? null;
+  const readAt = reads[days]?.at;
+  const error = failure?.days === days ? failure.text : null;
+  const gaps = summary ? usageGaps(summary, (provider) => PROVIDER_LABELS[provider] ?? provider) : [];
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
 
   useEffect(() => {
@@ -171,12 +175,11 @@ export function UsageView() {
       try {
         const next = (await api.usageSummary(days)) as UsageSummary;
         if (!cancelled) {
-          setSummary(next);
-          setReadAt(Date.now());
-          setError(null);
+          setReads((current) => ({ ...current, [days]: { summary: next, at: Date.now() } }));
+          setFailure(undefined);
         }
       } catch (caught) {
-        if (!cancelled) setError(caught instanceof Error ? caught.message : String(caught));
+        if (!cancelled) setFailure({ days, text: caught instanceof Error ? caught.message : String(caught) });
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -236,10 +239,7 @@ export function UsageView() {
 
           {loading && !summary && <p role="status" className="muted">Reading transcripts…</p>}
           {error && <p role="alert" className="settings-keybind-error">Could not read usage: {error}{summary ? " Showing the last figures read." : ""}</p>}
-          {Boolean(summary?.unavailableSources?.length) && <p role="status" className="settings-keybind-error">
-            Some transcripts could not be read ({summary!.unavailableSources!.map((provider) => PROVIDER_LABELS[provider] ?? provider).join(", ")}).
-            {" "}Totals may be incomplete. Check folder access and Refresh to retry.
-          </p>}
+          {gaps.length > 0 && <p role="status" className="settings-keybind-error">{gaps.join(" ")} Totals may be incomplete.</p>}
 
           {summary && total === 0 && !loading && !error && !summary.unavailableSources?.length && (
             <p className="muted">No usage in this window. Transcripts appear once a session has run.</p>
@@ -251,7 +251,6 @@ export function UsageView() {
                 <Tile label="Today" value={compactTokens(todayTokens)} detail="tokens processed" />
                 {days > 1 && <Tile label={`Last ${range.label}`} value={compactTokens(total)} detail="tokens processed" />}
                 <Tile label="Requests" value={summary.requests.toLocaleString()} detail={`${summary.sessions.toLocaleString()} sessions`} />
-                <Tile label="Cost" value={<span className="usage-not-reported">Not reported</span>} detail="Prices aren't in transcripts" />
               </div>
 
               {days > 1 && <DailyChart points={points} today={today} />}
@@ -332,9 +331,6 @@ export function UsageView() {
               </div>
             </div>
           )}
-        </div>
-        <div className="card">
-          <ResultsLeaderboard key={nonce} />
         </div>
       </div>
     </section>

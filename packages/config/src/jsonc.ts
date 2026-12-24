@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { applyEdits, modify, parse, printParseErrorCode, type ParseError } from "jsonc-parser";
 import { writeFileAtomic } from "@capsule/filesystem";
 
@@ -58,8 +58,13 @@ export function editJsonc(text: string, edits: readonly JsoncEdit[]): string {
   return next;
 }
 
-export function writeJsonc(file: string, text: string): void {
-  writeFileAtomic(file, text.endsWith("\n") ? text : `${text}\n`);
+/**
+ * `followLink` writes through a symlink instead of replacing it, for a
+ * person's own files, which may be linked from a dotfiles folder. Never pass
+ * it for a file in a project: its link could point anywhere.
+ */
+export function writeJsonc(file: string, text: string, followLink = false): void {
+  writeFileAtomic(followLink ? linkTarget(file) : file, text.endsWith("\n") ? text : `${text}\n`);
 }
 
 function describeError(error: ParseError): string {
@@ -71,4 +76,8 @@ function position(text: string, offset: number): { line: number; column: number 
   const before = text.slice(0, offset);
   const lines = before.split("\n");
   return { line: lines.length, column: (lines.at(-1)?.length ?? 0) + 1 };
+}
+
+function linkTarget(file: string): string {
+  try { return realpathSync(file); } catch { return file; }
 }

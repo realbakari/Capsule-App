@@ -89,11 +89,6 @@ const RULES: Record<string, Rule> = {
     const project = deps.project(session.projectId);
     return project ? [sharedProject(project)] : [];
   },
-  getProject: (_grant, args, deps, session) => {
-    if (args[0] !== session.projectId) refuse();
-    const project = deps.project(session.projectId);
-    return project ? sharedProject(project) : undefined;
-  },
   listSessions: (_grant, _args, _deps, session) => [sharedSession(session)],
   listMessages: (grant, args, deps) => { ownSession(grant, args[0]); return deps.call("listMessages", [grant.sessionId]); },
   listMessagePage: (grant, args, deps) => { ownSession(grant, args[0]); return deps.call("listMessagePage", [grant.sessionId, args[1]]); },

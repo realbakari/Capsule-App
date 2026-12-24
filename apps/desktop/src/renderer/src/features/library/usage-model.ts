@@ -9,6 +9,8 @@ export interface UsageBucket {
 
 export interface UsageSummary {
   unavailableSources?: string[];
+  /** What was left out of a source that could otherwise be read; its provider is in `unavailableSources` too. */
+  skipped?: { provider: string; reason: string; count: number }[];
   totals: Record<string, number>;
   requests: number;
   sessions: number;
@@ -159,4 +161,15 @@ export function countdown(ms: number): string {
 export function resetText(resetsAtMs: number, now: number): string {
   if (resetsAtMs <= now) return "Reset time passed; awaiting a new report";
   return `Resets in ${countdown(resetsAtMs - now)} · ${formatResetTime(new Date(resetsAtMs), new Date(now))}`;
+}
+
+/** Why totals may be short. Folder access is blamed only for a source with no other reason. */
+export function usageGaps(summary: Pick<UsageSummary, "unavailableSources" | "skipped">, label: (provider: string) => string): string[] {
+  const skipped = summary.skipped ?? [];
+  const gaps = skipped.map(({ provider, reason, count }) => reason === "compressed-files"
+    ? `${count} compressed ${label(provider)} ${count === 1 ? "transcript is" : "transcripts are"} not counted: this version of Capsule cannot open ${count === 1 ? "it" : "them"}.`
+    : `${count} very long ${count === 1 ? "line" : "lines"} in ${label(provider)} transcripts ${count === 1 ? "is" : "are"} not counted.`);
+  const unread = (summary.unavailableSources ?? []).filter((provider) => !skipped.some((item) => item.provider === provider));
+  if (unread.length) gaps.push(`Some transcripts could not be read (${unread.map(label).join(", ")}). Check folder access and Refresh to retry.`);
+  return gaps;
 }

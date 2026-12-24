@@ -30,52 +30,52 @@
         "crust": {
           "type": "string",
           "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|(rgba?|hsla?|oklch)\\([0-9.,%\\s/+-]*(deg|turn|rad)?[0-9.,%\\s/+-]*\\))$",
-          "description": "Light #e8e8e4, dark #000000."
+          "description": "Light #e6e3dc, dark #100f0e."
         },
         "mantle": {
           "type": "string",
           "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|(rgba?|hsla?|oklch)\\([0-9.,%\\s/+-]*(deg|turn|rad)?[0-9.,%\\s/+-]*\\))$",
-          "description": "Light #ecece8, dark #0a0a0a."
+          "description": "Light #efede7, dark #141312."
         },
         "base": {
           "type": "string",
           "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|(rgba?|hsla?|oklch)\\([0-9.,%\\s/+-]*(deg|turn|rad)?[0-9.,%\\s/+-]*\\))$",
-          "description": "Light #f4f4f1, dark #0a0a0a."
+          "description": "Light #f8f7f4, dark #1a1917."
         },
         "surface-0": {
           "type": "string",
           "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|(rgba?|hsla?|oklch)\\([0-9.,%\\s/+-]*(deg|turn|rad)?[0-9.,%\\s/+-]*\\))$",
-          "description": "Light #ffffff, dark #111111."
+          "description": "Light #ffffff, dark #222120."
         },
         "surface-1": {
           "type": "string",
           "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|(rgba?|hsla?|oklch)\\([0-9.,%\\s/+-]*(deg|turn|rad)?[0-9.,%\\s/+-]*\\))$",
-          "description": "Light #f0f0ec, dark #191919."
+          "description": "Light #f1efe9, dark #2a2826."
         },
         "overlay-0": {
           "type": "string",
           "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|(rgba?|hsla?|oklch)\\([0-9.,%\\s/+-]*(deg|turn|rad)?[0-9.,%\\s/+-]*\\))$",
-          "description": "Light #6a6a66, dark #5f5f5f."
+          "description": "Light #6d685f, dark #6f6b64."
         },
         "overlay-1": {
           "type": "string",
           "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|(rgba?|hsla?|oklch)\\([0-9.,%\\s/+-]*(deg|turn|rad)?[0-9.,%\\s/+-]*\\))$",
-          "description": "Light #7d7d78, dark #8f8f8f."
+          "description": "Light #605b52, dark #a59f95."
         },
         "subtext-0": {
           "type": "string",
           "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|(rgba?|hsla?|oklch)\\([0-9.,%\\s/+-]*(deg|turn|rad)?[0-9.,%\\s/+-]*\\))$",
-          "description": "Light #5c5c58, dark #a3a3a3."
+          "description": "Light #4e4a43, dark #b9b4aa."
         },
         "subtext-1": {
           "type": "string",
           "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|(rgba?|hsla?|oklch)\\([0-9.,%\\s/+-]*(deg|turn|rad)?[0-9.,%\\s/+-]*\\))$",
-          "description": "Light #3a3a36, dark #bdbdbd."
+          "description": "Light #3c3933, dark #cac5bb."
         },
         "text": {
           "type": "string",
           "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|(rgba?|hsla?|oklch)\\([0-9.,%\\s/+-]*(deg|turn|rad)?[0-9.,%\\s/+-]*\\))$",
-          "description": "Light #161614, dark #f2f2f2."
+          "description": "Light #1f1e1c, dark #f1eee7."
         },
         "accent": {
           "type": "string",
@@ -85,7 +85,7 @@
         "accent-fg": {
           "type": "string",
           "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|(rgba?|hsla?|oklch)\\([0-9.,%\\s/+-]*(deg|turn|rad)?[0-9.,%\\s/+-]*\\))$",
-          "description": "Light #f4f4f1, dark #111111."
+          "description": "Light #f8f7f4, dark #111111."
         },
         "blue": {
           "type": "string",
@@ -100,42 +100,42 @@
         "yellow": {
           "type": "string",
           "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|(rgba?|hsla?|oklch)\\([0-9.,%\\s/+-]*(deg|turn|rad)?[0-9.,%\\s/+-]*\\))$",
-          "description": "Light #8a7018, dark #d6c37a."
+          "description": "Light #735c10, dark #d6c37a."
         },
         "red": {
           "type": "string",
           "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|(rgba?|hsla?|oklch)\\([0-9.,%\\s/+-]*(deg|turn|rad)?[0-9.,%\\s/+-]*\\))$",
-          "description": "Light #a04848, dark #d98989."
+          "description": "Light #994343, dark #d98989."
         },
         "code-bg": {
           "type": "string",
           "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|(rgba?|hsla?|oklch)\\([0-9.,%\\s/+-]*(deg|turn|rad)?[0-9.,%\\s/+-]*\\))$",
-          "description": "Light #f5f6f7, dark #1b1d1f."
+          "description": "Light #f1efe9, dark #211f1d."
         },
         "code-text": {
           "type": "string",
           "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|(rgba?|hsla?|oklch)\\([0-9.,%\\s/+-]*(deg|turn|rad)?[0-9.,%\\s/+-]*\\))$",
-          "description": "Light #24292f, dark #e4e6e8."
+          "description": "Light #2a2825, dark #e8e5de."
         },
         "code-header": {
           "type": "string",
           "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|(rgba?|hsla?|oklch)\\([0-9.,%\\s/+-]*(deg|turn|rad)?[0-9.,%\\s/+-]*\\))$",
-          "description": "Light #eef0f2, dark #202326."
+          "description": "Light #ebe8e1, dark #292724."
         },
         "code-border": {
           "type": "string",
           "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|(rgba?|hsla?|oklch)\\([0-9.,%\\s/+-]*(deg|turn|rad)?[0-9.,%\\s/+-]*\\))$",
-          "description": "Light #d5d9dd, dark #34383d."
+          "description": "Light #dcd8ce, dark #3b3834."
         },
         "reply-code-bg": {
           "type": "string",
           "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|(rgba?|hsla?|oklch)\\([0-9.,%\\s/+-]*(deg|turn|rad)?[0-9.,%\\s/+-]*\\))$",
-          "description": "Light #f5f6f7, dark rgb(255 255 255 / 4%)."
+          "description": "Light #f1efe9, dark rgb(255 255 255 / 4%)."
         },
         "code-muted": {
           "type": "string",
           "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|(rgba?|hsla?|oklch)\\([0-9.,%\\s/+-]*(deg|turn|rad)?[0-9.,%\\s/+-]*\\))$",
-          "description": "Light #59636e, dark #a0a6ad."
+          "description": "Light #625d54, dark #a8a39a."
         },
         "diff-added-bg": {
           "type": "string",
@@ -305,7 +305,7 @@
         "surface-message": {
           "type": "string",
           "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|(rgba?|hsla?|oklch)\\([0-9.,%\\s/+-]*(deg|turn|rad)?[0-9.,%\\s/+-]*\\))$",
-          "description": "Light #e6e6e1, dark #1c1c1c."
+          "description": "Light #e9e6df, dark #312f2c."
         },
         "bg-hover": {
           "type": "string",
@@ -325,12 +325,12 @@
         "sidebar-gradient-top": {
           "type": "string",
           "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|(rgba?|hsla?|oklch)\\([0-9.,%\\s/+-]*(deg|turn|rad)?[0-9.,%\\s/+-]*\\))$",
-          "description": "Light #f0f0ec, dark #0d0d0d."
+          "description": "Light #f3f1ec, dark #181715."
         },
         "sidebar-gradient-bottom": {
           "type": "string",
           "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|(rgba?|hsla?|oklch)\\([0-9.,%\\s/+-]*(deg|turn|rad)?[0-9.,%\\s/+-]*\\))$",
-          "description": "Light #e6e6e2, dark #050505."
+          "description": "Light #e9e6df, dark #100f0e."
         },
         "sidebar-row-active-surface": {
           "type": "string",

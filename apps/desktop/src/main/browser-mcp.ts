@@ -160,7 +160,18 @@ export function startBrowserMcpServer(
           const auth = `Bearer ${randomBytes(24).toString("base64url")}`;
           let active = true;
           const check = () => { if (!active) throw new Error("This agent's browser credential has expired."); target.check?.(); };
+          const { acquire } = target;
           const scoped: BrowserTarget = {
+            // One operation keeps one grant: without the lease, a revoke and regrant midway went unnoticed.
+            ...(acquire ? { acquire: () => {
+              check();
+              const lease = acquire();
+              const held = () => { check(); lease.check?.(); };
+              return {
+                check: held, contents: () => { check(); return lease.contents(); },
+                open: async (url: string) => { held(); const page = await lease.open?.(url); held(); return page; },
+              };
+            } } : {}),
             check, contents: () => { check(); return target.contents(); },
             open: async (url) => { check(); const page = await target.open?.(url); check(); return page; },
           };

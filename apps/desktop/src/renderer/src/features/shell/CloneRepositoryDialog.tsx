@@ -1,9 +1,16 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useWorkspace } from "../../lib/workspace";
-import { normalizeCloneUrl } from "../../lib/clone-url";
+import { cloneTargetName, normalizeCloneUrl } from "../../lib/clone-url";
 import { formatProjectRoot } from "../../lib/paths";
+import { formatUserError } from "../../lib/errors";
+import { useModalFocus } from "../../lib/modal-focus";
 import { XIcon } from "./icons";
+
+const DESTINATION_KEY = "capsule.cloneDestination";
+function lastDestination(): string {
+  try { return localStorage.getItem(DESTINATION_KEY) ?? ""; } catch { return ""; }
+}
 
 export function CloneRepositoryDialog({
   onClose,
@@ -16,18 +23,29 @@ export function CloneRepositoryDialog({
   const { api, cloneRepository } = useWorkspace();
   const [url, setUrl] = useState("");
   const [name, setName] = useState("");
-  const [parentDirectory, setParentDirectory] = useState("");
+  const [parentDirectory, setParentDirectory] = useState(lastDestination);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const dialog = useRef<HTMLFormElement>(null);
+  /* A stalled network must not hold the window: the clone goes on without the dialog, and the workspace reports how it ends. */
+  useModalFocus(dialog, true, onClose, "input");
+  const remote = normalizeCloneUrl(url);
+  const folder = remote ? cloneTargetName(remote, name) : undefined;
+  const shownParent = formatProjectRoot(parentDirectory, { home: window.capsule?.homeDir });
+  const creates = folder && parentDirectory ? `${shownParent.replace(/[\\/]+$/u, "")}${shownParent.includes("\\") ? "\\" : "/"}${folder}` : undefined;
 
   const modal = (
-    <div className="palette-backdrop center" onClick={onClose} role="dialog" aria-modal="true">
+    <div className="palette-backdrop center" onClick={onClose}>
       <form
+        ref={dialog}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Clone Git repository"
+        tabIndex={-1}
         className="dialog clone-repository-dialog"
         onClick={(event) => event.stopPropagation()}
         onSubmit={(event) => {
           event.preventDefault();
-          const remote = normalizeCloneUrl(url);
           if (!remote || !parentDirectory || busy) return;
           setBusy(true);
           setError(undefined);
@@ -36,8 +54,11 @@ export function CloneRepositoryDialog({
             parentDirectory,
             ...(name.trim() ? { name: name.trim() } : {}),
           })
-            .then(onClose)
-            .catch((caught) => setError(caught instanceof Error ? caught.message : String(caught)))
+            .then(() => {
+              try { localStorage.setItem(DESTINATION_KEY, parentDirectory); } catch { /* Only a convenience. */ }
+              onClose();
+            })
+            .catch((caught) => setError(formatUserError(caught)))
             .finally(() => setBusy(false));
         }}
       >
@@ -49,7 +70,8 @@ export function CloneRepositoryDialog({
           <button
             type="button"
             className="dialog-close"
-            onClick={onClose}
+            onClick={close}
+            disabled={busy}
             aria-label="Close dialog"
           >
             <XIcon size={14} />
@@ -58,7 +80,6 @@ export function CloneRepositoryDialog({
         <label>
           <span>{source === "github" ? "Repository" : "Repository URL"}</span>
           <input
-            autoFocus
             type="text"
             value={url}
             onChange={(event) => setUrl(event.target.value)}
@@ -79,7 +100,7 @@ export function CloneRepositoryDialog({
           <div className="clone-destination">
             <span className={parentDirectory ? "path" : "placeholder"}>
               {parentDirectory
-                ? formatProjectRoot(parentDirectory, { home: window.capsule?.homeDir })
+                ? shownParent
                 : "Select destination folder…"}
             </span>
             <button
@@ -88,19 +109,20 @@ export function CloneRepositoryDialog({
               onClick={() => {
                 void api.pickDirectory().then((directory) => {
                   if (directory) setParentDirectory(directory);
-                });
+                }).catch((caught: unknown) => setError(formatUserError(caught)));
               }}
             >
               Browse…
             </button>
           </div>
         </label>
+        {creates ? <p className="clone-result faint">Creates {creates}</p> : null}
         {error ? <p className="notice" role="alert">{error}</p> : null}
         <div className="actions">
-          <button className="ghost" type="button" onClick={onClose} disabled={busy}>
-            Cancel
+          <button className="ghost" type="button" onClick={onClose}>
+            {busy ? "Continue in background" : "Cancel"}
           </button>
-          <button className="send" type="submit" disabled={!normalizeCloneUrl(url) || !parentDirectory || busy}>
+          <button className="send" type="submit" disabled={!remote || !parentDirectory || busy}>
             {busy ? "Cloning…" : "Clone and open"}
           </button>
         </div>

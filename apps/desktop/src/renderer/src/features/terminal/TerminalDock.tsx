@@ -46,8 +46,15 @@ interface Pane {
  * keystrokes by id. Panes are kept mounted and hidden rather than unmounted,
  * because tearing down an xterm loses the scrollback and the running command.
  */
-export function TerminalDock({ cwd, onClose, onEmpty, visible = true }: { cwd: string; onClose: () => void; onEmpty?: () => void; visible?: boolean }) {
-  const { api, attachContext, project, session, setBrowserUrl, openInspector, openFile, setDraft, keyBindings, settings } = useWorkspace();
+export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnStart = true }: {
+  cwd: string;
+  onClose: () => void;
+  onEmpty?: () => void;
+  visible?: boolean;
+  /** The dock was opened, rather than shown by a change of folder; its first shell takes the keyboard. */
+  focusOnStart?: boolean;
+}) {
+  const { api, attachContext, project, session, setBrowserUrl, openInspector, openFile, setDraft, setConfirm, keyBindings, settings } = useWorkspace();
   const fontSize = settings?.terminalFontSize ?? DEFAULT_TERMINAL_FONT_SIZE;
   const fontSizeRef = useRef(fontSize);
   fontSizeRef.current = fontSize;
@@ -70,6 +77,10 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true }: { cwd: s
   const [activeId, setActiveId] = useState<string>();
   const activeIdRef = useRef(activeId);
   activeIdRef.current = activeId;
+  /* The pane someone asked for takes the keyboard once it is on screen. Nothing else moves focus here. */
+  const focusWanted = useRef<string>(undefined);
+  const startFocused = useRef(focusOnStart);
+  const dock = useRef<HTMLElement>(null);
   const [preferredHeight, setHeight] = useState(() => {
     let stored = Number.NaN;
     try { stored = Number(localStorage.getItem(HEIGHT_KEY)); } catch { /* Unreadable storage keeps the default. */ }
@@ -148,7 +159,7 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true }: { cwd: s
   }, [api]);
 
   /* Named as it joins the list, which is synchronous, so two shells starting together never share a name. */
-  const admitPane = useCallback((pane: Pane, tab?: ActionTab) => {
+  const admitPane = useCallback((pane: Pane, tab?: ActionTab, focus = true) => {
     if (tab) {
       pane.action = tab.key;
       pane.label = actionTabLabel(tab.label, panesRef.current.map((item) => item.label));
@@ -157,7 +168,15 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true }: { cwd: s
       pane.label = `Terminal ${pane.number}`;
     }
     panesRef.current = [...panesRef.current, pane];
+    if (focus) focusWanted.current = pane.id;
     setPanes(panesRef.current);
+    setActiveId(pane.id);
+  }, []);
+
+  /** Bring a pane someone chose to the front, with the keyboard. */
+  const showPane = useCallback((pane: Pane) => {
+    if (pane.id === activeIdRef.current) { pane.terminal.focus(); return; }
+    focusWanted.current = pane.id;
     setActiveId(pane.id);
   }, []);
 
@@ -209,7 +228,7 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true }: { cwd: s
       }
       // Opened to run something: the first shell takes it, named after the action that asked.
       const request = visibleRef.current ? takeTerminalCommand() : undefined;
-      admitPane(pane, request?.kind === "run" ? request.tab : undefined);
+      admitPane(pane, request?.kind === "run" ? request.tab : undefined, startFocused.current || Boolean(request));
       if (request) typeInto(pane, request);
     }).catch((error) => { if (!unmounted) setError(formatUserError(error)); })
       .finally(() => { openingPanes.current--; });
@@ -240,10 +259,9 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true }: { cwd: s
     }
     pane ??= await openPane(request.kind === "run" ? request.tab : undefined);
     if (!pane) return;
-    setActiveId(pane.id);
-    pane.terminal.focus();
+    showPane(pane);
     typeInto(pane, request);
-  }, [api, cwd, openPane, typeInto]);
+  }, [api, cwd, openPane, showPane, typeInto]);
 
   /* While the first shell is still starting, a request waits for it instead. */
   useEffect(() => {
@@ -311,10 +329,12 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true }: { cwd: s
       requestAnimationFrame(() => {
         try {
           active.fit.fit();
-          active.terminal.focus();
         } catch {
           // The pane can be measured before layout settles; the next fit wins.
         }
+        if (focusWanted.current !== active.id) return;
+        focusWanted.current = undefined;
+        active.terminal.focus();
       });
     }
   }, [panes, activeId, height]);
@@ -338,11 +358,15 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true }: { cwd: s
   }, [activeId]);
 
   const closePane = useCallback(
-    (id: string) => {
+    (id: string, byHand = false) => {
       const pane = panesRef.current.find((item) => item.id === id);
       if (!pane) return;
+      // The shell in use ended or was closed: the next one takes over the keyboard, but only from this dock.
+      const inUse = id === activeIdRef.current;
+      const handOver = byHand || (inUse && dock.current?.contains(document.activeElement));
       disposePane(pane);
       const rest = panesRef.current.filter((item) => item.id !== id);
+      if (handOver) focusWanted.current = inUse ? rest.at(-1)?.id : activeIdRef.current;
       panesRef.current = rest;
       setPanes(rest);
       if (rest.length === 0) (onEmpty ?? onClose)();
@@ -352,6 +376,28 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true }: { cwd: s
   );
   const closePaneRef = useRef(closePane);
   closePaneRef.current = closePane;
+
+  /*
+   * A stray click must not end a dev server, so a shell with something in its
+   * foreground asks first. Windows cannot tell the two apart; asking about
+   * every idle shell there would only teach people to click through.
+   */
+  const requestClose = async (pane: Pane) => {
+    if (pane.exitCode === undefined && api.platform !== "win32" && !await api.terminalIdle(pane.id).catch(() => false)) {
+      // It can end by itself while main looks.
+      if (!alive.current || panesRef.current.find((item) => item.id === pane.id)?.exitCode !== undefined) return;
+      if (!panesRef.current.some((item) => item.id === pane.id)) return;
+      setConfirm({
+        title: `Close ${pane.label}?`,
+        detail: "Closing this tab stops whatever is running in it.",
+        danger: true,
+        confirmLabel: "Close terminal",
+        onConfirm: () => { setConfirm(undefined); closePaneRef.current(pane.id, true); },
+      });
+      return;
+    }
+    closePaneRef.current(pane.id, true);
+  };
 
   /* A new size from Appearance applies to the shells already open. */
   useEffect(() => {
@@ -547,7 +593,7 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true }: { cwd: s
   heightRef.current = height;
 
   return (
-    <section className="terminal-dock" style={{ height }} aria-label="Terminal" data-keymap-context="terminal">
+    <section ref={dock} className="terminal-dock" style={{ height }} aria-label="Terminal" data-keymap-context="terminal">
       {error && <div role="alert" className="notice">{error}</div>}
       <div
         className="terminal-dock-rail"
@@ -569,7 +615,7 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true }: { cwd: s
             key={pane.id}
             className={`terminal-tab${pane.id === activeId ? " active" : ""}${pane.exitCode !== undefined ? " exited" : ""}`}
           >
-            <button type="button" aria-pressed={pane.id === activeId} title={shellFolders.current.get(pane.id) ?? cwd} onClick={() => setActiveId(pane.id)}>
+            <button type="button" aria-pressed={pane.id === activeId} title={shellFolders.current.get(pane.id) ?? cwd} onClick={() => showPane(pane)}>
               <TerminalIcon size={12} />
               <span>{pane.label}</span>
               {pane.exitCode !== undefined ? <small>{pane.exitCode < 0 ? "stopped" : `exited ${pane.exitCode}`}</small> : null}
@@ -578,7 +624,7 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true }: { cwd: s
               type="button"
               className="terminal-tab-close"
               aria-label={`Close ${pane.label}`}
-              onClick={() => closePane(pane.id)}
+              onClick={() => void requestClose(pane)}
             >
               <XIcon size={11} />
             </button>
@@ -638,12 +684,16 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true }: { cwd: s
 /** Folder ownership outlives a view; no shell is moved into another cwd. */
 export function PersistentTerminals({ cwd, visible, onClose }: { cwd?: string; visible: boolean; onClose: () => void }) {
   const [roots, setRoots] = useState<string[]>([]);
+  /* Opening the dock hands it the keyboard; reaching another folder with it open does not. */
+  const shown = useRef({ visible, opened: false });
+  if (shown.current.visible !== visible) shown.current = { visible, opened: visible };
+  useEffect(() => { shown.current.opened = false; }, [cwd]);
   useEffect(() => {
     if (visible && cwd) setRoots((current) => current.includes(cwd) || current.length >= 16 ? current : [...current, cwd]);
   }, [cwd, visible]);
   return <>{visible && cwd && !roots.includes(cwd) && roots.length >= 16 && <p role="status">Terminal folder limit reached. Close every terminal in another folder before opening one here.</p>}
   {roots.map((root) => <div key={root} hidden={!visible || root !== cwd}>
-    <TerminalDock cwd={root} visible={visible && root === cwd} onClose={onClose} onEmpty={() => {
+    <TerminalDock cwd={root} visible={visible && root === cwd} focusOnStart={shown.current.opened} onClose={onClose} onEmpty={() => {
       setRoots((current) => current.filter((item) => item !== root));
       if (root === cwd) onClose();
     }} />

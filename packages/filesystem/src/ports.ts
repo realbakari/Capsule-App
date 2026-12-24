@@ -20,8 +20,8 @@ export interface ListeningPort {
 }
 
 /**
- * macOS and Linux daemons that listen on local ports and are never a thing
- * anyone wants to open in a browser. Everything else is shown: guessing which
+ * macOS and Linux daemons that listen on local ports, and browsers' own
+ * debugging ports, are never a thing anyone wants to open in a browser. Everything else is shown: guessing which
  * of a developer's own processes counts as a "dev server" gets it wrong.
  */
 const SYSTEM_PROCESSES = new Set([
@@ -37,6 +37,11 @@ const SYSTEM_PROCESSES = new Set([
   "AirPlayXP",
   "cupsd",
   "sshd",
+  "Google Chrome",
+  "Google Chrome Canary",
+  "Chromium",
+  "Microsoft Edge",
+  "Brave Browser",
 ]);
 
 /** Addresses that mean "this machine", including the IPv6 loopback. */
@@ -76,7 +81,8 @@ export function parseLsofPorts(output: string): ListeningPort[] {
       continue;
     }
     if (tag === "c") {
-      command = value;
+      /* lsof writes a space in a name as "\\x20" on some systems. */
+      command = value.replaceAll("\\x20", " ");
       continue;
     }
     if (tag !== "n") continue;

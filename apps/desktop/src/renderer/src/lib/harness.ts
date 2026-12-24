@@ -78,7 +78,7 @@ export function harnessReadinessLabel(readiness: HarnessStatus["readiness"]): st
     case "missing_acpx":
       return "The Gateway has no acpx plugin";
     case "gateway_offline":
-      return "Not connected to the Gateway";
+      return "Gateway not connected";
     default:
       return readiness;
   }

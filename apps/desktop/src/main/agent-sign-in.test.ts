@@ -18,6 +18,7 @@ function setup() {
   const engine = {
     agentSignInOptions: vi.fn(async () => options),
     agentAuthenticate: vi.fn(async () => undefined),
+    agentCancelSignIn: vi.fn(async () => undefined),
     agentSignOut: vi.fn(async () => undefined),
     agentSignInChanged: vi.fn(),
     assertLocalCommandsAllowed: vi.fn(),
@@ -74,6 +75,9 @@ describe("agent sign-in channels", () => {
   it("passes authenticate and sign out through by harness and method id", async () => {
     const { call, engine } = setup();
     await call(IPC_CHANNELS.agentAuthenticate, "gemini", "oauth");
+    await call(IPC_CHANNELS.agentCancelSignIn, "gemini");
+    expect(engine.agentCancelSignIn).toHaveBeenCalledWith("gemini");
+    await expect(call(IPC_CHANNELS.agentCancelSignIn, "nobody")).rejects.toThrow();
     await call(IPC_CHANNELS.agentSignOut, "gemini");
     expect(engine.agentAuthenticate).toHaveBeenCalledWith("gemini", "oauth");
     expect(engine.agentSignOut).toHaveBeenCalledWith("gemini");

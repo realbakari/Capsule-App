@@ -1,10 +1,8 @@
 import type {
-  RunRating,
   ThreadGroup,
   Agent,
   ApprovalRequest,
   Artifact,
-  ChannelBinding,
   ChatMessage,
   ExecutionContract,
   HarnessSessionState,
@@ -140,6 +138,17 @@ function normalizeSession(row: SessionRow): Session {
     worktreeBaseRef: row.worktreeBaseRef || undefined,
   };
 }
+
+const SESSION_COLUMNS = `id, workspace_id AS workspaceId, project_id AS projectId, agent_id AS agentId,
+                title, mode, state, openclaw_session_key AS openclawSessionKey,
+                harness_id AS harnessId, harness_state AS harnessState, acp_mode AS acpMode,
+                permission_profile AS permissionProfile, model_override AS modelOverride,
+                pinned, pin_order AS pinOrder, working_directory AS workingDirectory, workspace_mode AS workspaceMode,
+                worktree_branch AS worktreeBranch, worktree_base_ref AS worktreeBaseRef, direct_session AS directSession, carry_over AS carryOver,
+                pending_start AS pendingStart, done_at AS doneAt, forked_from AS forkedFrom, turn_mode AS turnMode, group_id AS groupId, origin, pull_request AS pullRequest, paused, tags,
+                profile_id AS profileId, automation_id AS automationId, created_at AS createdAt, updated_at AS updatedAt,
+                last_viewed_at AS lastViewedAt, settled_at AS settledAt, snoozed_until AS snoozedUntil`;
+const SESSION_ORDER = "ORDER BY pinned DESC, COALESCE(pin_order, 2147483647) ASC, updated_at DESC";
 
 export class CapsuleRepositories {
   constructor(private readonly db: CapsuleDatabase) {}
@@ -373,29 +382,6 @@ export class CapsuleRepositories {
       .run(winnerSessionId ?? null, decidedAt ?? null, id);
   }
 
-  deleteThreadGroup(id: string): void {
-    this.db.sqlite.prepare("DELETE FROM thread_groups WHERE id = ?").run(id);
-  }
-
-  setRunRating(rating: RunRating): void {
-    this.db.sqlite
-      .prepare(`INSERT INTO run_ratings (run_id, session_id, harness_id, model, value, created_at) VALUES (?, ?, ?, ?, ?, ?)
-        ON CONFLICT(run_id) DO UPDATE SET value = excluded.value, harness_id = excluded.harness_id, model = excluded.model, created_at = excluded.created_at`)
-      .run(rating.runId, rating.sessionId, rating.harnessId, rating.model, rating.value, rating.createdAt);
-  }
-
-  clearRunRating(runId: string): void {
-    this.db.sqlite.prepare("DELETE FROM run_ratings WHERE run_id = ?").run(runId);
-  }
-
-  listRunRatings(sessionId?: string): RunRating[] {
-    const columns = "run_id AS runId, session_id AS sessionId, harness_id AS harnessId, model, value, created_at AS createdAt";
-    const rows = (sessionId
-      ? this.db.sqlite.prepare(`SELECT ${columns} FROM run_ratings WHERE session_id = ?`).all(sessionId)
-      : this.db.sqlite.prepare(`SELECT ${columns} FROM run_ratings`).all()) as RunRating[];
-    return rows.filter((row) => row.value === 1 || row.value === -1);
-  }
-
   deleteSession(id: string): void {
     const runIds = (
       this.db.sqlite.prepare("SELECT id FROM runs WHERE session_id = ?").all(id) as Array<{ id: string; }>
@@ -490,21 +476,18 @@ export class CapsuleRepositories {
     }
   }
 
+  /**
+   * Run writes that must land together or not at all. The store is
+   * synchronous, so `work` must be too.
+   */
+  transaction(work: () => void): void {
+    this.db.sqlite.transaction(work)();
+  }
+
   listSessions(projectId?: string): Session[] {
-    const columns = `id, workspace_id AS workspaceId, project_id AS projectId, agent_id AS agentId,
-                title, mode, state, openclaw_session_key AS openclawSessionKey,
-                harness_id AS harnessId, harness_state AS harnessState, acp_mode AS acpMode,
-                permission_profile AS permissionProfile, model_override AS modelOverride,
-                pinned, pin_order AS pinOrder, working_directory AS workingDirectory, workspace_mode AS workspaceMode,
-                worktree_branch AS worktreeBranch, worktree_base_ref AS worktreeBaseRef, direct_session AS directSession, carry_over AS carryOver,
-                pending_start AS pendingStart, done_at AS doneAt, forked_from AS forkedFrom, turn_mode AS turnMode, group_id AS groupId, origin, pull_request AS pullRequest, paused, tags,
-                profile_id AS profileId, automation_id AS automationId, created_at AS createdAt, updated_at AS updatedAt,
-                last_viewed_at AS lastViewedAt, settled_at AS settledAt, snoozed_until AS snoozedUntil`;
     const sql = projectId
-      ? `SELECT ${columns} FROM sessions WHERE project_id = ?
-         ORDER BY pinned DESC, COALESCE(pin_order, 2147483647) ASC, updated_at DESC`
-      : `SELECT ${columns} FROM sessions
-         ORDER BY pinned DESC, COALESCE(pin_order, 2147483647) ASC, updated_at DESC`;
+      ? `SELECT ${SESSION_COLUMNS} FROM sessions WHERE project_id = ? ${SESSION_ORDER}`
+      : `SELECT ${SESSION_COLUMNS} FROM sessions ${SESSION_ORDER}`;
     const rows = (
       projectId ? this.db.sqlite.prepare(sql).all(projectId) : this.db.sqlite.prepare(sql).all()
     ) as SessionRow[];
@@ -528,7 +511,14 @@ export class CapsuleRepositories {
   }
 
   getSession(id: string): Session | undefined {
-    return this.listSessions().find((session) => session.id === id);
+    const row = this.db.sqlite.prepare(`SELECT ${SESSION_COLUMNS} FROM sessions WHERE id = ?`).get(id) as SessionRow | undefined;
+    return row && normalizeSession(row);
+  }
+
+  /** The thread an agent session belongs to. Asked for every streamed frame, so it reads one row, not all of them. */
+  getSessionByKey(sessionKey: string): Session | undefined {
+    const row = this.db.sqlite.prepare(`SELECT ${SESSION_COLUMNS} FROM sessions WHERE openclaw_session_key = ? ${SESSION_ORDER} LIMIT 1`).get(sessionKey) as SessionRow | undefined;
+    return row && normalizeSession(row);
   }
 
   insertMessage(message: ChatMessage): void {
@@ -550,7 +540,7 @@ export class CapsuleRepositories {
     return row ? parseJson(row.attachments, []) : [];
   }
 
-  /** Title regeneration needs one bounded seed, not the entire transcript. */
+  /** Titling needs one bounded seed, not the entire transcript. */
   firstUserTitleSeed(sessionId: string): string | undefined {
     const row = this.db.sqlite.prepare(`
       SELECT substr(content, 1, 4096) AS content,
@@ -1167,42 +1157,6 @@ export class CapsuleRepositories {
     return (runId
       ? this.db.sqlite.prepare(sql).all(runId)
       : this.db.sqlite.prepare(sql).all()) as Artifact[];
-  }
-
-  upsertChannelBinding(binding: ChannelBinding): void {
-    this.db.sqlite
-      .prepare(
-        `INSERT INTO channel_bindings (
-          id, channel, channel_id, display_name, room, thread, session_id, run_id, sender, status
-        ) VALUES (
-          @id, @channel, @channelId, @displayName, @room, @thread, @sessionId, @runId, @sender, @status
-        ) ON CONFLICT(id) DO UPDATE SET
-          display_name = excluded.display_name,
-          room = excluded.room,
-          thread = excluded.thread,
-          session_id = excluded.session_id,
-          run_id = excluded.run_id,
-          sender = excluded.sender,
-          status = excluded.status`,
-      )
-      .run({
-        ...binding,
-        room: binding.room ?? null,
-        thread: binding.thread ?? null,
-        sessionId: binding.sessionId ?? null,
-        runId: binding.runId ?? null,
-        sender: binding.sender ?? null,
-      });
-  }
-
-  listChannelBindings(): ChannelBinding[] {
-    return this.db.sqlite
-      .prepare(
-        `SELECT id, channel, channel_id AS channelId, display_name AS displayName, room, thread,
-                session_id AS sessionId, run_id AS runId, sender, status
-         FROM channel_bindings`,
-      )
-      .all() as ChannelBinding[];
   }
 }
 import { compactRunEvent, boundRunEvents, type RunEventCursor, type RunEventPage } from "@capsule/shared";

@@ -1,6 +1,6 @@
 # Capsule on iPhone and iPad
 
-The mobile app follows your threads from anywhere your phone can reach your
+The mobile app follows your conversations from anywhere your phone can reach your
 computer. Replies and tool steps appear as they stream. You can see what each
 turn changed, and with a phone pairing you can send messages, stop a run and
 answer approvals. Agents keep running on your computer; nothing runs on the
@@ -13,17 +13,22 @@ phone.
    the phone is a simulator on this computer.
 3. Under **Phone**, choose **Pair a phone**. A code appears. It works once and
    expires in five minutes.
-4. In the app, tap **Pair with your computer**, then **Scan pairing code**.
-   You can also point the Camera app at the code, or copy the link and paste
-   it into the app.
+4. In the app, tap **Pair with your computer** and point the camera at the
+   code. The screen lists these steps too. You can also use the Camera app, or
+   copy the link and paste it into the box at the bottom. A code or link opened
+   from outside the app shows the computer's name and address first; choose
+   **Pair** only if you just created it. If you turned camera access off, the
+   app offers **Open iOS Settings**.
 
-The app shows your threads as soon as pairing finishes.
+The app shows your conversations as soon as pairing finishes.
 - **How long it lasts.** A phone pairing lasts thirty days from the last time
   the phone connected, so a phone you use stays paired. Restarting or
   updating Capsule on your computer doesn't end it.
 - **If your computer's address changes.** The app finds it again on the same
   network by itself. For a VPN or private-network address, set it under
-  **Settings**: touch and hold the computer, then choose **Edit address**.
+  **Settings**: tap the computer, then choose **Edit address**.
+  Enter the computer's IP address, such as 192.168.1.20, with the port in its
+  own field. A computer paired with a phone code doesn't answer to a name.
   Either way, the app checks the computer's identity before it sends
   anything.
 - **Ending pairings.** Turning remote access **Off** ends every pairing.
@@ -41,31 +46,38 @@ A browser link pasted into the app also works, but over plain HTTP it is
 
 ## What you can do
 
-The thread list shows each conversation title above its project and agent.
-The project icon stays beside both lines. Projects without an image use
-initials. A consistent tint helps distinguish projects with similar names. At larger accessibility text sizes the details stack. Reduce
-Motion keeps activity indicators steady and skips animated panel changes.
+The list opens with **Waiting on you**: every conversation whose agent has
+stopped until you answer. Each one says what it asks in a sentence, such as
+"Run `npm test` in weather-app", or shows its question. A short request with no
+warning can be answered right there with **Deny** or **Allow once**; anything
+longer, risky or a question opens with **Review** or **Answer**. The line under
+your computer's name counts what needs you and what's working. Projects without an image use initials, with a steady tint that
+tells similar names apart. Reduce Motion keeps activity indicators steady and
+skips animated panel changes.
 
-- **While you were away.** When you come back to the app, a summary at the
-  top of the list shows what happened since you left: turns that finished,
-  failed or stopped, with the first line of what the agent said, and anything
-  waiting on you first. Tap a line to open the thread, or **✕** to dismiss it.
-- **Threads** are grouped by status: **Needs you** (waiting on an approval or
-  a question, or failed and not yet opened), **Working**, **Pinned**, then **Recent**. Each row shows its
-  project and agent, with a small mark for each agent. A dot marks a turn that finished since you last looked.
-  **Group by project** in the **…** menu lists threads under their project
-  instead.
+- **While you were away.** When you come back to the app, the conversations
+  whose turns finished, failed or stopped since you left come next, each with
+  the first line of what the agent said. Opening one moves it to **Recent**;
+  **✕** moves them all.
+- **Recent** holds the rest: what failed and you haven't opened, then what you
+  pinned, then the others, newest first. A line shows its project's icon, its
+  title, when it last changed and a small mark for its agent. A second line
+  appears when there's news: **Working** and for how long, **Done** and what
+  came of it, or **Failed** and why. A bold title marks what's new since you last looked.
+  **Group by project** in the **…** menu lists conversations under their
+  project instead.
 - **Tidy the list.** Swipe right to pin or mark as read or unread; swipe left
   to archive. Touch and hold for **Rename**, and the same actions. Each one
-  offers **Undo** for a few seconds. Deleting a thread stays on your
+  offers **Undo** for a few seconds. Deleting a conversation stays on your
   computer.
-- **Search** looks through thread titles and, while connected, the text of
-  every message. Tap a message result to open the thread at that message.
+- **Search** looks through conversation titles and, while connected, the text of
+  every message. Tap a message result to open the conversation at that message.
   Project and archive filters apply to both lists. Tap **Clear filters** to
   widen the search. If message search fails, you can retry without retyping.
-- **Thread header.** Tap the project at the top to browse its files. Open
-  **…** to see the thread title and agent, copy the title or link, or review
-  the latest changes when available.
+- **Conversation header.** The conversation's title is at the top with its project under
+  it. Tap the title to rename, pin, archive or mark the conversation as unread. Open
+  **…** to browse the project, copy the title or link, or review the latest
+  changes when available.
 - **Transcript.** A finished turn reads as your message, one line such as
   **Worked for 3m** (or **You stopped after 40s**) with the time it ended,
   and the agent's answer. Tap that line to see what happened in between, in
@@ -73,7 +85,8 @@ Motion keeps activity indicators steady and skips animated panel changes.
   along the way. Tap a step to see the command it ran, what came back and,
   for a command that failed, its exit code. A very long turn shows its most
   recent steps first, with **Show earlier** for the rest. A running turn
-  shows its current step and a **Stop** button. Asking the agent to
+  shows its current step on one line; tap it for the steps before. The line
+  under the title says whether the agent is **Working** or **Needs you**. Asking the agent to
   `/compact` shows as a single **Context compacted** line. Days are marked as
   the transcript crosses midnight, and touching and holding a message shows
   when it was sent.
@@ -112,57 +125,68 @@ Motion keeps activity indicators steady and skips animated panel changes.
 - **Ask and comment.** Tap lines to select them (tap another line to extend
   the selection), then **Ask about** to quote them in the message box, or
   **Comment** to leave a note on them. Notes appear under their lines and
-  wait in the Changes list until you tap **Add to message**, which puts them
-  all in the message box as one list.
+  wait in that turn's Changes list until you tap **Add to message**, which
+  puts them all in the message box as one list.
 - **Code.** Code in replies and in project files is coloured for common
   languages.
 - **Send and queue.** Type in the message box and send. While a turn is
-  running, the send button becomes **Queue**: your message waits and is sent
-  when the turn finishes, even if you close the app. The **queued** strip
-  above the box lets you reorder or remove what's waiting. **Stop** sits
-  beside the turn's timer. If the agent is still going several seconds after
-  Stop, the strip says **Not responding to Stop** and offers **Force stop**,
-  which asks you to confirm and then ends the agent on your computer.
+  running, sending adds a follow-up: your message waits and is sent when the
+  turn finishes, even if you close the app. The **queued** strip above the box
+  lets you reorder or remove what's waiting. **Stop** is the round button in
+  the message box; once you type something, it sits beside Send. If the agent
+  is still going several seconds after Stop, a line above the box says **Not
+  responding to Stop** and offers **Force stop**, which asks you to confirm
+  and then ends the agent on your computer.
 - **While reconnecting.** The message box stays open, and what you type
-  stays there. Only the send button waits, with **Waiting for your
-  computer…** above the box; nothing is sent until you tap it.
+  stays there. Only the send button waits, and the banner at the top says the
+  app is offline; nothing is sent until you tap it.
 - **Dictate.** The microphone beside the send button transcribes on your
   phone. The words go into the message box for you to edit and send; nothing
-  is sent while you speak. **✓** keeps what was heard, **✕** puts the box
+  is sent while you speak. The box can't be typed in until you finish. If a call
+  or an error stops it, the microphone goes off and what was heard stays. **✓** keeps what was heard, **✕** puts the box
   back the way it was.
-- **Agent commands.** Typing **/** also lists the commands the thread's agent
+- **Agent commands.** Typing **/** also lists the commands the conversation's agent
   says it accepts, such as `/review`. Picking one puts it in the message; the
   agent runs it when you send.
 - **The message box.** The empty box names the agent. Tap **+** to attach
   a file or photo or choose a skill when available. The microphone and
   **Send** sit beside your draft. At accessibility text sizes or during
   dictation, the draft gets its own row.
-- **Under a reply.** Each finished answer has **Copy**, **Read aloud** and
-  **Share**. A long press on any message also offers Copy.
-- **Plan and skills.** **Plan** appears above the message box only while a
-  conversation is in plan mode (turned on from your computer); tap it to let
-  the agent act. To get a plan, you can also just ask for one. **+ → Skill** opens a
+- **Under a reply.** Each finished answer has **Copy**. Touch and hold any
+  message to copy it, or a reply to share it. To hear one read, use iOS
+  **Speak Selection** or **Speak Screen**.
+- **Plan and skills.** **+ → Plan first** asks the agent for a plan before it
+  acts. **Plan** then shows above the message box; tap it to let the agent
+  act. **+ → Skill** opens a
   searchable list of the project's skills, with the ones you used lately at
   the top. Use **Collection** to narrow the list to a provider. An attached
   skill appears once, with a removal action. Its icon follows it from the
   list to your draft. Tap the info button to read the full description and check the provider.
   Attach from there or tap a row to select it directly. You can also type
   **/** and part of a skill's name or provider. The phone requests the list
-  for the current thread so worktrees can have different skills. The computer
+  for the current conversation so worktrees can have different skills. The computer
   reads the selected instructions when you send the message.
 - **Attach.** With a phone pairing, **+** attaches photos from your library,
   a photo from the camera, or a text file, up to 3 MB each. Photos are
-  reduced to 2048 pixels before they're sent. Files go to a folder Capsule
-  keeps on your computer for that thread; nothing else on your computer can
+  reduced to 2048 pixels before they're sent. If one doesn't upload, tap it to
+  try again or remove it; the message waits so nothing is left out unnoticed. Photos and a chosen skill
+  stay with the conversation if you leave it, until the app closes. Files go to a folder Capsule
+  keeps on your computer for that conversation; nothing else on your computer can
   be attached from the phone.
-- **Approvals.** The card says which agent wants to do what, then the command
-  or file, then where. A shortened preview is marked. If you need more
+- **Approvals.** The card's first line is what would happen: "Run `npm test`
+  in weather-app". Under it comes which agent asks, and why. A request worth a
+  second look has a red edge and says what to look at, such as **Deletes
+  files**, **Runs as administrator** or **Sends work out**. No warning only
+  means Capsule didn't recognise one, not that a request is safe. When several requests wait, each has its own
+  card, oldest first. A long command scrolls inside the card; **Show all**
+  opens it out. A shortened preview is marked. If you need more
   context, check the full request on your computer before allowing it.
   **Approval waiting** takes you back to a request that is off screen.
-  Choose **Allow once** or **Deny**, or **Deny and
-  reply** to decline and tell the agent what to do instead in your next
-  message. With a phone pairing you can also choose **Allow for this
-  thread**, which lasts until that agent session ends. It isn't offered for
+  Choose **Allow once** or **Deny**. A card ignores taps for a moment after it
+  appears, so you can't answer one you haven't seen. The **···** button beside them (**More choices**) has **Deny and
+  reply**, to decline and tell the agent what to do instead in your next
+  message, and with a phone pairing **Allow for this
+  conversation**, which lasts until that agent session ends. It isn't offered for
   agents that ask again for every request, and when an agent offers no
   **Allow once**, only **Deny** is shown (on the card, in the notification
   and on the Lock Screen). You can answer from the notification too:
@@ -174,19 +198,26 @@ Motion keeps activity indicators steady and skips animated panel changes.
   own answer, then **Send answer**. With several questions you answer one at
   a time. **Don't answer** lets the agent carry on with its own judgement.
   An answer the agent marked secret is hidden as you type.
-- **New thread.** The compose button starts a thread in a project's folder,
-  with the agent you pick, under supervised permissions.
-- **Thread links.** **Copy link** in a thread's **…** menu gives a link that
-  opens the thread on any device paired with that computer.
-- **Project.** From a thread's **…** menu, or by touching and holding a
-  thread in the list, open its project. Three tabs:
-  - **Changes**: the working tree's branch and every uncommitted file, each
-    with its line-by-line diff.
-  - **Files**: browse, or search by name, and read the project's files.
+- **New conversation.** The compose button starts a conversation in your most
+  recent project, ready for your message; touch and hold it to pick another.
+  The card at the top shows the project, its folder and the agent; tap either to
+  change it. Type or dictate what to do, add up to four photos with **+**, and
+  send. The conversation is named after your first message, and you can rename
+  it later. Conversations run under supervised permissions.
+- **Conversation links.** **Copy link** in a conversation's **…** menu gives a link that
+  opens the conversation on any device paired with that computer.
+- **Project.** From a conversation's **…** menu, or by touching and holding a
+  conversation in the list, open its project. Three tabs:
+  - **Changes**: the branch, how many files changed, and whether there are
+    commits to push or pull. Below is every uncommitted file with its
+    line-by-line diff.
+  - **Files**: browse, or search by name at the bottom, and read the project's
+    files.
     Markdown files show formatted, with a switch to the source. **Ask about
     this file** starts a message that mentions it; **Copy path** copies its
     path.
-  - **Pull requests**: open pull requests with their checks. Tap one for its
+  - **Pull requests**: open pull requests, each with the thing to know first,
+    such as **Checks failing** or **Approved**. Tap one for its
     description, every check, the files it changes with their diffs, and the
     conversation. Merging and reviewing stay on your computer.
 
@@ -198,22 +229,24 @@ The app needs iOS 26 or later.
 ### From the Lock Screen and Home Screen
 
 - **Live Activity.** While a turn you started or watched from the app is
-  running, it shows on the Lock Screen and in the Dynamic Island: the thread,
+  running, it shows on the Lock Screen and in the Dynamic Island: the conversation,
   the step the agent is on, and how long it has been going. When the agent
   asks for an approval, the request and the command appear with **Allow
   once** and **Deny**; both ask you to unlock first. A question shows there
   too, but you answer it in the app. When the turn ends it
-  shows how it finished for a few minutes, then goes away. Turn it off in
+  shows how it finished for a few minutes, then goes away. If the app can no
+  longer hear from your computer, it shows when it last did instead of a
+  running clock. Turn it off in
   **Settings → Live Activities**.
 
   iOS only lets the app start one while it's open, so a turn that starts
   while Capsule is closed doesn't get one.
-- **Widget.** The Capsule widget shows how many threads need you and how
+- **Widget.** The Capsule widget shows how many conversations need you and how
   many are working, and lists them on the larger size. Tap one to open it.
   It's also available on the Lock Screen. It updates when the app hears from
   your computer.
 - **Quick actions.** Touch and hold the app icon to open one of your three
-  most recent threads.
+  most recent conversations.
 
 ### More than one computer
 
@@ -221,29 +254,32 @@ With more than one computer paired, the phone stays connected to up to three
 others as well as the one you're looking at. An approval on another computer
 notifies you, shows under **On your other computers** at the top of the list,
 and puts a dot on the computer menu, which also shows each computer's state.
-You can answer from the notification without switching; opening the thread
+Computers that share a name show their address or port as well.
+You can answer from the notification without switching; opening the conversation
 switches to that computer.
 
 ### Sharing into Capsule
 
 Choose **Capsule** in another app's share sheet to keep text, a link or up to
-four photos for a new thread. The next time you open Capsule it offers them in
-**New thread**, where you pick the project and start it. Nothing is sent until
-you do.
+four photos for a new conversation. The next time you open Capsule it offers them in
+**New conversation**, where you pick the project and start it. Nothing is sent until
+you do. If you cancel, choose **Keep for later** to be offered it again the next
+time you open Capsule, or **Discard**. Shares you don't start are removed after
+a week. Photos need a phone pairing.
 
 ### On iPad
 
 The project and a turn's changes open in a column beside the conversation;
-the thread list steps aside while it's open. **Open in New Window** from a
-thread's context menu puts it in its own window.
+the conversation list steps aside while it's open. **Open in New Window** from a
+conversation's context menu puts it in its own window.
 
 ### Try it without a computer
 
-**Try a sample workspace** on the welcome screen, or in **Settings**, opens a
-made-up project with a few threads. You can open a diff, answer an approval
+**Try a sample workspace** on the welcome screen, or in **Settings** until you pair a computer, opens a
+made-up project with a few conversations. You can open a diff, answer an approval
 and send a message; the "agent" replies from the app itself. Nothing is sent
-anywhere. Choose **Exit** at the top of the thread list or **… → Exit sample
-workspace** in a thread to leave it.
+anywhere. Choose **Exit** at the top of the conversation list or **… → Exit sample
+workspace** in a conversation to leave it.
 
 Read-only pairings show everything above but say **Read only** where the
 message box would be.
@@ -254,9 +290,9 @@ message box would be.
 | --- | --- |
 | ⌘↩ | Send |
 | ⌘. | Stop the running turn |
-| ⌘N | New thread in the most recently active project |
+| ⌘N | New conversation in the most recently active project |
 | ⌘F | Search |
-| ⌘1 – ⌘9 | Open one of the first nine threads |
+| ⌘1 – ⌘9 | Open one of the first nine conversations |
 | ⌘R | Refresh |
 | ⇧⌘D | Latest turn's changes |
 | ⇧⌘P | Project |
@@ -268,35 +304,59 @@ highlight under it.
 
 ### Accessibility
 
-- **VoiceOver.** VoiceOver announces when a turn in the thread you're reading
+- **VoiceOver.** VoiceOver announces when a turn in the conversation you're reading
   finishes or fails, and when an approval arrives. On an approval card, the
   **Actions** rotor offers **Allow once**, **Deny** and, where available,
-  **Allow for this thread**.
+  **Allow for this conversation**.
 - **Text size.** Text follows your text size setting. At the largest sizes,
-  thread rows put the project and agent on their own lines instead of
+  conversation rows put the project and agent on their own lines instead of
   cutting them off.
 - **Feedback.** The phone gives a light tap when an approval arrives and when
-  a turn finishes in the thread you're reading.
+  a turn finishes in the conversation you're reading.
 
 ## When the connection drops
 
-- **Settings**, then a computer, shows its address, when the phone last
-  connected and the last problem it hit, and how much space the saved copy
-  takes, with **Clear saved copy**.
+- **Settings** lists the computer in use first, each with how it's doing.
+  When several pairings have ended, they fold into one line; tap it to see them.
+- Tap a computer for its status and the next step: **Reconnect**, **Use this
+  computer** or **Pair again**. Below are its address, when the phone last
+  connected, and how much space the saved copy takes, with **Clear saved
+  copy**. If a pairing ended, **Show saved conversations** opens what was kept.
 - If the computer couldn't load something, the screen says so and offers
   **Try again**, rather than showing an empty list.
 - **Settings → About** shows the version of Capsule on your computer, and
   asks you to update it if it's too old for this app.
 
-- The app keeps a copy of your recent threads and shows it while offline,
+- The app keeps a copy of your recent conversations and shows it while offline,
   with a note saying when it was saved.
 - It reconnects on its own, sooner when your network comes back or you
   return to the app. **Retry now** reconnects at once.
 - Anything you were sending when the connection dropped is **not** sent again
-  automatically. The message stays in the box; check the thread before
-  sending it again.
+  automatically. The message stays in the box; check the conversation before
+  sending it again. The same goes when your computer takes too long to
+  confirm a message: it may have arrived.
 - If the pairing expired or was revoked on your computer, the app says so and
   offers **Pair again**.
+- **Couldn't verify your computer** means something else answered at its
+  address, so nothing was sent. The app keeps looking for your computer. If you
+  reset Capsule there, pair again.
+- **Was working** beside a conversation means the app can't reach your computer, so
+  that turn may have ended since.
+- If queued messages are held because a turn was stopped or failed, the reason
+  is shown above the message box. Choose **Send now** to let them go.
+- A conversation that is working or waiting for you can't be archived. Answer it or
+  stop it first.
+- Links to web pages and email addresses open from a reply. For any other link
+  the app shows the address instead. An address such as localhost is on your
+  computer, so open it there.
+- What you type in a new conversation is kept for that project if you close the sheet.
+  If you change the project and that one has a draft too, both are kept.
+- The widget shows the time its counts are from when the app isn't connected.
+- Pairing the same computer again keeps its conversations and notifications working.
+  Half-finished answers to an agent's question stay until you send them or the
+  app closes.
+- **Local Network is off** means iOS is keeping the app off your network. Turn
+  on **Local Network** for Capsule in iOS Settings.
 
 ## Notifications
 
@@ -304,28 +364,23 @@ The app can tell you when an agent needs an approval or has a question, and
 when a turn finishes or fails. It checks while open, for a short time after you leave it, and
 occasionally in the background when iOS allows. Notifications don't arrive
 while the app is fully closed; that needs a push service, which is planned.
-Each notification is titled with the thread's name and says what happened:
+Each notification is titled with the conversation's name and says what happened:
 what the agent wants to do, its question, why a turn failed (the first line
 of the error), or when a usage limit resets. Replies are never shown.
 Stopping a turn yourself doesn't notify. Turns that end together arrive as
-one notification, such as "2 threads need you", which opens the most urgent
-one. A question's notification opens the thread to answer it. In
-**Settings** you can turn notifications off, turn off approval and question
+one notification, such as "2 conversations need you", which opens the most urgent
+one. A question's notification opens the conversation to answer it. In
+**Settings** you can see whether iOS itself is blocking them, turn notifications off, turn off approval and question
 notifications, or have finished turns notify **All**, **Only failures** or
 **None**.
 
 ## Settings
 
-- **Display** has **Theme** (System, Light or Dark) and **Reading text**,
-  which defaults to the system font for replies. You can choose serif or rounded instead. Code,
-  tables and the rest of the app always use the system font.
-- **Backdrop from your computer.** If your computer's theme draws a scene
-  behind conversations (Grain, Mesh, Night, Dots or Paper), the phone draws
-  it too, kept faint enough that text stays easy to read. Backdrop images stay
-  on the computer. Turn this off to keep the plain background.
+- **Display** has **Theme** (System, Light or Dark). Text uses the system
+  font and follows your text size and **Bold Text** settings.
 - **Usage limits** shows each agent's limits as last reported by a running
   agent: its short window (such as the **5-hour window**) and its **Weekly
-  window**, which thread reported them, and when ("As of 14:05 · 3 min
+  window**, which conversation reported them, and when ("As of 14:05 · 3 min
   ago"). A report more than a few minutes old is marked **May be out of
   date**. It isn't a live balance.
 

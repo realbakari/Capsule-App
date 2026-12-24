@@ -39,9 +39,7 @@ Below the files:
   one. HTML in the output is shown as text, never run.
 
 The card also says whether safe mode is on, with the button that restarts into
-or out of it. **Reload** reads every file again at once. **Validate plugin
-folder…** checks a [plugin](./plugins.md) folder and lists what it adds,
-without installing it.
+or out of it. **Reload** reads every file again at once.
 
 When there are problems, the Settings button in the sidebar and the
 Diagnostics section carry their count. **Show customization problems** in the
@@ -82,10 +80,16 @@ that no work happened. Check access to the CLI's transcript folder, then choose
 Transcript figures are token counts, not a bill. Limits come separately from
 agents that report them; see [Usage](./usage.md).
 
-Refresh handles transcripts that are still being written: partial records are
-reread when complete, and model context is preserved across incremental reads.
-Replacing a transcript invalidates its cached records. Large histories do not
-depend on the JavaScript function-argument limit to calculate the date range.
+Codex sessions count whether they are current or archived, including ones Codex
+has compressed. A session found in more than one of those places is counted once.
+
+A single transcript line over 8 MB is skipped, and the rest of that file still
+counts. The warning says how many lines were skipped, so the totals are known to
+be incomplete rather than quietly short.
+
+Refresh handles transcripts that are still being written: a partial record is
+read again once it is complete. A replaced transcript is read again from the
+start.
 
 ## Closing Capsule
 
@@ -138,18 +142,22 @@ every large-repository operation is inexpensive.
 
 ## Process monitor
 
+This and Local performance are under **Advanced** at the foot of Settings →
+Diagnostics.
+
 Capsule's own processes — the main process, the window, the GPU helper and any
 utility processes — appear with their CPU, memory, uptime and PID. Recognized
 local agent processes and their children are sampled separately. An agent on
 another machine is not included, and a local process match does not establish
-which Capsule thread owns it.
+which Capsule conversation owns it.
 
 Sampling runs every five seconds while Capsule is open, retaining up to fifteen
 minutes of history in memory. Process-table reads run in the background and
-do not overlap. Leaving Diagnostics does not stop collection.
+do not overlap. Leaving Diagnostics does not stop collection. The figures on screen
+pause while the window is hidden and catch up when it is back.
 
 Above the table, the host conditions that explain it: whether you are on
-battery, the thermal state, and whether the session is active, idle or locked.
+battery, and the thermal state.
 A machine that is throttling or on battery runs an agent turn slower, and that
 looks like the app being slow.
 

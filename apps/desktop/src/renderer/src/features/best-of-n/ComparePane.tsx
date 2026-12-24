@@ -8,7 +8,6 @@ import {
   type CandidateSummary,
   type DiffFile,
   type GroupComparison,
-  type RatingValue,
 } from "@capsule/shared";
 import { formatTokens } from "../../lib/context-window";
 import { formatUserError } from "../../lib/errors";
@@ -20,7 +19,6 @@ import { AgentGlyph } from "../shell/AgentGlyph";
 import { FileDiff } from "../shell/FileDiff";
 import { AlertTriangleIcon, ArchiveIcon, CheckIcon, DiffIcon, GitMergeIcon, MessageSquareIcon, UndoIcon } from "../shell/icons";
 import { useBestOfN, useComparison } from "./BestOfN";
-import { RatingButtons } from "./RateReply";
 import "./best-of-n.css";
 
 const PHASE_LABEL: Record<CandidatePhase, string> = {
@@ -67,7 +65,7 @@ export function ComparePane() {
   if (!groupId) {
     return (
       <div className="compare-pane compare-empty" role="status">
-        <p>This thread is not part of a comparison.</p>
+        <p>This conversation is not part of a comparison.</p>
         <p className="faint">{api.isDesktop === false ? "Comparisons started on the computer show here." : "In a new conversation, choose Run on… in the composer to send one prompt to several agents and compare what comes back."}</p>
       </div>
     );
@@ -130,8 +128,6 @@ function CandidateCard({ comparison, candidate }: { comparison: GroupComparison;
   const phase = candidatePhase(candidate);
   const now = useNow(phase === "running" || phase === "starting");
   const [busy, setBusy] = useState<"keep" | "restore">();
-  const [rating, setRating] = useState<RatingValue | undefined>(candidate.rating);
-  useEffect(() => setRating(candidate.rating), [candidate.rating]);
   const kept = group.winnerSessionId === candidate.sessionId;
   const ordinal = candidateOrdinal(comparison.candidates, candidate);
   const name = `${harnessDisplayName(harnesses ?? [], candidate.harnessId, candidate.harnessId ?? "Agent")}${ordinal ? ` ${ordinal}` : ""}`;
@@ -139,11 +135,6 @@ function CandidateCard({ comparison, candidate }: { comparison: GroupComparison;
   const time = elapsed(candidate, now);
   const open = () => { setProjectId(group.projectId, candidate.sessionId); setView("chat"); };
   const viewDiff = () => { setReviewScope(group.projectId, "branch"); setProjectId(group.projectId, candidate.sessionId); setView("chat"); openInspector("changes"); };
-  const rate = (value: RatingValue | 0) => {
-    if (!candidate.run) return;
-    setRating(value === 0 ? undefined : value);
-    void api.rateRun(candidate.run.id, value).catch((error) => setNotice(`Could not save the rating: ${formatUserError(error)}`));
-  };
   const restore = async () => {
     setBusy("restore");
     try { await api.restoreSession(candidate.sessionId); await refresh(); }
@@ -190,7 +181,6 @@ function CandidateCard({ comparison, candidate }: { comparison: GroupComparison;
       <footer className="compare-card-actions">
         <button type="button" className="ghost" onClick={open}><MessageSquareIcon size={13} />Open conversation</button>
         <button type="button" className="ghost" disabled={candidate.worktree !== "present"} title={candidate.worktree !== "present" ? "Restore this thread to see its diff." : "Review this candidate's branch"} onClick={viewDiff}><DiffIcon size={13} />View diff</button>
-        {candidate.run && candidate.reply ? <RatingButtons value={rating} writable={writable} label={`${name}'s result`} onRate={rate} /> : null}
         {writable && candidate.archived ? (
           <button type="button" className="chip compare-primary" disabled={busy === "restore"} onClick={() => void restore()}><UndoIcon size={12} />{busy === "restore" ? "Restoring…" : "Restore"}</button>
         ) : writable && !kept ? (

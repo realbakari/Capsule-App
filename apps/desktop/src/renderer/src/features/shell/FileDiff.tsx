@@ -143,6 +143,8 @@ function SplitCell({
   const tone = line ? `diff-half--${line.kind}` : "diff-half--empty";
   const edge = side === "left" ? "diff-cell--edge" : "";
   const lineNum = side === "left" ? line?.oldLine : line?.newLine;
+  // An unchanged line is in both columns, but it is still there: it is the new file's line, not a removed one.
+  const target = line?.kind === "context" && line.newLine ? { line: line.newLine, side: "right" as const } : { line: lineNum, side };
 
   return (
     <>
@@ -150,13 +152,13 @@ function SplitCell({
         <span className="diff-gutter-num">
           {line ? (lineNum ?? "") : ""}
         </span>
-        {line && lineNum && onAddComment && filePath ? (
+        {line && target.line && onAddComment && filePath ? (
           <button
             type="button"
             className="diff-gutter-add-btn"
             onClick={(e) => {
               e.stopPropagation();
-              onAddComment(filePath, lineNum, side);
+              onAddComment(filePath, target.line!, target.side);
             }}
             title="Add review note"
           >

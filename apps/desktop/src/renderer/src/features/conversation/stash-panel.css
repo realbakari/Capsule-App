@@ -15,7 +15,7 @@
   background: var(--bg-hover);
   border-radius: var(--radius-sm);
 }
-.stash-search:focus-within { box-shadow: inset 0 0 0 1px var(--border-strong); }
+.stash-search:has(input:focus-visible) { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); }
 .stash-search input {
   min-width: 0;
   flex: 1;

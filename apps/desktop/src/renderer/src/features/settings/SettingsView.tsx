@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { CapsuleSettings, WritableScope } from "@capsule/shared";
+import { collectTags, type CapsuleSettings, type WritableScope } from "@capsule/shared";
 import { routeSettingsPatch, sectionTakesProjectValues, settingsFileTarget, settingsLayerView, type SettingSourceChip } from "../../lib/config-view";
 import { SaveToControl, SettingSourceContext, type SettingSourceState } from "../customization/SettingSource";
 import { CustomizationDoctor } from "../customization/CustomizationDoctor";
@@ -22,12 +22,10 @@ import {
 } from "./settings-search";
 import {
   ChatCard,
-  ConfirmationsCard,
   ConversationsCard,
   DesktopCard,
   GatewayApiKeysRow,
   GitCard,
-  HarnessProvidersCard,
   NewConversationsCard,
   NotificationsCard,
   RepliesCard,
@@ -44,11 +42,16 @@ import { AnalyticsSettings } from "./AnalyticsSettings";
 import { PlanModeCard } from "./PlanModeSettings";
 import { SavedPromptsSettings } from "./SavedPromptsSettings";
 import { TagsSettings } from "../threads/TagsSettings";
-import { AdvancedRows, SettingRow } from "./controls";
+import { AdvancedRows, FoldedSection, SettingRow } from "./controls";
 import { PluginsPanel } from "../plugins/PluginsPanel";
-import { ChartIcon, CpuIcon, FileIcon, FolderIcon, GitBranchIcon, GridIcon, HistoryIcon, InfoIcon, KeyboardIcon, LinkIcon, SettingsIcon, SmartphoneIcon, SparkIcon, SunIcon, UndoIcon, WrenchIcon } from "../shell/icons";
+import { ChartIcon, CpuIcon, FileIcon, FolderIcon, GitBranchIcon, GridIcon, HistoryIcon, InfoIcon, KeyboardIcon, LinkIcon, SettingsIcon, SmartphoneIcon, SparkIcon, SunIcon, MoreHorizontalIcon, WrenchIcon } from "../shell/icons";
 import { formatProjectRoot } from "../../lib/paths";
+import { copyAnchor, type MenuAnchor } from "../../lib/action-menu";
+import { dictationUnavailableReason } from "../../lib/dictation";
+import { shortcutLabel } from "../../lib/keybindings";
 import { useWorkspace } from "../../lib/workspace";
+import { ActionMenu } from "../shell/ActionMenu";
+import { SettingSource } from "../customization/SettingSource";
 
 /*
  * Sections a user can name before they open them. The old list had a
@@ -75,6 +78,24 @@ export const SETTINGS_TABS: Array<{ id: SettingsSectionId; label: string; icon: 
 ];
 
 
+const counted = (count: number, noun: string) => count === 0 ? "None" : `${count} ${noun}${count === 1 ? "" : "s"}`;
+
+/** What applies to a whole section and is rarely wanted. */
+function SectionMenu({ label, disabled, file, onRestore }: { label: string; /** Why nothing can be restored. */ disabled?: string; /** The settings file this section saves to. */ file?: { name: string; open: () => void }; onRestore: () => void }) {
+  const [anchor, setAnchor] = useState<MenuAnchor>();
+  return <>
+    <button type="button" className="icon-btn" aria-label={`More actions for ${label}`} aria-haspopup="menu" aria-expanded={Boolean(anchor)}
+      onClick={(event) => setAnchor(copyAnchor(event.currentTarget.getBoundingClientRect()))}>
+      <MoreHorizontalIcon size={14} />
+    </button>
+    {anchor && <ActionMenu
+      items={[...(file ? [{ id: "file", label: `Open ${file.name}`, icon: "file" as const }] : []), { id: "restore", label: "Restore defaults", icon: "history", enabled: !disabled, title: disabled }]}
+      point={{ x: anchor.left, y: anchor.bottom }} anchor={anchor} keyboard
+      onClose={() => setAnchor(undefined)}
+      onSelect={(id) => { setAnchor(undefined); if (id === "file") file?.open(); else onRestore(); }} />}
+  </>;
+}
+
 export function SettingsView() {
   const {
     status,
@@ -100,6 +121,8 @@ export function SettingsView() {
     setConfirm,
     resetSettingsSection: resetSection,
     refresh,
+    sessions,
+    keyBindings,
   } = useWorkspace();
 
   const [url, setUrl] = useState(userSettings?.gatewayUrl ?? "");
@@ -121,15 +144,25 @@ export function SettingsView() {
     setError(caught instanceof Error ? caught.message : String(caught));
   }
 
-  async function patch(next: Partial<CapsuleSettings>) {
+  async function save(next: Partial<CapsuleSettings>) {
+    const { user, layer } = routeSettingsPatch(next, target);
+    for (const { key, value } of layer) await setConfigValue({ key, value, scope: target, projectId: projectConfig?.projectId });
+    if (Object.keys(user).length) await updateSettings(user);
+  }
+
+  /** Runs one action and says what went wrong above the section. */
+  function attempt(work: () => Promise<unknown>): Promise<void> {
     setError(undefined);
-    try {
-      const { user, layer } = routeSettingsPatch(next, target);
-      for (const { key, value } of layer) await setConfigValue({ key, value, scope: target, projectId: projectConfig?.projectId });
-      if (Object.keys(user).length) await updateSettings(user);
-    } catch (caught) {
-      fail(caught);
-    }
+    return work().then(() => undefined, fail);
+  }
+
+  const patch = (next: Partial<CapsuleSettings>) => attempt(() => save(next));
+
+  /* The section reset covers plain settings. A theme, its colours and the status line are saved apart from them. */
+  async function restoreDefaults() {
+    await resetSection(tab);
+    if (tab !== "appearance") return;
+    for (const key of ["theme", "themeOverrides", "statusLine"]) await setConfigValue({ key, value: undefined, scope: "user" });
   }
 
   function openSource(chip: SettingSourceChip) {
@@ -192,6 +225,9 @@ export function SettingsView() {
   };
   const fileScope: WritableScope = sectionTakesProjectValues(tab) ? target : "user";
   const tokenSaved = Boolean(settings.gatewayToken);
+  const dictationKeys = shortcutLabel("dictation", keyBindings);
+  const voice = dictationUnavailableReason(api) ? "Unavailable here" : dictationKeys ? `Dictate with ${dictationKeys}` : "Dictate from the composer";
+  const styleName = config?.styles?.styles.find((style) => style.id === config.styles.selected)?.name ?? "Standard";
 
   return (
     <SettingSourceContext.Provider value={sources}>
@@ -200,41 +236,39 @@ export function SettingsView() {
         <div className="settings">
           <div className="settings-body">
             <div className="settings-crumbbar">
-              {/* One heading per page: the section's name. The titlebar already says Settings. */}
+              {/* One heading per page: the section's name, as the titlebar's breadcrumb ends with. */}
               <h2 className="settings-title">{SETTINGS_SECTION_LABELS[tab]}</h2>
+              {tab === "agents" && (
+                <div className="settings-crumb-actions" data-reveal="Installed agents">
+                  <SettingSource setting="agentOverrides" />
+                  <button type="button" className="ghost" title="Each agent's sign-in, updates and launch options" onClick={() => setView("runtimes")}>Open Agents</button>
+                </div>
+              )}
+              {tab === "skills" && (
+                <div className="settings-crumb-actions">
+                  <button type="button" className="ghost" onClick={() => setView("skills")}>Open skills library</button>
+                </div>
+              )}
               {SECTIONS_WITH_DEFAULTS.has(tab) && api.isDesktop === true && (
               <div className="settings-crumb-actions">
-                {tab === "skills" && <button type="button" className="ghost" onClick={() => setView("skills")}>Open skills library</button>}
-                {canWriteFiles && (
-                  <button
-                    type="button"
-                    className="ghost"
-                    title={fileScope === "user" ? "Your user settings file" : `This project's ${fileScope === "local" ? "personal" : "shared"} settings file`}
-                    onClick={() => {
+                <SectionMenu label={SETTINGS_SECTION_LABELS[tab]}
+                  file={canWriteFiles ? {
+                    name: fileScope === "local" ? "settings.local.json" : "settings.json",
+                    open: () => {
                       setError(undefined);
                       void api.configOpenFile(settingsFileTarget(fileScope, projectConfig?.projectId)).catch(fail);
-                    }}
-                  >
-                    <FileIcon size={13} />
-                    Open {fileScope === "local" ? "settings.local.json" : "settings.json"}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="ghost"
-                  onClick={() =>
+                    },
+                  } : undefined}
+                  disabled={config?.safeMode ? "Safe mode changes no settings file." : undefined}
+                  onRestore={() =>
                     setConfirm({
                       title: `Restore ${SETTINGS_SECTION_LABELS[tab]} defaults?`,
                       detail: `Every setting in ${SETTINGS_SECTION_LABELS[tab]} goes back to its default and is removed from your user settings file.${projectConfig ? " Values this project's files set still apply in it." : ""} Other sections, and any saved tokens, are left alone.`,
                       confirmLabel: "Restore defaults",
                       danger: true,
-                      onConfirm: () => { setConfirm(undefined); void resetSection(tab); },
+                      onConfirm: () => { setConfirm(undefined); void attempt(restoreDefaults); },
                     })
-                  }
-                >
-                  <UndoIcon size={13} />
-                  Restore defaults
-                </button>
+                  } />
               </div>
               )}
             </div>
@@ -251,12 +285,13 @@ export function SettingsView() {
                 <NotificationsCard settings={settings} onPatch={(next) => void patch(next)} />
                 <ChatCard settings={settings} onPatch={(next) => void patch(next)} />
                 <ConversationsCard settings={settings} onPatch={(next) => void patch(next)} />
-                <ConfirmationsCard settings={settings} onPatch={(next) => void patch(next)} />
                 <DesktopCard settings={settings} onPatch={(next) => void patch(next)} />
-                <VoiceSettings />
-                <SavedPromptsSettings settings={settings} onPatch={(next) => void patch(next)} />
-                <TagsSettings />
-                <AnalyticsSettings settings={settings} patch={patch} />
+                <FoldedSection title="Voice" summary={voice}><VoiceSettings /></FoldedSection>
+                <FoldedSection title="Saved prompts" summary={counted(settings.composerPrompts?.length ?? 0, "prompt")}>
+                <SavedPromptsSettings settings={settings} editable={api.isDesktop !== false} onPatch={(next) => void patch(next)} onSave={save} />
+                </FoldedSection>
+                <FoldedSection title="Tags" summary={counted(collectTags(sessions).length, "tag")}><TagsSettings /></FoldedSection>
+                <FoldedSection title="Help improve Capsule" summary={settings.analyticsEnabled ? "On" : "Off"}><AnalyticsSettings settings={settings} patch={patch} /></FoldedSection>
               </div>
             )}
 
@@ -288,11 +323,12 @@ export function SettingsView() {
                   routeRow={<RuntimeModeRow settings={settings} onPatch={patch} />}
                 />
                 <RepliesCard settings={settings} onPatch={(next) => void patch(next)} />
-                <PlanModeCard settings={settings} harnesses={harnessList ?? []} editable={api.isDesktop !== false} onPatch={(next) => void patch(next)} />
-                <ProfilesCard />
-                <ResponseStyleCard />
+                <FoldedSection title="Plan mode" summary={settings.startInPlanMode ? "Starts in Plan" : "Starts in Act"}>
+                  <PlanModeCard settings={settings} harnesses={harnessList ?? []} editable={api.isDesktop !== false} onPatch={(next) => void patch(next)} />
+                </FoldedSection>
+                <FoldedSection title="Profiles" summary={counted(config?.profiles?.length ?? 0, "profile")}><ProfilesCard /></FoldedSection>
+                <FoldedSection title="Response style" summary={styleName}><ResponseStyleCard /></FoldedSection>
                 <PermissionRulesCard />
-                <HarnessProvidersCard />
               </div>
             )}
 
@@ -320,7 +356,6 @@ export function SettingsView() {
             {tab === "gateway" && (
               <>
                 <div className="card">
-                  <h3>Gateway</h3>
                   <p className="muted">
                     Optional. Connect an OpenClaw Gateway for its agents, plugins and messaging channels.
                     Agents on this computer do not need one.
@@ -361,7 +396,7 @@ export function SettingsView() {
                   </SettingRow>
                   <SettingRow
                     label="Status"
-                    hint={connected ? `Connected to ${status?.gatewayHost}:${status?.gatewayPort}.` : `${status?.state ?? "Disconnected"}.`}
+                    hint={connected ? `Connected to ${status?.gatewayHost}:${status?.gatewayPort}.` : status?.state === "connecting" ? "Connecting…" : status?.state === "authentication_required" ? "The Gateway asked for sign-in or pairing." : status?.state === "error" ? "The last connection failed." : "Not connected."}
                   >
                     <div className="setting-inline settings-inline-tight">
                       <button className="ghost" type="button" disabled={busy || !connected} onClick={() => void disconnect()}>
@@ -407,10 +442,10 @@ export function SettingsView() {
                         className="ghost"
                         type="button"
                         onClick={() => {
-                          void (async () => {
+                          void attempt(async () => {
                             const directory = await api.pickDirectory();
-                            if (directory) await patch({ projectlessFolder: directory });
-                          })();
+                            if (directory) await save({ projectlessFolder: directory });
+                          });
                         }}
                       >
                         Choose folder
@@ -419,10 +454,10 @@ export function SettingsView() {
                         className="ghost"
                         type="button"
                         onClick={() =>
-                          void api.openPath(
+                          void attempt(() => api.openPath(
                             settings.projectlessFolder ||
                               `${window.capsule.homeDir}/Documents/Capsule`,
-                          )
+                          ))
                         }
                       >
                         Show in folder
@@ -447,12 +482,13 @@ export function SettingsView() {
                   Extra folders stay readable, while Git and new conversations use the first.
                 </p>
                 {projects.map((item) => (
-                  <div className="row project-settings-row" key={item.id} style={{ marginBottom: 8 }}>
+                  <div className="row project-settings-row" key={item.id}>
                     <span className="project-settings-icon">
                       {item.iconDataUrl ? <img src={item.iconDataUrl} alt="" /> : item.name.slice(0, 1).toUpperCase()}
                     </span>
                     <button
                       className="list-item"
+                      title={item.workingDirectory}
                       onClick={() => {
                         setProjectId(item.id);
                         setView("chat");
@@ -473,13 +509,13 @@ export function SettingsView() {
                           className="ghost"
                           type="button"
                           onClick={() => {
-                            void (async () => {
+                            void attempt(async () => {
                               const paths = (await api.pickFiles()) as string[] | undefined;
                               const iconPath = paths?.[0];
                               if (!iconPath) return;
                               await api.updateProject(item.id, { iconPath });
                               await refresh();
-                            })();
+                            });
                           }}
                         >
                           Choose icon
@@ -489,17 +525,17 @@ export function SettingsView() {
                             className="ghost"
                             type="button"
                             onClick={() => {
-                              void api.updateProject(item.id, { iconPath: null }).then(() => refresh());
+                              void attempt(async () => { await api.updateProject(item.id, { iconPath: null }); await refresh(); });
                             }}
                           >
                             Automatic
                           </button>
                         ) : null}
+                        <button className="danger" onClick={() => deleteProject(item.id)}>
+                          Delete
+                        </button>
                       </>
                     ) : null}
-                    <button className="danger" onClick={() => deleteProject(item.id)}>
-                      Delete
-                    </button>
                   </div>
                 ))}
                 <div className="row">
@@ -545,8 +581,13 @@ export function SettingsView() {
               <div className="appearance-page">
                 <Troubleshooting />
                 <CustomizationDoctor />
-                <ProcessMonitor />
-                <PerformanceDiagnostics />
+                <FoldedSection title="Advanced" summary="Processes and local timings" sections>
+                  {/* It samples every two seconds while shown, so only when it is. */}
+                  {(open) => <>
+                    <div data-reveal="Process monitor">{open && <ProcessMonitor />}</div>
+                    <PerformanceDiagnostics />
+                  </>}
+                </FoldedSection>
               </div>
             )}
 

@@ -4,6 +4,15 @@ import { realpath } from "node:fs/promises";
 import path from "node:path";
 import { localTimings } from "@capsule/shared";
 
+/** Commands that rewrite a folder. Stopping one part-way leaves it half written, so they get minutes, not seconds. */
+export const FOLDER_WRITE_TIMEOUT = 10 * 60_000;
+
+/**
+ * `git restore` runs the project's post-checkout hook, and a hook that fails
+ * makes a finished restore report an error. Putting files back is not a checkout.
+ */
+export const WITHOUT_HOOKS = ["-c", "core.hooksPath=/dev/null"] as const;
+
 export function git(cwd: string, args: string[], env = process.env, timeout = 30_000): Promise<{ ok: boolean; stdout: string; stderr: string; exitCode?: number }> {
   const operation = gitOperation(args);
   const label = operation === "status" ? "git.status" : operation === "diff" ? "git.diff" : operation === "show" ? "git.show"
@@ -109,4 +118,11 @@ async function repositoryKey(cwd: string): Promise<string> {
 export async function inRepository<T>(cwd: string | undefined, operation: () => Promise<T>, readKey?: string): Promise<T> {
   if (!cwd) return operation();
   return queue.run(await repositoryKey(cwd), operation, readKey && JSON.stringify([path.resolve(cwd), readKey]));
+}
+
+/** The top of the working tree `cwd` is in: `cwd` itself outside a repository. */
+export async function repositoryRoot(cwd: string): Promise<string> {
+  const located = await git(cwd, ["rev-parse", "--show-toplevel"]);
+  // Only the line ending goes: a folder name may itself end in a space.
+  return located.ok ? located.stdout.replace(/\r?\n$/, "") || cwd : cwd;
 }

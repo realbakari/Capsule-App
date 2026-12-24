@@ -100,6 +100,27 @@ describe("persisted Gateway replies", () => {
     expect(terminal).not.toHaveBeenCalled();
   });
 
+  it("delivers a turn's approval, words and end while a status request is open on its session", async () => {
+    const { adapter, internal } = fixture();
+    const run = await adapter.sendMessage({ sessionId: key, content: "Work" });
+    const events: RunEvent[] = [];
+    const replies = vi.fn();
+    adapter.subscribeToRun(run.id, (event) => events.push(event));
+    adapter.onAcpReply(replies);
+    let answered = false;
+    vi.spyOn(adapter, "sendSlash").mockResolvedValue();
+    const status = adapter.acpCommand(key, "/acp status").then((result) => { answered = true; return result; });
+    internal.handleEvent({ type: "event", event: "exec.approval.requested", payload: { id: "approval", sessionKey: key, command: "ls" } });
+    internal.handleEvent({ type: "event", event: "agent", payload: { runId: "remote-run", sessionKey: key, stream: "assistant", text: "Working on it." } });
+    internal.handleEvent({ type: "event", event: "agent", payload: { runId: "remote-run", sessionKey: key, status: "ok", text: "Done." } });
+    await Promise.resolve();
+    expect(answered).toBe(false);
+    expect(events.map((event) => event.type)).toEqual(["approval.requested", "assistant", "lifecycle"]);
+    expect(replies).toHaveBeenCalledWith(expect.objectContaining({ text: "Working on it.", control: false }));
+    internal.handleEvent({ type: "event", event: "agent", payload: { sessionKey: key, status: "ok", text: "state: running" } });
+    await expect(status).resolves.toMatchObject({ text: "state: running" });
+  });
+
   it("preserves structured task details separately from parent lifecycle and bounded diagnostics", () => {
     const { adapter, internal } = fixture();
     const received: RunEvent[] = [];

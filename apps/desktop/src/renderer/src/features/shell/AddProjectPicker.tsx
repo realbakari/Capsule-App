@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { useModalFocus } from "../../lib/modal-focus";
 import { FolderPlusIcon, GitBranchIcon, GlobeIcon, SearchIcon } from "./icons";
 
 export type ProjectSourceId = "folder" | "git-url" | "github";
@@ -39,6 +40,8 @@ export function AddProjectPicker({
 }) {
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
+  const dialog = useRef<HTMLDivElement>(null);
+  useModalFocus(dialog, true, onClose, "input");
 
   const matches = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -59,11 +62,11 @@ export function AddProjectPicker({
    */
   const picker = (
     <div className="palette-backdrop" onClick={onClose}>
-      <div className="palette" onClick={(event) => event.stopPropagation()}>
+      <div ref={dialog} className="palette" role="dialog" aria-modal="true" aria-label="Add project" tabIndex={-1} onClick={(event) => event.stopPropagation()}>
         <div className="palette-search-row">
           <SearchIcon size={16} />
           <input
-            autoFocus
+            aria-label="Search sources"
             type="text"
             placeholder="Search sources…"
             value={query}
@@ -72,6 +75,7 @@ export function AddProjectPicker({
               setIndex(0);
             }}
             onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
               if (event.key === "ArrowDown") {
                 event.preventDefault();
                 setIndex(Math.min(matches.length - 1, active + 1));
@@ -84,7 +88,6 @@ export function AddProjectPicker({
                 event.preventDefault();
                 onPick(matches[active]!.id);
               }
-              if (event.key === "Escape") onClose();
             }}
           />
         </div>
@@ -117,10 +120,10 @@ export function AddProjectPicker({
             <kbd>↓</kbd> Navigate
           </span>
           <span>
-            <kbd>↵</kbd> Select
+            <kbd>Enter</kbd> Select
           </span>
           <span>
-            <kbd>esc</kbd> Close
+            <kbd>Esc</kbd> Close
           </span>
         </div>
       </div>

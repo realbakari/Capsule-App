@@ -55,8 +55,3 @@ export function verifyContract(input: {
     checks, evidence, createdAt: nowIso(),
   };
 }
-
-export function evaluateRun(_output: string, verification: VerificationResult): { summary: string; score?: number; } {
-  // Reply length says nothing about correctness. Do not invent a quality score.
-  return { summary: verification.summary };
-}

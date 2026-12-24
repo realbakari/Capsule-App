@@ -36,8 +36,8 @@ export class Handoff {
     const source = this.requireSession(input.sessionId);
     if (!isHarnessId(input.harnessId)) throw new Error("Choose an agent to continue with.");
     const summary = typeof input.summary === "string" ? input.summary.trim() : "";
-    if (!summary) throw new Error("Write a summary for the new thread to start from.");
-    if (summary.length > SUMMARY_MAX) throw new Error("The summary is too long. Shorten it to the parts the next thread needs.");
+    if (!summary) throw new Error("Write a summary for the new conversation to start from.");
+    if (summary.length > SUMMARY_MAX) throw new Error("The summary is too long. Shorten it to the parts the next conversation needs.");
     const project = this.host.requireProject(source.projectId);
     const sameAgent = source.harnessId === input.harnessId;
     const next = createSessionRecord(project, {

@@ -20,25 +20,15 @@ nonisolated struct PairedHost: Codable, Identifiable, Hashable, Sendable {
     var canControl: Bool { scopes.contains("control") || scopes.contains("write") }
     var isExpired: Bool { expiresAt <= .now }
 
-    var baseURL: URL {
-        var c = URLComponents()
-        c.scheme = usesTLS ? "https" : "http"
-        c.host = host
-        c.port = port
-        return c.url!
-    }
+    /// Nil when the stored address can't be one; the connection says so instead of trying it.
+    var baseURL: URL? { HostAddress.url(scheme: usesTLS ? "https" : "http", host: host, port: port) }
 
-    var socketURL: URL {
-        var c = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)!
-        c.scheme = usesTLS ? "wss" : "ws"
-        c.path = "/rpc"
-        return c.url!
-    }
+    var socketURL: URL? { HostAddress.url(scheme: usesTLS ? "wss" : "ws", host: host, port: port, path: "/rpc") }
 
     /// Browser-style links are checked against the page origin they name. A
     /// pinned pairing is a native client and sends none.
     var originHeader: String? {
-        fingerprint == nil ? baseURL.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")) : nil
+        fingerprint == nil ? baseURL?.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")) : nil
     }
 
     var security: PairingLink.Security {
@@ -116,11 +106,12 @@ nonisolated enum Pairing {
         let session = trust.makeSession()
         defer { session.finishTasksAndInvalidate() }
 
-        var request = URLRequest(url: link.baseURL.appending(path: "pair"))
+        guard let base = link.baseURL else { throw PairingLink.ParseError.badHost }
+        var request = URLRequest(url: base.appending(path: "pair"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         if fingerprint == nil {
-            request.setValue(link.baseURL.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")),
+            request.setValue(base.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")),
                              forHTTPHeaderField: "origin")
         }
         request.httpBody = try JSONEncoder().encode(Request(token: link.token, label: label))

@@ -130,7 +130,7 @@ export function FilePreviewView({
     event.preventDefault();
     const picked = await showNativeContextMenu([
       { id: "copy", label: "Copy" },
-      { id: "send", label: "Send selection to thread" },
+      { id: "send", label: "Send selection to conversation" },
     ], { x: event.clientX, y: event.clientY });
     if (picked === "copy") void navigator.clipboard.writeText(selection.text);
     if (picked === "send") void attachContext(selectionContext(selection));
@@ -158,7 +158,7 @@ export function FilePreviewView({
           <span aria-hidden="true">@</span><span>Mention</span>
         </button>
         <button type="button" className="ghost file-action" title="Open with default app" aria-label="Open" onClick={onOpen}>
-          <ExternalLinkIcon size={15} /><span>Open</span>
+          <ExternalLinkIcon size={16} /><span>Open</span>
         </button>
         {openIn}
         {canEdit ? (
@@ -168,7 +168,7 @@ export function FilePreviewView({
             </button>
           ) : (
             <button type="button" className="ghost file-action" title="Edit file" aria-label="Edit" onClick={onEdit}>
-              <PencilIcon size={15} /><span>Edit</span>
+              <PencilIcon size={16} /><span>Edit</span>
             </button>
           )
         ) : null}

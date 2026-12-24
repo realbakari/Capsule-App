@@ -2,8 +2,30 @@ import { useEffect, useRef, useState } from "react";
 import type { ContentHit } from "@capsule/shared";
 import { searchProjectContents } from "../../lib/bridge";
 import { useWorkspace } from "../../lib/workspace";
-import { FileIcon } from "./icons";
 import { SearchDialog } from "./SearchDialog";
+import "./content-search.css";
+
+/** As many matches as one search returns; a full list has probably been cut. */
+const MATCH_LIMIT = 60;
+
+/** Every place the search text appears in a line, as label indices. */
+export function matchIndices(text: string, query: string): number[] {
+  const needle = query.trim().toLowerCase(), line = text.toLowerCase();
+  // A few letters change length when lowered; their places would not line up.
+  if (!needle || line.length !== text.length) return [];
+  const indices: number[] = [];
+  for (let at = line.indexOf(needle); at >= 0; at = line.indexOf(needle, at + needle.length)) {
+    for (let index = at; index < at + needle.length; index++) indices.push(index);
+  }
+  return indices;
+}
+
+/** Hits gathered under their file, files in the order they were found. */
+export function groupByFile(hits: readonly ContentHit[]): ContentHit[] {
+  const files = new Map<string, ContentHit[]>();
+  for (const hit of hits) files.set(hit.path, [...(files.get(hit.path) ?? []), hit]);
+  return [...files.values()].flat();
+}
 
 export function ContentSearch() {
   const { contentSearch, setContentSearch, projectId, sessionId, project, session, openFile } = useWorkspace();
@@ -44,14 +66,18 @@ export function ContentSearch() {
   if (!contentSearch) return null;
   const empty = !projectId || !folder ? "Open a folder to search its files."
     : query.trim().length < 2 ? "Type at least two characters to search." : "No matches";
-  return <SearchDialog title="Search in files" placeholder="Search in files…" query={query}
+  const files = new Set(hits.map((hit) => hit.path)).size;
+  const summary = hits.length >= MATCH_LIMIT ? `First ${MATCH_LIMIT} matches`
+    : `${hits.length} ${hits.length === 1 ? "match" : "matches"} in ${files} ${files === 1 ? "file" : "files"}`;
+  return <SearchDialog className="content-search" title="Search in files" placeholder="Search in files…" query={query}
     onQueryChange={setQuery} onClose={() => setContentSearch(false)}
-    status={loading ? "Searching…" : undefined} empty={empty}
+    status={loading ? "Searching…" : undefined} empty={empty} summary={summary}
     error={error} onRetry={() => setRetry((value) => value + 1)}
-    items={hits.map((hit) => {
+    items={groupByFile(hits).map((hit) => {
       const location = `${hit.path}:${hit.line}`;
       return {
-        id: location, label: location, detail: hit.text, group: "Matches", icon: <FileIcon size={15} />,
+        id: location, label: hit.text, matches: matchIndices(hit.text, query), meta: String(hit.line), group: hit.path,
+        name: `${hit.path}, line ${hit.line}: ${hit.text}`,
         onSelect: () => openFile(location),
       };
     })} />;

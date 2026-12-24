@@ -9,6 +9,8 @@ import SwiftUI
 struct ConnectionBanner: View {
     @Environment(Workspace.self) private var workspace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showPairing = false
     /// Set once a connection attempt has lasted long enough to mention.
     @State private var connectingShown = false
@@ -18,31 +20,39 @@ struct ConnectionBanner: View {
     var body: some View {
         VStack(spacing: 0) {
             if !workspace.isSample, let content {
-                HStack(spacing: 10) {
-                    Image(systemName: content.symbol)
-                        .foregroundStyle(content.tint)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(content.title).font(.subheadline.weight(.semibold))
-                        if let detail = content.detail {
-                            Text(detail).font(.caption).foregroundStyle(Color.textMuted)
+                // At the largest text sizes the button goes below, so the words keep the full width.
+                let stacked = typeSize.isAccessibilitySize
+                let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+                layout {
+                    HStack(alignment: stacked ? .firstTextBaseline : .center, spacing: 10) {
+                        Image(systemName: content.symbol)
+                            .foregroundStyle(content.tint)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(content.title).font(.subheadline.weight(.semibold))
+                            if let detail = content.detail {
+                                Text(detail).font(.caption).foregroundStyle(Color.textMuted)
+                            }
                         }
+                        Spacer(minLength: 0)
                     }
-                    Spacer(minLength: 8)
                     if let action = content.action {
                         Button(action.title) {
                             switch action.kind {
                             case .retry: Task { await workspace.retryNow() }
                             case .pair: showPairing = true
+                            case .settings: if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                             }
                         }
                         .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        .controlSize(.regular)
+                        .frame(minHeight: 44)
+                        .contentShape(.rect)
                     }
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
-                .background(.regularMaterial, in: .rect(cornerRadius: 14))
+                .background(Color.card, in: .rect(cornerRadius: 14))
                 .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.hairline, lineWidth: 0.5))
                 .padding(.horizontal, WorkspaceLayout.gutter)
                 .padding(.top, 4)
@@ -62,7 +72,7 @@ struct ConnectionBanner: View {
     }
 
     private struct Content {
-        enum Kind { case retry, pair }
+        enum Kind { case retry, pair, settings }
         var symbol: String
         var tint: Color
         var title: LocalizedStringResource
@@ -85,9 +95,18 @@ struct ConnectionBanner: View {
             guard connectingShown else { return nil }
             return Content(symbol: "arrow.triangle.2.circlepath", tint: .secondary,
                            title: attempt > 1 ? "Reconnecting…" : "Connecting…", detail: savedCopy, action: nil)
+        case .waiting where workspace.localNetworkBlocked:
+            return Content(symbol: "network.slash", tint: .attention, title: "Local Network is off",
+                           detail: String(localized: "iOS is keeping Capsule off your local network. Turn on Local Network for Capsule in iOS Settings."),
+                           action: ("Open Settings", .settings))
+        case .untrusted:
+            return Content(symbol: "exclamationmark.shield", tint: .failure, title: "Couldn't verify your computer",
+                           detail: String(localized: "What answered at its address isn't the computer you paired, so nothing was sent. If you reset Capsule there, pair again."),
+                           action: ("Pair again", .pair))
         case .waiting(_, let reason):
-            return Content(symbol: "wifi.exclamationmark", tint: .attention, title: "Offline",
-                           detail: [reason, String(localized: "Retrying automatically."), savedCopy].compactMap { $0 }.joined(separator: " "),
+            return Content(symbol: "wifi.exclamationmark", tint: .attention, title: "Offline. Retrying.",
+                           // Why matters only when retrying can't fix it; Settings has the last problem otherwise.
+                           detail: workspace.activeHost?.baseURL == nil ? reason : savedCopy,
                            action: ("Retry now", .retry))
         case .unauthorized:
             return Content(symbol: "lock.slash", tint: .failure, title: "Pairing ended",
@@ -101,13 +120,17 @@ struct ConnectionBanner: View {
 /// under the navigation bar. What scrolls up then disappears under a plain ground, so
 /// the bar's glass buttons never sit on a stray line of text or a code chip.
 struct CoveredBanner: View {
-    var cover = true
-
     var body: some View {
         VStack(spacing: 0) { ConnectionBanner() }
             .frame(maxWidth: .infinity)
-            .background {
-                if cover { Color.screen.ignoresSafeArea(edges: .top) }
+            .background { Color.screen.ignoresSafeArea(edges: .top) }
+            // Lines fade out as they reach the cover instead of being cut through.
+            .overlay(alignment: .bottom) {
+                LinearGradient(colors: [Color.screen, Color.screen.opacity(0)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 20)
+                    .offset(y: 20)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
     }
 }

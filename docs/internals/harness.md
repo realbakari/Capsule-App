@@ -138,7 +138,11 @@ turn is already open or being admitted, settles that run from the wake's
 outcome, and routes its text, tools and approvals to it as for any turn. While
 the wake runs the session is busy, so a new message waits in the queue.
 
-`conversation_reset` (from `/clear`) reports the context window as empty, and
+`conversation_reset` (from `/clear`) reports the context window as empty. Claude
+then continues under a new session id, which the engine saves in `directSession`
+with `clearedAt`, so a restart resumes the cleared session, not the old one. If
+that session cannot be resumed, only messages since `clearedAt` are replayed.
+
 `compact_boundary` reports its `post_tokens` and emits a `compaction` session
 event (`trigger`, `tokensBefore`); the host relays it as `compaction` activity
 and the engine records a `compaction` run event the transcript draws as a
@@ -428,7 +432,9 @@ replay is ignored while restoring; configuration updates are retained. A
 different folder, harness or launch command cannot reuse the identity.
 
 When restoration fails for any reason other than a sign-in (`AgentAuthRequiredError`
-keeps the identity for a retry after signing in), `spawnHarness` spawns again
+keeps the identity for a retry after signing in; so does the first failure that
+reads as a timeout or a session in use elsewhere, which fails the turn and asks
+for another try), `spawnHarness` spawns again
 without `resume`, on every direct protocol (ACP, Claude, Codex, Muse). The new
 identity replaces the old one, the saved configuration is reapplied, and the
 thread gets `carryOver.replayTranscript`, so the next prompt carries
@@ -774,7 +780,8 @@ and read `authMethods` and `agentCapabilities.auth.logout` from `initialize`.
 `DirectAcpHost.signInOptions` runs an initialize-only handshake in the home
 folder (it shares the four-process discovery limit); `authenticate` and
 `logout` run one request each in a short-lived process, with a five-minute
-limit for browser sign-in. Native presets (Claude Code, Codex, Muse) get no
+limit for browser sign-in. One waits per agent, outside the four slots for quick checks;
+asking again or `agentCancelSignIn` ends the waiting process. Native presets (Claude Code, Codex, Muse) get no
 handshake; their CLI login comes from the preset's `loginHint`
 (`cliLoginArgv`). A terminal method runs the launch executable with its launch
 args and the method's args; main resolves that argv from the options it last
@@ -862,7 +869,7 @@ takes and releases the registrations when the session closes.
 
 | Route / harness | Local command (stdio) | HTTP | How |
 | --- | --- | --- | --- |
-| Direct ACP (Grok, Gemini, other acpx agents, the ACP adapters) | Yes | When `mcpCapabilities.http` is reported | `session/new` and `session/load` `mcpServers`; `cwd` is not part of ACP |
+| Direct ACP (Grok, Gemini, other acpx agents, the ACP adapters) | Yes | When `mcpCapabilities.http` is reported | `session/new` and `session/load` `mcpServers`; `cwd` is not part of ACP, so on macOS and Linux the server is started through `/bin/sh`, which changes folder first (Windows ignores it) |
 | Claude Code, native | Yes | Yes | SDK `mcpServers` |
 | Codex, native | Yes | Yes | `config` overrides on thread start and resume |
 | Muse, native | No | No | Not carried; the protocol has no field for it |

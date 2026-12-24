@@ -52,20 +52,10 @@
   border-top: 1px solid var(--border-color);
 }
 
-/* Use for Plan / Act, in each model picker row. */
-.agent-model-row .model-mode-use {
-  flex: 0 0 auto;
-  align-self: center;
-  padding: 0.2rem 0.4rem;
-  font-size: var(--text-2xs);
-  color: var(--text-faint);
-  opacity: 0;
-}
-.agent-model-row:hover .model-mode-use,
-.agent-model-row:focus-within .model-mode-use,
-.agent-model-row .model-mode-use.is-chosen { opacity: 1; }
-.agent-model-row .model-mode-use.is-chosen { color: var(--text); background: var(--bg-hover); box-shadow: inset 0 0 0 1px var(--border-strong); }
-.agent-model-row .model-mode-use:focus-visible { opacity: 1; outline: var(--ring-width) solid var(--ring); outline-offset: -2px; }
+/* Which modes a model is saved for, on its row; the control for the chosen model sits under the list. */
+.model-mode-mark { flex: none; padding: 0 0.3rem; color: var(--text-muted); font-size: var(--text-2xs); }
+.agent-model-modes { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem; padding: 0.4rem 0.65rem; border-top: 1px solid var(--border-color); font-size: var(--text-xs); }
+.agent-model-modes .chip[aria-pressed="true"] { color: var(--text); background: var(--bg-hover); box-shadow: inset 0 0 0 1px var(--border-strong); }
 .agent-model-row .model-favorite:disabled { opacity: 0.5; cursor: default; }
 
 /* Settings › Agents › Plan mode. */

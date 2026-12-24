@@ -20,7 +20,8 @@ reply.
 Opening or closing something in the conversation, such as **Worked for**, a
 tool's details, **Show full message**, or **Turn details**, keeps what you
 clicked where it was and stops following new messages, so the details you
-opened are not pushed out of view. **Scroll to end**, or scrolling back down
+opened are not pushed out of view. The button that goes back says what has
+arrived since you left: **New reply** or **Failed**. **Scroll to end**, or scrolling back down
 to the newest messages, follows them again.
 
 `Page Up` and `Page Down` in the message box page through the conversation,
@@ -39,7 +40,8 @@ Task lists reflect the agent's latest plan, including a cleared plan. After a
 turn ends, tasks it did not finish are labelled **Incomplete**, not **Running**.
 A finished turn keeps the plan it ended with under its prompt: each step marked
 done, in progress or waiting, with how many were done. While a turn runs, the
-task list above the message box is the live view instead.
+task list above the message box is the live view instead. Its one line names the
+current step; select it to see the whole list.
 
 Capsule keeps an unfinished draft for each conversation on this Mac. Switching
 projects or conversations and returning later restores its prompt and selected
@@ -63,8 +65,8 @@ the filename remains visible with **Image preview unavailable**. Other files
 keep their compact name and size. Read-only paired viewers can see these
 previews without getting write access.
 
-Hover a message you sent for **Copy** and **Continue in a new conversation**,
-which opens a fresh thread in the same project with that prompt ready to
+Hover a message you sent for **Copy**, **Edit from here** and **Turn actions**.
+That menu has **Continue in a new conversation**, which opens a fresh thread in the same project with that prompt ready to
 edit and send. A run of tool calls in a reply folds into one line that says
 what the agent did, such as "Read 6 files, ran 2 commands (1 failed), edited
 3 files". A file read twice counts once, and a failure is always named next to
@@ -207,8 +209,8 @@ Open the model control for one panel in three columns:
   run to see why, such as a missing sign-in. **…** lists every agent and your
   profiles.
 - **Models** in the middle, with a search field. Each row is the model's name;
-  the current one has a check. Point at a row to star it or save it for Plan or
-  Act. `⌘1` to `⌘9` pick the first nine rows while the panel is open. **Show
+  the current one has a check. Point at a row to star it. Under the list, **Use
+  … for** saves the current model for Plan or Act. `⌘1` to `⌘9` pick the first nine rows while the panel is open. **Show
   more** reveals models the agent marks as legacy; search always looks at all
   of them.
 - **Reasoning** on the right, headed by the current model: the effort levels
@@ -360,7 +362,8 @@ Hover the chip to see how a plan turn is held to planning:
 
 When a plan turn finishes, **Act on this plan** switches to Act and asks the
 agent to implement the plan above. **Keep planning** stays in Plan and returns
-you to the prompt. Both appear under the latest plan and in the task list.
+you to the prompt. Both appear in the task list above the
+message box, or under the plan when it has no task list.
 
 In the model control, point at a model's row and press **Plan** or **Act** to
 save it for that mode. Switching mode then switches to that model too. Saved choices are listed,
@@ -380,14 +383,24 @@ again**.
 
 ## Answer a request
 
-An approval or question stays above the message box while you read earlier
-messages. Collapse the card to make room for your draft. Expand it to answer.
-When several requests arrive, the arrows beside the count move between them.
-You can answer them in any order without losing an unfinished answer.
+An approval or question appears at the end of the conversation, after what the
+agent has done so far. When several requests wait, each has its own card, oldest
+first, and a late one goes last so the cards never move under your pointer. If
+you have scrolled up, the button that returns you to the end says **Approval
+needed** or **Question waiting**. A card ignores clicks for a moment after it
+appears, so a double click never answers a request you have not read. An
+unfinished answer is kept if you look at another conversation, and picking a
+choice keeps what you typed: click it to answer with it instead.
 
-**Approve once** and **Deny** apply only to the request on screen. Open
-**More approval options** for **Deny and reply** or to review a longer
-permission. Press Escape to close the options without choosing one.
+A card starts with what will happen, such as "Run `npm test` in weather-app", then
+says which agent asks and why. A card turns red when the request deletes files,
+runs as administrator, discards Git work, sends work out or writes outside the
+project, and says which. Capsule recognizes common cases, not every one, so read
+a card without a warning too.
+
+**Approve once** and **Deny** apply only to that card. The **···** button beside
+them (**More options**) holds wider permissions and **Deny and reply**. Press
+Escape to close it without choosing one.
 If the answer fails, the card shows the error and lets you retry.
 
 ## Read activity accurately
@@ -457,9 +470,9 @@ removable chips before you send and as openable attachments in the timeline.
 An attachment-only message is allowed.
 
 On the direct route, compatible agents receive image bytes as native image
-prompts and other files as embedded text or binary resources, including PDFs.
-The agent must advertise the matching support; otherwise the turn reports what
-could not be sent. Direct delivery reads at most 2 MiB per file and about 3 MiB
+prompts and other files as embedded text or binary resources. Which files work
+depends on the agent: Claude Code reads PDFs, Codex does not, and an agent that
+cannot take a file reports what could not be sent. Direct delivery reads at most 2 MiB per file and about 3 MiB
 combined with prompt text, with a final 4 MiB encoded-message limit. Choose smaller
 files if that limit is exceeded. Files are rechecked when read, so a missing,
 changed-to-special-file or oversized attachment cannot silently become a path-only
@@ -476,9 +489,13 @@ neutral, then turns amber and red as the context fills. Its card says so and off
 conversation** beside **Compact conversation**: compact to keep going on the
 same task, start fresh for something unrelated. `/compact` compacts at any time.
 
-The empty composer reads "Ask anything". Type @ for files, $ for skills or / for commands. While a
-turn is running it says what sending does instead: "Queue a follow-up" or, when
-the next message will steer the turn, "Steer this turn".
+A new conversation's message box reads "Describe the work, in a line or a page",
+and one you have already started reads "What’s next?". While a turn is running it
+asks what your message would do: "What should happen after this?" when it will
+wait its turn, or "What should change now?" when it will steer the running one.
+
+Beside attach, **@** mentions a file and **/** opens commands and skills. Typing
+@, $ or / in the message does the same.
 
 While a turn is running, Send stays as long as there is something in the
 prompt, and queues or steers that message: its arrow becomes a clock when the
@@ -516,7 +533,7 @@ the context you asked for.
 for message times, and whether **Tool calls** start folded to one line or
 listed in full.
 
-**Settings › General › Confirmations**: deleting a conversation asks first
+**Settings › General › Conversations**: deleting a conversation asks first
 unless you turn that off; archiving can ask first too (off by default, since
 Archive offers Undo). Deleting a project always asks.
 
@@ -529,14 +546,15 @@ never cancels work by accident. `⌘.` stops the turn from anywhere.
 One turn runs in a thread at a time, but you do not have to wait to send the
 next message. A prompt sent while a turn is running joins a queue above the
 composer and goes out, in order, as soon as the thread is free. Each queued
-follow-up can be edited, moved up or down, removed, or, on routes that can
+follow-up can be edited, moved up or down when there is more than one, removed, or, on routes that can
 steer, sent into the running turn with **Steer** (a message with files or a
 skill waits for its turn instead). Editing opens the message in the composer
 in its place in line: the composer says **Editing queued message**, the send
 button becomes **Update queued message**, and **Cancel** or Esc puts back
 whatever you were writing before. If the message goes out before you save,
 your edit stays in the composer as a new message and the earlier draft is kept
-in Stash.
+in Stash. Opening another conversation, editing another queued message, or
+removing the one you are editing also keeps your edit in Stash. A message sent while the agent is still starting joins the queue too.
 
 When a turn is stopped, fails or hits a usage limit, the queue waits instead of
 sending the next message on its own, and says why ("Paused after the turn was
@@ -544,13 +562,18 @@ stopped." or "…failed."). Sending a message yourself lets the queue continue
 after that turn; **Resume queue** lets it go now, and **Send now** on a row
 sends that message first. Automations and channel messages never let a paused
 queue go. A scheduled resume after a usage limit still goes at its time, ahead
-of the waiting messages, which stay paused.
+of the waiting messages, which stay paused. It is dropped if you have sent
+something else in the meantime.
 The queue belongs to its conversation, holds up to twenty messages, and
 survives a restart. Queued messages go out when their conversation is free
 even if you have switched to another one or closed the window. While the
 thread cannot send, for example while the Gateway is disconnected or the
 agent needs a login, the next message waits at the front of the queue and the
-queue says why ("On hold: …"); it is tried again every thirty seconds. A
+queue says why ("On hold: …"); it is tried again every thirty seconds. If it
+keeps being refused, or a try leaves a failed turn in the conversation, the
+queue pauses with the reason instead of sending the same message again. An
+archived conversation sends nothing until you restore it. If Capsule quits
+during a turn, the messages behind it wait for you too. A
 paired device that can only read sees the queue without its controls. Press
 `↑` in an empty prompt to recall what you asked before, and `↓` to come back.
 In a recalled prompt of several lines, the arrows move through its lines and
@@ -690,8 +713,7 @@ speech recognition to (a development copy, not the installed app) says to
 dictate from the installed app instead. Dictation uses your system language when the Mac can
 recognize it on device, and US English otherwise.
 
-Switching to another conversation stops dictation. The companion and the
-composer share the microphone, so one waits while the other is listening.
+Switching to another conversation stops dictation.
 
 A paired browser cannot dictate: its microphone button explains that dictation
 runs on the Mac. On Windows and Linux the button explains that dictation is not
@@ -709,16 +731,15 @@ have a draft, choose **Stash draft** first. Restoring moves the message,
 attachments, and skill back into the composer without sending anything.
 
 The stash holds the 20 most recent drafts on this device. If the list is
-full, saving a new draft with the shortcut drops the oldest. To free a slot
-yourself, use the trash button and confirm **Delete**. Prompts marked
+full, Capsule asks you to free a slot instead of dropping the oldest. To free one, use the trash button and confirm **Delete**. Prompts marked
 **Until the app closes** are temporary.
 
 ## Thread agents
 
 Open **Agents** from the inspector’s launcher or **Show thread agents** in the
-command palette. It shows the primary agent for this thread’s latest turn and
-any structured delegated tasks reported by the runtime, in stable order. Use
-**Turn** to inspect an earlier loaded turn, then choose **Latest turn** to return.
+command palette. It lists the delegated tasks the agent reported for this
+thread’s latest turn, in stable order. Use **Turn** to inspect an earlier loaded
+turn, which also shows the agent that ran it, then choose **Latest turn** to return.
 Historical activity is read only when selected; loading failures offer **Retry**.
 
 This is not a complete roster of the agent’s internal subagents. Some harnesses

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
 import {
   coreShare,
@@ -6,7 +7,6 @@ import {
   formatCpu,
   formatUptime,
   hostConcern,
-  idleLabel,
   processLabel,
   sortByCost,
   sparklinePath,
@@ -47,14 +47,23 @@ export function ProcessMonitor() {
         setHost(hostNext);
         setError(null);
       } catch (caught) {
-        if (!cancelled) setError(caught instanceof Error ? caught.message : String(caught));
+        if (!cancelled) setError(formatUserError(caught));
       }
     }
-    void read();
-    const id = window.setInterval(() => void read(), REFRESH_MS);
+    /* Main keeps sampling, so nothing is missed while the window is hidden. */
+    let timer: number | undefined;
+    const follow = () => {
+      window.clearInterval(timer);
+      if (document.hidden) return;
+      void read();
+      timer = window.setInterval(() => void read(), REFRESH_MS);
+    };
+    follow();
+    document.addEventListener("visibilitychange", follow);
     return () => {
       cancelled = true;
-      window.clearInterval(id);
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", follow);
     };
   }, [api]);
 
@@ -83,9 +92,6 @@ export function ProcessMonitor() {
           </span>
           <span>
             <span className="usage-cell-label">Thermal</span> {host.thermalState}
-          </span>
-          <span>
-            <span className="usage-cell-label">Session</span> {idleLabel(host)}
           </span>
         </div>
       )}
@@ -182,10 +188,6 @@ export function ProcessMonitor() {
               </tbody>
             </table>
           </details>
-
-          <p className="muted process-sampled">
-            Sampled {new Date(sample.sampledAt).toLocaleTimeString()}
-          </p>
         </>
       )}
     </div>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
 
 interface ToolStatus {
@@ -22,15 +23,19 @@ export function SourceControlTools() {
   const { api } = useWorkspace();
   const [tools, setTools] = useState<ToolStatus[] | null>(null);
   const [checking, setChecking] = useState(false);
+  const [error, setError] = useState<string>();
   const [nonce, setNonce] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     setChecking(true);
+    setError(undefined);
     void (async () => {
       try {
         const next = (await api.sourceControlTools()) as ToolStatus[];
         if (!cancelled) setTools(next);
+      } catch (caught) {
+        if (!cancelled) setError(formatUserError(caught));
       } finally {
         if (!cancelled) setChecking(false);
       }
@@ -54,7 +59,8 @@ export function SourceControlTools() {
         </button>
       </div>
 
-      {!tools && <p className="muted">Checking…</p>}
+      {error && <p className="commands-card-error" role="alert">Couldn’t check the tools. {error}</p>}
+      {!tools && !error && <p className="muted">Looking for Git and GitHub CLI.</p>}
 
       {tools?.map((tool) => (
         <div className="tool-row" key={tool.id}>

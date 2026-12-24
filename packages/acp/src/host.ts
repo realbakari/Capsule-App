@@ -137,6 +137,10 @@ export class DirectAcpHost {
   private counter = 0;
   private closing?: Promise<void>;
   private readonly discoveries = new Set<DirectAgentSession>();
+  /** Sign-ins waiting on a browser, one per agent. A wait of minutes must not use up the slots for quick checks. */
+  private readonly signIns = new Map<HarnessId, DirectAcpSession>();
+  /** Sign-ins given up on whose process is still going down; quitting waits for them too. */
+  private readonly endingSignIns = new Set<DirectAcpSession>();
 
   /** A bounded, prompt-free handshake; never creates a Capsule conversation. */
   async discover(harnessId: HarnessId, cwd: string, model?: string, legacyAcp = false): Promise<HarnessDiscovery> {
@@ -188,7 +192,38 @@ export class DirectAcpHost {
   }
 
   async authenticate(harnessId: HarnessId, methodId: string): Promise<void> {
-    await this.withSignInSession(this.requireSignInLaunch(harnessId), (session) => session.authenticate(methodId));
+    const launch = this.requireSignInLaunch(harnessId);
+    if (this.closing) throw new Error("The agent host is shutting down.");
+    const session = new DirectAcpSession({ ...launch, cwd: homedir(), timeoutMs: 15_000 });
+    // Asking again means the earlier browser page was given up on.
+    const earlier = this.signIns.get(harnessId);
+    this.signIns.set(harnessId, session);
+    try {
+      await this.endSignIn(earlier);
+      // Cancelled, replaced or quit while the earlier one was ending.
+      if (this.closing || this.signIns.get(harnessId) !== session) throw new Error("Sign-in was cancelled.");
+      await session.handshake();
+      await session.authenticate(methodId);
+    } catch (error) {
+      throw this.signIns.get(harnessId) === session ? error : new Error("Sign-in was cancelled.");
+    } finally {
+      if (this.signIns.get(harnessId) === session) this.signIns.delete(harnessId);
+      await this.endSignIn(session);
+    }
+  }
+
+  /** End a sign-in still waiting on its browser, and the process behind it. */
+  async cancelSignIn(harnessId: HarnessId): Promise<void> {
+    const session = this.signIns.get(harnessId);
+    this.signIns.delete(harnessId);
+    await this.endSignIn(session);
+  }
+
+  private async endSignIn(session: DirectAcpSession | undefined): Promise<void> {
+    if (!session) return;
+    this.endingSignIns.add(session);
+    await session.close();
+    this.endingSignIns.delete(session);
   }
 
   async logout(harnessId: HarnessId): Promise<void> {
@@ -212,7 +247,7 @@ export class DirectAcpHost {
     if (this.closing) throw new Error("The agent host is shutting down.");
     if (this.discoveries.size >= 4) throw new Error("Another agent check is running. Try again shortly.");
     const session = new DirectAcpSession({ ...launch, cwd: homedir(), timeoutMs: 15_000 });
-    // Tracked with discoveries so quitting Capsule stops a sign-in still waiting on a browser.
+    // Tracked with discoveries so quitting Capsule stops it.
     this.discoveries.add(session);
     try {
       await session.handshake();
@@ -221,6 +256,8 @@ export class DirectAcpHost {
   }
 
   isRunning(key: string): boolean { return this.sessions.get(key)?.running === true; }
+  /** The agent's own id for this conversation; it changes when the agent clears it. */
+  sessionId(key: string): string | undefined { return this.sessions.get(key)?.sessionId; }
   capabilities(key: string) { return this.sessions.get(key)?.reportedCapabilities; }
 
   /** Snapshot only: never spawns a session or asks a provider for fresh data. */
@@ -424,7 +461,7 @@ export class DirectAcpHost {
 
   private async closeOwnedSessions(): Promise<void> {
     const keys = [...this.sessions.keys()];
-    const results = await Promise.allSettled([...keys.map((key) => this.closeAcp(key)), ...[...this.discoveries].map(async (session) => {
+    const results = await Promise.allSettled([...keys.map((key) => this.closeAcp(key)), ...[...this.signIns.keys()].map((id) => this.cancelSignIn(id)), ...[...this.endingSignIns].map((session) => this.endSignIn(session)), ...[...this.discoveries].map(async (session) => {
       await session.close(); this.discoveries.delete(session);
     })]);
     const failures = results.filter((result) => result.status === "rejected");

@@ -1,0 +1,31 @@
+/* The empty panel: a short centred list, one row per surface. */
+.panel-launcher-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  width: 100%;
+  max-width: 20rem;
+}
+.panel-launcher-row {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  width: 100%;
+  min-height: 2rem;
+  padding: 0 0.5rem;
+  border: 0;
+  border-radius: var(--control-radius);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-ui);
+  text-align: left;
+  cursor: pointer;
+}
+.panel-launcher-row > svg { flex-shrink: 0; color: var(--text-muted); }
+.panel-launcher-row:hover:not(:disabled) { background: var(--bg-hover); }
+.panel-launcher-row:hover:not(:disabled) > svg { color: var(--text); }
+.panel-launcher-row:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); }
+.panel-launcher-row:disabled { color: var(--text-muted); cursor: default; }
+.panel-launcher-name { flex: 1 0 auto; }
+.panel-launcher-reason { min-width: 0; color: var(--text-muted); font-size: var(--text-xs); text-align: right; }

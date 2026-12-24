@@ -4,7 +4,7 @@ import { shortcutLabel } from "../../lib/keybindings";
 import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
 import { HeaderPopover } from "../shell/HeaderPopover";
-import { ChevronDownIcon, ExternalLinkIcon, PlusIcon, SettingsIcon, StarIcon } from "../shell/icons";
+import { ChevronDownIcon, ExternalLinkIcon, PlusIcon, SettingsIcon, StarIcon, TerminalIcon } from "../shell/icons";
 import { useOpenIn, useOpenInCatalog } from "./useOpenIn";
 import "./open-in.css";
 
@@ -24,12 +24,14 @@ export function AppIcon({ app }: { app: Pick<OpenInApp, "icon" | "name"> }) {
  * The list of apps, as a menu: arrow keys move, Enter opens, typing a letter
  * jumps to the app that starts with it. Choosing an app makes it the favourite.
  */
-function OpenInPicker({ anchor, target, what, state, onClose }: {
+function OpenInPicker({ anchor, target, what, state, onTerminal, onClose }: {
   anchor: RefObject<HTMLDivElement | null>;
   target: OpenInTarget;
   /** "folder" or "file", for the empty state and labels. */
   what: "folder" | "file";
   state: ReturnType<typeof useOpenInCatalog>;
+  /** Opens the folder in the system's terminal app; offered for folders only. */
+  onTerminal?: () => void;
   onClose: () => void;
 }) {
   const { api, setView, setSettingsTab, setNotice } = useWorkspace();
@@ -109,6 +111,12 @@ function OpenInPicker({ anchor, target, what, state, onClose }: {
           </p>
         ) : null}
         <div className="open-in-footer">
+          {onTerminal ? (
+            <button type="button" role="menuitem" className="open-in-item" data-name="Terminal" onClick={() => { onClose(); onTerminal(); }}>
+              <span className="open-in-icon open-in-icon-glyph" aria-hidden><TerminalIcon size={14} /></span>
+              <span className="open-in-name">Open in Terminal</span>
+            </button>
+          ) : null}
           <button type="button" role="menuitem" className="open-in-item" data-name="Add app" disabled={adding} onClick={() => void add()}>
             <span className="open-in-icon open-in-icon-glyph" aria-hidden><PlusIcon size={13} /></span>
             <span className="open-in-name">{adding ? "Choosing an app…" : "Add app…"}</span>
@@ -127,13 +135,15 @@ function OpenInPicker({ anchor, target, what, state, onClose }: {
  * A split button: the favourite on the left, the list on the right. With no
  * favourite yet, the whole control opens the list.
  */
-export function OpenInControl({ target, what, variant, startOpen }: {
+export function OpenInControl({ target, what, variant, startOpen, onTerminal }: {
   target: OpenInTarget | undefined;
   what: "folder" | "file";
   /** `row` sits in Conversation details; `bar` sits in a surface's header. */
   variant: "row" | "bar";
   /** Mounted by the shortcut when there is no favourite yet: show the list straight away. */
   startOpen?: boolean;
+  /** Adds Open in Terminal to the list. */
+  onTerminal?: () => void;
 }) {
   const { api } = useWorkspace();
   const anchor = useRef<HTMLDivElement>(null);
@@ -174,7 +184,7 @@ export function OpenInControl({ target, what, variant, startOpen }: {
           <ChevronDownIcon size={12} />
         </button>
       ) : null}
-      {open ? <OpenInPicker anchor={anchor} target={target} what={what} state={state} onClose={() => setOpen(false)} /> : null}
+      {open ? <OpenInPicker anchor={anchor} target={target} what={what} state={state} onTerminal={onTerminal} onClose={() => setOpen(false)} /> : null}
     </div>
   );
 }

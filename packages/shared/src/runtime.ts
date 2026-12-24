@@ -186,6 +186,7 @@ export const SETTINGS_SECTION_KEYS: Record<string, ReadonlyArray<keyof CapsuleSe
     "confirmDelete",
     "confirmArchive",
     "followUpBehavior",
+    "followAgent",
     "launchAtLogin",
     "composerSendKey",
     "showMenuBarExtra",
@@ -209,7 +210,6 @@ export const SETTINGS_SECTION_KEYS: Record<string, ReadonlyArray<keyof CapsuleSe
   appearance: [
     "timeFormat",
     "toolCallDisplay",
-    "followAgent",
     "appearanceTheme",
     "appearanceLight",
     "appearanceDark",

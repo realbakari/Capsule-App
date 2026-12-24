@@ -38,9 +38,10 @@ export function BackdropCard() {
       setError("Changing the backdrop is available in the desktop app.");
       return;
     }
+    const sent = draft;
     void writeTheme((current) => ({ ...current, backdrop: change(current.backdrop ?? {}) }))
       .catch((reason: unknown) => setError(formatUserError(reason)))
-      .finally(() => setDraft(undefined));
+      .finally(() => setDraft((current) => current === sent ? undefined : current));
   };
   const pick = (tile: Tile) => {
     previewBackdropScene(undefined);
@@ -75,6 +76,7 @@ export function BackdropCard() {
     <div className="card backdrop-card">
       <h3>Backdrop</h3>
       <p className="muted">Drawn behind the conversation, under the transcript and composer. Capsule veils it when text would be hard to read.</p>
+      <div className="appearance-panel">
       <div className="backdrop-tiles" role="radiogroup" aria-label="Backdrop" onMouseLeave={() => previewBackdropScene(undefined)}>
         {TILES.map((tile) => (
           <button
@@ -112,7 +114,7 @@ export function BackdropCard() {
         {view?.imageUrl && (
           <label className="backdrop-slider">
             <span>Fit</span>
-            <select className="field-select" value={view.fit} onChange={(event) => write((backdrop) => ({ ...backdrop, fit: event.target.value as BackdropFit }))}>
+            <select className="field-select" aria-label="Backdrop fit" value={view.fit} onChange={(event) => write((backdrop) => ({ ...backdrop, fit: event.target.value as BackdropFit }))}>
               <option value="cover">Fill</option>
               <option value="contain">Fit</option>
               <option value="tile">Tile</option>
@@ -127,8 +129,9 @@ export function BackdropCard() {
         }}>Choose image…</button>
         <button type="button" className="ghost" disabled={!desktop || !own} onClick={() => write(() => undefined)}>Reset</button>
       </div>
-      <p className="muted theme-note">Images show on this computer only. A paired device shows scenes.</p>
+      <p className="theme-note">Images show on this computer only. A paired device shows scenes.</p>
       {error && <p className="theme-message is-error" role="alert">{error}</p>}
+      </div>
     </div>
   );
 }

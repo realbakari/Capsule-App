@@ -49,8 +49,16 @@ describe("storeRow", () => {
   });
 
   it("reports a failure and offers a retry only when there is something to install", () => {
-    expect(storeRow(offer("npm"), { harnessId: "claude", phase: "failed", error: "Checksum mismatch" })).toEqual({ kind: "failed", error: "Checksum mismatch", canRetry: true });
-    expect(storeRow(undefined, { harnessId: "claude", phase: "failed", error: "Not implemented" })).toEqual({ kind: "failed", error: "Not implemented", canRetry: false });
+    expect(storeRow(offer("npm"), { harnessId: "claude", phase: "failed", error: "Checksum mismatch" })).toEqual({ kind: "failed", error: "Checksum mismatch", canRetry: true, operation: "install" });
+    expect(storeRow(undefined, { harnessId: "claude", phase: "failed", error: "Not implemented" })).toEqual({ kind: "failed", error: "Not implemented", canRetry: false, operation: "install" });
+  });
+
+  it("offers to repeat a removal or an update only while there is a copy to act on", () => {
+    const failed = { harnessId: "claude", phase: "failed", error: "In use" } as const;
+    const installed: AgentStoreEntry = { harnessId: "claude", installed: { version: "2.1.0", kind: "npm", installedAt: "2026-11-01T00:00:00Z" } } as AgentStoreEntry;
+    expect(storeRow(installed, failed, "uninstall")).toMatchObject({ canRetry: true, operation: "uninstall" });
+    expect(storeRow(offer("npm"), failed, "uninstall")).toMatchObject({ canRetry: false });
+    expect(storeRow(offer("npm"), failed, "update")).toMatchObject({ canRetry: false, operation: "update" });
   });
 
   it("shows nothing for an agent the store does not carry", () => {

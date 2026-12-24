@@ -50,8 +50,9 @@ struct DiffView: View {
     private var ordered: [TurnDiff.File] { FolderGrouping(diff?.files ?? [], path: \.path).files }
 
     private var comments: Binding<[ReviewComment]> {
-        Binding(get: { threadID.flatMap { workspace.reviewComments[$0] } ?? [] },
-                set: { if let threadID { workspace.reviewComments[threadID] = $0.isEmpty ? nil : $0 } })
+        let key = threadID.map { ReviewScope(threadID: $0, runID: runID) }
+        return Binding(get: { key.flatMap { workspace.reviewComments[$0] } ?? [] },
+                       set: { if let key { workspace.reviewComments[key] = $0.isEmpty ? nil : $0 } })
     }
 
     private var actions: ChangeActions {
@@ -80,6 +81,7 @@ struct DiffView: View {
                     }
                 }
         }
+        .environment(\.fileAsked, FileAsked { if let close { close() } else { dismiss() } })
         .task(id: scope) { await load() }
         .onChange(of: marks) { _, marks in marks.save() }
     }
@@ -118,11 +120,11 @@ struct DiffView: View {
     }
 
     @ToolbarContentBuilder private var listToolbar: some ToolbarContent {
-        ToolbarItem(placement: .confirmationAction) {
-            Button("Done") { if let close { close() } else { dismiss() } }.keyboardShortcut(.cancelAction)
+        ToolbarItem(placement: .cancellationAction) {
+            Button(role: .close) { if let close { close() } else { dismiss() } }.keyboardShortcut(.cancelAction)
         }
         if scope != .workingTree, let files = diff?.files, !files.isEmpty {
-            ToolbarItem(placement: .topBarLeading) {
+            ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Toggle("Hide viewed files", systemImage: "eye.slash", isOn: $hideViewed)
                     Divider()
@@ -141,7 +143,7 @@ struct DiffView: View {
         if scope == .workingTree, let projectID {
             GitChangesView(projectID: projectID, threadID: threadID)
         } else if let error {
-            ContentUnavailableView("Couldn't load changes", systemImage: "exclamationmark.triangle", description: Text(error))
+            LoadFailure(title: "Couldn't load changes", error: error) { Task { await load() } }
         } else if let diff {
             if diff.available == false {
                 ContentUnavailableView("Changes aren't available", systemImage: "clock.arrow.circlepath",
@@ -162,7 +164,10 @@ struct DiffView: View {
         diff = nil
         error = nil
         do {
-            diff = try await workspace.turnDiffSummary(runID: runID)
+            let loaded = try await workspace.turnDiffSummary(runID: runID)
+            // Another turn was picked while this one loaded; its answer isn't this screen's.
+            guard scope == .turn(runID) else { return }
+            diff = loaded
             #if DEBUG
             if !DebugLaunch.diffFileShown, let file = UserDefaults.standard.string(forKey: "CapsuleDiffFile"),
                let match = diff?.files.first(where: { $0.path.hasSuffix(file) }) {
@@ -171,6 +176,7 @@ struct DiffView: View {
             }
             #endif
         } catch {
+            guard scope == .turn(runID) else { return }
             self.error = error.localizedDescription
         }
     }
@@ -264,6 +270,7 @@ private struct ChangesList: View {
                 Section {
                     ForEach(group.files) { file in
                         ChangeListRow(file: file, actions: actions)
+                            .listRowBackground(Color.card)
                     }
                 } header: {
                     if showFolders { FolderHeader(folder: group.folder.isEmpty ? String(localized: "Top level") : group.folder) }
@@ -448,13 +455,15 @@ private struct FileHeaderBar: View {
                 Label("Viewed", systemImage: viewed ? "checkmark.square.fill" : "square")
                     .labelStyle(.titleAndIcon)
                     .foregroundStyle(viewed ? Color.textPrimary : Color.textSecondary)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .accessibilityAddTraits(.isToggle)
             .accessibilityValue(viewed ? Text("On") : Text("Off"))
         }
         .font(.footnote.weight(.medium))
         .padding(.horizontal, 16)
-        .padding(.vertical, 8)
         .background(.bar)
         .overlay(alignment: .bottom) { Rectangle().fill(Color.hairline).frame(height: 0.5) }
     }
@@ -475,13 +484,14 @@ private struct TurnFilePatch: View {
     var body: some View {
         Group {
             if let error {
-                ContentUnavailableView("Couldn't load this file", systemImage: "exclamationmark.triangle", description: Text(error))
+                LoadFailure(title: "Couldn't load this file", error: error) { Task { self.error = nil; await load() } }
             } else if let file {
                 if file.isBinary {
                     ContentUnavailableView("Binary file", systemImage: "doc", description: Text("Binary changes can't be shown as text."))
                 } else if file.lines.isEmpty {
-                    ContentUnavailableView(ignoreWhitespace ? "Only whitespace changed" : "No line changes", systemImage: "doc.text",
-                                           description: ignoreWhitespace ? Text("Turn off Hide whitespace changes to see them.") : Text("Only the file's mode or name changed."))
+                    ContentUnavailableView(truncated ? "Too big to show here" : ignoreWhitespace ? "Only whitespace changed" : "No line changes", systemImage: "doc.text",
+                                           description: truncated ? Text("This file's change is on your computer.")
+                                               : ignoreWhitespace ? Text("Turn off Hide whitespace changes to see them.") : Text("Only the file's mode or name changed, or the file is empty."))
                 } else {
                     PatchLines(file: file, truncated: truncated, ask: ask, notes: notes)
                 }
@@ -501,6 +511,23 @@ private struct TurnFilePatch: View {
             file = parsed.files.first ?? UnifiedDiff.FilePatch(path: path, lines: [], added: 0, removed: 0, isBinary: false)
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+}
+
+/// Something didn't load: why, and a way to ask again.
+struct LoadFailure: View {
+    let title: LocalizedStringKey
+    let error: String
+    let retry: () -> Void
+
+    var body: some View {
+        ContentUnavailableView {
+            Label(title, systemImage: "exclamationmark.triangle")
+        } description: {
+            Text(error)
+        } actions: {
+            Button("Try again", action: retry).buttonStyle(.bordered)
         }
     }
 }
@@ -566,6 +593,8 @@ private struct CommentsBar: View {
                           systemImage: "text.bubble")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(Color.textSecondary)
+                        .frame(minHeight: 44)
+                        .contentShape(.rect)
                 }
                 Spacer(minLength: 8)
                 Button("Add to message") { actions.sendComments() }

@@ -1,0 +1,9 @@
+/* Search in files: the path heads its matches, and each row is the line of code. */
+.content-search .search-dialog-section {
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.content-search .search-dialog-item .search-dialog-icon { display: none; }
+.content-search .search-dialog-copy > span { font-family: var(--mono); font-size: var(--text-xs); }

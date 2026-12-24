@@ -44,7 +44,7 @@ it("runs an automation into a new unread Inbox thread, sending its command throu
   expect(f.engine.getConfigDiagnostics().runs.at(-1)).toMatchObject({ kind: "automation", label: "Say hello", outcome: "completed" });
   const unread = () => isThreadUnread(f.engine.listSessions(inbox.id).find((session) => session.id === thread.id)!, f.engine.listRuns(thread.id).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0]);
   expect(unread()).toBe(true);
-  f.engine.markSessionRead(thread.id);
+  f.engine.triageSession(thread.id, { kind: "viewed" });
   expect(unread()).toBe(false);
 });
 

@@ -14,7 +14,7 @@ might be Claude Code with full access in its own worktree.
 - Bind a key to `profile:reviewer` in `keybindings.json`.
 - Give a command `profile: reviewer` in its frontmatter. When that command
   starts a conversation, the profile applies first.
-- From a paired device with conversation control, start a thread from a
+- From a paired device with conversation control, start a conversation from a
   profile. It stays supervised and in the project's checkout, whatever the
   profile asks for.
 
@@ -68,7 +68,7 @@ agent reads rather than a rule Capsule enforces.
 
 The agent, model, permission and workspace apply on either route. Effort and
 a coding agent's own mode are set on direct conversations, where the agent
-reports those controls; a Gateway thread has neither, and the turn's
+reports those controls; a Gateway conversation has neither, and the turn's
 activity says that it was not applied. A profile's MCP servers reach direct
 conversations only.
 

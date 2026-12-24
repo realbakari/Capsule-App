@@ -120,13 +120,13 @@ export function SimulatorAnnotator({ frame, onAdd, onCopy, onCancel }: {
         onPointerCancel={() => { drawing.current = undefined; setStrokes((current) => [...current]); }}
       />
       <div className="simulator-toolbar simulator-annotate-bar" role="toolbar" aria-label="Annotate the screenshot">
-        <button type="button" className="preview-chrome-btn" title="Undo (⌘Z)" aria-label="Undo" disabled={strokes.length === 0 || busy} onClick={() => setStrokes((current) => current.slice(0, -1))}><UndoIcon size={15} /></button>
-        <button type="button" className="preview-chrome-btn" title="Clear the marks" aria-label="Clear the marks" disabled={strokes.length === 0 || busy} onClick={() => setStrokes([])}><TrashIcon size={15} /></button>
+        <button type="button" className="preview-chrome-btn" title="Undo (⌘Z)" aria-label="Undo" disabled={strokes.length === 0 || busy} onClick={() => setStrokes((current) => current.slice(0, -1))}><UndoIcon size={16} /></button>
+        <button type="button" className="preview-chrome-btn" title="Clear the marks" aria-label="Clear the marks" disabled={strokes.length === 0 || busy} onClick={() => setStrokes([])}><TrashIcon size={16} /></button>
         <span className="simulator-toolbar-sep" />
-        <button type="button" className="preview-chrome-btn" title="Copy the marked-up screenshot" aria-label="Copy the marked-up screenshot" disabled={busy} onClick={() => void finish(onCopy)}><CopyIcon size={15} /></button>
+        <button type="button" className="preview-chrome-btn" title="Copy the marked-up screenshot" aria-label="Copy the marked-up screenshot" disabled={busy} onClick={() => void finish(onCopy)}><CopyIcon size={16} /></button>
         <button type="button" className="simulator-annotate-add" disabled={busy} onClick={() => void finish(onAdd)}><PlusIcon size={14} />Add to message</button>
         <span className="simulator-toolbar-sep" />
-        <button type="button" className="preview-chrome-btn" title="Stop annotating (Esc)" aria-label="Stop annotating" disabled={busy} onClick={onCancel}><XIcon size={15} /></button>
+        <button type="button" className="preview-chrome-btn" title="Stop annotating (Esc)" aria-label="Stop annotating" disabled={busy} onClick={onCancel}><XIcon size={16} /></button>
       </div>
     </>
   );

@@ -294,7 +294,6 @@ export function createDemoBridge(): CapsuleApi {
     getFollowUps: () => ok({ queue: [] }),
     commandsList: () => ok({ commands: [], problems: [], sources: {} }),
     forkBranches: () => ok([]),
-    runRatings: () => ok({}),
     listSkills: () => ok([]),
     listArtifacts: () => ok([]),
     listApprovals: () => ok([]),

@@ -6,6 +6,7 @@ import { approvalCarrier, approvalPreset, type HarnessPermissionProfile } from "
 import { TurnModeChip } from "./TurnModeChip";
 import "./plan-mode.css";
 import { PlanHandoff } from "./PlanHandoff";
+import { pastesAsText } from "../../lib/paste-kind";
 import { CYCLE_FAVORITE_MODEL_EVENT, latestPlanRun } from "../../lib/turn-mode";
 import { useHarnessDiscovery } from "../../lib/harness-discovery";
 import { AgentControl } from "../harness/AgentControl";
@@ -109,6 +110,9 @@ function slashCommands(input: {
   ];
 }
 
+/** Pointer clicks on the primary button are ignored this long after it changes between Send and Stop. */
+const SWAP_SETTLE_MS = 500;
+
 /** How soon after an Escape that closed something another Escape is still read as dismissing. */
 const ESCAPE_SETTLE_MS = 600;
 
@@ -203,6 +207,7 @@ export function Composer({
   const [template, setTemplate] = useState<PromptTemplate>();
   const resolver = useContextResolver();
   const [pickerQuery, setPickerQuery] = useState("");
+  const [searchingFiles, setSearchingFiles] = useState(false);
   const [fileState, setFileState] = useState("Searching files…");
   const [picking, setPicking] = useState(false);
   const selectionScope = JSON.stringify([projectId, session?.id, draft]);
@@ -222,11 +227,18 @@ export function Composer({
     }
     setPendingSelection(undefined);
   }, [pendingSelection, selectionScope, contextPicker, template, stashOpen]);
+  const draftNow = useRef(draft);
+  draftNow.current = draft;
+  const setAsideNow = useRef(workspace.setAsideDraft);
+  setAsideNow.current = workspace.setAsideDraft;
+  const setNoticeNow = useRef(workspace.setNotice);
+  setNoticeNow.current = workspace.setNotice;
   /* A key bound to `command:<name>` puts the command in the draft, as picking it from the `/` menu does. */
   useEffect(() => {
     const insert = (event: Event) => {
       const text = (event as CustomEvent<{ text?: string }>).detail?.text;
       if (!text) return;
+      if (draftNow.current.trim() !== text.trim() && setAsideNow.current()) setNoticeNow.current("What you were writing is in Stash.");
       setDraft(text);
       setPendingSelection({ scope: JSON.stringify([projectId, session?.id, text]), position: text.length });
     };
@@ -341,14 +353,17 @@ export function Composer({
 
   useEffect(() => {
     setFiles([]);
+    setSearchingFiles(false);
     if (!menuOpen || searchKind !== "file") return;
     if (!projectId || !folderPath) { setFileState("Attach a project folder to search its files."); return; }
     let cancelled = false;
     setFileState("Searching files…");
+    setSearchingFiles(true);
     const timer = window.setTimeout(() => {
       void searchProjectFiles(projectId, searchQuery, folderPath)
         .then((entries) => { if (!cancelled) { setFiles(entries); setFileState("No matching files."); } })
-        .catch(() => { if (!cancelled) setFileState("File search failed. Change the query or reopen to retry."); });
+        .catch(() => { if (!cancelled) setFileState("File search failed. Change the query or reopen to retry."); })
+        .finally(() => { if (!cancelled) setSearchingFiles(false); });
     }, 120);
     return () => { cancelled = true; window.clearTimeout(timer); };
   }, [folderPath, projectId, searchKind, searchQuery, menuOpen]);
@@ -468,8 +483,9 @@ export function Composer({
 
   useEffect(() => {
     setMenuIndex(0);
-    setMenuDismissed(false);
   }, [searchKind, searchQuery]);
+  /* A closed menu stays closed while the same word is typed; the next `/`, `@` or `$` opens it again. */
+  useEffect(() => { setMenuDismissed(false); }, [searchKind, trigger?.start]);
 
   const [expanding, setExpanding] = useState(false);
   /*
@@ -530,6 +546,8 @@ export function Composer({
     if (picking) return;
     setPicking(true);
     try {
+      // /new opens another conversation, so its own text goes first or it stays behind as this one's draft.
+      if (trigger?.kind === "slash" && item.id === "new") editDraft(trigger.start, caret, "");
       await item.run?.();
       if (selectionScopeRef.current !== selectionScope) return;
       const position = !picker && trigger ? trigger.start + (item.insert?.length ?? 0) : caret;
@@ -582,7 +600,8 @@ export function Composer({
   const sendOnEnter = settings?.composerSendKey !== "cmd-enter";
   const selectedHarness = harnesses.find((item) => item.id === agentId);
   const setupNotice = session?.paused ? undefined : agentSetupNotice(selectedHarness, sendBlockReason);
-  const bang = parseBangCommand(draft);
+  /* A queued message open for editing is text for the agent, whatever it starts with. */
+  const bang = workspace.queuedEdit ? undefined : parseBangCommand(draft);
   const taskEvents = useMemo(() => activeRun ? (events ?? []).filter((event) => event.runId === activeRun.id) : events ?? [], [events, activeRun?.id]);
   const tasks = useMemo(() => tasksFromRunEvents(taskEvents), [taskEvents]);
   const planTasks = !activeRun && Boolean(latestPlanRun(runs, session?.id));
@@ -649,11 +668,12 @@ export function Composer({
 
   /* Send stays Send while a turn runs; an empty draft is what turns it into Stop. */
   const hasContent = Boolean(draft.trim()) || attachments.length > 0 || Boolean(skillId);
-  const running = Boolean(activeRun);
+  /* A message sent while the agent is still starting queues behind the first one. */
+  const running = Boolean(activeRun) || (workspace.turnStarting && hasContent);
   /* Whether this draft could go into the running turn at all; the setting picks between that and the queue. */
   const canSteerDraft = attachments.length === 0 && !skillId
     && canSteerTurn({ harness: harnesses.find((item) => item.id === session?.harnessId), session, status: harnessStatus, desktop: api.isDesktop !== false });
-  const steerTurn = settings?.followUpBehavior === "steer" && canSteerDraft;
+  const steerTurn = settings?.followUpBehavior === "steer" && canSteerDraft && Boolean(activeRun);
   const resolvingContext = resolver.pending.filter((item) => !item.error);
   const contextWait = resolvingContext.length
     ? `Wait for ${resolvingContext.map((item) => item.kind === "command" ? `!${item.label}` : `@${item.kind}`).join(", ")} to finish attaching before sending.`
@@ -667,6 +687,11 @@ export function Composer({
     hasContent, bang: Boolean(bang), steer: steerTurn });
   const otherKeys = shortcutLabel("composer-other-action", workspace.keyBindings);
   /* The follow-up the primary button would not send: queue instead of steer, or steer instead of queue. */
+  /* Send and Stop share one place, so the second half of a double click would stop the turn the first half started. */
+  const stopShown = !queuedEdit && primary.kind === "stop";
+  const swap = useRef({ stopShown, at: -Infinity });
+  if (swap.current.stopShown !== stopShown) swap.current = { stopShown, at: performance.now() };
+  const justSwapped = (event: { detail: number }) => event.detail > 0 && performance.now() - swap.current.at < SWAP_SETTLE_MS;
   const keyActions = useRef<Record<string, () => void>>({});
   keyActions.current = {
     "composer-other-action": () => {
@@ -746,7 +771,7 @@ export function Composer({
           }
           const hasImage = Array.from(data.items).some((item) =>
             item.type.startsWith("image/"),
-          );
+          ) && !pastesAsText(data.getData("text/plain"));
           if (!hasImage) {
             const text = data.getData("text/plain");
             const bytes = new TextEncoder().encode(text).length;
@@ -791,10 +816,15 @@ export function Composer({
           if (!Array.from(event.dataTransfer.types).includes("Files")) return;
           event.preventDefault();
           try {
+          // A folder cannot be attached, and one among files would have the whole drop refused.
+          const folders = new Set(Array.from(event.dataTransfer.items).filter((item) => item.kind === "file")
+            .flatMap((item, index) => item.webkitGetAsEntry?.()?.isDirectory ? [index] : []));
           const paths = Array.from(event.dataTransfer.files)
+            .filter((_, index) => !folders.has(index))
             .map((file) => api.getPathForFile(file))
             .filter((filePath): filePath is string => Boolean(filePath));
           if (paths.length > 0) void attachFiles(paths);
+          if (folders.size) workspace.setNotice(`Folders can’t be attached${paths.length ? ", so only the files were added" : ""}. Type @ to mention a folder in this project.`);
           } catch (error) { workspace.setNotice(formatUserError(error)); }
         }}
       >
@@ -850,7 +880,7 @@ export function Composer({
           enterKeyHint={returnSends ? "send" : "enter"}
           aria-controls={!picker && menuOpen ? menuId : undefined}
           aria-activedescendant={!picker && items[menuIndex] ? `${menuId}-${menuIndex}` : undefined}
-          placeholder={readOnlyViewer ? "Read only on this device" : composerPlaceholder({ running, steer: steerTurn })}
+          placeholder={readOnlyViewer ? "Read only on this device" : composerPlaceholder({ running, steer: steerTurn, started: !newThread })}
           onChange={(event) => {
             setDraft(event.target.value);
             setCaret(event.target.selectionStart);
@@ -875,17 +905,18 @@ export function Composer({
             }
             if (event.key === "Escape" && stashOpen) { event.preventDefault(); setStashOpen(false); return; }
             if (items.length > 0) {
-              if (event.key === "ArrowDown") {
+              // With Shift these keep their own meaning: select text, or switch Plan.
+              if (event.key === "ArrowDown" && !event.shiftKey) {
                 event.preventDefault();
                 setMenuIndex((current) => Math.min(items.length - 1, current + 1));
                 return;
               }
-              if (event.key === "ArrowUp") {
+              if (event.key === "ArrowUp" && !event.shiftKey) {
                 event.preventDefault();
                 setMenuIndex((current) => Math.max(0, current - 1));
                 return;
               }
-              if (event.key === "Tab") {
+              if (event.key === "Tab" && !event.shiftKey) {
                 event.preventDefault();
                 if (items[menuIndex]) applyItem(items[menuIndex]);
                 return;
@@ -897,6 +928,11 @@ export function Composer({
                   return;
                 }
               }
+            }
+            /* Enter while an @ search is still looking is meant for the list about to show, not for sending the half-typed name. */
+            if (event.key === "Enter" && searchingFiles && menuOpen && !event.metaKey && !event.ctrlKey && !event.shiftKey && returnSends) {
+              event.preventDefault();
+              return;
             }
             if (event.key === "Tab" && event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && !readOnlyViewer) {
               event.preventDefault();
@@ -1060,6 +1096,10 @@ export function Composer({
             <button className="icon-btn composer-attach" title="Attach files" aria-label="Attach files" onClick={() => void pickAttachments()}>
               <PaperclipIcon size={14} />
             </button>
+            {/* The keys that open the menus, as buttons, so nobody has to know them first. */}
+            {!readOnlyViewer && ([["@", "Mention a file"], ["/", "Commands and skills"]] as const).map(([key, label]) => <button key={key} type="button"
+              className="icon-btn composer-key" title={`${label} · type ${key}`} aria-label={label} disabled={dictation.active}
+              onClick={() => { setMenuDismissed(false); editDraft(caret, caret, `${!caret || /(?:^|\s)$/.test(draft.slice(0, caret)) && (key === "@" || draft[caret - 1] === "\n") ? "" : key === "@" ? " " : "\n"}${key}`); }}>{key}</button>)}
             {promptStashes.length > 0 && !readOnlyViewer && <button type="button" className="icon-btn stash-trigger"
               aria-haspopup="dialog" aria-expanded={stashOpen} aria-label={`Open stash, ${promptStashes.length} saved`}
               title="Stashed prompts" disabled={dictation.active}
@@ -1101,10 +1141,10 @@ export function Composer({
                 fraction={contextUsage.fraction}
                 tone={contextLevel}
                 size={22}
-                onCompact={compactCommand ? () => void runAgentCommand(compactCommand) : undefined}
+                onCompact={compactCommand && !readOnlyViewer ? () => void runAgentCommand(compactCommand) : undefined}
                 onFresh={() => void createTask()}
                 onHandoff={session && !handoff.disabledReason ? () => handoff.openHandoff(session.id) : undefined}
-                compactUnavailable={compactCommand ? undefined : harnessLive ? "This agent does not offer a compact command." : "Start an agent conversation first."}
+                compactUnavailable={readOnlyViewer ? "This device can only read." : compactCommand ? undefined : harnessLive ? "This agent does not offer a compact command." : "Start an agent conversation first."}
                 idleMinutes={idleMinutes}
               />
             )}
@@ -1115,14 +1155,14 @@ export function Composer({
                 <CheckIcon size={14} />
               </button>
             ) : primary.kind === "stop" ? (
-              <button className="send-btn stop" disabled={readOnlyViewer || primary.stopping} title={readOnlyViewer ? "This device can only read." : primary.stopping ? "Stopping. Waiting for the agent to finish its current step." : "Stop (Esc)"} aria-label={primary.stopping ? "Stopping" : "Stop"} onClick={() => void stopRun()}>
+              <button className="send-btn stop" disabled={readOnlyViewer || primary.stopping} title={readOnlyViewer ? "This device can only read." : primary.stopping ? "Stopping. Waiting for the agent to finish its current step." : "Stop (Esc)"} aria-label={primary.stopping ? "Stopping" : "Stop"} onClick={(event) => { if (!justSwapped(event)) void stopRun(); }}>
                 <StopIcon size={16} />
               </button>
             ) : (
               <button
                 className="send-btn"
                 aria-label={runOn.active && primary.kind === "send" ? `Run on ${runOn.picks.length} agents` : PRIMARY_ACTION_LABELS[primary.kind]}
-                disabled={busy || picking || expanding || dictation.active || runOn.starting || !hasContent
+                disabled={(busy && !running) || picking || expanding || dictation.active || runOn.starting || !hasContent
                   || (primary.kind !== "run-command" && Boolean(contextWait))
                   || (primary.kind === "queue" || primary.kind === "steer" ? readOnlyViewer : primary.kind !== "run-command" && !runOn.active && Boolean(sendBlockReason))}
                 title={
@@ -1133,7 +1173,7 @@ export function Composer({
                     : runOn.active ? `Send to ${runOn.picks.length} agents, each in its own worktree`
                     : sendBlockReason || (returnSends ? "Send · Enter · ⌘⇧Enter sends and starts another conversation" : "Send · ⌘Enter · ⌘⇧Enter sends and starts another conversation")
                 }
-                onClick={() => { if (bang) runBang(bang); else void submit(); }}
+                onClick={(event) => { if (justSwapped(event)) return; if (bang) runBang(bang); else void submit(); }}
               >
                 {primary.kind === "run-command" ? <TerminalIcon size={14} /> : primary.kind === "queue" ? <ClockIcon size={14} /> : <ArrowUpIcon size={14} />}
               </button>

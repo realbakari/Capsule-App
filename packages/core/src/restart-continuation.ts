@@ -1,7 +1,7 @@
 import type { FollowUpPrompt, MessageAttachment, Run, Session } from "@capsule/shared";
 
 export interface InterruptedTurn {
-  run: Pick<Run, "id" | "sessionId" | "prompt" | "createdAt">;
+  run: Pick<Run, "id" | "sessionId" | "prompt" | "createdAt" | "skillId">;
   /** Who was carrying the turn when the app quit, read before the keys were cleared. */
   route: "direct" | "gateway" | "local";
 }
@@ -25,21 +25,26 @@ export function continuationsAfterRestart(
   sessions: readonly Pick<Session, "id" | "state">[],
   attachmentsFor: (runId: string) => MessageAttachment[],
   now = Date.now(),
-): Array<{ sessionId: string; prompt: FollowUpPrompt }> {
+): Array<{ sessionId: string; runId: string; prompt: FollowUpPrompt }> {
   const active = new Set(sessions.filter((session) => session.state === "active").map((session) => session.id));
   const latest = new Map<string, InterruptedTurn>();
   for (const turn of turns) {
     const previous = latest.get(turn.run.sessionId);
     if (!previous || turn.run.createdAt > previous.run.createdAt) latest.set(turn.run.sessionId, turn);
   }
-  const out: Array<{ sessionId: string; prompt: FollowUpPrompt }> = [];
+  const out: Array<{ sessionId: string; runId: string; prompt: FollowUpPrompt }> = [];
   for (const [sessionId, turn] of latest) {
     if (turn.route === "gateway" || !active.has(sessionId)) continue;
     if (now - Date.parse(turn.run.createdAt) > CONTINUE_WITHIN_MS) continue;
     const original = turn.run.prompt.trim();
+    // Already a continuation: whatever ended Capsule twice in this turn may do so again.
+    if (original.includes(RESTART_PREAMBLE)) continue;
+    // A command is only recognised at the start of a message, so there the note follows it.
+    const parts = original.startsWith("/") ? [original, RESTART_PREAMBLE] : [RESTART_PREAMBLE, original];
     out.push({
       sessionId,
-      prompt: { content: original ? `${RESTART_PREAMBLE}\n\n${original}` : RESTART_PREAMBLE, attachments: attachmentsFor(turn.run.id) },
+      runId: turn.run.id,
+      prompt: { content: parts.filter(Boolean).join("\n\n"), attachments: attachmentsFor(turn.run.id), ...(turn.run.skillId ? { skillId: turn.run.skillId } : {}) },
     });
   }
   return out;

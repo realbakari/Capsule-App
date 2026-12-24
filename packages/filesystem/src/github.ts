@@ -146,13 +146,18 @@ export function createPullRequestArgs(input: {
   return args;
 }
 
-export function mergePullRequestArgs(method: PrMergeMethod, auto: boolean, target: string): string[] {
+/** `headCommit` ties the merge to the commit that was reviewed: GitHub refuses once the branch has moved. */
+export function mergePullRequestArgs(method: PrMergeMethod, auto: boolean, target: string, headCommit?: string): string[] {
   if (!/^https:\/\/[^/]+\/[^/]+\/[^/]+\/pull\/\d+$/.test(target)) throw new Error("Select a pull request before merging.");
   const args = ["pr", "merge", target];
   if (method === "squash") args.push("--squash");
   else if (method === "rebase") args.push("--rebase");
   else args.push("--merge");
   if (auto) args.push("--auto");
+  if (headCommit) {
+    if (!/^[a-f0-9]{40}$/i.test(headCommit)) throw new Error("Refresh the pull request before merging.");
+    args.push("--match-head-commit", headCommit);
+  }
   return args;
 }
 
@@ -173,20 +178,10 @@ function checkRollup(
   value: unknown,
 ): GitPullRequest["checks"] {
   if (!Array.isArray(value) || value.length === 0) return "none";
-  const states = value.map((item) =>
-    String((item as { state?: string; conclusion?: string; }).state ?? (item as { conclusion?: string; }).conclusion ?? "")
-      .toUpperCase(),
-  );
-  if (states.some((state) => state === "FAILURE" || state === "FAILED" || state === "ERROR")) {
-    return "failure";
-  }
-  if (states.some((state) => state === "PENDING" || state === "QUEUED" || state === "IN_PROGRESS")) {
-    return "pending";
-  }
-  if (states.every((state) => state === "SUCCESS" || state === "SKIPPED" || state === "NEUTRAL")) {
-    return "success";
-  }
-  return "pending";
+  const states = value.map((item) => checkState((item ?? {}) as Record<string, unknown>));
+  if (states.includes("failure")) return "failure";
+  // A cancelled run neither passed nor failed: someone still has to decide.
+  return states.includes("pending") || states.includes("cancelled") ? "pending" : "success";
 }
 
 /*
@@ -216,6 +211,7 @@ function checkState(item: Record<string, unknown>): GitPullRequestCheck["state"]
       return "cancelled";
     case "PENDING":
     case "EXPECTED":
+    case "STALE":
     case "QUEUED":
     case "IN_PROGRESS":
       return "pending";
@@ -641,6 +637,7 @@ export function parsePullRequestDetail(
       ...(diffUnavailable ? { diffUnavailable } : {}),
       author: actorName(row.author),
       headRefName: typeof row.headRefName === "string" ? row.headRefName : undefined,
+      ...(typeof row.headRefOid === "string" ? { headCommit: row.headRefOid } : {}),
       baseRefName: typeof row.baseRefName === "string" ? row.baseRefName : undefined,
       mergedAt: typeof row.mergedAt === "string" ? row.mergedAt : undefined,
       closedAt: typeof row.closedAt === "string" ? row.closedAt : undefined,
@@ -661,6 +658,27 @@ export function parsePullRequestDetail(
   }
 }
 
+export function parseInlineComments(raw: string): GitPullRequestActivity[] {
+  let rows: unknown;
+  try { rows = JSON.parse(raw); } catch { return []; }
+  if (!Array.isArray(rows)) return [];
+  return rows.flatMap((value): GitPullRequestActivity[] => {
+    if (!value || typeof value !== "object") return [];
+    const item = value as Record<string, unknown>;
+    if (typeof item.id !== "number" || typeof item.body !== "string") return [];
+    // No line means the code it was about has changed since.
+    return [{
+      id: `inline-${item.id}`,
+      kind: "comment",
+      author: actorName(item.user),
+      body: item.body,
+      createdAt: typeof item.created_at === "string" ? item.created_at : undefined,
+      ...(typeof item.path === "string" ? { path: item.path } : {}),
+      ...(typeof item.line === "number" ? { line: item.line } : {}),
+    }];
+  });
+}
+
 export async function readPullRequestDetail(
   cwd: string,
   number: number,
@@ -670,20 +688,24 @@ export async function readPullRequestDetail(
     "number", "url", "title", "body", "isDraft", "state", "mergeStateStatus",
     "reviewDecision", "statusCheckRollup", "author", "headRefName", "baseRefName", "createdAt", "updatedAt",
     "additions", "deletions", "changedFiles", "labels", "reviewRequests", "comments", "reviews",
-    "commits", "files", "mergedAt", "closedAt",
+    "commits", "files", "mergedAt", "closedAt", "headRefOid",
   ].join(",");
   /*
    * Both at once. They are independent requests to GitHub, and running them
    * one after the other made opening a pull request cost the sum of the two —
    * about 2.2s here — where it need only cost the slower.
    */
-  const [detail, patch] = await Promise.all([
+  const [detail, patch, inline] = await Promise.all([
     readGhJson(["pr", "view", String(number), "--json", fields], cwd, parsePullRequestDetail, runAsync, 20_000),
     runAsync("gh", ["pr", "diff", String(number), "--color=never"], cwd, 20_000),
+    runAsync("gh", ["api", `repos/{owner}/{repo}/pulls/${number}/comments?per_page=100&sort=created&direction=desc`, "--method", "GET"], cwd, 20_000),
   ]);
   if (!detail.value) throw new Error(listFailureReason(detail.error));
   const parsed = {
     ...detail.value,
+    // `gh pr view` leaves out comments made on lines of the diff.
+    activity: [...detail.value.activity, ...(inline.ok ? parseInlineComments(inline.stdout) : [])]
+      .sort((left, right) => (left.createdAt ?? "").localeCompare(right.createdAt ?? "")),
     diff: patch.ok ? patch.stdout : "",
     ...(!patch.ok ? { diffUnavailable: diffFailureReason(patch.stderr) } : {}),
   };
@@ -740,7 +762,7 @@ export async function viewPullRequest(cwd: string, branch?: string): Promise<Git
       "view",
       ...(branch ? [branch] : []),
       "--json",
-      "number,url,title,isDraft,state,mergeStateStatus,reviewDecision,statusCheckRollup",
+      "number,url,title,isDraft,state,mergeStateStatus,reviewDecision,statusCheckRollup,headRefOid",
     ],
     cwd,
     parseCurrentPullRequest,
@@ -763,6 +785,7 @@ function parseCurrentPullRequest(raw: string): GitPullRequest | undefined {
       mergeStateStatus?: string;
       reviewDecision?: string;
       statusCheckRollup?: unknown;
+      headRefOid?: unknown;
     };
     if (!parsed.number || !parsed.url) return undefined;
     const checks = checkRollup(parsed.statusCheckRollup);
@@ -770,9 +793,8 @@ function parseCurrentPullRequest(raw: string): GitPullRequest | undefined {
       Array.isArray(parsed.statusCheckRollup)
         ? parsed.statusCheckRollup
           .map((item) => {
-            const row = item as { name?: string; state?: string; conclusion?: string; };
-            const state = String(row.state ?? row.conclusion ?? "");
-            return /fail|error/i.test(state) ? row.name ?? state : undefined;
+            const row = (item ?? {}) as { name?: string; context?: string; state?: string; conclusion?: string; };
+            return checkState(row) === "failure" ? row.name ?? row.context ?? row.state ?? row.conclusion : undefined;
           })
           .filter((name): name is string => Boolean(name))
           .join(", ")
@@ -787,6 +809,7 @@ function parseCurrentPullRequest(raw: string): GitPullRequest | undefined {
       reviewDecision: parsed.reviewDecision || undefined,
       checks,
       checksSummary: failed || undefined,
+      ...(typeof parsed.headRefOid === "string" ? { headCommit: parsed.headRefOid } : {}),
     };
   } catch {
     return undefined;
@@ -914,10 +937,11 @@ export async function mergePullRequest(
   method: PrMergeMethod,
   auto: boolean,
   target: string,
+  headCommit?: string,
 ): Promise<{ ok: boolean; detail: string; }> {
   return inRepository(cwd, async () => {
 
-    const args = mergePullRequestArgs(method, auto, target);
+    const args = mergePullRequestArgs(method, auto, target, headCommit);
     const current = await viewPullRequest(cwd);
     if (!current || current.url !== target || current.state !== "OPEN") {
       return { ok: false, detail: "The current branch no longer matches the selected open pull request. Refresh and review it before merging." };

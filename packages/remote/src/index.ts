@@ -15,7 +15,7 @@ export {
   type RemoteTransport,
 } from "./pairing.js";
 export {
-  lanAddress,
+  lanAddresses,
   resolveStaticFile,
   startRemoteServer,
   type RemoteServerHandle,

@@ -83,7 +83,8 @@ export function StashPanel({ hasDraft, onDismiss, onRestore }: {
           {detail && <small title={detail}>{detail}</small>}
         </button>
         {deleting === entry.id ? <>
-          <button type="button" className="ghost" onClick={() => { setDeleting(undefined); input.current?.focus(); }}>Cancel</button>
+          {/* Takes the focus of the button it replaced; the safe choice comes first. */}
+          <button type="button" className="ghost" autoFocus onClick={() => { setDeleting(undefined); input.current?.focus(); }}>Cancel</button>
           <button type="button" className="ghost" onClick={() => {
             deletePromptStash(entry.id);
             setDeleting(undefined);

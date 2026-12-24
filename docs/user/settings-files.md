@@ -65,7 +65,10 @@ In a project, what Capsule sends with each message follows the project's
 files from the next message: output detail, sandbox, web access, and commit
 and pull request guidance. A new conversation in the project starts from the
 project's defaults too: its permission mode and workspace, and its agent and
-mode when a project file names them. Diff layout, folded tool calls and
+mode when a project file names them. So do branch names, merge method, drafts,
+pull request watching and auto-merge. Until you trust a project, its files can
+only make those and the sandbox stricter than your own settings, never looser.
+Diff layout, folded tool calls and
 reasoning follow the project you are looking at.
 
 ## In the Settings screen
@@ -88,11 +91,12 @@ still be found by its old name.
   `settings.local.json`. Settings a project cannot set always save to your own
   file, and say so when you point at them. While saving to You, a setting that
   the open project's files change is marked **project overrides**.
-- **Open settings.json** at the top of a section opens the file Settings is
+- **Open settings.json** in a section's **···** menu opens the file Settings is
   saving to, creating it if it does not exist yet.
 - Type `@modified` in the settings search to list every setting a file sets.
   Words after it narrow the list, such as `@modified diff`.
-- **Restore defaults** removes that section's settings from your user file.
+- **Restore defaults**, in the menu at the top of a section, removes that section's settings from your user file. In
+  Appearance that includes your theme, its colours and the status line.
   Values a project's files set still apply in that project.
 
 On a paired phone or browser you can see each setting and the file that set
@@ -139,10 +143,10 @@ by `edit(**/.env*)`.
 Rules see the request as the agent describes it, and only when the agent
 asks. An agent in a mode that never asks reaches no rule.
 
-On the desktop, open **More approval options** on an approval card.
+On the desktop, open **More options** on an approval card.
 **Allow for this conversation** applies to the current thread when supported.
 When a request can be matched by a rule, review the exact pattern before
-choosing **In this project, only me** or **Everywhere**. Either choice saves
+choosing **Always allow in this project** or **Always allow in every project**. Either choice saves
 the rule and approves the current request once. A project rule requires an
 open, trusted project. Safe mode turns off saving rules.
 **Settings → Agents → Permission rules** lists every rule with its file,
@@ -178,8 +182,9 @@ every project or only the ones you name. Settings → Tools (MCP) lists them.
 - `projects` lists folders, with `~` for your home folder and `*` or `**`
   for any name. The server reaches only conversations in a matching project.
 - `"enabled": false` turns a server off without deleting it.
-- `cwd` sets the folder the server starts in for **Test**. Agents that start
-  servers themselves start them where they choose.
+- `cwd` sets the folder a local command starts in. **Test**, Codex, and Claude
+  Code on macOS and Linux use it. Claude Code on Windows and other agents
+  start the server in a folder of their own choosing.
 
 In Settings → Tools (MCP), each server shows where its definition lives and
 whether the next conversation gets it. **Test** starts the server, or
@@ -243,6 +248,8 @@ For your own format, name a command instead:
 - Only your own settings file, or a [plugin](./plugins.md) you installed,
   can set a command. A project's file can choose `items`, but not a command.
   Your own `statusLine` replaces a plugin's.
+- When the open project's file sets the status line, Settings shows it but
+  does not change it.
 
 A narrow window shows the first line only; hover it for the rest. A paired
 device shows the same line as the desktop, and cannot run the command.
@@ -259,17 +266,16 @@ settings folder.
 Capsule sends both, labelled as standing instructions and not as your
 words, before your first message in a conversation, with any agent and on
 either route. They are advice the agent reads, not a mode Capsule can
-enforce. The older **Output detail** setting still works, and a style
-replaces it. Capsule cannot tell when an agent compacts its context, so the
+enforce. An older `outputDetail` value in your file still works until you
+choose a style. Capsule cannot tell when an agent compacts its context, so the
 instructions are not sent again after that. A [profile](./profiles.md) can
 choose its own style.
 
 ## What a project can set
 
 Some settings are yours alone, and Capsule ignores them in a project file:
-remote access, Open with entries, other tools' command folders, plugins, a
-status line command, HTTP hooks, MCP servers that start a local command, and
-personal instructions. A project can still list MCP servers by URL.
+remote access, other tools' command folders, plugins, a status line command,
+HTTP hooks, MCP servers that start a local command, and personal instructions. A project can still list MCP servers by URL.
 
 ## Trusting a project
 
@@ -341,8 +347,7 @@ files you are about to fix. Edit them in your own editor, then choose
 ## From the command palette
 
 The palette (⌘K) has the settings files too: **Open user settings**, **Open
-project settings**, **Open project local settings**, **Open hooks
-settings**, **Open keybindings file**, **MCP servers**, **Status line**,
+project settings**, **Open project local settings**, **Open keybindings file**, **MCP servers**, **Status line**,
 **Automations**, **Run automation** for each automation, **New conversation
 with** each profile, **Reload customizations**, **Trust this project** or **Revoke trust
 for this project**, **Restart without customizations** or **Restart

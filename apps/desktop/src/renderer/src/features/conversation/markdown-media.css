@@ -67,7 +67,7 @@
   white-space: pre-wrap;
 }
 .md-math-source--block { display: block; margin: 0.8em 0; }
-.md-math-source[title] { text-decoration: underline dotted var(--warn); text-underline-offset: 0.2em; }
+.md-math-source[title] { text-decoration: underline dotted hsl(var(--warn)); text-underline-offset: 0.2em; }
 
 /* Images */
 .md-image {

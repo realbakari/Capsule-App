@@ -344,8 +344,8 @@ describe("board cards on disk", () => {
   });
 });
 
-describe("best-of-N groups and ratings on disk", () => {
-  it("keeps a thread's group through turn updates, the kept candidate, and ratings across a restart", () => {
+describe("best-of-N groups on disk", () => {
+  it("keeps a thread's group through turn updates, the kept candidate, and rows an earlier build rated, across a restart", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "capsule-db-groups-"));
     const file = path.join(dir, "capsule.sqlite");
     const first = new CapsuleDatabase(file);
@@ -359,18 +359,19 @@ describe("best-of-N groups and ratings on disk", () => {
     repos.updateSession({ ...repos.getSession("a")!, groupId: undefined, title: "Renamed" });
     repos.insertThreadGroup({ id: "grp1", projectId: "p", kind: "best-of-n", prompt: "Fix it", candidates: [{ sessionId: "a", harnessId: "codex", model: "" }], createdAt: "2026-11-01T00:00:00.000Z" });
     repos.setThreadGroupWinner("grp1", "a", "2026-11-01T01:00:00.000Z");
-    repos.setRunRating({ runId: "r1", sessionId: "a", harnessId: "codex", model: "", value: 1, createdAt: "x" });
-    repos.setRunRating({ runId: "r1", sessionId: "a", harnessId: "codex", model: "", value: -1, createdAt: "y" });
+    // Replies could once be rated. Nothing reads that table now, and a store that has rows in it opens as before.
+    first.sqlite.exec("INSERT INTO run_ratings (run_id, session_id, harness_id, model, value, created_at) VALUES ('r1', 'a', 'codex', '', -1, 'x')");
     first.close();
 
-    const reopened = new CapsuleRepositories(new CapsuleDatabase(file));
+    const second = new CapsuleDatabase(file);
+    const reopened = new CapsuleRepositories(second);
     expect(reopened.getSession("a")).toMatchObject({ groupId: "grp1", title: "Renamed" });
     expect(reopened.getThreadGroup("grp1")).toMatchObject({ winnerSessionId: "a", candidates: [{ sessionId: "a", harnessId: "codex", model: "" }] });
-    expect(reopened.listRunRatings("a")).toEqual([expect.objectContaining({ runId: "r1", value: -1 })]);
+    expect(second.sqlite.prepare("SELECT run_id, value FROM run_ratings").all()).toEqual([{ run_id: "r1", value: -1 }]);
     reopened.setThreadGroupWinner("grp1", undefined, undefined);
-    reopened.clearRunRating("r1");
     expect(reopened.getThreadGroup("grp1")?.winnerSessionId).toBeUndefined();
-    expect(reopened.listRunRatings()).toEqual([]);
+    reopened.deleteSession("a");
+    expect(reopened.getSession("a")).toBeUndefined();
   });
 });
 

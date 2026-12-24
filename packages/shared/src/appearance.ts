@@ -14,8 +14,8 @@ export interface AppearancePalette {
 
 export const DEFAULT_LIGHT_PALETTE: AppearancePalette = {
   accent: "#1A1A18",
-  background: "#FFFFFF",
-  foreground: "#1A1C1F",
+  background: "#F8F7F4",
+  foreground: "#1F1E1C",
   contrast: 45,
   translucentSidebar: true,
   uiFont: "system",
@@ -24,13 +24,19 @@ export const DEFAULT_LIGHT_PALETTE: AppearancePalette = {
 
 export const DEFAULT_DARK_PALETTE: AppearancePalette = {
   accent: "#F3F3EE",
-  background: "#181818",
-  foreground: "#F5F5F5",
+  background: "#1A1917",
+  foreground: "#F1EEE7",
   contrast: 45,
   translucentSidebar: true,
   uiFont: "system",
   codeFont: "sf-mono",
 };
+
+/* Earlier defaults. Settings store the whole palette, so one nobody changed would otherwise stay on them for good. */
+const RETIRED_DEFAULTS = [
+  { background: "#FFFFFF", foreground: "#1A1C1F" },
+  { background: "#0A0A0A", foreground: "#F5F5F5" },
+];
 
 const UI_FONTS: AppearanceUiFont[] = ["system", "rounded", "serif"];
 const CODE_FONTS: AppearanceCodeFont[] = ["sf-mono", "menlo", "jetbrains"];
@@ -54,7 +60,9 @@ export function normalizeAppearancePalette(
   input: Partial<AppearancePalette> | undefined,
   fallback: AppearancePalette,
 ): AppearancePalette {
-  const raw = input ?? {};
+  const given = input ?? {};
+  const retired = RETIRED_DEFAULTS.some((old) => old.background === given.background && old.foreground === given.foreground);
+  const raw = retired ? { ...given, background: fallback.background, foreground: fallback.foreground } : given;
   return {
     accent: normalizeHexColor(raw.accent, fallback.accent),
     background: normalizeHexColor(raw.background, fallback.background),
@@ -141,8 +149,10 @@ export function appearanceCssVars(palette: Partial<AppearancePalette> | undefine
   const safePalette = normalizeAppearancePalette(palette, DEFAULT_DARK_PALETTE);
   const dark = isDarkColor(safePalette.background);
   const contrast = clampContrast(safePalette.contrast) / 100;
-  const toward = dark ? "#000000" : "#D8D8D4";
-  const lift = dark ? "#FFFFFF" : "#000000";
+  const toward = dark ? "#000000" : "#D6D2C8";
+  /* A raised surface is lighter than its canvas. A canvas that is already white leaves only darker. */
+  const paper = !dark && relativeLuminance(safePalette.background) < 0.95;
+  const lift = dark || paper ? "#FFFFFF" : "#000000";
   const sidebarMix = 0.12 + contrast * 0.28;
   /*
    * Raised surfaces sit a few percent off the canvas, not a full step: a card
@@ -150,7 +160,7 @@ export function appearanceCssVars(palette: Partial<AppearancePalette> | undefine
    * slab. Hover and pressed are separate values so a selected row is not
    * mistaken for the one under the pointer.
    */
-  const elevatedMix = dark ? 0.02 + contrast * 0.03 : 0.02 + contrast * 0.04;
+  const elevatedMix = paper ? 0.7 : dark ? 0.02 + contrast * 0.03 : 0.02 + contrast * 0.04;
   const hoverAlpha = (dark ? 0.04 : 0.03) + contrast * (dark ? 0.08 : 0.06);
   const activeAlpha = hoverAlpha + 0.03;
   const borderAlpha = 0.04 + contrast * 0.09;

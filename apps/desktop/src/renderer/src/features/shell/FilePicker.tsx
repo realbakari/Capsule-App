@@ -43,7 +43,7 @@ export function FilePicker() {
     onQueryChange={setQuery} status={projectId && root && !currentResult ? "Searching this checkout…" : undefined}
     error={currentResult?.error} onRetry={() => setRetry((value) => value + 1)} empty={empty}
     items={files.map((file) => ({
-      id: file.path, label: file.name, detail: file.path, group: "Current checkout", icon: <FileIcon size={15} />,
+      id: file.path, label: file.name, detail: file.path, group: "Current checkout", icon: <FileIcon size={16} />,
       onSelect: () => mentionFile(file.path),
     }))} onClose={() => { setFilePicker(false); setQuery(""); }} />;
 }

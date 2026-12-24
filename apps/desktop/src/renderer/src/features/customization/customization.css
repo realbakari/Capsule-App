@@ -62,6 +62,8 @@ button.setting-source-chip:hover { border-color: var(--border-strong); color: va
   justify-content: flex-end;
   gap: 0.4rem;
 }
+/* A section with its own action keeps it beside the shared ones. */
+.settings-title + .settings-crumb-actions { margin-left: auto; }
 .settings-error { width: 100%; max-width: none; margin: 0 0 0.65rem; }
 
 .save-to {
@@ -69,7 +71,7 @@ button.setting-source-chip:hover { border-color: var(--border-strong); color: va
   align-items: center;
   flex-wrap: wrap;
   gap: 0.4rem 0.65rem;
-  margin: -0.25rem 0 0.75rem;
+  margin: -0.25rem 0 1.25rem;
   font-size: var(--text-xs);
 }
 .save-to-label { color: var(--text-muted); }
@@ -111,10 +113,8 @@ button.setting-source-chip:hover { border-color: var(--border-strong); color: va
 .doctor-heading {
   margin: 0.9rem 0 0.35rem;
   color: var(--text-muted);
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 .doctor-list { display: grid; gap: 0.15rem; margin: 0; padding: 0; list-style: none; }
 .doctor-list > li { padding: 0.4rem 0; border-top: 1px solid var(--border-color); font-size: var(--text-xs); }
@@ -280,28 +280,6 @@ button.setting-source-chip:hover { border-color: var(--border-strong); color: va
 }
 
 /* Settings → Agents → Permission rules, collapsed until opened. */
-.permission-rules > details > summary {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  cursor: pointer;
-  list-style: none;
-}
-.permission-rules > details > summary::-webkit-details-marker { display: none; }
-.permission-rules > details > summary::before {
-  content: "";
-  width: 0.4rem;
-  height: 0.4rem;
-  border-right: 1.5px solid var(--text-muted);
-  border-bottom: 1.5px solid var(--text-muted);
-  transform: rotate(-45deg);
-  transition: transform 120ms ease;
-}
-.permission-rules > details[open] > summary::before { transform: rotate(45deg); }
-.permission-rules > details > summary h3 { margin: 0; }
-.permission-rules > details > summary:focus-visible { outline: var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-xs); }
-.permission-rules-count { color: var(--text-faint); font-size: var(--text-xs); }
-.permission-rules > details > .muted { margin-top: 0.6rem; }
 .permission-list-hint { margin-left: 0.5rem; color: var(--text-faint); font-weight: 400; letter-spacing: 0; text-transform: none; }
 .permission-rule {
   display: grid;
@@ -331,3 +309,4 @@ button.setting-source-chip:hover { border-color: var(--border-strong); color: va
   .hook-row { grid-template-columns: minmax(0, 1fr) auto; }
   .hook-target { grid-column: 1 / -1; }
 }
+.commands-card-empty > .commands-card-copy { margin-top: 0.5rem; }

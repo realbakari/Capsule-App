@@ -1,6 +1,7 @@
 import { useState, type DragEvent } from "react";
 import { formatUserError } from "../../lib/errors";
 import { useToasts } from "../../lib/toasts";
+import { projectForFolder } from "../../lib/paths";
 import { useWorkspace } from "../../lib/workspace";
 import "./folder-drop.css";
 
@@ -26,7 +27,7 @@ export function useFolderDrop() {
   async function add(paths: string[], skipped: number) {
     let opened: string | undefined;
     for (const directory of paths) {
-      const existing = projects.find((project) => project.workingDirectory === directory);
+      const existing = projectForFolder(projects, directory);
       if (existing) { opened = existing.id; continue; }
       try {
         const created = await api.createProject({ name: baseName(directory), workingDirectory: directory });

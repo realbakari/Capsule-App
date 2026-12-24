@@ -1,7 +1,6 @@
 import { existsSync } from "node:fs";
 import {
   ANOTHER_KEPT,
-  aggregateLeaderboard,
   candidateOrdinal,
   candidateTitle,
   createId,
@@ -14,10 +13,8 @@ import {
   type CreateSessionInput,
   type GroupComparison,
   type HarnessId,
-  type LeaderboardRow,
   type MessageAttachment,
   type Project,
-  type RatingValue,
   type Run,
   type ScopedDiff,
   type Session,
@@ -36,15 +33,13 @@ import { titleFromPrompt } from "@capsule/sessions";
  * Each candidate is an ordinary worktree thread with its own agent, model,
  * route and agent session, so nothing a thread does is reimplemented here.
  * This owns only what is new: making the threads together, reading them
- * side by side, recording which one was kept, setting the others aside, and
- * the local ratings that feed the leaderboard.
+ * side by side, recording which one was kept, and setting the others aside.
  */
 
 type Repos = Pick<CapsuleRepositories,
   | "getSession" | "listSessions" | "updateSession" | "setSessionGroup" | "getProject" | "updateProject"
   | "insertThreadGroup" | "listThreadGroups" | "getThreadGroup" | "setThreadGroupWinner"
-  | "listRuns" | "getRun" | "listRunEvents" | "listMessages"
-  | "setRunRating" | "clearRunRating" | "listRunRatings">;
+  | "listRuns" | "getRun" | "listRunEvents" | "listMessages">;
 
 export interface BestOfNHost {
   repos: Repos;
@@ -179,8 +174,7 @@ export class BestOfNService {
 
   async compare(groupId: string): Promise<GroupComparison> {
     const group = this.requireGroup(groupId);
-    const ratings = new Map(this.host.repos.listRunRatings().map((rating) => [rating.runId, rating.value]));
-    const candidates = await Promise.all(this.members(group).map((session) => this.summarize(session, ratings)));
+    const candidates = await Promise.all(this.members(group).map((session) => this.summarize(session)));
     return { group, candidates };
   }
 
@@ -189,7 +183,7 @@ export class BestOfNService {
     this.host.assertWorkAllowed();
     const group = this.requireGroup(groupId);
     const session = this.requireMember(group, sessionId);
-    if (session.state === "archived") return { applied: false, files: [], conflicts: [], detail: "Restore this thread before keeping it." };
+    if (session.state === "archived") return { applied: false, files: [], conflicts: [], detail: "Restore this conversation before keeping it." };
     if (group.winnerSessionId && group.winnerSessionId !== sessionId) return { applied: false, files: [], conflicts: [], detail: ANOTHER_KEPT };
     const result = await this.host.applyToLocal(sessionId);
     if (result.applied) {
@@ -227,6 +221,12 @@ export class BestOfNService {
     const failed: Array<{ sessionId: string; reason: string }> = [];
     for (const session of losers) {
       if (checkout && session.workspaceMode === "worktree" && session.workingDirectory && existsSync(session.workingDirectory)) {
+        // A fork or handoff can work in a candidate's folder without being part of the comparison.
+        const sharing = this.host.repos.listSessions(group.projectId).find((other) => other.id !== session.id && other.workingDirectory === session.workingDirectory);
+        if (sharing) {
+          failed.push({ sessionId: session.id, reason: `“${sharing.title}” uses the same folder, so it was kept.` });
+          continue;
+        }
         await this.host.closeAgent(session.id);
         const result = await setAsideWorktree(checkout, session.workingDirectory, threadSnapshotRef(session.id, "set-aside"));
         if (!result.ok) {
@@ -245,38 +245,14 @@ export class BestOfNService {
 
   /** Before an archived thread comes back: put back a worktree that was set aside. Does nothing otherwise. */
   async beforeRestore(session: Session): Promise<void> {
-    if (session.workspaceMode !== "worktree" || !session.workingDirectory || !session.worktreeBranch || existsSync(session.workingDirectory)) return;
+    if (session.workspaceMode !== "worktree" || !session.workingDirectory || !session.worktreeBranch) return;
     const checkout = this.host.repos.getProject(session.projectId)?.workingDirectory;
     const ref = threadSnapshotRef(session.id, "set-aside");
     if (!checkout || !(await hasCheckpoint(checkout, ref))) return;
     const result = await restoreWorktree(checkout, session.workingDirectory, session.worktreeBranch, ref);
-    if (!result.ok) throw new Error(result.detail);
+    // With the folder present the thread still opens; the saved copy stays where the message says.
+    if (!result.ok && !existsSync(session.workingDirectory)) throw new Error(result.detail);
     this.host.log(result.detail);
-  }
-
-  rate(runId: string, value: RatingValue | 0): void {
-    const run = this.host.repos.getRun(runId);
-    const session = run ? this.host.repos.getSession(run.sessionId) : undefined;
-    if (!run || !session) throw new Error("That reply is no longer in this conversation.");
-    if (value === 0) this.host.repos.clearRunRating(runId);
-    else this.host.repos.setRunRating({
-      runId,
-      sessionId: session.id,
-      harnessId: session.harnessId ?? session.agentId,
-      model: session.modelOverride ?? "",
-      value,
-      createdAt: this.host.now(),
-    });
-  }
-
-  ratings(sessionId: string): Record<string, RatingValue> {
-    return Object.fromEntries(this.host.repos.listRunRatings(sessionId).map((rating) => [rating.runId, rating.value]));
-  }
-
-  leaderboard(): LeaderboardRow[] {
-    const entries = this.host.repos.listThreadGroups().flatMap((group) =>
-      group.candidates.map((candidate) => ({ harnessId: candidate.harnessId, model: candidate.model, kept: group.winnerSessionId === candidate.sessionId })));
-    return aggregateLeaderboard(entries, this.host.repos.listRunRatings());
   }
 
   private members(group: ThreadGroup): Session[] {
@@ -293,11 +269,11 @@ export class BestOfNService {
 
   private requireMember(group: ThreadGroup, sessionId: string): Session {
     const session = this.host.repos.getSession(sessionId);
-    if (!session || session.groupId !== group.id) throw new Error("That thread is not part of this comparison.");
+    if (!session || session.groupId !== group.id) throw new Error("That conversation is not part of this comparison.");
     return session;
   }
 
-  private async summarize(session: Session, ratings: ReadonlyMap<string, RatingValue>): Promise<CandidateSummary> {
+  private async summarize(session: Session): Promise<CandidateSummary> {
     const run = this.host.repos.listRuns(session.id)[0];
     const folder = session.workspaceMode === "worktree" ? session.workingDirectory : undefined;
     const present = Boolean(folder && existsSync(folder));
@@ -319,7 +295,6 @@ export class BestOfNService {
       ...(run?.verification ? { verification: run.verification.status } : {}),
       ...(run ? this.usage(run) : {}),
       ...(run ? this.reply(session, run) : {}),
-      ...(run && ratings.has(run.id) ? { rating: ratings.get(run.id) } : {}),
     };
   }
 

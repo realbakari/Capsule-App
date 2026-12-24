@@ -59,7 +59,11 @@ export async function carryTurnMode(mode: TurnMode, target: TurnModeTarget): Pro
   if (carrier.kind === "agent-mode" && option && inPlan) {
     const value = actModeValue(option, carrier.planValue, target.savedActValue);
     if (value) {
-      await target.setMode(carrier.optionId, value);
+      // Sent anyway, the prompt would be planned instead of done, so the turn stops here.
+      try { await target.setMode(carrier.optionId, value); }
+      catch (error) {
+        throw new Error(`Could not switch ${target.harnessName ?? "the agent"} out of its plan mode, so your message wasn't sent: ${error instanceof Error ? error.message : String(error)}`);
+      }
       return { support, instruction: false, inPlan: false, event: { message: `Act mode: switched ${target.harnessName ?? "the agent"} out of its plan mode`, data } };
     }
   }

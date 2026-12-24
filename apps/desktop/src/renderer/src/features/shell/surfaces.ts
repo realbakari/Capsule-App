@@ -2,8 +2,8 @@ import type { InspectorTab } from "../../lib/workspace";
 import { CompareIcon, CpuIcon, DiffSquareIcon, FolderIcon, GlobeIcon, SmartphoneIcon } from "./icons";
 
 /**
- * The panel beside the conversation shows one surface at a time. The icon bar
- * in the titlebar picks it; the panel only draws it. This table is the one
+ * The panel beside the conversation shows one surface at a time. The panel's
+ * title picks it. This table is the one
  * place that says which surfaces exist, how each is named and drawn, where it
  * sits, and why it cannot open.
  */
@@ -28,8 +28,8 @@ export interface Surface {
   label: string;
   detail: string;
   icon: typeof DiffSquareIcon;
-  /** On the icon bar itself, always or when the state calls for it; the rest sit in its More menu. */
-  inBar: boolean | ((state: SurfaceState) => boolean);
+  /** In the empty panel's list, always or when the state calls for it; the panel's title menu names every one offered. */
+  inList: boolean | ((state: SurfaceState) => boolean);
   /** A keymap command, so the shown keys follow the platform and any rebinding. */
   command?: string;
   /** One key that opens it while the panel's launcher is showing. */
@@ -37,15 +37,15 @@ export interface Surface {
   blockedBy: (state: SurfaceState) => string | undefined;
 }
 
-/* Icon bar order after the terminal toggle: review, look, then the workspace's files. */
+/* In order: review, look, then the workspace's files. */
 export const SURFACES: Surface[] = [
   {
     tool: "review", key: "r",
     label: "Review",
     detail: "Changed files and their diff.",
     icon: DiffSquareIcon,
-    // A folder known not to be a repository has nothing to review; Review waits in More.
-    inBar: ({ git }) => git?.isRepo !== false,
+    // A folder known not to be a repository has nothing to review.
+    inList: ({ git }) => git?.isRepo !== false,
     command: "open-review",
     // Unknown until the status loads; only a folder known not to be a repository is blocked.
     blockedBy: ({ git }) => (git?.isRepo === false ? "Available for Git repositories." : undefined),
@@ -55,7 +55,7 @@ export const SURFACES: Surface[] = [
     label: "Browser",
     detail: "Open a local app or URL.",
     icon: GlobeIcon,
-    inBar: true,
+    inList: true,
     command: "open-browser",
     blockedBy: () => undefined,
   },
@@ -64,7 +64,7 @@ export const SURFACES: Surface[] = [
     label: "Simulator",
     detail: "Watch and drive an iOS Simulator.",
     icon: SmartphoneIcon,
-    inBar: ({ folderNames, simulatorAttached }) => Boolean(simulatorAttached) || looksLikeMobileApp(folderNames ?? []),
+    inList: ({ folderNames, simulatorAttached }) => Boolean(simulatorAttached) || looksLikeMobileApp(folderNames ?? []),
     blockedBy: ({ desktop, platform }) =>
       desktop === false ? "Available in the desktop app." : platform && platform !== "darwin" ? "Available on macOS with Xcode." : undefined,
   },
@@ -73,17 +73,17 @@ export const SURFACES: Surface[] = [
     label: "Files",
     detail: "Browse and edit workspace files.",
     icon: FolderIcon,
-    inBar: true,
+    inList: true,
     blockedBy: ({ projectId }) => (projectId ? undefined : "Open a project first."),
   },
-  { tool: "agents", key: "a", label: "Agents", detail: "This thread’s agent and reported delegated tasks.", icon: CpuIcon, inBar: false, blockedBy: () => undefined },
+  { tool: "agents", key: "a", label: "Agents", detail: "This conversation’s agent and reported delegated tasks.", icon: CpuIcon, inList: false, blockedBy: () => undefined },
   {
     tool: "compare", key: "c",
     label: "Compare",
     detail: "One prompt's results from several agents, side by side.",
     icon: CompareIcon,
-    inBar: false,
-    blockedBy: ({ groupId }) => (groupId ? undefined : "Open a thread from a comparison."),
+    inList: false,
+    blockedBy: ({ groupId }) => (groupId ? undefined : "Open a conversation from a comparison."),
   },
 ];
 
@@ -106,18 +106,9 @@ export function offered(surface: Surface, state: SurfaceState): boolean {
   return true;
 }
 
-/** Worth a card in the panel's launcher: offered, and when the bar draws it only in some states, in one of those. */
+/** Worth a row in the panel's launcher: offered, and when it is listed only in some states, in one of those. */
 export function applies(surface: Surface, state: SurfaceState): boolean {
-  return offered(surface, state) && (typeof surface.inBar === "function" ? surface.inBar(state) : true);
-}
-
-/** On the bar for this state. The surface on show always is, so closing it never means a trip to More. */
-export function onBar(surface: Surface, state: SurfaceState, active?: InspectorTool): boolean {
-  return surface.tool === active || (typeof surface.inBar === "function" ? surface.inBar(state) : surface.inBar);
-}
-
-export function surfaceFor(tool: InspectorTool): Surface | undefined {
-  return SURFACES.find((surface) => surface.tool === tool);
+  return offered(surface, state) && (typeof surface.inList === "function" ? surface.inList(state) : true);
 }
 
 export function toolFromTab(tab: string): InspectorTool {

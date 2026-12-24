@@ -16,6 +16,7 @@ it("says why each git row cannot run", () => {
   expect(rows(git({ dirty: false }))["git-commit"]!.disabledReason).toBe("Nothing to commit. The working tree is clean.");
   expect(rows(git())["git-push"]!.disabledReason).toBe("Nothing to push: origin/feature has every commit.");
   expect(rows(git({ pullRequest: { number: 7, url: "u", title: "t", state: "OPEN" } as GitStatus["pullRequest"] }))["git-pull-request"]!.disabledReason).toBe("Pull request #7 is already open.");
+  expect(rows(git({ pullRequest: { number: 7, url: "u", title: "t", state: "MERGED" } as GitStatus["pullRequest"] }))["git-pull-request"]!.disabledReason).toBeUndefined();
 });
 
 it("names the sync action the branch needs", () => {

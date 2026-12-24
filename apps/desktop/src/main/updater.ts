@@ -154,9 +154,11 @@ export class Updater {
  */
 export function mergeUpdateStatus(updater: UpdaterStatus, fallback?: UpdateCheck, releaseUrl?: (version: string) => string): UpdateCheck {
   const latest = updater.latest ?? fallback?.latest;
-  const url = fallback?.url ?? (latest && releaseUrl ? releaseUrl(latest) : undefined);
+  // The page and download were read for one release; a later check can move past it.
+  const release = !updater.latest || !fallback?.latest || sameVersion(updater.latest, fallback.latest) ? fallback : undefined;
+  const url = release?.url ?? (latest && releaseUrl ? releaseUrl(latest) : undefined);
   const common = { current: updater.current, latest, detail: updater.detail, retry: updater.retry, notApplied: updater.notApplied,
-    notes: updater.notes, ...(url ? { url } : {}), ...(fallback?.download ? { download: fallback.download } : {}) };
+    notes: updater.notes, ...(url ? { url } : {}), ...(release?.download ? { download: release.download } : {}) };
   switch (updater.state) {
     case "available": return { ...common, state: "update-available", canInstall: true };
     case "downloading": return { ...common, state: "downloading", percent: updater.percent ?? 0 };

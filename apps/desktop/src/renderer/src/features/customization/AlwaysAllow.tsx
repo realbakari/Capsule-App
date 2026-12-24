@@ -1,48 +1,45 @@
 import { suggestAllowRule, type ApprovalRequest } from "@capsule/shared";
+import type { ActionMenuItem } from "../../lib/action-menu";
 import { useWorkspace } from "../../lib/workspace";
-import { ApprovalText } from "../harness/ApprovalDetails";
 
-/** Desktop-only choices. Saving a rule still requires a separate one-time answer. */
-export function AlwaysAllow({ approval, projectId, direct, decide }: {
+/** The answers beyond this once, for the card's menu. Saving a rule still sends a separate one-time answer. */
+export function useWiderAnswers({ approval, projectId, direct }: {
   approval: ApprovalRequest;
   projectId?: string;
   direct: boolean;
-  decide: (label: string, send: () => Promise<void>) => void;
-}) {
+}): { items: ActionMenuItem[]; choose: (id: string) => [label: string, send: () => Promise<void>] | undefined } {
   const { api, config } = useWorkspace();
-  if (api.isDesktop !== true) return null;
+  if (api.isDesktop !== true) return { items: [], choose: () => undefined };
   const subject = approval.details?.subject;
   const rule = subject && suggestAllowRule(subject);
   const project = config?.project?.projectId === projectId ? config?.project : undefined;
   const projectReason = !projectId || !project ? "Open this project to save a rule for it."
-    : !project.trusted ? "Trust this project before saving a project rule." : undefined;
-  const canSave = rule && !config?.safeMode && approval.details?.canApproveOnce !== false;
+    : !project.trusted ? "Trust this project first." : undefined;
+  const offerRules = Boolean(rule) && approval.details?.canApproveOnce !== false;
+  const canSave = offerRules && !config?.safeMode;
 
-  function save(scope: "local" | "user") {
-    if (!rule || !canSave || (scope === "local" && projectReason)) return;
-    decide("Saving rule…", async () => {
-      await api.configEditPermissionRule({ op: "add", list: "allow", rule, scope, ...(scope === "local" ? { projectId } : {}) });
-      try {
-        await api.resolveApproval(approval.id, "approved_once");
-      } catch {
-        throw new Error("Rule saved, but the request wasn’t approved. Check Permission rules in Settings before trying again.");
-      }
-    });
-  }
+  const items: ActionMenuItem[] = [
+    ...(direct ? [] : [{ id: "session", label: "Allow for this conversation" }]),
+    ...(canSave ? [
+      { id: "local", label: "Always allow in this project", code: rule, enabled: !projectReason, detail: projectReason, separatorBefore: !direct },
+      { id: "user", label: "Always allow in every project", code: rule },
+    ] : offerRules ? [{ id: "safe-mode", label: "Always allow", detail: "Saving rules is off in safe mode.", enabled: false }] : []),
+  ];
 
-  return <>
-    {direct
-      ? <p>This agent can’t grant permission for a whole conversation.</p>
-      : <button type="button" onClick={() => decide("Approving…", () => api.resolveApproval(approval.id, "approved_session"))}>Allow for this conversation</button>}
-    {canSave && <div className="approval-rules">
-      <p>Always allow matching requests by saving this rule</p>
-      <code dir="ltr"><ApprovalText text={rule} /></code>
-      <div>
-        <button type="button" disabled={!!projectReason} title={projectReason} onClick={() => save("local")}>In this project, only me</button>
-        <button type="button" onClick={() => save("user")}>Everywhere</button>
-      </div>
-      {projectReason && <p>{projectReason}</p>}
-    </div>}
-    {rule && config?.safeMode && <p>Saving rules is off in safe mode.</p>}
-  </>;
+  const save = (scope: "local" | "user") => async () => {
+    await api.configEditPermissionRule({ op: "add", list: "allow", rule: rule!, scope, ...(scope === "local" ? { projectId } : {}) });
+    try {
+      await api.resolveApproval(approval.id, "approved_once");
+    } catch {
+      throw new Error("Rule saved, but the request wasn’t approved. Check Permission rules in Settings before trying again.");
+    }
+  };
+  return {
+    items,
+    choose: (id) => {
+      if (id === "session" && !direct) return ["Approving…", () => api.resolveApproval(approval.id, "approved_session")];
+      if (canSave && (id === "user" || (id === "local" && !projectReason))) return ["Saving rule…", save(id)];
+      return undefined;
+    },
+  };
 }

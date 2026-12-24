@@ -24,7 +24,7 @@ export function requestSnooze(sessionId: string): void {
  * Rename is returned to the caller, because each surface edits in place.
  */
 export function useSessionActions() {
-  const { api, projects, pinSession, regenerateTitle, archiveSession, deleteSession, openPath, sessionId } = useWorkspace();
+  const { api, projects, pinSession, archiveSession, deleteSession, openPath, sessionId } = useWorkspace();
   const triage = useThreadTriage();
   const toasts = useToasts();
   const applyToLocal = useApplyToLocal();
@@ -72,7 +72,6 @@ export function useSessionActions() {
       case "rename": return "rename";
       case "pin": void pinSession(session.id, true); break;
       case "unpin": void pinSession(session.id, false); break;
-      case "generate-title": void regenerateTitle(session.id); break;
       case "open-folder": if (folder) void openPath(folder); break;
       case "copy-path": if (folder) void copy(folder, "path"); break;
       case "copy-branch": if (session.worktreeBranch) void copy(session.worktreeBranch, "branch name"); break;

@@ -1,12 +1,13 @@
 # Themes and backdrops
 
 A theme sets Capsule's colours. You choose one theme for Light and one for
-Dark; **Theme** in Settings → Appearance still decides which of the two shows,
-or follows your Mac.
+Dark; Light, Dark or System in Settings → Appearance decides which of the two
+shows, or follows your Mac.
 
 ## Choosing a theme
 
-Settings → Appearance → **Themes** lists every theme, Light on one side and
+Settings → Appearance → **Theme** has Light, Dark and System at the top, each
+drawn in the theme it uses. Below them is every theme, Light on one side and
 Dark on the other. Point at a theme, or move to it with the arrow keys, and the
 whole window shows it at once. Move away or press `Esc` and your own theme
 comes back. Click a theme or press `Enter` to keep it.
@@ -15,7 +16,8 @@ Capsule Light and Capsule Dark are coloured by the Light and Dark palettes
 further down the page, exactly as before themes existed. With another theme
 chosen, the palette's Accent, Background and Foreground show that theme's
 colours, and changing one customizes that theme for you. **Use … own colours**
-puts it back. Fonts, contrast and the translucent sidebar apply to every theme.
+puts it back. A see-through colour is shown there as it looks on the page. **Interface
+font** is one setting for both. Fonts, contrast and the translucent sidebar apply to every theme.
 
 A theme whose text and background pairs read under 4.5:1 says so on its row,
 and the pairs are listed under the list.
@@ -64,11 +66,11 @@ To set colours on top of any theme without editing its file, use
 
 ## Sharing a theme
 
-**Copy share string** above each list copies the chosen theme as one line of
-text that starts with `capsule-theme:`. Paste one into the field under the lists
-and press **Import** to add it to your themes and choose it. **Import file…**
+Open **Import and share** under the lists. **Copy Light theme** and **Copy Dark
+theme** copy the theme you chose as one line of text that starts with
+`capsule-theme:`. Paste one into **Import a share string** and press **Import** to add it to your themes and choose it. **Import file…**
 adds a theme file from anywhere on your Mac, and **Open themes folder** shows
-the folder. You can also drag a `.json` theme file onto the import row.
+the folder. You can also drag a `.json` theme file anywhere onto the Theme section.
 
 ## Editor colour themes
 

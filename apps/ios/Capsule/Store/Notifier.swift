@@ -72,8 +72,13 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
     }
 
-    func approvalRequested(_ approval: Approval, thread: ChatThread?, visible: Bool, hostID: UUID? = nil) {
-        guard !visible, approvalsEnabled else { return }
+    /// Turned off for Capsule in iOS Settings, where only the person can turn them back on.
+    func isBlockedBySystem() async -> Bool {
+        await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
+    }
+
+    func approvalRequested(_ approval: Approval, thread: ChatThread?, visible: Bool, hostID: UUID?) {
+        guard !visible, isEnabled, approvalsEnabled, AnnouncedApprovals.insert(approval.id) else { return }
         let notice = Notice.approval(approval, threadID: thread?.id, threadTitle: Self.title(thread))
         var extra: [String: String] = [:]
         if !approval.isQuestion { extra[Self.approvalKey] = approval.id }
@@ -84,14 +89,32 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
              extra: extra)
     }
 
-    /// Names the other computer in its notifications, so you know which Mac is asking.
+    /// Answered here or anywhere else: its notification has nothing left to ask.
+    func approvalSettled(_ approvalID: String) {
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["approval-\(approvalID)"])
+    }
+
+    /// A computer was forgotten: its notifications can't be answered or opened any more.
+    func removeAll(from hostID: UUID) {
+        Task {
+            let center = UNUserNotificationCenter.current()
+            let gone = await center.deliveredNotifications().filter { $0.request.content.userInfo[Self.hostKey] as? String == hostID.uuidString }.map(\.request.identifier)
+            center.removeDeliveredNotifications(withIdentifiers: gone)
+        }
+    }
+
+    /// Hands a notification to iOS; a test reads it instead.
+    var deliver: (UNNotificationRequest) -> Void = { UNUserNotificationCenter.current().add($0) }
+
+    /// Names another computer in its notifications, so you know which Mac is asking. Every
+    /// notification carries its computer: the one in view may have changed by the time it's answered.
     var hostName: ((UUID) -> String?) = { _ in nil }
 
     private struct Pending { var notice: Notice; var hostID: UUID?; var runID: String }
     private var burst: [Pending] = []
     private var burstTask: Task<Void, Never>?
 
-    func runSettled(_ run: Run, thread: ChatThread?, visible: Bool, hostID: UUID? = nil) {
+    func runSettled(_ run: Run, thread: ChatThread?, visible: Bool, hostID: UUID?) {
         guard !visible, turns != .none, turns == .all || run.status != .completed,
               let notice = Notice.run(run, threadTitle: Self.title(thread)) else { return }
         burst.append(Pending(notice: notice, hostID: hostID, runID: run.id))
@@ -125,13 +148,13 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     }
 
     private static func title(_ thread: ChatThread?) -> String {
-        guard let title = thread?.title, !title.isEmpty else { return String(localized: "Untitled thread") }
+        guard let title = thread?.title, !title.isEmpty else { return String(localized: "Untitled conversation") }
         return title
     }
 
     private func post(id: String, title: String, subtitle: String? = nil, body: String, threadID: String?, timeSensitive: Bool,
-                      category: String? = nil, extra: [String: String] = [:]) {
-        guard isEnabled else { return }
+                      category: String? = nil, extra: [String: String] = [:], always: Bool = false) {
+        guard isEnabled || always else { return }
         let content = UNMutableNotificationContent()
         content.title = title
         if let subtitle { content.subtitle = subtitle }
@@ -146,7 +169,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         // without it iOS treats the request as active, so ask for that.
         content.interruptionLevel = .active
         content.relevanceScore = timeSensitive ? 1 : 0.5
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+        deliver(UNNotificationRequest(identifier: id, content: content, trigger: nil))
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification)
@@ -169,10 +192,30 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
     private func answer(approvalID: String, decision: Workspace.Decision, threadID: String?, hostID: UUID?) async {
         let done = await onApprovalAction?(approvalID, decision, hostID) ?? false
-        guard !done else { return }
-        // Not resent automatically: it may have reached the computer already.
+        if !done { answerUnconfirmed(approvalID: approvalID, threadID: threadID, hostID: hostID) }
+    }
+
+    /// Not resent automatically: it may have reached the computer already.
+    func answerUnconfirmed(approvalID: String, threadID: String?, hostID: UUID?) {
         post(id: "approval-failed-\(approvalID)", title: String(localized: "Couldn't confirm your answer"),
              body: String(localized: "Open Capsule to check the approval before answering again."),
-             threadID: threadID, timeSensitive: true)
+             // Even with notifications off: a button on the Live Activity was just tapped, and this is its answer.
+             threadID: threadID, timeSensitive: true, extra: hostID.map { [Self.hostKey: $0.uuidString] } ?? [:], always: true)
+    }
+}
+
+/// Approvals already notified about. Each reconnection lists every open one again; telling
+/// someone twice about the same request reads as a new one.
+nonisolated enum AnnouncedApprovals {
+    private static let key = "notifications.announcedApprovals"
+    static let limit = 200
+
+    /// False when this one was announced before.
+    static func insert(_ id: String, defaults: UserDefaults = .standard) -> Bool {
+        var known = defaults.stringArray(forKey: key) ?? []
+        guard !known.contains(id) else { return false }
+        known.append(id)
+        defaults.set(Array(known.suffix(limit)), forKey: key)
+        return true
     }
 }

@@ -11,6 +11,8 @@ import {
   type GitPullRequestLabel,
   type GitPullRequestStackAction,
 } from "@capsule/shared";
+import { openPullRequest } from "../../lib/pull-requests";
+import { usePullRequestNotes } from "../../lib/pull-request-notes";
 import { mergeLayersThrough, mergePrompt, rebasePrompt, stackActionFromDetail } from "../../lib/pull-request-stack";
 import { MessageBody } from "../conversation/MessageBody";
 import { compactRelativeTime } from "../../lib/sidebar";
@@ -42,14 +44,6 @@ const TAB_LABELS: Record<PullRequestTab, string> = {
   timeline: "Timeline",
   code: "Code",
 };
-
-interface StagedComment {
-  id: string;
-  filePath: string;
-  line: number;
-  text: string;
-  side: "left" | "right";
-}
 
 function dateLabel(value?: string): string {
   if (!value) return "";
@@ -182,10 +176,7 @@ export function GitPullRequestDetail({
   const [menuOpen, setMenuOpen] = useState(false);
   const menuAnchor = useRef<HTMLDivElement>(null);
   const [reviewDrawerOpen, setReviewDrawerOpen] = useState(false);
-  const [reviewSummary, setReviewSummary] = useState("");
-  const [stagedComments, setStagedComments] = useState<StagedComment[]>([]);
-  const [pendingComment, setPendingComment] = useState<Omit<StagedComment, "id">>();
-  const [quickComment, setQuickComment] = useState("");
+  const [{ summary: reviewSummary, staged: stagedComments, pending: pendingComment }, updateNotes] = usePullRequestNotes(summary.url);
   const [selectedCommit, setSelectedCommit] = useState("");
   const [commitDiff, setCommitDiff] = useState("");
   const [commitLoading, setCommitLoading] = useState(false);
@@ -243,15 +234,16 @@ export function GitPullRequestDetail({
 
   const handleAddComment = (filePath: string, line: number, side: "left" | "right") => {
     if (pendingComment?.text.trim()) {
+      setReviewDrawerOpen(true);
       showToast("Save or cancel the current note before starting another.", "info");
       return;
     }
-    setPendingComment({ filePath, line, side, text: "" });
+    updateNotes({ pending: { filePath, line, side, text: "" } });
     setReviewDrawerOpen(true);
   };
 
   const removeStagedComment = (id: string) => {
-    setStagedComments((prev) => prev.filter((c) => c.id !== id));
+    updateNotes({ staged: stagedComments.filter((c) => c.id !== id) });
   };
 
   const handleReviewAction = async (copy = false) => {
@@ -270,7 +262,7 @@ export function GitPullRequestDetail({
     try {
       if (onSteerAgent && !copy) {
         onSteerAgent(promptText);
-        showToast("Review notes added to the thread draft");
+        showToast("Review notes added to the draft");
       } else {
         await navigator.clipboard.writeText(promptText);
         showToast("Review notes copied");
@@ -280,8 +272,7 @@ export function GitPullRequestDetail({
       return;
     }
 
-    setReviewSummary("");
-    setStagedComments([]);
+    updateNotes({ summary: "", staged: [] });
     setReviewDrawerOpen(false);
   };
 
@@ -304,6 +295,12 @@ export function GitPullRequestDetail({
   const rebaseAction = stack && onRebaseStack && stack.layers.at(-1)?.number === summary.number
     ? stackActionFromDetail(summary.url, summary.number, stack, stack.layers.filter((layer) => layer.state.toLowerCase() === "open"))
     : undefined;
+  const layered = Boolean(stack && stack.layers.length >= 2);
+  const stackPosition = membership ? `Stack ${membership.position}/${membership.size} · ${membership.base}` : `Stack of ${stack?.layers.length} · ${stack?.base}`;
+  const base = detail?.baseRefName ?? "its base branch";
+  const mergeNote = !openPullRequest(detail) ? undefined
+    : detail?.mergeState === "DIRTY" ? `Conflicts with ${base}.`
+      : detail?.mergeState === "BEHIND" ? `Behind ${base}.` : undefined;
   const canMergeStack = Boolean(mergeAction);
   const canRebaseStack = Boolean(rebaseAction);
 
@@ -315,7 +312,7 @@ export function GitPullRequestDetail({
         showToast("Prompt copied to clipboard");
       }
     } catch {
-      showToast("Could not prepare the prompt. Try again.");
+      showToast("Could not prepare the prompt. Try again.", "error");
     }
     setMenuOpen(false);
   };
@@ -338,10 +335,10 @@ export function GitPullRequestDetail({
             onRefresh();
             if (selectedCommit) void selectCommit(selectedCommit);
           }}>
-            <RefreshIcon size={15} />
+            <RefreshIcon size={16} />
           </button>
           <button className="pr-icon-btn" type="button" onClick={onOpenBrowser} title="Open on GitHub" aria-label="Open on GitHub">
-            <ExternalLinkIcon size={15} />
+            <ExternalLinkIcon size={16} />
           </button>
           <div className="pr-menu-wrapper" ref={menuAnchor}>
             <button
@@ -353,7 +350,7 @@ export function GitPullRequestDetail({
               aria-expanded={menuOpen}
               aria-haspopup="dialog"
             >
-              <MoreHorizontalIcon size={15} />
+              <MoreHorizontalIcon size={16} />
             </button>
             {menuOpen && (
               <HeaderPopover anchor={menuAnchor} label="Pull request actions" className="pr-action-menu" onClose={() => setMenuOpen(false)}>
@@ -362,30 +359,28 @@ export function GitPullRequestDetail({
                   className="pr-action-item"
                   onClick={handleAskQuestion}
                 >
-                  <MessageSquareIcon size={15} /> Ask a question
+                  <MessageSquareIcon size={16} /> Ask a question
                 </button>
                 <button
                   type="button"
                   className="pr-action-item"
                   onClick={handleExplainPR}
                 >
-                  <BookOpenIcon size={15} /> Explain this PR
+                  <BookOpenIcon size={16} /> Explain this PR
                 </button>
-                <button
-                  type="button"
-                  className="pr-action-item"
-                  onClick={handleFixFindings}
-                >
-                  <WrenchIcon size={15} /> Fix findings in this thread
-                </button>
+                {checksPrompt || reviewPrompt ? null : (
+                  <button type="button" className="pr-action-item" onClick={() => void handleFixFindings()}>
+                    <WrenchIcon size={16} /> Fix findings in this thread
+                  </button>
+                )}
                 {checksPrompt ? (
                   <button type="button" className="pr-action-item" onClick={() => void preparePrompt(checksPrompt)}>
-                    <WrenchIcon size={15} /> Fix failing checks
+                    <WrenchIcon size={16} /> Fix failing checks
                   </button>
                 ) : null}
                 {reviewPrompt ? (
                   <button type="button" className="pr-action-item" onClick={() => void preparePrompt(reviewPrompt)}>
-                    <MessageSquareIcon size={15} /> Address review comments
+                    <MessageSquareIcon size={16} /> Address review comments
                   </button>
                 ) : null}
                 {onWork ? (
@@ -397,7 +392,7 @@ export function GitPullRequestDetail({
                       onWork();
                     }}
                   >
-                    <GitBranchIcon size={15} /> Work on this PR
+                    <GitBranchIcon size={16} /> Work on this PR
                   </button>
                 ) : null}
                 <hr className="pr-menu-divider" />
@@ -406,17 +401,7 @@ export function GitPullRequestDetail({
                   className="pr-action-item"
                   onClick={handleCopyLink}
                 >
-                  <CopyIcon size={15} /> Copy link
-                </button>
-                <button
-                  type="button"
-                  className="pr-action-item"
-                  onClick={() => {
-                    onOpenBrowser();
-                    setMenuOpen(false);
-                  }}
-                >
-                  <ExternalLinkIcon size={15} /> Open on GitHub
+                  <CopyIcon size={16} /> Copy link
                 </button>
               </HeaderPopover>
             )}
@@ -452,19 +437,18 @@ export function GitPullRequestDetail({
           <span title={summary.headRefName}>{summary.headRefName ?? "head"}</span>
           {detail ? (
             <span className="pr-diff-stat">
-              {detail.changedFiles} files{" "}
+              {detail.changedFiles} {detail.changedFiles === 1 ? "file" : "files"}{" "}
               <i className="pr-add">+{detail.additions}</i>{" "}
               <b className="pr-del">−{detail.deletions}</b>
             </span>
           ) : null}
         </div>
-        {membership ? (
-          <p className="pr-stack-kicker faint">
-            Stack {membership.position}/{membership.size} · {membership.base}
-          </p>
-        ) : null}
-        {stack && stack.layers.length >= 2 ? (
+        {mergeNote ? <p className="pr-merge-note">{mergeNote}</p> : null}
+        {membership && !layered ? <p className="pr-stack-kicker faint">{stackPosition}</p> : null}
+        {stack && layered ? (
           <div className="pr-stack">
+            <details className="pr-stack-fold">
+            <summary>{stackPosition}</summary>
             <ol className="pr-stack-layers">
               {[...stack.layers].reverse().map((layer) => {
                 const current = layer.number === summary.number;
@@ -490,6 +474,7 @@ export function GitPullRequestDetail({
               })}
             </ol>
             <p className="faint">The stack base is at the bottom. Merge includes this pull request and every open layer below it.</p>
+            </details>
             {canMergeStack || canRebaseStack ? (
               <div className="pr-stack-actions">
                 {canMergeStack && mergeAction && stack ? (
@@ -558,10 +543,6 @@ export function GitPullRequestDetail({
               <LabelPills values={detail.labels} empty="None" />
             </div>
             <div>
-              <span>Comments</span>
-              <b>{detail.activity.length}</b>
-            </div>
-            <div>
               <span>Review</span>
               <b>{detail.reviewDecision ? reviewStateLabel(detail.reviewDecision) : "Not decided"}</b>
             </div>
@@ -590,7 +571,7 @@ export function GitPullRequestDetail({
             )}
           </section>
 
-          <section className="pr-accordion-section">
+          {detail.checkRuns.length ? <section className="pr-accordion-section">
             <button
               type="button"
               className="pr-accordion-header"
@@ -610,7 +591,7 @@ export function GitPullRequestDetail({
                 <PullRequestChecks checks={detail.checkRuns} onOpenUrl={onOpenUrl} />
               </div>
             )}
-          </section>
+          </section> : null}
 
           <section className="pr-accordion-section">
             <div className="pr-section-heading">
@@ -643,39 +624,6 @@ export function GitPullRequestDetail({
             )}
           </section>
 
-          <div className="pr-quick-comment-box">
-            <textarea
-              aria-label="Comment draft for the thread"
-              placeholder="Draft a comment for the thread…"
-              rows={2}
-              value={quickComment}
-              onChange={(e) => setQuickComment(e.target.value)}
-            />
-            <div className="pr-quick-comment-actions">
-              <button
-                type="button"
-                className="chip"
-                disabled={!quickComment.trim()}
-                onClick={async () => {
-                  try {
-                    if (onSteerAgent) {
-                      onSteerAgent(`Comment draft for ${summary.url}: ${quickComment.trim()}`);
-                      showToast("Comment added to the thread draft");
-                    } else {
-                      await navigator.clipboard.writeText(quickComment.trim());
-                      showToast("Comment copied to clipboard");
-                    }
-                    setQuickComment("");
-                  } catch {
-                    showToast("Could not copy the comment. Your draft has been kept.");
-                  }
-                }}
-              >
-                {onSteerAgent ? "Use in thread" : "Copy draft"}
-              </button>
-            </div>
-            <p className="faint">Drafts are not posted to GitHub. Open on GitHub to submit a review there.</p>
-          </div>
         </div>
       ) : null}
 
@@ -709,7 +657,7 @@ export function GitPullRequestDetail({
                 ))}
               </select>
               {!commitLoading && !commitError && diffStats ? <span className="faint">
-                {diffStats.changedFiles} files <i className="pr-add">+{diffStats.additions}</i>{" "}
+                {diffStats.changedFiles} {diffStats.changedFiles === 1 ? "file" : "files"} <i className="pr-add">+{diffStats.additions}</i>{" "}
                 <b className="pr-del">−{diffStats.deletions}</b>
               </span> : null}
             </div>
@@ -786,16 +734,15 @@ export function GitPullRequestDetail({
               </div>
 
               <div className="pr-review-drawer-body">
-                <p className="faint">Notes stay in this view until you copy them or add them to the thread draft. They are not submitted to GitHub.</p>
+                <p className="faint">Notes are kept until you quit, copy them or add them to the conversation draft. They are not submitted to GitHub.</p>
                 {pendingComment ? (
                   <div className="pr-pending-note">
                     <label htmlFor="pr-line-note">{pendingComment.filePath}:{pendingComment.line} ({pendingComment.side === "left" ? "old" : "new"} side)</label>
-                    <textarea id="pr-line-note" autoFocus rows={3} value={pendingComment.text} onChange={(event) => setPendingComment({ ...pendingComment, text: event.target.value })} />
+                    <textarea id="pr-line-note" autoFocus rows={3} value={pendingComment.text} onChange={(event) => updateNotes({ pending: { ...pendingComment, text: event.target.value } })} />
                     <button type="button" className="chip" disabled={!pendingComment.text.trim()} onClick={() => {
-                      setStagedComments((previous) => [...previous, { ...pendingComment, text: pendingComment.text.trim(), id: crypto.randomUUID() }]);
-                      setPendingComment(undefined);
+                      updateNotes({ staged: [...stagedComments, { ...pendingComment, text: pendingComment.text.trim(), id: crypto.randomUUID() }], pending: undefined });
                     }}>Add note</button>
-                    <button type="button" className="ghost" onClick={() => setPendingComment(undefined)}>Cancel</button>
+                    <button type="button" className="ghost" onClick={() => updateNotes({ pending: undefined })}>Cancel</button>
                   </div>
                 ) : null}
                 {stagedComments.length === 0 ? (
@@ -827,7 +774,7 @@ export function GitPullRequestDetail({
                   aria-label="Review summary draft"
                   rows={3}
                   value={reviewSummary}
-                  onChange={(e) => setReviewSummary(e.target.value)}
+                  onChange={(e) => updateNotes({ summary: e.target.value })}
                 />
               </div>
 
@@ -838,7 +785,7 @@ export function GitPullRequestDetail({
                   disabled={(!reviewSummary.trim() && stagedComments.length === 0) || Boolean(pendingComment)}
                   onClick={() => void handleReviewAction()}
                 >
-                  <MessageSquareIcon size={12} /> {onSteerAgent ? "Use in thread" : "Copy notes"}
+                  <MessageSquareIcon size={12} /> {onSteerAgent ? "Use in conversation" : "Copy notes"}
                 </button>
                 {onSteerAgent ? <button
                   type="button"

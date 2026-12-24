@@ -40,6 +40,7 @@ export function CustomizationNotices() {
         <div className="customization-banner is-safe-mode" role="status">
           <span>Safe mode: customizations are off.</span>
           {desktop && <button type="button" className="ghost" onClick={() => act(() => api.appRestart({ safeMode: false }))}>Restart normally</button>}
+          {error && !broken && <span className="customization-banner-error" role="alert">{error}</span>}
         </div>
       )}
       {broken && (

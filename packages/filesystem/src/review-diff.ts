@@ -2,7 +2,7 @@ import { copyFile, lstat, mkdtemp, rm, stat, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseUnifiedDiff, type GitDiffOptions, type OmittedDiffFile, type ReviewCommit, type ReviewTargets } from "@capsule/shared";
-import { git, gitExcerpt, inRepository } from "./git-process.js";
+import { git, gitExcerpt, inRepository, repositoryRoot } from "./git-process.js";
 import { CANONICAL_PATCH_FLAGS } from "./git-output.js";
 import { readFailure } from "./git.js";
 
@@ -31,6 +31,8 @@ export interface ReviewPatch {
  * failing the whole read.
  */
 export async function readReviewPatch(cwd: string, args: string[], relative: string | undefined, options: { untracked: boolean; ignoreWhitespace?: boolean }): Promise<ReviewPatch> {
+  // Paths are named from the repository root, and new files above a project's subfolder belong in the diff.
+  cwd = await repositoryRoot(cwd);
   const paths = ["--", ...(relative ? [relative] : [])];
   const omitted: OmittedDiffFile[] = [];
   const index = options.untracked ? await untrackedIndex(cwd, paths, omitted) : undefined;

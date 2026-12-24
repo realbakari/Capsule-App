@@ -1,0 +1,10 @@
+/* Reordering is occasional, so its arrows wait for the pointer or focus. A touch screen has neither, and always shows them. */
+.queued-prompt-move { display: inline-flex; gap: 0.1rem; }
+@media (hover: hover) {
+  .queued-prompt-move { opacity: 0; transition: opacity var(--motion-fast) ease; }
+  .queued-prompt:hover .queued-prompt-move,
+  .queued-prompt:focus-within .queued-prompt-move { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .queued-prompt-move { transition: none; }
+}

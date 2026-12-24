@@ -102,14 +102,55 @@ nonisolated struct Notice: Equatable, Sendable {
         guard let first = ordered.first else { return nil }
         if ordered.count == 1 { return (first.threadTitle, first.body, first.threadID) }
         let needYou = ordered.filter { $0.kind.rank < 2 }.count
-        let title = needYou == 1 ? String(localized: "1 thread needs you")
-            : needYou > 1 ? String(localized: "\(needYou) threads need you")
-            : String(localized: "\(ordered.count) threads finished")
+        let title = needYou == 1 ? String(localized: "1 conversation needs you")
+            : needYou > 1 ? String(localized: "\(needYou) conversations need you")
+            : String(localized: "\(ordered.count) conversations finished")
         return (title, ordered.map(\.summary).joined(separator: " · "), first.threadID)
     }
 }
 
 /// "Run a command" reads as "wants to run a command"; "NPM install" keeps its capitals.
+nonisolated struct ThreadNews: Equatable, Sendable {
+    enum Kind: Sendable { case operation, question, failure }
+    var kind: Kind
+    var text: String
+    /// Requests waiting behind this one.
+    var more = 0
+
+    /// Why a thread wants you, in one line: what it asks to do, its question, or why it failed.
+    static func of(_ requests: [Approval], failure: String?) -> ThreadNews? {
+        if let first = requests.min(by: { $0.createdAt < $1.createdAt }) {
+            let question = first.questions.first?.question
+            let text = question ?? shortPath(first.subject ?? first.namedTarget ?? first.action)
+            let line = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            return ThreadNews(kind: question == nil ? .operation : .question, text: line.showingHidden, more: requests.count - 1)
+        }
+        return Notice.firstLine(failure).map { ThreadNews(kind: .failure, text: $0) }
+    }
+
+    /// A lone path keeps its end, where the file's name is. A command is never shortened: its start is what matters.
+    static func shortPath(_ text: String) -> String {
+        guard text.hasPrefix("/") || text.hasPrefix("~"), !text.contains(where: \.isWhitespace) else { return text }
+        let parts = text.split(separator: "/", omittingEmptySubsequences: false)
+        return parts.count > 4 ? "…/" + parts.suffix(2).joined(separator: "/") : text
+    }
+}
+
+extension String {
+    /// Spells out characters that can't be seen, so a request can't hide or reorder what it would do.
+    nonisolated var showingHidden: String {
+        unicodeScalars.reduce(into: "") { out, scalar in
+            switch scalar.properties.generalCategory {
+            case .control where scalar == "\n" || scalar == "\t": out.unicodeScalars.append(scalar)
+            case .control, .format, .lineSeparator, .paragraphSeparator:
+                let hex = String(scalar.value, radix: 16, uppercase: true)
+                out += "[U+" + String(repeating: "0", count: max(0, 4 - hex.count)) + hex + "]"
+            default: out.unicodeScalars.append(scalar)
+            }
+        }
+    }
+}
+
 nonisolated enum ApprovalWording {
     static func verbPhrase(_ action: String) -> String {
         let chars = Array(action)

@@ -1,6 +1,6 @@
 import { BACKDROP_JSON_SCHEMA } from "./backdrop.js";
 import { HOOK_EVENTS, STATUS_LINE_ITEMS, type ExtendedConfigKey, type FileSettingKey } from "./config.js";
-import { LONG_COMMAND_SECONDS, SETTINGS_SECTION_KEYS, TERMINAL_FONT_SIZES } from "./runtime.js";
+import { LONG_COMMAND_SECONDS, TERMINAL_FONT_SIZES } from "./runtime.js";
 
 /** A JSON Schema fragment. Kept loose: it is data for editors and for validation. */
 export type JsonSchema = Record<string, unknown>;
@@ -252,29 +252,12 @@ export const EXTENDED_SCHEMA: Record<ExtendedConfigKey, SettingSpec> = {
   },
   style: text("Response style id sent with the first turn of each conversation.", "both", "next-thread"),
   personalInstructions: text("A Markdown file of standing instructions sent to every agent.", "user", "next-thread"),
-  openWith: {
-    scope: "user",
-    apply: "live",
-    description: "Your own Open with entries for files.",
-    schema: {
-      type: "array",
-      items: { type: "object", required: ["id", "label", "command"], properties: { id: { type: "string" }, label: { type: "string" }, command: { type: "string" }, args: { type: "array", items: { type: "string" } } } },
-    },
-  },
 };
 
 export type ConfigKey = FileSettingKey | ExtendedConfigKey;
 
 export function settingSpec(key: string): SettingSpec | undefined {
   return (SETTINGS_SCHEMA as Record<string, SettingSpec>)[key] ?? (EXTENDED_SCHEMA as Record<string, SettingSpec>)[key];
-}
-
-/** The Settings section a key belongs to, for "Open in file" and Reset. */
-export function settingSection(key: string): string | undefined {
-  for (const [section, keys] of Object.entries(SETTINGS_SECTION_KEYS)) {
-    if ((keys as readonly string[]).includes(key)) return section;
-  }
-  return undefined;
 }
 
 /** The whole settings file as one JSON Schema document. */

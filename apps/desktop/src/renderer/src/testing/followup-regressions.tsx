@@ -358,7 +358,7 @@ export async function runFollowupRegressions(host: HTMLElement, base: Record<str
     root.render(<Conversation />);
     await until(() => host.textContent?.includes("Resuming at"));
 
-    // Only one request is visible. The dock stays outside transcript scrolling and marks hidden separators.
+    // Requests wait at the end of the conversation, and mark hidden separators.
     const resolved: string[] = [];
     const waitingRun = { ...limitedRun, status: "approval_required", completedAt: undefined, error: undefined };
     const firstApproval = { id: "approval-1", runId: "run-limit", agentId: "agent", agentName: "Agent", action: "run a command", target: "pnpm test\nrm -rf /", reason: "Runs the checks", status: "pending", createdAt: "2026-10-12T00:00:07Z" };
@@ -370,25 +370,26 @@ export async function runFollowupRegressions(host: HTMLElement, base: Record<str
       api: { ...(window.testWorkspace?.api as object), resolveApproval: async (id: string, decision: string) => { resolved.push(`${id}:${decision}`); } },
     };
     root.render(<Conversation />);
-    await until(() => host.querySelectorAll('[aria-label="Approval required"]').length === 2);
-    const cards = Array.from(host.querySelectorAll<HTMLElement>('[aria-label="Approval required"]'));
+    const card = () => host.querySelector<HTMLElement>('[aria-label="Approval required"]');
+    const press = (label: string) => Array.from(card()!.querySelectorAll("button")).find((button) => button.textContent?.trim() === label)!.click();
+    await until(card);
     assert(!host.querySelector(".turn-status, .run-summary-header"), "A waiting request repeated its status or exposed an empty log");
-    assert(cards[0]!.closest(".approval-dock") && !cards[0]!.closest(".conversation"), "Request scrolls away with the transcript");
-    assert(cards[0]!.querySelector(".conversation-approval-target")?.textContent === "pnpm test↵rm -rf /", "Approval target lost the command separator");
-    const option = (i: number, label: string) => cards[i]!.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
-    assert(cards[1]!.closest("[hidden]") && cards[0]!.textContent?.includes("1 of 2"), "All requests displayed at once");
-    option(0, "Collapse request").click();
-    await until(() => !cards[0]!.querySelector(".approval-body"));
-    option(0, "Expand request").click();
-    await until(() => cards[0]!.querySelector(".approval-body"));
-    option(0, "More approval options").click();
-    await until(() => cards[0]!.querySelector(".approval-more"));
-    Array.from(cards[0]!.querySelectorAll("button")).find((button) => button.textContent?.trim() === "Deny and reply")!.click();
+    assert(card()!.closest(".conversation") && !card()!.closest(".composer-dock"), "The request is not part of the conversation");
+    assert(card()!.querySelector(".conversation-approval-target")?.textContent === "pnpm test↵rm -rf /", "Approval target lost the command separator");
+    assert(host.querySelectorAll('[aria-label="Approval required"]').length === 2, "A waiting request is hidden");
+    // A card ignores input for a moment after it appears.
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    card()!.querySelector<HTMLButtonElement>('[aria-label="More options"]')!.click();
+    const reply = () => Array.from(document.querySelectorAll<HTMLButtonElement>('.action-menu [role="menuitem"]')).find((item) => item.textContent === "Deny and reply");
+    await until(reply);
+    reply()!.click();
     await until(() => resolved.length === 1);
-    option(0, "Next request").click();
-    await until(() => !cards[1]!.closest("[hidden]"));
-    assert(cards[1]!.textContent?.includes("edit files") && cards[1]!.textContent?.includes("2 of 2"), "Request pager lost the selected request");
-    Array.from(cards[1]!.querySelectorAll("button")).find((button) => button.textContent?.trim() === "Approve once")!.click();
+    window.testWorkspace = { ...window.testWorkspace, pendingApproval: secondApproval, pendingApprovals: [secondApproval] };
+    root.render(<Conversation />);
+    await until(() => card()?.textContent?.includes("edit files"));
+    assert(host.querySelectorAll('[aria-label="Approval required"]').length === 1, "An answered request stayed");
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    press("Approve once");
     await until(() => resolved.length === 2);
     assert(resolved.join() === "approval-1:denied,approval-2:approved_once", `Approvals resolved as ${resolved.join()}`);
     root.render(null); await settle();

@@ -3,6 +3,8 @@ import { HARNESS_PERMISSION_PROFILES, type HarnessPermissionProfile, type Messag
 export const PROMPT_STASH_KEY = "capsule.promptStash.v1";
 export const PROMPT_DRAFT_PREFIX = "capsule.promptDraft.v1";
 export const MAX_PROMPT_STASH_ENTRIES = 20;
+/** Prompts Capsule puts in the stash itself, such as one that failed to send, may go past the limit: nothing already there is dropped for them. */
+const MAX_STORED_ENTRIES = 60;
 
 /** What a conversation that has not started will run with, chosen before its first message. */
 export interface DraftSettings {
@@ -114,7 +116,7 @@ export function readPromptStash(storage: PromptStorage): PromptStashEntry[] {
         createdAt: row.createdAt,
         ...(typeof row.projectId === "string" ? { projectId: row.projectId } : {}),
       });
-      if (entries.length >= MAX_PROMPT_STASH_ENTRIES) break;
+      if (entries.length >= MAX_STORED_ENTRIES) break;
     }
     return entries;
   } catch {
@@ -124,25 +126,27 @@ export function readPromptStash(storage: PromptStorage): PromptStashEntry[] {
 
 export function writePromptStash(storage: PromptStorage, entries: PromptStashEntry[]): boolean {
   try {
-    storage.setItem(PROMPT_STASH_KEY, JSON.stringify(entries.slice(0, MAX_PROMPT_STASH_ENTRIES)));
+    storage.setItem(PROMPT_STASH_KEY, JSON.stringify(entries.slice(0, MAX_STORED_ENTRIES)));
     return true;
   } catch {
     return false;
   }
 }
 
+/** Returns `current` itself when nothing was stashed: the draft is empty, the stash is full, or storage refused it. */
 export function stashPrompt(
   storage: PromptStorage,
   current: PromptStashEntry[],
   value: PromptDraft & { projectId?: string },
 ): PromptStashEntry[] {
   if (!value.prompt.trim() && value.attachments.length === 0 && !value.skillId) return current;
+  if (current.length >= MAX_PROMPT_STASH_ENTRIES) return current;
   const entry: PromptStashEntry = {
     ...value,
     id: crypto.randomUUID(),
     createdAt: new Date().toISOString(),
   };
-  const next = [entry, ...current].slice(0, MAX_PROMPT_STASH_ENTRIES);
+  const next = [entry, ...current];
   return writePromptStash(storage, next) ? next : current;
 }
 
@@ -153,7 +157,7 @@ export function recoverFailedPrompt(
   value: PromptDraft & { projectId?: string },
 ): { entries: PromptStashEntry[]; persisted: boolean } {
   const entry: PromptStashEntry = { ...value, id: crypto.randomUUID(), createdAt: new Date().toISOString() };
-  const next = [entry, ...current].slice(0, MAX_PROMPT_STASH_ENTRIES);
+  const next = [entry, ...current].slice(0, MAX_STORED_ENTRIES);
   // A successful write also makes any previous temporary entries durable.
   const durable = next.map(({ temporary: _temporary, ...saved }) => saved);
   if (writePromptStash(storage, durable)) return { entries: durable, persisted: true };

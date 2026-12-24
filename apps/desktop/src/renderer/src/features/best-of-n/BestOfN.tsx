@@ -34,7 +34,7 @@ export function useBestOfN(): BestOfNValue {
 }
 
 export function BestOfNProvider({ children }: { children: ReactNode }) {
-  const { api, sessions, attachments, removeAttachment, setDraft, settings, setProjectId, setView, openInspector, refresh, setNotice, setConfirm } = useWorkspace();
+  const { api, sessions, attachments, removeAttachment, setDraft, setProjectId, setView, openInspector, refresh, setNotice, setConfirm } = useWorkspace();
   const applyToLocal = useApplyToLocal();
   const [groups, setGroups] = useState<ThreadGroup[]>([]);
   const [revision, setRevision] = useState(0);
@@ -58,8 +58,10 @@ export function BestOfNProvider({ children }: { children: ReactNode }) {
 
   const start = useCallback(async ({ replaceSessionId, ...input }: { projectId: string; prompt: string; candidates: BestOfNCandidate[]; replaceSessionId?: string }) => {
     try {
-      const result = await api.startBestOfN({ ...input, ...(attachments.length ? { attachments } : {}), ...(settings?.defaultPermission ? { permissionProfile: settings.defaultPermission } : {}) });
-      setDraft("");
+      // No permission is named: the engine applies the project's own, which may be stricter than the person's default.
+      const result = await api.startBestOfN({ ...input, ...(attachments.length ? { attachments } : {}), });
+      // Text typed while the agents were starting is the next message.
+      setDraft((current) => current === input.prompt ? "" : current);
       for (const attachment of attachments) removeAttachment(attachment.path);
       /* The untouched new conversation the prompt was written in became the comparison; it would stay behind empty. */
       if (replaceSessionId) await api.deleteSession(replaceSessionId).catch(() => undefined);
@@ -73,7 +75,7 @@ export function BestOfNProvider({ children }: { children: ReactNode }) {
       setNotice(`Could not start the comparison: ${formatUserError(error)}`);
       return false;
     }
-  }, [api, attachments, removeAttachment, setDraft, settings?.defaultPermission, refresh, setProjectId, setView, openInspector, setNotice]);
+  }, [api, attachments, removeAttachment, setDraft, refresh, setProjectId, setView, openInspector, setNotice]);
 
   const keep = useCallback(async (group: ThreadGroup, sessionId: string) => {
     const session = sessions.find((item) => item.id === sessionId);
@@ -91,7 +93,7 @@ export function BestOfNProvider({ children }: { children: ReactNode }) {
   const setAside = useCallback((group: ThreadGroup, count: number) => {
     setConfirm({
       title: `Set aside ${count === 1 ? "the other candidate" : `the other ${count} candidates`}?`,
-      detail: `${count === 1 ? "Its thread is" : "Their threads are"} archived and ${count === 1 ? "its worktree is" : "their worktrees are"} removed from disk, with the files saved first. Restore a thread from the archive to bring its worktree back.`,
+      detail: `${count === 1 ? "Its conversation is" : "Their conversations are"} archived and ${count === 1 ? "its worktree is" : "their worktrees are"} removed from disk, with the files saved first. Files Git ignores, such as node_modules and .env, are not saved. Restore a thread from the archive to bring its worktree back.`,
       confirmLabel: "Set aside",
       onConfirm: () => {
         setConfirm(undefined);

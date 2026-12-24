@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import "./surface-bar.css";
 import { ThreadDetailsRows } from "../threads/ThreadDetails";
 import { applyBranchPrefix, favoriteOpenInApp, folderBasename } from "@capsule/shared";
 import { OpenInControl } from "../open-in/OpenInPicker";
@@ -6,33 +7,23 @@ import { useOpenIn } from "../open-in/useOpenIn";
 import { OPEN_IN_EVENT } from "../../lib/shortcuts-event";
 import { OPEN_GIT_MENU_EVENT, type GitMenu } from "../../lib/git-palette";
 import { formatUserError } from "../../lib/errors";
-import { formatProjectRoot } from "../../lib/paths";
+import { formatProjectRoot, sameFolder } from "../../lib/paths";
 import { useWorkspace } from "../../lib/workspace";
-import { shortcutLabel, withShortcut } from "../../lib/keybindings";
+import { withShortcut } from "../../lib/keybindings";
 import { BackgroundTasks } from "./BackgroundTasks";
 import { ApplyToLocalRow } from "../apply/ApplyToLocal";
 import { CommitControl } from "./CommitControl";
 import { ProjectActionsControl } from "./ProjectActionsControl";
 import { HeaderPopover } from "./HeaderPopover";
-import { MenuSelect } from "./MenuSelect";
-import { SURFACES, offered, onBar, tabForTool, toolFromTab, type Surface } from "./surfaces";
-import { simulatorAttachedTo } from "./SimulatorPane";
-import { AlertTriangleIcon, CheckIcon, ChevronDownIcon, DiffSquareIcon, FolderIcon, FolderOpenIcon, GitBranchIcon, ListIcon, LaptopIcon, MoreHorizontalIcon, PlusIcon, TerminalIcon } from "./icons";
+import { AlertTriangleIcon, CheckIcon, ChevronDownIcon, DiffSquareIcon, FolderIcon, FolderOpenIcon, GitBranchIcon, ListIcon, LaptopIcon, PanelRightIcon, PlusIcon, TerminalIcon } from "./icons";
 
 /**
- * The panel's surfaces, one icon each, in the titlebar. Clicking an icon shows
- * that surface beside the conversation; clicking the one already showing
- * closes the panel. The list icon opens what this conversation is working
- * with, the way a status line would, without taking the panel.
+ * Three controls in the titlebar, the same everywhere: what this conversation
+ * is working with, the terminal under it, and the panel beside it. The panel's
+ * own title picks what it shows.
  */
-/* The titlebar's budget: the name keeps this much; details, terminal and More always show. */
-const TITLE_ROOM_PX = 208;
-const ICON_PX = 32;
-/* Details, terminal and More, plus the titlebar's own padding and gap. */
-const FIXED_BAR_PX = 3 * ICON_PX + 44;
-
 export function SurfaceBar() {
-  const { api, project, session, git, gitError, files, inspectorOpen, inspectorTab, openInspector, setInspectorOpen, terminalOpen, setTerminalOpen, setNotice, keyBindings } = useWorkspace();
+  const { api, project, session, gitError, inspectorOpen, openInspector, toggleInspector, terminalOpen, setTerminalOpen, setNotice, keyBindings } = useWorkspace();
   const [details, setDetails] = useState(false);
   /* Bumped by the Open in shortcut when there is no favourite: details opens with the app list showing. */
   const [pickApp, setPickApp] = useState(0);
@@ -40,12 +31,7 @@ export function SurfaceBar() {
   const [gitMenu, setGitMenu] = useState<{ menu: GitMenu; count: number; }>();
   const detailsAnchor = useRef<HTMLDivElement>(null);
   const openIn = useOpenIn();
-  const active = inspectorOpen ? toolFromTab(inspectorTab) : undefined;
   const desktop = api.isDesktop !== false;
-  const state = {
-    projectId: project?.id, git, desktop, platform: api.platform, groupId: session?.groupId,
-    folderNames: files.map((entry) => entry.name), simulatorAttached: desktop && simulatorAttachedTo(session?.id),
-  };
   const terminalCwd = session?.workingDirectory ?? project?.workingDirectory;
 
   useEffect(() => {
@@ -74,39 +60,11 @@ export function SurfaceBar() {
     return () => window.removeEventListener(OPEN_GIT_MENU_EVENT, onGitMenu);
   }, []);
 
-  const toggle = (surface: Surface) => {
-    if (active === surface.tool) setInspectorOpen(false);
-    else openInspector(tabForTool(surface.tool));
-  };
-  /*
-   * The bar keeps the conversation's name readable: when the titlebar is
-   * narrow (a wide panel beside it), panel icons that do not fit move to the
-   * top of More, the one on show staying in the bar.
-   */
-  const barRef = useRef<HTMLDivElement>(null);
-  const [room, setRoom] = useState(Infinity);
-  useEffect(() => {
-    const header = barRef.current?.closest(".page-header");
-    if (!header) return undefined;
-    const measure = () => setRoom(header.clientWidth);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(header);
-    return () => observer.disconnect();
-  }, []);
-  /* A surface that cannot exist on this machine is left off; one that cannot open yet says why. */
-  const candidates = SURFACES.filter((surface) => offered(surface, state) && onBar(surface, state, active));
-  const slots = Math.max(1, Math.floor((room - TITLE_ROOM_PX - FIXED_BAR_PX) / ICON_PX));
-  const ordered = [...candidates].sort((a, b) => Number(b.tool === active) - Number(a.tool === active));
-  const shown = new Set(ordered.slice(0, slots).map((surface) => surface.tool));
-  const inBar = candidates.filter((surface) => shown.has(surface.tool));
-  const more = [...candidates.filter((surface) => !shown.has(surface.tool)), ...SURFACES.filter((surface) => offered(surface, state) && !onBar(surface, state, active))];
-
   return (
-    <div className="surface-bar" role="toolbar" aria-label="Panels" ref={barRef}>
+    <div className="surface-bar" role="toolbar" aria-label="Panels">
       <div ref={detailsAnchor} className="surface-bar-details">
         <button type="button" className={`icon-btn${details ? " active" : ""}${gitError ? " has-notice" : ""}`} title={gitError ? "Conversation details · Git status could not be read" : "Conversation details"} aria-label={gitError ? "Conversation details, Git status could not be read" : "Conversation details"} aria-expanded={details} onClick={() => { setPickApp(0); setGitMenu(undefined); setDetails((open) => !open); }}>
-          <ListIcon size={15} />
+          <ListIcon size={16} /><span>Details</span>
         </button>
         {details && (
           <HeaderPopover anchor={detailsAnchor} label="Conversation details" className="session-details" onClose={() => setDetails(false)}>
@@ -125,41 +83,19 @@ export function SurfaceBar() {
           aria-pressed={terminalOpen}
           onClick={() => setTerminalOpen(!terminalOpen)}
         >
-          <TerminalIcon size={15} />
+          <TerminalIcon size={16} /><span>Terminal</span>
         </button>
       ) : null}
-      {inBar.map((surface) => {
-        const Icon = surface.icon;
-        const blocked = surface.blockedBy(state);
-        const keys = surface.command ? shortcutLabel(surface.command, keyBindings) : undefined;
-        const title = blocked ?? `${surface.label}${keys ? ` (${keys})` : ""}`;
-        return (
-          <button
-            key={surface.tool}
-            type="button"
-            className={`icon-btn${active === surface.tool ? " active" : ""}`}
-            title={title}
-            aria-label={surface.label}
-            aria-pressed={active === surface.tool}
-            disabled={Boolean(blocked)}
-            onClick={() => toggle(surface)}
-          >
-            <Icon size={15} />
-          </button>
-        );
-      })}
-      <MenuSelect
-        ariaLabel="More panels and controls"
-        value=""
-        placeholder="More"
-        iconOnly
-        icon={<MoreHorizontalIcon size={15} />}
-        options={more.map((surface) => ({ id: surface.tool, label: surface.label, detail: surface.detail, icon: <surface.icon size={14} /> }))}
-        onChange={(id) => {
-          const surface = more.find((item) => item.tool === id);
-          if (surface) toggle(surface);
-        }}
-      />
+      <button
+        type="button"
+        className={`icon-btn${inspectorOpen ? " active" : ""}`}
+        title={withShortcut("Toggle panel", "toggle-inspector", keyBindings)}
+        aria-label="Toggle panel"
+        aria-pressed={inspectorOpen}
+        onClick={toggleInspector}
+      >
+        <PanelRightIcon size={16} /><span>Panel</span>
+      </button>
     </div>
   );
 }
@@ -175,8 +111,7 @@ function SessionDetails({ onReview, onClose, pickApp, gitMenu }: { onReview: () 
   const percent = contextUsage ? Math.round(Math.max(0, Math.min(1, contextUsage.fraction)) * 100) : undefined;
   return (
     <div className="session-details-body">
-      <section>
-        <h4>Environment</h4>
+      <section aria-label="Environment">
         {api.isDesktop === false ? <p className="session-details-row"><LaptopIcon size={14} /><span>Paired device, reading this computer</span></p> : null}
         {folder && (
           <div className="session-details-row" title={folder}>
@@ -185,17 +120,33 @@ function SessionDetails({ onReview, onClose, pickApp, gitMenu }: { onReview: () 
             {/* Open the folder where you work on it, from the row that names it. */}
             {api.isDesktop !== false ? <span className="session-details-row-actions">
               <button type="button" className="icon-btn" title="Reveal in Finder" aria-label="Reveal in Finder" onClick={() => void reveal()}><FolderOpenIcon size={14} /></button>
-              <button type="button" className="icon-btn" title="Open in Terminal" aria-label="Open in Terminal" onClick={() => void openTerminal()}><TerminalIcon size={14} /></button>
             </span> : null}
           </div>
         )}
         {folder && project && api.isDesktop !== false ? (
-          <OpenInControl target={{ projectId: project.id, sessionId: session?.id }} what="folder" variant="row" startOpen={pickApp} />
+          <OpenInControl target={{ projectId: project.id, sessionId: session?.id }} what="folder" variant="row" startOpen={pickApp} onTerminal={() => void openTerminal()} />
         ) : null}
         <BranchRow startOpen={gitMenu === "branch"} />
         <ApplyToLocalRow onApply={onClose} />
       </section>
-      <ThreadDetailsRows />
+      {gitError ? (
+        <section aria-label="Changes">
+          <p className="session-details-note" role="status"><AlertTriangleIcon size={14} /><span>{gitError}</span></p>
+        </section>
+      ) : git?.isRepo && (
+        <section className="session-details-line session-details-changes-row" aria-label="Changes">
+          <DiffSquareIcon size={14} />
+          <span>Changes</span>
+          <span className="session-details-changes">
+            {git.dirty ? (
+              <button type="button" className="session-details-review" title="Open Review" onClick={onReview}
+                aria-label={`Review changes, ${git.added ?? 0} added and ${git.removed ?? 0} removed lines`}>
+                <span className="added">+{git.added ?? 0}</span> <span className="removed">−{git.removed ?? 0}</span>
+              </button>
+            ) : <span className="faint">None</span>}
+          </span>
+        </section>
+      )}
       {/* What the titlebar used to carry: run an action, commit and push, or start Git. */}
       {folder && api.isDesktop !== false && (
         <section className="session-details-actions" aria-label="Workspace actions">
@@ -216,21 +167,7 @@ function SessionDetails({ onReview, onClose, pickApp, gitMenu }: { onReview: () 
           </span>
         </section>
       )}
-      {gitError ? (
-        <section aria-label="Changes">
-          <h4>Changes</h4>
-          <p className="session-details-note" role="status"><AlertTriangleIcon size={14} /><span>{gitError}</span></p>
-        </section>
-      ) : git?.isRepo && (
-        <section className="session-details-line">
-          <h4>Changes</h4>
-          <span className="session-details-changes">
-            <DiffSquareIcon size={14} />
-            {git.dirty ? <><span className="added">+{git.added ?? 0}</span> <span className="removed">−{git.removed ?? 0}</span></> : <span className="faint">None</span>}
-            <button type="button" className="chip" onClick={onReview}>Review</button>
-          </span>
-        </section>
-      )}
+      <ThreadDetailsRows />
       <BackgroundTasks />
     </div>
   );
@@ -260,7 +197,7 @@ function BranchRow({ startOpen = false }: { startOpen?: boolean }) {
   const created = query.trim() ? applyBranchPrefix(settings?.branchPrefix, query.trim()) : "";
   const canCreate = Boolean(created) && !git.branches.includes(created);
   const elsewhere = git.checkedOutElsewhere ?? {};
-  const threadAt = (folder: string) => sessions.find((item) => item.projectId === project?.id && item.workingDirectory && samePath(item.workingDirectory, folder));
+  const threadAt = (folder: string) => sessions.find((item) => item.projectId === project?.id && item.workingDirectory && sameFolder(item.workingDirectory, folder));
   const close = () => { setOpen(false); setQuery(""); };
   const choose = (branch: string) => {
     close();
@@ -287,7 +224,16 @@ function BranchRow({ startOpen = false }: { startOpen?: boolean }) {
             onKeyDown={(event) => {
               if (event.key !== "Enter") return;
               event.preventDefault();
-              const first = local.find((branch) => !elsewhere[branch]) ?? remote[0];
+              // The name as typed wins over a longer branch that contains it.
+              const exact = [...local, ...remote].find((branch) => branch.toLowerCase() === needle);
+              const working = exact && elsewhere[exact] ? threadAt(elsewhere[exact]) : undefined;
+              if (exact && elsewhere[exact]) {
+                if (!working) return;
+                close();
+                setSessionId(working.id);
+                return;
+              }
+              const first = exact ?? local.find((branch) => !elsewhere[branch]) ?? remote[0];
               if (first) choose(first);
               else if (canCreate) create();
             }}
@@ -298,7 +244,7 @@ function BranchRow({ startOpen = false }: { startOpen?: boolean }) {
             if (folder) {
               return (
                 <button key={branch} type="button" disabled={!thread}
-                  title={thread ? `Open the thread working on ${branch}` : `Checked out in another worktree, at ${folder}`}
+                  title={thread ? `Open the conversation working on ${branch}` : `Checked out in another worktree, at ${folder}`}
                   onClick={() => { close(); if (thread) setSessionId(thread.id); }}>
                   <span className="branch-menu-spacer" aria-hidden />
                   <span className="mono">{branch}</span>
@@ -308,7 +254,7 @@ function BranchRow({ startOpen = false }: { startOpen?: boolean }) {
             }
             return (
               <button key={branch} type="button" aria-current={branch === git.branch ? "true" : undefined} onClick={() => choose(branch)}>
-                {branch === git.branch ? <CheckIcon size={13} /> : <span className="branch-menu-spacer" aria-hidden />}
+                {branch === git.branch ? <CheckIcon size={14} /> : <span className="branch-menu-spacer" aria-hidden />}
                 <span className="mono">{branch}</span>
               </button>
             );
@@ -322,7 +268,7 @@ function BranchRow({ startOpen = false }: { startOpen?: boolean }) {
           ))}
           {canCreate ? (
             <button type="button" onClick={create}>
-              <PlusIcon size={13} />
+              <PlusIcon size={14} />
               <span>Create branch <span className="mono">{created}</span></span>
             </button>
           ) : null}
@@ -331,10 +277,4 @@ function BranchRow({ startOpen = false }: { startOpen?: boolean }) {
       )}
     </div>
   );
-}
-
-/** Git reports real paths; a thread may hold the same folder through /var or a trailing slash. */
-function samePath(left: string, right: string): boolean {
-  const normal = (value: string) => value.replace(/\/+$/, "").replace(/^\/private(?=\/)/, "");
-  return normal(left) === normal(right);
 }

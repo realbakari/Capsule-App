@@ -107,6 +107,10 @@ describe("pausing a worktree thread", () => {
     const resumed = await restorePausedWorktree(worktree, ref);
     expect(resumed).toMatchObject({ ok: true, outcome: "kept" });
     expect(fs.readFileSync(path.join(worktree, "kept.txt"), "utf8")).toBe("edited while paused\n");
-    expect(git(worktree, "rev-parse", "--verify", ref).trim()).toBeTruthy();
+    const own = /kept at (\S+)\.$/.exec(resumed.detail)![1]!;
+    const paused = git(worktree, "rev-parse", "--verify", own).trim();
+    // The next pause must not write over it.
+    expect((await savePausedWorktree(worktree, ref)).ok).toBe(true);
+    expect(git(worktree, "rev-parse", "--verify", own).trim()).toBe(paused);
   });
 });

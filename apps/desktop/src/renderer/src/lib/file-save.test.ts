@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { FileSaveCoordinator } from "./file-save.js";
+import { FileSaveCoordinator, lineEnding, withLineEnding } from "./file-save.js";
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
@@ -119,5 +119,21 @@ describe("FileSaveCoordinator", () => {
     const c = new FileSaveCoordinator({ debounceMs: 1, persist });
     await c.flush();
     expect(persist).not.toHaveBeenCalled();
+  });
+});
+
+describe("line endings", () => {
+  it("writes a Windows file back with its own endings after the editor made them plain", () => {
+    const original = "one\r\ntwo\r\n";
+    const edited = original.replaceAll("\r\n", "\n").replace("two", "2");
+    expect(withLineEnding(edited, lineEnding(original))).toBe("one\r\n2\r\n");
+    expect(withLineEnding(original, lineEnding(original))).toBe(original);
+  });
+
+  it("leaves other files alone and follows the majority in a mixed one", () => {
+    expect(withLineEnding("a\nb", lineEnding("a\nb"))).toBe("a\nb");
+    expect(lineEnding("no newline")).toBe("\n");
+    expect(lineEnding("a\r\nb\r\nc\nd")).toBe("\r\n");
+    expect(lineEnding("a\r\nb\nc\nd")).toBe("\n");
   });
 });

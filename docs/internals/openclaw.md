@@ -51,6 +51,18 @@ The adapter announces each close and each hello through `onConnectionChange`,
 and the engine forwards the fresh status as its `connection` event, so the
 window's Gateway banner follows a dropped socket and its return without a
 manual reconnect.
+The engine keeps one adapter for its whole life. Connect opens a new client
+beside the current one and swaps only when the new one says hello, then stops
+the old. If it fails, the new client is stopped and the old one keeps its
+connection, or keeps reconnecting. The exception is a Gateway that answers
+`PAIRING_REQUIRED`: that client is kept asking, and takes over once the device
+is approved, until the next Connect or disconnect. An attempt overtaken by a newer one is
+rejected. A `wss` address without a port means 443; a `ws` one means 18789.
+
+A control command such as `/acp status` marks the frames on its session as its
+own answer, not the turn's. Approval requests are never taken for one, nor is
+a frame carrying the run id of a prompt the adapter sent, unless its text is
+itself a control reply.
 
 Neither is the lifecycle frame of a turn that ended while the socket was down,
 so on each hello the engine reconciles (`reconcileGatewayRuns`) every open run

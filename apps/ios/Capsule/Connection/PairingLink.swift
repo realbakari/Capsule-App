@@ -37,13 +37,7 @@ nonisolated struct PairingLink: Equatable, Sendable {
         return name == "localhost" || name == "::1" || name.hasPrefix("127.")
     }
 
-    var baseURL: URL {
-        var c = URLComponents()
-        c.scheme = security == .plaintext ? "http" : "https"
-        c.host = host
-        c.port = port
-        return c.url!
-    }
+    var baseURL: URL? { HostAddress.url(scheme: security == .plaintext ? "http" : "https", host: host, port: port) }
 
     enum ParseError: LocalizedError, Equatable {
         case notAPairingLink, missingToken, badHost, badFingerprint
@@ -92,6 +86,6 @@ nonisolated struct PairingLink: Equatable, Sendable {
     }
 
     private static func isPlausibleHost(_ host: String) -> Bool {
-        !host.isEmpty && host.count <= 253 && !host.contains(where: { $0.isWhitespace || $0 == "/" || $0 == "@" })
+        HostAddress.normalized(host) != nil
     }
 }

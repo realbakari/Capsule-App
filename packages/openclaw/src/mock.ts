@@ -39,11 +39,6 @@ export class MockAgentRuntime implements AgentRuntime {
   private readonly approvals = new Map<string, ApprovalRequest>();
   private workspace?: string;
 
-  setScenario(scenario: MockScenario): void {
-    this.scenario = scenario;
-    if (scenario === "disconnected_gateway") this.connected = false;
-  }
-
   setWorkspace(directory?: string): void {
     this.workspace = directory;
   }
@@ -258,17 +253,22 @@ export class MockAgentRuntime implements AgentRuntime {
     }
 
     if (scenario === "approval_required") {
+      /* A command in backticks is what it asks to run; without one it asks to edit a file. */
+      const command = /`([^`]+)`/.exec(run.prompt)?.[1];
       const approval: ApprovalRequest = {
         id: createId("apr"),
         runId: run.id,
         agentId: run.agentId,
         agentName: this.agents.find((agent) => agent.id === run.agentId)?.name ?? "Agent",
-        action: "Write",
-        target: "~/Projects/app/src/router.ts",
+        action: command ? "Execute" : "Write",
+        target: command ?? "~/Projects/app/src/router.ts",
         reason: "Implement requested feature.",
         status: "pending",
         createdAt: nowIso(),
-        details: {
+        details: command ? {
+          kind: "execute", locations: [], truncated: false, canApproveOnce: true,
+          subject: { kind: "execute", title: command, command, paths: [] },
+        } : {
           kind: "edit", locations: ["~/Projects/app/src/router.ts"], truncated: false, canApproveOnce: true,
           subject: { kind: "edit", title: "Write", paths: ["~/Projects/app/src/router.ts"] },
         },

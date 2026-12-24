@@ -141,6 +141,34 @@ describe("dedupe and sumRecords", () => {
     expect(dedupe(rows)).toHaveLength(2);
   });
 
+  it("takes the fullest count when an early copy of a message holds a partial one", () => {
+    const partial = parseClaudeLine(claudeLine({}, { output_tokens: 1 }))!;
+    const full = parseClaudeLine(claudeLine({}, { output_tokens: 900 }))!;
+    const before = structuredClone(partial);
+    for (const rows of [[partial, full], [full, partial]]) {
+      expect(sumRecords(rows)).toEqual({ input: 100, cachedInput: 900, cacheWrite: 50, output: 900, reasoning: 0 });
+      expect(dedupe(rows)).toHaveLength(1);
+    }
+    // The reader caches these records, so merging must not write to them.
+    expect(partial).toEqual(before);
+  });
+
+  it("counts a repeated Codex snapshot once and a new one with the same turn size again", () => {
+    const snapshot = (total: number) => JSON.stringify({
+      timestamp: "2026-09-01T10:00:00.000Z",
+      payload: { info: {
+        last_token_usage: { input_tokens: 100, output_tokens: 10 },
+        total_token_usage: { input_tokens: total, output_tokens: total / 10 },
+      } },
+    });
+    const rows = [100, 100, 200, 200].map((total) => parseCodexLine(snapshot(total), "s")!);
+    expect(sumRecords(rows)).toMatchObject({ input: 200, output: 20 });
+    // Another session may reach the same total; it is still its own work.
+    expect(sumRecords([...rows, parseCodexLine(snapshot(100), "other")!])).toMatchObject({ input: 300, output: 30 });
+    // A total that was never filled in identifies nothing.
+    expect(sumRecords([0, 0].map((total) => parseCodexLine(snapshot(total), "s")!))).toMatchObject({ input: 200, output: 20 });
+  });
+
   it("keeps records that carry no key, which are inherently unique", () => {
     expect(sumRecords([record(undefined, 3), record(undefined, 4)]).output).toBe(7);
   });

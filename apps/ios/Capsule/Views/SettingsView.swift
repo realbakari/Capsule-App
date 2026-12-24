@@ -1,70 +1,35 @@
+import ActivityKit
 import SwiftUI
 
 struct SettingsView: View {
     @Environment(Workspace.self) private var workspace
     @Environment(\.dismiss) private var dismiss
     @State private var showPairing = false
+    @State private var showEnded = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var notificationsOn = true
     @State private var confirmForget: PairedHost?
     @State private var editAddress: PairedHost?
     @State private var approvalsOn = true
     @State private var turns = Notifier.TurnNotifications.all
     @State private var liveActivitiesOn = true
-    @AppStorage("display.typeface") private var typeface: String?
+    /// iOS itself blocks Capsule's notifications, whatever the switch here says.
+    @State private var systemBlocksNotifications = false
+    @State private var systemBlocksActivities = false
+    @State private var usage: ProviderUsageSnapshot?
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage("display.theme") private var theme = AppTheme.system.rawValue
-
-    /// For computers sharing a name: the port when they share an address too, else the address.
-    private func distinguisher(for host: PairedHost) -> String? {
-        let twins = workspace.hosts.filter { $0.name == host.name }
-        guard twins.count > 1 else { return nil }
-        return Set(twins.map(\.host)).count == 1 ? String(localized: "Port \(String(host.port))") : host.host
-    }
 
     var body: some View {
         NavigationStack {
             CapsuleForm {
-                Section("Computers") {
-                    ForEach(workspace.hosts) { host in
-                        NavigationLink {
-                            ComputerDetail(host: host, onForget: { confirmForget = host }, onEditAddress: { editAddress = host })
-                        } label: {
-                            HostRow(host: host, active: host.id == workspace.activeHostID, state: workspace.connectionState,
-                                    distinguisher: distinguisher(for: host))
-                        }
-                        .swipeActions {
-                            // Named tints: the app's accent otherwise paints Forget near-white in dark mode.
-                            Button("Forget", role: .destructive) { confirmForget = host }.tint(Color.failure)
-                            Button("Address") { editAddress = host }.tint(Color.textMuted)
-                        }
-                        .contextMenu {
-                            Button("Edit address", systemImage: "network") { editAddress = host }
-                            Button("Forget this computer", systemImage: "trash", role: .destructive) { confirmForget = host }
-                        }
-                    }
-                    Button {
-                        showPairing = true
-                    } label: {
-                        Label("Pair another computer", systemImage: "plus")
-                    }
-                }
+                computers
 
-                Section {
-                    Picker("Theme", selection: $theme) {
-                        ForEach(AppTheme.allCases) { Text($0.title).tag($0.rawValue) }
-                    }
-                    Picker("Reading text", selection: Binding(get: { ReadingTypeface.stored(typeface) }, set: { typeface = $0.rawValue })) {
-                        ForEach(ReadingTypeface.allCases) { Text($0.title).tag($0) }
-                    }
-                    Toggle("Backdrop from your computer", isOn: Binding(get: { workspace.showsBackdrop }, set: { workspace.showsBackdrop = $0 }))
-                        .tint(Color.success)
-                } header: {
-                    Text("Display")
-                } footer: {
-                    Text("Reading text changes the font in replies. Code and tables keep the system font. Backdrops follow your computer’s theme without copying images to your phone.")
-                }
+                Section("Appearance") { themePicker }
 
                 if workspace.isConnected {
-                    UsageSection()
+                    UsageSection(snapshot: usage)
                 }
 
                 Section {
@@ -72,8 +37,17 @@ struct SettingsView: View {
                         .tint(Color.success)
                         .onChange(of: notificationsOn) { _, on in
                             workspace.notifier.isEnabled = on
-                            if on { Task { await workspace.notifier.requestAuthorizationIfNeeded() } }
+                            if on { Task { await workspace.notifier.requestAuthorizationIfNeeded(); await checkSystemPermission() } }
                         }
+                    if notificationsOn && systemBlocksNotifications {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Notifications for Capsule are turned off in iOS Settings, so none arrive.")
+                                .font(.footnote).foregroundStyle(Color.attention)
+                            if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                                Link("Open iOS Settings", destination: url).font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                            }
+                        }
+                    }
                     if notificationsOn {
                         Toggle("Approvals", isOn: $approvalsOn)
                             .tint(Color.success)
@@ -85,25 +59,32 @@ struct SettingsView: View {
                         }
                         .onChange(of: turns) { _, value in workspace.notifier.turns = value }
                     }
+                    Toggle(isOn: $liveActivitiesOn) {
+                        Text("Live Activities")
+                        Text("Running turns on the Lock Screen").font(.footnote).foregroundStyle(Color.textMuted)
+                    }
+                    .tint(Color.success)
+                    .onChange(of: liveActivitiesOn) { _, on in workspace.liveActivitiesEnabled = on }
+                    if liveActivitiesOn && systemBlocksActivities {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Live Activities for Capsule are turned off in iOS Settings, so none appear.")
+                                .font(.footnote).foregroundStyle(Color.attention)
+                            if let url = URL(string: UIApplication.openSettingsURLString) {
+                                Link("Open iOS Settings", destination: url).font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                            }
+                        }
+                    }
                 } header: {
                     Text("Notifications")
                 } footer: {
-                    Text("Sent by this device from what it sees while connected, and from occasional background checks. Notifications show thread titles, never message contents.")
-                }
-
-                Section {
-                    Toggle("Live Activities", isOn: $liveActivitiesOn)
-                        .tint(Color.success)
-                        .onChange(of: liveActivitiesOn) { _, on in workspace.liveActivitiesEnabled = on }
-                } footer: {
-                    Text("A running turn stays on the Lock Screen and in the Dynamic Island, with Allow and Deny when the agent asks. Turns started while Capsule is closed don't get one.")
+                    Text("Sent by this device while it's connected and from occasional background checks. They show conversation titles, never messages.")
                 }
 
                 Section {
                     Group {
                         LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
                         if let version = workspace.computerVersion {
-                            LabeledContent("Capsule on your computer", value: version)
+                            LabeledContent("On your computer", value: version)
                         }
                     }
                     .labeledContentStyle(.capsule)
@@ -115,22 +96,25 @@ struct SettingsView: View {
                     if let privacy = (Bundle.main.object(forInfoDictionaryKey: "CapsulePrivacyPolicyURL") as? String).flatMap(URL.init(string:)) {
                         Link(destination: privacy) { Label("Privacy policy", systemImage: "hand.raised") }
                     }
-                    Button {
-                        if workspace.isSample { workspace.endSample() } else { workspace.startSample() }
-                        dismiss()
-                    } label: {
-                        Label(workspace.isSample ? "Leave the sample workspace" : "Try the sample workspace", systemImage: "sparkles.rectangle.stack")
+                    // For trying the app without a computer; with one paired it's only in the way.
+                    if workspace.isSample || workspace.hosts.isEmpty {
+                        Button {
+                            if workspace.isSample { workspace.endSample() } else { workspace.startSample() }
+                            dismiss()
+                        } label: {
+                            Label(workspace.isSample ? "Leave the sample workspace" : "Try the sample workspace", systemImage: "sparkles.rectangle.stack")
+                        }
                     }
                 } header: {
                     Text("About")
                 } footer: {
-                    Text("Capsule talks only to the computers you pair. Conversations stay between this device and your computer; nothing is sent to any other server.")
+                    Text("This app talks only to the computers you pair, never to another server.")
                 }
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.keyboardShortcut(.cancelAction) }
+                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() }.keyboardShortcut(.cancelAction) }
             }
             .sheet(isPresented: $showPairing) { PairingView() }
             .sheet(item: $editAddress) { host in AddressEditor(host: host) }
@@ -146,6 +130,12 @@ struct SettingsView: View {
             } message: { _ in
                 Text("This device stops connecting and deletes its saved copy. To cut off access on the computer too, choose Revoke under Paired devices there.")
             }
+            .task(id: scenePhase) { await checkSystemPermission() }
+            // Here, because the section has no view of its own until there's something to show.
+            .task(id: workspace.isConnected) { if workspace.isConnected { usage = await workspace.providerUsage() } }
+            #if DEBUG
+            .task { if UserDefaults.standard.string(forKey: "CapsuleSheet") == "pairing" { showPairing = true } }
+            #endif
             .onAppear {
                 notificationsOn = workspace.notifier.isEnabled
                 approvalsOn = workspace.notifier.approvalsEnabled
@@ -156,307 +146,67 @@ struct SettingsView: View {
     }
 }
 
-private struct HostRow: View {
-    let host: PairedHost
-    let active: Bool
-    let state: ConnectionState
-    /// Set when another paired computer has the same name: what tells them apart.
-    var distinguisher: String?
-
-    /// One line: what this device may do, and only what else matters now.
-    private var subtitle: String {
-        if host.isExpired { return String(localized: "Pairing ended. Pair again to reconnect.") }
-        // What tells two same-named computers apart leads, so a status beside it never cuts it off.
-        var parts = distinguisher.map { [$0] } ?? []
-        parts.append(host.canControl ? String(localized: "Can send and approve") : String(localized: "Read only"))
-        if host.expiresAt.timeIntervalSinceNow < 7 * 86_400 {
-            parts.append(String(localized: "ends \(host.expiresAt.formatted(.relative(presentation: .named)))"))
-        }
-        return parts.joined(separator: " · ")
-    }
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "desktopcomputer")
-                .font(.title3)
-                .foregroundStyle(Color.textMuted)
-                .frame(width: 28)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(host.name).font(.body.weight(.medium)).lineLimit(1)
-                Text(subtitle).font(.subheadline).foregroundStyle(host.isExpired ? Color.failure : Color.textMuted).lineLimit(1)
-            }
-            Spacer(minLength: 8)
-            if active {
-                Text(statusText).font(.footnote.weight(.medium)).foregroundStyle(statusColor)
-            }
-        }
-        .contentShape(.rect)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(active ? .isSelected : [])
-    }
-
-    private var statusText: LocalizedStringResource {
-        switch state {
-        case .ready: "Connected"
-        case .connecting: "Connecting"
-        case .waiting: "Offline"
-        case .unauthorized: "Ended"
-        case .idle: "Idle"
-        }
-    }
-
-    private var statusColor: Color {
-        switch state {
-        case .ready: .success
-        case .unauthorized: .failure
-        case .waiting: .attention
-        default: .secondary
-        }
-    }
-}
-
-/// Starting a thread from the phone. It uses the project's folder and the
-/// supervised permissions the computer gives a paired device.
-struct NewThreadView: View {
-    @Environment(Workspace.self) private var workspace
-    @Environment(\.dismiss) private var dismiss
-    @State private var project: Project?
-    /// Photos shared from another app, sent with the first message.
-    let images: [Data]
-    let onCreated: (ChatThread) -> Void
-    @State private var title = ""
-    @State private var message: String
-    @State private var working = false
-    @State private var error: String?
-    @State private var agents: [AgentInfo] = []
-    @State private var agentID: String?
-
-    init(project: Project?, message: String = "", images: [Data] = [], onCreated: @escaping (ChatThread) -> Void) {
-        _project = State(initialValue: project)
-        _message = State(initialValue: message)
-        self.images = images
-        self.onCreated = onCreated
-    }
-
-    var body: some View {
-        NavigationStack {
-            CapsuleForm {
-                if project == nil || !images.isEmpty || workspace.projects.count > 1 {
-                    Section {
-                        Picker("Project", selection: $project) {
-                            if project == nil { Text("Choose a project").tag(Project?.none) }
-                            ForEach(workspace.projects) { item in Text(item.name).tag(Optional(item)) }
+extension SettingsView {
+    private var computers: some View {
+        let list = ComputerList(workspace.hosts, active: workspace.activeHostID)
+        return Section("Computers") {
+            ForEach(list.usable) { computerRow($0) }
+            if !list.ended.isEmpty {
+                Button { withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { showEnded.toggle() } } label: {
+                    HStack(spacing: 12) {
+                        if !typeSize.isAccessibilitySize {
+                            Image(systemName: "clock.arrow.circlepath").font(.body).foregroundStyle(Color.textMuted).frame(width: 28)
                         }
-                        .pickerStyle(.navigationLink)
+                        Text("\(list.ended.count) ended pairings").foregroundStyle(Color.textSecondary)
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(Color.textMuted)
+                            .rotationEffect(.degrees(showEnded ? 180 : 0))
                     }
+                    .contentShape(.rect)
                 }
-                if !agents.isEmpty {
-                    Section {
-                        Picker("Agent", selection: $agentID) {
-                            Text("Project default").tag(String?.none)
-                            ForEach(agents) { agent in
-                                Label {
-                                    Text(agent.name)
-                                } icon: {
-                                    if let harness = Harness(agent.id) ?? Harness(name: agent.name) { HarnessMark(harness, size: 20) }
-                                }
-                                .tag(Optional(agent.id))
-                            }
-                        }
-                        .pickerStyle(.navigationLink)
-                    }
-                }
-                Section {
-                    TextField("Title (optional)", text: $title)
-                    TextField("What should the agent do?", text: $message, axis: .vertical)
-                        .lineLimit(3...10)
-                    if !images.isEmpty {
-                        ScrollView(.horizontal) {
-                            HStack(spacing: 8) {
-                                ForEach(images.indices, id: \.self) { index in
-                                    if let image = UIImage(data: images[index]) {
-                                        Image(uiImage: image).resizable().scaledToFill()
-                                            .frame(width: 56, height: 56).clipShape(.rect(cornerRadius: 10))
-                                            .accessibilityLabel(Text("Photo \(index + 1)"))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } footer: {
-                    if let project {
-                        Text("Runs in \(project.name)'s folder with supervised permissions. Change permissions on your computer if the agent needs more.")
-                    }
-                }
-                if let error {
-                    Section { Text(error).foregroundStyle(Color.failure).font(.callout) }
-                }
+                .accessibilityLabel(Text("\(list.ended.count) ended pairings"))
+                .accessibilityValue(showEnded ? Text("Expanded") : Text("Collapsed"))
+                if showEnded { ForEach(list.ended) { computerRow($0) } }
             }
-            .navigationTitle("New thread")
-            .navigationBarTitleDisplayMode(.inline)
-            .tint(Color.textPrimary)
-            .task { agents = (try? await workspace.agents()) ?? [] }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    if working { ProgressView() } else {
-                        Button("Start") { Task { await start() } }
-                            .disabled(project == nil || message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && images.isEmpty)
-                    }
-                }
-            }
+            Button { showPairing = true } label: { Label("Pair another computer", systemImage: "plus") }
         }
     }
 
-    private func start() async {
-        working = true
-        defer { working = false }
-        do {
-            guard let project else { return }
-            let thread = try await workspace.createThread(in: project.id, title: title, agentID: agentID)
-            let model = workspace.model(for: thread.id)
-            do {
-                var attachments: [MessageAttachment] = []
-                for (index, data) in images.enumerated() where workspace.canAttach {
-                    attachments.append(try await workspace.upload(data, name: "Shared photo \(index + 1).jpg", mimeType: "image/jpeg", threadID: thread.id))
-                }
-                try await workspace.send(message.trimmingCharacters(in: .whitespacesAndNewlines), to: model, attachments: attachments)
-            } catch {
-                // The thread exists; open it with the message still to send.
-                UserDefaults.standard.set(message, forKey: "draft.\(thread.id)")
-            }
-            Haptics.success()
-            onCreated(thread)
-            dismiss()
-        } catch {
-            self.error = error.localizedDescription
-            Haptics.warning()
+    private func computerRow(_ host: PairedHost) -> some View {
+        NavigationLink {
+            ComputerDetail(host: host, onForget: { confirmForget = host }, onEditAddress: { editAddress = host }, onPair: { showPairing = true })
+        } label: {
+            HostRow(host: host)
+        }
+        .swipeActions {
+            // Named tints: the app's accent otherwise paints Forget near-white in dark mode.
+            Button("Forget", role: .destructive) { confirmForget = host }.tint(Color.failure)
+        }
+        .contextMenu {
+            Button("Forget this computer", systemImage: "trash", role: .destructive) { confirmForget = host }
         }
     }
-}
 
-/*
- * For a computer reached by a name Bonjour can't see (a VPN or tailnet
- * address). The pinned certificate still has to match, so a wrong address
- * fails safely.
- */
-struct AddressEditor: View {
-    @Environment(Workspace.self) private var workspace
-    @Environment(\.dismiss) private var dismiss
-    let host: PairedHost
-    @State private var address = ""
-    @State private var port = ""
-
-    private var portNumber: Int? { Int(port).flatMap { (1...65535).contains($0) ? $0 : nil } }
-    private var trimmed: String { address.trimmingCharacters(in: .whitespaces) }
-
-    var body: some View {
-        NavigationStack {
-            CapsuleForm {
-                Section {
-                    TextField("Address", text: $address)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                    TextField("Port", text: $port)
-                        .keyboardType(.numberPad)
-                } footer: {
-                    Text(host.fingerprint != nil
-                         ? "Capsule finds your computer on the same network by itself. Set an address for a VPN or private network. The computer's identity is still checked."
-                         : "This pairing isn't encrypted, so the address isn't verified. Pair with a phone code for a checked connection.")
-                }
-            }
-            .navigationTitle(host.name)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction) }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        guard let portNumber else { return }
-                        Task { await workspace.updateAddress(of: host.id, host: trimmed, port: portNumber); dismiss() }
-                    }
-                    .disabled(trimmed.isEmpty || portNumber == nil)
-                }
-            }
-            .onAppear { address = host.host; port = String(host.port) }
+    /// All three in sight, except at text sizes where they wouldn't fit side by side.
+    @ViewBuilder private var themePicker: some View {
+        let picker = Picker("Theme", selection: $theme) {
+            ForEach(AppTheme.allCases) { Text($0.title).tag($0.rawValue) }
         }
+        if typeSize.isAccessibilitySize { picker } else { picker.pickerStyle(.segmented).labelsHidden() }
     }
-}
 
-/// One paired computer: how it's reached, what this device may do, and when.
-struct ComputerDetail: View {
-    @Environment(Workspace.self) private var workspace
-    let host: PairedHost
-    let onForget: () -> Void
-    let onEditAddress: () -> Void
-    @State private var savedBytes = 0
-
-    private var isActive: Bool { workspace.activeHostID == host.id }
-    private var current: PairedHost { workspace.hosts.first { $0.id == host.id } ?? host }
-
-    var body: some View {
-        CapsuleForm {
-            Section {
-                LabeledContent("Status") {
-                    Text(isActive ? (workspace.isConnected ? String(localized: "Connected") : String(localized: "Not connected")) : String(localized: "Not in use"))
-                        .foregroundStyle(isActive && workspace.isConnected ? Color.success : Color.textMuted)
-                }
-                LabeledContent("Can") { Text(current.canControl ? "Send, stop and approve" : "Read only") }
-                LabeledContent("Connection") { Text(current.securityShort) }
-                LabeledContent("Address") { Text(verbatim: "\(current.host):\(current.port)").font(.callout.monospaced()) }
-                if isActive, let version = workspace.computerVersion {
-                    LabeledContent("Capsule", value: version)
-                }
-            } footer: {
-                Text(current.securityDetail)
-            }
-            Section("Pairing") {
-                LabeledContent("Paired", value: current.pairedAt.formatted(date: .abbreviated, time: .shortened))
-                LabeledContent("Ends") {
-                    Text(current.isExpired ? String(localized: "Expired") : current.expiresAt.formatted(date: .abbreviated, time: .shortened))
-                        .foregroundStyle(current.isExpired ? Color.failure : Color.textMuted)
-                }
-                if isActive, let last = workspace.lastConnected {
-                    LabeledContent("Last connected", value: last.formatted(.relative(presentation: .named)))
-                }
-                if isActive, let problem = workspace.lastConnectionProblem, !workspace.isConnected {
-                    LabeledContent("Last problem") { Text(problem).foregroundStyle(Color.attention) }
-                }
-            }
-            Section {
-                LabeledContent("Saved copy", value: ByteCountFormatter.string(fromByteCount: Int64(savedBytes), countStyle: .file))
-                Button("Clear saved copy", role: .destructive) {
-                    workspace.clearSavedCopy(of: current)
-                    savedBytes = workspace.savedCopySize(of: current)
-                }
-                .disabled(savedBytes == 0)
-            } footer: {
-                Text("Recent threads kept on this device for when your computer can't be reached.")
-            }
-            Section {
-                if !isActive {
-                    Button("Use this computer") { Task { await workspace.activate(current.id) } }
-                }
-                Button("Edit address", action: onEditAddress)
-                Button("Forget this computer", role: .destructive, action: onForget)
-            }
-        }
-        // Every row here is a label and a value: one warm grey for every value.
-        .labeledContentStyle(.capsule)
-        .navigationTitle(current.name)
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear { savedBytes = workspace.savedCopySize(of: current) }
+    private func checkSystemPermission() async {
+        systemBlocksActivities = !ActivityAuthorizationInfo().areActivitiesEnabled
+        systemBlocksNotifications = await workspace.notifier.isBlockedBySystem()
     }
 }
 
 /// Usage limits a running agent has reported. Shown only when there is something to show.
 private struct UsageSection: View {
     @Environment(Workspace.self) private var workspace
-    @State private var snapshot: ProviderUsageSnapshot?
+    let snapshot: ProviderUsageSnapshot?
 
     var body: some View {
-        Group {
             if let reports = snapshot?.reports, !reports.isEmpty {
                 Section {
                     ForEach(reports) { source in
@@ -470,8 +220,6 @@ private struct UsageSection: View {
                     Text("As last reported by a running agent; not a live balance.")
                 }
             }
-        }
-        .task { snapshot = await workspace.providerUsage() }
     }
 }
 
@@ -508,9 +256,9 @@ private struct UsageReport: View {
     var body: some View {
         let report = source.report
         let observed = Date(timeIntervalSince1970: report.observedAtMs / 1000)
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
-                Text(report.tier.capitalized).font(.subheadline.weight(.medium))
+                Text(report.tier.capitalized).font(.body.weight(.medium))
                 Spacer()
                 if UsageWording.isStale(observedAt: observed, now: now) {
                     Label("May be out of date", systemImage: "clock.badge.exclamationmark")
@@ -518,14 +266,14 @@ private struct UsageReport: View {
                         .foregroundStyle(Color.attention)
                 }
             }
+            UsageMeter(label: UsageWording.windowLabel(minutes: report.window.windowDurationMins), window: report.window)
+            UsageMeter(label: String(localized: "Weekly window"), window: report.weekly)
             VStack(alignment: .leading, spacing: 1) {
-                Text("From \(source.title.isEmpty ? String(localized: "an untitled thread") : source.title)")
+                Text("From \(source.title.isEmpty ? String(localized: "an untitled conversation") : source.title)")
                 Text(UsageWording.asOf(observed, now: now))
             }
             .font(.caption)
             .foregroundStyle(Color.textTertiary)
-            UsageMeter(label: UsageWording.windowLabel(minutes: report.window.windowDurationMins), window: report.window)
-            UsageMeter(label: String(localized: "Weekly window"), window: report.weekly)
         }
         .padding(.vertical, 4)
     }
@@ -544,7 +292,9 @@ private struct UsageMeter: View {
             }
             ProgressView(value: min(1, max(0, window.usedPercent / 100)))
                 .tint(window.usedPercent >= 90 ? Color.failure : window.usedPercent >= 70 ? Color.attention : Color.success)
-            Text("Resets \(Date(timeIntervalSince1970: window.resetsAtMs / 1000).formatted(.relative(presentation: .named)))")
+            let reset = Date(timeIntervalSince1970: window.resetsAtMs / 1000)
+            Text(reset > .now ? "Resets \(reset.formatted(.relative(presentation: .named)))"
+                              : "Reset \(reset.formatted(.relative(presentation: .named))), after this report")
                 .font(.caption)
                 .foregroundStyle(Color.textTertiary)
         }

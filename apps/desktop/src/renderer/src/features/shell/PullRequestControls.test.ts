@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { parseUnifiedDiff } from "@capsule/shared";
+import { parseUnifiedDiff, type GitPullRequestDetail as PullRequestDetail } from "@capsule/shared";
 import { FileDiff } from "./FileDiff";
 import { PagedFileDiffs, diffBlockKeys } from "./PagedFileDiffs";
 import { DiffView } from "./DiffView";
@@ -175,6 +175,45 @@ describe("pull request read controls", () => {
     expect(html).not.toContain('target="_blank"');
     expect(html).toContain("Failed");
     expect(html).toContain('class="pr-check-copy"');
+  });
+
+  const quiet = { number: 5, title: "Tidy", url: "https://github.com/example/repo/pull/5", state: "OPEN", isDraft: false };
+  const detailHtml = (patch: Partial<PullRequestDetail>) => renderToStaticMarkup(createElement(GitPullRequestDetail, {
+    summary: quiet, loading: false, onRefresh() {}, onLoadCommitDiff: async () => "", onBack() {}, onOpenBrowser() {}, onOpenUrl() {},
+    detail: { ...quiet, baseRefName: "main", body: "", additions: 1, deletions: 0, changedFiles: 1, labels: [], reviewers: [], activity: [], commits: [], files: [], checkRuns: [], diff: "", ...patch },
+  }));
+
+  it("folds settled checks so a failing one stands alone", () => {
+    const passed = Array.from({ length: 6 }, (_, index) => ({ name: `Suite ${index}`, state: "success" as const }));
+    const html = renderToStaticMarkup(createElement(PullRequestChecks, { checks: [...passed, { name: "Docs", state: "skipped" }, { name: "Build", state: "failure" }], onOpenUrl() {} }));
+    expect(html).toContain('<details class="pr-checks-settled">');
+    expect(html).toContain("6 passed, 1 skipped");
+    expect(html.indexOf("Build")).toBeLessThan(html.indexOf("<details"));
+    expect(html.indexOf("Suite 0")).toBeGreaterThan(html.indexOf("<details"));
+    expect(renderToStaticMarkup(createElement(PullRequestChecks, { checks: passed.slice(0, 3), onOpenUrl() {} }))).not.toContain("<details");
+  });
+
+  it("states each fact once and leaves out what is empty", () => {
+    const html = detailHtml({});
+    expect(html).not.toContain("<h4>Checks</h4>");
+    expect(html).not.toContain("Draft a comment");
+    expect(html).not.toContain("<span>Comments</span>");
+    expect(detailHtml({ checkRuns: [{ name: "Build", state: "pending" }] })).toContain("<h4>Checks</h4>");
+  });
+
+  it("says in one line when an open pull request conflicts or is behind", () => {
+    expect(detailHtml({ mergeState: "DIRTY" })).toContain("Conflicts with main");
+    expect(detailHtml({ mergeState: "BEHIND" })).toContain("Behind main");
+    expect(detailHtml({ mergeState: "CLEAN" })).not.toMatch(/Conflicts with|Behind main/);
+    expect(detailHtml({ mergeState: "DIRTY", state: "MERGED" })).not.toContain("Conflicts with");
+  });
+
+  it("folds the stack's layers under its position", () => {
+    const html = detailHtml({ stack: { number: 9, size: 2, position: 1, base: "main" }, stackDetail: { number: 9, base: "main", layers: [
+      { number: 5, headBranch: "one", headSha: "a".repeat(40), state: "open" }, { number: 6, headBranch: "two", headSha: "b".repeat(40), state: "open" },
+    ] } });
+    expect(html).toContain('<details class="pr-stack-fold"><summary');
+    expect(html.match(/Stack 1\/2/g)).toHaveLength(1);
   });
 
   it.each([true, false])("highlights and preserves code in split=%s with reversible wrapping", (split) => {

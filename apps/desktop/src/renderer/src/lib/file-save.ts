@@ -112,3 +112,15 @@ export class FileSaveCoordinator {
     return { status: "saved" };
   }
 }
+
+/** The line ending a file uses. An editor field turns every ending into a plain newline, so it is noted before editing. */
+export function lineEnding(contents: string): "\r\n" | "\n" {
+  const windows = contents.split("\r\n").length - 1;
+  return windows > 0 && windows * 2 >= contents.split("\n").length - 1 ? "\r\n" : "\n";
+}
+
+/** The text to write, with the file's own line ending put back. */
+export function withLineEnding(contents: string, ending: "\r\n" | "\n"): string {
+  const plain = contents.replaceAll("\r\n", "\n");
+  return ending === "\n" ? plain : plain.replaceAll("\n", "\r\n");
+}
