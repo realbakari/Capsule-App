@@ -145,6 +145,7 @@
   gap: 0.5rem;
 }
 .sign-in-footer > .sign-in-footer-start { margin-right: auto; }
+.sign-in-confirm { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
 .login-terminal {
   height: 15rem;
   padding: 0.5rem 0.25rem 0.5rem 0.6rem;

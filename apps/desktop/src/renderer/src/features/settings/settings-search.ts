@@ -47,7 +47,7 @@ export const SETTINGS_SECTION_LABELS: Record<SettingsSectionId, string> = {
   gateway: "Gateway",
   projects: "Projects",
   sourceControl: "Source control",
-  skills: "Skills",
+  skills: "Skills & commands",
   automations: "Automations",
   plugins: "Plugins",
   shortcuts: "Shortcuts",
@@ -167,11 +167,12 @@ export interface SettingsSearchResult extends SettingsSearchItem {
  * mid-word match. Without that, searching "font" puts "Code font" below
  * whatever happens to mention fonts in its keywords.
  */
-export function searchSettings(query: string, limit = 8, modified?: ReadonlySet<string>): SettingsSearchResult[] {
+export function searchSettings(query: string, limit = Number.POSITIVE_INFINITY, modified?: ReadonlySet<string>): SettingsSearchResult[] {
   const needle = query.trim().toLowerCase();
   if (needle.length < 2) return [];
   if (isModifiedQuery(needle)) return modifiedSettings(needle.slice(MODIFIED.length).trim(), modified ?? new Set());
 
+  const words = needle.split(/\s+/);
   const scored: Array<{ item: SettingsSearchItem; score: number }> = [];
   /* A section's own name finds the section: "appearance" opens Appearance. */
   for (const [section, label] of Object.entries(SETTINGS_SECTION_LABELS) as Array<[SettingsSectionId, string]>) {
@@ -187,6 +188,11 @@ export function searchSettings(query: string, limit = 8, modified?: ReadonlySet<
     else if (title.includes(needle)) score = 60;
     else if (item.keywords?.some((word) => word.toLowerCase().startsWith(needle))) score = 40;
     else if (item.keywords?.some((word) => word.toLowerCase().includes(needle))) score = 20;
+    /* Several words in any order, each found somewhere: "sidebar dark" or "commit instructions". */
+    else if (words.length > 1) {
+      const text = [title, SETTINGS_SECTION_LABELS[item.section], ...(item.keywords ?? [])].join(" ").toLowerCase();
+      if (words.every((word) => text.includes(word))) score = words.every((word) => title.includes(word)) ? 50 : 10;
+    }
     if (score > 0) scored.push({ item, score });
   }
 
@@ -231,4 +237,13 @@ function modifiedSettings(rest: string, modified: ReadonlySet<string>): Settings
     .filter((item) => !rest || [item.title, ...(item.keywords ?? [])].some((word) => word.toLowerCase().includes(rest)))
     .sort((a, b) => sections.indexOf(a.section) - sections.indexOf(b.section))
     .map((item) => ({ ...item, sectionLabel: SETTINGS_SECTION_LABELS[item.section] }));
+}
+
+/** What restoring a section will change, by the names on its rows. */
+export function resetSummary(section: SettingsSectionId, modified: ReadonlySet<string>): string {
+  const names = [...new Set(SETTINGS_SEARCH_ITEMS.filter((item) => item.section === section && item.key && modified.has(item.key)).map((item) => item.title))];
+  if (!names.length) return `Every setting in ${SETTINGS_SECTION_LABELS[section]} goes back to its default.`;
+  const shown = names.slice(0, 6);
+  const rest = names.length - shown.length;
+  return `${shown.join(", ")}${rest ? ` and ${rest} more` : ""} ${names.length === 1 ? "goes back to its default" : "go back to their defaults"}.`;
 }

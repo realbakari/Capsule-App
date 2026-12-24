@@ -4620,10 +4620,13 @@ select:focus,
 .worktree-storage .setting-control { min-width: 0; justify-content: flex-start; }
 .worktree-storage .setting-stack { min-width: 0; max-width: 100%; justify-items: start; }
 .worktree-storage .setting-path { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
-.project-settings-row {
-  align-items: center;
-}
-.project-settings-row .list-item .meta { max-width: 65%; font-family: var(--mono); }
+.setting.project-settings-row { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
+.project-settings-row .setting-copy p { overflow-wrap: anywhere; }
+.project-settings-row .setting-control { gap: 0.5rem; }
+.project-settings-name { max-width: 100%; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-weight: 500; text-align: start; overflow-wrap: anywhere; }
+.project-settings-name:hover { text-decoration: underline; text-underline-offset: 0.2em; }
+.project-settings-name:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); border-radius: var(--radius-sm); }
+.project-settings-add { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem; }
 .project-settings-icon {
   display: grid;
   place-items: center;
@@ -8334,7 +8337,7 @@ details.card > summary {
   overflow: hidden;
   flex: 1;
   min-width: 0;
-  cursor: pointer;
+  user-select: text;
   overflow-wrap: anywhere;
 }
 .thread-error-text.expanded { display: block; -webkit-line-clamp: unset; }

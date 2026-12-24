@@ -39,6 +39,11 @@ function readinessHere(harness: HarnessStatus, isProjectDefault?: boolean): stri
   return isProjectDefault && label === "Ready" ? "Ready · this project's default" : label;
 }
 
+/** The list says what is true of each agent; the banner above it already says the Gateway is not connected. */
+function listReadiness(harness: HarnessStatus, isProjectDefault?: boolean): string {
+  return harness.readiness === "gateway_offline" && harness.binaryPath ? "Installed" : readinessHere(harness, isProjectDefault);
+}
+
 /** Installed and reachable agents come first; the rest are a longer list. */
 function isInstalled(harness: HarnessStatus): boolean {
   return Boolean(
@@ -157,7 +162,7 @@ export function RuntimesView() {
               return <HarnessCatalogRow key={harness.id} id={harness.id} name={harness.name}
                 detail={storeRow.kind === "busy" ? `${storeRow.label}…`
                   : !agentEnabled(settings?.agentOverrides, harness.id) ? "Turned off"
-                    : isInstalled(harness) ? readinessHere(harness, project?.defaultAgentId === harness.id) : "Not installed"}
+                    : isInstalled(harness) ? listReadiness(harness, project?.defaultAgentId === harness.id) : "Not installed"}
                 selected={selectedHarness?.id === harness.id}
                 sessionOpen={harnessSessions.some((item) => item.harnessId === harness.id)}
                 onSelect={() => setSelectedHarnessId(harness.id)} />;
@@ -186,7 +191,6 @@ export function RuntimesView() {
               onDedicatedChange={(value) =>
                 say(value ? dedicateHarness(selectedHarness.id) : undedicateHarness())
               }
-              onConnect={() => say(api.connectGateway())}
               onSignIn={api.isDesktop === false ? undefined : () => setSignInId(selectedHarness.id)}
               onSpawn={() => void spawnHarness(selectedHarness.id)}
               onOpen={(id) => {
@@ -225,7 +229,6 @@ function HarnessDetail({
   onDoctor,
   dedicateBlocked,
   onDedicatedChange,
-  onConnect,
   onSignIn,
   onSpawn,
   onOpen,
@@ -245,7 +248,6 @@ function HarnessDetail({
   /** Why the project's agent cannot be changed here. */
   dedicateBlocked?: string;
   onDedicatedChange: (value: boolean) => void;
-  onConnect: () => void;
   /** Absent on a paired device: signing in runs programs on the host. */
   onSignIn?: () => void;
   onSpawn: () => void;
@@ -317,11 +319,6 @@ function HarnessDetail({
         <button className="chip" onClick={onDoctor}>
           Check this agent
         </button>
-        {!connected && harness.runtimeRoute !== "direct" && (
-          <button className="chip" onClick={onConnect}>
-            Connect Gateway
-          </button>
-        )}
         {installed && onSignIn ? (
           <button className={signedOut ? "send" : "chip"} onClick={onSignIn}>
             {signedOut ? "Sign in" : "Manage sign-in"}

@@ -5,6 +5,7 @@ import {
   SECTIONS_WITH_DEFAULTS,
   SETTINGS_SEARCH_ITEMS,
   SETTINGS_SECTION_LABELS,
+  resetSummary,
   searchSettings,
 } from "./settings-search.js";
 
@@ -56,6 +57,17 @@ describe("searchSettings", () => {
 
   it("returns nothing for a query that matches nothing", () => {
     expect(searchSettings("zzzznotasetting")).toEqual([]);
+  });
+
+  it("finds a row by several words in any order, and hides nothing", () => {
+    expect(searchSettings("instructions commit").map((item) => item.title)).toContain("Commit instructions");
+    expect(searchSettings("zebra commit")).toEqual([]);
+    expect(searchSettings("co").length).toBeGreaterThan(8);
+  });
+
+  it("says what restoring a section changes", () => {
+    expect(resetSummary("general", new Set())).toBe("Every setting in General goes back to its default.");
+    expect(resetSummary("projects", new Set(["openInFavorite"]))).toBe("Open in goes back to its default.");
   });
 
   it("respects the limit", () => {

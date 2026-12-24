@@ -116,7 +116,7 @@ function LaunchOptions({ harness, override, editable, save }: {
     </SettingRow>
     <SettingRow
       label="Environment"
-      hint={envProblem ? `Not saved: "${envProblem}" is not NAME=value.` : "One NAME=value per line, such as a config folder for a second account. ~/ means your home folder."}
+      hint={envProblem ? `Not saved: "${envProblem}" is not NAME=value.` : "One NAME=value per line, such as a config folder for a second account. ~/ means your home folder. Saved as plain text, so keep passwords and keys out of it."}
       stacked
     >
       <textarea

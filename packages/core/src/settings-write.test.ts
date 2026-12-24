@@ -2,6 +2,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, it, vi } from "vitest";
+import { TOKEN_FROM_ENVIRONMENT_MASK, TOKEN_PRESENT_MASK } from "@capsule/shared";
 import { CapsuleEngine } from "./engine.js";
 import { GATEWAY_TOKEN_ACCOUNT, SKILLS_SH_TOKEN_ACCOUNT } from "./keychain.js";
 import { commitWithSecrets } from "./settings-secrets.js";
@@ -119,4 +120,26 @@ it("reports incomplete credential rollback without exposing adapter errors", asy
     delete: async () => {},
   }, [{ account: GATEWAY_TOKEN_ACCOUNT, value: "fixture-new" }, { account: SKILLS_SH_TOKEN_ACCOUNT }], () => {}))
     .rejects.toThrow("Could not save settings or fully restore saved credentials");
+});
+
+it("does not call a skills.sh token from the environment a saved one", async () => {
+  vi.stubEnv("VERCEL_OIDC_TOKEN", "fixture-ambient");
+  const profile = mkdtempSync(path.join(tmpdir(), "capsule-settings-env-"));
+  const engine = new CapsuleEngine({ databasePath: path.join(profile, "state.sqlite"), userDataDir: profile, configDir: path.join(profile, "home", ".capsule"), autoConnect: false });
+  const secrets = new Map<string, string>();
+  vi.spyOn(engine.keychain, "get").mockImplementation(async (_service, account) => secrets.get(account));
+  vi.spyOn(engine.keychain, "set").mockImplementation(async (_service, account, value) => { secrets.set(account, value); });
+  try {
+    await engine.start();
+    expect(engine.getSettings().skillsShToken).toBe(TOKEN_FROM_ENVIRONMENT_MASK);
+    // The renderer sends the masks back with other changes; neither is a token.
+    await engine.updateSettings({ skillsShToken: TOKEN_FROM_ENVIRONMENT_MASK });
+    expect(secrets.size).toBe(0);
+    await engine.updateSettings({ skillsShToken: "fixture-own" });
+    expect(engine.getSettings().skillsShToken).toBe(TOKEN_PRESENT_MASK);
+  } finally {
+    vi.unstubAllEnvs();
+    await engine.stop();
+    rmSync(profile, { recursive: true, force: true });
+  }
 });

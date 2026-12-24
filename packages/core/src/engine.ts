@@ -216,6 +216,7 @@ import {
   pullRequestWatchEnabled,
   shouldArchiveInactiveSession,
   SETTINGS_SECTION_KEYS,
+  TOKEN_FROM_ENVIRONMENT_MASK,
   TOKEN_PRESENT_MASK,
   type ConnectionState,
   type CloneRepositoryInput,
@@ -3928,11 +3929,15 @@ export class CapsuleEngine {
     return this.masked(this.settings);
   }
 
+  /** Set while the skills.sh token in use came from the environment rather than from a saved one. */
+  private skillsTokenFromEnvironment?: string;
+
   private masked(settings: CapsuleSettings): CapsuleSettings {
     return {
       ...settings,
       gatewayToken: this.settings.gatewayToken ? TOKEN_PRESENT_MASK : undefined,
-      skillsShToken: this.settings.skillsShToken ? TOKEN_PRESENT_MASK : undefined,
+      skillsShToken: !this.settings.skillsShToken ? undefined
+        : this.settings.skillsShToken === this.skillsTokenFromEnvironment ? TOKEN_FROM_ENVIRONMENT_MASK : TOKEN_PRESENT_MASK,
     };
   }
 
@@ -3979,7 +3984,7 @@ export class CapsuleEngine {
     const secrets: SecretChange[] = [];
     for (const [key, account] of [["gatewayToken", GATEWAY_TOKEN_ACCOUNT], ["skillsShToken", SKILLS_SH_TOKEN_ACCOUNT]] as const) {
       const value = patch[key];
-      if (typeof value !== "string" || value === TOKEN_PRESENT_MASK) continue;
+      if (typeof value !== "string" || value === TOKEN_PRESENT_MASK || value === TOKEN_FROM_ENVIRONMENT_MASK) continue;
       if (value) next[key] = value;
       else delete next[key];
       secrets.push({ account, value: value || undefined });
@@ -5980,9 +5985,9 @@ export class CapsuleEngine {
 
     // skills.sh: the Keychain entry wins, then the ambient Vercel token that
     // `vercel env pull` leaves in the environment.
-    const skillsToken =
-      (await this.keychain.get(CAPSULE_KEYCHAIN_SERVICE, SKILLS_SH_TOKEN_ACCOUNT)) ||
-      process.env.VERCEL_OIDC_TOKEN;
+    const savedSkillsToken = await this.keychain.get(CAPSULE_KEYCHAIN_SERVICE, SKILLS_SH_TOKEN_ACCOUNT);
+    this.skillsTokenFromEnvironment = savedSkillsToken ? undefined : process.env.VERCEL_OIDC_TOKEN || undefined;
+    const skillsToken = savedSkillsToken || this.skillsTokenFromEnvironment;
     if (skillsToken) {
       this.settings.skillsShToken = skillsToken;
       this.skillsShClient.setToken(skillsToken);

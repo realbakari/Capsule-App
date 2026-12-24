@@ -1,4 +1,4 @@
-import { APPROVAL_PRESETS, approvalPreset, LONG_COMMAND_SECONDS } from "@capsule/shared";
+import { APPROVAL_PRESETS, approvalPreset, LONG_COMMAND_SECONDS, TOKEN_FROM_ENVIRONMENT_MASK } from "@capsule/shared";
 import type {
   ArchiveInactiveAfter,
   CapsuleSettings,
@@ -104,9 +104,10 @@ export function NewConversationsCard({ settings, onPatch, agents, routeRow }: Se
       <SettingRow label="Default agent" setting="defaultAgentId" hint="Selected when you start a conversation.">
         <Choice
           label="Default agent"
-          value={settings.defaultAgentId ?? "general"}
-          options={agents.map((agent) => ({ id: agent.id, label: agent.name }))}
-          onChange={(defaultAgentId) => onPatch({ defaultAgentId })}
+          /* Unset, or an agent that has gone, is said as such rather than shown as whichever agent is listed first. */
+          value={agents.some((agent) => agent.id === settings.defaultAgentId) ? settings.defaultAgentId! : ""}
+          options={[...(agents.some((agent) => agent.id === settings.defaultAgentId) ? [] : [{ id: "", label: "First available" }]), ...agents.map((agent) => ({ id: agent.id, label: agent.name }))]}
+          onChange={(defaultAgentId) => { if (defaultAgentId) onPatch({ defaultAgentId }); }}
         />
       </SettingRow>
       <SettingRow label="Workspace" setting="defaultWorkspaceMode" hint="Where a conversation in a Git project starts. A worktree gets its own branch and folder.">
@@ -359,7 +360,7 @@ export function SkillCatalogCard({ settings, onPatch }: SectionProps) {
           spellCheck={false}
           key={settings.skillsShToken ?? ""}
           defaultValue=""
-          placeholder={settings.skillsShToken ? "Stored in Keychain" : "Optional"}
+          placeholder={settings.skillsShToken === TOKEN_FROM_ENVIRONMENT_MASK ? "From VERCEL_OIDC_TOKEN" : settings.skillsShToken ? "Saved" : "Optional"}
           onBlur={(event) => {
             const next = event.target.value.trim();
             if (next) onPatch({ skillsShToken: next });
@@ -369,9 +370,11 @@ export function SkillCatalogCard({ settings, onPatch }: SectionProps) {
           }}
         />
       </SettingRow>
-      {settings.skillsShToken && (
+      {settings.skillsShToken === TOKEN_FROM_ENVIRONMENT_MASK ? (
+        <p className="faint">Capsule started with <code>VERCEL_OIDC_TOKEN</code> set and is using it. It is not saved. A token entered here is used instead.</p>
+      ) : settings.skillsShToken && (
         <div className="setting-inline">
-          <span className="faint">A skills.sh token is saved in the Keychain.</span>
+          <span className="faint">A skills.sh token is saved, encrypted where this computer allows it.</span>
           <button type="button" className="ghost" onClick={() => onPatch({ skillsShToken: "" })}>
             Clear token
           </button>

@@ -74,6 +74,8 @@ export type PrReviewDelivery = "current" | "new-chat";
 export type DefaultWorkspaceMode = "local" | "worktree";
 
 export const TOKEN_PRESENT_MASK = "••••";
+/** In place of a token Capsule read from its environment and did not save, so nothing offers to clear it. */
+export const TOKEN_FROM_ENVIRONMENT_MASK = "••••env";
 
 export const TRANSCRIPT_SIZE_CSS: Record<TranscriptSize, string> = {
   s: "0.8125rem",
@@ -175,7 +177,9 @@ export const DEFAULT_CAPSULE_SETTINGS: CapsuleSettings = {
  * Which settings each section owns, so "Restore defaults" can reset exactly
  * what is on screen instead of the whole file.
  *
- * Two deliberate omissions. Secrets (gatewayToken, skillsShToken) are held in
+ * Deliberate omissions. firstRunDone is a fact, not a preference, and
+ * agentOverrides holds commands and variables someone typed for one agent,
+ * which has its own reset on the Agents page. Secrets (gatewayToken, skillsShToken) are held in
  * the Keychain and are never reset by this path: a reset is an undo for a
  * preference, not a way to silently sign someone out. And projects, shortcuts,
  * diagnostics and about own no settings at all, so they get an empty list and
@@ -205,7 +209,6 @@ export const SETTINGS_SECTION_KEYS: Record<string, ReadonlyArray<keyof CapsuleSe
     "autoResumeOnLimit",
     "continueAfterRestart",
     "archiveInactiveAfter",
-    "firstRunDone",
   ],
   appearance: [
     "timeFormat",
@@ -231,7 +234,6 @@ export const SETTINGS_SECTION_KEYS: Record<string, ReadonlyArray<keyof CapsuleSe
     "reasoningSummary",
     "startInPlanMode",
     "modeModels",
-    "agentOverrides",
   ],
   gateway: ["gatewayUrl"],
   projects: ["projectlessFolder", "openInApps", "openInHidden", "openInFavorite"],

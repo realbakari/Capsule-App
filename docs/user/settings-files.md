@@ -94,8 +94,8 @@ still be found by its old name.
 - **Open settings.json** in a section's **···** menu opens the file Settings is
   saving to, creating it if it does not exist yet.
 - Type `@modified` in the settings search to list every setting a file sets.
-  Words after it narrow the list, such as `@modified diff`.
-- **Restore defaults**, in the menu at the top of a section, removes that section's settings from your user file. In
+  Words after it narrow the list, such as `@modified diff`. An ordinary search takes several words in any order.
+- **Restore defaults**, in the menu at the top of a section, removes that section's settings from your user file, after naming the ones you changed. In
   Appearance that includes your theme, its colours and the status line.
   Values a project's files set still apply in that project.
 
