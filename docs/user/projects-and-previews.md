@@ -220,7 +220,8 @@ in-app browser, or type another HTTP or HTTPS address above the list. Clicking
 the address selects all of it. An address needs a dot or a port
 (`example.com`, `devbox:3000`) or a local name (`localhost`); a single word or
 several words search the web instead. The arrow at the end of the address opens
-the page in your system browser. The header holds inspect mode, the device
+the page in your system browser. Tabs are kept while the panel is closed or you visit another conversation,
+until Capsule quits. `⌘R` in a page reloads that page. The header holds inspect mode, the device
 size and screenshot capture to the clipboard; the ⋮ menu holds find on page,
 hard reload, DevTools, zoom (the percentage resets it to 100%), and clearing the
 cache or cookies. The Browser home keeps recently used pages
@@ -437,7 +438,9 @@ Search errors are shown separately from an empty result.
 The interactive terminal dock keeps a shell per opened folder. Hiding it,
 switching conversations or visiting Settings does not stop it. Close a shell's
 tab explicitly to stop it. If a command is still running there, Capsule asks
-before closing the tab; on Windows it closes without asking. Quitting Capsule closes its shells. The Inspector's
+before closing the tab, reloading the window, closing it or quitting; on Windows it closes without asking. Quitting Capsule closes its shells.
+On a Mac, `⌘←` and `⌘→` go to the start and end of the command line, `⌘⌫` clears it, and
+`⌥` with the same keys works by word. The Inspector's
 Terminal remains a separate one-shot command runner.
 
 Noisy shell output slows its producer until the terminal has rendered the previous

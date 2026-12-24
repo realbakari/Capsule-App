@@ -19,6 +19,8 @@ export function appMenuTemplate({ mac, appName, safeMode, command, restart, relo
     ({ label, ...(accelerator ? { accelerator } : {}), click: () => command({ command: name }) });
   const settings = item("Settings…", "settings", "CommandOrControl+,");
   const about = item("About Capsule", "about");
+  // About shows the version, checks and reports what it found.
+  const updates = item("Check for Updates…", "check-updates");
   const restartItem: MenuItemConstructorOptions = {
     label: safeMode ? "Restart Normally" : "Restart Without Customizations",
     click: () => restart(!safeMode),
@@ -27,7 +29,7 @@ export function appMenuTemplate({ mac, appName, safeMode, command, restart, relo
     ...(mac ? [{
       label: appName,
       submenu: [
-        about, separator(), settings, restartItem, separator(),
+        about, updates, separator(), settings, restartItem, separator(),
         { role: "services" }, separator(),
         { role: "hide" }, { role: "hideOthers" }, { role: "unhide" }, separator(),
         { role: "quit" },
@@ -36,7 +38,7 @@ export function appMenuTemplate({ mac, appName, safeMode, command, restart, relo
     {
       label: "File",
       submenu: [
-        item("New Task", "new-task", "CommandOrControl+N"),
+        item("New Conversation", "new-task", "CommandOrControl+N"),
         item("Open Folder…", "open-folder", "CommandOrControl+O"),
         item("Open Files…", "open-files", "CommandOrControl+Shift+O"),
         item("New Project from Folder…", "new-project", "CommandOrControl+Shift+N"),
@@ -50,7 +52,7 @@ export function appMenuTemplate({ mac, appName, safeMode, command, restart, relo
       submenu: [
         item("Command Palette", "palette", "CommandOrControl+K"),
         item("Skills", "skills", "CommandOrControl+Shift+S"),
-        item("Runtimes", "harness", "CommandOrControl+Shift+R"),
+        item("Agents", "harness", "CommandOrControl+Shift+R"),
         separator(),
         { label: "Reload", accelerator: "CommandOrControl+R", click: () => reload() },
         { role: "toggleDevTools" },
@@ -63,6 +65,7 @@ export function appMenuTemplate({ mac, appName, safeMode, command, restart, relo
       role: "help",
       submenu: [
         about,
+        ...(mac ? [] : [updates]),
         { label: "Explore skills.sh", click: () => openUrl("https://skills.sh") },
       ],
     },

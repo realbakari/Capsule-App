@@ -39,6 +39,12 @@ interface Pane {
   action?: string;
 }
 
+function macLineKey(event: KeyboardEvent): string | undefined {
+  if (event.metaKey && !event.altKey) return { ArrowLeft: "\x01", ArrowRight: "\x05", Backspace: "\x15" }[event.key];
+  if (event.altKey && !event.metaKey) return { ArrowLeft: "\x1bb", ArrowRight: "\x1bf", Backspace: "\x1b\x7f" }[event.key];
+  return undefined;
+}
+
 /**
  * Shells inside Capsule, docked under the conversation.
  *
@@ -140,6 +146,13 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
     terminal.onSelectionChange(() => { if (!selecting.current) placeChipRef.current(handle.id); });
     terminal.onScroll(() => placeChipRef.current(handle.id));
     terminal.attachCustomKeyEventHandler((event) => {
+      // The Mac line-editing keys, as the shell knows them.
+      const edit = mac && event.type === "keydown" && !event.shiftKey && !event.ctrlKey ? macLineKey(event) : undefined;
+      if (edit) {
+        event.preventDefault();
+        void api.terminalInput(handle.id, edit).catch((error) => setError(formatUserError(error)));
+        return false;
+      }
       const chord = mac ? event.metaKey && !event.shiftKey : event.ctrlKey && event.shiftKey;
       if (event.type !== "keydown" || !chord || event.key.toLowerCase() !== "l" || !terminal.hasSelection()) return true;
       event.preventDefault();
@@ -594,7 +607,10 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
 
   return (
     <section ref={dock} className="terminal-dock" style={{ height }} aria-label="Terminal" data-keymap-context="terminal">
-      {error && <div role="alert" className="notice">{error}</div>}
+      {error && <div role="alert" className="notice notice-dismissable">
+        <span>{error}</span>
+        <button type="button" className="icon-btn" aria-label="Dismiss" title="Dismiss" onClick={() => setError(undefined)}><XIcon size={12} /></button>
+      </div>}
       <div
         className="terminal-dock-rail"
         role="separator"

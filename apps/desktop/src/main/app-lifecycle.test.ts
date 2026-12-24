@@ -4,7 +4,7 @@ import { FirstShow } from "./first-show";
 import { GatewayWake } from "./gateway-wake";
 import { agentsAtWork } from "./keep-awake";
 import { openLocation } from "./open-path";
-import { confirmQuit, liveTurns } from "./quit-prompt";
+import { busyTerminals, confirmQuit, liveTurns, terminalsPrompt } from "./quit-prompt";
 import { RendererRecovery } from "./renderer-recovery";
 import { flashUntilFocused } from "./window-attention";
 
@@ -41,6 +41,18 @@ describe("quitting", () => {
     const leaving = host(0, false, "win32");
     confirmQuit(1, leaving);
     expect(leaving.reveal).not.toHaveBeenCalled();
+  });
+
+  it("asks about programs in terminals before quitting, reloading or closing", async () => {
+    const shell = (idle: boolean | Error) => ({ idle: async () => { if (idle instanceof Error) throw idle; return idle; } });
+    const shells = [shell(true), shell(false), shell(new Error("gone")), shell(false)];
+    expect(await busyTerminals(shells, "darwin")).toBe(2);
+    expect(await busyTerminals(shells, "win32")).toBe(0);
+    const open = host(1, true);
+    expect(confirmQuit(0, open, 1)).toBe(false);
+    expect(open.ask).toHaveBeenCalledWith(expect.objectContaining({ message: "A program is still running in a terminal." }), "window");
+    expect(terminalsPrompt(0, "reload")).toBeUndefined();
+    expect(terminalsPrompt(2, "close")).toMatchObject({ message: "Programs are still running in 2 terminals.", cancelId: 1, defaultId: 1 });
   });
 
   it("counts turns that would be lost", () => {
