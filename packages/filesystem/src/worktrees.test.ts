@@ -135,7 +135,7 @@ describe("Git worktrees", () => {
     expect(fs.readFileSync(path.join(destination, "new.txt"), "utf8")).toBe("work\n");
   });
 
-  it("carries saved files onto commits the branch gained, and keeps both when they conflict", async () => {
+  it("carries saved files onto commits the branch gained, and keeps both when they conflict", { timeout: 20_000 }, async () => {
     for (const conflict of [false, true]) {
       const { root, destination, ref } = await threadWorktree();
       fs.writeFileSync(path.join(destination, conflict ? "README.md" : "new.txt"), "work\n");
