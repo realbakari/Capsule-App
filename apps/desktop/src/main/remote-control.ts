@@ -10,6 +10,11 @@ export function phoneSkillList(skills: readonly import("@capsule/shared").Skill[
   }));
 }
 
+/** The iPhone app has no side chats, so a request from one would name a conversation it cannot open. */
+export function phoneApprovals<T extends { runId: string }>(approvals: readonly T[], besideOnly: (runId: string) => boolean): T[] {
+  return approvals.filter((approval) => !besideOnly(approval.runId));
+}
+
 /** What a phone may upload: photos and plain text, decoded size capped. */
 export const UPLOAD_LIMIT_BYTES = 3 * 1024 * 1024;
 const UPLOAD_TYPES = new Set(["image/jpeg", "image/png", "text/plain", "text/markdown", "application/json"]);
@@ -66,7 +71,7 @@ export function remoteControlArgs(channel: string, args: unknown[], caller: Remo
     const name = str(args[1], channel, 1).replace(/[\\/:\0]/gu, "_").slice(0, 120).trim() || "Attachment";
     return [id(args[0], channel, 0), name, mimeType, data];
   }
-  if (channel === "archiveSession" || channel === "restoreSession") return [id(args[0], channel, 0)];
+  if (["archiveSession", "restoreSession", "startSideChat", "endSideChat"].includes(channel)) return [id(args[0], channel, 0)];
   if (channel === "pinSession") {
     if (typeof args[1] !== "boolean") throw new Error("Pin or unpin a conversation.");
     return [id(args[0], channel, 0), args[1]];

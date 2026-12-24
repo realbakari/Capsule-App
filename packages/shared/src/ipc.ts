@@ -212,6 +212,9 @@ export const IPC_CHANNELS = {
   /* First run: folders with recent sessions in the agents' own histories. Local only; a write scope because it names host folders. */
   suggestProjects: "capsule:suggestProjects",
   importSession: "capsule:importSession",
+  getSideChat: "capsule:getSideChat",
+  startSideChat: "capsule:startSideChat",
+  endSideChat: "capsule:endSideChat",
   handoffDraft: "capsule:handoffDraft",
   handoffSession: "capsule:handoffSession",
   /* Apply to local: land a worktree thread's changes on the project folder, and take them back. */

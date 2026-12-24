@@ -35,6 +35,13 @@ export function ThreadOrigin({ session }: { session: Session }) {
       </div>
     );
   }
+  if (origin.kind === "side") {
+    return (
+      <div className="thread-origin" role="note">
+        <div className="thread-origin-text"><strong>Asked beside {openFrom ?? "a conversation that no longer exists"}</strong></div>
+      </div>
+    );
+  }
   const brief = session.carryOver?.brief;
   return (
     <div className="thread-origin" role="note">

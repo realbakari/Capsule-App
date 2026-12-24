@@ -45,6 +45,7 @@ and tooltips show your own platform's names.
 | Open a terminal link in your default browser | `⌘`-click |
 | Open Review; press again on Review to close the panel | `⇧⌘D` |
 | Open the Browser; press again to close the panel | `⇧⌘B` |
+| Open the side chat; press again to close the panel | `⇧⌘K` |
 | Next conversation in the sidebar, top to bottom | `⌃Tab` (`Ctrl+Tab` everywhere) |
 | Previous conversation in the sidebar | `⌃⇧Tab` |
 | Open one of the first nine conversations in the sidebar; hold `⌘` for a moment to see their numbers | `⌘1` to `⌘9` (`Ctrl+1` to `Ctrl+9` on Windows and Linux) |

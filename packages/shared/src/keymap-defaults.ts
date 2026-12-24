@@ -91,6 +91,7 @@ export const KEY_COMMANDS: readonly KeyCommand[] = [
   { id: "toggle-terminal", label: "Toggle terminal", group: "Workspace", context: "global", keys: "cmd+j" },
   { id: "open-review", label: "Toggle Review", group: "Workspace", context: "global", keys: "cmd+shift+d" },
   { id: "open-browser", label: "Toggle Browser", group: "Workspace", context: "global", keys: "cmd+shift+b" },
+  { id: "open-side-chat", label: "Toggle Side chat", group: "Workspace", description: "Ask a question beside the conversation while its agent works.", context: "global", keys: "cmd+shift+k" },
   { id: "reopen-panel", label: "Reopen the closed panel", group: "Workspace", context: "global", keys: "cmd+shift+t" },
   // ⌘O stays Open folder (the menu's); the Option variant opens the conversation's folder in the favourite app.
   { id: "open-in-favorite", label: "Open in favourite app", group: "Workspace", context: "global", keys: "cmd+alt+o" },

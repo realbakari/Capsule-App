@@ -18,9 +18,10 @@ import { Branching, carryOverFor, transcriptContext } from "./branching.js";
 import { HistoryImport } from "./history-import.js";
 import { recentSessionSightings, repositoryRoot, suggestProjects, SUGGESTION_WINDOW_DAYS } from "./project-suggestions.js";
 import { Handoff } from "./handoff.js";
+import { SideChats } from "./side-chats.js";
 import { ThreadPauses } from "./thread-pause.js";
 import { TemporaryThreads } from "./temporary-threads.js";
-import { handoffContext, type HandoffInput, type ImportListing, type ImportSessionInput, type SuggestedProject } from "@capsule/shared";
+import { handoffContext, isSideChat, type HandoffInput, type ImportListing, type ImportSessionInput, type SuggestedProject } from "@capsule/shared";
 import type { CommandResult, DiagnosticsResult } from "@capsule/shared";
 import { COMPOSER_COMMAND_TIMEOUT_MS, DIAGNOSTICS_TIMEOUT_MS, findCheckCommand, runContextCommand } from "./context-commands.js";
 import { ThreadTriage } from "./thread-triage.js";
@@ -657,6 +658,7 @@ export class CapsuleEngine {
   private readonly handoff: Handoff;
   private readonly pauses: ThreadPauses;
   private readonly temporary: TemporaryThreads;
+  private readonly sideChats: SideChats;
 
   private branchingHost(): import("./branching.js").BranchingHost {
     return {
@@ -736,6 +738,10 @@ export class CapsuleEngine {
       log: (message) => this.log(message),
     });
     this.handoff = new Handoff({ repos: this.repos, assertWorkAllowed: () => this.assertWorkAllowed(), requireProject: (id) => this.requireProject(id), emit: emitState, log: (message) => this.log(message) });
+    this.sideChats = new SideChats({
+      repos: this.repos, assertWorkAllowed: () => this.assertWorkAllowed(), requireProject: (id) => this.requireProject(id),
+      deleteSession: (id) => this.deleteSession(id), emit: emitState, log: (message) => this.log(message),
+    });
     this.pauses = new ThreadPauses({
       repos: this.repos,
       assertWorkAllowed: () => this.assertWorkAllowed(),
@@ -2332,8 +2338,26 @@ export class CapsuleEngine {
     return this.skillsClient.readSkillDoc(id);
   }
 
+  /** Every conversation. A side chat is part of the one it sits beside, so it is read through that one. */
   listSessions(projectId?: string): Session[] {
-    return this.repos.listSessions(projectId);
+    return this.repos.listSessions(projectId).filter((session) => !isSideChat(session));
+  }
+
+  getSideChat(sessionId: string): Session | undefined {
+    return this.sideChats.of(sessionId);
+  }
+
+  startSideChat(sessionId: string): Session {
+    return this.sideChats.start(sessionId);
+  }
+
+  endSideChat(id: string): Promise<void> {
+    return this.sideChats.end(id);
+  }
+
+  /** Whether a turn or message belongs to a side chat, which no list or count shows. */
+  private beside(sessionId: string): boolean {
+    return this.temporary.has(sessionId) && isSideChat(this.repos.getSession(sessionId));
   }
 
   async createSession(input: CreateSessionInput, origin?: ThreadOrigin, worktree?: WorktreeStart): Promise<Session> {
@@ -2447,6 +2471,7 @@ export class CapsuleEngine {
     this.repos.updateSession(session);
     if (this.prWatchers.get(session.projectId)?.ownerSessionId === id) this.stopPrWatch(session.projectId);
     void this.closeArchivedAgent(id);
+    void this.sideChats.endFor(id);
     return session;
   }
 
@@ -2493,6 +2518,7 @@ export class CapsuleEngine {
     for (const run of this.listProjectActionRuns(project.id, id)) {
       if (run.status === "running") this.stopProjectAction(project.id, run.actionId, id);
     }
+    await this.sideChats.endFor(id);
     await this.endThreadAgent(session);
     // The stopped turn's snapshot is still being written; let it land so it is dropped with the rest.
     const cwd = this.cwdFor(session, project);
@@ -2968,7 +2994,7 @@ export class CapsuleEngine {
     session = this.patchSession(session, {
       agentId,
       mode,
-      ...(title === "New conversation" && this.repos.firstUserTitleSeed(session.id) === undefined
+      ...((title === "New conversation" || isSideChat(session)) && this.repos.firstUserTitleSeed(session.id) === undefined
         ? { title: titleFromPrompt(input.content.trim() || attachments[0]?.name || "New conversation") } : {}),
     });
     // A new turn is what ends Redo for the restores before it.
@@ -3171,6 +3197,13 @@ export class CapsuleEngine {
       // A handoff: the summary of the thread this one continues goes with its first prompt, once.
       if (!this.usingMock) carriedHistory = handoffContext(brief) + carriedHistory;
       this.appendEvent(run.id, "lifecycle", "Carried the handoff summary to the agent.", { step: "harness", streamKind: "lifecycle" });
+    }
+    if (isSideChat(session)) {
+      const beside = this.sideChats.context(this.requireSession(session.id), run.id);
+      if (beside) {
+        if (!this.usingMock) carriedHistory = beside + carriedHistory;
+        this.appendEvent(run.id, "lifecycle", "Shared the main conversation's latest activity with the side chat.", { step: "harness", streamKind: "lifecycle" });
+      }
     }
     const carried = await carryTurnMode(turnMode, {
       route: this.usingMock ? "mock" : isDirectSessionKey(session.openclawSessionKey) ? "direct" : "gateway",
@@ -3500,10 +3533,10 @@ export class CapsuleEngine {
   }
 
   listLatestRunStates() {
-    return this.repos.listLatestRunStates().map((run) => this.shownRun(run));
+    return this.repos.listLatestRunStates().filter((run) => !this.beside(run.sessionId)).map((run) => this.shownRun(run));
   }
 
-  listLatestRuns() { return this.repos.listLatestRuns().map((run) => this.shownRun(run)); }
+  listLatestRuns() { return this.repos.listLatestRuns().filter((run) => !this.beside(run.sessionId)).map((run) => this.shownRun(run)); }
 
   listRunEvents(runId: string): RunEvent[] {
     return this.repos.listRunEvents(runId);
@@ -4331,8 +4364,8 @@ export class CapsuleEngine {
     return {
       projects: this.listProjects().filter((project) => project.name.toLowerCase().includes(needle)),
       sessions: searchSessionTitles(this.listSessions(), needle),
-      runs: this.listRuns().filter((run) => run.prompt.toLowerCase().includes(needle)),
-      messages: this.repos.searchMessages(needle),
+      runs: this.listRuns().filter((run) => run.prompt.toLowerCase().includes(needle) && !this.beside(run.sessionId)),
+      messages: this.repos.searchMessages(needle).filter((message) => !this.beside(message.sessionId)),
     };
   }
 

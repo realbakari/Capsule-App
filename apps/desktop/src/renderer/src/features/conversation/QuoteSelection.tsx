@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { quoteMarkdown, wholeWords } from "../../lib/quote";
 import { insertBlock } from "../../lib/terminal-selection";
 import { useWorkspace } from "../../lib/workspace";
+import { useAskOnTheSide } from "../side-chat/use-side-chat";
 import "./quote-selection.css";
 
 interface Picked { text: string; quote: string; top: number; left: number }
@@ -43,11 +44,12 @@ export function insertIntoComposer(setDraft: (update: (current: string) => strin
 
 /**
  * Select part of a reply to act on just that part: quote it, comment on it,
- * copy it, or take it to a new conversation. Only inside one reply: a
+ * copy it, or ask about it beside this conversation or in one of its own. Only inside one reply: a
  * selection across turns is reading, not picking something out.
  */
 export function QuoteSelection({ scroller }: { scroller: RefObject<HTMLDivElement | null> }) {
   const { setDraft, createTask, setNotice, api } = useWorkspace();
+  const askOnTheSide = useAskOnTheSide();
   const [picked, setPicked] = useState<Picked>();
   /* Set while a comment is being written: moving into its field drops the selection, not what was picked. */
   const [note, setNote] = useState<string>();
@@ -108,6 +110,7 @@ export function QuoteSelection({ scroller }: { scroller: RefObject<HTMLDivElemen
       <button type="button" onClick={() => { insertIntoComposer(setDraft, quoted); close(); }}>Quote</button>
       <button type="button" onClick={() => setNote("")}>Comment</button>
       <button type="button" onClick={() => { navigator.clipboard.writeText(picked.text).then(close, () => setNotice("Couldn’t copy the selection.")); }}>Copy</button>
+      <button type="button" onClick={() => { close(); askOnTheSide(`${quoted}\n\n`); }}>Ask on the side</button>
       <button type="button" onClick={() => { close(); void createTask(undefined, `${quoted}\n\n`); }}>Ask in new conversation</button>
     </div>
   );

@@ -31,6 +31,7 @@ import { FileTreePane, sortTreeEntries } from "./FileTree";
 import { fileRowMention } from "./file-row-actions";
 import { useFileRowActions } from "./useFileRowActions";
 import { ThreadAgents } from "./ThreadAgents";
+import { SideChatPane } from "../side-chat/SideChatPane";
 import { ComparePane } from "../best-of-n/ComparePane";
 import { SURFACES, applies, offered, tabForTool, toolFromTab, type InspectorTool } from "./surfaces";
 import { InspectorHeadSlot } from "./inspector-slot";
@@ -97,6 +98,7 @@ export function Inspector() {
   const {
     project,
     session,
+    messages = [],
     activeRun,
     artifacts,
     git,
@@ -545,7 +547,7 @@ export function Inspector() {
   // Once per listing, not per render: typing in the editor must not walk the tree.
   const folderNames = useMemo(() => files.map((entry) => entry.name), [files]);
   const launcherState = {
-    projectId, git, desktop: api.isDesktop !== false, platform: api.platform, groupId: session?.groupId,
+    projectId, git, desktop: api.isDesktop !== false, platform: api.platform, groupId: session?.groupId, started: Boolean(session && (messages.length > 0 || activeRun)),
     folderNames, simulatorAttached: api.isDesktop !== false && simulatorAttachedTo(session?.id),
   };
   const PanelMark = SURFACES.find((surface) => surface.tool === activeTool)?.icon ?? PanelRightIcon;
@@ -1272,6 +1274,8 @@ export function Inspector() {
             <SimulatorPane key={session?.id ?? "inbox"} />
           </InspectorHeadSlot.Provider>
         )}
+
+        {activeTool === "side" && <SideChatPane key={session?.id} />}
 
         {activeTool === "agents" && <div className="panel-tool-pane"><ThreadAgents /></div>}
 

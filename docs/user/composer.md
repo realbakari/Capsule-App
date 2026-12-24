@@ -865,6 +865,30 @@ The summary is written from the transcript rather than asked of the agent, so
 it works for every agent, on direct mode and through the Gateway, and whether
 or not the agent is still running. It costs no turn.
 
+## Asking beside a conversation
+
+A side chat answers a quick question about the work without adding to it or
+interrupting it. Open **Side chat** in the panel, press ⌘⇧K, or type `/side` and
+your question in the message field and send it. `/btw` does the same. It works
+while the main agent is still busy.
+
+- The side chat uses the same agent, model and folder as the conversation. With
+  each question it is given what the conversation has done since your last one,
+  including a turn that is still running.
+- It asks before changing anything, even when the main conversation has full
+  access. If it needs an approval, the request appears in the side chat.
+- Close the panel and the answer still arrives. Capsule tells you when it does.
+- Point at an answer and choose **Quote in the main conversation** to bring it
+  into your next message there.
+- **Keep** saves the side chat as a conversation of its own. **Start over**
+  closes it for a fresh one.
+
+A side chat is not saved, does not appear in the sidebar or in search, and goes
+when you quit Capsule or delete its conversation. Its turns use your plan like any
+other. It takes text only. A project command named `side` or `btw` keeps its name.
+A device that can only read shows an existing side chat but cannot ask one, and
+the iPhone app does not show side chats yet.
+
 ## Working with a reply
 
 Select part of an agent's reply for a small toolbar:
@@ -873,6 +897,8 @@ Select part of an agent's reply for a small toolbar:
 - **Comment** lets you write a note on it first; the quote and the note go into
   your message together. Add as many as you like, then send them at once.
 - **Copy** copies exactly what you selected.
+- **Ask on the side** opens the [side chat](#asking-beside-a-conversation) with
+  the quote in it, ready for your question.
 - **Ask in new conversation** starts a conversation with the quote in it.
 
 Quote and Comment complete a word you selected only part of. The toolbar works

@@ -26,7 +26,7 @@ import { ProductAnalytics } from "./analytics";
 import { usedByDraft } from "./draft-references";
 import { readPngBytes } from "./image-attachments";
 import { LogFile } from "./log-file";
-import { RemoteUploads, remoteControlArgs, phoneSkillList, UPLOAD_LIMIT_BYTES } from "./remote-control";
+import { RemoteUploads, remoteControlArgs, phoneApprovals, phoneSkillList, UPLOAD_LIMIT_BYTES } from "./remote-control";
 import { hunkApplies, hunkApply } from "./hunk-args";
 import { commitScope } from "./git-args";
 import {
@@ -80,6 +80,7 @@ import { flashUntilFocused } from "./window-attention";
 import {
   IPC_CHANNELS,
   isRemoteEvent,
+  isSideChat,
   readFollowUpOp,
   readBoardCardOp,
   readCreateBoardCard,
@@ -1066,10 +1067,10 @@ function requestAttention(): void {
 }
 
 const desktopNotices = new DesktopNotices({
-  show: ({ title, body, silent, sessionId }) => {
+  show: ({ title, body, silent, sessionId, side }) => {
     if (!Notification.isSupported()) return undefined;
     const notification = new Notification({ title, body, silent });
-    if (sessionId) notification.on("click", () => commandWindow({ command: "open-session", sessionId }));
+    if (sessionId) notification.on("click", () => commandWindow({ command: "open-session", sessionId, ...(side ? { side } : {}) }));
     notification.show();
     return notification;
   },
@@ -1089,7 +1090,9 @@ function notifyThread(sessionId: string | undefined, notice: Pick<Notice, "kind"
   const channels = noticeChannels(notice.kind, windowFocused() ? "app" : "background", settings, quiet);
   if (!channels.desktop) return;
   const project = engine?.repos.getProject(session.projectId)?.name;
-  desktopNotices.push({ ...notice, sessionId: session.id, threadTitle: session.title, project }, channels.sound);
+  // A side chat opens in the conversation it sits beside.
+  const parent = isSideChat(session) && session.origin?.kind === "side" ? session.origin.sessionId : undefined;
+  desktopNotices.push({ ...notice, sessionId: parent ?? session.id, ...(parent ? { side: true } : {}), threadTitle: parent ? `Side chat: ${session.title}` : session.title, project }, channels.sound);
   if (channels.attention) requestAttention();
 }
 
@@ -1196,10 +1199,14 @@ const remoteAccess = new RemoteAccessLifecycle<RemoteServerHandle>(
       }),
       invoke: async (channel, args, caller) => {
         const result = await forwardToHandler(channel, remoteControlArgs(channel, args, { transport: caller.transport, uploads: remoteUploads }));
-        return caller.transport === "phone" && channel === "listSkills"
-          ? phoneSkillList(result as import("@capsule/shared").Skill[]) : result;
+        if (caller.transport !== "phone") return result;
+        if (channel === "listSkills") return phoneSkillList(result as import("@capsule/shared").Skill[]);
+        if (channel === "listApprovals") return phoneApprovals(result as ApprovalRequest[], runsBeside);
+        return result;
       },
-      subscribe: (emit) => subscribeRemote(emit),
+      subscribe: (emit, caller) => subscribeRemote(caller?.transport === "phone"
+        ? (event, payload) => { if (event !== IPC_EVENTS.approval || phoneApprovals([payload as ApprovalRequest], runsBeside).length) emit(event, payload); }
+        : emit),
       onChange: () => send(IPC_EVENTS.state, { command: "remote-updated" }),
       ...remoteShareOptions(shareContext),
     });
@@ -1364,6 +1371,12 @@ async function saveRemoteUpload(sessionId: string, name: string, mimeType: strin
 
 function requireRemoteThread(sessionId: string): void {
   if (!engine?.repos.getSession(sessionId)) throw new Error("That conversation isn't on this computer.");
+}
+
+/** Whether a run belongs to a side chat rather than a conversation of its own. */
+function runsBeside(runId: string): boolean {
+  const run = engine?.repos.getRun(runId);
+  return isSideChat(run && engine?.repos.getSession(run.sessionId));
 }
 
 function subscribeRemote(emit: (event: string, payload: unknown) => void): () => void {
@@ -2353,6 +2366,9 @@ function registerIpc(): void {
     if (!isImportAgentId(value.agent)) throw new Error("Choose an agent Capsule can import from.");
     return requireEngine().importSession({ projectId: id(value.projectId, channel, 0), agent: value.agent, nativeSessionId: str(value.nativeSessionId, channel, 0) });
   });
+  handleArgs(IPC_CHANNELS.getSideChat, [id], (sessionId: string) => requireEngine().getSideChat(sessionId));
+  handleArgs(IPC_CHANNELS.startSideChat, [id], (sessionId: string) => requireEngine().startSideChat(sessionId));
+  handleArgs(IPC_CHANNELS.endSideChat, [id], (sessionId: string) => requireEngine().endSideChat(sessionId));
   handleArgs(IPC_CHANNELS.handoffDraft, [id], (sessionId: string) => requireEngine().handoffDraft(sessionId));
   handle(IPC_CHANNELS.handoffSession, (input) => {
     const channel = IPC_CHANNELS.handoffSession;

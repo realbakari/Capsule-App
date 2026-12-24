@@ -51,6 +51,7 @@ import { LongPrompt } from "./LongPrompt";
 import { CompactionDivider, isCompactionTurn } from "./CompactionDivider";
 import { PlanHandoff } from "./PlanHandoff";
 import { useHandoff } from "../handoff/Handoff";
+import { SideChatWatch } from "../side-chat/use-side-chat";
 import { ThreadOrigin } from "../import/ThreadOrigin";
 import { EmptyThreadFolder } from "./EmptyThreadFolder";
 import { TurnFilesCard } from "./TurnFilesCard";
@@ -680,6 +681,7 @@ export function Conversation() {
           </button>
         </div>
       )}
+      <SideChatWatch />
       {api.isDesktop !== false && <QuoteSelection key={session?.id ?? "new"} scroller={scroller} />}
       <TrustNotice />
       {threadFind && <ThreadFind key={`${threadFindMessage ?? ""}:${threadFindQuery}`} initialQuery={threadFindQuery} initialMessage={threadFindMessage} turns={turns} scroller={scroller} onReveal={revealMatch} onClose={() => setThreadFind(false)} />}

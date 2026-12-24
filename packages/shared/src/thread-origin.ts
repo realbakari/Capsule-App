@@ -38,6 +38,11 @@ export type ThreadOrigin =
     kind: "task";
     /** The thread whose agent created this card through the task tools. */
     sessionId: string;
+  }
+  | {
+    kind: "side";
+    /** The thread this side chat was opened beside. It is only read. */
+    sessionId: string;
   };
 
 /** One session found in an agent's history, before it is imported. */

@@ -425,6 +425,15 @@ export function MessageSquareIcon(props: IconProps) {
   );
 }
 
+export function QuoteIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M10 7H5a1 1 0 0 0-1 1v5h5a1 1 0 0 0 1-1V7zm0 0v5a5 5 0 0 1-4 5" />
+      <path d="M20 7h-5a1 1 0 0 0-1 1v5h5a1 1 0 0 0 1-1V7zm0 0v5a5 5 0 0 1-4 5" />
+    </Svg>
+  );
+}
+
 export function MaximizeIcon(props: IconProps) {
   return (
     <Svg {...props}>

@@ -381,8 +381,8 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
     /* Beside the conversation, so on Settings or the board an open panel is not showing. */
     const inChat = view === "chat";
     const panelShown = inChat && inspectorOpen, terminalShown = inChat && terminalOpen;
-    const showing = (tab: "changes" | "browser") => panelShown && inspectorTab === tab;
-    const togglePanel = (tab: "changes" | "browser") => { if (showing(tab)) setInspectorOpen(false); else openInspector(tab); };
+    const showing = (tab: "changes" | "browser" | "side") => panelShown && inspectorTab === tab;
+    const togglePanel = (tab: "changes" | "browser" | "side") => { if (showing(tab)) setInspectorOpen(false); else openInspector(tab); };
     const actions: Entry[] = [
       { id: "new", label: target ? `New conversation in ${target.name}` : "New conversation", group: "Actions", icon: icon(PlusIcon), command: "new-conversation", keywords: "create start thread",
         disabledReason: readOnly ?? (target ? undefined : "Add a project first."), run: () => createTask() },
@@ -408,6 +408,8 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
         disabledReason: panelShown ? "The panel is open." : undefined, run: () => window.dispatchEvent(new CustomEvent(REOPEN_PANEL_EVENT)) },
       { id: "browser", label: showing("browser") ? "Hide browser" : "Open browser", group: "Workspace", icon: icon(GlobeIcon), command: "open-browser", keywords: "toggle",
         run: () => togglePanel("browser") },
+      { id: "side-chat", label: showing("side") ? "Hide side chat" : "Ask on the side", group: "Workspace", icon: icon(MessageSquareIcon), command: "open-side-chat", keywords: "side chat btw question quick beside",
+        disabledReason: session ? undefined : "Open a conversation first.", run: () => togglePanel("side") },
       { id: "simulator", label: "Open iOS Simulator", group: "Workspace", icon: icon(SmartphoneIcon), searchOnly: true, disabledReason: desktopOnly ?? (api.platform && api.platform !== "darwin" ? "Available on macOS with Xcode." : undefined), run: () => openInspector("simulator") },
       { id: "open-in-favorite", label: "Open folder in favourite app", group: "Workspace", icon: icon(FolderIcon), command: "open-in-favorite", keywords: "editor open in",
         disabledReason: desktopOnly ?? (folder ? undefined : "Open a folder first."), run: () => { setView("chat"); window.dispatchEvent(new CustomEvent(OPEN_IN_EVENT)); } },

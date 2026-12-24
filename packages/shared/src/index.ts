@@ -53,6 +53,7 @@ export * from "./share.js";
 export * from "./thread-markdown.js";
 export * from "./best-of-n.js";
 export * from "./thread-origin.js";
+export * from "./side-chat.js";
 export * from "./thread-pull-request.js";
 export * from "./thread-pause.js";
 export * from "./thread-tags.js";

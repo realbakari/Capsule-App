@@ -858,7 +858,8 @@ each with its elapsed time, a stop button, and, for actions, the last twelve
 lines of output when expanded; it polls action runs only while open), the **terminal** toggle for the bottom dock (left off a paired viewer, which has no shell), then
 **Toggle panel**. The panel shows one surface at a time; there are no tabs. Its
 header starts with **Switch panel**, a menu of every surface `offered` on this
-machine: Review, Browser, Simulator (a Mac desktop only), Files, Agents and
+machine: Review, Browser, Simulator (a Mac desktop only), Files, Side chat (once
+the conversation has a message), Agents and
 Compare (a comparison thread only). The browser and simulator, which draw their
 own header controls, show it as an icon. Keep computer awake lives in Settings
 only. The empty panel lists only what `applies`: `Surface.inList` is either
@@ -3718,10 +3719,29 @@ the inset reserved for window controls. A read-only viewer's composer says
 Agents buttons it cannot use. Sidebar rows show their agent's mark after the
 time, and Approval and Failed carry icons.
 
+## Side chat
+
+A side chat is a temporary session whose `origin` is `{ kind: "side", sessionId }`.
+`SideChats` in core owns it: one per conversation, held in memory, ended when its
+parent is archived or deleted. It takes the parent's harness, model, effort and
+folder, but always the strict permission profile, and drops any configuration that
+names a mode, sandbox or access level, so full access never carries over.
+`sideChatContext` gives the agent the parent's messages on the first question and
+only what is new on later ones, including the running turn. The session is left out
+of `listSessions`, the latest runs and search, so no list, count or board has to
+know about it.
+
+In the renderer, `lib/side-chats.ts` holds the state per connection, so an answer
+arrives with the panel closed. `SideChatWatch` announces it, or a waiting approval,
+with one toast that opening the panel clears. `/side` and `/btw` are read in
+`Composer.submit`; a project command of the same name wins. A desktop notification
+about a side chat opens its parent with the panel showing. The iPhone app has no
+side chats, so `phoneApprovals` keeps their requests off phone connections.
+
 ## Launcher keys and Settings navigation
 
 Each surface in `surfaces.ts` has a one-letter `key` (R Review, B Browser, M
-Simulator, F Files, A Agents, C Compare). While the panel's launcher shows,
+Simulator, F Files, S Side chat, A Agents, C Compare). While the panel's launcher shows,
 pressing it opens that surface unless the surface is blocked or the key was
 typed into a field; the row shows the letter, with the global shortcut in its
 tooltip. Settings sections carry an icon and sit under group headings (Runtime,

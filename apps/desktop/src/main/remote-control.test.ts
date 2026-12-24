@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { CONTROL_CHANNELS } from "@capsule/shared";
-import { RemoteUploads, remoteControlArgs, phoneSkillList } from "./remote-control";
+import { RemoteUploads, remoteControlArgs, phoneApprovals, phoneSkillList } from "./remote-control";
 
 it("keeps instructions, images and paths out of the phone picker", () => {
   const skill = { id: "a", name: "Example", description: "Inspect", status: "installed" as const,
@@ -94,4 +94,8 @@ it("has argument rules for every channel a paired device may control", () => {
     try { remoteControlArgs(channel, [], "phone"); } catch (error) { message = (error as Error).message; }
     expect(message, channel).not.toMatch(/available from a paired device/);
   }
+});
+it("keeps a side chat's requests off a phone that cannot open it", () => {
+  const approvals = [{ id: "a", runId: "main" }, { id: "b", runId: "beside" }];
+  expect(phoneApprovals(approvals, (runId) => runId === "beside")).toEqual([{ id: "a", runId: "main" }]);
 });

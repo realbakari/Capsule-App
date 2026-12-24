@@ -126,6 +126,7 @@ export type InspectorTab =
   | "diff"
   | "run"
   | "agents"
+  | "side"
   | "browser"
   | "simulator"
   | "compare";
@@ -854,7 +855,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   const pendingApproval = pendingApprovals[0];
   const loadGeneration = useRef(0);
   /* What the menu bar, a notification and the tray run, from the newest render rather than the one that subscribed. */
-  const shellCommands = useRef<Pick<WorkspaceValue, "createTask" | "openFolder" | "createProjectFromFolder" | "pickFilesToMention"> & { openThread: (id: string) => Promise<void>; openWaitingThread: () => Promise<void> }>(undefined!);
+  const shellCommands = useRef<Pick<WorkspaceValue, "createTask" | "openFolder" | "createProjectFromFolder" | "pickFilesToMention" | "openInspector"> & { openThread: (id: string) => Promise<void>; openWaitingThread: () => Promise<void> }>(undefined!);
   const liveRunState = useMemo(() => ({ runs: new Map<string, Run>(), events: new Map<string, RunEvent>(), eventBytes: 0, latest: undefined as Run | undefined, loadedOlder: false }), [scope]);
   const connected = status?.state === "connected" && status.kind === "openclaw";
   const selectedHarness = harnesses.find((item) => item.id === agentId);
@@ -1220,8 +1221,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
          * the chat view comes with it.
          */
         if (command === "open-session") {
-          const target = (payload as { sessionId?: string }).sessionId;
-          if (target) void shellCommands.current.openThread(target);
+          const { sessionId: target, side } = payload as { sessionId?: string; side?: boolean };
+          if (target) void shellCommands.current.openThread(target).then(() => { if (side) shellCommands.current.openInspector("side"); });
         }
         if (command === "harness") setView("runtimes");
         if (command === "new-project") void shellCommands.current.createProjectFromFolder();
@@ -3014,7 +3015,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     if (waiting) await openThread(waiting);
     else showToast({ key: "nothing-waiting", tone: "info", title: "Nothing is waiting on you" });
   };
-  shellCommands.current = { createTask, openThread, openWaitingThread, openFolder, createProjectFromFolder, pickFilesToMention };
+  shellCommands.current = { createTask, openThread, openWaitingThread, openFolder, createProjectFromFolder, pickFilesToMention, openInspector };
   cycleSession.current = (step) => {
     const next = adjacentSession(sidebarOrder(), sessionId, step);
     if (next !== sessionId) openSidebarThread(next);
@@ -3102,8 +3103,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         setPromptJump((open) => !open);
         break;
       case "open-review":
+      case "open-side-chat":
       case "open-browser": {
-        const tab = name === "open-review" ? "changes" : "browser";
+        const tab = name === "open-review" ? "changes" : name === "open-side-chat" ? "side" : "browser";
         // Pressed again on its own surface, the key closes the panel.
         if (panelShowing(view, inspectorOpen && inspectorTab === tab)) setInspectorOpen(false);
         else openInspector(tab);

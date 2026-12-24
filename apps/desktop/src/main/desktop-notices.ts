@@ -5,7 +5,7 @@ export interface ShownNotice {
 }
 
 export interface DesktopNoticeHost {
-  show(notice: { title: string; body: string; silent: boolean; sessionId?: string }): ShownNotice | undefined;
+  show(notice: { title: string; body: string; silent: boolean; sessionId?: string; side?: boolean }): ShownNotice | undefined;
   schedule(run: () => void, ms: number): unknown;
 }
 

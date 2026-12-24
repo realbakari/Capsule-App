@@ -1,5 +1,5 @@
 import type { InspectorTab } from "../../lib/workspace";
-import { CompareIcon, CpuIcon, DiffSquareIcon, FolderIcon, GlobeIcon, SmartphoneIcon } from "./icons";
+import { CompareIcon, CpuIcon, DiffSquareIcon, FolderIcon, GlobeIcon, MessageSquareIcon, SmartphoneIcon } from "./icons";
 
 /**
  * The panel beside the conversation shows one surface at a time. The panel's
@@ -7,13 +7,15 @@ import { CompareIcon, CpuIcon, DiffSquareIcon, FolderIcon, GlobeIcon, Smartphone
  * place that says which surfaces exist, how each is named and drawn, where it
  * sits, and why it cannot open.
  */
-export type InspectorTool = "launcher" | "review" | "browser" | "simulator" | "files" | "agents" | "compare";
+export type InspectorTool = "launcher" | "review" | "browser" | "simulator" | "files" | "side" | "agents" | "compare";
 
 export interface SurfaceState {
   projectId?: string;
   git?: { isRepo?: boolean; dirty?: boolean };
   /** `false` in a paired viewer, which has no machine to run a simulator on. */
   desktop?: boolean;
+  /** The selected conversation has begun, so there is something to ask beside. */
+  started?: boolean;
   /** The comparison the selected thread is a candidate in. */
   groupId?: string;
   platform?: string;
@@ -76,6 +78,15 @@ export const SURFACES: Surface[] = [
     inList: true,
     blockedBy: ({ projectId }) => (projectId ? undefined : "Open a project first."),
   },
+  {
+    tool: "side", key: "s",
+    label: "Side chat",
+    detail: "Ask a quick question while the agent works.",
+    icon: MessageSquareIcon,
+    inList: ({ started }) => Boolean(started),
+    command: "open-side-chat",
+    blockedBy: ({ started }) => (started ? undefined : "Send a message first."),
+  },
   { tool: "agents", key: "a", label: "Agents", detail: "This conversation’s agent and reported delegated tasks.", icon: CpuIcon, inList: false, blockedBy: () => undefined },
   {
     tool: "compare", key: "c",
@@ -117,6 +128,7 @@ export function toolFromTab(tab: string): InspectorTool {
   if (tab === "browser") return "browser";
   if (tab === "simulator") return "simulator";
   if (tab === "compare") return "compare";
+  if (tab === "side") return "side";
   if (tab === "files" || tab === "preview") return "files";
   return "launcher";
 }
