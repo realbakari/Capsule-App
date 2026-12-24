@@ -99,6 +99,8 @@ describe("ipc scopes", () => {
       "gitCommit",
       "gitPush",
       "gitSubmitPullRequestReview",
+      "writeGitText",
+      "cancelGitText",
       "gitMergePullRequestStack",
       "gitRebasePullRequestStack",
       "updateSettings",

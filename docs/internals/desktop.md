@@ -1047,11 +1047,19 @@ needs a comparison thread.
   is disabled with `pushBlocked`'s reason, **Publish branch** pushes `-u` to
   the resolved remote (`%(push:remotename)`, else the only remote, else
   origin), and an upstream counts only when it is the same-named remote
-  branch. `useGitActions` guards push, commit-and-push and PR creation on
+  branch. `useGitActions` guards push and commit-and-push on
   `defaultBranch` with the confirm dialog (push there, or create
-  `suggestBranch(prefix, message)` and use it; a PR always moves); the engine
-  refuses those without `toDefaultBranch` too. The PR body lists the subjects
-  of `commitsSince(<pushRemote>/<default>)`. `gitPull` is `--ff-only` unless
+  `suggestBranch(prefix, message)` and use it); the engine
+  refuses those without `toDefaultBranch` too. Creating a pull request opens
+  `NewPullRequest` (`features/git-writing`), one form for the window held as
+  `pullRequestForm` in the workspace. It is filled by the read channel
+  `pullRequestStart`, names the new branch when on the default one, and sends
+  `gitCreatePullRequest` with `exact: true`, so the words are used as they stand.
+  Without `exact` the body lists the subjects of
+  `commitsSince(<pushRemote>/<default>)`. `prInstructions` guide whoever writes
+  and never go into a body. `useGitWriter` (`lib/git-writing.ts`) runs
+  `writeGitText` for both boxes; its state is kept outside the components so a
+  commit message being written survives closing the menu. `gitPull` is `--ff-only` unless
   the menu offers **Rebase onto** for a diverged branch; a conflicting rebase
   is aborted. `gitFetch` is a write channel the desktop renderer calls on
   project load and when the menu opens; main throttles it per remote (two
@@ -1059,8 +1067,8 @@ needs a comparison thread.
   `--no-write-fetch-head`, and the renderer re-reads status only when it ran.
   The palette's git rows come from `gitPaletteRows` (`lib/git-palette.ts`), a
   table of row, action and disabled reason (desktop only, no project, not a
-  repository, then the sync state's own reason). Push and Create pull request
-  go through `useGitActions`, so the default-branch question applies; Pull and
+  repository, then the sync state's own reason). Push goes
+  through `useGitActions`, so the default-branch question applies; Pull and
   Rebase call `gitPull`; **Commit…** and **Switch/Create branch…** fire
   `OPEN_GIT_MENU_EVENT`, which `SurfaceBar` answers by opening Conversation
   details with `CommitControl` or `BranchRow` already open. No GitHub

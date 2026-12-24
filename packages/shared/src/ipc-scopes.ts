@@ -65,6 +65,8 @@ const READ_CHANNELS: ChannelName[] = [
   "gitCheckHunks",
   "listPullRequests",
   "getPullRequest",
+  // The title and description a new pull request would start with, from its own commits.
+  "pullRequestStart",
   "getCommitDiff",
   "listLocalServers",
   "listHarnesses",

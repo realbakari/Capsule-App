@@ -240,9 +240,9 @@ the palette doubles as a way to learn them.
 Git commands work on the open project's folder: **Commit…** and **Switch
 branch…** or **Create branch…** open those menus in **Conversation details**;
 **Push** (or **Publish branch** for a branch never pushed), **Pull** (or
-**Rebase onto** the remote branch when both sides have new commits) and
-**Create pull request** run straight away, with the same question before
-pushing to the default branch as the commit menu asks. Each one that cannot run
+**Rebase onto** the remote branch when both sides have new commits) run
+straight away, with the same question before pushing to the default branch as
+the commit menu asks. **Create pull request…** opens its form. Each one that cannot run
 says why, such as "Nothing to push" or "Pull first", and on a paired device
 they are all off. Type `git` to list them.
 

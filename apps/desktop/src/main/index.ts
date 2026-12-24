@@ -28,7 +28,7 @@ import { readPngBytes } from "./image-attachments";
 import { LogFile } from "./log-file";
 import { RemoteUploads, remoteControlArgs, phoneApprovals, phoneSkillList, UPLOAD_LIMIT_BYTES } from "./remote-control";
 import { hunkApplies, hunkApply } from "./hunk-args";
-import { commitScope } from "./git-args";
+import { commitScope, gitTextRequest } from "./git-args";
 import {
   app,
   autoUpdater as nativeAutoUpdater,
@@ -113,6 +113,11 @@ import {
   type SpawnHarnessInput,
   type GitPullRequestStackAction,
   parsePullRequestReview,
+  parseGitTextKind,
+  parseNewPullRequest,
+  type GitTextKind,
+  type GitTextRequest,
+  type NewPullRequestInput,
   type PullRequestReviewInput,
   type GitCommitScope,
   type GitDiffScope,
@@ -1790,12 +1795,14 @@ function registerIpc(): void {
     requireEngine().gitPull(projectId, sessionId, mode as GitPullMode));
   handleArgs(IPC_CHANNELS.gitFetch, [id, optStr], (projectId: string, sessionId?: string) =>
     requireEngine().gitFetch(projectId, sessionId));
-  handle(IPC_CHANNELS.gitCreatePullRequest, (projectId, input) =>
-    requireEngine().gitCreatePullRequest(
-      String(projectId),
-      input as { title?: string; body?: string; sessionId?: string; } | undefined,
-    ),
-  );
+  handleArgs(IPC_CHANNELS.gitCreatePullRequest, [id, parseNewPullRequest], (projectId: string, input: NewPullRequestInput) =>
+    requireEngine().gitCreatePullRequest(projectId, input));
+  handleArgs(IPC_CHANNELS.pullRequestStart, [id, optStr], (projectId: string, sessionId?: string) =>
+    requireEngine().pullRequestStart(projectId, sessionId));
+  handleArgs(IPC_CHANNELS.writeGitText, [id, gitTextRequest, optStr], (projectId: string, request: GitTextRequest, sessionId?: string) =>
+    requireEngine().writeGitText(projectId, request, sessionId));
+  handleArgs(IPC_CHANNELS.cancelGitText, [id, parseGitTextKind, optStr], (projectId: string, kind: GitTextKind, sessionId?: string) =>
+    requireEngine().cancelGitText(projectId, kind, sessionId));
   handle(IPC_CHANNELS.gitMergePullRequest, (projectId, sessionId, target, headCommit) =>
     requireEngine().gitMergePullRequest(
       String(projectId),

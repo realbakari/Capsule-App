@@ -16,6 +16,7 @@ import {
 } from "@capsule/shared";
 
 import { explainDirectFailure, readCliError } from "./errors.js";
+import { runOneShot, type OneShotRequest } from "./one-shot.js";
 import { DirectAcpSession, type DirectAcpOptions, type AcpMcpServer, type DirectAcpEvents } from "./session.js";
 
 /** Protocol-neutral surface used by the workspace; transports own their wire formats. */
@@ -149,6 +150,25 @@ export class DirectAcpHost {
   private readonly signIns = new Map<HarnessId, DirectAcpSession>();
   /** Sign-ins given up on whose process is still going down; quitting waits for them too. */
   private readonly endingSignIns = new Set<DirectAcpSession>();
+  /** One-off questions being answered; quitting stops them. */
+  private readonly questions = new Map<AbortController, Promise<unknown>>();
+
+  /**
+   * One question, one structured answer, no conversation. The person's extra
+   * launch arguments stay out: they can hand tools back.
+   */
+  async ask(harnessId: HarnessId, request: OneShotRequest): Promise<unknown> {
+    if (this.closing) throw new Error("The agent host is shutting down.");
+    const preset = PRESET_HARNESSES.find((item) => item.id === harnessId);
+    const native = preset?.nativeCommand;
+    if (!native || native.protocol === "msp") throw new Error(`${preset?.name ?? harnessId} cannot answer without a conversation.`);
+    const stop = new AbortController();
+    const signal = request.signal ? AbortSignal.any([request.signal, stop.signal]) : stop.signal;
+    const env = this.launchEnv(harnessId);
+    const answer = runOneShot({ protocol: native.protocol, command: this.executable(native.command, harnessId), name: preset.name, ...(env ? { env } : {}) }, { ...request, signal });
+    this.questions.set(stop, answer);
+    try { return await answer; } finally { this.questions.delete(stop); }
+  }
 
   /** A bounded, prompt-free handshake; never creates a Capsule conversation. */
   async discover(harnessId: HarnessId, cwd: string, model?: string, legacyAcp = false): Promise<HarnessDiscovery> {
@@ -484,6 +504,8 @@ export class DirectAcpHost {
 
   private async closeOwnedSessions(): Promise<void> {
     const keys = [...this.sessions.keys()];
+    for (const stop of this.questions.keys()) stop.abort();
+    await Promise.allSettled(this.questions.values());
     const results = await Promise.allSettled([...keys.map((key) => this.closeAcp(key)), ...[...this.signIns.keys()].map((id) => this.cancelSignIn(id)), ...[...this.endingSignIns].map((session) => this.endSignIn(session)), ...[...this.discoveries].map(async (session) => {
       await session.close(); this.discoveries.delete(session);
     })]);

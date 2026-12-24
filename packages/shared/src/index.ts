@@ -6,6 +6,8 @@ export * from "./control-notice.js";
 export * from "./diff.js";
 export * from "./diff-lines.js";
 export * from "./pull-request-review.js";
+export * from "./git-text.js";
+export * from "./secrets.js";
 export * from "./review-hunks.js";
 export * from "./untrusted.js";
 export * from "./folders.js";

@@ -145,12 +145,12 @@ export function clearGhCache(): void {
   pullRequestListReads.clear();
 }
 
+/** The description goes in through standard input, out of the process list. */
 export function createPullRequestArgs(input: {
   title: string;
-  body: string;
   draft: boolean;
 }): string[] {
-  const args = ["pr", "create", "--title", input.title, "--body", input.body];
+  const args = ["pr", "create", "--title", input.title, "--body-file", "-"];
   if (input.draft) args.push("--draft");
   return args;
 }
@@ -934,7 +934,7 @@ export async function createPullRequest(
 ): Promise<{ ok: boolean; detail: string; url?: string; }> {
   return inRepository(cwd, async () => {
 
-    const result = await runAsync("gh", createPullRequestArgs(input), cwd, 30_000);
+    const result = await runAsync("gh", createPullRequestArgs(input), cwd, 30_000, input.body);
     const text = `${result.stdout}\n${result.stderr}`.trim();
     const url = text.match(/https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+(?=\s|$)/)?.[0];
     if (result.ok) return { ok: true, detail: "Opened pull request.", url };

@@ -215,11 +215,29 @@ Commit from the box at the foot of Review, which stays in view while you scroll,
 The message box takes more than one line. The first line is the commit's
 subject and the rest is its body. ⌘Return commits.
 
+### Have it written for you
+
+The sparkle button in the message box asks Claude Code or Codex to write the
+message from what you are about to commit. Whatever you had typed goes along as
+notes, so a few rough words are enough. Read it, change it, or choose **Undo** to
+get your own text back. Nothing is committed until you commit.
+
+- This conversation's agent writes when it is Claude Code or Codex. Otherwise your
+  usual agent does, or whichever of the two is installed and signed in. The button
+  names it. Without either, there is no button.
+- It uses that agent's plan or account, like a very short conversation. The agent
+  gets the changes and nothing else: no tools and no access to your project.
+- Files that usually hold secrets, such as `.env` and key files, are named but not
+  shown, and anything shaped like a known key is taken out first. Lock files and
+  other generated files are only named.
+- It follows the style of your recent commits, and **Commit instructions** and
+  **Pull request instructions** in **Settings → Source control**.
+
 The button in **Conversation details** names the next step: **Commit & push**
 while there are changes, then **Push**, **Pull** or **Publish branch** as
 needed, and **Up to date** when nothing is left to do. It says **Commit** when
 the branch has nowhere to push. Its menu still offers
-**Create pull request** then.
+**Create pull request…** then.
 
 A commit or push can run your repository's hooks, which may take minutes. The
 menu says **Running commit hooks…** while they do, and Capsule waits up to ten
@@ -234,10 +252,16 @@ or the repository's default push remote, or its only remote.
 
 On the repository's default branch, such as `main`, pushing asks first. You
 can push there anyway, or put the work on a new branch named from your commit
-message (under your branch prefix) and push that. **Create pull request** on
-the default branch always moves the work to a new branch first, since a pull
-request needs a branch of its own. The pull request's description lists the
-branch's commits.
+message (under your branch prefix) and push that.
+
+**Create pull request…** opens a form with a title and description taken from the
+branch's commits. Edit them, or choose **Write with** to have them written from
+the whole branch, following your repository's pull request template if it has
+one. **Draft** starts as your setting says. The form shows which branch goes into
+which, and how many changed files are not committed and so stay out. **Open pull
+request** pushes the branch and opens it on GitHub. On the default branch the work
+gets a new branch first, since a pull request needs one of its own. If you close
+the form, your changes to it are kept for that branch.
 
 Capsule fetches from the remote now and then in the background, and when you
 open the menu, so it knows when the remote has moved on. A failed fetch is

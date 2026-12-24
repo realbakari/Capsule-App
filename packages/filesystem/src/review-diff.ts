@@ -192,6 +192,15 @@ export async function readReviewTargets(cwd: string, chosen?: string): Promise<R
   }, JSON.stringify(["readReviewTargets", cwd, chosen]));
 }
 
+/** What the commits since `base` changed, leaving out anything not committed. */
+export async function readBranchPatch(cwd: string, base: string): Promise<ReviewPatch> {
+  return inRepository(cwd, async () => {
+    const start = await git(cwd, ["merge-base", "--end-of-options", base, "HEAD"]);
+    if (!start.ok) throw new Error(`This branch shares no history with ${base}.`);
+    return readReviewPatch(cwd, [start.stdout.trim(), "HEAD"], undefined, { untracked: false });
+  });
+}
+
 /** What one commit changed, against its first parent (or nothing, for a root commit). */
 export async function readCommitPatch(cwd: string, oid: string, relative: string | undefined, options: GitDiffOptions): Promise<ReviewPatch & { base?: string }> {
   if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(oid)) throw new Error("Choose a commit by its full commit ID.");

@@ -2,6 +2,7 @@ import { useId, useRef, useState } from "react";
 import type { GitChange, GitCommitScope } from "@capsule/shared";
 import { formatUserError } from "../../lib/errors";
 import { commitMessageUsed, setCommitMessage, useCommitMessage } from "../../lib/commit-draft";
+import { useCommitWriter, WriteButton, WriteNote } from "../git-writing/GitWriting";
 import { commitPlan, conflictsReason, plural } from "../../lib/git-plan";
 
 /**
@@ -28,11 +29,12 @@ export function ReviewCommitForm({ files, folder, onCommit, failure }: {
   const plan = commitPlan(files);
   const scope: GitCommitScope | undefined = plan.kind === "staged" ? { staged: true }
     : plan.kind === "choose" ? { paths: files.map((file) => file.path) } : undefined;
+  const writer = useCommitWriter(draft, scope);
   const reason = plan.kind === "conflicts" ? conflictsReason(plan.count) : !scope ? "The working tree is clean." : !message.trim() ? "Write a commit message first." : undefined;
   const label = plan.kind === "staged" ? `Commit ${plan.count} staged` : plan.kind === "choose" ? `Commit all ${files.length}` : "Commit";
 
   async function commit() {
-    if (!scope || !message.trim() || pending.current) return;
+    if (!scope || !message.trim() || pending.current || writer.busy) return;
     pending.current = true;
     setBusy(true);
     setError(undefined);
@@ -53,18 +55,22 @@ export function ReviewCommitForm({ files, folder, onCommit, failure }: {
       event.preventDefault();
       void commit();
     }}>
-      <textarea className="field" aria-label="Commit message" placeholder="Commit message" rows={1} title="The first line is the subject. ⌘Return commits."
-        value={message} disabled={busy} onChange={(event) => setMessage(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
-          event.preventDefault();
-          void commit();
-        }} />
-      <button className="review-commit-button" type="submit" disabled={Boolean(reason) || busy}
+      <div className="git-write-box">
+        <textarea className="field" aria-label="Commit message" placeholder="Commit message" rows={1} title="The first line is the subject. ⌘Return commits."
+          value={message} disabled={busy} readOnly={writer.busy} onChange={(event) => setMessage(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
+            event.preventDefault();
+            void commit();
+          }} />
+        <WriteButton writer={writer} what="a commit message" disabled={busy} disabledReason={scope ? undefined : reason} />
+      </div>
+      <button className="review-commit-button" type="submit" disabled={Boolean(reason) || busy || writer.busy}
         title={reason ?? (plan.kind === "staged" ? `Commits ${plural(plan.count, "staged file")}; unstaged changes stay out.` : `Nothing is staged, so this commits all ${plural(files.length, "changed file")}. Stage files to commit only those.`)}>
         {busy ? "Committing…" : label}
       </button>
     </form>
+    <WriteNote writer={writer} text={message} />
     {error ? <p className="review-commit-note" role="alert">{error}</p>
       : !scope ? <p className="review-commit-note">{reason}</p>
         : plan.kind === "choose" && files.length > 1 ? <p className="review-commit-note">Nothing is staged, so this commits every changed file. Stage files above to commit only those.</p>

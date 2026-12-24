@@ -29,6 +29,7 @@ import { runChatRecoveryRegressions } from "./chat-recovery-regressions";
 import { runShellRecoveryRegressions } from "./shell-recovery-regressions";
 import { runSidebarNavigationRegressions } from "./sidebar-navigation-regressions";
 import { runActivityRegressions, renderActivityPreview } from "./activity-regressions";
+import { runGitWritingRegressions } from "./git-writing-regressions";
 import { runGoalRegressions } from "./goal-regressions";
 import { runSideChatRegressions } from "./side-chat-regressions";
 import { runNoticeRegressions } from "./notice-regressions";
@@ -1618,6 +1619,7 @@ window.runRendererRegressions = async () => {
   phase("UI polish");
   await runUiPolishRegressions(host);
   await runCommitControlRegressions(host);
+  await runGitWritingRegressions(host);
   await runMergeRegressions(host);
   phase("screenshots");
   await runScreenshotRegressions(host);

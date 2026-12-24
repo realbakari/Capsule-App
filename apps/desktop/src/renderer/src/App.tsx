@@ -7,6 +7,7 @@ import { SkillsView } from "./features/library/LibraryViews";
 import { UsageView } from "./features/library/UsageView";
 import { BoardView } from "./features/board/BoardView";
 import { SettingsView } from "./features/settings/SettingsView";
+import { NewPullRequest } from "./features/git-writing/NewPullRequest";
 import { ConfirmDialog } from "./features/shell/ConfirmDialog";
 import { TooltipLayer } from "./features/shell/TooltipLayer";
 import { ContentSearch } from "./features/shell/ContentSearch";
@@ -114,6 +115,7 @@ function Shell() {
       <ViewErrorBoundary compact label="Search">
         <ContentSearch />
       </ViewErrorBoundary>
+      <NewPullRequest />
       <ConfirmDialog />
       <TriageHost />
       <ShortcutsSheet />

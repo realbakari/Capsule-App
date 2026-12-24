@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { findSecrets, HIDDEN_SECRET, hideSecrets, secretWarning } from "./composer-secrets";
+import { findSecrets, HIDDEN_SECRET, hideSecrets } from "@capsule/shared";
+import { secretWarning } from "./composer-secrets";
 
 /* Built at run time, so no fixture in the repository is shaped like a real key. */
 const fill = (length: number) => "a1B2c3D4e5".repeat(10).slice(0, length);

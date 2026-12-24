@@ -49,6 +49,7 @@ import {
   type FileEntry,
   type GitStatus,
   type GitCommitScope,
+  type NewPullRequestInput,
   type GitPullMode,
   type GitPullRequestStackAction,
   type HarnessDoctorReport,
@@ -460,7 +461,10 @@ export interface WorkspaceValue {
   fileRevision: number;
   /** Why the last git action failed, with `prefix` ahead of it. Read it right after one returns false. */
   gitFailure: (prefix?: string) => string | undefined;
-  gitCreatePullRequest: (input?: { title?: string; body?: string; }) => Promise<boolean>;
+  gitCreatePullRequest: (input?: NewPullRequestInput) => Promise<boolean>;
+  /** The new pull request form, while it is open. */
+  pullRequestForm?: { title?: string };
+  setPullRequestForm: (value?: { title?: string }) => void;
   gitMergePullRequest: (shown?: Pick<NonNullable<GitStatus["pullRequest"]>, "url" | "headCommit">) => Promise<void>;
   gitMergePullRequestStack: (action: GitPullRequestStackAction) => Promise<boolean>;
   gitRebasePullRequestStack: (action: GitPullRequestStackAction) => Promise<boolean>;
@@ -729,6 +733,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   const [gitError, setGitError] = useScopedState<string | undefined>(scope, undefined);
   const [files, setFiles] = useScopedState<FileEntry[]>(scope, []);
   const [confirm, setConfirm] = useScopedState<ConfirmState | undefined>(scope, undefined);
+  const [pullRequestForm, setPullRequestForm] = useScopedState<{ title?: string } | undefined>(scope, undefined);
   /* On a narrow screen the sidebar is a drawer, so it starts closed whatever the desktop last chose. */
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => isNarrow() || storedFlag(SIDEBAR_COLLAPSED_KEY));
   const [inspectorOpen, setInspectorOpen] = useState(() => storedFlag(INSPECTOR_OPEN_KEY));
@@ -2935,7 +2940,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     return projectId ? performGit(() => api.gitPull(projectId, sessionId, mode)) : false;
   }
 
-  async function gitCreatePullRequest(input?: { title?: string; body?: string; }) {
+  async function gitCreatePullRequest(input?: NewPullRequestInput) {
     return projectId ? performGit(() => api.gitCreatePullRequest(projectId, { ...input, sessionId })) : false;
   }
 
@@ -3403,6 +3408,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       fileRevision,
       gitFailure,
       gitCreatePullRequest,
+      pullRequestForm,
+      setPullRequestForm,
       gitMergePullRequest,
       gitMergePullRequestStack,
       gitRebasePullRequestStack,

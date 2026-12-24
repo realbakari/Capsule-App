@@ -50,7 +50,7 @@ import {
 import { ComposerMenu, detectTrigger, type SuggestItem } from "./ComposerMenu";
 import { StashPanel } from "./StashPanel";
 import { ContextFullNotice, SecretNotice } from "./ComposerNotices";
-import { findSecrets } from "../../lib/composer-secrets";
+import { findSecrets } from "@capsule/shared";
 import { useNextStep } from "./use-next-step";
 import { useIssueMentions } from "./use-issue-mentions";
 import { stopReading } from "../../lib/read-aloud";

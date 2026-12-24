@@ -791,6 +791,30 @@ command, the limits and the words.
   the whole message.
 - `clearSessionGoal` is a control channel, like `sendMessage`.
 
+## One question without a conversation
+
+Commit messages and pull request text are written by `GitWriter`
+(`packages/core/src/git-writer.ts`), which asks through `DirectAcpHost.ask`. That
+runs the Claude Code or Codex CLI once (`packages/acp/src/one-shot.ts`) and reads
+one JSON answer. It is not a run, thread or turn, and nothing is stored.
+
+- This is a departure from the session's own route. A Gateway thread also uses the
+  CLI on this Mac, because the ACP bridge has no request without a session. The
+  button names the CLI that will answer.
+- The question holds repository text, so nothing in it may act. The CLI starts in
+  an empty folder of Capsule's, never the project. Claude Code gets no tools, no
+  hooks, no MCP servers and `dontAsk`; Codex gets a read-only sandbox with its
+  shell, web search, plugins, hooks and every configured MCP server switched off by
+  name. If Codex cannot list its servers, nothing is sent. The person's extra launch
+  arguments are left out, since they can hand tools back.
+- `git-text.ts` builds the question. Private files are named and not shown, known
+  key shapes are removed before anything is cut to size, and the room is shared
+  between files. Private files and keys are matched by name and shape, so an unusual
+  secret in an ordinary file is still sent, as it would be to an agent in a turn.
+- One answer of each kind at a time per folder, two minutes at most, and Stop or
+  quitting ends the process group. The mock runtime answers with sample text that
+  says so.
+
 ## Installing and signing in agents
 
 **Store.** `AGENT_PACKAGE_SOURCES` (`@capsule/shared/agent-setup.ts`) is the

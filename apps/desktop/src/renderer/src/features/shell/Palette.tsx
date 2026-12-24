@@ -237,7 +237,7 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
       push: () => void gitActions.push(),
       pull: () => void workspace.gitPull("ff-only"),
       rebase: () => void workspace.gitPull("rebase"),
-      "pull-request": () => void gitActions.createPullRequest(),
+      "pull-request": () => gitActions.createPullRequest(),
     };
     const icons: Record<GitPaletteAction, ReactNode> = {
       "commit-menu": icon(GitCommitIcon), push: icon(ArrowUpIcon), pull: icon(ArrowDownIcon), rebase: icon(ArrowDownIcon),

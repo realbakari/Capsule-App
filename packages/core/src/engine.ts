@@ -110,6 +110,7 @@ import {
 } from "@capsule/harness";
 
 import { createBuzzAdapter, SharedRelayClient } from "@capsule/buzz";
+import { GitWriter, pullRequestBase, writingFolder } from "./git-writer.js";
 import { buildContract } from "@capsule/contracts";
 import { defaultUsageRoots, projectOfFolders, readUsageSummaryAsync, sinceDaysAgo, type UsageSummary } from "./usage/index.js";
 import { CapsuleDatabase, CapsuleRepositories } from "@capsule/database";
@@ -233,6 +234,11 @@ import {
   type GitPullRequest,
   type GitPullRequestDetail,
   type GitPullRequestStackAction,
+  type GitTextDraft,
+  type GitTextKind,
+  type GitTextRequest,
+  type NewPullRequestInput,
+  type PullRequestStart,
   type PullRequestReviewInput,
   type PullRequestReviewReceipt,
   type HarnessControlResult,
@@ -417,6 +423,8 @@ export class CapsuleEngine {
     (command, harnessId) => launchExecutable(command, harnessId, whichBinary),
     launchExtras,
   );
+
+  private readonly gitWriter: GitWriter;
 
   /**
    * MCP servers to offer agents Capsule spawns itself.
@@ -691,6 +699,7 @@ export class CapsuleEngine {
 
   constructor(private readonly options: CapsuleEngineOptions) {
     this.usingMock = options.autoConnect === false;
+    this.gitWriter = new GitWriter({ folder: writingFolder(options.userDataDir), mock: this.usingMock, harnesses: () => this.listHarnesses(), ask: (harnessId, request) => this.direct.ask(harnessId, request) });
     this.db = new CapsuleDatabase(options.databasePath);
     // The GitHub catalog is cached on disk: unauthenticated GitHub allows 60
     // requests an hour for the whole machine, so refetching on every launch
@@ -2141,9 +2150,32 @@ export class CapsuleEngine {
     return Boolean(cwd && (await readGitStatus(cwd)).isRepo && await fetchRemote(cwd));
   }
 
+  /** What a pull request from here would hold, before anything is pushed or written. */
+  async pullRequestStart(projectId: string, sessionId?: string): Promise<PullRequestStart> {
+    const project = this.requireProject(projectId);
+    const cwd = this.workingDirectoryFor(project, sessionId);
+    if (!cwd) throw new Error("Project has no working directory");
+    return this.gitWriter.start(cwd, this.projectPolicy(project).prDraft);
+  }
+
+  /** Have an agent write a commit message or a pull request. Nothing is committed, pushed or opened. */
+  async writeGitText(projectId: string, request: GitTextRequest, sessionId?: string): Promise<GitTextDraft> {
+    const project = this.requireProject(projectId);
+    const cwd = this.workingDirectoryFor(project, sessionId);
+    if (!cwd) throw new Error("Project has no working directory");
+    const settings = this.projectSettings(project);
+    const thread = sessionId ? this.requireSession(sessionId) : undefined;
+    return this.gitWriter.write({ cwd, settings, preferred: [thread?.harnessId, project.defaultAgentId, settings.defaultAgentId] }, request);
+  }
+
+  async cancelGitText(projectId: string, kind: GitTextKind, sessionId?: string): Promise<void> {
+    const cwd = this.workingDirectoryFor(this.requireProject(projectId), sessionId);
+    if (cwd) this.gitWriter.cancel(cwd, kind);
+  }
+
   async gitCreatePullRequest(
     projectId: string,
-    input?: { title?: string; body?: string; sessionId?: string; },
+    input?: NewPullRequestInput,
   ): Promise<GitStatus> {
     const project = this.requireProject(projectId);
     const cwd = this.workingDirectoryFor(project, input?.sessionId);
@@ -2158,17 +2190,18 @@ export class CapsuleEngine {
       if (!pushed.ok) throw new Error(pushed.detail);
       const branch = status.branch ?? "HEAD";
       const [subject, ...rest] = (input?.title ?? "").trim().split(/\r?\n/);
+      if (input?.exact && !subject?.trim()) throw new Error("Give the pull request a title.");
       const title =
         subject?.trim() ||
         (await lastCommitSubject(cwd)) ||
         branch.replace(/^.*\//, "").replace(/[-_]/g, " ");
-      const base = status.pushRemote && status.defaultBranch ? `refs/remotes/${status.pushRemote}/${status.defaultBranch}` : undefined;
-      const commits = base ? await commitsSince(cwd, base) : [];
-      const body = pullRequestBody(commits, [rest.join("\n"), input?.body, this.settings.prInstructions]) || title;
+      const base = pullRequestBase(status);
+      const commits = base && !input?.exact ? await commitsSince(cwd, base) : [];
+      const body = input?.exact ? input.body ?? "" : pullRequestBody(commits, [rest.join("\n"), input?.body]) || title;
       const opened = await openPullRequest(cwd, {
         title,
         body,
-        draft: this.projectPolicy(project).prDraft,
+        draft: input?.draft ?? this.projectPolicy(project).prDraft,
       });
       if (!opened.ok) throw new Error(opened.detail);
       this.log(opened.detail, "Opened a pull request.");

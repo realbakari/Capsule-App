@@ -303,10 +303,14 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.gitPull, projectId, sessionId, mode ?? "ff-only"),
   gitFetch: (projectId: string, sessionId?: string): Promise<boolean> =>
     ipcRenderer.invoke(IPC_CHANNELS.gitFetch, projectId, sessionId),
-  gitCreatePullRequest: (
-    projectId: string,
-    input?: { title?: string; body?: string; sessionId?: string; },
-  ) => ipcRenderer.invoke(IPC_CHANNELS.gitCreatePullRequest, projectId, input),
+  gitCreatePullRequest: (projectId: string, input?: import("@capsule/shared").NewPullRequestInput) =>
+    ipcRenderer.invoke(IPC_CHANNELS.gitCreatePullRequest, projectId, input),
+  pullRequestStart: (projectId: string, sessionId?: string): Promise<import("@capsule/shared").PullRequestStart> =>
+    ipcRenderer.invoke(IPC_CHANNELS.pullRequestStart, projectId, sessionId),
+  writeGitText: (projectId: string, request: import("@capsule/shared").GitTextRequest, sessionId?: string): Promise<import("@capsule/shared").GitTextDraft> =>
+    ipcRenderer.invoke(IPC_CHANNELS.writeGitText, projectId, request, sessionId),
+  cancelGitText: (projectId: string, kind: import("@capsule/shared").GitTextKind, sessionId?: string): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.cancelGitText, projectId, kind, sessionId),
   gitMergePullRequest: (projectId: string, sessionId?: string, target?: string, headCommit?: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.gitMergePullRequest, projectId, sessionId, target, headCommit),
   gitSubmitPullRequestReview: (projectId: string, review: unknown, sessionId?: string) =>

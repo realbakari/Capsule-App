@@ -41,7 +41,7 @@ export function ReviewGitActions() {
   const blocked = sync ? pushBlocked(sync) : undefined;
   const desktop = api.isDesktop !== false;
   const [merging, setMerging] = useState<"asking" | "merging">();
-  const [working, setWorking] = useState<"pull" | "push" | "pull-request">();
+  const [working, setWorking] = useState<"pull" | "push">();
   const running = (kind: NonNullable<typeof working>): GitRunner => async (work) => {
     setWorking(kind);
     try { return await work(); } finally { setWorking(undefined); }
@@ -96,9 +96,9 @@ export function ReviewGitActions() {
           type="button"
           disabled={git?.ghAvailable === false || Boolean(working)}
           title={git?.ghAvailable === false ? "The GitHub CLI (gh) is not installed or not signed in." : undefined}
-          onClick={() => void actions.createPullRequest(undefined, running("pull-request"))}
+          onClick={() => actions.createPullRequest()}
         >
-          <GitPullRequestIcon size={13} />{working === "pull-request" ? "Opening…" : settings?.prDraft ? "Draft PR" : "Pull request"}
+          <GitPullRequestIcon size={13} />Pull request
         </button>
       )}
     </div>
