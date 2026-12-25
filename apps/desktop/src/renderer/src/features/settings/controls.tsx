@@ -35,7 +35,7 @@ export function SettingRow({
 export function AdvancedRows({ children, label = "Advanced", summary }: { children: ReactNode; label?: string; /** What is on inside, for rows that act without asking. */ summary?: string }) {
   return (
     <details className="settings-advanced">
-      <summary>{label}{summary ? <span className="settings-fold-summary">{summary}</span> : null}</summary>
+      <summary><span className="settings-fold-label">{label}</span>{summary ? <span className="settings-fold-summary">{summary}</span> : null}</summary>
       {children}
     </details>
   );

@@ -6320,10 +6320,16 @@ textarea.commit-menu-message { min-height: 2.75rem; max-height: 10rem; resize: v
 
 /* A settings section is a heading, then its rows in one rounded box with
    hairlines between them. Text, lists and pickers between rows stay outside
-   the box, so a row after them starts a new one. */
+   the box, so a row after them starts a new one.
+
+   One text line runs down the page on each side: titles, hints, rows, loose
+   buttons and lists all start and end on it. Only a box reaches past it, by
+   the width of its own padding and border. */
+.settings-body { --settings-edge: calc(1rem + 1px); --settings-field: 12rem; }
+.settings-body > :is(.settings-crumbbar, .save-to) { padding-inline: var(--settings-edge); }
 .settings-body .card {
   margin: 0 0 2rem;
-  padding: 0;
+  padding: 0 var(--settings-edge);
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -6331,7 +6337,7 @@ textarea.commit-menu-message { min-height: 2.75rem; max-height: 10rem; resize: v
 .settings-body .appearance-page { gap: 0; }
 .settings-body .card:last-child { margin-bottom: 0; }
 .settings-body .card h3 { font-size: var(--text-base); font-weight: var(--weight-semibold, 600); letter-spacing: -0.01em; }
-/* Headings and hints share the page title's edge, which is also where cards and plain lists start. */
+.settings-body .card > :is(.setting, .settings-advanced, .settings-fold, .appearance-panel, .advanced) { margin-inline: calc(-1 * var(--settings-edge)); }
 .settings-body .card > h3 { margin: 0 0 0.6rem; }
 .settings-body .card > p.muted,
 .settings-body .card > p.faint { margin: -0.3rem 0 0.6rem; max-width: 42rem; font-size: var(--text-xs); line-height: 1.45; }
@@ -6359,7 +6365,8 @@ textarea.commit-menu-message { min-height: 2.75rem; max-height: 10rem; resize: v
 .settings-body .card > .row { align-items: center; margin-bottom: 0.6rem; }
 .settings-body .setting-copy > div:first-child { font-weight: var(--weight-medium, 500); color: var(--text); }
 .settings-body .setting-copy p { max-width: 42rem; color: var(--text-muted); line-height: 1.45; text-wrap: pretty; }
-.settings-body .setting-control .field-select { min-width: 10rem; }
+/* Every menu and lone field is the same width, so they form a column of their own. */
+.settings-body .setting:not(.setting-stacked) .setting-control :is(.field-select, .setting-control > input:only-child:not([type="checkbox"], [type="color"], [type="range"])) { width: var(--settings-field); min-width: 0; max-width: 100%; }
 .setting-inline.settings-inline-tight { margin-top: 0; justify-content: flex-end; }
 /* A narrow settings column puts each control under its label instead of squeezing the words. */
 @container settings (max-width: 32rem) {
@@ -6380,7 +6387,13 @@ textarea.commit-menu-message { min-height: 2.75rem; max-height: 10rem; resize: v
 }
 
 /* Advanced: rows most people never change, folded at the foot of a section.
-   The chevron is the shared disclosure one from tokens.css. */
+   The chevron is the shared disclosure one from tokens.css, at the far end so the words keep the text line. */
+.settings-body :is(.settings-advanced, .settings-fold) > summary:not([class]):not([aria-label])::before { order: 1; flex: none; margin: 0 0.15rem 0 0.75rem; }
+.settings-fold-label { flex: none; margin-right: auto; }
+.settings-body .card > .advanced { border-radius: var(--radius-lg); }
+.settings-body .card > .advanced > summary { display: flex; align-items: center; justify-content: space-between; min-height: 2.5rem; padding: 0 1rem; }
+.settings-body .card > .advanced > summary:not([class]):not([aria-label])::before { order: 1; margin: 0 0.15rem 0 0.75rem; }
+.settings-body .card > .settings-crumbbar h3 { margin: 0; }
 .settings-advanced > summary {
   display: flex;
   align-items: center;
@@ -7596,12 +7609,14 @@ button.shortcut-keys.capturing {
 .showcase-preview { width: 100%; height: 100vh; overflow: hidden; }
 
 /* Detected source-control tooling. */
+.settings-body .tool-list { margin-inline: calc(-1 * var(--settings-edge)); border: 1px solid var(--border-color); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--text) 2.5%, transparent); }
 .tool-row {
   display: flex;
   gap: 0.6rem;
   padding: 0.7rem 0;
   border-bottom: 1px solid var(--border-color);
 }
+.settings-body .tool-row { padding-inline: 1rem; }
 .tool-row:last-child {
   border-bottom: 0;
 }

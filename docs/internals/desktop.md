@@ -2952,6 +2952,11 @@ sections that own settings, a menu (`SectionMenu`, the three dots) with
 **Restore defaults**, which resets only that section. For Appearance it also clears `theme`, `themeOverrides` and
 `statusLine`. It is off in safe mode. Keychain-backed tokens are never reset by it.
 
+Settings has one text line on each side: titles, labels, notes and buttons all
+start and end `--settings-edge` in from the column, and only a box reaches past
+it, by its own padding and border. Menus and lone fields share one width,
+`--settings-field`, so they form a column, and a fold's chevron sits at the far
+end of its row.
 A settings section (a `.card` inside `.settings-body`) is a 1rem semibold
 heading, then its rows in one rounded box with hairlines between them. The box
 is pure CSS over sibling runs: a `.setting` or `.settings-advanced` with no

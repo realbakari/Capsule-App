@@ -99,7 +99,7 @@ async function probeSourceControlTools(): Promise<ToolStatus[]> {
       ...(gh.ok
         ? account
           ? {}
-          : { guidance: "Signed out. Run `gh auth login` to open pull requests from Capsule." }
+          : { guidance: "Signed out. Run gh auth login in a terminal to open pull requests from Capsule." }
         : {
             guidance:
               "Not installed. Pull request actions stay disabled without it — `brew install gh`.",

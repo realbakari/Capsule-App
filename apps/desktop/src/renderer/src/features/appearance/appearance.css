@@ -129,7 +129,7 @@
 .backdrop-actions { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-top: 0.75rem; }
 
 /* Shows the chosen text and code sizes together, between the rows that set them. */
-.appearance-sample { margin: 0.6rem 0; padding-inline: 1rem; }
+.appearance-sample { gap: 0; }
 .appearance-sample-label { font-size: var(--text-xs); color: var(--text-faint); margin-bottom: 0.35rem; }
 .appearance-sample-bubble {
   border: 1px solid var(--border-color);

@@ -62,9 +62,9 @@ export function SourceControlTools() {
       {error && <p className="commands-card-error" role="alert">Couldn’t check the tools. {error}</p>}
       {!tools && !error && <p className="muted">Looking for Git and GitHub CLI.</p>}
 
-      {tools?.map((tool) => (
+      {tools?.length ? <div className="tool-list">{tools.map((tool) => (
         <div className="tool-row" key={tool.id}>
-          <span className={`tool-dot ${tool.installed ? "on" : "off"}`} aria-hidden />
+          <span className={`tool-dot ${tool.installed && !tool.guidance ? "on" : "off"}`} aria-hidden />
           <div className="tool-body">
             <span className="tool-head">
               <span className="tool-name">{tool.name}</span>
@@ -74,7 +74,7 @@ export function SourceControlTools() {
             {tool.guidance && <p className="tool-guidance">{tool.guidance}</p>}
           </div>
         </div>
-      ))}
+      ))}</div> : null}
     </div>
   );
 }
