@@ -93,6 +93,9 @@ describe("what a notice says", () => {
     expect(approvalNotice({ agentName: "Claude", action: "run", target: "rm -rf build", details: { questions: [{ question: "Which branch?" }] } as never }))
       .toEqual({ kind: "question", detail: "Which branch?" });
     expect(approvalNotice({ agentName: "Claude", action: "run", target: "rm -rf build" })).toEqual({ kind: "needs-approval", detail: "Claude wants to run rm -rf build" });
+    const unnamed = { agentName: "Claude", action: "Allow Bash?", target: "Target not reported by the agent" };
+    expect(approvalNotice({ ...unnamed, details: { kind: "execute", preview: "pnpm test", locations: [], truncated: false, canApproveOnce: true } })).toEqual({ kind: "needs-approval", detail: "Claude: Allow Bash? pnpm test" });
+    expect(approvalNotice(unnamed)).toEqual({ kind: "needs-approval", detail: "Claude: Allow Bash?" });
   });
 
   it("leads with the thread, in a toast and on the desktop", () => {

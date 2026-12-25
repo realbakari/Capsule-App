@@ -162,14 +162,18 @@ struct StreamingReplyTests {
             .map(\.id).filter { !$0.hasPrefix("d-") }
     }
 
+    /// What the agent has said, without the row that tells its work.
+    private func said(_ model: ThreadModel) -> [String] { ids(model).filter { !$0.hasPrefix("w-") } }
+
     @Test func aLaterPartStreamsBelowTheSavedOne() {
         let model = liveModel()
         model.apply(event: chunk("Looking."))
-        #expect(ids(model).last == "r-r")
+        #expect(said(model).last == "r-r")
         model.apply(message: message("a1", .assistant, "Looking.", at: "2026-01-01T10:01:00Z"))
-        #expect(ids(model).last == "m-a1")
+        #expect(said(model).last == "m-a1")
         model.apply(event: chunk("Found it"))
-        #expect(ids(model).suffix(2) == ["m-a1", "r-r"])
+        #expect(said(model).suffix(2) == ["m-a1", "r-r"])
+        #expect(ids(model).last == "w-r")
         #expect(model.replies["r"]?.text == "Found it")
     }
 
@@ -187,7 +191,7 @@ struct StreamingReplyTests {
         model.apply(event: chunk("Look"))
         model.replaceMessages(MessagePage(messages: [message("p", .user, "Go", at: "2026-01-01T10:00:00Z"),
                                                      message("a1", .assistant, "Looking.", at: "2026-01-01T10:01:00Z")], hasMore: false))
-        #expect(ids(model).last == "m-a1")
+        #expect(said(model).last == "m-a1")
     }
 
     @Test func aFinishedTurnIsNotReopenedByALateAnswer() {

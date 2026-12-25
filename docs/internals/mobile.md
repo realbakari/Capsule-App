@@ -42,7 +42,8 @@ reply. They stack only at accessibility text sizes. Several requests show oldest
 first. A card ignores answers for 0.6 s after it appears (`ApprovalCard.accepts`),
 so a tap meant for what was there before can't answer it. `showingHidden` spells
 out control and format characters in a request as `[U+202E]`.
-A running turn is one outlined chip with its current step and time; tapped, it
+A running turn is one outlined chip with its current step and time, after
+everything the agent has said so far; tapped, it
 says "Working" and lists the steps. Stop takes Send's place in the message box
 while the box is empty and sits beside it otherwise. It ignores taps for 0.6 s
 after the two trade places, so a double tap on Send can't stop a turn. The strip
@@ -633,10 +634,13 @@ carries. No server is involved.
   "Interrupted after 2m" when the run's error starts with "Interrupted") with
   the end time, then the agent's last message. The fold holds the steps,
   reasoning (`thinking` events, consecutive chunks joined), notes
-  (`approval.resolved`, `question.answered`, `compaction`) and the agent's
+  (`approval.resolved` unless you allowed it, which its step says, `question.answered`, `compaction`) and the agent's
   interim messages, merged by time (`WorkEntry.timeline`). Other event types
   are ignored, so a new desktop event never shows raw. A search hit inside a
-  fold opens it (`ThreadModel.openFolds`). Live turns stay chronological.
+  fold opens it (`ThreadModel.openFolds`). A live turn's work is its last row.
+  A step reads as its `purpose` when the agent gave one, shows the lines it
+  added and removed (`details.changes`), and opens to them in `PatchExcerpt`,
+  24 lines at a time.
 - **Compaction.** A turn whose prompt is `/compact` or `/context-compact`
   renders as one divider (`CompactionDivider`), hiding the prompt and the
   agent's summary.

@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,6 +28,8 @@ it.each(["normal", "approval"])("carries %s native Claude turns and configured s
     expect(engine.listSessions()).toEqual(sessions);
     const { session } = await engine.spawnHarness({ projectId: project.id, harnessId: "claude", model: "one" });
     expect(session.openclawSessionKey).toMatch(/^direct:claude:claude:/);
+    // Under Ask every command waits for the person; Auto runs an everyday one like this.
+    if (scenario === "approval") await engine.setPermissionProfile(session.id, "strict");
     await engine.setHarnessConfig(session.id, "effort", "high");
     await engine.setHarnessConfig(session.id, "permissions", "acceptEdits");
     expect(engine.listMessages(session.id)).toHaveLength(0);
@@ -80,6 +82,7 @@ it("records the turn Claude starts by itself about finished background work, wit
   const f = await claudeFixture("background");
   try {
     const { engine } = f.state;
+    await engine.setPermissionProfile(f.session.id, "strict");
     const first = await engine.sendMessage({ sessionId: f.session.id, content: "Build it", agentId: "claude", mode: "chat" });
     await vi.waitFor(() => expect(engine.listRuns(f.session.id)).toHaveLength(2));
     expect(engine.getRun(first.run.id)?.status).toBe("completed");
@@ -90,6 +93,54 @@ it("records the turn Claude starts by itself about finished background work, wit
     await engine.resolveApproval(engine.listApprovals("pending")[0]!.id, "approved_once");
     await vi.waitFor(() => expect(engine.getRun(wake.id)?.status).toBe("completed"));
     expect(engine.listMessages(f.session.id).find((message) => message.runId === wake.id)?.content).toBe("The build finished; checking its log.");
+  } finally { await f.cleanup(); }
+});
+
+it.each([["claude", "claude"], ["codex", "codex"]] as const)("applies saved permission rules to %s, and a rule that denies wins over Auto", async (harnessId, folder) => {
+  const directory = realpathSync(mkdtempSync(path.join(tmpdir(), "capsule-rules-flow-")));
+  const preset = PRESET_HARNESSES.find((item) => item.id === harnessId)!;
+  const original = preset.nativeCommand;
+  preset.nativeCommand = { protocol: folder, command: process.execPath, args: [fileURLToPath(new URL(`../../${folder}/src/fixtures/agent.mjs`, import.meta.url)), "approval"] };
+  vi.stubEnv("ELECTRON_RUN_AS_NODE", "1");
+  vi.stubEnv("CLAUDE_CONFIG_DIR", path.join(directory, "cli-state"));
+  vi.spyOn(harness, "probeLoginStateNow").mockReturnValue("unknown");
+  vi.spyOn(harness, "whichBinary").mockReturnValue(process.execPath);
+  const configDir = path.join(directory, "home", ".capsule");
+  mkdirSync(configDir, { recursive: true });
+  const engine = new CapsuleEngine({ databasePath: path.join(directory, "state.sqlite"), userDataDir: directory, configDir });
+  try {
+    await engine.start();
+    const project = engine.createProject({ name: "Rules fixture", workingDirectory: directory });
+    const { session } = await engine.spawnHarness({ projectId: project.id, harnessId });
+    const turn = async (permissions: Record<string, string[]>, profile: "strict" | "default") => {
+      writeFileSync(path.join(configDir, "settings.json"), JSON.stringify({ permissions }));
+      engine.reloadConfig();
+      await engine.setPermissionProfile(session.id, profile);
+      const { run } = await engine.sendMessage({ sessionId: session.id, content: "Work", agentId: harnessId, mode: "chat" });
+      await vi.waitFor(() => expect(engine.getRun(run.id)?.completedAt ?? engine.listApprovals("pending")[0]).toBeTruthy());
+      const asked = engine.listApprovals("pending");
+      for (const item of asked) await engine.resolveApproval(item.id, "approved_once");
+      await vi.waitFor(() => expect(engine.getRun(run.id)?.completedAt).toBeTruthy());
+      return [asked.length, engine.listRunEvents(run.id).filter((event) => event.type === "approval.auto").map((event) => event.message.split(" in ")[0])];
+    };
+    expect(await turn({ deny: ["execute(pwd)"] }, "default")).toEqual([0, ["Denied by execute(pwd)"]]);
+    expect(await turn({ ask: ["execute(pwd)"] }, "default")).toEqual([1, ["Asked by execute(pwd)"]]);
+    expect(await turn({ allow: ["execute(pwd)"] }, "strict")).toEqual([0, ["Allowed by execute(pwd)"]]);
+  } finally {
+    await engine.stop(); preset.nativeCommand = original;
+    vi.restoreAllMocks(); vi.unstubAllEnvs(); rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it("runs an everyday command under Auto without asking, and records that it did", async () => {
+  const f = await claudeFixture("approval");
+  try {
+    const { engine } = f.state;
+    await engine.setPermissionProfile(f.session.id, "default");
+    const { run } = await engine.sendMessage({ sessionId: f.session.id, content: "First", agentId: "claude", mode: "chat" });
+    await vi.waitFor(() => expect(engine.getRun(run.id)?.status).toBe("completed"));
+    expect(engine.listApprovals()).toEqual([]);
+    expect(engine.listRunEvents(run.id).filter((event) => event.type === "approval.auto")).toHaveLength(1);
   } finally { await f.cleanup(); }
 });
 

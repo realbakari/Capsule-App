@@ -123,7 +123,7 @@ A rule is a kind, and optionally what it covers in parentheses:
 | Rule | Covers |
 | --- | --- |
 | `execute(pnpm test *)` | A command. A trailing ` *` also covers the command on its own. |
-| `edit(src/**)`, `read(~/.ssh/**)` | Paths. Relative paths start at the project folder; `**` crosses folders. Also `delete`, `move` and `search`. |
+| `edit(src/**)`, `read(~/.ssh/**)` | Paths. Relative paths start at the project folder, and cover the same files in a conversation's worktree; `**` crosses folders. Also `delete`, `move` and `search`. |
 | `fetch(domain:github.com)`, `fetch(domain:*.example.com)` | A host, or its subdomains |
 | `mcp(browser:navigate)`, `mcp(browser:*)` | A tool on an MCP server |
 | `edit` | Every request of that kind |
@@ -133,6 +133,11 @@ request at once: the agent is refused or approved for that one request. An
 ask rule always shows you the request, even when an allow rule matches too.
 When a turn fails, its **Turn details** note each automatic answer, such as
 "Allowed by execute(pnpm test *) in ~/.capsule/settings.json".
+
+Some requests always reach you unless a deny rule answers them: one to leave
+the agent's sandbox, one the agent's own settings say you must answer, and one
+that does not say what it would change. A change that edits some files and
+deletes others needs an allow rule for each.
 
 An allow rule is strict: every path, and every part of a command joined with
 `&&`, `|` or `;`, must match it, and a command that substitutes another

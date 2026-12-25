@@ -34,58 +34,6 @@ export function turnsFromMessages(messages: readonly ChatMessage[]): Turn[] {
   return turns;
 }
 
-/**
- * Which turns render folded. The newest `keepExpanded` turns always stay open —
- * you are almost always reading the end of a conversation — and anything the
- * reader has explicitly opened is honoured regardless of age.
- */
-export function foldedTurnIds(
-  turns: readonly Turn[],
-  keepExpanded: number,
-  openedByReader: ReadonlySet<string>,
-): Set<string> {
-  const folded = new Set<string>();
-  const foldableCount = Math.max(0, turns.length - Math.max(0, keepExpanded));
-  for (let index = 0; index < foldableCount; index += 1) {
-    const turn = turns[index];
-    if (!turn || openedByReader.has(turn.id)) continue;
-    // A single-message turn is already one row; folding it saves nothing and
-    // costs a click.
-    if (turn.messages.length < 2) continue;
-    folded.add(turn.id);
-  }
-  return folded;
-}
-
-/** One-line label for a folded turn: the prompt, else the first message. */
-export function foldedTurnLabel(turn: Turn, limit = 80): string {
-  const source = turn.prompt ?? turn.messages[0];
-  const text = source?.content.replace(/\s+/g, " ").trim() ?? "";
-  if (!text) return "Earlier turn";
-  return text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
-}
-
-/**
- * How long a turn took, from its prompt to its last message.
- *
- * Only meaningful for a turn that actually ran: a single-message turn has no
- * elapsed time, and a clock that reads "0s" on every user message is noise.
- * Returns undefined rather than zero so the caller renders nothing.
- */
-export function turnDurationMs(turn: Turn): number | undefined {
-  if (turn.messages.length < 2) return undefined;
-  const first = turn.messages[0];
-  const last = turn.messages.at(-1);
-  if (!first || !last) return undefined;
-  const start = Date.parse(first.createdAt);
-  const end = Date.parse(last.createdAt);
-  if (Number.isNaN(start) || Number.isNaN(end)) return undefined;
-  const elapsed = end - start;
-  // Under a second is not worth a label, and a clock that ran backwards is a
-  // clock change rather than a duration.
-  return elapsed >= 1000 ? elapsed : undefined;
-}
-
 /** "4m 15s" — coarse on purpose; nobody needs a turn timed to the millisecond. */
 export function formatDuration(ms: number): string {
   const seconds = Math.round(ms / 1000);
@@ -96,23 +44,6 @@ export function formatDuration(ms: number): string {
   const hours = Math.floor(minutes / 60);
   const restMinutes = minutes % 60;
   return restMinutes === 0 ? `${hours}h` : `${hours}h ${restMinutes}m`;
-}
-
-/**
- * Prompt and the start of its answer, for the hover preview on a folded turn.
- *
- * A folded turn shows its prompt and a message count, which says how big it was
- * but nothing about how it went. The preview answers "was this the one where it
- * fixed the tests" without unfolding.
- */
-export function turnPreview(turn: Turn, limit = 180): { prompt?: string; reply?: string } {
-  const prompt = turn.prompt?.content.trim();
-  const reply = turn.messages
-    .find((message) => message.role === "assistant" && message.content.trim())
-    ?.content.trim();
-  const clip = (text: string | undefined) =>
-    text ? (text.length > limit ? `${text.slice(0, limit).trimEnd()}…` : text) : undefined;
-  return { prompt: clip(prompt), reply: clip(reply) };
 }
 
 /**

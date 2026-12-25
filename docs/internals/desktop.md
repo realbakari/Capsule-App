@@ -628,8 +628,10 @@ attachment validation still receives the original native path.
   without a reply folds its work the same way, and with no work to fold it is one
   line: "You stopped this turn." `RunSummary` "Turn details" stays as its own row
   for failed or blocked runs, and completed ones that left neither work nor reply. Live runs add details only when they have work beyond
-  inline tool rows. A waiting request replaces the live clock until
-  resolved, unless Stop needs to show recovery controls. `RunEventLog`
+  inline tool rows. The live line (`TurnStatusLine`) is the last row of the
+  running turn: a pulse, the current step's name and the turn's clock, opening to
+  that step's details. The step it names is left out of the rows above
+  (`current`). A waiting request replaces it until resolved, unless Stop needs to show recovery controls. `RunEventLog`
   ("What the agent reported") mounts only for a failed or blocked run; a turn
   that went fine has no event log in the transcript.
   Adjacent repeats with matching type, stream, truncation and text collapse
@@ -646,8 +648,8 @@ attachment validation still receives the original native path.
   `hidden`; it renders as a closed "Thought" row whose body mounts on open.
   `decision` from the engine's `approval.resolved` (only rows carrying
   `data.decision`; a runtime's own frame of that type is ignored) and
-  `question.answered`: "Allowed: <action> <target>", "Denied: …", "Not
-  answered", "Answered: <answer>". `compaction` from `compaction` events,
+  `question.answered`: "Denied: …", "Not answered", "Answered: <answer>". An
+  allowed request adds no row, since the step it allowed is already there. `compaction` from `compaction` events,
   consecutive frames merged; it renders as a `CompactionDivider` outside the
   Worked-for fold.
 - A tool step shows a red `exit N` for a non-zero `details.exitCode`. Output
@@ -852,8 +854,8 @@ The titlebar's `SurfaceBar` holds the same three controls everywhere, as the wor
 Details, Terminal and Panel, or as icons when the header is 44rem or narrower
 (their accessible names stay the same). Left to right: **Conversation details** (a
 `HeaderPopover`: folder and branch (a paired device also says it is reading
-this computer), context used once the agent reports it, changes, whose
-line counts are the button that opens Review, tags, and `BackgroundTasks`, left out when nothing runs or has finished: the running turn and running project actions,
+this computer), changes, whose line counts are the button that opens Review,
+tags once there are any, and `BackgroundTasks`, left out when nothing runs: running project actions,
 each with its elapsed time, a stop button, and, for actions, the last twelve
 lines of output when expanded; it polls action runs only while open), the **terminal** toggle for the bottom dock (left off a paired viewer, which has no shell), then
 **Toggle panel**. The panel shows one surface at a time; there are no tabs. Its
@@ -1561,8 +1563,14 @@ it, one phrase per tool kind in the order the work happened: "Read 6 files,
 ran 2 commands (1 failed), edited 3 files". File kinds (read, edit, delete,
 move) count distinct reported paths, and a call with no path counts as one
 file. Other kinds count calls. Failures are counted per kind, never dropped.
-While the group is live its header carries a clock from the first tool's
-timestamp, and the current step shows beneath it. An expanded command shows
+A step on its own is drawn as itself, with no group around it. `toolLabel` names a
+step by its `purpose` (the agent's own description of a command or delegated
+task), else its command, else the tool with its file or words, in the tense of
+its status: "Editing", then "Edited". Steps carry `details.changes`
+(`tool-changes.ts`, bounded per step): the row and its group total the lines
+added and removed, and opening it draws each file with `FileDiff`. Files a shell
+command changed are not attributed to it, because agents do not report them. An
+expanded command shows
 its text behind a `$` prompt with a copy control, then its output. A user
 message's hover actions are Copy, **Edit from here** and the turn menu
 (`TurnMenu`, **Turn actions**), which holds **Continue in a new conversation**,
@@ -1818,7 +1826,7 @@ rewriting the DOM: `collectTextSegments` reads a message row's `.body`
 typeset math, and `alignSegments` pairs blocks by text so a block the page does
 not show as text leaves only its own matches unhighlighted. Enter /
 Shift+Enter walk the matches; typing selects the first match at or below the
-view. The current match's message is revealed: a folded older turn opens, an
+view; ⌘G and ⇧⌘G walk them too. The current match's message is revealed: an
 unmounted turn is scrolled to through `VirtualTurns`' `focus` prop, a closed
 **Worked for** fold opens through `TurnTranscript`'s `reveal` prop, and a
 folded `LongPrompt` opens on a `beforematch` event; then the range is scrolled
@@ -1848,7 +1856,7 @@ the 24 px read line, else the turn crossing it. **Previous turn** and **Next
 turn** step from the current tick; Next is disabled at the very bottom. Hover or
 keyboard focus shows a preview of the prompt and the turn's last reply. A wheel
 over the rail scrolls the transcript. A click jumps through `jumpToPrompt`, so
-a folded or unmounted turn opens and is scrolled to like any other jump. The
+an unmounted turn is mounted and scrolled to like any other jump. The
 rail shows only with two or more ticks, a scroller that overflows, and a gutter
 of at least 48 px, which hides it in narrow panes and on phones. It reads
 nothing over IPC, so a paired viewer gets it unchanged.
@@ -2103,7 +2111,7 @@ installed.", "isn't signed in.", "can't start."); the preset's diagnostic
 session bypasses the spawn preflight.
 Direct readiness does not require Gateway/acpx. Harnesses and the composer use
 the same route decision. Engine admission and renderer submission guards refuse
-overlapping turns. Steer is shown only for active Gateway turns, never merely
+overlapping turns. Steer is shown only for an active turn on a route that supports it, never merely
 while a send is awaiting acknowledgement. Send-and-new-thread advances only on
 acceptance; read/refresh failure after acceptance cannot recreate the sent draft.
 A first message selects the thread it creates as soon as `createSession`
@@ -2115,8 +2123,8 @@ dropped the turn's first frames. A rejected first message goes back into that
 thread's empty composer, or to Stash if the composer is in use. During a turn,
 `send()` holds the submission key and clears the composer before awaiting, so a
 repeated Enter cannot steer or queue twice; it steers only when
-`canSteerTurn` (lib/harness.ts, shared with `QueuedPrompts`) allows, so Direct
-mode and paired devices queue without a notice, and `continueToNew` opens a new
+`canSteerTurn` (lib/harness.ts, shared with `QueuedPrompts`) allows, so agents
+that cannot steer and paired devices queue without a notice, and `continueToNew` opens a new
 thread after the message is queued or steered. A Stop the agent does not
 confirm shows a toast whose **Close agent** calls `closeHarness`.
 Direct permissions become persisted approvals with approve-once/deny callbacks;
@@ -2514,9 +2522,9 @@ conversation in…" is a nested page, not inline rows, so projects do not double
 up in results. Rename uses the titlebar field rather than the sidebar row,
 because the titlebar is on screen even when the sidebar is collapsed.
 
-A folded turn shows how long it took beside its message count, and hovering it
-previews the prompt and the start of the answer, so it can be identified
-without unfolding. Activity rows
+Every turn keeps its prompt and answer on screen however old it is; only its work
+folds. Older pages load as the reader nears the oldest message, with the button
+left for a failed read. Activity rows
 that failed render as an error in both the transcript and the inspector.
 
 The composer footer shows how full the harness's context window is, read from
@@ -2559,7 +2567,7 @@ Changed-files outcomes are mounted inside their owning transcript turn, keyed
 by session/run/checkpoint, rather than in a conversation footer. New prompts
 persist their `runId`; legacy history uses explicit reply run ids or an
 unambiguous matching prompt/time window. Project and session scope are checked
-before rendering, and folded turns unmount their outcome until reopened.
+before rendering, and turns far from the view unmount their outcome until scrolled back.
 The in-flight work log uses only the active run's events, never an older
 checkpoint or Git status counts. Completed outcomes load their own saved diff;
 a successful empty diff does not fall back to events. When no pair of saved
@@ -2944,6 +2952,11 @@ sections that own settings, a menu (`SectionMenu`, the three dots) with
 **Restore defaults**, which resets only that section. For Appearance it also clears `theme`, `themeOverrides` and
 `statusLine`. It is off in safe mode. Keychain-backed tokens are never reset by it.
 
+Settings has one text line on each side: titles, labels, notes and buttons all
+start and end `--settings-edge` in from the column, and only a box reaches past
+it, by its own padding and border. Menus and lone fields share one width,
+`--settings-field`, so they form a column, and a fold's chevron sits at the far
+end of its row.
 A settings section (a `.card` inside `.settings-body`) is a 1rem semibold
 heading, then its rows in one rounded box with hairlines between them. The box
 is pure CSS over sibling runs: a `.setting` or `.settings-advanced` with no
@@ -3803,7 +3816,7 @@ memoized components through `lib/display-prefs.ts`, which the workspace sets
 during render; the transcript is keyed on the first two so a change redraws it.
 `confirmDelete` gates conversation deletion only (projects always confirm);
 `confirmArchive` adds a confirm before archiving. `followUpBehavior: "steer"`
-sends text-only follow-ups during a run through `steerHarness` and falls back
+sends text-only follow-ups during a run through `steerHarness`, is the default, and falls back
 to the queue when the route refuses. Whitespace-insensitive diffs and worktree
 cleanup beyond deleting a conversation are not built.
 

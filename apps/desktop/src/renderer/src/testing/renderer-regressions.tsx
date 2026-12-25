@@ -1213,7 +1213,7 @@ window.runRendererRegressions = async () => {
   root.render(<Conversation />);
   await until(() => !document.querySelector('.gateway-recovery'));
   assert(!document.querySelector('.composer-preflight'), "Direct route is incorrectly blocked by Gateway recovery");
-  // The turn's clock precedes its progress, and a finished answer stays out of
+  // One live line at the end tells the step under way, and a finished answer stays out of
   // the folded work. Updating one invocation must not add another tool row.
   const transcriptBase = window.testWorkspace;
   const start = Date.parse(completed.createdAt);
@@ -1227,15 +1227,14 @@ window.runRendererRegressions = async () => {
   const timelineEvent = { id: "timeline-call", runId: completed.id, type: "tool", message: "Execute git status", timestamp: at(2), data: { toolCallId: "git", kind: "execute", status: "in_progress" } };
   window.testWorkspace = { ...transcriptBase, activeRun: timelineRun, runs: [timelineRun], messages: timelineMessages, events: [timelineEvent] };
   root.render(<Conversation />);
-  await until(() => document.querySelector('.inline-activity-toggle') && document.querySelector('.turn-status'));
-  assert(Boolean(document.querySelector('.turn-status')!.compareDocumentPosition(document.querySelector('.inline-activity')!) & Node.DOCUMENT_POSITION_FOLLOWING), "Turn clock appeared after the work");
-  assert(!document.querySelector('.inline-activity-tools'), "Raw tool details are open by default");
-  document.querySelector<HTMLButtonElement>('.inline-activity-toggle')!.click();
-  await until(() => document.querySelector('.inline-activity-tools li'));
+  await until(() => document.querySelector('.turn-status-state')?.textContent?.includes("git status"));
+  assert(!document.querySelector('.inline-activity'), "The step under way was told twice");
+  const lastSaid = Array.from(document.querySelectorAll('.msg')).find((node) => node.textContent?.includes("The final answer"))!;
+  assert(Boolean(lastSaid.compareDocumentPosition(document.querySelector('.turn-status')!) & Node.DOCUMENT_POSITION_FOLLOWING), "The live line was not at the end of the turn");
   window.testWorkspace = { ...window.testWorkspace, events: [timelineEvent, { ...timelineEvent, id: "timeline-complete", timestamp: at(3), data: { ...timelineEvent.data, status: "completed" } }] };
   root.render(<Conversation />);
   await until(() => document.querySelector('.activity-step')?.getAttribute("data-state") === "Completed" && !document.querySelector('.inline-activity-state'));
-  assert(document.querySelectorAll('.inline-activity-tools li').length === 1, "Tool completion duplicated the invocation or lost expansion");
+  assert(document.querySelectorAll('.activity-step').length === 1, "Tool completion duplicated the invocation");
   window.testWorkspace = { ...window.testWorkspace, activeRun: undefined, runs: [{ ...completed, completedAt: at(5) }],
     events: [timelineEvent, { ...timelineEvent, id: "late", timestamp: at(5), data: { ...timelineEvent.data, toolCallId: "late-call", status: "completed" } }] };
   root.render(<Conversation />);

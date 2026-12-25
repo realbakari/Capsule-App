@@ -190,6 +190,8 @@ describe("native Muse sessions", () => {
     const turn = session.prompt("Edit");
     await expect.poll(() => approvals.length).toBe(1);
     expect(approvals[0]?.canApproveOnce).toBe(scenario === "approval");
+    // It did not say what it wants, so no rule may allow it.
+    expect(approvals[0]?.details).toMatchObject({ insists: true, subject: { kind: "other" } });
     if (scenario === "approval") approvals[0]!.allow();
     else approvals[0]!.deny();
     await expect(turn).resolves.toEqual({ stopReason: "end_turn" });
@@ -224,6 +226,8 @@ describe("native Muse sessions", () => {
     await expect.poll(() => approvals.length).toBe(2);
     await expect(approvals[0]!.settled).resolves.toBeUndefined();
     expect(approvals[1]!.details?.preview).toBe("git status --short");
+    expect(approvals[1]!.details?.subject).toMatchObject({ kind: "execute", command: "git status --short" });
+    expect(approvals[1]!.details?.insists).toBeUndefined();
     approvals[0]!.allow();
     approvals[1]!.allow();
     await expect(turn).resolves.toEqual({ stopReason: "end_turn" });

@@ -3,7 +3,7 @@ import path from "node:path";
 import { AgentBusyError, MAX_FRAME_BYTES, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
 import { readRequestQuestions, requestAnswerPayload, type AgentQuestionAnswers, type ReportedGoal } from "@capsule/shared";
 import type { AcpModelCatalog, AgentCapabilityReport, AgentPromptBlock, ReportedContextUsage } from "@capsule/shared";
-import { readReportedTurnUsage, readPlanEntries } from "@capsule/shared";
+import { readReportedTurnUsage, readPlanEntries, permissionSubject, unwrapShell, type PermissionSubject } from "@capsule/shared";
 import { CodexRequestError, CodexTransport, object } from "./transport.js";
 import { GOALS_UNSUPPORTED, goalsUnsupported, readGoal } from "./goal.js";
 import { nativeToolDetails } from "./tool-details.js";
@@ -12,6 +12,25 @@ import { modeOption, permissionOption, PLAN_TURN_PERMISSIONS, readModelSettings,
 
 const text = (value: unknown): string | undefined => typeof value === "string" ? value : undefined;
 const id = (value: unknown) => typeof value === "string" && value.length > 0 && value.length <= 4096 ? value : undefined;
+type FileChanges = { paths: string[]; deleted: string[] };
+/** Every file a proposed change touches, or none when one of them cannot be read, so the request is never judged on part of it. */
+function readFileChanges(value: unknown): FileChanges {
+  const changes = Array.isArray(value) ? value.map(object) : [];
+  const paths = changes.flatMap((change) => [change.path, object(change.kind).move_path ?? change.path]);
+  if (!paths.length || paths.length > 512 || !paths.every((item): item is string => typeof item === "string" && item.length > 0)) return { paths: [], deleted: [] };
+  const deleted = changes.filter((change) => change.kind === "delete" || object(change.kind).type === "delete").map((change) => change.path as string);
+  return { paths: [...new Set(paths)], deleted: [...new Set(deleted)] };
+}
+
+/** File changes as permission rules read them. Deleting comes first, and the files only written stay a separate edit. */
+function changeSubjects(title: string, { paths, deleted }: FileChanges = { paths: [], deleted: [] }): PermissionSubject[] {
+  const written = paths.filter((file) => !deleted.includes(file));
+  return [
+    ...(deleted.length ? [permissionSubject({ kind: "delete", title, locations: deleted })] : []),
+    ...(written.length || !deleted.length ? [permissionSubject({ kind: "edit", title, locations: written })] : []),
+  ];
+}
+
 type Turn = { id?: string; resolve(value: { stopReason?: string }): void; reject(error: Error): void; starting: Promise<unknown>; finished: Promise<void>; settle(): void; cancelling: boolean; early: Record<string, unknown>[]; earlyBytes: number; goal?: GoalTurn };
 /** A turn that lasts as long as its goal: Codex ends a step and starts the next one itself, moments later. */
 type GoalTurn = {
@@ -34,6 +53,7 @@ export class DirectCodexSession implements DirectAgentSession {
   private approvals = new Map<string | number, () => void>();
   private streamed = new Set<string>();
   private filePreviews = new Map<string, string>();
+  private fileChanges = new Map<string, FileChanges>();
   private selectedModel?: string;
   private modelSettings = new Map<string, ModelSettings>();
   private effort?: string;
@@ -292,6 +312,14 @@ export class DirectCodexSession implements DirectAgentSession {
     });
   }
 
+  /** A message for the turn under way. Codex refuses it by name when that turn has just ended, and it waits its turn instead. */
+  async steer(text: string): Promise<void> {
+    const turn = this.turn;
+    await turn?.starting;
+    if (!turn || this.turn !== turn || !turn.id || turn.cancelling || turn.goal) throw new Error("Codex cannot take this message during its turn.");
+    await this.transport.request("turn/steer", { threadId: this.threadId, expectedTurnId: turn.id, input: [{ type: "text", text, text_elements: [] }] });
+  }
+
   async cancel(): Promise<void> {
     const turn = this.turn;
     if (!turn || turn.cancelling) return;
@@ -324,7 +352,7 @@ export class DirectCodexSession implements DirectAgentSession {
   private finish(error?: Error, stopReason = "end_turn"): void {
     const turn = this.turn; this.turn = undefined;
     for (const settle of this.approvals.values()) settle();
-    this.approvals.clear(); this.streamed.clear(); this.filePreviews.clear();
+    this.approvals.clear(); this.streamed.clear(); this.filePreviews.clear(); this.fileChanges.clear();
     if (!turn) return;
     clearTimeout(turn.goal?.timer);
     // However this turn ended, no step may follow it unseen.
@@ -377,7 +405,10 @@ export class DirectCodexSession implements DirectAgentSession {
       this.emitter.emit("text", { text: params.delta, thought: method !== "item/agentMessage/delta" });
     } else if (method === "item/started" || method === "item/completed") {
       const item = object(params.item); const itemId = id(item.id); const completed = method === "item/completed";
-      if (item.type === "fileChange" && itemId && this.filePreviews.size < 256) this.filePreviews.set(itemId, JSON.stringify(item.changes ?? []).slice(0, 8001));
+      if (item.type === "fileChange" && itemId && this.filePreviews.size < 256) {
+        this.filePreviews.set(itemId, JSON.stringify(item.changes ?? []).slice(0, 8001));
+        this.fileChanges.set(itemId, readFileChanges(item.changes));
+      }
       if (item.type === "agentMessage" && completed) {
         if (itemId && !this.streamed.has(itemId) && typeof item.text === "string") this.emitter.emit("text", { text: item.text, thought: false });
         this.emitter.emit("message-end");
@@ -435,8 +466,16 @@ export class DirectCodexSession implements DirectAgentSession {
     const itemId = id(params.itemId);
     const preview = [text(params.command), text(params.reason), text(params.grantRoot), itemId ? this.filePreviews.get(itemId) : undefined,
       params.networkApprovalContext ? JSON.stringify(params.networkApprovalContext) : undefined].filter(Boolean).join("\n");
-    this.emitter.emit("permission", { title: method === "item/fileChange/requestApproval" ? "Allow proposed file changes?" : "Allow this command?", canApproveOnce, settled,
-      details: { toolCallId: id(params.itemId), kind: method === "item/fileChange/requestApproval" ? "edit" : "execute", locations: typeof params.cwd === "string" ? [params.cwd] : [], preview: preview.slice(0, 8000), truncated: preview.length > 8000, canApproveOnce },
+    const files = method === "item/fileChange/requestApproval";
+    const changes = files && itemId ? this.fileChanges.get(itemId) : undefined;
+    const cwd = typeof params.cwd === "string" ? [params.cwd] : [];
+    const title = files ? "Allow proposed file changes?" : "Allow this command?";
+    const command = !files && typeof params.command === "string" && params.command.length <= 4096 ? unwrapShell(params.command) : undefined;
+    const parts = files ? changeSubjects(title, changes) : [permissionSubject({ kind: "execute", title, rawInput: { command: command ?? "" } })];
+    this.emitter.emit("permission", { title, canApproveOnce, settled,
+      details: { toolCallId: id(params.itemId), kind: !files ? "execute" : changes?.deleted.length ? "delete" : "edit", locations: files ? changes?.paths ?? [] : cwd,
+        ...(command !== undefined ? { command } : {}), subject: parts[0]!, ...(parts.length > 1 ? { parts } : {}),
+        insists: Boolean(params.networkApprovalContext || params.additionalPermissions || params.grantRoot || (files && !changes?.paths.length)), preview: preview.slice(0, 8000), truncated: preview.length > 8000, canApproveOnce },
       allow: () => answer(canApproveOnce ? "accept" : "decline"), deny: () => answer("decline"), cancel: () => answer("cancel") });
   }
 

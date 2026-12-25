@@ -1,4 +1,4 @@
-/* A section folded to one row. The box matches the rows of an open section, and the chevron is the shared one from tokens.css. */
+/* A section folded to one row. The box matches the rows of an open section, and the chevron is the shared one from tokens.css, at the far end. */
 .settings-fold { margin-bottom: 0.6rem; }
 .settings-fold > summary {
   display: flex;

@@ -136,7 +136,7 @@ const api = {
   restoreSession: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.restoreSession, id),
   deleteSession: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.deleteSession, id),
   listMessages: (sessionId: string) => ipcRenderer.invoke(IPC_CHANNELS.listMessages, sessionId),
-  messageImage: (messageId: string, index: number): Promise<string | undefined> => ipcRenderer.invoke(IPC_CHANNELS.messageImage, messageId, index),
+  messageImage: (messageId: string, index: number, full?: boolean): Promise<string | undefined> => ipcRenderer.invoke(IPC_CHANNELS.messageImage, messageId, index, full),
   listMessagePage: (
     sessionId: string,
     options?: { limit?: number; before?: { createdAt: string; id: string; }; },

@@ -62,7 +62,7 @@ import { GoalRow } from "../goal/GoalRow";
 import { QueuedPrompts } from "./QueuedPrompts";
 import { recallablePrompts } from "../../lib/prompt-queue";
 import { distinctSkills, searchComposerSkills, skillCommand, skillSource } from "../../lib/composer-skills";
-import { composerPlaceholder, shouldRestComposer } from "../../lib/composer-rest";
+import { composerPlaceholder, RESTING_CHARS, shouldRestComposer } from "../../lib/composer-rest";
 import { composerPrimaryAction, PRIMARY_ACTION_LABELS } from "../../lib/composer-primary-action";
 import { openComposerControl } from "../../lib/composer-controls";
 import { COMMAND_SOURCE_LABELS, commandDetail, commandInDraft } from "../../lib/commands";
@@ -344,10 +344,17 @@ export function Composer({
   const menuOpen = Boolean(picker || trigger) && !menuDismissed && !dictation.active;
   /* A warning about a key has to be seen before the send, so the box opens for it. */
   const holdsSecret = useMemo(() => findSecrets(draft).length > 0, [draft]);
+  /* One question the agent will take any answer to can be answered from here as well as from its card. */
+  const answering = useMemo(() => {
+    const asked = readOnlyViewer ? [] : workspace.pendingApprovals.filter((request) => request.details?.questions?.length);
+    const question = asked.length === 1 && asked[0]!.details!.questions!.length === 1 ? asked[0]!.details!.questions![0]! : undefined;
+    return question?.allowOther && !question.secret ? { request: asked[0]!, question } : undefined;
+  }, [readOnlyViewer, workspace.pendingApprovals]);
   const resting = shouldRestComposer({
     awayFromLatest,
     blocking: Boolean(holdsSecret || picker || contextPicker || template || modelPickerOpen || stashOpen || dropping || menuOpen || dictation.state.phase !== "idle"),
-    multiline: draft.includes("\n"),
+    // A long draft wraps; resting would hide all but its first line.
+    multiline: draft.includes("\n") || draft.length > RESTING_CHARS,
     hasAttachments: attachments.length > 0 || resolver.pending.length > 0,
     hasSkill: Boolean(skillId),
   });
@@ -548,6 +555,14 @@ export function Composer({
     if (workspace.queuedEdit) { await workspace.saveQueuedEdit(); return; }
     // An @ source or ! command still running would be left behind by this send.
     if (contextWait) { workspace.setNotice(contextWait); return; }
+    // The agent hears nothing until its question is answered, so what is written now is the answer.
+    if (answering && draft.trim() && !attachments.length && !skillId && !/^\s*[/!]/u.test(draft)) {
+      const { request, question } = answering, text = draft;
+      setDraft("");
+      try { await api.answerAgentQuestion(request.id, { [question.id]: [text.trim()] }); await workspace.refresh(); }
+      catch (error) { setDraft(text); workspace.setNotice(formatUserError(error)); }
+      return;
+    }
     const beside = canAskOnTheSide ? sideChatCommand(draft) : undefined;
     // A project's own command of the same name keeps it.
     if (beside && !commands?.some((command) => draft.trim().split(/\s/u, 1)[0] === `/${command.name}`)) {
@@ -722,7 +737,7 @@ export function Composer({
   const hasPermissions = Boolean(approvalChoice || agentPermissionSettings);
   const permissionsMenu = (className: string, chevron = false) => <PermissionsMenu className={className} chevron={chevron} approval={approvalChoice} agentSettings={agentPermissionSettings} />;
   /* On a new conversation the row under the composer names the mode; once it has started, a chip does while it differs from the default. */
-  const permissionsChip = !readOnlyViewer && !runOn.active && hasPermissions && Boolean(approvalChoice) && approval.id !== defaultApproval.id;
+  const permissionsChip = !readOnlyViewer && !newThread && !runOn.active && hasPermissions && Boolean(approvalChoice) && approval.id !== defaultApproval.id;
   const settingLabels = [
     ...(effortOption ? ["Reasoning effort"] : []),
     ...(!readOnlyViewer && hasPermissions ? ["Permissions"] : []),
@@ -739,7 +754,7 @@ export function Composer({
   /* A message sent while the agent is still starting queues behind the first one. */
   const running = Boolean(activeRun) || (workspace.turnStarting && hasContent);
   /* Whether this draft could go into the running turn at all; the setting picks between that and the queue. */
-  const canSteerDraft = attachments.length === 0 && !skillId
+  const canSteerDraft = attachments.length === 0 && !skillId && !draft.trimStart().startsWith("/")
     && canSteerTurn({ harness: harnesses.find((item) => item.id === session?.harnessId), session, status: harnessStatus, desktop: api.isDesktop !== false });
   const steerTurn = settings?.followUpBehavior === "steer" && canSteerDraft && Boolean(activeRun);
   const resolvingContext = resolver.pending.filter((item) => !item.error);
@@ -854,6 +869,13 @@ export function Composer({
       .map((file) => api.getPathForFile(file))
       .filter((filePath): filePath is string => Boolean(filePath));
     if (paths.length > 0) void attachFiles(paths);
+    else if (event.dataTransfer.files.length > folders.size) {
+      // A picture dragged out of a web page has no file on this Mac, only its own bytes.
+      const picture = Array.from(event.dataTransfer.files).find((file) => file.type === "image/png");
+      if (picture) void picture.arrayBuffer().then((bytes) => api.saveImageAttachment(new Uint8Array(bytes))).then((path) => attachFiles([path]))
+        .catch((error) => workspace.setNotice(formatUserError(error)));
+      else workspace.setNotice("That isn’t a file on this Mac yet. Copy the image and paste it here, or save it first.");
+    }
     const within = Array.from(event.dataTransfer.files).flatMap((file, index) => {
       const relative = folders.has(index) ? relativeFolder(api.getPathForFile(file), folderPath) : undefined;
       return relative ? [relative] : [];
@@ -861,7 +883,7 @@ export function Composer({
     // A folder of this project is a mention, the same as one dragged from the Files tree.
     for (const relative of within) workspace.mentionFile(relative);
     if (within.length) textareaRef.current?.focus();
-    if (folders.size > within.length) workspace.setNotice(`Folders can’t be attached${paths.length ? ", so only the files were added" : ""}. Type @ to mention a folder in this project.`);
+    if (folders.size > within.length) workspace.setNotice(`Only folders inside this project can be mentioned${paths.length ? ", so only the files were added" : ""}.`);
     } catch (error) { workspace.setNotice(formatUserError(error)); }
   }
 
@@ -1010,7 +1032,7 @@ export function Composer({
           enterKeyHint={returnSends ? "send" : "enter"}
           aria-controls={!picker && menuOpen ? menuId : undefined}
           aria-activedescendant={!picker && items[menuIndex] ? `${menuId}-${menuIndex}` : undefined}
-          placeholder={readOnlyViewer ? "Read only on this device" : nextStep.text?.replaceAll("`", "") ?? composerPlaceholder({ running, steer: steerTurn, started: !newThread })}
+          placeholder={readOnlyViewer ? "Read only on this device" : nextStep.text?.replaceAll("`", "") ?? composerPlaceholder({ running, asked: Boolean(answering), steer: steerTurn, started: !newThread })}
           onChange={(event) => {
             setDraft(event.target.value);
             setCaret(event.target.selectionStart);

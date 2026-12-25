@@ -85,10 +85,12 @@ skips animated panel changes.
   **Worked for 3m** (or **You stopped after 40s**) with the time it ended,
   and the agent's answer. Tap that line to see what happened in between, in
   order: each step, the agent's reasoning, its plan, and any notes it wrote
-  along the way. Tap a step to see the command it ran, what came back and,
-  for a command that failed, its exit code. A very long turn shows its most
+  along the way. A step says what it was for when the agent explained it, and how
+  many lines it added and removed. Tap a step to see the command it ran, the
+  lines it changed, what came back and, for a command that failed, its exit
+  code. A very long turn shows its most
   recent steps first, with **Show earlier** for the rest. A running turn
-  shows its current step on one line; tap it for the steps before. The line
+  shows its current step on one line at the end; tap it for the steps before. The line
   under the title says whether the agent is **Working** or **Needs you**. Asking the agent to
   `/compact` shows as a single **Context compacted** line. Days are marked as
   the transcript crosses midnight, and touching and holding a message shows

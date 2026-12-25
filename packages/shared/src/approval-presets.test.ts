@@ -99,6 +99,24 @@ describe("direct approval decisions", () => {
     expect(directApprovalDecision("default", { kind: "edit", locations: ["/work/app/a.ts", "/tmp/x"] }, root)).toBe("ask");
   });
 
+  it("runs everyday commands and opens plain pages under Auto, and asks about the rest", () => {
+    const run = (command: string, more = {}) => directApprovalDecision("default", { kind: "execute", locations: [root], command, ...more }, root);
+    expect([run("pnpm test"), run("rm -rf build"), run("pnpm test", { locations: ["/tmp"] })]).toEqual(["allow", "ask", "ask"]);
+    expect(directApprovalDecision("default", { kind: "fetch", locations: [], url: "https://example.com/docs" }, root)).toBe("allow");
+    expect(directApprovalDecision("default", { kind: "fetch", locations: [], url: "https://example.com/?q=a" }, root)).toBe("ask");
+    expect(directApprovalDecision("strict", { kind: "execute", locations: [], command: "ls" }, root)).toBe("ask");
+  });
+
+  it("asks under Auto to delete, to change what runs later, while planning, and when the agent insists", () => {
+    const decide = (ask: object) => directApprovalDecision("default", { kind: "edit", locations: ["/work/app/a.ts"], ...ask }, root);
+    expect(decide({})).toBe("allow");
+    expect(decide({ kind: "delete" })).toBe("ask");
+    expect(decide({ locations: ["/work/app/.git/hooks/pre-commit"] })).toBe("ask");
+    expect(decide({ planning: true })).toBe("ask");
+    expect(decide({ insists: true })).toBe("ask");
+    expect(decide({ kind: "read", planning: true })).toBe("allow");
+  });
+
   it("asks under Auto for an edit that names no file, or with no workspace", () => {
     expect(directApprovalDecision("default", { kind: "edit", locations: [] }, root)).toBe("ask");
     expect(directApprovalDecision("default", { kind: "read", locations: ["/work/app/a.ts"] }, undefined)).toBe("ask");

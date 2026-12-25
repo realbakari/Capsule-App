@@ -29,6 +29,8 @@ it.each(["normal", "approval", "settings"])("carries %s native turns through run
     const { session } = await engine.spawnHarness({ projectId: project.id, harnessId: "codex" });
     expect(session.openclawSessionKey).toMatch(/^direct:codex:codex:/);
     expect(session.directSession).toMatchObject({ sessionId: "native-thread", cwd: directory });
+    // Under Ask every command waits for the person; Auto runs an everyday one like this.
+    if (scenario === "approval") await engine.setPermissionProfile(session.id, "strict");
     if (scenario === "settings") {
       await engine.setHarnessConfig(session.id, "reasoning_effort", "high");
       await engine.setHarnessConfig(session.id, "permissions", "full-access");

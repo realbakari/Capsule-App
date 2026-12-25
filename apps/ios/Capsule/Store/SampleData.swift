@@ -116,9 +116,14 @@ nonisolated enum SampleData {
     }
 
     static func events(for runID: String) -> [RunEvent] {
-        func tool(_ id: String, _ kind: String, _ title: String, _ output: String?, _ status: String = "completed") -> RunEvent {
+        func tool(_ id: String, _ kind: String, _ title: String, _ output: String?, _ status: String = "completed", purpose: String? = nil, change: (added: Int, removed: Int, patch: String)? = nil) -> RunEvent {
             var details: [String: JSONValue] = ["input": .string(title)]
             if let output { details["output"] = .string(output) }
+            if let purpose { details["purpose"] = .string(purpose) }
+            if let change {
+                details["changes"] = .array([.object(["path": .string(title), "added": .number(Double(change.added)), "removed": .number(Double(change.removed)),
+                                                      "patch": .array([.string(change.patch)])])])
+            }
             return RunEvent(id: id, runId: runID, sessionId: nil, timestamp: id, type: "tool", message: title,
                             data: .object(["toolCallId": .string(id), "kind": .string(kind), "title": .string(title),
                                            "status": .string(status), "details": .object(details)]))
@@ -126,15 +131,22 @@ nonisolated enum SampleData {
         switch runID {
         case "sample-run-weather":
             return [
-                tool("e1", "search", "rg -n \"HourlyList\" Sources", "Sources/Forecast/HourlyList.swift:12: struct HourlyList: View {"),
+                tool("e1", "search", "rg -n \"HourlyList\" Sources", "Sources/Forecast/HourlyList.swift:12: struct HourlyList: View {", purpose: "Find where the hourly list is drawn"),
                 tool("e2", "read", "Sources/Forecast/HourlyList.swift", nil),
                 tool("e3", "edit", "Sources/Forecast/HourlyChart.swift", nil),
-                tool("e4", "execute", "swift test", "Test Suite 'All tests' passed.\n  42 tests, 0 failures"),
+                tool("e4", "execute", "swift test", "Test Suite 'All tests' passed.\n  42 tests, 0 failures", purpose: "Run the tests"),
             ]
         case "sample-run-tests":
             return [
                 tool("t1", "read", "Tests/DateTests.swift", nil),
-                tool("t2", "edit", "Sources/Dates/DayBoundary.swift", nil),
+                tool("t2", "edit", "Sources/Dates/DayBoundary.swift", nil, change: (2, 1, """
+                @@ -8,4 +8,5 @@
+                 func dayBoundary(for date: Date) -> Date {
+                -    Calendar.current.startOfDay(for: date)
+                +    var calendar = Calendar(identifier: .gregorian)
+                +    return calendar.startOfDay(for: date)
+                 }
+                """)),
             ]
         default:
             return []

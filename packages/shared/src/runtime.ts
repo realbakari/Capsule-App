@@ -164,7 +164,7 @@ export const DEFAULT_CAPSULE_SETTINGS: CapsuleSettings = {
   confirmArchive: false,
   toolCallDisplay: "compact",
   followAgent: false,
-  followUpBehavior: "queue",
+  followUpBehavior: "steer",
   diffLayout: "split",
   diffFileState: "expanded",
   startInPlanMode: false,

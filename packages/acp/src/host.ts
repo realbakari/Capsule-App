@@ -27,6 +27,8 @@ export type DirectAgentSession = Pick<DirectAcpSession,
     prompt(input: string | AgentPromptBlock[], goal?: { objective: string }): Promise<{ stopReason?: string }>;
     /** Take back a goal the agent still holds, without a turn. Absent where the agent keeps none. */
     clearGoal?: () => Promise<void>;
+    /** Put a message into the turn under way. Rejects when that turn cannot take it, and is absent where the agent never can. */
+    steer?: (text: string) => Promise<void>;
     readonly reportedSubscriptionUsage?: ProviderSubscriptionUsage;
     /** Tasks the agent still runs between turns, where it reports them. */
     readonly backgroundTasks?: number;
@@ -43,6 +45,8 @@ export type DirectActivity =
   | { type: "permission"; sessionKey: string; request: Parameters<DirectAcpEvents["permission"]>[0] }
   | { type: "wake"; sessionKey: string; wake: Parameters<DirectAcpEvents["wake"]>[0] }
   | { type: "goal"; sessionKey: string; goal: Parameters<DirectAcpEvents["goal"]>[0] }
+  /** Messages sent into a turn that was stopped before the agent read them. */
+  | { type: "unread"; sessionKey: string; texts: readonly string[] }
   | { type: "compaction"; sessionKey: string; compaction: Parameters<DirectAcpEvents["compaction"]>[0] };
 
 /*
@@ -472,8 +476,10 @@ export class DirectAcpHost {
     if (session?.running && !session.busy) await session.clearGoal?.();
   }
 
-  async steerAcp(_sessionKey: string, _instruction: string): Promise<void> {
-    throw new Error("Direct mode does not support steering. Stop the active turn or wait, then send a follow-up.");
+  async steerAcp(sessionKey: string, instruction: string): Promise<void> {
+    const session = this.sessions.get(sessionKey);
+    if (!session?.running || !session.steer) throw new Error("This agent cannot take a message during its turn. Stop the turn or wait, then send a follow-up.");
+    await session.steer(instruction);
   }
 
   async cancelAcp(sessionKey: string, _runId?: string): Promise<void> {
@@ -586,6 +592,7 @@ export class DirectAcpHost {
     session.on("plan", (plan) => this.emitter.emit("activity", { type: "plan", sessionKey: key, plan }));
     session.on("goal", (goal) => this.emitter.emit("activity", { type: "goal", sessionKey: key, goal }));
     session.on("compaction", (compaction) => this.emitter.emit("activity", { type: "compaction", sessionKey: key, compaction }));
+    session.on("unread", ({ texts }) => this.emitter.emit("activity", { type: "unread", sessionKey: key, texts }));
     session.on("wake", (wake) => {
       // Nobody listening still lets the agent finish; its turn is simply not recorded.
       if (!this.emitter.emit("activity", { type: "wake", sessionKey: key, wake })) wake.finished.catch(() => undefined);

@@ -121,6 +121,22 @@ it.each(["approval", "file-approval"])("surfaces %s and accepts only one action"
   await request?.settled;
 });
 
+it("names the exact command, or every file a change touches, for the person or preset that answers", async () => {
+  const ask = async (scenario: string) => {
+    const session = create(scenario); await session.start();
+    let details: Parameters<DirectAcpEvents["permission"]>[0]["details"];
+    session.on("permission", (event) => { details = event.details; event.allow(); });
+    await session.prompt("Work");
+    return details;
+  };
+  expect(await ask("approval")).toMatchObject({ kind: "execute", command: "pwd", insists: false, subject: { kind: "execute", command: "pwd" } });
+  expect(await ask("beyond-approval")).toMatchObject({ kind: "execute", insists: true });
+  const unnamed = await ask("file-approval");
+  expect([unnamed?.kind, unnamed?.locations, unnamed?.command, unnamed?.insists]).toEqual(["edit", [], undefined, true]);
+  expect(await ask("file-change-approval")).toMatchObject({ kind: "delete", locations: ["src/a.ts", "src/b.ts", "src/old.ts"],
+    parts: [{ kind: "delete", paths: ["src/old.ts"] }, { kind: "edit", paths: ["src/a.ts", "src/b.ts"] }] });
+});
+
 it("declines approvals and fails closed when no UI handles them", async () => {
   const session = create("approval"); await session.start();
   session.on("permission", (event) => event.deny());
@@ -294,4 +310,14 @@ it("says so when this Codex keeps no goals, and still takes ordinary messages", 
   await expect(session.prompt("Work toward it", { objective: "The tests pass" })).rejects.toThrow("Update Codex");
   await session.clearGoal();
   expect(await session.prompt("Hello")).toEqual({ stopReason: "end_turn" });
+});
+
+it("puts a message into the turn under way, and refuses one when none is running", async () => {
+  const session = create("wait"); await session.start();
+  const said: string[] = []; session.on("text", (chunk) => { if (!chunk.thought) said.push(chunk.text); });
+  await expect(session.steer("Too early")).rejects.toThrow("during its turn");
+  const turn = session.prompt("Work");
+  await session.steer("Also the tests");
+  expect(await turn).toEqual({ stopReason: "end_turn" });
+  expect(said.join("")).toBe("Read: Also the tests");
 });

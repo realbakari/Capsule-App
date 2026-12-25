@@ -15,6 +15,9 @@ export function shouldRestComposer(input: {
   return input.awayFromLatest;
 }
 
+/** What fits the resting composer's one line at its narrowest. */
+export const RESTING_CHARS = 48;
+
 /** Leave the live edge after a short scroll; do not rejoin just because rest changed layout height. */
 export const LEAVE_LATEST_PX = 24;
 export const JOIN_LATEST_PX = 80;
@@ -30,7 +33,8 @@ export function shouldFollowLatest(input: {
 }
 
 /** What the empty field asks for: the work, what follows it, or what a message would do to the turn that is running. */
-export function composerPlaceholder(input: { running: boolean; steer?: boolean; started?: boolean }): string {
+export function composerPlaceholder(input: { running: boolean; asked?: boolean; steer?: boolean; started?: boolean }): string {
+  if (input.asked) return "Answer the question, or say what to do instead";
   if (input.running) return input.steer ? "What should change now?" : "What should happen after this?";
   if (input.started) return "What’s next?";
   return "Describe the work, in a line or a page";

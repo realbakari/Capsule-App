@@ -100,7 +100,7 @@ describe("detectSourceControlTools with stand-in tools", () => {
       command: "gh",
       installed: true,
       version: "2.95.0",
-      guidance: "Signed out. Run `gh auth login` to open pull requests from Capsule.",
+      guidance: "Signed out. Run gh auth login in a terminal to open pull requests from Capsule.",
     });
   });
 

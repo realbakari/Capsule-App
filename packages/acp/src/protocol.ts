@@ -1,4 +1,4 @@
-import { permissionSubject, readAgentCommands, readDelegationDetails, readPlanEntries, readReportedContextUsage, sanitizeUntrusted, type AgentCommand, type AcpModelCatalog, type DelegationDetails, type ApprovalToolDetails, type ReportedContextUsage, type RunTask } from "@capsule/shared";
+import { permissionSubject, readAgentCommands, readDelegationDetails, readPlanEntries, readReportedContextUsage, sanitizeUntrusted, unwrapShell, type AgentCommand, type AcpModelCatalog, type DelegationDetails, type ApprovalToolDetails, type ReportedContextUsage, type RunTask } from "@capsule/shared";
 import { readAgentCapabilities, readToolActivityDetails, safeAgentEnv, type ToolActivityDetails, type AcpConfigOption } from "@capsule/shared";
 
 export const LEGACY_MODE_CONFIG_ID = "capsule:session-mode";
@@ -310,6 +310,7 @@ export function readPermissionRequest(params: unknown): PermissionRequest | unde
       locations, preview: preview ? sanitizeUntrusted(preview.slice(0, 8192)) : undefined,
       truncated: truncated || preview.length > 8192 || (Array.isArray(tool?.content) && tool.content.length > 8),
       canApproveOnce: chooseOption(options, "allow") !== undefined,
+      ...exactOperation(tool?.rawInput),
       subject: permissionSubject({
         kind: typeof tool?.kind === "string" ? tool.kind : undefined,
         // Past the command limit, so a title too long to read whole is never matched as a command.
@@ -319,6 +320,13 @@ export function readPermissionRequest(params: unknown): PermissionRequest | unde
       }),
     },
   };
+}
+
+/** The command or address the agent will use, never its title, which may only describe it. */
+function exactOperation(rawInput: unknown): { command?: string; url?: string } {
+  const input = rawInput && typeof rawInput === "object" ? rawInput as Record<string, unknown> : {};
+  const { command, url } = permissionSubject({ kind: "execute", rawInput });
+  return { ...(command && (input.command ?? input.cmd) !== undefined ? { command: unwrapShell(command) } : {}), ...(url ? { url } : {}) };
 }
 
 /**

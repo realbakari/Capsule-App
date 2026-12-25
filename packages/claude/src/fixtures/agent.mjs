@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { setTimeout } from "node:timers";
 
 const arg = (name) => process.argv.find((value) => value.startsWith(name + "="))?.slice(name.length + 1)
   ?? (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : undefined);
@@ -15,6 +16,8 @@ let user;
 let request;
 let planning = false;
 let turns = 0;
+let open = false;
+let steered;
 let attached;
 const reads = [];
 const send = (value) => process.stdout.write(JSON.stringify(value) + "\n");
@@ -80,10 +83,33 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       else { model = message.request.model; effort = undefined; respond(message); }
     } else if (type === "set_permission_mode") { permissions = message.request.mode; respond(message); }
     else if (type === "apply_flag_settings") { effort = message.request.settings.effortLevel; respond(message); }
-    else if (type === "interrupt") { respond(message); if (user) finish(); }
+    else if (type === "interrupt") {
+      respond(message, scenario?.startsWith("steer") ? { still_queued: scenario === "steer-stuck" ? [steered] : [] } : undefined);
+      if (user) finish();
+      open = false;
+    }
     else failure(message, "Unsupported control");
   } else if (message.type === "user") {
     if (scenario === "probe") throw new Error("Discovery sent a prompt");
+    if (scenario?.startsWith("steer")) {
+      if (!open) {
+        user = message; open = true;
+        send({ type: "system", subtype: "init", session_id: sessionId, cwd: process.cwd(), model, permissionMode: permissions, effort, tools: [], mcp_servers: [], slash_commands: [], skills: [], plugins: [], uuid: randomUUID() });
+        return;
+      }
+      steered = message.uuid;
+      if (scenario === "steer") { open = false; result({ user_message_uuids: [user.uuid, message.uuid], result: `Read: ${message.message.content}` }); }
+      if (scenario === "steer-late") {
+        // The turn was already ending: it closes, and the message is answered straight after.
+        result({ user_message_uuid: user.uuid, queued_turn_count: 1 });
+        setTimeout(() => {
+          open = false;
+          send({ type: "assistant", session_id: sessionId, parent_tool_use_id: null, uuid: randomUUID(), user_message_uuid: message.uuid, message: { id: "late", role: "assistant", model, content: [{ type: "text", text: "Late answer" }] } });
+          result({ user_message_uuid: message.uuid, result: "Late answer" });
+        }, 50);
+      }
+      return;
+    }
     user = message;
     if (process.env.CLAUDE_CONFIG_DIR) {
       const folder = path.join(process.env.CLAUDE_CONFIG_DIR, "projects", process.cwd().replace(/[^a-zA-Z0-9]/g, "-"));
@@ -135,6 +161,13 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     } else if (scenario === "question") {
       request = randomUUID();
       send({ type: "control_request", request_id: request, request: { subtype: "can_use_tool", tool_name: "AskUserQuestion", input: { questions: [{ question: "Which layout?", header: "Layout", options: [{ label: "Grid" }], multiSelect: false }] }, tool_use_id: "ask" } });
+    } else if (scenario === "edit") {
+      send({ type: "assistant", session_id: sessionId, parent_tool_use_id: null, uuid: randomUUID(), message: { id: "tool-call", role: "assistant", model,
+        content: [{ type: "tool_use", id: "edit", name: "Edit", input: { file_path: "/work/a.ts", old_string: "one", new_string: "two" } }] } });
+      send({ type: "user", session_id: sessionId, parent_tool_use_id: null, uuid: randomUUID(), tool_use_result: { filePath: "/work/a.ts", oldString: "one", newString: "two",
+        structuredPatch: [{ oldStart: 3, oldLines: 2, newStart: 3, newLines: 2, lines: [" same", "-one", "+two"] }] },
+      message: { role: "user", content: [{ type: "tool_result", tool_use_id: "edit", content: "The file /work/a.ts has been updated." }] } });
+      finish();
     } else if (scenario === "work") {
       send({ type: "assistant", session_id: sessionId, parent_tool_use_id: null, uuid: randomUUID(), message: { id: "tool-call", role: "assistant", model,
         content: [{ type: "tool_use", id: "bash", name: "Bash", input: { command: "pnpm build" } }] } });

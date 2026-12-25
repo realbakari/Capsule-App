@@ -226,10 +226,13 @@ extension Approval {
         return nil
     }
 
+    /// What the computer sends in place of a target the agent didn't name.
+    nonisolated static let unreportedTarget = "Target not reported by the agent"
+
     /// Where it would act, unless the agent didn't say.
     nonisolated var namedTarget: String? {
         let target = target.trimmingCharacters(in: .whitespacesAndNewlines)
-        return target.isEmpty || target == "Target not reported by the agent" ? nil : target
+        return target.isEmpty || target == Self.unreportedTarget ? nil : target
     }
 
     /// Set when the agent stopped to ask rather than to be allowed something.

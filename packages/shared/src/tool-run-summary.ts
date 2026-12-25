@@ -33,12 +33,13 @@ const PHRASES: Record<ToolKind, { counts: "files" | "calls"; say: (count: number
  * failure is named beside the kind of work that failed, never dropped.
  */
 export function summarizeToolRun(steps: readonly ToolRunStep[]): string {
-  const groups = new Map<ToolKind, { calls: number; failed: number; paths: Set<string>; unlabelled: number }>();
+  const groups = new Map<ToolKind, { calls: number; failed: number; denied: number; paths: Set<string>; unlabelled: number }>();
   for (const step of steps) {
-    const group = groups.get(step.kind) ?? { calls: 0, failed: 0, paths: new Set<string>(), unlabelled: 0 };
+    const group = groups.get(step.kind) ?? { calls: 0, failed: 0, denied: 0, paths: new Set<string>(), unlabelled: 0 };
     groups.set(step.kind, group);
     group.calls += 1;
     if (step.status === "failed") group.failed += 1;
+    if (step.status === "denied") group.denied += 1;
     const paths = step.details?.locations ?? [];
     if (paths.length) for (const path of paths) group.paths.add(path);
     else group.unlabelled += 1;
@@ -46,7 +47,10 @@ export function summarizeToolRun(steps: readonly ToolRunStep[]): string {
   const text = [...groups].map(([kind, group]) => {
     const phrase = PHRASES[kind];
     const count = phrase.counts === "files" ? group.paths.size + group.unlabelled : group.calls;
-    return `${phrase.say(count)}${group.failed ? ` (${group.failed} failed)` : ""}`;
+    const wrong = [group.failed && `${group.failed} failed`, group.denied && `${group.denied} denied`].filter(Boolean).join(", ");
+    // Nothing ran if every call was refused, so "ran 1 command" would be untrue.
+    if (group.denied === group.calls) return `${group.denied} denied`;
+    return `${phrase.say(count)}${wrong ? ` (${wrong})` : ""}`;
   }).join(", ");
   return text.charAt(0).toUpperCase() + text.slice(1);
 }

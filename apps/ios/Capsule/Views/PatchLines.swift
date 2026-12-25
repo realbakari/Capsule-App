@@ -322,6 +322,40 @@ private struct HunkSeparator: View {
     }
 }
 
+/// A step's change inline in the transcript: the same lines, without selection or a scroll of its own.
+struct PatchExcerpt: View {
+    let file: UnifiedDiff.FilePatch
+    var limit = 24
+    @State private var showAll = false
+
+    var body: some View {
+        let lines = file.lines
+        let shown = showAll ? lines : Array(lines.prefix(limit))
+        let largest = lines.reduce(0) { max($0, $1.newNumber ?? 0, $1.oldNumber ?? 0) }
+        let gutter = String(repeating: "8", count: max(2, String(largest).count))
+        let language = SyntaxHighlighter.language(forPath: file.path)
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(shown) { line in
+                if line.kind == .hunk {
+                    // Line numbers already say where; between two places a hairline is enough.
+                    if line.id != lines.first?.id { Divider().overlay(Color.hairline) }
+                } else {
+                    DiffLineRow(line: line, gutter: gutter, wrap: true, language: language, key: file.path)
+                }
+            }
+            if lines.count > limit {
+                Button(showAll ? "Show less" : "Show all \(lines.count) lines") { showAll.toggle() }
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Color.textMuted)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(.rect)
+                    .buttonStyle(.plain)
+            }
+        }
+        .background(Color.codeBackground)
+    }
+}
+
 private struct DiffLineRow: View {
     let line: UnifiedDiff.Line
     /// The widest number in the file, laid out hidden to size the gutter.
@@ -357,7 +391,7 @@ private struct DiffLineRow: View {
         }
         .font(.footnote.monospaced())
         .padding(.vertical, 1)
-        .background(background)
+        .background { Rectangle().fill(background) }
         .overlay(alignment: .leading) {
             if selected { Rectangle().fill(Color.textPrimary).frame(width: 3) }
         }

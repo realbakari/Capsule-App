@@ -574,11 +574,13 @@ struct SettledTurnTests {
         #expect(TranscriptItem.fold(holding: "a2", in: items) == nil)
     }
 
-    @Test func liveTurnsStayChronological() {
+    @Test func liveWorkIsToldAfterWhatTheAgentHasSaid() {
         let run = Run(id: "r", sessionId: "s", status: .running, createdAt: "2026-01-01T10:00:00Z", updatedAt: "2026-01-01T10:00:00Z")
         let messages = [message("p", .user, at: "2026-01-01T10:00:00Z"), message("a1", .assistant, at: "2026-01-01T10:01:00Z")]
         let items = TranscriptItem.build(messages: messages, runs: ["r": run], streaming: [], hasOlder: false)
-        #expect(items.map(\.id).filter { !$0.hasPrefix("d-") } == ["m-p", "w-r", "m-a1"])
+        #expect(items.map(\.id).filter { !$0.hasPrefix("d-") } == ["m-p", "m-a1", "w-r"])
+        let writing = TranscriptItem.build(messages: messages, runs: ["r": run], streaming: ["r"], hasOlder: false)
+        #expect(writing.map(\.id).filter { !$0.hasPrefix("d-") } == ["m-p", "m-a1", "r-r", "w-r"])
     }
 
     @Test func foldStillPrecedesTheAnswerWhenThePromptIsOnAnEarlierPage() {
@@ -632,6 +634,50 @@ struct SettledTurnTests {
         #expect(ids == ["t-1", "s-a", "n-4", "m-m", "n-7"])
         if case .thought(_, let text, _)? = WorkEntry.timeline(events: events).first { #expect(text == "Look at the tests") }
         #expect(ToolStep.fold(events).first?.exitCode == 1)
+    }
+
+    @Test func whatYouAllowedIsToldOnItsStep() throws {
+        func event(_ id: String, _ type: String, _ message: String = "", _ data: [String: JSONValue]) -> RunEvent {
+            RunEvent(id: id, runId: "r", sessionId: "s", timestamp: id, type: type, message: message, data: .object(data))
+        }
+        let allowed = event("2", "approval.resolved", "Allowed: Bash", ["decision": .string("approved_once"), "toolCallId": .string("a")])
+        let events = [
+            event("1", "tool", "", ["toolCallId": .string("a"), "title": .string("Bash"), "details": .object(["input": .string("npm test")])]),
+            allowed,
+            event("3", "tool", "", ["toolCallId": .string("b"), "title": .string("Read"), "details": .object(["locations": .array([.string("/app/src/router.ts")])])]),
+            event("4", "tool", "", ["toolCallId": .string("c"), "title": .string("WebSearch"), "status": .string("completed"), "details": .object(["input": .string("swift testing")])]),
+            event("5", "approval.resolved", "Denied: Bash", ["decision": .string("denied"), "target": .string("git push")]),
+        ]
+        let entries = WorkEntry.timeline(events: events)
+        #expect(entries.map(\.id) == ["s-a", "s-b", "s-c", "n-5"])
+        if case .note(_, _, let text, _)? = entries.last { #expect(text == "Denied: Bash git push") }
+        let steps = ToolStep.fold(events)
+        #expect(steps.map(\.allowed) == [true, false, false])
+        #expect(steps.map(\.sentence) == ["Running npm test", "Reading router.ts", "Searched swift testing"])
+        // An agent that reports no steps has only the request to show.
+        #expect(WorkEntry.timeline(events: [allowed]).map(\.id) == ["n-2"])
+    }
+
+    @Test func aStepSaysWhatItWasForAndWhatItChanged() throws {
+        func tool(_ call: String, _ title: String, _ kind: String, _ details: [String: JSONValue]) -> RunEvent {
+            RunEvent(id: call, runId: "r", sessionId: "s", timestamp: call, type: "tool", message: title,
+                     data: .object(["toolCallId": .string(call), "title": .string(title), "kind": .string(kind), "status": .string("completed"), "details": .object(details)]))
+        }
+        func change(_ path: String, _ patch: String) -> JSONValue {
+            .object(["path": .string(path), "added": .number(2), "removed": .number(1), "patch": .array([.string(patch)])])
+        }
+        let patch = "@@ -4,2 +4,3 @@\n const c = 1;\n-return floor(c);\n+// rounds\n+return round(c);"
+        let steps = ToolStep.fold([
+            tool("1", "Bash", "execute", ["input": .string("npm test"), "purpose": .string("Run the converter tests")]),
+            tool("2", "Edit", "edit", ["locations": .array([.string("/w/convert.js")]), "changes": .array([change("/w/convert.js", patch)])]),
+            tool("3", "Edit", "edit", ["changes": .array([change("/w/a.js", patch), change("/w/b.js", patch)])]),
+        ])
+        #expect(steps.map(\.sentence) == ["Run the converter tests", "Edited convert.js", "Edited 2 files"])
+        #expect(steps.map(\.added) == [0, 2, 4])
+        #expect(steps.map(\.removed) == [0, 1, 2])
+        let lines = try #require(steps[1].changes.first).lines
+        #expect(lines.map(\.kind) == [.hunk, .context, .removed, .added, .added])
+        #expect(lines.last?.newNumber == 6)
     }
 
     @Test func longOutputKeepsItsHeadAndTail() throws {

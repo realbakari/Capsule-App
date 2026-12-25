@@ -34,7 +34,8 @@ export function harnessCapabilities(input: { harness?: HarnessStatus; session?: 
       : unavailable("This agent has not reported a model list. Refresh its status in Harnesses; a supported model ID can be entered there."),
     tuning,
     steer: !live ? noSession : route === "direct"
-      ? unavailable("Direct mode cannot steer an active turn. Stop it or wait, then send a follow-up.")
+      ? /^direct:(?:claude|codex):/u.test(session!.openclawSessionKey!) ? available("A message sent during a turn goes into it. The agent reads it at its next step.")
+        : unavailable("This agent cannot take a message during a turn. Stop it or wait, then send a follow-up.")
       : limited("Steering is sent through the Gateway; support depends on the agent."),
     browser: !harness || !route ? unavailable("Choose an agent first.") : route === "direct"
       ? directBrowser

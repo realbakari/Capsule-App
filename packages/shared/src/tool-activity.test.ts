@@ -50,3 +50,12 @@ it("keeps short output whole and reports an exit code the route gives", () => {
   expect(readToolActivityDetails({ rawOutput: { stdout: "", stderr: "boom", exitCode: 1 } })).toEqual({ output: "\nboom", exitCode: 1 });
   expect(readToolActivityDetails({ rawOutput: { exit_code: "1" } })).toEqual({});
 });
+
+it("keeps what the agent said a command is for, through a result that does not repeat it", () => {
+  const started = readToolActivityDetails({ rawInput: { command: "git status", description: "Check for\nuncommitted work" } });
+  expect(started).toEqual({ input: "git status", purpose: "Check for uncommitted work" });
+  expect(readToolActivityDetails({ details: started })).toEqual(started);
+  expect(readToolActivityDetails({ rawInput: { command: "ls", description: "x".repeat(900) } }).purpose).toHaveLength(160);
+  // Part of the work elsewhere: a tool that files an issue, say.
+  expect(readToolActivityDetails({ rawInput: { title: "Bug", description: "It breaks" } }).purpose).toBeUndefined();
+});

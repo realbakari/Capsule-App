@@ -27,7 +27,7 @@ command palette opens yours.
 | Event | When | What a hook can do |
 | --- | --- | --- |
 | `PromptSubmit` | Before Capsule sends your message | Block it, or add context the agent receives with it |
-| `PermissionRequest` | An agent asks to run, edit or fetch something, and no permission rule answered | Allow it, deny it, or ask you with a reason |
+| `PermissionRequest` | An agent asks to run, edit or fetch something, and no permission rule answered | Allow it, deny it, or ask you with a reason. Some requests [only you can allow](./settings-files.md#permission-rules) |
 | `ToolCall` | A tool the agent ran has finished | Observe it. A hook cannot stop a tool the agent already ran |
 | `TurnEnd` | A turn completes, fails or is blocked | Queue a follow-up message |
 

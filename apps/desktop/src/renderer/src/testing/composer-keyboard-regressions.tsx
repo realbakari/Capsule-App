@@ -263,6 +263,25 @@ export async function runComposerKeyboardRegressions(host: HTMLElement, base: Re
     key("Enter");
     await until(() => notices.some((text) => text.includes("to finish attaching")), "Enter explains why it did not send");
     assert(sent.length === before, "Enter sent while a command's output was still on its way");
+
+    /* While the agent waits on one question, what is sent is its answer: steering would sit unread behind it. */
+    const answers: unknown[] = [];
+    const question = { id: "q1", question: "Which unit?", options: [{ label: "Celsius" }], allowOther: true };
+    const asking = (questions: unknown[]) => ({ ...fixture, api: { ...api, answerAgentQuestion: async (...given: unknown[]) => { answers.push(given); } },
+      pendingApprovals: [{ id: "ask-1", runId: "run-q", status: "pending", details: { questions } }], refresh: async () => {} });
+    const sentBefore = sent.length;
+    root.render(<Fixture key="asked" base={asking([question])} />);
+    await until(() => field()?.placeholder.startsWith("Answer the question"), "the field says it answers the question");
+    typeKeys("Celsius, one decimal"); await pause();
+    key("Enter");
+    await until(() => answers.length === 1 && field().value === "", "typed text answered the question");
+    assert(JSON.stringify(answers[0]) === JSON.stringify(["ask-1", { q1: ["Celsius, one decimal"] }]) && sent.length === sentBefore, `The answer went elsewhere: ${JSON.stringify(answers)}`);
+    root.render(<Fixture key="fixed" base={asking([{ ...question, allowOther: false }])} />);
+    await until(() => field() && !field().placeholder.startsWith("Answer"), "a question with fixed choices keeps its own card");
+    typeKeys("Something else"); await pause();
+    key("Enter");
+    await until(() => sent.length === sentBefore + 1, "text beside a fixed-choice question is sent as a message");
+    assert(answers.length === 1, "A fixed-choice question was given free text");
     return "Composer keyboard regressions passed";
   } finally {
     root.unmount();

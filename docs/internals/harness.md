@@ -191,8 +191,9 @@ approvals expose once-only decisions and fail closed without a listener.
 Command previews include the reported input and output; nonzero exit codes mark
 the tool step failed. File-change diffs and paths, and MCP text/error results,
 map to the shared bounded preview shape without dumping image or binary payloads.
-Unsupported interactive requests fail visibly; native steering and arbitrary
-configuration are not carried. The direct MCP offer goes on `thread/start`
+Unsupported interactive requests fail visibly; arbitrary configuration is not
+carried. A message sent mid-turn goes through `turn/steer` with the running
+turn's id. The direct MCP offer goes on `thread/start`
 and `thread/resume` as one `mcp_servers.<name>` configuration override per
 server, so the person's own Codex servers are kept.
 Interrupt waits for terminal confirmation before accepting another turn.
@@ -465,7 +466,11 @@ may be pending per process. Model/mode conveniences map only reported categories
 generic permission profiles and timeouts are not guessed. Settings appear in
 Capabilities in both Composer and Harnesses. Config notifications refresh status
 without making chat messages and are coalesced to at most four notices per second.
-Steer and live cwd changes remain unavailable. Cwd changes are refused for both routes.
+Steering is available for direct Claude and Codex (`steer` on their hosts) and
+unavailable for other direct agents. Claude takes the message on its open input
+stream and echoes it once read; one still queued when the turn is stopped is
+cancelled and reported as `unread`, and the engine moves it from the transcript
+back to the follow-up queue. Live cwd changes remain unavailable. Cwd changes are refused for both routes.
 Both routes reject overlapping turns and share local verification rules below.
 
 Direct prompts send native images or embedded text/blob resources only when the
@@ -701,6 +706,18 @@ to one permission request.
 | Direct, other ACP agents | Approximated: Capsule answers only what the agent asks; its own mode decides that. | Approximated, same reason. | Enforced. |
 | Gateway, every harness | Approximated: acpx `deny-all`; a tool needing approval is refused, not asked. | Approximated: acpx `approve-all`; acpx has no middle mode that keeps a turn alive (`approve-reads` throws on the first write), so commands run too. | Enforced: acpx `approve-all`. |
 | Mock runtime | Not carried: the demo asks only for `[approval]` prompts. | Not carried. | Not carried. |
+
+Under Auto, `isEverydayCommand` in `@capsule/shared` decides which commands run
+unasked. It lists what is known to be everyday work inside the workspace and
+asks about everything else, including anything it cannot parse with certainty,
+so a gap in the list costs a question rather than a silent run.
+
+Rules and `PermissionRequest` hooks answer before the preset, on every route
+(`decideRequest`). Each connection says what it asks for as a
+`PermissionSubject`; without one, no rule applies. `details.parts` lists the
+kinds when one request has several: any part can deny, all must be allowed.
+`insists`, or no allow-once option, leaves allowing to a person, though a deny
+rule still answers. In a worktree, paths are also read as the project's.
 
 Direct mode never switches the agent's own mode to match a preset. Plan mode
 owns that option and restores the user's Act value; a second writer would fight

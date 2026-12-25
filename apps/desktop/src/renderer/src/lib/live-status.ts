@@ -18,6 +18,8 @@ export function workingAgents(tasks: readonly DelegatedTask[]): DelegatedTask[] 
 /** "14 steps, 2 failed" beside how long a finished turn worked. */
 export function stepSummary(tools: readonly { status: string }[]): string | undefined {
   if (!tools.length) return undefined;
-  const failed = tools.filter((tool) => tool.status === "failed").length;
-  return `${tools.length} ${tools.length === 1 ? "step" : "steps"}${failed ? `, ${failed} failed` : ""}`;
+  const count = (status: string) => tools.filter((tool) => tool.status === status).length;
+  const failed = count("failed");
+  const denied = count("denied");
+  return `${tools.length} ${tools.length === 1 ? "step" : "steps"}${failed ? `, ${failed} failed` : ""}${denied ? `, ${denied} denied` : ""}`;
 }

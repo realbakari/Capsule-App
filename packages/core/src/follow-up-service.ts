@@ -134,6 +134,14 @@ export class FollowUpService {
     return state.queue.length > 0 || state.resume !== undefined;
   }
 
+  /** The person stopped the turn before the agent read these. They wait at the front, as the rest of the queue does after a stop. */
+  returnUnread(sessionId: string, texts: readonly string[]): void {
+    const before = this.get(sessionId);
+    const added = texts.reduce((state, content) => applyFollowUpOp(state, { type: "add", prompt: { content, attachments: [] } }, new Date(this.now)), before);
+    const fresh = added.queue.slice(before.queue.length);
+    this.save(sessionId, { ...added, queue: [...fresh, ...before.queue], held: "Paused after the turn was stopped." });
+  }
+
   /** What stood in the way may be gone: look again now rather than at the next retry. */
   wake(sessionId: string): void {
     if (this.pending(sessionId)) this.schedule(sessionId, 0);

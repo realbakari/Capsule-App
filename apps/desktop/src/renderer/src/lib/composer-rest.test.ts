@@ -48,6 +48,7 @@ describe("composer placeholder", () => {
   it("says what a message does to a running turn, without key glyphs", () => {
     expect(composerPlaceholder({ running: true, started: true })).toBe("What should happen after this?");
     expect(composerPlaceholder({ running: true, steer: true })).toBe("What should change now?");
+    expect(composerPlaceholder({ running: true, steer: true, asked: true })).toBe("Answer the question, or say what to do instead");
   });
 });
 

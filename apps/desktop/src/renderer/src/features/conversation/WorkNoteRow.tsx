@@ -5,6 +5,7 @@ import { CompactionDivider } from "./CompactionDivider";
 import { MarkdownBody } from "./MarkdownBody";
 
 const DECISION_LABEL: Record<Extract<WorkNote, { kind: "decision" }>["outcome"], string> = {
+  // These three are rows only when the tool they were for is not listed; otherwise it says so itself.
   allowed: "Allowed",
   "allowed-session": "Allowed for this conversation",
   denied: "Denied",

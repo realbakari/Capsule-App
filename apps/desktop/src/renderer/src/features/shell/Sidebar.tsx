@@ -3,6 +3,7 @@ import { ProjectMark } from "./ProjectMark";
 import { UpdateButton } from "./UpdateButton";
 import { ProjectPullRequests } from "./ProjectPullRequests";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from "react";
+import { hasPromptDraft } from "../../lib/prompt-stash";
 import { DEFAULT_SIDEBAR_WIDTH, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, clampSidebarWidth, usePanelResize } from "../../lib/panel-resize";
 import { groupThreadsByTag, hasTags, parseThreadQuery, pullRequestBadge, threadShelf, type Session } from "@capsule/shared";
 import { useSessionActions } from "../triage/session-actions";
@@ -79,6 +80,7 @@ import {
   CpuIcon,
   ListIcon,
   PinOffIcon,
+  PencilIcon,
   SquarePenIcon,
   UndoIcon,
   ArrowLeftIcon,
@@ -732,6 +734,7 @@ export function Sidebar() {
     const projectMark = <ProjectMark name={projectNames.get(session.projectId) ?? ""} image={projectIcons.get(session.projectId)} />;
     const pullRequest = session.workspaceMode === "worktree" ? pullRequestBadge(session.pullRequest)?.title : undefined;
     /* The marks at the row's end give way to its actions on hover, so what they stand for is said here. */
+    const unsent = !active && hasPromptDraft(localStorage, session.projectId, session.id);
     const facts = [
       agentName,
       session.paused ? "Paused: its work is saved and its processes are stopped"
@@ -740,6 +743,7 @@ export function Sidebar() {
         : kind === "failed" ? ["Failed", quiet && failureReason(run)].filter(Boolean).join(": ")
         : wakes ? `Wakes ${formatWakeTime(wakes, new Date(), settings?.timeFormat)}` : undefined,
       unread ? "Unread" : undefined,
+      unsent ? "Holds an unsent message" : undefined,
       session.pinned ? "Pinned" : undefined,
       wants?.question ?? (summary && [summary.verb, summary.code ?? summary.noun].join(" ")),
       ...risks,
@@ -780,7 +784,7 @@ export function Sidebar() {
           ) : quiet && unread ? (
             <span className="thread-status done"><CheckIcon size={12} />Done</span>
           ) : (
-            <span className="thread-time"><RelativeTime at={activity} /></span>
+            <span className="thread-time">{unsent ? <PencilIcon size={12} /> : null}<RelativeTime at={activity} /></span>
           )}
     </>;
     const jump = jumpLabels?.has(session.id) ? <kbd className="thread-jump-hint" aria-hidden>{jumpLabels.get(session.id)}</kbd> : null;

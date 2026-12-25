@@ -185,7 +185,7 @@ export function AppearanceSettings({
             ))}
           </select>
         </SettingRow>
-        <div className="appearance-sample" aria-hidden="true">
+        <div className="setting setting-stacked appearance-sample" aria-hidden="true">
           <div className="appearance-sample-label">Preview</div>
           <div className="appearance-sample-bubble">
             <code>export function formatDate(date: Date): string</code>

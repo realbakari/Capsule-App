@@ -6,7 +6,7 @@ import path from "node:path";
 import { query, type Query, type ModelInfo, type SDKMessage, type SDKResultMessage, type SDKUserMessage, type CanUseTool, type PermissionResult, type PermissionMode } from "@anthropic-ai/claude-agent-sdk";
 import { spawnCommand, stopChild } from "@capsule/process";
 import { AgentAuthRequiredError, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
-import { readToolQuestions, toolAnswerPayload, type AgentQuestionAnswers, readPlanEntries, readReportedContextUsage, readReportedTurnUsage, readToolActivityDetails, type AcpModelCatalog, type AgentCapabilityReport, type AgentCommand, type AgentPromptBlock, type ReportedContextUsage } from "@capsule/shared";
+import { changeBetween, changeFromHunks, permissionSubject, type PermissionSubject, type ToolFileChange, readToolQuestions, toolAnswerPayload, type AgentQuestionAnswers, readPlanEntries, readReportedContextUsage, readReportedTurnUsage, readToolActivityDetails, type AcpModelCatalog, type AgentCapabilityReport, type AgentCommand, type AgentPromptBlock, type ReportedContextUsage } from "@capsule/shared";
 import { confirmsGoal, goalProgress, localReply, reportedGoal, savedOutcome, type ClaudeGoal } from "./goal.js";
 import { ClaudeInput } from "./input.js";
 import { isClaudeEffort, isClaudePermission, isClaudeTurnMode, MODE_CHOICES, permissionChoices, type ClaudeTurnMode } from "./configuration.js";
@@ -35,6 +35,8 @@ type Turn = {
   clears?: boolean;
   /** The session this turn began in, when Claude has moved to another since. */
   movedFrom?: string;
+  /** Messages sent into this turn, by the id Claude echoes once it has read one. */
+  steers?: Map<string, { text: string; read: boolean }>;
   /** The goal this turn lasts as long as. */
   goal?: ClaudeGoal;
   /** Claude confirmed the goal, so it holds it until it is met or taken back. */
@@ -231,6 +233,31 @@ export class DirectClaudeSession implements DirectAgentSession {
   }
 
   /**
+   * A message for the turn under way. Claude reads it at its next step. One
+   * that is a command of its own, or comes while a goal decides how long the
+   * turn lasts, is refused so that it waits its turn instead.
+   */
+  async steer(text: string): Promise<void> {
+    const turn = this.turn;
+    if (!turn || this.closed || !this.nativeId || turn.cancelling || turn.planned || turn.clears || turn.goal || text.startsWith("/")) throw new Error("Claude cannot take this message during its turn.");
+    const uuid = randomUUID();
+    this.input.push({ type: "user", uuid, session_id: this.nativeId, parent_tool_use_id: null, priority: "next", origin: { kind: "human" }, message: { role: "user", content: text } });
+    (turn.steers ??= new Map()).set(uuid, { text, read: false });
+  }
+
+  /** Stop means stop: what Claude has not read yet is withdrawn and handed back, never run afterwards. */
+  private async interrupt(connection: Query, turn: Turn): Promise<void> {
+    // The SDK takes this option and Claude documents it; only the declared signature lacks it. An older Claude ignores it.
+    const stop = connection.interrupt.bind(connection) as (options: { cancelQueued: boolean }) => ReturnType<Query["interrupt"]>;
+    const receipt = await this.control(stop({ cancelQueued: true }));
+    await this.control(turn.finished);
+    const unread = [...turn.steers ?? []].filter(([, steer]) => !steer.read);
+    if (unread.length) this.emitter.emit("unread", { texts: unread.map(([, steer]) => steer.text) });
+    // It would still answer one of them as a turn of its own. The next message resumes the conversation.
+    if (unread.some(([uuid]) => receipt?.still_queued.includes(uuid))) await this.close();
+  }
+
+  /**
    * Claude keeps a goal until it is met, so a stopped one would come back to
    * life with the next message. Capsule takes it back when its turn ends.
    */
@@ -275,7 +302,7 @@ export class DirectClaudeSession implements DirectAgentSession {
     const turn = this.turn;
     if (!turn || !this.connection) return;
     turn.cancelling = true; this.cancelApprovals();
-    try { await this.control(this.connection.interrupt()); await this.control(turn.finished); }
+    try { await this.interrupt(this.connection, turn); }
     catch (error) { await this.close(); throw error; }
   }
   close(): Promise<void> {
@@ -367,6 +394,7 @@ export class DirectClaudeSession implements DirectAgentSession {
        this.wakeDetail = message.summary || undefined; return; }
     if ("parent_tool_use_id" in message && message.parent_tool_use_id) return;
     if (message.type === "result" && this.foreignResult(message)) return;
+    if (this.turn?.steers) for (const uuid of echoedPrompts(message)) { const steer = this.turn.steers.get(uuid); if (steer) steer.read = true; }
     const starts = (message.type === "stream_event" && message.event.type === "message_start") || message.type === "assistant";
     const turn = this.turn ?? (starts ? this.wake() : undefined);
     if (!turn) return;
@@ -395,7 +423,7 @@ export class DirectClaudeSession implements DirectAgentSession {
         if (block.type === "tool_use") {
           if (this.tools.size < 256) this.tools.set(block.id, block.name);
           if (block.name === EXIT_PLAN) continue;
-          this.emitter.emit("tool", { toolCallId: block.id, title: block.name, status: "in_progress", details: readToolActivityDetails({ rawInput: block.input }) });
+          this.emitter.emit("tool", { toolCallId: block.id, title: block.name, status: "in_progress", details: readToolActivityDetails({ rawInput: block.input, locations: namedFiles(block.input) }) });
           if (block.name === "TodoWrite" && block.input && typeof block.input === "object" && "todos" in block.input) {
             const entries = readPlanEntries(block.input.todos); if (entries) this.emitter.emit("plan", { entries });
           }
@@ -403,12 +431,14 @@ export class DirectClaudeSession implements DirectAgentSession {
       }
       this.emitter.emit("message-end");
     } else if (message.type === "user" && Array.isArray(message.message.content)) {
+      // The structured result belongs to the message, so it can only be told apart when the message answers one call.
+      const written = message.message.content.filter((block) => block.type === "tool_result").length === 1 ? fileChanges(message.tool_use_result) : undefined;
       for (const block of message.message.content) if (block.type === "tool_result" && this.tools.get(block.tool_use_id) !== EXIT_PLAN) {
         const text = typeof block.content === "string" ? block.content : block.content?.filter((row) => row.type === "text").map((row) => row.text).join("\n");
         // A failed shell command's result opens with "Exit code N"; the status belongs on the row, not in the output.
         const exit = this.tools.get(block.tool_use_id) === "Bash" && block.is_error ? /^Exit code (\d+)\n?/u.exec(text ?? "") : null;
         const output = exit ? text!.slice(exit[0].length) : text;
-        this.emitter.emit("tool", { toolCallId: block.tool_use_id, title: this.tools.get(block.tool_use_id) ?? "Tool result", status: block.is_error ? "failed" : "completed", details: readToolActivityDetails({ rawOutput: output, ...(exit ? { exitCode: Number(exit[1]) } : {}) }) });
+        this.emitter.emit("tool", { toolCallId: block.tool_use_id, title: this.tools.get(block.tool_use_id) ?? "Tool result", status: block.is_error ? "failed" : "completed", details: readToolActivityDetails({ ...(written && !block.is_error ? { changes: written } : { rawOutput: output }), ...(exit ? { exitCode: Number(exit[1]) } : {}) }) });
       }
     } else if (message.type === "result") {
       const usage = message.usage;
@@ -419,6 +449,10 @@ export class DirectClaudeSession implements DirectAgentSession {
       const changed = context && JSON.stringify(context) !== JSON.stringify(this.context);
       if (changed) this.context = context;
       this.emitter.emit("usage", { turn: reported, ...(changed ? { context } : {}) });
+      // A message that came as the turn was ending: Claude goes straight on to it, and so does this turn.
+      if (!turn.cancelling && message.subtype === "success" && !message.is_error && message.queued_turn_count && [...turn.steers?.values() ?? []].some((steer) => !steer.read)) {
+        this.emitter.emit("message-end"); this.streamed.clear(); this.streamId = undefined; return;
+      }
       const conclude = () => {
         if (this.turn !== turn) return;
         if (turn.cancelling) this.finish(undefined, "cancelled");
@@ -475,8 +509,8 @@ export class DirectClaudeSession implements DirectAgentSession {
     if (message.origin?.kind === "task-notification" && message.num_turns === 0 && message.subtype === "success" && !message.is_error && !message.result) return true;
     const turn = this.turn;
     if (!turn || turn.wake) return false;
-    const echoed = message.user_message_uuids ?? (message.user_message_uuid ? [message.user_message_uuid] : []);
-    if (echoed.length) return !echoed.includes(turn.uuid);
+    const echoed = echoedPrompts(message);
+    if (echoed.length) return !echoed.some((uuid) => uuid === turn.uuid || turn.steers?.has(uuid));
     return message.origin !== undefined && message.origin.kind !== "human";
   }
 
@@ -529,14 +563,74 @@ export class DirectClaudeSession implements DirectAgentSession {
         if (!handled) cancel();
         return;
       }
-      const preview = JSON.stringify(input);
+      const preview = readableInput(input);
       const handled = this.emitter.emit("permission", { title: options.title ?? `Allow ${name}?`, canApproveOnce: true, settled,
-        details: { toolCallId: options.toolUseID, kind: name === "Bash" ? "execute" : /Edit|Write/.test(name) ? "edit" : "other", locations: options.blockedPath ? [options.blockedPath] : [], preview: preview.slice(0, 8000), truncated: preview.length > 8000, canApproveOnce: true },
+        details: { toolCallId: options.toolUseID, kind: REQUEST_KINDS[name] ?? "other", locations: [...new Set([...(options.blockedPath ? [options.blockedPath] : []), ...namedFiles(input)])], ...exactOperation(name, input), subject: ruleSubject(name, input, options.blockedPath), insists: mustAsk(input, options), preview: preview.slice(0, 8000), truncated: preview.length > 8000, canApproveOnce: true },
         allow: () => answer(true), deny: () => answer(false), cancel,
       });
       if (!handled) cancel();
     });
   };
+}
+
+/** What an edit or a write did, from the structured result Claude attaches; its prose result only says that it worked. */
+function fileChanges(value: unknown): ToolFileChange[] | undefined {
+  const result = value && typeof value === "object" ? value as { filePath?: unknown; structuredPatch?: unknown; type?: unknown; content?: unknown; staged?: unknown } : {};
+  if (typeof result.filePath !== "string" || !Array.isArray(result.structuredPatch) || result.staged === true) return undefined;
+  if (result.type === "create" && typeof result.content === "string") return [changeBetween(result.filePath, "", result.content)];
+  return [changeFromHunks(result.filePath, result.structuredPatch)];
+}
+
+/** The messages Claude says this frame answers. */
+function echoedPrompts(message: SDKMessage): string[] {
+  if (message.type !== "result" && message.type !== "assistant" && message.type !== "stream_event") return [];
+  return message.user_message_uuids ?? (message.user_message_uuid ? [message.user_message_uuid] : []);
+}
+
+/** What each of Claude's own tools does. A tool from an MCP server is never one of these. */
+const REQUEST_KINDS: Readonly<Record<string, string>> = {
+  Bash: "execute", Edit: "edit", MultiEdit: "edit", Write: "edit", NotebookEdit: "edit", WebFetch: "fetch", WebSearch: "search",
+};
+
+/** The request as permission rules read it. Looking at files asks a person like any other request, but a rule can name it. */
+const RULE_KINDS: Readonly<Record<string, string>> = { ...REQUEST_KINDS, Read: "read", NotebookRead: "read", Glob: "search", Grep: "search", LS: "search" };
+function ruleSubject(name: string, input: Record<string, unknown>, blockedPath: string | undefined): PermissionSubject {
+  return permissionSubject({ kind: RULE_KINDS[name], title: name, rawInput: input, locations: blockedPath ? [blockedPath] : [] });
+}
+
+/** The command or address in full. One too long to keep whole is left out rather than cut. */
+function exactOperation(name: string, input: Record<string, unknown>): { command?: string; url?: string } {
+  const whole = (value: unknown) => typeof value === "string" && value.length <= 4096 ? value : undefined;
+  if (name === "Bash") return { command: whole(input.command) };
+  return name === "WebFetch" ? { url: whole(input.url) } : {};
+}
+
+/** Claude's own settings, a hook or a safety check wants a person, or the command would leave the sandbox. */
+function mustAsk(input: Record<string, unknown>, options: Parameters<CanUseTool>[2]): boolean {
+  return Boolean(options.matchedAskRule || options.defaultToNo || input.dangerouslyDisableSandbox)
+    || /\b(?:rules?|hooks?|sensitive|safety|sandbox)\b/iu.test(options.decisionReason ?? "");
+}
+
+/** The field that says what a tool will do. */
+const SUBJECTS = ["command", "url", "query"] as const;
+
+/**
+ * What a request would do, as a person reads it: the command itself and not
+ * the object around it. Every other field Claude set is still shown under it,
+ * because one of them can change what is being allowed.
+ */
+export function readableInput(input: Record<string, unknown>): string {
+  const subject = SUBJECTS.find((key) => typeof input[key] === "string" && input[key].trim());
+  if (!subject) return JSON.stringify(input);
+  const rest = Object.entries(input).filter(([key, value]) => key !== subject && key !== "description" && value !== undefined && value !== false);
+  return [input[subject] as string, ...rest.map(([key, value]) => `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`)].join("\n");
+}
+
+/** The file a tool names, so its row can say which one. */
+function namedFiles(input: unknown): string[] {
+  if (!input || typeof input !== "object") return [];
+  const { file_path, notebook_path } = input as Record<string, unknown>;
+  return [file_path, notebook_path].filter((item): item is string => typeof item === "string");
 }
 
 function attachmentName(uri: string): string {

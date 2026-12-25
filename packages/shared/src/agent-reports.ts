@@ -42,6 +42,13 @@ export interface ApprovalToolDetails {
   questions?: import("./agent-question.js").AgentQuestion[];
   /** The request in permission-rule terms, read from the full tool call before any preview was clipped. */
   subject?: PermissionSubject;
+  /** Set when one request does more than one kind of thing, such as editing some files and deleting others. Rules read each. */
+  parts?: PermissionSubject[];
+  /** The whole command or address, as the agent will use it. Absent when it was not reported, or not in full. */
+  command?: string;
+  url?: string;
+  /** The agent asked to go past its sandbox, its own settings say a person must answer, or it did not say what it would change. */
+  insists?: boolean;
 }
 
 const object = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};

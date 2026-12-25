@@ -11,8 +11,13 @@ it("keeps command input and bounded, literal output", () => {
 });
 
 it("shows file changes and textual tool results without dumping image payloads", () => {
-  expect(nativeToolDetails({ type: "fileChange", changes: [{ path: "src/app.ts", diff: "+hello" }] }))
-    .toEqual({ output: "+hello", locations: ["src/app.ts"] });
+  expect(nativeToolDetails({ type: "fileChange", changes: [
+    { path: "src/app.ts", kind: { type: "update" }, diff: "@@ -1,1 +1,2 @@\n one\n+hello\n" }, { path: "src/new.ts", kind: { type: "add" }, diff: "hello\nthere\n" }, { path: "src/old.ts", kind: { type: "delete" }, diff: "bye\n" }] }))
+    .toEqual({ locations: ["src/app.ts", "src/new.ts", "src/old.ts"], changes: [
+      { path: "src/app.ts", added: 1, removed: 0, patch: ["@@ -1,1 +1,2 @@\n one\n+hello"] },
+      { path: "src/new.ts", added: 2, removed: 0, status: "added", patch: ["@@ -0,0 +1,2 @@\n+hello\n+there"] },
+      { path: "src/old.ts", added: 0, removed: 1, status: "deleted", patch: ["@@ -1,1 +0,0 @@\n-bye"] },
+    ] });
   expect(nativeToolDetails({ type: "mcpToolCall", result: { content: [
     { type: "image", data: "private-binary" }, { type: "text", text: "Found two rows" },
   ] } })).toEqual({ output: "Found two rows" });

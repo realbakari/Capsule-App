@@ -1,5 +1,6 @@
 import type { CapsuleSettings } from "./runtime.js";
 import type { ApprovalRequest, Run } from "./types.js";
+import { reportsTarget, requestedTool, requestOperation } from "./request-operation.js";
 import { detectUsageLimit, formatResetTime } from "./usage-limit.js";
 
 /**
@@ -120,7 +121,11 @@ export function runNotice(run: Pick<Run, "status" | "error">, now = new Date()):
 export function approvalNotice(approval: Pick<ApprovalRequest, "agentName" | "action" | "target" | "details">): Pick<Notice, "kind" | "detail"> {
   const question = approval.details?.questions?.[0]?.question;
   if (question) return { kind: "question", detail: firstLine(question) };
-  return { kind: "needs-approval", detail: firstLine(`${approval.agentName} wants to ${approval.action} ${approval.target}`.trim()) };
+  const tool = requestedTool(approval.action);
+  if (tool === approval.action) return { kind: "needs-approval", detail: firstLine(`${approval.agentName} wants to ${tool}${reportsTarget(approval) ? ` ${approval.target}` : ""}`) };
+  // A title that is already a question, "Allow Bash?", says the rest by itself.
+  const operation = requestOperation(approval);
+  return { kind: "needs-approval", detail: firstLine(operation === approval.action ? `${approval.agentName}: ${approval.action}` : `${approval.agentName}: ${approval.action} ${operation}`) };
 }
 
 export function longCommandNotice(command: { title: string; seconds: number }): Pick<Notice, "kind" | "detail"> {

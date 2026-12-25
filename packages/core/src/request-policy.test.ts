@@ -6,6 +6,7 @@ import { DirectAcpHost, DirectAcpSession } from "@capsule/acp";
 import { MockAgentRuntime } from "@capsule/openclaw";
 import type { Run, Session } from "@capsule/shared";
 import { CapsuleEngine } from "./engine.js";
+import { decideRequest, type RequestContext } from "./request-policy.js";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -218,4 +219,28 @@ it("keeps a person's answer and approval in the turn's record off the direct rou
   await f.engine.resolveApproval(f.engine.listApprovals("pending")[0]!.id, "denied");
   expect(f.engine.listRunEvents(approve.run.id).filter((event) => event.type === "approval.resolved" && event.data?.decision)
     .map((event) => [event.message, event.data?.target])).toEqual([["Denied: Write", "~/Projects/app/src/router.ts"]]);
+});
+
+it("reads every part of a request, a worktree's files as the project's, and never lets a rule answer for a person", () => {
+  const decide = (lists: Partial<Record<"allow" | "ask" | "deny", string[]>>, parts: Array<{ kind: "edit" | "delete" | "read"; paths: string[] }>, context: Partial<RequestContext> = {}) => {
+    const entries = (list: string[] = []) => list.map((value) => ({ value, source: { scope: "user" } }));
+    const config = { permissions: { allow: entries(lists.allow), ask: entries(lists.ask), deny: entries(lists.deny) } };
+    const answer = decideRequest(parts.map((part) => ({ title: "Change files", ...part })), config as unknown as Parameters<typeof decideRequest>[1],
+      { handlers: () => [] } as unknown as Parameters<typeof decideRequest>[2], { root: "/work/app", home: "/home/me", caseInsensitivePaths: true, payload: {} as RequestContext["payload"], ...context });
+    return (answer as { decision: string }).decision;
+  };
+  const mixed = [{ kind: "delete" as const, paths: ["old.ts"] }, { kind: "edit" as const, paths: [".env"] }];
+  expect(decide({ allow: ["delete", "edit"] }, mixed)).toBe("allow");
+  expect(decide({ allow: ["delete"] }, mixed)).toBe("ask");
+  expect(decide({ allow: ["delete", "edit"], deny: ["edit(**/.env*)"] }, mixed)).toBe("deny");
+
+  const worktree = "/copies/app-1";
+  const edit = (file: string) => [{ kind: "edit" as const, paths: [file] }];
+  expect(decide({ deny: ["edit(**/.env*)"] }, edit(`${worktree}/.env`), { worktree })).toBe("deny");
+  expect(decide({ allow: ["edit(src/**)"] }, edit(`${worktree}/src/a.ts`), { worktree })).toBe("allow");
+  expect(decide({ allow: ["edit(**)"] }, edit("/copies/app-2/a.ts"), { worktree })).toBe("ask");
+  expect(decide({ allow: ["edit(**)"] }, edit("~/.ssh/config"), { worktree })).toBe("ask");
+
+  expect(decide({ allow: ["edit"] }, edit("a.ts"), { personOnly: true })).toBe("ask");
+  expect(decide({ deny: ["edit"] }, edit("a.ts"), { personOnly: true })).toBe("deny");
 });

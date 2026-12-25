@@ -171,6 +171,7 @@ export function ThreadFind({ initialQuery = "", initialMessage, turns, scroller,
           if (event.nativeEvent.isComposing || event.keyCode === 229) return;
           if (event.key === "Enter") { event.preventDefault(); move(event.shiftKey ? -1 : 1); }
           if (event.key === "Escape") { event.preventDefault(); onClose(); }
+          if (event.key.toLowerCase() === "g" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); event.stopPropagation(); move(event.shiftKey ? -1 : 1); }
         }}
       />
       <span className="thread-find-count" aria-live="polite">{query.trim() ? (matches.length ? `${position + 1} of ${matches.length}` : "No matches") : ""}</span>
@@ -178,8 +179,8 @@ export function ThreadFind({ initialQuery = "", initialMessage, turns, scroller,
         <span className="thread-find-count">Searching loaded messages</span>
         <button type="button" className="chip" disabled={loadingOlder} onClick={() => void loadOlderMessages()}>{loadingOlder ? "Loading…" : "Load older"}</button>
       </>}
-      <button type="button" className="chip" disabled={matches.length === 0} onClick={() => move(-1)} aria-label="Previous match" title="Previous match (⇧Enter)">Previous</button>
-      <button type="button" className="chip" disabled={matches.length === 0} onClick={() => move(1)} aria-label="Next match" title="Next match (Enter)">Next</button>
+      <button type="button" className="chip" disabled={matches.length === 0} onClick={() => move(-1)} aria-label="Previous match" title="Previous match (⇧Enter or ⇧⌘G)">Previous</button>
+      <button type="button" className="chip" disabled={matches.length === 0} onClick={() => move(1)} aria-label="Next match" title="Next match (Enter or ⌘G)">Next</button>
       <button type="button" className="icon-btn" aria-label="Close find" onClick={onClose}><XIcon size={12} /></button>
     </div>
   );

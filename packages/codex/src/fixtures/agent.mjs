@@ -105,6 +105,17 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       ] } });
       return;
     }
+    if (scenario === "file-change-approval") {
+      notify("item/started", { item: { type: "fileChange", id: "command", status: "inProgress", changes: [{ path: "src/a.ts", kind: { type: "update", move_path: "src/b.ts" }, diff: "" }, { path: "src/old.ts", kind: { type: "delete" }, diff: "" }] } });
+      approvalId = 900 + counter;
+      send({ id: approvalId, method: "item/fileChange/requestApproval", params: { threadId, turnId, itemId: "command" } });
+      return;
+    }
+    if (scenario === "beyond-approval") {
+      approvalId = 900 + counter;
+      send({ id: approvalId, method: "item/commandExecution/requestApproval", params: { threadId, turnId, itemId: "command", command: "pwd", networkApprovalContext: { host: "example.com" } } });
+      return;
+    }
     if (scenario === "approval" || scenario === "file-approval" || scenario === "unsupported") {
       approvalId = 900 + counter;
       send({ id: approvalId, method: scenario === "unsupported" ? "item/tool/requestUserInput" : scenario === "file-approval" ? "item/fileChange/requestApproval" : "item/commandExecution/requestApproval", params: { threadId, turnId, itemId: "command", command: "pwd", reason: "Inspect the working folder", availableDecisions: ["accept", "decline", "cancel"] } });
@@ -116,6 +127,9 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     }
     respond();
     if (scenario === "early") acknowledge();
+  } else if (method === "turn/steer") {
+    if (params.expectedTurnId !== turnId || scenario !== "wait") throw new Error("The message named another turn");
+    reply(id, { turnId }); notify("item/agentMessage/delta", { itemId: "answer", delta: `Read: ${params.input[0].text}` }); finish("completed");
   } else if (method === "turn/interrupt") {
     reply(id, {});
     if (scenario === "goal-active") goal.interrupted = params.turnId;

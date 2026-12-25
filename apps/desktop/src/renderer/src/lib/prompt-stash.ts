@@ -91,6 +91,12 @@ export function readPromptDraft(storage: PromptStorage, key: string): PromptDraf
   }
 }
 
+/** Whether a conversation holds text that was written and never sent. */
+export function hasPromptDraft(storage: PromptStorage, projectId: string | undefined, sessionId: string): boolean {
+  const value = readPromptDraft(storage, promptDraftKey(projectId, sessionId));
+  return Boolean(value.prompt.trim() || value.attachments.length);
+}
+
 export function writePromptDraft(storage: PromptStorage, key: string, value: PromptDraft): boolean {
   try {
     if (!value.prompt && value.attachments.length === 0 && !value.skillId && emptySettings(value.settings)) storage.removeItem(key);

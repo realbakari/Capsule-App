@@ -139,8 +139,8 @@ does not change that behavior in another.
 replies show, not their Markdown, counts every occurrence, and highlights each
 one, with the current match brighter. **Enter** goes to the next match and
 **Shift-Enter** to the previous one. The conversation scrolls to the match and
-opens what hides it: a folded older turn, a turn's **Worked for** section, or a
-long prompt. Diagrams, typeset math and images are not searched, and a chart or mockup is
+opens what hides it: a turn's **Worked for** section or a long prompt. **⌘G** and
+**⇧⌘G** also go to the next and previous match. Diagrams, typeset math and images are not searched, and a chart or mockup is
 found by its title. When older
 messages are not loaded yet, the find bar says **Searching loaded messages**
 and offers **Load older**.
@@ -213,8 +213,8 @@ readable without changing your chosen conversation text size or rewriting
 saved messages.
 
 Long conversations keep a bounded display window: up to 300 messages and about
-4 MB of text and attachment metadata. **Load older messages** moves through saved
-history without loading the whole thread. Once newer messages fall outside that
+4 MB of text and attachment metadata. Scrolling up, or **Load older messages**,
+moves through saved history without loading the whole thread. Once newer messages fall outside that
 window, **Return to latest** brings them back. Sending from an older window also
 returns to the latest page. Very large messages show a labelled excerpt; the full
 message remains in the local database. Only nearby turns are mounted on screen.
@@ -309,8 +309,11 @@ its choice differs from that default, a chip beside the model control shows
 it. The command palette offers **Approvals: Ask**, **Auto** and **Full** too.
 
 - **Ask**: every edit and command asks first.
-- **Auto**: reads and edits inside the conversation's folder go ahead.
-  Commands, web requests and anything outside the folder ask.
+- **Auto**: reads, edits and everyday commands inside the conversation's folder
+  go ahead: looking around, running tests and builds, and local Git work such as
+  status and diff. So does reading a public web page at a plain address.
+  Installing, pushing, sending data, anything outside the folder, and any
+  command Capsule does not recognise ask first.
 - **Full**: nothing asks.
 
 Point at or move to a mode to read how this agent and route carry it, because
@@ -445,19 +448,26 @@ If the answer fails, the card shows the error and lets you retry.
 
 ## Read activity accurately
 
-While an agent works, the elapsed time appears above its updates. When
-the agent needs your answer, the request card replaces the timer. Check
-context usage in the ring beside Send. Once the turn ends, expand the time
+While an agent works, one line at the end of the conversation says what it is
+doing now and for how long. Click it for the step's details. When the agent needs
+your answer, the request card takes its place. Check context usage in the ring beside Send. Once the turn ends, expand the time
 row for progress and tool activity, including tools that finished after
 the reply. The row also counts the steps and any that failed, such as **Worked
 for 2m · 14 steps, 2 failed**. While the agent works, the row says when nothing
-has arrived for a minute or more, and names any helpers it has running. Hover over that row to see when the turn ended.
+has arrived for a minute or more, and names any helpers it has running. Hover over the finished row to see when the turn ended.
 
 Expand the activity row to see its steps and, when the project has a saved
 check or the turn has a result, **Verification**. Collapsing it preserves your
 check inputs.
 
-Between progress messages, expand a tool group, then a step, to inspect its
+Each step says what it was for, in the agent's own words when it gave them, or
+names the file, page or command. A step on its own is one row; several in a row
+fold into one, such as **Edited 3 files, ran 2 commands**. Steps that changed
+files show how many lines they added and removed. Open one to read the change,
+with line numbers and a link to the file. Changes made by a command, such as a
+formatter, are not counted on its step; **Review** has every change.
+
+Expand a tool group, then a step, to inspect its
 reported command, text output and files. **Copy command preview** and **Copy output
 preview** copy only the displayed text. Large previews are shortened and labelled.
 Reported files open in that turn's checkout; workspace file-access checks still
@@ -539,6 +549,8 @@ A new conversation's message box reads "Describe the work, in a line or a page",
 and one you have already started reads "What’s next?". While a turn is running it
 asks what your message would do: "What should happen after this?" when it will
 wait its turn, or "What should change now?" when it will steer the running one.
+While the agent waits on a single question, what you type and send is its
+answer.
 
 Beside attach, **@** mentions a file and **/** opens commands and skills. Typing
 @, $ or / in the message does the same. `/` alone lists the commands and
@@ -566,10 +578,13 @@ On a phone or tablet, Return starts a new line and the send button sends; the
 keyboard's Return key is labelled accordingly.
 
 **Settings › General › Follow-ups** decides what sending during a running turn
-does: queue it for after the turn (the default), or steer the running turn
-where the agent supports it. Attachments, skills and commands always queue.
-So does every message to a Direct-mode agent and from a paired device, which
-cannot steer; that is quiet, not an error. If an agent that could steer
+does. **Join the running turn** (the default) steers it where the agent supports
+that; **Wait for the turn to end** queues the message. A steered message joins the conversation at once,
+and the agent reads it at its next step. Claude Code and Codex take one on this
+computer; so do agents on a Gateway. Attachments, skills and commands always
+queue. So does every message to an agent that cannot be steered and from a
+paired device; that is quiet, not an error. If you stop the turn before the
+agent has read a message, it goes back to the queue. If an agent that could steer
 refuses, the message is queued and a note says it will send when the turn
 ends. The composer clears as soon as you send, so pressing Enter twice does
 not queue or steer the same text twice.
@@ -593,8 +608,8 @@ stop the turn, and neither does holding Esc down, so dismissing twice in a row
 never cancels work by accident. `⌘.` stops the turn from anywhere.
 
 One turn runs in a thread at a time, but you do not have to wait to send the
-next message. A prompt sent while a turn is running joins a queue above the
-composer and goes out, in order, as soon as the thread is free. Each queued
+next message. A prompt that does not go into the running turn joins a queue above
+the composer and goes out, in order, as soon as the thread is free. Each queued
 follow-up can be edited, moved up or down when there is more than one, removed, or, on routes that can
 steer, sent into the running turn with **Steer** (a message with files or a
 skill waits for its turn instead). Editing opens the message in the composer

@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { checkRun } from "./run-verification.js";
 import { FolderActivity, foldersOverlap } from "./folder-activity.js";
 import type { VerificationResult } from "@capsule/shared";
+import { requestedTool, requestOperation, TARGET_NOT_REPORTED } from "@capsule/shared";
 import { localTimings, TextBudget, OUTPUT_LIMIT_ERROR, searchSessionTitles } from "@capsule/shared";
 import type { FollowUpOp, FollowUps, RunStatus } from "@capsule/shared";
 import type { ApplyResult, WorktreeApplyStatus } from "@capsule/shared";
@@ -4516,6 +4517,7 @@ export class CapsuleEngine {
         return;
       }
       if (payload.type === "wake") { this.recordWake(session, payload.wake); return; }
+      if (payload.type === "unread") { if (session) this.returnUnread(session.id, payload.texts); return; }
       const run = session && this.repos.findReplyRun(session.id);
       if (!run) { if (payload.type === "permission") payload.request.cancel(); return; }
       if (payload.type === "usage") {
@@ -4559,7 +4561,8 @@ export class CapsuleEngine {
       };
       const subject = request.details?.subject;
       if (!subject) { apply({ decision: "ask", undecided: true }, false); return; }
-      const decision = this.decidePermissionRequest(session, run, subject, "direct");
+      const decision = this.decidePermissionRequest(session, run, request.details?.parts ?? subject, "direct",
+        request.canApproveOnce === false || request.details?.insists === true);
       if (decision instanceof Promise) void decision.then((settled) => apply(settled, true));
       else apply(decision, false);
       // An approval that could not be recorded can never be answered, so the agent is not left waiting on it.
@@ -4640,6 +4643,18 @@ export class CapsuleEngine {
     ).catch((error: unknown) => this.log(`Could not record the agent's own turn: ${String(error)}`));
   }
 
+  /** Sent into a turn that was stopped before the agent read them: back to the queue, and out of the conversation they never reached. */
+  private returnUnread(sessionId: string, texts: readonly string[]): void {
+    this.followUps.returnUnread(sessionId, texts);
+    const sent = this.repos.listMessages(sessionId).filter((message) => message.kind === "steer").reverse();
+    const removed = texts.flatMap((text) => {
+      const at = sent.findIndex((message) => message.content === text);
+      return at < 0 ? [] : [sent.splice(at, 1)[0]!.id];
+    });
+    for (const id of removed) this.repos.deleteMessage(id);
+    this.events.emit("state", { command: "messages-removed", sessionId, messageIds: removed });
+  }
+
   private rememberUserApproval(toolCallId: string): void {
     this.userApprovedTools.add(toolCallId);
     if (this.userApprovedTools.size > 1024) this.userApprovedTools.delete(this.userApprovedTools.values().next().value!);
@@ -4681,10 +4696,11 @@ export class CapsuleEngine {
     const profile = (this.repos.getSession(session.id) ?? session).permissionProfile ?? this.settings.defaultPermission;
     const project = this.repos.getProject(session.projectId);
     const workspace = project ? this.workingDirectoryFor(project, session.id) : undefined;
-    const ask = { kind: request.details?.kind, locations: request.details?.locations ?? [] };
+    const { kind, locations = [], command, url, insists } = request.details ?? {};
+    const ask = { kind, locations, command, url, insists, planning: run.turnMode === "plan" };
     if (request.canApproveOnce === false || directApprovalDecision(profile, ask, workspace) !== "allow") return false;
     this.appendEvent(run.id, "approval.auto", `Allowed under ${approvalPreset(profile).label}: ${request.title}`, {
-      preset: approvalPreset(profile).id, kind: ask.kind, locations: ask.locations,
+      preset: approvalPreset(profile).id, kind, locations, ...(command ? { command } : {}),
     });
     request.allow();
     return true;
@@ -4695,7 +4711,7 @@ export class CapsuleEngine {
     const approval: ApprovalRequest = {
       id: createId("approval"), runId: run.id, agentId: run.agentId,
       agentName: session?.harnessId ?? run.agentId, action: request.title,
-      target: asked?.length ? asked[0]!.question : request.details?.locations.join("\n") || "Target not reported by the agent",
+      target: asked?.length ? asked[0]!.question : request.details?.locations.join("\n") || TARGET_NOT_REPORTED,
       reason: note ?? (asked?.length ? "The agent is waiting for your answer." : "The agent is waiting for your approval."),
       details: request.details,
       status: "pending", createdAt: nowIso(),
@@ -4755,11 +4771,15 @@ export class CapsuleEngine {
    * is written to the run's work log; "ask" leaves it to the person.
    * Synchronous unless a hook runs.
    */
-  private decidePermissionRequest(session: Session, run: Run, subject: PermissionSubject, route: "direct" | "gateway"): Settled | Promise<Settled> {
+  private decidePermissionRequest(session: Session, run: Run, asked: PermissionSubject | readonly PermissionSubject[], route: "direct" | "gateway", personOnly = false): Settled | Promise<Settled> {
     const project = this.requireProject(session.projectId);
-    const answer = decideRequest(subject, this.config.extended(project.workingDirectory), this.hooks, {
+    const subject = "kind" in asked ? asked : asked[0]!;
+    const folder = this.workingDirectoryFor(project, session.id);
+    const answer = decideRequest(asked, this.config.extended(project.workingDirectory), this.hooks, {
       root: project.workingDirectory ?? homedir(),
       ...(project.workingDirectory ? { projectRoot: project.workingDirectory } : {}),
+      ...(project.workingDirectory && folder && folder !== project.workingDirectory ? { worktree: folder } : {}),
+      personOnly,
       home: homedir(),
       caseInsensitivePaths: process.platform === "darwin" || process.platform === "win32",
       payload: { ...this.hookPayload(session, project), route },
@@ -5227,13 +5247,17 @@ export class CapsuleEngine {
 
   /** What a person decided on an approval card, kept in the turn's record beside the work it allowed. */
   private recordApprovalDecision(approval: ApprovalRequest): void {
-    const target = approval.target.replace(/\s+/gu, " ").trim().slice(0, 200);
+    const operation = requestOperation(approval);
+    const target = operation === approval.action ? "" : operation.replace(/\s+/gu, " ").trim().slice(0, 200);
     const asked = Boolean(approval.details?.questions?.length);
     const message = asked ? "Question not answered"
-      : approval.status === "denied" ? `Denied: ${approval.action}`
-        : approval.status === "approved_session" ? `Allowed for this conversation: ${approval.action}` : `Allowed: ${approval.action}`;
+      : approval.status === "denied" ? `Denied: ${requestedTool(approval.action)}`
+        : approval.status === "approved_session" ? `Allowed for this conversation: ${requestedTool(approval.action)}` : `Allowed: ${requestedTool(approval.action)}`;
     this.appendEvent(approval.runId, "approval.resolved", message, {
-      approvalId: approval.id, decision: approval.status, action: approval.action, ...(asked ? { question: true } : { target }),
+      approvalId: approval.id, decision: approval.status, action: approval.action,
+      // The tool it allowed, so the transcript shows the answer there and not as a row of its own.
+      ...(approval.details?.toolCallId ? { toolCallId: approval.details.toolCallId } : {}),
+      ...(asked ? { question: true } : target ? { target } : {}),
     });
   }
 

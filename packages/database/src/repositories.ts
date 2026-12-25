@@ -541,6 +541,10 @@ export class CapsuleRepositories {
       });
   }
 
+  deleteMessage(id: string): void {
+    this.db.sqlite.prepare("DELETE FROM messages WHERE id = ?").run(id);
+  }
+
   getMessageAttachments(messageId: string): NonNullable<ChatMessage["attachments"]> {
     const row = this.db.sqlite.prepare("SELECT attachments FROM messages WHERE id = ?").get(messageId) as { attachments: string } | undefined;
     return row ? parseJson(row.attachments, []) : [];
