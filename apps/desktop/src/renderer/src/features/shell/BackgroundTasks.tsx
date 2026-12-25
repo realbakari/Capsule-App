@@ -18,13 +18,13 @@ interface Task {
 }
 
 /**
- * What is running for this conversation: the turn in flight and any project
- * action (a dev server, a watcher). Each row counts its own time, opens to
- * show its latest output, and can be stopped from here. Nothing is drawn
- * while there is nothing to list.
+ * Project actions running for this conversation (a dev server, a watcher). Each
+ * row counts its own time, opens to show its latest output, and can be stopped
+ * from here. The turn itself is told, and stopped, in the conversation.
+ * Nothing is drawn while nothing runs.
  */
 export function BackgroundTasks() {
-  const { api, project, session, activeRun, runs, stopRun, setNotice } = useWorkspace();
+  const { api, project, session, setNotice } = useWorkspace();
   const [actionRuns, setActionRuns] = useState<ProjectActionRun[]>([]);
   const [open, setOpen] = useState<string>();
 
@@ -43,15 +43,6 @@ export function BackgroundTasks() {
 
   const names = new Map((project?.actions ?? []).map((action) => [action.id, action.name]));
   const tasks: Task[] = [];
-  if (activeRun) {
-    tasks.push({
-      key: `turn:${activeRun.id}`,
-      label: activeRun.prompt?.split("\n")[0]?.slice(0, 120) || "This turn",
-      startedAt: activeRun.createdAt,
-      stopping: false,
-      stop: stopRun,
-    });
-  }
   for (const run of actionRuns) {
     if (run.status !== "running" && run.status !== "stopping") continue;
     tasks.push({
@@ -67,10 +58,7 @@ export function BackgroundTasks() {
       },
     });
   }
-  const finished = runs.filter((run) => run.sessionId === session?.id && run.completedAt).length
-    + actionRuns.filter((run) => run.status !== "running" && run.status !== "stopping").length;
-
-  if (tasks.length === 0 && finished === 0) return null;
+  if (tasks.length === 0) return null;
   return (
     <section className="background-tasks">
       <h4>Background tasks</h4>
@@ -98,14 +86,11 @@ export function BackgroundTasks() {
               </button>
             </div>
             {expanded ? (
-              task.key.startsWith("turn:")
-                ? <p className="background-task-output faint">The turn’s steps are in the conversation.</p>
-                : <pre className="background-task-output">{lines || "No output yet"}</pre>
+              <pre className="background-task-output">{lines || "No output yet"}</pre>
             ) : null}
           </div>
         );
       })}
-      {finished > 0 && <p className="session-details-row faint">{finished} finished</p>}
     </section>
   );
 }

@@ -116,7 +116,7 @@ const RULES: Record<string, Rule> = {
   },
   messageImage: (grant, args, deps) => {
     if (typeof args[0] !== "string" || deps.sessionOfMessage(args[0]) !== grant.sessionId) refuse();
-    return deps.call("messageImage", args);
+    return deps.call("messageImage", args.slice(0, 2));
   },
   listRuns: async (grant, args, deps) => {
     ownSession(grant, args[0]);

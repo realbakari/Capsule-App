@@ -6,11 +6,12 @@ import { TagEditor } from "./TagEditor";
 export function ThreadDetailsRows() {
   const { session } = useWorkspace();
   const actions = useThreadActions();
-  if (!session) return null;
+  // Untagged is the ordinary case; the conversation's menu adds the first one.
+  if (!session?.tags?.length) return null;
   return (
     <section className="session-details-tags" aria-label="Tags">
       <h4>Tags</h4>
-      <TagEditor tags={session.tags ?? []} suggestions={actions.allTags} disabled={!actions.writable}
+      <TagEditor tags={session.tags} suggestions={actions.allTags} disabled={!actions.writable}
         onEdit={(edit) => void actions.editTags(session, edit)} />
     </section>
   );

@@ -139,8 +139,8 @@ does not change that behavior in another.
 replies show, not their Markdown, counts every occurrence, and highlights each
 one, with the current match brighter. **Enter** goes to the next match and
 **Shift-Enter** to the previous one. The conversation scrolls to the match and
-opens what hides it: a folded older turn, a turn's **Worked for** section, or a
-long prompt. Diagrams, typeset math and images are not searched, and a chart or mockup is
+opens what hides it: a turn's **Worked for** section or a long prompt. **⌘G** and
+**⇧⌘G** also go to the next and previous match. Diagrams, typeset math and images are not searched, and a chart or mockup is
 found by its title. When older
 messages are not loaded yet, the find bar says **Searching loaded messages**
 and offers **Load older**.
@@ -213,8 +213,8 @@ readable without changing your chosen conversation text size or rewriting
 saved messages.
 
 Long conversations keep a bounded display window: up to 300 messages and about
-4 MB of text and attachment metadata. **Load older messages** moves through saved
-history without loading the whole thread. Once newer messages fall outside that
+4 MB of text and attachment metadata. Scrolling up, or **Load older messages**,
+moves through saved history without loading the whole thread. Once newer messages fall outside that
 window, **Return to latest** brings them back. Sending from an older window also
 returns to the latest page. Very large messages show a labelled excerpt; the full
 message remains in the local database. Only nearby turns are mounted on screen.
@@ -549,6 +549,8 @@ A new conversation's message box reads "Describe the work, in a line or a page",
 and one you have already started reads "What’s next?". While a turn is running it
 asks what your message would do: "What should happen after this?" when it will
 wait its turn, or "What should change now?" when it will steer the running one.
+While the agent waits on a single question, what you type and send is its
+answer.
 
 Beside attach, **@** mentions a file and **/** opens commands and skills. Typing
 @, $ or / in the message does the same. `/` alone lists the commands and

@@ -4979,40 +4979,6 @@ label.field input {
 .diffstat .added { color: var(--green); }
 .diffstat .removed { color: var(--red); }
 
-/* A folded turn: one row standing in for a whole exchange. */
-.turn-fold {
-  position: relative;
-  display: flex;
-  align-items: baseline;
-  gap: 0.6rem;
-  width: 100%;
-  margin: 0 0 1.1rem;
-  border: 1px dashed var(--border-color);
-  border-radius: var(--radius-md);
-  background: transparent;
-  padding: 0.4rem 0.65rem;
-  color: var(--text-faint);
-  font-size: var(--text-xs);
-  text-align: left;
-}
-.turn-fold:hover {
-  background: var(--bg-hover);
-  color: var(--text-muted);
-  border-style: solid;
-}
-.turn-fold-count {
-  flex-shrink: 0;
-  font-variant-numeric: tabular-nums;
-}
-/* The prompt is the only flexible column; it truncates rather than wrapping,
-   so a folded turn stays exactly one row tall. */
-.turn-fold-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .save-state { flex-shrink: 0; font-variant-numeric: tabular-nums; }
 .save-state.saved { color: var(--green); }
 .save-state.error { color: var(--red); }
@@ -7125,15 +7091,6 @@ button.shortcut-keys.capturing {
   color: var(--red);
 }
 
-/* How long a folded turn took, next to its message count. */
-.turn-fold-duration {
-  margin-left: auto;
-  padding-left: 0.5rem;
-  font-size: var(--text-2xs);
-  color: var(--text-faint);
-  font-variant-numeric: tabular-nums;
-}
-
 /* Usage view. */
 .usage-controls .chip[aria-pressed="true"] {
   background: var(--bg-active);
@@ -7565,38 +7522,6 @@ button.shortcut-keys.capturing {
 }
 .step.error .step-icon {
   color: var(--red);
-}
-
-/* Hover preview on a folded turn. */
-.turn-fold-preview {
-  position: absolute;
-  left: 0;
-  top: calc(100% + 0.3rem);
-  z-index: 20;
-  display: none;
-  flex-direction: column;
-  gap: 0.3rem;
-  width: min(24rem, 80vw);
-  padding: 0.6rem 0.7rem;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--popover-radius);
-  background: var(--bg-elevated);
-  box-shadow: var(--shadow-raised);
-  text-align: left;
-  white-space: normal;
-  pointer-events: none;
-}
-/* Hover only where there is a pointer: on touch a tap counts as a sticky hover and flashed it over the turn opening. */
-@media (hover: hover) { .turn-fold:hover .turn-fold-preview { display: flex; } }
-.turn-fold:focus-visible .turn-fold-preview { display: flex; }
-.turn-fold-preview-prompt {
-  font-size: var(--text-xs);
-  color: var(--text);
-}
-.turn-fold-preview-reply {
-  font-size: var(--text-2xs);
-  line-height: 1.45;
-  color: var(--text-faint);
 }
 
 /* Markdown tables in a reply. Wide ones scroll inside the message rather than
@@ -9850,6 +9775,7 @@ details[open] > summary > .pr-disclosure-caret { transform: none; }
 .sidebar-history { margin-left: auto; display: flex; gap: 0.1rem; }
 .sidebar-history .icon-btn:disabled { opacity: 0.35; }
 .thread-worktree { display: inline-flex; color: var(--text-faint); }
+.thread-time > svg { margin-inline-end: 0.3rem; vertical-align: -0.1em; color: var(--text-faint); }
 
 /* Transcript detail: live clock on a tool group, shell prompt, titlebar diff counts. */
 .activity-tool-text pre[data-shell] .shell-prompt { color: var(--text-faint); user-select: none; }
@@ -9922,9 +9848,6 @@ div.session-details-row { min-height: var(--control-h-md); margin: 0; }
 /* A long folder path shrinks to an ellipsis instead of widening the popover. */
 .session-details-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-details { overflow-x: hidden; }
-.session-details-meter { display: inline-flex; align-items: center; gap: 0.5rem; font-size: var(--text-ui); color: var(--text-muted); }
-.session-details-bar { position: relative; display: inline-block; width: 2.5rem; height: 0.375rem; border-radius: var(--radius-full); background: var(--bg-active); overflow: hidden; }
-.session-details-bar i { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--text-muted); }
 .session-details-changes { display: inline-flex; align-items: center; gap: 0.45rem; font-size: var(--text-ui); }
 .session-details-changes svg { color: var(--text-muted); }
 .session-details-changes .added { color: var(--green); }

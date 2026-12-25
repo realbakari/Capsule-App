@@ -1,12 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ChatMessage } from "@capsule/shared";
 import {
-  foldedTurnIds,
-  foldedTurnLabel,
   formatDuration,
-  turnDurationMs,
   reconcileTurns,
-  turnPreview,
   turnsFromMessages,
 } from "./turns.js";
 
@@ -68,49 +64,6 @@ describe("turnsFromMessages", () => {
   });
 });
 
-describe("foldedTurnIds", () => {
-  const turns = turnsFromMessages([
-    msg("1", "user", "one"), msg("1b", "assistant", "a"),
-    msg("2", "user", "two"), msg("2b", "assistant", "b"),
-    msg("3", "user", "three"), msg("3b", "assistant", "c"),
-    msg("4", "user", "four"), msg("4b", "assistant", "d"),
-  ]);
-
-  it("keeps the newest turns open and folds the rest", () => {
-    expect([...foldedTurnIds(turns, 2, new Set())]).toEqual(["1", "2"]);
-  });
-
-  it("never folds a turn the reader opened", () => {
-    expect([...foldedTurnIds(turns, 2, new Set(["1"]))]).toEqual(["2"]);
-  });
-
-  it("folds nothing when everything fits", () => {
-    expect(foldedTurnIds(turns, 10, new Set()).size).toBe(0);
-  });
-
-  it("leaves single-message turns alone — folding saves no rows", () => {
-    const singles = turnsFromMessages([msg("1", "user", "a"), msg("2", "user", "b"), msg("3", "user", "c")]);
-    expect(foldedTurnIds(singles, 1, new Set()).size).toBe(0);
-  });
-});
-
-describe("foldedTurnLabel", () => {
-  it("uses the prompt, collapsing whitespace", () => {
-    const [turn] = turnsFromMessages([msg("1", "user", "  review   the\nREADME "), msg("2", "assistant", "ok")]);
-    expect(foldedTurnLabel(turn!)).toBe("review the README");
-  });
-
-  it("truncates a long prompt", () => {
-    const [turn] = turnsFromMessages([msg("1", "user", "x".repeat(200)), msg("2", "assistant", "ok")]);
-    expect(foldedTurnLabel(turn!, 20)).toBe(`${"x".repeat(19)}…`);
-  });
-
-  it("falls back when a turn has no prompt", () => {
-    const [turn] = turnsFromMessages([msg("1", "assistant", "   ")]);
-    expect(foldedTurnLabel(turn!)).toBe("Earlier turn");
-  });
-});
-
 describe("turn offsets", () => {
   /**
    * Mirrors the offset map Conversation builds. The point of the test is the
@@ -163,91 +116,13 @@ describe("turn offsets", () => {
   });
 });
 
-describe("turnDurationMs and formatDuration", () => {
-  const at = (id: string, role: ChatMessage["role"], iso: string): ChatMessage => ({
-    ...msg(id, role, "x"),
-    createdAt: iso,
-  });
-
-  it("measures from the prompt to the last message", () => {
-    const turn = turnsFromMessages([
-      at("m1", "user", "2026-09-01T10:00:00.000Z"),
-      at("m2", "assistant", "2026-09-01T10:04:15.000Z"),
-    ])[0]!;
-    expect(turnDurationMs(turn)).toBe(255_000);
-    expect(formatDuration(turnDurationMs(turn)!)).toBe("4m 15s");
-  });
-
-  it("says nothing for a turn that never ran", () => {
-    const turn = turnsFromMessages([at("m1", "user", "2026-09-01T10:00:00.000Z")])[0]!;
-    expect(turnDurationMs(turn)).toBeUndefined();
-  });
-
-  it("says nothing under a second, rather than showing 0s", () => {
-    const turn = turnsFromMessages([
-      at("m1", "user", "2026-09-01T10:00:00.000Z"),
-      at("m2", "assistant", "2026-09-01T10:00:00.400Z"),
-    ])[0]!;
-    expect(turnDurationMs(turn)).toBeUndefined();
-  });
-
-  it("ignores a clock that ran backwards", () => {
-    const turn = turnsFromMessages([
-      at("m1", "user", "2026-09-01T10:05:00.000Z"),
-      at("m2", "assistant", "2026-09-01T10:00:00.000Z"),
-    ])[0]!;
-    expect(turnDurationMs(turn)).toBeUndefined();
-  });
-
-  it("ignores an unparseable timestamp", () => {
-    const turn = turnsFromMessages([
-      at("m1", "user", "not a date"),
-      at("m2", "assistant", "2026-09-01T10:00:00.000Z"),
-    ])[0]!;
-    expect(turnDurationMs(turn)).toBeUndefined();
-  });
-
+describe("formatDuration", () => {
   it("formats coarsely at every scale", () => {
     expect(formatDuration(5_000)).toBe("5s");
+    expect(formatDuration(255_000)).toBe("4m 15s");
     expect(formatDuration(60_000)).toBe("1m");
     expect(formatDuration(3_600_000)).toBe("1h");
     expect(formatDuration(3_900_000)).toBe("1h 5m");
-  });
-});
-
-describe("turnPreview", () => {
-  it("returns the prompt and the first assistant reply", () => {
-    const turn = turnsFromMessages([
-      msg("m1", "user", "review the folder files"),
-      msg("m2", "assistant", "I read 12 files and the tests pass."),
-      msg("m3", "assistant", "Anything else?"),
-    ])[0]!;
-    const preview = turnPreview(turn);
-    expect(preview.prompt).toBe("review the folder files");
-    expect(preview.reply).toBe("I read 12 files and the tests pass.");
-  });
-
-  it("clips long text with an ellipsis rather than cutting mid-flow", () => {
-    const long = "x".repeat(400);
-    const turn = turnsFromMessages([msg("m1", "user", long), msg("m2", "assistant", long)])[0]!;
-    const preview = turnPreview(turn, 20);
-    expect(preview.prompt).toHaveLength(21);
-    expect(preview.prompt?.endsWith("…")).toBe(true);
-  });
-
-  it("skips an empty assistant message to find real text", () => {
-    const turn = turnsFromMessages([
-      msg("m1", "user", "go"),
-      msg("m2", "assistant", "   "),
-      msg("m3", "assistant", "Done."),
-    ])[0]!;
-    expect(turnPreview(turn).reply).toBe("Done.");
-  });
-
-  it("says nothing rather than empty strings when a turn has no reply yet", () => {
-    const turn = turnsFromMessages([msg("m1", "user", "go")])[0]!;
-    expect(turnPreview(turn).reply).toBeUndefined();
-    expect(turnPreview(turn).prompt).toBe("go");
   });
 });
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  hasPromptDraft,
   promptDraftKey,
   readPromptDraft,
   readPromptStash,
@@ -18,6 +19,15 @@ function memoryStorage(): PromptStorage {
 }
 
 describe("prompt stash", () => {
+  it("tells a conversation holding unsent text from one with nothing, or only settings, in it", () => {
+    const storage = memoryStorage();
+    expect(hasPromptDraft(storage, "p", "one")).toBe(false);
+    writePromptDraft(storage, promptDraftKey("p", "one"), { prompt: "  ", attachments: [], settings: { harness: {}, approval: "strict" } });
+    expect(hasPromptDraft(storage, "p", "one")).toBe(false);
+    writePromptDraft(storage, promptDraftKey("p", "one"), { prompt: "Half a thought", attachments: [] });
+    expect(hasPromptDraft(storage, "p", "one")).toBe(true);
+    expect(hasPromptDraft(storage, "p", "two")).toBe(false);
+  });
   it("preserves skill-only drafts and stashes without leaking into another thread", () => {
     const storage = memoryStorage();
     const value = { prompt: "", attachments: [], skillId: "global:skills:review" };

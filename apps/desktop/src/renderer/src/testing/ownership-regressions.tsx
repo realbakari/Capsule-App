@@ -89,8 +89,8 @@ async function firstSend(host: HTMLElement, fail: boolean | "creation") {
 function LongTranscript({ turns }: { turns: Turn[] }) {
   const scroller = useRef<HTMLDivElement>(null);
   return <div ref={scroller} data-scroll-fixture style={{ height: 400, overflow: "auto" }}>
-    <VirtualTurns turns={turns} folded={new Set(turns.map((turn) => turn.id))} scroller={scroller} stick={false}>
-      {(turn) => <div style={{ height: 68 }}>{turn.id}</div>}
+    <VirtualTurns turns={turns} scroller={scroller} stick={false}>
+      {(turn) => <div style={{ height: 320 }}>{turn.id}</div>}
     </VirtualTurns>
   </div>;
 }
@@ -106,7 +106,7 @@ export async function runOwnershipRegressions(host: HTMLElement) {
     await until(() => host.querySelectorAll("[data-virtual-turn]").length > 0);
     assert(host.querySelectorAll("[data-virtual-turn]").length < 60, "Long transcript mounted every turn");
     const scroller = host.querySelector<HTMLElement>("[data-scroll-fixture]")!;
-    scroller.scrollTop = 34000;
+    scroller.scrollTop = 320 * 500;
     scroller.dispatchEvent(new Event("scroll"));
     await until(() => host.querySelector('[data-virtual-turn="turn-500"]'), "middle transcript viewport");
     const before = host.querySelector('[data-virtual-turn="turn-500"]')!.getBoundingClientRect().top;

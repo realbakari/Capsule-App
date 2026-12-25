@@ -22,19 +22,24 @@ export async function runScreenshotRegressions(host: HTMLElement) {
   const original = window.testWorkspace;
   let root = createRoot(host);
   try {
-    let imageReads = 0;
+    let imageReads = 0, fullReads = 0;
     const opened: string[] = [];
     const canvas = document.createElement("canvas"); canvas.width = 320; canvas.height = 180;
     const png = canvas.toDataURL();
-    window.testWorkspace = { api: { messageImage: async (id: string, index: number) => {
-      assert(id === "screenshot" && index === 0, "Image read lost attachment ownership"); imageReads++; return png;
+    window.testWorkspace = { api: { messageImage: async (id: string, index: number, full?: boolean) => {
+      assert(id === "screenshot" && index === 0, "Image read lost attachment ownership"); if (full) fullReads++; else imageReads++; return png;
     } } };
     const message = { id: "screenshot", attachments: [{ path: "/tmp/screenshot.png", name: "Screenshot.png", mimeType: "image/png", size: 74000 }, { path: "/tmp/notes.txt", name: "Notes.txt", size: 10 }] } as ChatMessage;
     root.render(<MessageAttachments message={message} onOpen={(path) => opened.push(path)} />);
     await until(() => host.querySelector(".message-image-preview img"));
     assert(imageReads === 1, "Non-image attachment triggered image decoding");
     host.querySelector<HTMLButtonElement>('[aria-label="Open attachment Screenshot.png"]')!.click();
-    assert(opened[0] === "/tmp/screenshot.png", "Image did not retain its open action");
+    await until(() => document.querySelector('[role="dialog"][aria-label="Screenshot.png"] img'));
+    assert(fullReads === 1 && opened.length === 0, "A sent image left the app instead of opening at full size");
+    document.querySelector<HTMLButtonElement>(".md-zoom-close")!.click();
+    await until(() => !document.querySelector(".md-zoom"));
+    host.querySelector<HTMLButtonElement>('[aria-label="Open attachment Notes.txt"]')!.click();
+    assert(opened[0] === "/tmp/notes.txt", "A file did not keep its open action");
     root.unmount(); root = createRoot(host);
     window.testWorkspace = { api: { messageImage: async () => { throw new Error("Source removed"); } } };
     root.render(<MessageAttachments message={message} onOpen={() => {}} />);

@@ -23,9 +23,8 @@ function answered(turn: Turn | undefined): boolean {
  * The first and last turns stay mounted, so heading navigation reaches both
  * ends of the thread.
  */
-export function VirtualTurns({ turns, folded, scroller, stick, following: followingNow, running = false, endSpace, focus, restoreKey, onRestore, onDisclosure, children }: {
+export function VirtualTurns({ turns, scroller, stick, following: followingNow, running = false, endSpace, focus, restoreKey, onRestore, onDisclosure, children }: {
   turns: Turn[];
-  folded: ReadonlySet<string>;
   scroller: RefObject<HTMLDivElement | null>;
   stick: boolean;
   /** The parent's follow decision as of the latest scroll, which can be ahead of `stick` until the next render. */
@@ -53,7 +52,7 @@ export function VirtualTurns({ turns, folded, scroller, stick, following: follow
 }) {
   const renderStarted = performance.now();
   const container = useRef<HTMLDivElement>(null);
-  const heights = useRef(new Map<string, { folded: boolean; height: number }>());
+  const heights = useRef(new Map<string, number>());
   const [viewport, setViewport] = useState({ top: 0, height: 900 });
   const [, remeasure] = useState(0);
   const [pinned, setPinned] = useState<ReadonlySet<string>>(new Set());
@@ -76,14 +75,13 @@ export function VirtualTurns({ turns, folded, scroller, stick, following: follow
   const previousLayout = useRef("");
   let total = 0;
   const rows = turns.map((turn) => {
-    const measurement = heights.current.get(turn.id);
-    const height = measurement?.folded === folded.has(turn.id) ? measurement.height : folded.has(turn.id) ? 68 : 320;
+    const height = heights.current.get(turn.id) ?? 320;
     const row = { turn, top: total, height };
     total += height;
     return row;
   });
-  const live = useRef({ rows, folded, stick, followingNow, restoreKey, endSpace, onDisclosure });
-  live.current = { rows, folded, stick, followingNow, restoreKey, endSpace, onDisclosure };
+  const live = useRef({ rows, stick, followingNow, restoreKey, endSpace, onDisclosure });
+  live.current = { rows, stick, followingNow, restoreKey, endSpace, onDisclosure };
   /** Sizes the end space for the sent turn; true when its height changed. */
   const fitEnd = (root: HTMLElement): boolean => {
     const space = live.current.endSpace?.current;
@@ -142,11 +140,19 @@ export function VirtualTurns({ turns, folded, scroller, stick, following: follow
     const preserveInteraction = () => {
       const selection = document.getSelection();
       const nodes = [document.activeElement, selection?.anchorNode, selection?.focusNode];
-      setPinned(new Set(nodes.flatMap((node) => {
+      const held = nodes.map((node) => {
         const element = node instanceof Element ? node : node?.parentElement;
         const row = element?.closest<HTMLElement>("[data-virtual-turn]");
-        return row && list.contains(row) ? [row.dataset.virtualTurn!] : [];
-      })));
+        return row && list.contains(row) ? row.dataset.virtualTurn! : undefined;
+      });
+      const pins = new Set(held.filter((id) => id !== undefined));
+      // A selection over several turns copies the ones between its ends too.
+      if (held[1] && held[2] && held[1] !== held[2]) {
+        const ids = live.current.rows.map((row) => row.turn.id);
+        const ends = [ids.indexOf(held[1]), ids.indexOf(held[2])];
+        for (const id of ids.slice(Math.min(...ends), Math.max(...ends) + 1)) pins.add(id);
+      }
+      setPinned(pins);
     };
     const release = () => { landing.current = undefined; held.current = undefined; };
     // Capture runs before the disclosure's own click handler re-renders it.
@@ -232,8 +238,8 @@ export function VirtualTurns({ turns, folded, scroller, stick, following: follow
       for (const entry of entries) {
         const id = (entry.target as HTMLElement).dataset.virtualTurn!;
         const height = entry.borderBoxSize[0]?.blockSize ?? entry.target.getBoundingClientRect().height;
-        if (height > 0 && (heights.current.get(id)?.height !== height || heights.current.get(id)?.folded !== live.current.folded.has(id))) {
-          heights.current.set(id, { folded: live.current.folded.has(id), height });
+        if (height > 0 && heights.current.get(id) !== height) {
+          heights.current.set(id, height);
           changed = true;
         }
       }

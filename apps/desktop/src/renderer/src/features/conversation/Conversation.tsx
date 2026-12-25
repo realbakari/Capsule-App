@@ -28,12 +28,8 @@ import { ViewErrorBoundary } from "../shell/ErrorBoundary";
 import { Composer } from "./Composer";
 import { PersistentTerminals } from "../terminal/TerminalDock";
 import {
-  foldedTurnIds,
-  foldedTurnLabel,
   formatDuration,
-  turnDurationMs,
   reconcileTurns,
-  turnPreview,
   turnsFromMessages,
   type Turn,
 } from "../../lib/turns";
@@ -142,37 +138,6 @@ const MessageRow = memo(function MessageRow({
     </div>
   );
 });
-
-/** A folded exchange: one row that says what happened and how long it took. */
-const FoldedTurn = memo(function FoldedTurn({
-  turn,
-  onOpen,
-}: {
-  turn: Turn;
-  onOpen: (id: string) => void;
-}) {
-  const preview = turnPreview(turn);
-  const elapsed = turnDurationMs(turn);
-  return (
-    <button className="turn-fold" onClick={() => onOpen(turn.id)}>
-      <span className="turn-fold-count">{turn.messages.length} messages</span>
-      <span className="turn-fold-label">{foldedTurnLabel(turn)}</span>
-      {/* Hover shows the prompt and the start of the answer, so a folded turn
-          can be identified without unfolding it. */}
-      {preview.prompt || preview.reply ? (
-        <span className="turn-fold-preview" role="tooltip">
-          {preview.prompt && <span className="turn-fold-preview-prompt">{preview.prompt}</span>}
-          {preview.reply && <span className="turn-fold-preview-reply">{preview.reply}</span>}
-        </span>
-      ) : null}
-      {elapsed ? <span className="turn-fold-duration">{formatDuration(elapsed)}</span> : null}
-    </button>
-  );
-});
-
-/** Newest turns that never fold. */
-const KEEP_EXPANDED_TURNS = 3;
-
 
 /** How long Stop may go unanswered before the line offers to force it. */
 const STOP_UNANSWERED_MS = 8_000;
@@ -370,7 +335,6 @@ export function Conversation() {
 
   /* Older exchanges fold to one row so a long thread stays skimmable; the
      newest few always stay open, and anything you open stays open. */
-  const [openedTurns, setOpenedTurns] = useState<ReadonlySet<string>>(() => new Set());
   /* Every streamed frame rebuilds the turn list. Handing the rows the objects
      from the last render wherever the messages did not move is what lets the
      memoized rows below skip a re-render of the whole thread per frame. */
@@ -438,11 +402,6 @@ export function Conversation() {
     }
     return offsets;
   }, [turns]);
-  const folded = useMemo(
-    () => foldedTurnIds(turns, KEEP_EXPANDED_TURNS, openedTurns),
-    [turns, openedTurns],
-  );
-
   /* The shell opens where the conversation works: its worktree when it has
      one, the project folder otherwise. */
   const terminalCwd = session?.workingDirectory ?? project?.workingDirectory;
@@ -495,9 +454,6 @@ export function Conversation() {
     return { runId: latest.id, prompt: latest.prompt, signIn: /sign(ed)? ?in|log ?in|auth|unauthori[sz]ed|\b401\b/i.test(latest.error ?? failure) };
   }, [failure, limitStop, runs, session]);
 
-  const openTurn = useCallback((id: string) => {
-    setOpenedTurns((current) => new Set(current).add(id));
-  }, []);
   // Activity names files from the turn's folder, which the system opener would not know.
   openedRows.enter(session?.id);
   const openTurnFile = (path: string) => openFile(path, activeRun?.workingDirectory ?? session?.workingDirectory);
@@ -507,14 +463,16 @@ export function Conversation() {
   // leave the next thread stranded at an unrelated scroll offset.
   const followingScope = useMemo(() => ({ sessionId: session?.id }), [session?.id]);
   const [stick, setStick] = useScopedState(followingScope, true);
+  const lastScrollTop = useRef(0);
   /* Going to a turn stops following the latest, or the next layout change pins the view back to the end. */
   const locateMessage = useCallback((messageId: string, flash = false) => {
     const turn = turns.find((item) => item.messages.some((message) => message.id === messageId));
     if (!turn) return;
-    openTurn(turn.id);
+    // A scroll event still on its way from settling at the end would read as the reader returning there.
+    lastScrollTop.current = scroller.current?.scrollTop ?? 0;
     setStick(false);
     setFocusTurn((current) => ({ id: turn.id, nonce: (current?.nonce ?? 0) + 1, flash }));
-  }, [openTurn, setStick, turns]);
+  }, [setStick, turns]);
   const jumpToPrompt = useCallback((messageId: string) => locateMessage(messageId, true), [locateMessage]);
   /* Find's current match: its turn's folded work opens, and an unmounted message is scrolled to so find can highlight it. */
   const [findReveal, setFindReveal] = useState<FindMatch>();
@@ -640,7 +598,20 @@ export function Conversation() {
   if (stick ? leftEnd : !leftEnd || leftEnd.thread !== session?.id) setLeftEnd(stick ? undefined : { thread: session?.id, end });
   const asks = threadRequests.some((request) => !request.details?.questions?.length) ? "Approval needed" : "Question waiting";
   const below = stick ? undefined : threadRequests.length ? asks : hasNewerMessages ? undefined : waitingBelow(leftEnd?.end, end);
-  const lastScrollTop = useRef(0);
+  /* Reading up to the oldest message loaded brings the ones before it; a failed read waits for the button. */
+  const olderEdge = useRef<HTMLDivElement>(null);
+  const [olderFailed, setOlderFailed] = useScopedState(followingScope, false);
+  useEffect(() => {
+    const edge = olderEdge.current;
+    if (!edge || stick || loadingOlder || olderFailed) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      observer.disconnect();
+      void loadOlderMessages().catch((error) => { setOlderFailed(true); setNotice(formatUserError(error)); });
+    }, { root: scroller.current, rootMargin: "400px 0px 0px" });
+    observer.observe(edge);
+    return () => observer.disconnect();
+  }, [hasOlderMessages, loadingOlder, loadOlderMessages, olderFailed, setNotice, setOlderFailed, stick, turns]);
   const historyNavigation = hasNewerMessages ? <div className="load-older" role="status">
     <span>You’re viewing older messages. Newer ones are saved.</span>
     <button className="chip" onClick={() => { setStick(true); void returnToLatest().catch((error) => setNotice(formatUserError(error))); }}>Return to latest</button>
@@ -759,27 +730,15 @@ export function Conversation() {
           ) : (
             <>
               {hasOlderMessages && (
-                <div className="load-older">
+                <div className="load-older" ref={olderEdge}>
                   <button className="ghost" disabled={loadingOlder} onClick={() => { setStick(false); void loadOlderMessages().catch((error) => setNotice(formatUserError(error))); }}>
                     {loadingOlder ? "Loading…" : "Load older messages"}
                   </button>
                 </div>
               )}
-              {loadingOlder && (
-                <div className="skeleton-thread-loading" style={{ padding: "0.5rem 0 1rem", display: "grid", gap: "0.5rem" }}>
-                  <div className="skeleton skeleton-line short" />
-                  <div className="skeleton skeleton-line medium" />
-                </div>
-              )}
               {historyNavigation}
-              <VirtualTurns key={`${session?.id}:${settings?.timeFormat ?? "system"}:${settings?.toolCallDisplay ?? "compact"}`} turns={turns} folded={folded} scroller={scroller} stick={stick} following={following} running={Boolean(activeRun)} endSpace={endSpace} focus={focusTurn} restoreKey={session?.id} onRestore={() => setStick(false)} onDisclosure={() => setStick(false)}>{(turn) =>
-                folded.has(turn.id) ? (
-                  <Fragment key={turn.id}>
-                    {dayRule(turn.id)}
-                    <FoldedTurn turn={turn} onOpen={openTurn} />
-                    {branchSwitcherFor(turn)}
-                  </Fragment>
-                ) : isCompactionTurn(turn.prompt) ? (
+              <VirtualTurns key={`${session?.id}:${settings?.timeFormat ?? "system"}:${settings?.toolCallDisplay ?? "compact"}`} turns={turns} scroller={scroller} stick={stick} following={following} running={Boolean(activeRun)} endSpace={endSpace} focus={focusTurn} restoreKey={session?.id} onRestore={() => setStick(false)} onDisclosure={() => setStick(false)}>{(turn) =>
+                isCompactionTurn(turn.prompt) ? (
                   <Fragment key={turn.id}>
                     {dayRule(turn.id)}
                     <CompactionDivider run={transcripts.get(turn.id)?.run ?? turnOutcomes.get(turn.id)?.at(-1)} />

@@ -854,8 +854,8 @@ The titlebar's `SurfaceBar` holds the same three controls everywhere, as the wor
 Details, Terminal and Panel, or as icons when the header is 44rem or narrower
 (their accessible names stay the same). Left to right: **Conversation details** (a
 `HeaderPopover`: folder and branch (a paired device also says it is reading
-this computer), context used once the agent reports it, changes, whose
-line counts are the button that opens Review, tags, and `BackgroundTasks`, left out when nothing runs or has finished: the running turn and running project actions,
+this computer), changes, whose line counts are the button that opens Review,
+tags once there are any, and `BackgroundTasks`, left out when nothing runs: running project actions,
 each with its elapsed time, a stop button, and, for actions, the last twelve
 lines of output when expanded; it polls action runs only while open), the **terminal** toggle for the bottom dock (left off a paired viewer, which has no shell), then
 **Toggle panel**. The panel shows one surface at a time; there are no tabs. Its
@@ -1826,7 +1826,7 @@ rewriting the DOM: `collectTextSegments` reads a message row's `.body`
 typeset math, and `alignSegments` pairs blocks by text so a block the page does
 not show as text leaves only its own matches unhighlighted. Enter /
 Shift+Enter walk the matches; typing selects the first match at or below the
-view. The current match's message is revealed: a folded older turn opens, an
+view; ⌘G and ⇧⌘G walk them too. The current match's message is revealed: an
 unmounted turn is scrolled to through `VirtualTurns`' `focus` prop, a closed
 **Worked for** fold opens through `TurnTranscript`'s `reveal` prop, and a
 folded `LongPrompt` opens on a `beforematch` event; then the range is scrolled
@@ -1856,7 +1856,7 @@ the 24 px read line, else the turn crossing it. **Previous turn** and **Next
 turn** step from the current tick; Next is disabled at the very bottom. Hover or
 keyboard focus shows a preview of the prompt and the turn's last reply. A wheel
 over the rail scrolls the transcript. A click jumps through `jumpToPrompt`, so
-a folded or unmounted turn opens and is scrolled to like any other jump. The
+an unmounted turn is mounted and scrolled to like any other jump. The
 rail shows only with two or more ticks, a scroller that overflows, and a gutter
 of at least 48 px, which hides it in narrow panes and on phones. It reads
 nothing over IPC, so a paired viewer gets it unchanged.
@@ -2522,9 +2522,9 @@ conversation in…" is a nested page, not inline rows, so projects do not double
 up in results. Rename uses the titlebar field rather than the sidebar row,
 because the titlebar is on screen even when the sidebar is collapsed.
 
-A folded turn shows how long it took beside its message count, and hovering it
-previews the prompt and the start of the answer, so it can be identified
-without unfolding. Activity rows
+Every turn keeps its prompt and answer on screen however old it is; only its work
+folds. Older pages load as the reader nears the oldest message, with the button
+left for a failed read. Activity rows
 that failed render as an error in both the transcript and the inspector.
 
 The composer footer shows how full the harness's context window is, read from
@@ -2567,7 +2567,7 @@ Changed-files outcomes are mounted inside their owning transcript turn, keyed
 by session/run/checkpoint, rather than in a conversation footer. New prompts
 persist their `runId`; legacy history uses explicit reply run ids or an
 unambiguous matching prompt/time window. Project and session scope are checked
-before rendering, and folded turns unmount their outcome until reopened.
+before rendering, and turns far from the view unmount their outcome until scrolled back.
 The in-flight work log uses only the active run's events, never an older
 checkpoint or Git status counts. Completed outcomes load their own saved diff;
 a successful empty diff does not fall back to events. When no pair of saved

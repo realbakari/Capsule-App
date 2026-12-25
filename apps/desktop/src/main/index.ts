@@ -1530,13 +1530,17 @@ function registerIpc(): void {
   handleArgs(IPC_CHANNELS.listMessages, [id], (sessionId: string) =>
     requireEngine().listMessages(sessionId),
   );
-  handleArgs(IPC_CHANNELS.messageImage, [id, num], async (messageId: string, index: number) => {
+  handleArgs(IPC_CHANNELS.messageImage, [id, num, optBool], async (messageId: string, index: number, full: boolean) => {
     const bytes = await requireEngine().readMessageImage(messageId, index);
     if (!bytes) return undefined;
     const image = nativeImage.createFromBuffer(bytes);
     if (image.isEmpty()) return undefined;
     const { width, height } = image.getSize();
     if (!width || !height) return undefined;
+    if (full) {
+      const fit = Math.min(1, 2560 / Math.max(width, height));
+      return (fit < 1 ? image.resize({ width: Math.round(width * fit), height: Math.round(height * fit), quality: "best" }) : image).toDataURL();
+    }
     const ratio = Math.min(1, 320 / width, 180 / height);
     const thumbnail = image.resize({ width: Math.max(1, Math.round(width * ratio)), height: Math.max(1, Math.round(height * ratio)), quality: "good" }).toDataURL();
     return thumbnail.length <= 128 * 1024 ? thumbnail : undefined;

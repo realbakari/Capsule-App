@@ -11,6 +11,9 @@ const PRODUCT = /^[A-Z][a-z]+\.js$/;
 /** A version ("v1.2", "1.2.3") is not a file name. */
 const VERSION = /^v?\d+(\.\d+)+$/i;
 
+/** Names a project repeats in many folders; the folder is what tells them apart. */
+const REPEATED = /^(index|page|layout|route|mod|main|types|styles|package|README|__init__)\./i;
+
 interface FileRef { path: string; line?: string; name: string }
 
 /*
@@ -43,6 +46,7 @@ export function InlineCode({ value, onOpen, onMenu }: { value: string; onOpen?: 
   // The line travels with the path, so the preview opens where the reply pointed.
   const target = ref.line ? `${ref.path}:${ref.line}` : ref.path;
   const kind = fileKind(ref.name);
+  const folder = REPEATED.test(ref.name) ? ref.path.split(/[/\\]/).at(-2) : undefined;
   const extension = ref.name.includes(".") ? ref.name.slice(ref.name.lastIndexOf(".") + 1, ref.name.lastIndexOf(".") + 3).toUpperCase() : "";
   const badge = kind.label === "•" && extension ? extension : kind.label;
   return (
@@ -58,7 +62,7 @@ export function InlineCode({ value, onOpen, onMenu }: { value: string; onOpen?: 
       title={value}
     >
       <span className="file-chip-kind" style={{ color: `var(${kind.tone})` }} aria-hidden>{badge}</span>
-      <span className="file-chip-name">{ref.name}{ref.line ? <span className="file-chip-line">:{ref.line}</span> : null}</span>
+      <span className="file-chip-name">{folder && folder !== "." && folder !== ".." ? `${folder}/` : ""}{ref.name}{ref.line ? <span className="file-chip-line">:{ref.line}</span> : null}</span>
     </code>
   );
 }

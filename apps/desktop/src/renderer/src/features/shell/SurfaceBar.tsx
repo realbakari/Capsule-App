@@ -100,15 +100,14 @@ export function SurfaceBar() {
   );
 }
 
-/** Where this conversation runs, how full its context is, what changed, and what is running. */
+/** Where this conversation runs, what changed, and what is running. */
 function SessionDetails({ onReview, onClose, pickApp, gitMenu }: { onReview: () => void; onClose: () => void; pickApp: boolean; gitMenu?: GitMenu }) {
-  const { api, project, session, git, gitError, contextUsage, openTerminal, initializeGit, setNotice } = useWorkspace();
+  const { api, project, session, git, gitError, openTerminal, initializeGit, setNotice } = useWorkspace();
   const folder = session?.workingDirectory ?? project?.workingDirectory;
   const reveal = async () => {
     if (!folder) return;
     try { await api.openPath(folder); } catch (error) { setNotice(formatUserError(error)); }
   };
-  const percent = contextUsage ? Math.round(Math.max(0, Math.min(1, contextUsage.fraction)) * 100) : undefined;
   return (
     <div className="session-details-body">
       <section aria-label="Environment">
@@ -157,14 +156,6 @@ function SessionDetails({ onReview, onClose, pickApp, gitMenu }: { onReview: () 
               <GitBranchIcon size={14} /><span>Initialize Git in this folder</span>
             </button>
           ) : null}
-        </section>
-      )}
-      {percent === undefined ? null : (
-        <section className="session-details-line">
-          <h4>Context</h4>
-          <span className="session-details-meter" aria-label={`${percent}% of the context window used`}>
-            {percent}%<span className="session-details-bar"><i style={{ width: `${percent}%` }} /></span>
-          </span>
         </section>
       )}
       <ThreadDetailsRows />
