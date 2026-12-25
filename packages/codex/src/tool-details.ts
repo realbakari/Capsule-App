@@ -1,4 +1,4 @@
-import { readToolActivityDetails, type ToolActivityDetails } from "@capsule/shared";
+import { changeBetween, changeFromPatch, readToolActivityDetails, type ToolActivityDetails } from "@capsule/shared";
 import { object } from "./transport.js";
 
 /** Keep displayable operation facts; never stringify binary or opaque provider output. */
@@ -10,7 +10,14 @@ export function nativeToolDetails(item: Record<string, unknown>): ToolActivityDe
     const changes = item.changes.slice(0, 8).map(object);
     return readToolActivityDetails({
       locations: changes,
-      rawOutput: changes.flatMap((change) => typeof change.diff === "string" ? [change.diff.slice(0, 2049)] : []).join("\n"),
+      changes: changes.flatMap((change) => {
+        if (typeof change.path !== "string" || typeof change.diff !== "string") return [];
+        const kind = object(change.kind).type;
+        // A created or deleted file arrives as its whole text, a changed one as a patch.
+        if (kind === "add" && !/^@@ /mu.test(change.diff)) return [changeBetween(change.path, "", change.diff)];
+        if (kind === "delete" && !/^@@ /mu.test(change.diff)) return [{ ...changeBetween(change.path, change.diff, ""), status: "deleted" as const }];
+        return [changeFromPatch(change.path, change.diff, kind === "add" ? "added" : kind === "delete" ? "deleted" : undefined)];
+      }),
       payloadTruncated: item.changes.length > 8,
     });
   }

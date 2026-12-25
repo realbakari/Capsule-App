@@ -445,19 +445,26 @@ If the answer fails, the card shows the error and lets you retry.
 
 ## Read activity accurately
 
-While an agent works, the elapsed time appears above its updates. When
-the agent needs your answer, the request card replaces the timer. Check
-context usage in the ring beside Send. Once the turn ends, expand the time
+While an agent works, one line at the end of the conversation says what it is
+doing now and for how long. Click it for the step's details. When the agent needs
+your answer, the request card takes its place. Check context usage in the ring beside Send. Once the turn ends, expand the time
 row for progress and tool activity, including tools that finished after
 the reply. The row also counts the steps and any that failed, such as **Worked
 for 2m · 14 steps, 2 failed**. While the agent works, the row says when nothing
-has arrived for a minute or more, and names any helpers it has running. Hover over that row to see when the turn ended.
+has arrived for a minute or more, and names any helpers it has running. Hover over the finished row to see when the turn ended.
 
 Expand the activity row to see its steps and, when the project has a saved
 check or the turn has a result, **Verification**. Collapsing it preserves your
 check inputs.
 
-Between progress messages, expand a tool group, then a step, to inspect its
+Each step says what it was for, in the agent's own words when it gave them, or
+names the file, page or command. A step on its own is one row; several in a row
+fold into one, such as **Edited 3 files, ran 2 commands**. Steps that changed
+files show how many lines they added and removed. Open one to read the change,
+with line numbers and a link to the file. Changes made by a command, such as a
+formatter, are not counted on its step; **Review** has every change.
+
+Expand a tool group, then a step, to inspect its
 reported command, text output and files. **Copy command preview** and **Copy output
 preview** copy only the displayed text. Large previews are shortened and labelled.
 Reported files open in that turn's checkout; workspace file-access checks still

@@ -23,7 +23,9 @@ export interface TurnFacts {
 const LOOKING = /^\s*(?:rg|grep|ls|find|cat|head|tail|which|git (?:diff|status|log|show|grep)|test -|\[)/i;
 
 /** What the turn recorded, as facts to suggest from. */
-export function turnFacts({ reply, tools, tasks }: { reply?: string; tools: readonly ToolObservation[]; tasks: readonly RunTask[] }): TurnFacts {
+export function turnFacts({ reply, tools: observed, tasks }: { reply?: string; tools: readonly ToolObservation[]; tasks: readonly RunTask[] }): TurnFacts {
+  // What a person refused never ran, so it neither failed nor changed anything.
+  const tools = observed.filter((tool) => tool.status !== "denied");
   const failed = (tool: ToolObservation) => tool.status === "failed" || Boolean(tool.details?.exitCode);
   const commands = tools.filter((tool) => tool.command).map((tool) => {
     const input = tool.details?.input?.trim();

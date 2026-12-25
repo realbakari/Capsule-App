@@ -1,5 +1,5 @@
 import type { ChatMessage, ReasoningSummary, Run, RunEvent } from "@capsule/shared";
-import { readToolActivityDetails, type ToolActivityDetails, type ToolKind } from "@capsule/shared";
+import { readToolActivityDetails, reportsTarget, requestedTool, type ToolActivityDetails, type ToolKind } from "@capsule/shared";
 import { cleanActivityDetail } from "./activity";
 
 export type { ToolKind };
@@ -10,8 +10,40 @@ export interface ToolObservation {
   title: string;
   command: boolean;
   kind: ToolKind;
-  status: "running" | "waiting" | "completed" | "failed" | "reported";
+  status: "running" | "waiting" | "completed" | "failed" | "denied" | "reported";
   details?: ToolActivityDetails;
+  /** A person let this one run: once, or for the rest of the conversation. */
+  allowed?: "once" | "session";
+}
+
+/** Tools whose own name reads as code. */
+const PLAIN_TITLE: Record<string, string> = { WebSearch: "Search", WebFetch: "Fetch", NotebookEdit: "Edit", MultiEdit: "Edit", fileChange: "Edit", Grep: "Search for", Glob: "Find", TodoWrite: "Update the plan" };
+
+/** What a step is doing, and what it did. One that failed or was refused keeps the plain word: it did not happen. */
+const TENSES: Record<string, [doing: string, done: string]> = {
+  Read: ["Reading", "Read"], Edit: ["Editing", "Edited"], Write: ["Writing", "Wrote"], Search: ["Searching", "Searched"],
+  "Search for": ["Searching for", "Searched for"], Find: ["Looking for", "Looked for"], Fetch: ["Fetching", "Fetched"], "Update the plan": ["Updating the plan", "Updated the plan"],
+};
+
+/** Titles that only name the tool that ran a command. */
+const SHELL_TITLE = /^(?:bash|shell|terminal|execute|exec|run|command)$/iu;
+
+/** What a row says: what the agent said it was for, else the command itself, or the tool with the file, page or words it was given. */
+export function toolLabel({ title, details, status }: Pick<ToolObservation, "title" | "details"> & { status?: ToolObservation["status"] }): string {
+  if (details?.purpose) return details.purpose;
+  const given = details?.input?.split("\n").find((line) => line.trim())?.trim();
+  // Where it ran is the same for every step of a turn, so the row starts at what it did.
+  if (SHELL_TITLE.test(title)) return given?.replace(/^cd\s+(?:"[^"]*"|'[^']*'|\S+?)\s*(?:&&|;)\s*(?=\S)/u, "") ?? title;
+  const server = /^mcp__(.+?)__(.+)$/u.exec(title);
+  if (server) return `${server[1]!.replace(/_/gu, " ")}: ${server[2]!.replace(/[_-]+/gu, " ")}`;
+  // Any longer title already says what it is about.
+  if (!/^[\w-]+$/u.test(title)) return title;
+  const files = new Set(details?.changes?.map((change) => change.path) ?? details?.locations).size;
+  const subject = given ?? (files > 1 ? `${files} files` : (details?.changes?.[0]?.path ?? details?.locations?.[0])?.split(/[\\/]/u).findLast(Boolean));
+  const plain = PLAIN_TITLE[title] ?? title;
+  const tense = TENSES[plain];
+  const name = (status === "running" ? tense?.[0] : status === "completed" ? tense?.[1] : undefined) ?? plain;
+  return subject ? `${name} ${subject}` : name;
 }
 
 /**
@@ -58,7 +90,9 @@ function workNote(event: RunEvent, data: Record<string, unknown>, stream: string
   if (event.type === "approval.resolved" && typeof data.decision === "string") {
     const outcome = data.question === true ? "unanswered" : data.decision === "denied" ? "denied"
       : data.decision === "approved_session" ? "allowed-session" : "allowed";
-    return { ...base, kind: "decision", outcome, subject: text(data.action) ?? "Request", ...(text(data.target) ? { detail: text(data.target) } : {}) };
+    const target = text(data.target);
+    // "Denied: Allow Bash?" says two things at once; the tool's name is enough.
+    return { ...base, kind: "decision", outcome, subject: requestedTool(text(data.action) ?? "Request"), ...(target && reportsTarget({ target }) ? { detail: target } : {}) };
   }
   if (event.type === "question.answered" && Array.isArray(data.questions)) {
     const answers = data.questions.flatMap((row) => row && typeof row === "object" && typeof (row as { answer?: unknown }).answer === "string"
@@ -70,6 +104,9 @@ function workNote(event: RunEvent, data: Record<string, unknown>, stream: string
   }
   return undefined;
 }
+
+/** A person's answer to a request to act, as opposed to an answer to the agent's question. */
+const isAnswer = (note: WorkNote): note is Extract<WorkNote, { kind: "decision" }> => note.kind === "decision" && ["allowed", "allowed-session", "denied"].includes(note.outcome);
 
 /** "SQLite, with shot.png", or the files alone when they were the answer. */
 function answerWithFiles({ answer, files }: { answer: string; files?: unknown }): string {
@@ -83,6 +120,9 @@ const MAX_VISIBLE_TOOLS = 100;
 export function turnTranscript(messages: ChatMessage[], events: RunEvent[], run: Run, options?: { reasoning?: ReasoningSummary }) {
   const calls = new Map<string, ToolObservation>();
   const notes: WorkNote[] = [];
+  /* What a person answered, by the tool call it was for. An older record names only the request. */
+  const answers = new Map<string, { note: WorkNote; outcome: "once" | "session" | "denied" }>();
+  const requested = new Map<string, string>();
   const settled = SETTLED_STATUSES.includes(run.status) || Boolean(run.completedAt);
   for (const event of events) {
     if (event.runId !== run.id) continue;
@@ -92,6 +132,12 @@ export function turnTranscript(messages: ChatMessage[], events: RunEvent[], run:
     if (!/^(tool|command|patch)(?:[._-]|$)/u.test(stream)) {
       const note = workNote(event, data, stream, settled, options?.reasoning ?? "visible");
       if (note) notes.push(note);
+      const request = event.type === "approval.requested" ? data.approval as { id?: unknown; details?: { toolCallId?: unknown } } | undefined : undefined;
+      if (typeof request?.id === "string" && typeof request.details?.toolCallId === "string") requested.set(request.id, request.details.toolCallId);
+      if (note && isAnswer(note)) {
+        const call = typeof data.toolCallId === "string" ? data.toolCallId : requested.get(String(data.approvalId));
+        if (call) answers.set(call, { note, outcome: note.outcome === "denied" ? "denied" : note.outcome === "allowed-session" ? "session" : "once" });
+      }
       continue;
     }
     const callId = typeof data.toolCallId === "string" && data.toolCallId ? data.toolCallId : undefined;
@@ -120,11 +166,20 @@ export function turnTranscript(messages: ChatMessage[], events: RunEvent[], run:
     });
   }
   const partial = calls.size > MAX_VISIBLE_TOOLS || events.some((event) => event.runId === run.id && event.data?.earlierEvents);
-  const tools = [...calls.values()].slice(-MAX_VISIBLE_TOOLS);
+  const tools = [...calls.values()].slice(-MAX_VISIBLE_TOOLS).map((tool): ToolObservation => {
+    const outcome = answers.get(tool.id)?.outcome;
+    if (!outcome) return tool;
+    return outcome !== "denied" ? { ...tool, allowed: outcome } : tool.status === "completed" ? tool : { ...tool, status: "denied" };
+  });
+  /* The tool a request was for is listed already, so the answer is told there.
+     A refusal always shows somewhere; what was allowed is the ordinary case and
+     needs a row only from an agent that reports no tools. */
+  const told = new Set(tools.filter((tool) => tool.allowed || tool.status === "denied").map((tool) => answers.get(tool.id)!.note));
+  const shown = notes.filter((note) => !told.has(note) && !(isAnswer(note) && note.outcome !== "denied" && tools.length));
   const entries = [
     ...messages.map((message, order) => ({ kind: "message" as const, message, time: Date.parse(message.createdAt), order })),
     ...tools.map((tool, order) => ({ kind: "tool" as const, tool, time: Date.parse(tool.timestamp), order: messages.length + order })),
-    ...notes.map((note, order) => ({ kind: "note" as const, note, time: Date.parse(note.timestamp), order: messages.length + tools.length + order })),
+    ...shown.map((note, order) => ({ kind: "note" as const, note, time: Date.parse(note.timestamp), order: messages.length + tools.length + order })),
   ];
   // Legacy rows without timestamps stay in input order at the end. Mixing a
   // pairwise fallback with chronological order would make the sort unstable.
@@ -150,6 +205,7 @@ export function turnTranscript(messages: ChatMessage[], events: RunEvent[], run:
 
 export function toolObservationState(tool: ToolObservation, run: Run, stopping = false): string {
   if (tool.status === "failed") return "Failed";
+  if (tool.status === "denied") return "Denied";
   if (tool.status === "completed") return "Completed";
   if (run.status === "cancelled") return "Stopped";
   if (run.completedAt || ["completed", "failed", "blocked"].includes(run.status)) return "Completion not reported";
@@ -174,8 +230,8 @@ export function toolKindFrom(kind: unknown, title: string, command: boolean): To
   if (text.includes("todo") || /\bplan\b/.test(text)) return "todo";
   if (/^read\b|\bread_file\b|\bfileread\b/.test(text)) return "read";
   if (/\b(edit|write|patch|strreplace|apply_patch)\b/.test(text)) return "edit";
-  if (/\b(grep|glob|search|find)\b/.test(text)) return "search";
-  if (/\b(web|fetch|http|browse)\b/.test(text)) return "fetch";
+  if (/\b(grep|glob|search|find|websearch)\b/.test(text)) return "search";
+  if (/\b(web|fetch|webfetch|http|browse)\b/.test(text)) return "fetch";
   if (/\b(bash|shell|exec|command|terminal)\b/.test(text)) return "execute";
   if (/\bthink\b/.test(text)) return "think";
   if (/\b(delete|unlink)\b/.test(text)) return "delete";

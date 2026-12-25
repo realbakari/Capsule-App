@@ -291,6 +291,7 @@ export function FileDiff({
   headerActions,
   viewed = false,
   onViewedChange,
+  headless = false,
 }: {
   file: DiffFile;
   split: boolean;
@@ -308,9 +309,11 @@ export function FileDiff({
   viewed?: boolean;
   /** Shows a "Viewed" checkbox in the file's header row. */
   onViewedChange?: (viewed: boolean) => void;
+  /** Only the lines, for a place that already names the file and its counts. */
+  headless?: boolean;
 }) {
   const [localOpen, setOpen] = useState(defaultOpen);
-  const open = expanded ?? localOpen;
+  const open = headless || (expanded ?? localOpen);
   const label = STATUS_LABEL[file.status];
   const head = (
       <button
@@ -354,7 +357,7 @@ export function FileDiff({
   );
   return (
     <section className={`file-diff ${open ? "is-open" : ""}${viewed ? " is-viewed" : ""}`}>
-      {onViewedChange || headerActions ? (
+      {headless ? null : onViewedChange || headerActions ? (
         <div className="file-diff-head-row">
           {head}
           {headerActions ? <span className="file-diff-head-actions">{headerActions}</span> : null}

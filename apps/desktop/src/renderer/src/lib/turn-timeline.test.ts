@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ChatMessage, Run, RunEvent } from "@capsule/shared";
-import { turnTranscript, toolKindFrom, toolKindOrder, toolObservationState } from "./turn-timeline.js";
+import { turnFacts } from "./next-step.js";
+import { turnTranscript, toolKindFrom, toolKindOrder, toolObservationState, toolLabel } from "./turn-timeline.js";
 
 const run = { id: "run", status: "running" } as Run;
 const time = (second: number) => new Date(1_000_000 + second * 1000).toISOString();
@@ -116,6 +117,47 @@ describe("work log notes", () => {
       ["unanswered", "Question", undefined],
       ["answered", "main", "Which branch?: main"],
     ]);
+  });
+
+  it("folds what a person allowed into the tool it allowed, and leaves no row of its own", () => {
+    const ask = (id: string, second: number) => note(`ask-${id}`, second, "approval.requested", { approval: { id: `approval-${id}`, details: { toolCallId: id } } });
+    const allow = (id: string, second: number, more: Record<string, unknown> = {}) => note(`ok-${id}`, second, "approval.resolved", { approvalId: `approval-${id}`, decision: "approved_once", action: "Allow Bash?", ...more });
+    // The first is from an older record, which names the tool only in the request.
+    const events = [event("a", 1), ask("a", 2), allow("a", 3, { target: "Target not reported by the agent" }), event("b", 4), allow("b", 5, { toolCallId: "b", decision: "approved_session" }), event("c", 6), allow("gone", 7)];
+    const { rows } = turnTranscript([], events, run);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.kind === "activity" && rows[0].tools.map((tool) => [tool.id, tool.allowed])).toEqual([["a", "once"], ["b", "session"], ["c", undefined]]);
+  });
+
+  it("tells a refusal on the tool it was for, as refused and not failed", () => {
+    const denied = note("n", 2, "approval.resolved", { toolCallId: "a", decision: "denied", action: "Allow Bash?", target: "git push" });
+    const { rows } = turnTranscript([], [event("a", 1), denied, event("a", 3, "failed")], run);
+    expect(rows).toHaveLength(1);
+    const tool = rows[0]?.kind === "activity" ? rows[0].tools[0]! : undefined;
+    expect([tool?.status, toolObservationState(tool!, run), turnFacts({ tools: [tool!], tasks: [] }).lastCommand]).toEqual(["denied", "Denied", undefined]);
+  });
+
+  it("keeps a refusal as a row when its tool is not listed, with the command and not the question", () => {
+    const denied = note("n", 2, "approval.resolved", { toolCallId: "elsewhere", decision: "denied", action: "Allow Bash?", target: "git push" });
+    const unnamed = note("m", 3, "approval.resolved", { decision: "denied", action: "Allow Bash?", target: "Target not reported by the agent" });
+    expect(turnTranscript([], [event("a", 1), denied, unnamed], run).rows.slice(1)).toMatchObject([
+      { note: { outcome: "denied", subject: "Bash", detail: "git push" } }, { note: { outcome: "denied", subject: "Bash" } }]);
+  });
+
+  it("names a tool by what it was given", () => {
+    expect(toolLabel({ title: "Bash", details: { input: "\npnpm test\n--watch" } })).toBe("pnpm test");
+    expect(toolLabel({ title: "Bash" })).toBe("Bash");
+    expect(toolLabel({ title: "Bash", details: { input: "git status --short", purpose: "Check for uncommitted work" } })).toBe("Check for uncommitted work");
+    expect(toolLabel({ title: "Bash", details: { input: 'cd "/work/my app" && pnpm test' } })).toBe("pnpm test");
+    expect(toolLabel({ title: "Bash", details: { input: "cd /work/app" } })).toBe("cd /work/app");
+    const edit = { title: "Edit", details: { locations: ["/work/app/src/router.ts"] } };
+    expect((["running", "completed", "failed"] as const).map((status) => toolLabel({ ...edit, status }))).toEqual(["Editing router.ts", "Edited router.ts", "Edit router.ts"]);
+    expect(toolLabel({ title: "fileChange", status: "completed", details: { changes: [{ path: "a.ts", added: 1, removed: 0 }, { path: "b.ts", added: 2, removed: 1 }] } })).toBe("Edited 2 files");
+    expect(toolLabel({ title: "mcp__issue_tracker__create_issue" })).toBe("issue tracker: create issue");
+    expect(toolLabel({ title: "WebFetch", details: { input: "https://example.com/docs" } })).toBe("Fetch https://example.com/docs");
+    expect(toolLabel({ title: "Read", details: { locations: ["/work/app/src/router.ts"] } })).toBe("Read router.ts");
+    expect(toolLabel({ title: "Edit src/a.ts", details: { locations: ["src/a.ts"] } })).toBe("Edit src/a.ts");
+    expect([toolKindFrom(undefined, "WebFetch", false), toolKindFrom(undefined, "WebSearch", false)]).toEqual(["fetch", "search"]);
   });
 
   it("shows a compaction once, running until it reports its end", () => {

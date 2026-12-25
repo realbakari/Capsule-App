@@ -1,7 +1,7 @@
 import { formatFullStamp, formatStamp } from "../../lib/display-prefs";
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChatMessage, Run } from "@capsule/shared";
-import { openedRows } from "../../lib/opened";
+import { openedRows, useOpened } from "../../lib/opened";
 import { requestsFor, threadEnd, waitingBelow, type ThreadEnd } from "../../lib/thread-waiting";
 import { changedFiles } from "../../lib/discard";
 import { harnessDisplayName } from "../../lib/harness";
@@ -13,11 +13,12 @@ import { canReadAloud, readAloud, stopReading, useReading } from "../../lib/read
 import { dayBreaks, dayLabel } from "../../lib/day-dividers";
 import { delegatedTasks, type DelegatedTask } from "@capsule/shared";
 import { quietMinutes, workingAgents } from "../../lib/live-status";
-import { AlertTriangleIcon, ChevronDownIcon, DiffIcon, FileIcon, GoalIcon, HistoryIcon, SparkIcon, TerminalIcon, VolumeIcon, XIcon } from "../shell/icons";
+import { AlertTriangleIcon, ChevronDownIcon, ChevronRightIcon, DiffIcon, FileIcon, GoalIcon, HistoryIcon, SparkIcon, TerminalIcon, VolumeIcon, XIcon } from "../shell/icons";
 import { RunElapsed } from "./RunElapsed";
 import { ThreadFind } from "./ThreadFind";
 import type { FindMatch } from "./thread-find";
 import { PromptJump } from "./PromptJump";
+import { hasToolDetails, ToolBody, toolRowKey } from "./InlineActivity";
 import { TurnMinimap } from "./TurnMinimap";
 import { goalCommand, detectUsageLimit, formatResetTime, tasksFromRunEvents } from "@capsule/shared";
 import { useWorkspace } from "../../lib/workspace";
@@ -59,7 +60,7 @@ import { MessageBody } from "./MessageBody";
 import { MessageAttachments } from "./MessageAttachments";
 import { VirtualTurns } from "./VirtualTurns";
 import { CopyButton } from "./CopyButton";
-import { turnTranscript } from "../../lib/turn-timeline";
+import { toolLabel, toolObservationState, turnTranscript, type ToolObservation } from "../../lib/turn-timeline";
 import { TurnTranscript } from "./TurnTranscript";
 import { useBranching } from "./branching/use-branching";
 import { TurnMenu, type TurnAction } from "./branching/TurnMenu";
@@ -183,18 +184,23 @@ const FORCE_STOP = {
   none: { label: "Stop waiting", detail: "The Gateway runs this agent, so Capsule can't end it from here." },
 } as const;
 
-/** Keep a single clock above live work. The composer owns context usage. */
+/** One live line at the end of the work: what is happening now, and for how long. The composer owns context usage. */
 function TurnStatusLine({
   run,
   agentName,
   activity,
+  tool,
   stopping,
   lastEventAt,
   helpers = [],
+  onOpenFile,
 }: {
   run: Run;
   agentName: string;
   activity?: string;
+  /** The step under way, which opens here to show what it was given and has printed. */
+  tool?: ToolObservation;
+  onOpenFile?: (path: string) => void;
   stopping?: boolean;
   /** When this turn last reported anything. */
   lastEventAt?: string;
@@ -224,21 +230,27 @@ function TurnStatusLine({
   const quiet = run.status === "running" && !stopping && !asking ? quietMinutes(lastEventAt ?? run.createdAt, now) : undefined;
   const key = session?.id === run.sessionId ? session.openclawSessionKey : undefined;
   const force = FORCE_STOP[key?.startsWith("direct:") ? "direct" : key && session?.harnessId ? "gateway" : "none"];
-  const state = stuck ? force.detail : stopping ? "Stopping — waiting for the agent to finish its current step" : asking ? runActivityLabel(run, false, true) : `${runActivityLabel(run)} · ${activity?.trim() || `Waiting for ${agentName}`}`;
+  const [open, setOpen] = useOpened(tool && toolRowKey(run, tool), false);
+  const opens = Boolean(tool && !stopping && hasToolDetails(tool));
+  const label = stuck ? "Not responding to Stop" : stopping ? "Stopping" : asking || run.status === "approval_required" ? runActivityLabel(run, false, asking)
+    : tool ? toolLabel(tool) : activity?.trim() || `Waiting for ${agentName}`;
+  const line = <>
+    <span className="turn-status-pulse" aria-hidden />
+    <span className={stuck ? "turn-status-state turn-status-stuck" : "turn-status-state"} title={label}>{label}</span>
+    {run.createdAt && run.status !== "approval_required" && <RunElapsed startedAt={run.createdAt} />}
+  </>;
   return <>
     <div className="turn-status" role={stuck ? "alert" : undefined}>
-      <span className={stuck ? "turn-status-stuck" : undefined}>{stuck ? "Not responding to Stop" : stopping ? "Stopping" : run.status === "running" ? "Working" : runActivityLabel(run, false, asking)}
-        {run.createdAt && run.status !== "approval_required" && <> for <RunElapsed startedAt={run.createdAt} /></>}</span>
-      {(stuck || (!asking && run.status !== "approval_required")) && <>
-        <span className="turn-status-dot" aria-hidden>·</span>
-        <span className="turn-status-state" title={state}>{stuck ? force.detail : activity?.trim() || `Waiting for ${agentName}`}</span>
-        {quiet !== undefined && <><span className="turn-status-dot" aria-hidden>·</span><span>quiet for {quiet}m</span></>}
-      </>}
+      {opens ? <button type="button" className="turn-status-step" aria-expanded={open} onClick={() => setOpen((value) => !value)}>{line}<ChevronRightIcon size={12} className={open ? "open" : ""} aria-hidden /></button>
+        : <span className="turn-status-step">{line}</span>}
+      {stuck && <span className="turn-status-note">{force.detail}</span>}
+      {quiet !== undefined && <span className="turn-status-note">quiet for {quiet}m</span>}
       {stuck && <button type="button" className="chip" disabled={forcing}
         onClick={() => { setForcing(true); void forceStopRun(run.id).finally(() => setForcing(false)); }}>
         {forcing ? "Stopping…" : force.label}
       </button>}
     </div>
+    {opens && open && <ToolBody tool={tool!} root={run.workingDirectory} onOpenFile={onOpenFile} />}
     {helpers.length > 0 && !stopping && <ul className="turn-status-agents" aria-label={`${helpers.length} ${helpers.length === 1 ? "subagent" : "subagents"} working`}>
       {helpers.slice(0, 4).map((task) => <li key={task.id}><b>{task.role ?? "Subagent"}</b><span title={task.title}>{task.title === task.role ? "Working" : task.title}</span></li>)}
       {helpers.length > 4 && <li>{helpers.length - 4} more</li>}
@@ -582,6 +594,9 @@ export function Conversation() {
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [pendingApprovals, runs, session?.id]);
   // A pending card already explains the pause. Stop recovery must remain reachable.
   const showClock = activeRun && (stoppingRunIds?.includes(activeRun.id) || !threadRequests.some(request => request.runId === activeRun.id));
+  const currentTool = useMemo(() => activeRun && activeTurnId && !stoppingRunIds?.includes(activeRun.id)
+    ? transcripts.get(activeTurnId)?.rows.flatMap((row) => row.kind === "activity" ? row.tools : []).findLast((tool) => toolObservationState(tool, activeRun) === "Running")
+    : undefined, [activeRun, activeTurnId, stoppingRunIds, transcripts]);
   const inlineTools = !!activeTurnId && transcripts.get(activeTurnId)?.hasActivity;
   // The rows in the reply already show the turn's work, so live activity has one
   // place. Beside them this card keeps only what they cannot: the files, with
@@ -779,6 +794,7 @@ export function Conversation() {
                     rows={transcripts.get(turn.id)?.rows ?? turn.messages.map((message) => ({ kind: "message" as const, id: message.id, message }))}
                     run={transcripts.get(turn.id)?.run} partial={transcripts.get(turn.id)?.partial} plan={transcripts.get(turn.id)?.plan}
                     stopping={stoppingRunIds?.includes(transcripts.get(turn.id)?.run.id ?? "")}
+                    current={turn.id === activeTurnId && showClock ? currentTool?.id : undefined}
                     details={(() => {
                       const run = transcripts.get(turn.id)?.run;
                       return run && (run.status === "completed" || run.status === "cancelled") && <TurnVerification run={run} />;
@@ -792,12 +808,12 @@ export function Conversation() {
                           /* Rewinding or forking needs a settled conversation on this computer. */
                           onRewind={activeRun || api.isDesktop === false ? undefined : rewindFrom}
                           onTurnAction={branching.writable && !activeRun ? turnAction : undefined} />
-                        {turn.id === activeTurnId && message === turn.prompt && activeRun && showClock && <TurnStatusLine
-                          run={activeRun} agentName={harnessDisplayName(harnesses, session?.harnessId, "the agent")}
-                          activity={liveActivity} lastEventAt={lastEventAt} helpers={helpers} stopping={stoppingRunIds?.includes(activeRun.id)} />}
                     </>;
                     }}
                   </TurnTranscript>
+                    {turn.id === activeTurnId && activeRun && showClock && <TurnStatusLine
+                      run={activeRun} agentName={harnessDisplayName(harnesses, session?.harnessId, "the agent")} tool={currentTool} onOpenFile={openTurnFile}
+                      activity={liveActivity} lastEventAt={lastEventAt} helpers={helpers} stopping={stoppingRunIds?.includes(activeRun.id)} />}
                     {(turnOutcomes.get(turn.id) ?? []).map((run) => {
                       const answered = turn.messages.some((message) => message.role === "assistant");
                       /* What a turn did folds under its own "Worked for" row. */

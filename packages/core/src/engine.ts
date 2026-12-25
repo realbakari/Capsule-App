@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { checkRun } from "./run-verification.js";
 import { FolderActivity, foldersOverlap } from "./folder-activity.js";
 import type { VerificationResult } from "@capsule/shared";
+import { requestedTool, requestOperation, TARGET_NOT_REPORTED } from "@capsule/shared";
 import { localTimings, TextBudget, OUTPUT_LIMIT_ERROR, searchSessionTitles } from "@capsule/shared";
 import type { FollowUpOp, FollowUps, RunStatus } from "@capsule/shared";
 import type { ApplyResult, WorktreeApplyStatus } from "@capsule/shared";
@@ -4695,7 +4696,7 @@ export class CapsuleEngine {
     const approval: ApprovalRequest = {
       id: createId("approval"), runId: run.id, agentId: run.agentId,
       agentName: session?.harnessId ?? run.agentId, action: request.title,
-      target: asked?.length ? asked[0]!.question : request.details?.locations.join("\n") || "Target not reported by the agent",
+      target: asked?.length ? asked[0]!.question : request.details?.locations.join("\n") || TARGET_NOT_REPORTED,
       reason: note ?? (asked?.length ? "The agent is waiting for your answer." : "The agent is waiting for your approval."),
       details: request.details,
       status: "pending", createdAt: nowIso(),
@@ -5227,13 +5228,17 @@ export class CapsuleEngine {
 
   /** What a person decided on an approval card, kept in the turn's record beside the work it allowed. */
   private recordApprovalDecision(approval: ApprovalRequest): void {
-    const target = approval.target.replace(/\s+/gu, " ").trim().slice(0, 200);
+    const operation = requestOperation(approval);
+    const target = operation === approval.action ? "" : operation.replace(/\s+/gu, " ").trim().slice(0, 200);
     const asked = Boolean(approval.details?.questions?.length);
     const message = asked ? "Question not answered"
-      : approval.status === "denied" ? `Denied: ${approval.action}`
-        : approval.status === "approved_session" ? `Allowed for this conversation: ${approval.action}` : `Allowed: ${approval.action}`;
+      : approval.status === "denied" ? `Denied: ${requestedTool(approval.action)}`
+        : approval.status === "approved_session" ? `Allowed for this conversation: ${requestedTool(approval.action)}` : `Allowed: ${requestedTool(approval.action)}`;
     this.appendEvent(approval.runId, "approval.resolved", message, {
-      approvalId: approval.id, decision: approval.status, action: approval.action, ...(asked ? { question: true } : { target }),
+      approvalId: approval.id, decision: approval.status, action: approval.action,
+      // The tool it allowed, so the transcript shows the answer there and not as a row of its own.
+      ...(approval.details?.toolCallId ? { toolCallId: approval.details.toolCallId } : {}),
+      ...(asked ? { question: true } : target ? { target } : {}),
     });
   }
 

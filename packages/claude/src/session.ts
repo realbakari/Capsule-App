@@ -6,7 +6,7 @@ import path from "node:path";
 import { query, type Query, type ModelInfo, type SDKMessage, type SDKResultMessage, type SDKUserMessage, type CanUseTool, type PermissionResult, type PermissionMode } from "@anthropic-ai/claude-agent-sdk";
 import { spawnCommand, stopChild } from "@capsule/process";
 import { AgentAuthRequiredError, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
-import { readToolQuestions, toolAnswerPayload, type AgentQuestionAnswers, readPlanEntries, readReportedContextUsage, readReportedTurnUsage, readToolActivityDetails, type AcpModelCatalog, type AgentCapabilityReport, type AgentCommand, type AgentPromptBlock, type ReportedContextUsage } from "@capsule/shared";
+import { changeBetween, changeFromHunks, type ToolFileChange, readToolQuestions, toolAnswerPayload, type AgentQuestionAnswers, readPlanEntries, readReportedContextUsage, readReportedTurnUsage, readToolActivityDetails, type AcpModelCatalog, type AgentCapabilityReport, type AgentCommand, type AgentPromptBlock, type ReportedContextUsage } from "@capsule/shared";
 import { confirmsGoal, goalProgress, localReply, reportedGoal, savedOutcome, type ClaudeGoal } from "./goal.js";
 import { ClaudeInput } from "./input.js";
 import { isClaudeEffort, isClaudePermission, isClaudeTurnMode, MODE_CHOICES, permissionChoices, type ClaudeTurnMode } from "./configuration.js";
@@ -395,7 +395,7 @@ export class DirectClaudeSession implements DirectAgentSession {
         if (block.type === "tool_use") {
           if (this.tools.size < 256) this.tools.set(block.id, block.name);
           if (block.name === EXIT_PLAN) continue;
-          this.emitter.emit("tool", { toolCallId: block.id, title: block.name, status: "in_progress", details: readToolActivityDetails({ rawInput: block.input }) });
+          this.emitter.emit("tool", { toolCallId: block.id, title: block.name, status: "in_progress", details: readToolActivityDetails({ rawInput: block.input, locations: namedFiles(block.input) }) });
           if (block.name === "TodoWrite" && block.input && typeof block.input === "object" && "todos" in block.input) {
             const entries = readPlanEntries(block.input.todos); if (entries) this.emitter.emit("plan", { entries });
           }
@@ -403,12 +403,14 @@ export class DirectClaudeSession implements DirectAgentSession {
       }
       this.emitter.emit("message-end");
     } else if (message.type === "user" && Array.isArray(message.message.content)) {
+      // The structured result belongs to the message, so it can only be told apart when the message answers one call.
+      const written = message.message.content.filter((block) => block.type === "tool_result").length === 1 ? fileChanges(message.tool_use_result) : undefined;
       for (const block of message.message.content) if (block.type === "tool_result" && this.tools.get(block.tool_use_id) !== EXIT_PLAN) {
         const text = typeof block.content === "string" ? block.content : block.content?.filter((row) => row.type === "text").map((row) => row.text).join("\n");
         // A failed shell command's result opens with "Exit code N"; the status belongs on the row, not in the output.
         const exit = this.tools.get(block.tool_use_id) === "Bash" && block.is_error ? /^Exit code (\d+)\n?/u.exec(text ?? "") : null;
         const output = exit ? text!.slice(exit[0].length) : text;
-        this.emitter.emit("tool", { toolCallId: block.tool_use_id, title: this.tools.get(block.tool_use_id) ?? "Tool result", status: block.is_error ? "failed" : "completed", details: readToolActivityDetails({ rawOutput: output, ...(exit ? { exitCode: Number(exit[1]) } : {}) }) });
+        this.emitter.emit("tool", { toolCallId: block.tool_use_id, title: this.tools.get(block.tool_use_id) ?? "Tool result", status: block.is_error ? "failed" : "completed", details: readToolActivityDetails({ ...(written && !block.is_error ? { changes: written } : { rawOutput: output }), ...(exit ? { exitCode: Number(exit[1]) } : {}) }) });
       }
     } else if (message.type === "result") {
       const usage = message.usage;
@@ -537,6 +539,60 @@ export class DirectClaudeSession implements DirectAgentSession {
       if (!handled) cancel();
     });
   };
+}
+
+/** What an edit or a write did, from the structured result Claude attaches; its prose result only says that it worked. */
+function fileChanges(value: unknown): ToolFileChange[] | undefined {
+  const result = value && typeof value === "object" ? value as { filePath?: unknown; structuredPatch?: unknown; type?: unknown; content?: unknown; staged?: unknown } : {};
+  if (typeof result.filePath !== "string" || !Array.isArray(result.structuredPatch) || result.staged === true) return undefined;
+  if (result.type === "create" && typeof result.content === "string") return [changeBetween(result.filePath, "", result.content)];
+  return [changeFromHunks(result.filePath, result.structuredPatch)];
+}
+
+/** The messages Claude says this frame answers. */
+function echoedPrompts(message: SDKMessage): string[] {
+  if (message.type !== "result" && message.type !== "assistant" && message.type !== "stream_event") return [];
+  return message.user_message_uuids ?? (message.user_message_uuid ? [message.user_message_uuid] : []);
+}
+
+/** What each of Claude's own tools does. A tool from an MCP server is never one of these. */
+const REQUEST_KINDS: Readonly<Record<string, string>> = {
+  Bash: "execute", Edit: "edit", MultiEdit: "edit", Write: "edit", NotebookEdit: "edit", WebFetch: "fetch", WebSearch: "search",
+};
+
+/** The command or address in full. One too long to keep whole is left out rather than cut. */
+function exactOperation(name: string, input: Record<string, unknown>): { command?: string; url?: string } {
+  const whole = (value: unknown) => typeof value === "string" && value.length <= 4096 ? value : undefined;
+  if (name === "Bash") return { command: whole(input.command) };
+  return name === "WebFetch" ? { url: whole(input.url) } : {};
+}
+
+/** Claude's own settings, a hook or a safety check wants a person, or the command would leave the sandbox. */
+function mustAsk(input: Record<string, unknown>, options: Parameters<CanUseTool>[2]): boolean {
+  return Boolean(options.matchedAskRule || options.defaultToNo || input.dangerouslyDisableSandbox)
+    || /\b(?:rules?|hooks?|sensitive|safety|sandbox)\b/iu.test(options.decisionReason ?? "");
+}
+
+/** The field that says what a tool will do. */
+const SUBJECTS = ["command", "url", "query"] as const;
+
+/**
+ * What a request would do, as a person reads it: the command itself and not
+ * the object around it. Every other field Claude set is still shown under it,
+ * because one of them can change what is being allowed.
+ */
+export function readableInput(input: Record<string, unknown>): string {
+  const subject = SUBJECTS.find((key) => typeof input[key] === "string" && input[key].trim());
+  if (!subject) return JSON.stringify(input);
+  const rest = Object.entries(input).filter(([key, value]) => key !== subject && key !== "description" && value !== undefined && value !== false);
+  return [input[subject] as string, ...rest.map(([key, value]) => `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`)].join("\n");
+}
+
+/** The file a tool names, so its row can say which one. */
+function namedFiles(input: unknown): string[] {
+  if (!input || typeof input !== "object") return [];
+  const { file_path, notebook_path } = input as Record<string, unknown>;
+  return [file_path, notebook_path].filter((item): item is string => typeof item === "string");
 }
 
 function attachmentName(uri: string): string {

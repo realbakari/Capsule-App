@@ -229,7 +229,7 @@ interface SplitCommand {
 
 const HARMLESS_REDIRECT = /\d*>&\d+|\d*>\s*\/dev\/null|<\s*\/dev\/null/g;
 
-function splitCommand(command: string): SplitCommand {
+export function splitCommand(command: string): SplitCommand {
   const segments: string[] = [];
   let opaque = false;
   let current = "";
@@ -398,6 +398,12 @@ function commandOf(input: Record<string, unknown>, title: string): string | unde
       : title.replace(/^`+|`+$/g, "");
   const command = text.trim();
   return command && command.length <= MAX_COMMAND_LENGTH ? command : undefined;
+}
+
+/** The script inside `/bin/zsh -lc 'pnpm test'`, or the command as it is. A script whose quoting is not plain stays wrapped. */
+export function unwrapShell(command: string): string {
+  const wrapped = /^(?:\/[\w./-]+\/)?(?:ba|z)?sh -l?c (?:'([^']*)'|"([^"\\$`!]*)"|([\w./-]+))$/u.exec(command.trim());
+  return wrapped ? wrapped[1] ?? wrapped[2] ?? wrapped[3]! : command;
 }
 
 /** `["bash", "-lc", "pnpm test"]` is the script; any other argv is its words. */

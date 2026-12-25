@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { Run } from "@capsule/shared";
-import { InlineActivity } from "./InlineActivity";
+import { changeAsDiff, InlineActivity } from "./InlineActivity";
 import { setDisplayPrefs } from "../../lib/display-prefs";
 import type { ToolObservation } from "../../lib/turn-timeline";
 
@@ -42,15 +42,16 @@ describe("inline activity icons", () => {
     expect(html).toContain('data-state="Failed"');
   });
 
-  it("keeps the active tool visible after earlier categories and failures", () => {
-    const html = renderToStaticMarkup(createElement(InlineActivity, {
-      tools: [tool("read", "Read files"), tool("search", "Search files"), { ...tool("edit", "Patch files"), status: "failed" },
-        { ...tool("move", "Move module"), status: "running" }],
-      run: { ...run, status: "running" },
-    }));
+  it("leaves the step under way to the live line, and says a group is running when nothing else tells it", () => {
+    const tools: ToolObservation[] = [tool("read", "Read files"), tool("search", "Search files"), { ...tool("edit", "Patch files"), status: "failed" },
+        { ...tool("move", "Move module"), status: "running" }];
+    const draw = (current?: string) => renderToStaticMarkup(createElement(InlineActivity, { tools, current, run: { ...run, status: "running" } }));
+    const told = draw("Move module");
+    expect(told).toContain('data-state="Completed"');
+    expect(told).not.toContain('data-kind="move"');
+    const html = draw();
     expect(html).toContain('data-state="Running"');
     expect(html).toContain('data-kind="move"');
-    expect(html).toContain("Move module");
     expect(html).toContain("1 failed");
     expect(html).toContain(">+1</span>");
   });
@@ -62,7 +63,15 @@ describe("inline activity icons", () => {
     }));
     expect(html).toContain('data-state="Stopped"');
     expect(html).toContain('data-kind="switch_mode"');
-    expect(html).not.toContain("inline-activity-current");
+    expect(html).toContain("Change mode");
+  });
+
+  it("counts the lines a group changed, leaving out an edit that failed", () => {
+    const change = (added: number, removed: number) => ({ changes: [{ path: "/work/a.ts", added, removed }] });
+    const html = renderToStaticMarkup(createElement(InlineActivity, { run, tools: [
+      { ...tool("edit", "Edit"), id: "1", details: change(20, 1) }, { ...tool("edit", "Edit"), id: "2", details: change(5, 0) }, { ...tool("edit", "Edit"), id: "3", status: "failed", details: change(9, 9) }] }));
+    expect(html).toContain("25 added, 1 removed");
+    expect(changeAsDiff({ path: "/work/src/a.ts", added: 1, removed: 0, patch: ["@@ -0,0 +1,1 @@\n+", "one"] }, "/work/")).toMatchObject({ path: "src/a.ts", hunks: [{ lines: [{ text: "one" }] }] });
   });
 
   it("names a non-zero exit on a command row, and stays quiet about a zero", () => {

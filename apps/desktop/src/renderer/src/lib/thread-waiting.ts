@@ -26,13 +26,7 @@ export function waitingBelow(left: ThreadEnd | undefined, now: ThreadEnd): "New 
   return now.reply && now.reply !== left.reply ? "New reply" : undefined;
 }
 
-/** The agent sends this in place of a target it does not know. */
-export const reportsTarget = (approval: Pick<ApprovalRequest, "target">) => Boolean(approval.target.trim()) && approval.target !== "Target not reported by the agent";
-
-/** What a request would do: its command, page or files, in the agent's own words. */
-export function requestOperation({ details, action, target }: Pick<ApprovalRequest, "details" | "action" | "target">): string {
-  return details?.subject?.command || details?.subject?.url || details?.preview || (reportsTarget({ target }) && target) || details?.locations?.join("\n") || action;
-}
+export { reportsTarget, requestOperation } from "@capsule/shared";
 
 /** What a conversation has waited on longest, and how many more requests wait behind it. */
 export function waitingRequest(requests: readonly ApprovalRequest[]): { request: ApprovalRequest; question?: string; more: number } | undefined {

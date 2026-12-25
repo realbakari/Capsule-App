@@ -628,8 +628,10 @@ attachment validation still receives the original native path.
   without a reply folds its work the same way, and with no work to fold it is one
   line: "You stopped this turn." `RunSummary` "Turn details" stays as its own row
   for failed or blocked runs, and completed ones that left neither work nor reply. Live runs add details only when they have work beyond
-  inline tool rows. A waiting request replaces the live clock until
-  resolved, unless Stop needs to show recovery controls. `RunEventLog`
+  inline tool rows. The live line (`TurnStatusLine`) is the last row of the
+  running turn: a pulse, the current step's name and the turn's clock, opening to
+  that step's details. The step it names is left out of the rows above
+  (`current`). A waiting request replaces it until resolved, unless Stop needs to show recovery controls. `RunEventLog`
   ("What the agent reported") mounts only for a failed or blocked run; a turn
   that went fine has no event log in the transcript.
   Adjacent repeats with matching type, stream, truncation and text collapse
@@ -646,8 +648,8 @@ attachment validation still receives the original native path.
   `hidden`; it renders as a closed "Thought" row whose body mounts on open.
   `decision` from the engine's `approval.resolved` (only rows carrying
   `data.decision`; a runtime's own frame of that type is ignored) and
-  `question.answered`: "Allowed: <action> <target>", "Denied: …", "Not
-  answered", "Answered: <answer>". `compaction` from `compaction` events,
+  `question.answered`: "Denied: …", "Not answered", "Answered: <answer>". An
+  allowed request adds no row, since the step it allowed is already there. `compaction` from `compaction` events,
   consecutive frames merged; it renders as a `CompactionDivider` outside the
   Worked-for fold.
 - A tool step shows a red `exit N` for a non-zero `details.exitCode`. Output
@@ -1561,8 +1563,14 @@ it, one phrase per tool kind in the order the work happened: "Read 6 files,
 ran 2 commands (1 failed), edited 3 files". File kinds (read, edit, delete,
 move) count distinct reported paths, and a call with no path counts as one
 file. Other kinds count calls. Failures are counted per kind, never dropped.
-While the group is live its header carries a clock from the first tool's
-timestamp, and the current step shows beneath it. An expanded command shows
+A step on its own is drawn as itself, with no group around it. `toolLabel` names a
+step by its `purpose` (the agent's own description of a command or delegated
+task), else its command, else the tool with its file or words, in the tense of
+its status: "Editing", then "Edited". Steps carry `details.changes`
+(`tool-changes.ts`, bounded per step): the row and its group total the lines
+added and removed, and opening it draws each file with `FileDiff`. Files a shell
+command changed are not attributed to it, because agents do not report them. An
+expanded command shows
 its text behind a `$` prompt with a copy control, then its output. A user
 message's hover actions are Copy, **Edit from here** and the turn menu
 (`TurnMenu`, **Turn actions**), which holds **Continue in a new conversation**,

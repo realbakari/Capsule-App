@@ -1,5 +1,9 @@
+import { changeBetween, readToolChanges, type ToolFileChange } from "./tool-changes.js";
+
 /** Bounded display facts, not instructions to execute or permission to open files. */
 export interface ToolActivityDetails {
+  /** What the agent said this step is for, in its own words. A claim, so never shown in place of the command being approved. */
+  purpose?: string;
   input?: string;
   /** The output, or its first lines when it was too long to keep whole. */
   output?: string;
@@ -10,6 +14,8 @@ export interface ToolActivityDetails {
   /** A command's exit status, where the route reports one. */
   exitCode?: number;
   locations?: string[];
+  /** What the step did to each file it wrote. */
+  changes?: ToolFileChange[];
   truncated?: boolean;
 }
 
@@ -93,8 +99,15 @@ export function readToolActivityDetails(value: unknown): ToolActivityDetails {
   };
   const setOutput = (text: string) => Object.assign(details, splitToolOutput(text));
   const rawInput = tool.rawInput;
-  const command = saved.input ?? (typeof rawInput === "string" ? rawInput : record(rawInput).command);
-  if (typeof command === "string") details.input = clip(command);
+  const given = record(rawInput);
+  const input = [saved.input, rawInput, given.command, given.url, given.query, given.pattern].find((item) => typeof item === "string");
+  if (typeof input === "string") details.input = clip(input);
+  // Only beside a command or a subagent's brief: elsewhere a field of this name is part of the work itself.
+  const purpose = saved.purpose ?? (typeof given.command === "string" || typeof given.subagent_type === "string" ? given.description : undefined);
+  if (typeof purpose === "string") {
+    const line = sanitize(purpose.slice(0, 400)).replace(/\s+/gu, " ").trim();
+    if (line) details.purpose = line.length > 160 ? `${line.slice(0, 159)}…` : line;
+  }
 
   if (typeof saved.output === "string") {
     // Already split once; a saved head and tail are kept as they are.
@@ -139,6 +152,15 @@ export function readToolActivityDetails(value: unknown): ToolActivityDetails {
         /* eslint-disable-next-line no-control-regex -- Reject paths with display controls. */
         && !/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(path) ? [path] : [];
     });
+  }
+  // An agent on the protocol sends a file's text before and after, as content.
+  const written = !Array.isArray(tool.content) ? [] : tool.content.slice(0, 32).map(record)
+    .filter((block) => block.type === "diff" && typeof block.path === "string" && typeof block.newText === "string")
+    .map((block) => changeBetween(block.path as string, typeof block.oldText === "string" ? block.oldText : "", block.newText as string));
+  const read = readToolChanges(saved.changes ?? tool.changes ?? written, sanitize);
+  if (read) {
+    details.changes = read.changes;
+    if (read.more) details.truncated = true;
   }
   if (saved.truncated === true || tool.payloadTruncated === true) details.truncated = true;
   return details;

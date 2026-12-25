@@ -14,6 +14,8 @@ interface Props {
   rows: TranscriptRow[];
   run?: Run;
   stopping?: boolean;
+  /** The step the live line is telling, so it is not listed twice. */
+  current?: string;
   partial?: boolean;
   /** The run's last reported plan; shown once the turn has settled. */
   plan?: readonly RunTask[];
@@ -41,7 +43,7 @@ function workLabel(run: Run | undefined, elapsed: number): string {
  * prompt and the answer folds under one row: tool calls and the progress
  * notes the agent wrote along the way. Only the answer stays open.
  */
-export function TurnTranscript({ rows, run, stopping, partial, plan, details, onOpenFile, reveal, children }: Props) {
+export function TurnTranscript({ rows, run, stopping, current, partial, plan, details, onOpenFile, reveal, children }: Props) {
   const [expanded, setExpanded] = useOpened(run && SETTLED.includes(run.status) ? `turn:${run.id}` : undefined);
   // Once opened, the fold stays mounted while closed, so what was opened inside it stays open.
   const [visited, setVisited] = useState(expanded);
@@ -49,7 +51,7 @@ export function TurnTranscript({ rows, run, stopping, partial, plan, details, on
   const renderRow = (row: TranscriptRow) => <Fragment key={row.id}>{row.kind === "message"
     ? children(row.message)
     : row.kind === "note" ? <WorkNoteRow note={row.note} rowKey={`${run?.id ?? ""}:${row.id}`} />
-      : run && <InlineActivity tools={row.tools} run={run} stopping={stopping}
+      : run && <InlineActivity tools={row.tools} run={run} stopping={stopping} current={current}
         onOpenFile={onOpenFile ? (path) => onOpenFile(path, run.workingDirectory) : undefined} />}</Fragment>;
   const settled = !run || SETTLED.includes(run.status);
   const finalIndex = rows.reduce((last, row, index) => row.kind === "message" && row.message.role === "assistant" ? index : last, -1);
@@ -58,12 +60,13 @@ export function TurnTranscript({ rows, run, stopping, partial, plan, details, on
   const unanswered = finalIndex < 0 && (run?.status === "cancelled" || run?.status === "completed") && rows.slice(promptEnd).every((row) => row.kind !== "message");
   const between = unanswered ? rows.slice(promptEnd) : finalIndex < 0 ? [] : rows.slice(promptEnd, finalIndex);
   // A compaction changes what the agent remembers, so it stays in view rather than inside the fold.
-  const isCompaction = (row: TranscriptRow) => row.kind === "note" && row.note.kind === "compaction";
+  // Neither is a message the person sent along the way: what they said is never the agent's work.
+  const staysInView = (row: TranscriptRow) => row.kind === "message" ? row.message.role === "user" : row.kind === "note" && row.note.kind === "compaction";
   // Tools can settle after the final text arrives, particularly on Stop.
   // Keep those events in the same disclosure without burying a later prompt.
   const tail = rows.slice(finalIndex + 1);
   const foldTail = finalIndex >= 0 && tail.every(row => row.kind === "activity");
-  const work = between.filter((row) => !isCompaction(row));
+  const work = between.filter((row) => !staysInView(row));
   if (foldTail) work.push(...tail);
   if (reveal !== revealed) {
     setRevealed(reveal);
@@ -90,7 +93,7 @@ export function TurnTranscript({ rows, run, stopping, partial, plan, details, on
       </button>
       {visited && <div className="turn-work-body" hidden={!expanded}>{earlier}{work.map(renderRow)}{details}</div>}
     </section>
-    {between.filter(isCompaction).map(renderRow)}
+    {between.filter(staysInView).map(renderRow)}
     {finalIndex >= 0 && rows.slice(finalIndex, foldTail ? finalIndex + 1 : undefined).map(renderRow)}
   </>;
 }

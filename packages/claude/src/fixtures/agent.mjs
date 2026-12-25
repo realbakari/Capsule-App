@@ -135,6 +135,13 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     } else if (scenario === "question") {
       request = randomUUID();
       send({ type: "control_request", request_id: request, request: { subtype: "can_use_tool", tool_name: "AskUserQuestion", input: { questions: [{ question: "Which layout?", header: "Layout", options: [{ label: "Grid" }], multiSelect: false }] }, tool_use_id: "ask" } });
+    } else if (scenario === "edit") {
+      send({ type: "assistant", session_id: sessionId, parent_tool_use_id: null, uuid: randomUUID(), message: { id: "tool-call", role: "assistant", model,
+        content: [{ type: "tool_use", id: "edit", name: "Edit", input: { file_path: "/work/a.ts", old_string: "one", new_string: "two" } }] } });
+      send({ type: "user", session_id: sessionId, parent_tool_use_id: null, uuid: randomUUID(), tool_use_result: { filePath: "/work/a.ts", oldString: "one", newString: "two",
+        structuredPatch: [{ oldStart: 3, oldLines: 2, newStart: 3, newLines: 2, lines: [" same", "-one", "+two"] }] },
+      message: { role: "user", content: [{ type: "tool_result", tool_use_id: "edit", content: "The file /work/a.ts has been updated." }] } });
+      finish();
     } else if (scenario === "work") {
       send({ type: "assistant", session_id: sessionId, parent_tool_use_id: null, uuid: randomUUID(), message: { id: "tool-call", role: "assistant", model,
         content: [{ type: "tool_use", id: "bash", name: "Bash", input: { command: "pnpm build" } }] } });
