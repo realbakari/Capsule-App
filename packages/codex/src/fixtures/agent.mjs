@@ -127,6 +127,9 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     }
     respond();
     if (scenario === "early") acknowledge();
+  } else if (method === "turn/steer") {
+    if (params.expectedTurnId !== turnId || scenario !== "wait") throw new Error("The message named another turn");
+    reply(id, { turnId }); notify("item/agentMessage/delta", { itemId: "answer", delta: `Read: ${params.input[0].text}` }); finish("completed");
   } else if (method === "turn/interrupt") {
     reply(id, {});
     if (scenario === "goal-active") goal.interrupted = params.turnId;

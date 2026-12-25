@@ -1562,7 +1562,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     if (!sessionId) return;
     let current = true;
     const unsubscribe = api.on("state", (payload) => {
-      const event = payload as { command?: string; sessionId?: string; followUps?: FollowUps };
+      const event = payload as { command?: string; sessionId?: string; followUps?: FollowUps; messageIds?: string[] };
+      if (event.command === "messages-removed" && event.sessionId === sessionId && event.messageIds) {
+        const removed = new Set(event.messageIds);
+        setMessages((current) => current.filter((message) => !removed.has(message.id)));
+      }
       if (event.command === "follow-ups-updated" && event.sessionId === sessionId && event.followUps) setFollowUps(event.followUps);
     });
     void (async () => {
@@ -1697,7 +1701,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
        * instead, quietly: for them that is the expected path, not a failure.
        */
       const steerable = (followUp ?? settings?.followUpBehavior) === "steer" && Boolean(agent) && Boolean(activeRun)
-        && !command && filesToSend.length === 0 && !promptSkill
+        && !command && !content.startsWith("/") && filesToSend.length === 0 && !promptSkill
         && canSteerTurn({ harness: agent, session, status: harnessStatuses[threadId], desktop: api.isDesktop !== false });
       // Clear first and hold the key, so a second Enter cannot send the same text twice.
       submissions.current.add(guardKey);

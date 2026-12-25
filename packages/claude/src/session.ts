@@ -35,6 +35,8 @@ type Turn = {
   clears?: boolean;
   /** The session this turn began in, when Claude has moved to another since. */
   movedFrom?: string;
+  /** Messages sent into this turn, by the id Claude echoes once it has read one. */
+  steers?: Map<string, { text: string; read: boolean }>;
   /** The goal this turn lasts as long as. */
   goal?: ClaudeGoal;
   /** Claude confirmed the goal, so it holds it until it is met or taken back. */
@@ -231,6 +233,31 @@ export class DirectClaudeSession implements DirectAgentSession {
   }
 
   /**
+   * A message for the turn under way. Claude reads it at its next step. One
+   * that is a command of its own, or comes while a goal decides how long the
+   * turn lasts, is refused so that it waits its turn instead.
+   */
+  async steer(text: string): Promise<void> {
+    const turn = this.turn;
+    if (!turn || this.closed || !this.nativeId || turn.cancelling || turn.planned || turn.clears || turn.goal || text.startsWith("/")) throw new Error("Claude cannot take this message during its turn.");
+    const uuid = randomUUID();
+    this.input.push({ type: "user", uuid, session_id: this.nativeId, parent_tool_use_id: null, priority: "next", origin: { kind: "human" }, message: { role: "user", content: text } });
+    (turn.steers ??= new Map()).set(uuid, { text, read: false });
+  }
+
+  /** Stop means stop: what Claude has not read yet is withdrawn and handed back, never run afterwards. */
+  private async interrupt(connection: Query, turn: Turn): Promise<void> {
+    // The SDK takes this option and Claude documents it; only the declared signature lacks it. An older Claude ignores it.
+    const stop = connection.interrupt.bind(connection) as (options: { cancelQueued: boolean }) => ReturnType<Query["interrupt"]>;
+    const receipt = await this.control(stop({ cancelQueued: true }));
+    await this.control(turn.finished);
+    const unread = [...turn.steers ?? []].filter(([, steer]) => !steer.read);
+    if (unread.length) this.emitter.emit("unread", { texts: unread.map(([, steer]) => steer.text) });
+    // It would still answer one of them as a turn of its own. The next message resumes the conversation.
+    if (unread.some(([uuid]) => receipt?.still_queued.includes(uuid))) await this.close();
+  }
+
+  /**
    * Claude keeps a goal until it is met, so a stopped one would come back to
    * life with the next message. Capsule takes it back when its turn ends.
    */
@@ -275,7 +302,7 @@ export class DirectClaudeSession implements DirectAgentSession {
     const turn = this.turn;
     if (!turn || !this.connection) return;
     turn.cancelling = true; this.cancelApprovals();
-    try { await this.control(this.connection.interrupt()); await this.control(turn.finished); }
+    try { await this.interrupt(this.connection, turn); }
     catch (error) { await this.close(); throw error; }
   }
   close(): Promise<void> {
@@ -367,6 +394,7 @@ export class DirectClaudeSession implements DirectAgentSession {
        this.wakeDetail = message.summary || undefined; return; }
     if ("parent_tool_use_id" in message && message.parent_tool_use_id) return;
     if (message.type === "result" && this.foreignResult(message)) return;
+    if (this.turn?.steers) for (const uuid of echoedPrompts(message)) { const steer = this.turn.steers.get(uuid); if (steer) steer.read = true; }
     const starts = (message.type === "stream_event" && message.event.type === "message_start") || message.type === "assistant";
     const turn = this.turn ?? (starts ? this.wake() : undefined);
     if (!turn) return;
@@ -421,6 +449,10 @@ export class DirectClaudeSession implements DirectAgentSession {
       const changed = context && JSON.stringify(context) !== JSON.stringify(this.context);
       if (changed) this.context = context;
       this.emitter.emit("usage", { turn: reported, ...(changed ? { context } : {}) });
+      // A message that came as the turn was ending: Claude goes straight on to it, and so does this turn.
+      if (!turn.cancelling && message.subtype === "success" && !message.is_error && message.queued_turn_count && [...turn.steers?.values() ?? []].some((steer) => !steer.read)) {
+        this.emitter.emit("message-end"); this.streamed.clear(); this.streamId = undefined; return;
+      }
       const conclude = () => {
         if (this.turn !== turn) return;
         if (turn.cancelling) this.finish(undefined, "cancelled");
@@ -477,8 +509,8 @@ export class DirectClaudeSession implements DirectAgentSession {
     if (message.origin?.kind === "task-notification" && message.num_turns === 0 && message.subtype === "success" && !message.is_error && !message.result) return true;
     const turn = this.turn;
     if (!turn || turn.wake) return false;
-    const echoed = message.user_message_uuids ?? (message.user_message_uuid ? [message.user_message_uuid] : []);
-    if (echoed.length) return !echoed.includes(turn.uuid);
+    const echoed = echoedPrompts(message);
+    if (echoed.length) return !echoed.some((uuid) => uuid === turn.uuid || turn.steers?.has(uuid));
     return message.origin !== undefined && message.origin.kind !== "human";
   }
 

@@ -328,3 +328,22 @@ it("keeps what a direct agent had said when Capsule stops without warning, exact
   expect(f.messages()).toEqual(["Checking files.", "Half an answer."]);
   expect(f.engine.getRun(f.run.id)?.result).toBe("Checking files.\n\nHalf an answer.");
 });
+
+it("shows a message sent into the turn, and queues it again when the turn stops before it is read", async () => {
+  const f = await fixture();
+  const host = f.internal.direct as unknown as { sessions: Map<string, DirectAcpSession & { steer?: (text: string) => Promise<void> }>; emitter: { emit(name: string, payload: unknown): void } };
+  const session = host.sessions.get(f.thread.openclawSessionKey!)!;
+  f.internal.repos.updateSession({ ...f.engine.listSessions().find((item) => item.id === f.thread.id)!, harnessId: "grok", harnessState: "running" });
+  await expect(f.engine.steerHarness(f.thread.id, "Also the tests")).rejects.toThrow("cannot take a message during its turn");
+  expect(f.messages()).toEqual([]);
+  const taken: string[] = [];
+  vi.spyOn(session, "running", "get").mockReturnValue(true);
+  session.steer = async (text) => { taken.push(text); };
+  await f.engine.steerHarness(f.thread.id, "Also the tests");
+  await f.engine.steerHarness(f.thread.id, "And the docs");
+  expect([taken, f.messages()]).toEqual([["Also the tests", "And the docs"], ["Also the tests", "And the docs"]]);
+  host.emitter.emit("activity", { type: "unread", sessionKey: f.thread.openclawSessionKey, texts: ["And the docs"] });
+  expect(f.messages()).toEqual(["Also the tests"]);
+  expect(f.engine.getFollowUps(f.thread.id)).toMatchObject({ queue: [{ content: "And the docs" }], held: expect.stringContaining("stopped") });
+  f.resolve({ stopReason: "cancelled" }); await f.sending;
+});

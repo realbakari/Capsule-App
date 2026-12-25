@@ -2111,7 +2111,7 @@ installed.", "isn't signed in.", "can't start."); the preset's diagnostic
 session bypasses the spawn preflight.
 Direct readiness does not require Gateway/acpx. Harnesses and the composer use
 the same route decision. Engine admission and renderer submission guards refuse
-overlapping turns. Steer is shown only for active Gateway turns, never merely
+overlapping turns. Steer is shown only for an active turn on a route that supports it, never merely
 while a send is awaiting acknowledgement. Send-and-new-thread advances only on
 acceptance; read/refresh failure after acceptance cannot recreate the sent draft.
 A first message selects the thread it creates as soon as `createSession`
@@ -2123,8 +2123,8 @@ dropped the turn's first frames. A rejected first message goes back into that
 thread's empty composer, or to Stash if the composer is in use. During a turn,
 `send()` holds the submission key and clears the composer before awaiting, so a
 repeated Enter cannot steer or queue twice; it steers only when
-`canSteerTurn` (lib/harness.ts, shared with `QueuedPrompts`) allows, so Direct
-mode and paired devices queue without a notice, and `continueToNew` opens a new
+`canSteerTurn` (lib/harness.ts, shared with `QueuedPrompts`) allows, so agents
+that cannot steer and paired devices queue without a notice, and `continueToNew` opens a new
 thread after the message is queued or steered. A Stop the agent does not
 confirm shows a toast whose **Close agent** calls `closeHarness`.
 Direct permissions become persisted approvals with approve-once/deny callbacks;
@@ -3811,7 +3811,7 @@ memoized components through `lib/display-prefs.ts`, which the workspace sets
 during render; the transcript is keyed on the first two so a change redraws it.
 `confirmDelete` gates conversation deletion only (projects always confirm);
 `confirmArchive` adds a confirm before archiving. `followUpBehavior: "steer"`
-sends text-only follow-ups during a run through `steerHarness` and falls back
+sends text-only follow-ups during a run through `steerHarness`, is the default, and falls back
 to the queue when the route refuses. Whitespace-insensitive diffs and worktree
 cleanup beyond deleting a conversation are not built.
 

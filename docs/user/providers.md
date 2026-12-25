@@ -173,8 +173,8 @@ conversation identities or install packages automatically.
 The native route supports replies, images, text files, tool activity, plans,
 questions, model and reasoning selection, and once-only command/file approvals.
 It starts conservatively with read-only sandboxing and user-reviewed approvals.
-PDFs and other binary files cannot be attached in this route, and a running turn
-cannot be steered. Unsupported interactions report an error instead of silently
+PDFs and other binary files cannot be attached in this route. A message sent
+during a turn joins it. Unsupported interactions report an error instead of silently
 waiting.
 
 ### Local Claude Code
@@ -266,7 +266,8 @@ settings** for direct sessions), and its raw diagnostics. Selectors and switches
 agent, and wait for its acknowledgement. Model choices require a reported model
 selector. Capsule's permission profiles are not automatically mapped to the
 agent's own policy controls; read the setting description before changing it.
-Direct Steer remains unavailable. Unsupported changes show an error. The live working
+Steering a running turn is available for Claude Code and Codex; other direct
+agents take the message after the turn. Unsupported changes show an error. The live working
 folder cannot change: close the agent and start a thread in the desired folder.
 
 After a restart or an ended process, sending another message restores a direct

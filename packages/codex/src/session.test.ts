@@ -310,3 +310,13 @@ it("says so when this Codex keeps no goals, and still takes ordinary messages", 
   await session.clearGoal();
   expect(await session.prompt("Hello")).toEqual({ stopReason: "end_turn" });
 });
+
+it("puts a message into the turn under way, and refuses one when none is running", async () => {
+  const session = create("wait"); await session.start();
+  const said: string[] = []; session.on("text", (chunk) => { if (!chunk.thought) said.push(chunk.text); });
+  await expect(session.steer("Too early")).rejects.toThrow("during its turn");
+  const turn = session.prompt("Work");
+  await session.steer("Also the tests");
+  expect(await turn).toEqual({ stopReason: "end_turn" });
+  expect(said.join("")).toBe("Read: Also the tests");
+});

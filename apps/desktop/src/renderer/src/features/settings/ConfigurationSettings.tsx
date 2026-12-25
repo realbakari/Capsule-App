@@ -267,12 +267,12 @@ export function ChatCard({ settings, onPatch }: SectionProps) {
       </SettingRow>
       <SettingRow
         label="Follow-ups" setting="followUpBehavior"
-        hint="What a message sent while the agent works does. Messages with attachments or skills always queue."
+        hint="What a message sent while the agent works does. Agents that cannot take one mid-turn, and messages with attachments or skills, always wait."
       >
         <Choice
           label="Follow-ups"
           value={settings.followUpBehavior}
-          options={[{ id: "queue", label: "Queue for after the turn" }, { id: "steer", label: "Steer the running turn" }]}
+          options={[{ id: "steer", label: "Join the running turn" }, { id: "queue", label: "Wait for the turn to end" }]}
           onChange={(followUpBehavior) => onPatch({ followUpBehavior })}
         />
       </SettingRow>

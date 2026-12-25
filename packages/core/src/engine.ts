@@ -4517,6 +4517,7 @@ export class CapsuleEngine {
         return;
       }
       if (payload.type === "wake") { this.recordWake(session, payload.wake); return; }
+      if (payload.type === "unread") { if (session) this.returnUnread(session.id, payload.texts); return; }
       const run = session && this.repos.findReplyRun(session.id);
       if (!run) { if (payload.type === "permission") payload.request.cancel(); return; }
       if (payload.type === "usage") {
@@ -4639,6 +4640,18 @@ export class CapsuleEngine {
       (result) => { const outcome = turnOutcome(result?.stopReason); return settle(outcome.status, outcome.error); },
       (error: unknown) => settle("failed", error instanceof Error ? error.message : String(error)),
     ).catch((error: unknown) => this.log(`Could not record the agent's own turn: ${String(error)}`));
+  }
+
+  /** Sent into a turn that was stopped before the agent read them: back to the queue, and out of the conversation they never reached. */
+  private returnUnread(sessionId: string, texts: readonly string[]): void {
+    this.followUps.returnUnread(sessionId, texts);
+    const sent = this.repos.listMessages(sessionId).filter((message) => message.kind === "steer").reverse();
+    const removed = texts.flatMap((text) => {
+      const at = sent.findIndex((message) => message.content === text);
+      return at < 0 ? [] : [sent.splice(at, 1)[0]!.id];
+    });
+    for (const id of removed) this.repos.deleteMessage(id);
+    this.events.emit("state", { command: "messages-removed", sessionId, messageIds: removed });
   }
 
   private rememberUserApproval(toolCallId: string): void {

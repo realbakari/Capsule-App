@@ -576,10 +576,13 @@ On a phone or tablet, Return starts a new line and the send button sends; the
 keyboard's Return key is labelled accordingly.
 
 **Settings › General › Follow-ups** decides what sending during a running turn
-does: queue it for after the turn (the default), or steer the running turn
-where the agent supports it. Attachments, skills and commands always queue.
-So does every message to a Direct-mode agent and from a paired device, which
-cannot steer; that is quiet, not an error. If an agent that could steer
+does. **Join the running turn** (the default) steers it where the agent supports
+that; **Wait for the turn to end** queues the message. A steered message joins the conversation at once,
+and the agent reads it at its next step. Claude Code and Codex take one on this
+computer; so do agents on a Gateway. Attachments, skills and commands always
+queue. So does every message to an agent that cannot be steered and from a
+paired device; that is quiet, not an error. If you stop the turn before the
+agent has read a message, it goes back to the queue. If an agent that could steer
 refuses, the message is queued and a note says it will send when the turn
 ends. The composer clears as soon as you send, so pressing Enter twice does
 not queue or steer the same text twice.
@@ -603,8 +606,8 @@ stop the turn, and neither does holding Esc down, so dismissing twice in a row
 never cancels work by accident. `⌘.` stops the turn from anywhere.
 
 One turn runs in a thread at a time, but you do not have to wait to send the
-next message. A prompt sent while a turn is running joins a queue above the
-composer and goes out, in order, as soon as the thread is free. Each queued
+next message. A prompt that does not go into the running turn joins a queue above
+the composer and goes out, in order, as soon as the thread is free. Each queued
 follow-up can be edited, moved up or down when there is more than one, removed, or, on routes that can
 steer, sent into the running turn with **Steer** (a message with files or a
 skill waits for its turn instead). Editing opens the message in the composer

@@ -301,6 +301,14 @@ export class DirectCodexSession implements DirectAgentSession {
     });
   }
 
+  /** A message for the turn under way. Codex refuses it by name when that turn has just ended, and it waits its turn instead. */
+  async steer(text: string): Promise<void> {
+    const turn = this.turn;
+    await turn?.starting;
+    if (!turn || this.turn !== turn || !turn.id || turn.cancelling || turn.goal) throw new Error("Codex cannot take this message during its turn.");
+    await this.transport.request("turn/steer", { threadId: this.threadId, expectedTurnId: turn.id, input: [{ type: "text", text, text_elements: [] }] });
+  }
+
   async cancel(): Promise<void> {
     const turn = this.turn;
     if (!turn || turn.cancelling) return;

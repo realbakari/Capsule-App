@@ -28,6 +28,7 @@ describe("capability-aware controls", () => {
     expect(direct.model.state).toBe("unavailable");
     expect(direct.tuning.state).toBe("unavailable");
     expect(direct.steer.detail).toContain("follow-up");
+    expect(harnessCapabilities({ harness, session: { ...session, openclawSessionKey: `direct:claude:${preset.id}:1` } }).steer.state).toBe("available");
     expect(direct.browser.state).toBe("limited");
     const gateway = harnessCapabilities({ harness: { ...harness, runtimeRoute: "direct" }, session: { ...session, openclawSessionKey: "agent:test:acp:1" } });
     expect(gateway.route).toBe("openclaw");

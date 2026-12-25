@@ -74,6 +74,8 @@ export interface DirectAcpEvents {
   wake: (payload: { finished: Promise<{ stopReason?: string }>; detail?: string }) => void;
   /** The agent summarised its own context to keep going. ACP has no such update, so only native transports emit it. */
   compaction: (payload: { trigger: "auto" | "manual"; tokensBefore?: number }) => void;
+  /** Messages sent into a turn that was stopped before the agent read them. They were withdrawn, never run. */
+  unread: (payload: { texts: readonly string[] }) => void;
   /** How the agent's goal stands now. Only agents that keep one emit it. */
   goal: (payload: ReportedGoal) => void;
   /** The process ended. */

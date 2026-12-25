@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, expect, it, vi } from "vitest";
-import { DirectClaudeSession } from "./session.js";
+import { DirectClaudeSession, readableInput } from "./session.js";
 
 const fixture = fileURLToPath(new URL("./fixtures/agent.mjs", import.meta.url));
 afterEach(() => { vi.unstubAllEnvs(); });
@@ -374,5 +374,77 @@ it("keeps the agent when something that listens to it fails", async () => {
     expect(await f.session.prompt("Work")).toEqual({ stopReason: "end_turn" });
     expect(f.session.running).toBe(true);
     expect(await f.session.prompt("Again")).toEqual({ stopReason: "end_turn" });
+  } finally { await f.cleanup(); }
+});
+
+it("shows the command a request would run, and anything that changes what it may do", async () => {
+  const f = setup("approval");
+  try {
+    const asked: Array<{ details?: { preview?: string; toolCallId?: string } }> = [];
+    f.session.on("permission", (request) => { asked.push(request); request.allow(); });
+    await f.session.start();
+    await f.session.prompt("Work");
+    expect(asked[0]?.details).toMatchObject({ toolCallId: "tool", preview: "pwd", kind: "execute", command: "pwd", insists: false });
+  } finally { await f.cleanup(); }
+  expect(readableInput({ command: "rm -rf build", description: "Clean up", run_in_background: false, dangerouslyDisableSandbox: true })).toBe("rm -rf build\ndangerouslyDisableSandbox: true");
+  expect(readableInput({ url: "https://example.com", prompt: "Summarize" })).toBe("https://example.com\nprompt: Summarize");
+  expect(readableInput({ file_path: "a.ts", content: "x" })).toBe('{"file_path":"a.ts","content":"x"}');
+});
+
+it("puts a message into the turn under way, and ends the turn once Claude has read both", async () => {
+  const f = setup("steer");
+  try {
+    await expect(f.session.steer("Too early")).rejects.toThrow("during its turn");
+    await f.session.start();
+    const turn = f.session.prompt("Work");
+    await vi.waitFor(() => expect(f.wire()).toContain('"content":"Work"'));
+    await expect(f.session.steer("/compact")).rejects.toThrow("during its turn");
+    await f.session.steer("Also the tests");
+    expect(await turn).toEqual({ stopReason: "end_turn" });
+    expect(f.wire()).toContain('"priority":"next"');
+    await expect(f.session.steer("Too late")).rejects.toThrow("during its turn");
+  } finally { await f.cleanup(); }
+});
+
+it("keeps the turn open for a message that arrived as it was ending", async () => {
+  const f = setup("steer-late");
+  try {
+    await f.session.start();
+    const turn = f.session.prompt("Work");
+    await vi.waitFor(() => expect(f.wire()).toContain('"content":"Work"'));
+    await f.session.steer("One more thing");
+    expect(await turn).toEqual({ stopReason: "end_turn" });
+    expect(f.output.join("")).toBe("Late answer");
+  } finally { await f.cleanup(); }
+});
+
+it.each([["steer-stop", true], ["steer-stuck", false]] as const)("hands back what Claude had not read when the turn is stopped (%s)", async (scenario, running) => {
+  const f = setup(scenario);
+  try {
+    const unread: string[] = [];
+    f.session.on("unread", ({ texts }) => unread.push(...texts));
+    await f.session.start();
+    const turn = f.session.prompt("Work");
+    await vi.waitFor(() => expect(f.wire()).toContain('"content":"Work"'));
+    await f.session.steer("Also the tests");
+    await vi.waitFor(() => expect(f.wire()).toContain("Also the tests"));
+    await f.session.cancel();
+    expect(await turn).toEqual({ stopReason: "cancelled" });
+    expect(unread).toEqual(["Also the tests"]);
+    expect(f.wire()).toContain('"cancel_queued":true');
+    // Claude that would still run it is closed, so it never does.
+    expect(f.session.running).toBe(running);
+  } finally { await f.cleanup(); }
+});
+
+it("keeps what an edit changed, in place of the sentence that says it worked", async () => {
+  const f = setup("edit");
+  try {
+    const seen: Array<{ status?: string; details?: unknown }> = [];
+    f.session.on("tool", (tool) => seen.push(tool));
+    await f.session.start();
+    await f.session.prompt("Work");
+    expect(seen.at(-1)).toMatchObject({ toolCallId: "edit", status: "completed" });
+    expect(seen.at(-1)?.details).toEqual({ changes: [{ path: "/work/a.ts", added: 1, removed: 1, patch: ["@@ -3,2 +3,2 @@\n same\n-one\n+two"] }] });
   } finally { await f.cleanup(); }
 });
