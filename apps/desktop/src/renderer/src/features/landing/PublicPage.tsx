@@ -62,16 +62,16 @@ function About() {
 function Updates() {
   return <div className="site-changelog">
     <article className="site-release">
-      <aside><span className="site-release-version">{RELEASE}</span><time dateTime={RELEASE_DATE}>December 24, 2026</time></aside>
+      <aside><span className="site-release-version">{RELEASE}</span><time dateTime={RELEASE_DATE}>December 25, 2026</time></aside>
       <div>
-        <h2>Side chats, goals, and pull request reviews</h2>
+        <h2>Clearer steps, fewer approvals, and follow-ups that land</h2>
         <ul>
-          <li>Ask a quick question beside a conversation while the agent keeps working.</li>
-          <li>Set a goal, and Claude Code or Codex works until it is met. Stop pauses it.</li>
-          <li>Answer an agent’s question with a screenshot or a file.</li>
-          <li>Comment on lines of a pull request and post them to GitHub as one review.</li>
-          <li>Have a commit message or a pull request description drafted, then edit it before you send it.</li>
-          <li>See charts and mockups inside replies.</li>
+          <li>See what each step was for and the lines it changed, with one live line for the current step.</li>
+          <li>Let Auto run everyday commands in the conversation’s folder. It still asks about the rest.</li>
+          <li>Send a message while Claude Code or Codex works on your computer. The agent reads it at its next step.</li>
+          <li>Use your permission rules with Claude Code, Codex, and Muse, including in worktrees.</li>
+          <li>Answer an agent’s open question from the message box.</li>
+          <li>Scroll back through open turns, and open sent images full size.</li>
         </ul>
         <p className="site-fine">Your projects, conversations, and settings carry over when you update. The macOS app is signed and notarized. The Windows preview is unsigned.</p>
         <div className="site-release-links"><a className="site-text-link" href={RELEASE_URL}>Full release notes and checksums<Arrow external /></a><a className="site-text-link" href="/docs/updating">Updating Capsule<Arrow /></a></div>
