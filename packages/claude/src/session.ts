@@ -6,7 +6,7 @@ import path from "node:path";
 import { query, type Query, type ModelInfo, type SDKMessage, type SDKResultMessage, type SDKUserMessage, type CanUseTool, type PermissionResult, type PermissionMode } from "@anthropic-ai/claude-agent-sdk";
 import { spawnCommand, stopChild } from "@capsule/process";
 import { AgentAuthRequiredError, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
-import { changeBetween, changeFromHunks, type ToolFileChange, readToolQuestions, toolAnswerPayload, type AgentQuestionAnswers, readPlanEntries, readReportedContextUsage, readReportedTurnUsage, readToolActivityDetails, type AcpModelCatalog, type AgentCapabilityReport, type AgentCommand, type AgentPromptBlock, type ReportedContextUsage } from "@capsule/shared";
+import { changeBetween, changeFromHunks, permissionSubject, type PermissionSubject, type ToolFileChange, readToolQuestions, toolAnswerPayload, type AgentQuestionAnswers, readPlanEntries, readReportedContextUsage, readReportedTurnUsage, readToolActivityDetails, type AcpModelCatalog, type AgentCapabilityReport, type AgentCommand, type AgentPromptBlock, type ReportedContextUsage } from "@capsule/shared";
 import { confirmsGoal, goalProgress, localReply, reportedGoal, savedOutcome, type ClaudeGoal } from "./goal.js";
 import { ClaudeInput } from "./input.js";
 import { isClaudeEffort, isClaudePermission, isClaudeTurnMode, MODE_CHOICES, permissionChoices, type ClaudeTurnMode } from "./configuration.js";
@@ -565,7 +565,7 @@ export class DirectClaudeSession implements DirectAgentSession {
       }
       const preview = readableInput(input);
       const handled = this.emitter.emit("permission", { title: options.title ?? `Allow ${name}?`, canApproveOnce: true, settled,
-        details: { toolCallId: options.toolUseID, kind: REQUEST_KINDS[name] ?? "other", locations: [...new Set([...(options.blockedPath ? [options.blockedPath] : []), ...namedFiles(input)])], ...exactOperation(name, input), insists: mustAsk(input, options), preview: preview.slice(0, 8000), truncated: preview.length > 8000, canApproveOnce: true },
+        details: { toolCallId: options.toolUseID, kind: REQUEST_KINDS[name] ?? "other", locations: [...new Set([...(options.blockedPath ? [options.blockedPath] : []), ...namedFiles(input)])], ...exactOperation(name, input), subject: ruleSubject(name, input, options.blockedPath), insists: mustAsk(input, options), preview: preview.slice(0, 8000), truncated: preview.length > 8000, canApproveOnce: true },
         allow: () => answer(true), deny: () => answer(false), cancel,
       });
       if (!handled) cancel();
@@ -591,6 +591,12 @@ function echoedPrompts(message: SDKMessage): string[] {
 const REQUEST_KINDS: Readonly<Record<string, string>> = {
   Bash: "execute", Edit: "edit", MultiEdit: "edit", Write: "edit", NotebookEdit: "edit", WebFetch: "fetch", WebSearch: "search",
 };
+
+/** The request as permission rules read it. Looking at files asks a person like any other request, but a rule can name it. */
+const RULE_KINDS: Readonly<Record<string, string>> = { ...REQUEST_KINDS, Read: "read", NotebookRead: "read", Glob: "search", Grep: "search", LS: "search" };
+function ruleSubject(name: string, input: Record<string, unknown>, blockedPath: string | undefined): PermissionSubject {
+  return permissionSubject({ kind: RULE_KINDS[name], title: name, rawInput: input, locations: blockedPath ? [blockedPath] : [] });
+}
 
 /** The command or address in full. One too long to keep whole is left out rather than cut. */
 function exactOperation(name: string, input: Record<string, unknown>): { command?: string; url?: string } {

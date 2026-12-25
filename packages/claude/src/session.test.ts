@@ -384,7 +384,7 @@ it("shows the command a request would run, and anything that changes what it may
     f.session.on("permission", (request) => { asked.push(request); request.allow(); });
     await f.session.start();
     await f.session.prompt("Work");
-    expect(asked[0]?.details).toMatchObject({ toolCallId: "tool", preview: "pwd", kind: "execute", command: "pwd", insists: false });
+    expect(asked[0]?.details).toMatchObject({ toolCallId: "tool", preview: "pwd", kind: "execute", command: "pwd", insists: false, subject: { kind: "execute", title: "Bash", command: "pwd", paths: [] } });
   } finally { await f.cleanup(); }
   expect(readableInput({ command: "rm -rf build", description: "Clean up", run_in_background: false, dangerouslyDisableSandbox: true })).toBe("rm -rf build\ndangerouslyDisableSandbox: true");
   expect(readableInput({ url: "https://example.com", prompt: "Summarize" })).toBe("https://example.com\nprompt: Summarize");

@@ -51,6 +51,9 @@ describe("everyday commands", () => {
     expect(unwrapShell("/bin/zsh -lc 'pnpm test'")).toBe("pnpm test");
     expect(unwrapShell('bash -c "ls src"')).toBe("ls src");
     expect(unwrapShell("/bin/zsh -lc ls")).toBe("ls");
+    expect(unwrapShell(String.raw`/bin/bash -lc "rm -rf \"old build\" && echo it's"`)).toBe(`rm -rf "old build" && echo it's`);
+    expect(unwrapShell(`zsh -lc 'echo it'"'"'s'`)).toBe("echo it's");
+    for (const kept of ['bash -c "rm $x"', "bash -c 'ls' extra", "bash -c 'ls", "python -c 'x'", "bash -c ls;rm"]) expect(unwrapShell(kept)).toBe(kept);
     for (const wrapped of [`bash -c "ls $(rm x)"`, "bash -c 'ls' ; rm x", "bash -c 'a' 'b'", "bash x.sh"]) expect(isEverydayCommand(unwrapShell(wrapped), root)).toBe(false);
   });
 });

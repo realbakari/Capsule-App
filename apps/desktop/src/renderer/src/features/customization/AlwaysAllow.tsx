@@ -15,7 +15,8 @@ export function useWiderAnswers({ approval, projectId, direct }: {
   const project = config?.project?.projectId === projectId ? config?.project : undefined;
   const projectReason = !projectId || !project ? "Open this project to save a rule for it."
     : !project.trusted ? "Trust this project first." : undefined;
-  const offerRules = Boolean(rule) && approval.details?.canApproveOnce !== false;
+  // A rule cannot answer a request that only a person may, so saving one would change nothing.
+  const offerRules = Boolean(rule) && !approval.details?.insists && approval.details?.canApproveOnce !== false;
   const canSave = offerRules && !config?.safeMode;
 
   const items: ActionMenuItem[] = [

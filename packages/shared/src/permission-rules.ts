@@ -400,10 +400,38 @@ function commandOf(input: Record<string, unknown>, title: string): string | unde
   return command && command.length <= MAX_COMMAND_LENGTH ? command : undefined;
 }
 
-/** The script inside `/bin/zsh -lc 'pnpm test'`, or the command as it is. A script whose quoting is not plain stays wrapped. */
+/** The script inside `/bin/zsh -lc 'pnpm test'`, or the command as it is. One the outer shell would change first stays wrapped. */
 export function unwrapShell(command: string): string {
-  const wrapped = /^(?:\/[\w./-]+\/)?(?:ba|z)?sh -l?c (?:'([^']*)'|"([^"\\$`!]*)"|([\w./-]+))$/u.exec(command.trim());
-  return wrapped ? wrapped[1] ?? wrapped[2] ?? wrapped[3]! : command;
+  const words = literalWords(command.trim());
+  return words?.length === 3 && /^(?:\/[\w./-]+\/)?(?:ba|z)?sh$/u.test(words[0]!) && /^-l?c$/u.test(words[1]!) && words[2] ? words[2] : command;
+}
+
+/** The words of one simple command, with their quotes taken off, or undefined when a shell would do more than split it. */
+function literalWords(text: string): string[] | undefined {
+  const words: string[] = [];
+  let word: string | undefined;
+  let quote: string | undefined;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (quote === "'") {
+      if (ch === "'") quote = undefined; else word += ch;
+    } else if (quote) {
+      if (ch === '"') quote = undefined;
+      else if (ch === "$" || ch === "`") return undefined;
+      else if (ch === "\\" && /[$`"\\]/u.test(text[i + 1] ?? "")) word += text[++i]!;
+      else word += ch;
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+      word ??= "";
+    } else if (ch === " " || ch === "\t") {
+      if (word !== undefined) words.push(word);
+      word = undefined;
+    } else if (/[\w./:=@%+,-]/u.test(ch)) word = (word ?? "") + ch;
+    else return undefined;
+  }
+  if (quote) return undefined;
+  if (word !== undefined) words.push(word);
+  return words;
 }
 
 /** `["bash", "-lc", "pnpm test"]` is the script; any other argv is its words. */

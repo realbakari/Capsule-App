@@ -1,6 +1,8 @@
+import path from "node:path";
 import {
   decidePermission,
   describeDecision,
+  type PermissionDecision,
   type EffectiveExtendedConfig,
   type PermissionSubject,
   type SourcedPermissionRule,
@@ -26,6 +28,10 @@ export interface RequestContext {
   root: string;
   /** The project whose files hold hooks; absent for a thread without a folder. */
   projectRoot?: string;
+  /** The conversation's own copy of the project, when it works in one. Its files are also read as the project's. */
+  worktree?: string;
+  /** Only a person may allow this one, whatever an allow rule or a hook says. */
+  personOnly?: boolean;
   home: string;
   /** The file system ignores case, so deny and ask path rules do too. */
   caseInsensitivePaths: boolean;
@@ -38,6 +44,26 @@ export function sourcedRules(permissions: EffectiveExtendedConfig["permissions"]
     permissions[list].map((entry) => ({ list, rule: entry.value, source: entry.source.path ?? entry.source.scope })));
 }
 
+const STRICTEST = ["deny", "ask", "allow", "none"] as const;
+const first = (rulings: readonly PermissionDecision[], order: readonly PermissionDecision["decision"][]) =>
+  rulings.reduce((best, next) => order.indexOf(next.decision) < order.indexOf(best.decision) ? next : best);
+
+/** One ruling for a request: any part can deny it or put it to the person, and every part has to be allowed. */
+function rule(parts: readonly PermissionSubject[], config: EffectiveExtendedConfig, context: RequestContext): PermissionDecision {
+  const rules = sourcedRules(config.permissions).filter(({ list }) => list !== "allow" || !context.personOnly);
+  const each = parts.map((part) => first(
+    // Rules are written for the project's folder, and a worktree is a copy of it somewhere else.
+    [part, ...(context.worktree ? [{ ...part, paths: part.paths.map((file) => inProject(file, context)) }] : [])]
+      .map((read) => decidePermission(rules, read, context)), STRICTEST));
+  return first(each, ["deny", "ask", "none", "allow"]);
+}
+
+function inProject(file: string, { root, worktree }: RequestContext): string {
+  if (file.startsWith("~")) return file;
+  const relative = path.relative(worktree!, path.resolve(worktree!, file));
+  return relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative) ? file : path.join(root, relative);
+}
+
 /**
  * Deny and allow rules answer at once. An ask rule, or no rule, passes the
  * request to hooks; a hook may deny it, and may allow it only when no ask
@@ -46,16 +72,14 @@ export function sourcedRules(permissions: EffectiveExtendedConfig["permissions"]
  * looks at reaches the person without waiting a tick.
  */
 export function decideRequest(
-  subject: PermissionSubject,
+  request: PermissionSubject | readonly PermissionSubject[],
   config: EffectiveExtendedConfig,
   hooks: HookRunner,
   context: RequestContext,
 ): PermissionAnswer | Promise<PermissionAnswer> {
-  const ruling = decidePermission(sourcedRules(config.permissions), subject, {
-    root: context.root,
-    home: context.home,
-    caseInsensitivePaths: context.caseInsensitivePaths,
-  });
+  const parts = "kind" in request ? [request] : request;
+  const subject: PermissionSubject = { ...parts[0]!, paths: [...new Set(parts.flatMap((part) => part.paths))] };
+  const ruling = rule(parts, config, context);
   if (ruling.decision === "deny" || ruling.decision === "allow") {
     return { decision: ruling.decision, audit: describeDecision(ruling, context.home) };
   }
@@ -76,7 +100,7 @@ export function decideRequest(
     const verdict = permissionVerdict(results, (source) => hooks.mayAllow(source));
     if (!verdict) return asked;
     const where = `a PermissionRequest hook in ${hookSource(verdict.source, context.home)}`;
-    if (verdict.decision === "ask" || (verdict.decision === "allow" && asked.audit)) {
+    if (verdict.decision === "ask" || (verdict.decision === "allow" && (asked.audit || context.personOnly))) {
       return { ...asked, ...(verdict.reason ? { note: `${verdict.reason.replace(/\.?$/, ".")} (${where})` } : {}) };
     }
     const verb = verdict.decision === "deny" ? "Denied" : "Allowed";

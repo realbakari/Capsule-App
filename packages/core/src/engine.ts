@@ -4561,7 +4561,8 @@ export class CapsuleEngine {
       };
       const subject = request.details?.subject;
       if (!subject) { apply({ decision: "ask", undecided: true }, false); return; }
-      const decision = this.decidePermissionRequest(session, run, subject, "direct");
+      const decision = this.decidePermissionRequest(session, run, request.details?.parts ?? subject, "direct",
+        request.canApproveOnce === false || request.details?.insists === true);
       if (decision instanceof Promise) void decision.then((settled) => apply(settled, true));
       else apply(decision, false);
       // An approval that could not be recorded can never be answered, so the agent is not left waiting on it.
@@ -4770,11 +4771,15 @@ export class CapsuleEngine {
    * is written to the run's work log; "ask" leaves it to the person.
    * Synchronous unless a hook runs.
    */
-  private decidePermissionRequest(session: Session, run: Run, subject: PermissionSubject, route: "direct" | "gateway"): Settled | Promise<Settled> {
+  private decidePermissionRequest(session: Session, run: Run, asked: PermissionSubject | readonly PermissionSubject[], route: "direct" | "gateway", personOnly = false): Settled | Promise<Settled> {
     const project = this.requireProject(session.projectId);
-    const answer = decideRequest(subject, this.config.extended(project.workingDirectory), this.hooks, {
+    const subject = "kind" in asked ? asked : asked[0]!;
+    const folder = this.workingDirectoryFor(project, session.id);
+    const answer = decideRequest(asked, this.config.extended(project.workingDirectory), this.hooks, {
       root: project.workingDirectory ?? homedir(),
       ...(project.workingDirectory ? { projectRoot: project.workingDirectory } : {}),
+      ...(project.workingDirectory && folder && folder !== project.workingDirectory ? { worktree: folder } : {}),
+      personOnly,
       home: homedir(),
       caseInsensitivePaths: process.platform === "darwin" || process.platform === "win32",
       payload: { ...this.hookPayload(session, project), route },

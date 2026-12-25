@@ -3,7 +3,7 @@ import path from "node:path";
 import { AgentBusyError, MAX_FRAME_BYTES, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
 import { readRequestQuestions, requestAnswerPayload, type AgentQuestionAnswers, type ReportedGoal } from "@capsule/shared";
 import type { AcpModelCatalog, AgentCapabilityReport, AgentPromptBlock, ReportedContextUsage } from "@capsule/shared";
-import { readReportedTurnUsage, readPlanEntries, unwrapShell } from "@capsule/shared";
+import { readReportedTurnUsage, readPlanEntries, permissionSubject, unwrapShell, type PermissionSubject } from "@capsule/shared";
 import { CodexRequestError, CodexTransport, object } from "./transport.js";
 import { GOALS_UNSUPPORTED, goalsUnsupported, readGoal } from "./goal.js";
 import { nativeToolDetails } from "./tool-details.js";
@@ -12,12 +12,23 @@ import { modeOption, permissionOption, PLAN_TURN_PERMISSIONS, readModelSettings,
 
 const text = (value: unknown): string | undefined => typeof value === "string" ? value : undefined;
 const id = (value: unknown) => typeof value === "string" && value.length > 0 && value.length <= 4096 ? value : undefined;
+type FileChanges = { paths: string[]; deleted: string[] };
 /** Every file a proposed change touches, or none when one of them cannot be read, so the request is never judged on part of it. */
-function readFileChanges(value: unknown): { paths: string[]; deletes: boolean } {
+function readFileChanges(value: unknown): FileChanges {
   const changes = Array.isArray(value) ? value.map(object) : [];
   const paths = changes.flatMap((change) => [change.path, object(change.kind).move_path ?? change.path]);
-  if (!paths.length || paths.length > 512 || !paths.every((item): item is string => typeof item === "string" && item.length > 0)) return { paths: [], deletes: false };
-  return { paths: [...new Set(paths)], deletes: changes.some((change) => change.kind === "delete" || object(change.kind).type === "delete") };
+  if (!paths.length || paths.length > 512 || !paths.every((item): item is string => typeof item === "string" && item.length > 0)) return { paths: [], deleted: [] };
+  const deleted = changes.filter((change) => change.kind === "delete" || object(change.kind).type === "delete").map((change) => change.path as string);
+  return { paths: [...new Set(paths)], deleted: [...new Set(deleted)] };
+}
+
+/** File changes as permission rules read them. Deleting comes first, and the files only written stay a separate edit. */
+function changeSubjects(title: string, { paths, deleted }: FileChanges = { paths: [], deleted: [] }): PermissionSubject[] {
+  const written = paths.filter((file) => !deleted.includes(file));
+  return [
+    ...(deleted.length ? [permissionSubject({ kind: "delete", title, locations: deleted })] : []),
+    ...(written.length || !deleted.length ? [permissionSubject({ kind: "edit", title, locations: written })] : []),
+  ];
 }
 
 type Turn = { id?: string; resolve(value: { stopReason?: string }): void; reject(error: Error): void; starting: Promise<unknown>; finished: Promise<void>; settle(): void; cancelling: boolean; early: Record<string, unknown>[]; earlyBytes: number; goal?: GoalTurn };
@@ -42,7 +53,7 @@ export class DirectCodexSession implements DirectAgentSession {
   private approvals = new Map<string | number, () => void>();
   private streamed = new Set<string>();
   private filePreviews = new Map<string, string>();
-  private fileChanges = new Map<string, { paths: string[]; deletes: boolean }>();
+  private fileChanges = new Map<string, FileChanges>();
   private selectedModel?: string;
   private modelSettings = new Map<string, ModelSettings>();
   private effort?: string;
@@ -458,10 +469,13 @@ export class DirectCodexSession implements DirectAgentSession {
     const files = method === "item/fileChange/requestApproval";
     const changes = files && itemId ? this.fileChanges.get(itemId) : undefined;
     const cwd = typeof params.cwd === "string" ? [params.cwd] : [];
-    this.emitter.emit("permission", { title: files ? "Allow proposed file changes?" : "Allow this command?", canApproveOnce, settled,
-      details: { toolCallId: id(params.itemId), kind: !files ? "execute" : changes?.deletes ? "delete" : "edit", locations: files ? changes?.paths ?? [] : cwd,
-        ...(!files && typeof params.command === "string" && params.command.length <= 4096 ? { command: unwrapShell(params.command) } : {}),
-        insists: Boolean(params.networkApprovalContext || params.additionalPermissions || params.grantRoot), preview: preview.slice(0, 8000), truncated: preview.length > 8000, canApproveOnce },
+    const title = files ? "Allow proposed file changes?" : "Allow this command?";
+    const command = !files && typeof params.command === "string" && params.command.length <= 4096 ? unwrapShell(params.command) : undefined;
+    const parts = files ? changeSubjects(title, changes) : [permissionSubject({ kind: "execute", title, rawInput: { command: command ?? "" } })];
+    this.emitter.emit("permission", { title, canApproveOnce, settled,
+      details: { toolCallId: id(params.itemId), kind: !files ? "execute" : changes?.deleted.length ? "delete" : "edit", locations: files ? changes?.paths ?? [] : cwd,
+        ...(command !== undefined ? { command } : {}), subject: parts[0]!, ...(parts.length > 1 ? { parts } : {}),
+        insists: Boolean(params.networkApprovalContext || params.additionalPermissions || params.grantRoot || (files && !changes?.paths.length)), preview: preview.slice(0, 8000), truncated: preview.length > 8000, canApproveOnce },
       allow: () => answer(canApproveOnce ? "accept" : "decline"), deny: () => answer("decline"), cancel: () => answer("cancel") });
   }
 

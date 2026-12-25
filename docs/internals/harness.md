@@ -712,6 +712,13 @@ unasked. It lists what is known to be everyday work inside the workspace and
 asks about everything else, including anything it cannot parse with certainty,
 so a gap in the list costs a question rather than a silent run.
 
+Rules and `PermissionRequest` hooks answer before the preset, on every route
+(`decideRequest`). Each connection says what it asks for as a
+`PermissionSubject`; without one, no rule applies. `details.parts` lists the
+kinds when one request has several: any part can deny, all must be allowed.
+`insists`, or no allow-once option, leaves allowing to a person, though a deny
+rule still answers. In a worktree, paths are also read as the project's.
+
 Direct mode never switches the agent's own mode to match a preset. Plan mode
 owns that option and restores the user's Act value; a second writer would fight
 it. The matching mode is named in the menu so a person can line the two up in

@@ -129,11 +129,12 @@ it("names the exact command, or every file a change touches, for the person or p
     await session.prompt("Work");
     return details;
   };
-  expect(await ask("approval")).toMatchObject({ kind: "execute", command: "pwd", insists: false });
+  expect(await ask("approval")).toMatchObject({ kind: "execute", command: "pwd", insists: false, subject: { kind: "execute", command: "pwd" } });
   expect(await ask("beyond-approval")).toMatchObject({ kind: "execute", insists: true });
   const unnamed = await ask("file-approval");
-  expect([unnamed?.kind, unnamed?.locations, unnamed?.command]).toEqual(["edit", [], undefined]);
-  expect(await ask("file-change-approval")).toMatchObject({ kind: "delete", locations: ["src/a.ts", "src/b.ts", "src/old.ts"] });
+  expect([unnamed?.kind, unnamed?.locations, unnamed?.command, unnamed?.insists]).toEqual(["edit", [], undefined, true]);
+  expect(await ask("file-change-approval")).toMatchObject({ kind: "delete", locations: ["src/a.ts", "src/b.ts", "src/old.ts"],
+    parts: [{ kind: "delete", paths: ["src/old.ts"] }, { kind: "edit", paths: ["src/a.ts", "src/b.ts"] }] });
 });
 
 it("declines approvals and fails closed when no UI handles them", async () => {

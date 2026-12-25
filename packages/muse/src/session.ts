@@ -3,11 +3,21 @@ import path from "node:path";
 import { realpath } from "node:fs/promises";
 import { checkServedFingerprint, type Connection } from "@muse-code/sdk";
 import { AgentTimeoutError, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
-import { readReportedTurnUsage, readMuseSubscriptionUsage, type ProviderSubscriptionUsage, type AgentCapabilityReport, type AgentPromptBlock, type AcpModelCatalog } from "@capsule/shared";
+import { permissionSubject, unwrapShell, type PermissionSubject, readReportedTurnUsage, readMuseSubscriptionUsage, type ProviderSubscriptionUsage, type AgentCapabilityReport, type AgentPromptBlock, type AcpModelCatalog } from "@capsule/shared";
 import { approvalChoices, identifier, label, museInput, object, readModels, type MuseModel } from "./protocol.js";
 import { openMuseTransport } from "./transport.js";
 import { REASONING_HISTORY_LIMIT, readReasoningEffort, reasoningFromPage, reasoningOption, type ReasoningEffort } from "./configuration.js";
 import { OptionalQuery } from "./optional-query.js";
+
+const KNOWN_SUBJECTS = new Set(["shell", "fileAccess", "network", "tool"]);
+/** Muse's request as permission rules read it. File access that is not plainly a read has to pass as both a read and an edit. */
+function ruleSubjects(title: string, subject: Record<string, unknown>): PermissionSubject[] {
+  if (subject.kind === "shell") return [permissionSubject({ kind: "execute", title, rawInput: { command: typeof subject.command === "string" ? unwrapShell(subject.command) : "" } })];
+  if (subject.kind === "network") return [permissionSubject({ kind: "fetch", title, rawInput: typeof subject.host === "string" ? { url: `https://${subject.host}` } : {} })];
+  if (subject.kind !== "fileAccess") return [permissionSubject({ title })];
+  const kinds = subject.access === "read" ? ["read"] : ["edit", "read"];
+  return kinds.map((kind) => permissionSubject({ kind, title, rawInput: { path: subject.path } }));
+}
 
 interface Item { kind: string; text: string; revision: number; ended: boolean }
 interface Turn {
@@ -481,6 +491,7 @@ export class DirectMuseSession implements DirectAgentSession {
     };
     const subject = object(params.subject);
     const preview = typeof subject.command === "string" ? subject.command : params.rawArgs;
+    const parts = ruleSubjects(label(params.toolName, "Muse tool"), subject);
     const request = {
       settled,
       title: label(params.toolName, "Muse tool"), canApproveOnce: Boolean(choices.allow),
@@ -490,6 +501,9 @@ export class DirectMuseSession implements DirectAgentSession {
         preview: label(preview, "Muse requested a tool action."),
         truncated: typeof preview === "string" && preview.length > 200,
         canApproveOnce: Boolean(choices.allow),
+        subject: parts[0]!, ...(parts.length > 1 ? { parts } : {}),
+        // Muse asks clients never to answer a kind of request they do not know.
+        ...(params.protectedWrite === true || params.judgeEscalated === true || !KNOWN_SUBJECTS.has(String(subject.kind)) ? { insists: true } : {}),
       },
       allow: () => decide(choices.allow), deny: () => decide(choices.deny),
       cancel: () => { if (active) { active = false; void this.cancel().catch(() => this.requestClose()); } },
