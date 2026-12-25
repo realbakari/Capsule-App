@@ -115,6 +115,10 @@ enum TranscriptItem: Identifiable, Equatable {
         for runID in streaming.sorted() where placed.contains(runID) && runs[runID]?.status.isLive == true {
             items.append(.liveReply(runID: runID))
         }
+        // What the agent is doing now is told where the reader is: after everything it has said so far.
+        if let index = items.lastIndex(where: { if case .work(let id, _, _) = $0 { runs[id]?.status.isLive == true } else { false } }), index < items.count - 1 {
+            items.append(items.remove(at: index))
+        }
         return items
     }
 

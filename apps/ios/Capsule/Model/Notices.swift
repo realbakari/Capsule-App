@@ -72,7 +72,10 @@ nonisolated struct Notice: Equatable, Sendable {
             return Notice(kind: .question, threadID: threadID, threadTitle: threadTitle, detail: firstLine(question))
         }
         let who = approval.agentName ?? String(localized: "The agent")
-        let what = "\(who) \(String(localized: "wants to")) \(ApprovalWording.verbPhrase(approval.action)) \(approval.target)"
+        // A title that is already a question, "Allow Bash?", says the rest by itself.
+        let asks = approval.action.hasPrefix("Allow ") && approval.action.hasSuffix("?")
+        let what = asks ? "\(who): \(approval.action) \(approval.subject ?? approval.namedTarget ?? "")"
+            : "\(who) \(String(localized: "wants to")) \(ApprovalWording.verbPhrase(approval.action)) \(approval.namedTarget ?? "")"
         return Notice(kind: .needsApproval, threadID: threadID, threadTitle: threadTitle,
                       detail: firstLine(what.trimmingCharacters(in: .whitespaces)))
     }

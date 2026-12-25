@@ -23,12 +23,24 @@ nonisolated struct ToolStep: Identifiable, Equatable {
     var outputTruncated = false
     /// How a command exited, when the agent said.
     var exitCode: Int? = nil
+    /// The file it worked on, when the agent said.
+    var file: String? = nil
+    /// What the agent said this step was for: "Run the converter tests".
+    var purpose: String? = nil
+    /// What it changed, file by file, with the lines when the computer sent them.
+    var changes: [UnifiedDiff.FilePatch] = []
+    /// You let this one run, rather than a rule or your permission setting.
+    var allowed = false
     /// When the call was first seen, for ordering it among the turn's notes and messages.
     var startedAt = ""
 
     static func fold(_ events: [RunEvent]) -> [ToolStep] {
         var order: [String] = []
         var steps: [String: ToolStep] = [:]
+        var allowed: Set<String> = []
+        for event in events where isAllowance(event) {
+            if let call = event.data?["toolCallId"]?.string { allowed.insert(call) }
+        }
         for event in events where event.type == "tool" {
             let key = event.data?["toolCallId"]?.string ?? event.id
             let status = event.data?["status"]?.string
@@ -43,6 +55,9 @@ nonisolated struct ToolStep: Identifiable, Equatable {
             if let title = event.data?["title"]?.string, !title.isEmpty, step.title.isEmpty { step.title = title }
             if let details = event.data?["details"] {
                 if let input = details["input"]?.string, !input.isEmpty { step.input = input }
+                if let purpose = details["purpose"]?.string, !purpose.isEmpty { step.purpose = purpose }
+                if case .array(let changes)? = details["changes"] { step.changes = changes.compactMap(Self.change) }
+                if case .array(let files)? = details["locations"], let file = files.first?.string { step.file = file }
                 if let output = details["output"]?.string, !output.isEmpty { step.output = output }
                 if let tail = details["outputTail"]?.string { step.outputTail = tail }
                 if case .number(let omitted)? = details["omittedLines"] { step.omittedLines = Int(omitted) }
@@ -56,8 +71,27 @@ nonisolated struct ToolStep: Identifiable, Equatable {
         return order.compactMap { key in
             guard var step = steps[key] else { return nil }
             if step.kind == nil { step.kind = inferKind(step.title) }
+            step.allowed = allowed.contains(key)
             return step
         }
+    }
+
+    private static func change(_ value: JSONValue) -> UnifiedDiff.FilePatch? {
+        guard let path = value["path"]?.string else { return nil }
+        func count(_ key: String) -> Int { if case .number(let number)? = value[key] { Int(number) } else { 0 } }
+        var hunks: [String] = []
+        if case .array(let pieces)? = value["patch"] { hunks = pieces.compactMap(\.string) }
+        let body = hunks.joined(separator: "\n")
+        let lines = body.isEmpty ? [] : UnifiedDiff.parse("diff --git a/file b/file\n--- a/file\n+++ b/file\n\(body)").files.first?.lines ?? []
+        return UnifiedDiff.FilePatch(path: path, lines: lines.filter { $0.kind != .meta }, added: count("added"), removed: count("removed"), isBinary: false)
+    }
+
+    var added: Int { changes.reduce(0) { $0 + $1.added } }
+    var removed: Int { changes.reduce(0) { $0 + $1.removed } }
+
+    /// You allowed a request. The step it allowed is listed already, so this isn't news of its own.
+    static func isAllowance(_ event: RunEvent) -> Bool {
+        event.type == "approval.resolved" && event.data?["decision"]?.string?.hasPrefix("approved") == true && event.data?["question"]?.bool != true
     }
 
     /// Nothing runs once its turn is over, whatever the last update said.
@@ -85,7 +119,9 @@ nonisolated struct ToolStep: Identifiable, Equatable {
     var command: String {
         let named = Self.unwrapShell(title)
         let toolOnly = ["bash", "shell", "terminal", "execute", "run", "command"].contains(named.lowercased())
-        guard toolOnly, let input, let line = input.split(whereSeparator: \.isNewline).first.map(String.init),
+        // "WebSearch" is named by what it looked for, as "Bash" is by what it ran.
+        let lookup = (kind == "search" || kind == "fetch") && !named.contains(" ")
+        guard toolOnly || lookup, let input, let line = input.split(whereSeparator: \.isNewline).first.map(String.init),
               !line.trimmingCharacters(in: .whitespaces).isEmpty else { return named }
         let command = Self.unwrapShell(line)
         return command.count > 80 ? String(command.prefix(79)) + "…" : command
@@ -130,6 +166,7 @@ nonisolated struct ToolStep: Identifiable, Equatable {
 
     /// "Ran npm test" — a verb for the kind, so a collapsed live row reads as a sentence.
     var sentence: String {
+        if let purpose { return purpose }
         let verb: String = switch kind {
         case "execute": state == .running ? String(localized: "Running") : String(localized: "Ran")
         case "edit": state == .running ? String(localized: "Editing") : String(localized: "Edited")
@@ -139,7 +176,8 @@ nonisolated struct ToolStep: Identifiable, Equatable {
         case "think": String(localized: "Thinking")
         default: ""
         }
-        let subject = kind == "edit" || kind == "read" ? (title as NSString).lastPathComponent : command
+        if kind == "edit", changes.count > 1 { return "\(verb) \(String(localized: "\(changes.count) files"))" }
+        let subject = kind == "edit" || kind == "read" ? ((title.contains(" ") ? title : file ?? title) as NSString).lastPathComponent : command
         return verb.isEmpty ? title : "\(verb) \(subject)"
     }
 }
@@ -198,6 +236,7 @@ nonisolated enum WorkEntry: Identifiable, Equatable {
 
     /// A check of the goal says what it found, not only that it ran.
     private static func noteText(_ event: RunEvent) -> String {
+        if event.type == "approval.resolved", let target = event.data?["target"]?.string, target != Approval.unreportedTarget { return "\(event.message) \(target)" }
         guard event.type == "goal", let reason = event.data?["reason"]?.string, !reason.isEmpty else { return event.message }
         return "\(event.message). \(reason)"
     }
@@ -213,6 +252,7 @@ nonisolated enum WorkEntry: Identifiable, Equatable {
             }
             thought = nil
         }
+        let hasSteps = !entries.isEmpty
         for event in events {
             if event.type == "thinking" {
                 let chunk = event.message
@@ -230,7 +270,7 @@ nonisolated enum WorkEntry: Identifiable, Equatable {
                 continue
             }
             // Tool updates arrive between reasoning chunks; only a different kind of row ends a thought.
-            if event.type == "tool" { continue }
+            if event.type == "tool" || (hasSteps && ToolStep.isAllowance(event)) { continue }
             closeThought()
             if let symbol = notes[event.type], !event.message.isEmpty {
                 entries.append(.note(id: event.id, symbol: symbol, text: noteText(event), at: event.timestamp))
@@ -629,6 +669,7 @@ private struct StepRow: View {
                         .multilineTextAlignment(.leading)
                         .padding(.top, spelled ? 4 : 0)
                         .shimmering(!waiting && step.state == .running)
+                    if step.added + step.removed > 0 { LineCounts(added: step.added, removed: step.removed).padding(.top, spelled ? 6 : 0) }
                     Spacer(minLength: 0)
                     if step.state == .unfinished {
                         Text("Not finished").font(.caption).foregroundStyle(Color.textTertiary).accessibilityHidden(true)
@@ -653,6 +694,7 @@ private struct StepRow: View {
             .accessibilityHint(hasDetail ? Text(open ? "Hides the output." : "Shows what it ran and returned.") : Text(""))
 
             if open {
+                ForEach(step.changes) { change in StepChange(change: change, named: step.changes.count > 1) }
                 if showsInput, let input = step.input {
                     DetailBlock(label: "Input", text: input, limit: 12, showAll: $showAll)
                 }
@@ -661,6 +703,7 @@ private struct StepRow: View {
                     DetailBlock(label: outputLabel, text: ToolStep.keptOutput(head: output, tail: step.outputTail, omitted: step.omittedLines),
                                 limit: step.isOutputSplit ? .max : 16, showAll: $showAll, truncated: step.outputTruncated)
                 }
+                if step.allowed { Text("You allowed this.").font(.caption).foregroundStyle(Color.textTertiary) }
             }
         }
         .padding(.bottom, open && hasDetail ? 4 : 0)
@@ -673,10 +716,37 @@ private struct StepRow: View {
 
     /// The input differs from what the header already names.
     private var showsInput: Bool {
-        step.input.map { $0 != step.title && ToolStep.unwrapShell($0) != step.command } ?? false
+        step.input.map { step.purpose != nil || ($0 != step.title && ToolStep.unwrapShell($0) != step.command) } ?? false
     }
 
-    private var hasDetail: Bool { step.output != nil || showsInput }
+    private var hasDetail: Bool { step.output != nil || showsInput || step.allowed || step.changes.contains { !$0.lines.isEmpty } }
+}
+
+/// The lines a step changed in one file, as the turn's diff draws them.
+private struct StepChange: View {
+    let change: UnifiedDiff.FilePatch
+    /// Several files need their names; one is already named by its step.
+    let named: Bool
+
+    var body: some View {
+        if named || !change.lines.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                if named {
+                    HStack(spacing: 6) {
+                        Text((change.path as NSString).lastPathComponent).foregroundStyle(Color.textSecondary).lineLimit(1).truncationMode(.middle)
+                        LineCounts(added: change.added, removed: change.removed)
+                    }
+                    .font(.footnote)
+                }
+                if !change.lines.isEmpty {
+                    PatchExcerpt(file: change)
+                        .clipShape(.rect(cornerRadius: 10, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.hairline, lineWidth: 0.5))
+                }
+            }
+            .padding(.leading, 32)
+        }
+    }
 }
 
 /// A tool's input or output: monospace, scrolls sideways, long text folds.
