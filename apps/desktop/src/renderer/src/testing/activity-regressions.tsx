@@ -3,9 +3,8 @@ import { InlineActivity } from "../features/conversation/InlineActivity";
 import { StartupScreen, useAppClosing } from "../features/shell/StartupScreen";
 import type { Run } from "@capsule/shared";
 import type { ToolObservation } from "../lib/turn-timeline";
+import { assert, settle, until } from "./control-harness";
 
-function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function settle() { await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))); }
 function StartupFixture({ error, retry }: { error?: string; retry: () => void }) {
   return <StartupScreen error={error} closing={useAppClosing(error)} retry={retry} />;
 }
@@ -23,14 +22,14 @@ export async function runActivityRegressions(host: HTMLElement) {
   try {
     let retries = 0;
     root.render(<StartupFixture error="Workspace read failed" retry={() => retries++} />);
-    await settle();
-    host.querySelector<HTMLButtonElement>("button")!.click();
+    // A busy machine can take more than two frames to draw or to subscribe.
+    (await until(() => host.querySelector<HTMLButtonElement>("button"), "Recoverable startup drew no Retry")).click();
     assert(retries === 1, "Recoverable startup lost Retry");
-    closingListener?.({ command: "app-shutting-down" });
-    await settle();
-    assert(host.textContent?.includes("Closing Capsule") && !host.querySelector("button"), "Quit displayed a retryable workspace failure");
-    root.render(<StartupFixture key="missed-event" error="Error invoking remote method 'capsule:listProjects': Error: Capsule is shutting down." retry={() => retries++} />);
-    await settle();
+    (await until(() => closingListener, "Startup did not listen for Quit"))({ command: "app-shutting-down" });
+    await until(() => host.textContent?.includes("Closing Capsule") && !host.querySelector("button"), "Quit displayed a retryable workspace failure");
+    root.render(<div key="missed-event" data-missed-event><StartupFixture error="Error invoking remote method 'capsule:listProjects': Error: Capsule is shutting down." retry={() => retries++} /></div>);
+    // This screen reads the same as the last one, so it is marked to know when it has replaced it.
+    await until(() => host.querySelector("[data-missed-event]"), "Startup did not open again");
     assert(!host.querySelector("button") && host.querySelector('[role="status"]'), "Missed shutdown event produced Retry");
 
     let opened = "";
@@ -38,28 +37,31 @@ export async function runActivityRegressions(host: HTMLElement) {
       details: { input: "echo 'checking'", output: "<script>example</script>\n" + "long-output ".repeat(120), locations: ["src/example.ts"], truncated: true } };
     const renderTool = (value: ToolObservation) => root.render(<InlineActivity tools={[value]} run={{ id: "run", status: "running" } as Run} onOpenFile={(path) => { opened = path; }} />);
     host.style.width = "320px";
-    renderTool(tool); await settle();
+    renderTool(tool); await until(() => host.querySelector(".inline-activity-current"), "Current tool was not drawn");
     assert(!host.querySelector("pre"), "Collapsed tool group eagerly mounted output");
     assert(host.querySelector(".inline-activity-current")?.textContent?.includes("Run checks"), "Current tool was hidden behind its group");
-    host.querySelector<HTMLButtonElement>(".inline-activity-current .activity-step-toggle")!.click(); await settle();
-    const output = host.querySelector<HTMLElement>('[aria-label="Output preview"]')!;
+    host.querySelector<HTMLButtonElement>(".inline-activity-current .activity-step-toggle")!.click();
+    const output = await until(() => host.querySelector<HTMLElement>('[aria-label="Output preview"]'), "Tool output did not open");
     assert(host.querySelector('[aria-label="Command preview"] .tok-str')?.textContent === "'checking'", "Shell input lost syntax highlighting");
     assert(output.textContent?.includes("<script>example</script>") && !host.querySelector("script"), "Tool output was interpreted as markup");
     assert(host.scrollWidth <= host.clientWidth + 1, "Expanded activity overflowed the narrow transcript");
     assert(getComputedStyle(output).overscrollBehaviorY === "contain", "Nested tool output can scroll the conversation at its edge");
     host.querySelector<HTMLButtonElement>(".activity-file")!.click();
     assert(opened === "src/example.ts", "Reported file did not open through the workspace handler");
-    renderTool({ ...tool, status: "completed", details: { ...tool.details, output: "Finished" } }); await settle();
+    renderTool({ ...tool, status: "completed", details: { ...tool.details, output: "Finished" } });
+    await until(() => host.querySelector('[aria-label="Output preview"]')?.textContent === "Finished", "Finished output was not shown");
     assert(host.querySelector('[aria-label="Output preview"]') === output && output.textContent === "Finished", "Tool completion remounted or collapsed the open output");
-    host.querySelector<HTMLButtonElement>(".activity-step-toggle")!.click(); await settle();
-    assert(!host.querySelector("pre"), "Collapsing a tool retained its output DOM");
-    host.querySelector<HTMLButtonElement>(".inline-activity-toggle")!.click(); await settle();
-    renderTool({ ...tool, details: undefined }); await settle();
-    host.querySelector<HTMLButtonElement>(".inline-activity-current .activity-step-toggle")!.click(); await settle();
-    assert(host.querySelector(".activity-step-static")?.textContent?.includes("Run checks") && !host.querySelector(".activity-step button"), "Empty tool details still offered an expansion");
-    renderTool(tool); await settle();
-    host.querySelector<HTMLButtonElement>(".activity-step button")!.click(); await settle();
-    assert(host.querySelector('[aria-label="Output preview"]'), "A later tool result could not be expanded");
+    host.querySelector<HTMLButtonElement>(".activity-step-toggle")!.click();
+    await until(() => !host.querySelector("pre"), "Collapsing a tool retained its output DOM");
+    host.querySelector<HTMLButtonElement>(".inline-activity-toggle")!.click();
+    await until(() => !host.querySelector(".inline-activity-tools"), "Folding the group kept its tools");
+    renderTool({ ...tool, title: "Run checks again", details: undefined });
+    await until(() => host.querySelector(".inline-activity-current")?.textContent?.includes("Run checks again"), "Changed tool was not drawn");
+    host.querySelector<HTMLButtonElement>(".inline-activity-current .activity-step-toggle")!.click();
+    await until(() => host.querySelector(".activity-step-static")?.textContent?.includes("Run checks") && !host.querySelector(".activity-step button"), "Empty tool details still offered an expansion");
+    renderTool(tool);
+    (await until(() => host.querySelector<HTMLButtonElement>(".activity-step button"), "A later tool result offered no expansion")).click();
+    await until(() => host.querySelector('[aria-label="Output preview"]'), "A later tool result could not be expanded");
   } finally {
     root.unmount();
     window.capsule = previousApi;
