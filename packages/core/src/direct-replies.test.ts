@@ -212,6 +212,15 @@ it("answers a request the approval preset covers without asking, and asks for th
   expect(f.engine.listApprovals("pending")).toHaveLength(1);
 });
 
+it("runs an everyday command under Auto without asking, and asks about a risky one or one it only describes", async () => {
+  const f = await fixture();
+  f.permission("fixture", { title: "Run the tests", kind: "execute", rawInput: { command: "pnpm test" } });
+  expect(f.engine.listApprovals("pending")).toEqual([]);
+  f.permission("fixture", { title: "Publish", kind: "execute", rawInput: { command: "git push origin main" } });
+  f.permission("fixture", { title: "ls", kind: "execute" });
+  expect(f.engine.listApprovals("pending")).toHaveLength(2);
+});
+
 it("asks for every request under Ask and none under Full", async () => {
   const f = await fixture();
   await f.engine.setPermissionProfile(f.thread.id, "strict");

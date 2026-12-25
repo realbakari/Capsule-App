@@ -121,6 +121,21 @@ it.each(["approval", "file-approval"])("surfaces %s and accepts only one action"
   await request?.settled;
 });
 
+it("names the exact command, or every file a change touches, for the person or preset that answers", async () => {
+  const ask = async (scenario: string) => {
+    const session = create(scenario); await session.start();
+    let details: Parameters<DirectAcpEvents["permission"]>[0]["details"];
+    session.on("permission", (event) => { details = event.details; event.allow(); });
+    await session.prompt("Work");
+    return details;
+  };
+  expect(await ask("approval")).toMatchObject({ kind: "execute", command: "pwd", insists: false });
+  expect(await ask("beyond-approval")).toMatchObject({ kind: "execute", insists: true });
+  const unnamed = await ask("file-approval");
+  expect([unnamed?.kind, unnamed?.locations, unnamed?.command]).toEqual(["edit", [], undefined]);
+  expect(await ask("file-change-approval")).toMatchObject({ kind: "delete", locations: ["src/a.ts", "src/b.ts", "src/old.ts"] });
+});
+
 it("declines approvals and fails closed when no UI handles them", async () => {
   const session = create("approval"); await session.start();
   session.on("permission", (event) => event.deny());

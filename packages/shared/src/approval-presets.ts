@@ -1,4 +1,8 @@
 import type { HarnessPermissionProfile } from "./harness.js";
+import { isEverydayCommand, isPlainPage, isProtectedPath } from "./everyday-commands.js";
+import { isInsideFolder } from "./paths.js";
+
+export { isInsideFolder };
 
 /**
  * Ask, Auto and Full: how much an agent may do before a person says yes.
@@ -16,7 +20,7 @@ export interface ApprovalPresetSpec {
 
 export const APPROVAL_PRESETS: readonly ApprovalPresetSpec[] = [
   { id: "strict", label: "Ask", summary: "Every edit and command asks first." },
-  { id: "default", label: "Auto", summary: "Reads and edits inside the workspace go ahead. Commands and anything outside it ask." },
+  { id: "default", label: "Auto", summary: "Everyday work inside the workspace goes ahead, including tests and builds. Anything risky or unfamiliar asks." },
   { id: "approve-all", label: "Full", summary: "Nothing asks. The agent edits and runs commands on its own." },
 ];
 
@@ -66,7 +70,7 @@ export function approvalCarrier(
   const withMode = (carrier: ApprovalCarrier): ApprovalCarrier => (agentMode ? { ...carrier, agentMode } : carrier);
   if (preset === "approve-all") return withMode({ carry: "enforced", detail: "Capsule allows every request the agent makes." });
   if (target.harnessId === "claude") {
-    return withMode({ carry: "enforced", detail: preset === "strict" ? "Capsule shows you every request the agent makes." : "Capsule allows reads and workspace edits the agent asks about and shows you the rest." });
+    return withMode({ carry: "enforced", detail: preset === "strict" ? "Capsule shows you every request the agent makes." : "Capsule allows everyday work inside the workspace and shows you the rest." });
   }
   if (target.harnessId === "codex") {
     return withMode({
@@ -96,15 +100,22 @@ export interface PermissionAsk {
   /** The ACP tool kind: read, edit, delete, move, search, execute, think, fetch, switch_mode, other. */
   kind?: string;
   locations: readonly string[];
+  /** The exact command or page, when the agent reported it in full. */
+  command?: string;
+  url?: string;
+  /** The agent asked to go past its sandbox, or its own settings say a person must answer. */
+  insists?: boolean;
+  /** The turn is only planning, so nothing should change yet. */
+  planning?: boolean;
 }
 
 const READ_KINDS = new Set(["read", "search", "think"]);
-const EDIT_KINDS = new Set(["edit", "delete", "move"]);
+const EDIT_KINDS = new Set(["edit", "move"]);
 
 /**
  * Whether Capsule answers a direct agent's permission request itself or shows
- * it. Only Full allows something it cannot place; Auto needs every location
- * inside the workspace, and an edit with no location asks.
+ * it. Only Full allows something it cannot place. Auto needs every location
+ * inside the workspace and a command it recognises, and deleting always asks.
  */
 export function directApprovalDecision(
   profile: string | undefined,
@@ -113,27 +124,12 @@ export function directApprovalDecision(
 ): "allow" | "ask" {
   const preset = approvalPreset(profile).id;
   if (preset === "approve-all") return "allow";
-  if (preset === "strict" || !workspaceRoot || !ask.kind) return "ask";
+  if (preset === "strict" || !workspaceRoot || !ask.kind || ask.insists) return "ask";
   const inside = ask.locations.every((location) => isInsideFolder(location, workspaceRoot));
   if (READ_KINDS.has(ask.kind)) return inside ? "allow" : "ask";
-  if (EDIT_KINDS.has(ask.kind)) return ask.locations.length > 0 && inside ? "allow" : "ask";
+  if (ask.kind === "fetch") return ask.url && isPlainPage(ask.url) ? "allow" : "ask";
+  if (ask.planning) return "ask";
+  if (EDIT_KINDS.has(ask.kind)) return ask.locations.length > 0 && inside && !ask.locations.some((location) => isProtectedPath(location, workspaceRoot)) ? "allow" : "ask";
+  if (ask.kind === "execute") return inside && ask.command && isEverydayCommand(ask.command, workspaceRoot) ? "allow" : "ask";
   return "ask";
-}
-
-/** POSIX containment after resolving `.` and `..`; a relative path is read against the folder. */
-export function isInsideFolder(candidate: string, folder: string): boolean {
-  if (!folder.startsWith("/")) return false;
-  const root = normalizePath(folder);
-  const target = normalizePath(candidate.startsWith("/") ? candidate : `${root}/${candidate}`);
-  return target === root || target.startsWith(root === "/" ? "/" : `${root}/`);
-}
-
-function normalizePath(value: string): string {
-  const parts: string[] = [];
-  for (const part of value.split("/")) {
-    if (!part || part === ".") continue;
-    if (part === "..") parts.pop();
-    else parts.push(part);
-  }
-  return `/${parts.join("/")}`;
 }

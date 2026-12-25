@@ -702,6 +702,11 @@ to one permission request.
 | Gateway, every harness | Approximated: acpx `deny-all`; a tool needing approval is refused, not asked. | Approximated: acpx `approve-all`; acpx has no middle mode that keeps a turn alive (`approve-reads` throws on the first write), so commands run too. | Enforced: acpx `approve-all`. |
 | Mock runtime | Not carried: the demo asks only for `[approval]` prompts. | Not carried. | Not carried. |
 
+Under Auto, `isEverydayCommand` in `@capsule/shared` decides which commands run
+unasked. It lists what is known to be everyday work inside the workspace and
+asks about everything else, including anything it cannot parse with certainty,
+so a gap in the list costs a question rather than a silent run.
+
 Direct mode never switches the agent's own mode to match a preset. Plan mode
 owns that option and restores the user's Act value; a second writer would fight
 it. The matching mode is named in the menu so a person can line the two up in

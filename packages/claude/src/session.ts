@@ -531,9 +531,9 @@ export class DirectClaudeSession implements DirectAgentSession {
         if (!handled) cancel();
         return;
       }
-      const preview = JSON.stringify(input);
+      const preview = readableInput(input);
       const handled = this.emitter.emit("permission", { title: options.title ?? `Allow ${name}?`, canApproveOnce: true, settled,
-        details: { toolCallId: options.toolUseID, kind: name === "Bash" ? "execute" : /Edit|Write/.test(name) ? "edit" : "other", locations: options.blockedPath ? [options.blockedPath] : [], preview: preview.slice(0, 8000), truncated: preview.length > 8000, canApproveOnce: true },
+        details: { toolCallId: options.toolUseID, kind: REQUEST_KINDS[name] ?? "other", locations: [...new Set([...(options.blockedPath ? [options.blockedPath] : []), ...namedFiles(input)])], ...exactOperation(name, input), insists: mustAsk(input, options), preview: preview.slice(0, 8000), truncated: preview.length > 8000, canApproveOnce: true },
         allow: () => answer(true), deny: () => answer(false), cancel,
       });
       if (!handled) cancel();

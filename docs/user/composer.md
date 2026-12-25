@@ -309,8 +309,11 @@ its choice differs from that default, a chip beside the model control shows
 it. The command palette offers **Approvals: Ask**, **Auto** and **Full** too.
 
 - **Ask**: every edit and command asks first.
-- **Auto**: reads and edits inside the conversation's folder go ahead.
-  Commands, web requests and anything outside the folder ask.
+- **Auto**: reads, edits and everyday commands inside the conversation's folder
+  go ahead: looking around, running tests and builds, and local Git work such as
+  status and diff. So does reading a public web page at a plain address.
+  Installing, pushing, sending data, anything outside the folder, and any
+  command Capsule does not recognise ask first.
 - **Full**: nothing asks.
 
 Point at or move to a mode to read how this agent and route carry it, because

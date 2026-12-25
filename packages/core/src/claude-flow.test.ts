@@ -28,6 +28,8 @@ it.each(["normal", "approval"])("carries %s native Claude turns and configured s
     expect(engine.listSessions()).toEqual(sessions);
     const { session } = await engine.spawnHarness({ projectId: project.id, harnessId: "claude", model: "one" });
     expect(session.openclawSessionKey).toMatch(/^direct:claude:claude:/);
+    // Under Ask every command waits for the person; Auto runs an everyday one like this.
+    if (scenario === "approval") await engine.setPermissionProfile(session.id, "strict");
     await engine.setHarnessConfig(session.id, "effort", "high");
     await engine.setHarnessConfig(session.id, "permissions", "acceptEdits");
     expect(engine.listMessages(session.id)).toHaveLength(0);
@@ -80,6 +82,7 @@ it("records the turn Claude starts by itself about finished background work, wit
   const f = await claudeFixture("background");
   try {
     const { engine } = f.state;
+    await engine.setPermissionProfile(f.session.id, "strict");
     const first = await engine.sendMessage({ sessionId: f.session.id, content: "Build it", agentId: "claude", mode: "chat" });
     await vi.waitFor(() => expect(engine.listRuns(f.session.id)).toHaveLength(2));
     expect(engine.getRun(first.run.id)?.status).toBe("completed");
@@ -90,6 +93,18 @@ it("records the turn Claude starts by itself about finished background work, wit
     await engine.resolveApproval(engine.listApprovals("pending")[0]!.id, "approved_once");
     await vi.waitFor(() => expect(engine.getRun(wake.id)?.status).toBe("completed"));
     expect(engine.listMessages(f.session.id).find((message) => message.runId === wake.id)?.content).toBe("The build finished; checking its log.");
+  } finally { await f.cleanup(); }
+});
+
+it("runs an everyday command under Auto without asking, and records that it did", async () => {
+  const f = await claudeFixture("approval");
+  try {
+    const { engine } = f.state;
+    await engine.setPermissionProfile(f.session.id, "default");
+    const { run } = await engine.sendMessage({ sessionId: f.session.id, content: "First", agentId: "claude", mode: "chat" });
+    await vi.waitFor(() => expect(engine.getRun(run.id)?.status).toBe("completed"));
+    expect(engine.listApprovals()).toEqual([]);
+    expect(engine.listRunEvents(run.id).filter((event) => event.type === "approval.auto")).toHaveLength(1);
   } finally { await f.cleanup(); }
 });
 

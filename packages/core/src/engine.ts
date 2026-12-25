@@ -4682,10 +4682,11 @@ export class CapsuleEngine {
     const profile = (this.repos.getSession(session.id) ?? session).permissionProfile ?? this.settings.defaultPermission;
     const project = this.repos.getProject(session.projectId);
     const workspace = project ? this.workingDirectoryFor(project, session.id) : undefined;
-    const ask = { kind: request.details?.kind, locations: request.details?.locations ?? [] };
+    const { kind, locations = [], command, url, insists } = request.details ?? {};
+    const ask = { kind, locations, command, url, insists, planning: run.turnMode === "plan" };
     if (request.canApproveOnce === false || directApprovalDecision(profile, ask, workspace) !== "allow") return false;
     this.appendEvent(run.id, "approval.auto", `Allowed under ${approvalPreset(profile).label}: ${request.title}`, {
-      preset: approvalPreset(profile).id, kind: ask.kind, locations: ask.locations,
+      preset: approvalPreset(profile).id, kind, locations, ...(command ? { command } : {}),
     });
     request.allow();
     return true;
