@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { automationFromDraft, scheduleRule } from "./automations.js";
+import { automationFromDraft, scheduleChoice, scheduleRule } from "./automations.js";
 import { describeRRule, parseRRule } from "./rrule.js";
 
 const words = (rule: string) => {
@@ -33,4 +33,14 @@ describe("automationFromDraft", () => {
     expect(automationFromDraft({ name: "A", schedule, prompt: "  " })).toEqual({ ok: false, message: "Write what it should send." });
     expect(automationFromDraft({ name: "A", schedule: scheduleRule({ kind: "minutes", every: 1 }), prompt: "x" }).ok).toBe(false);
   });
+});
+
+it("reads a schedule back into the form only when the form means exactly the same", () => {
+  for (const choice of [{ kind: "minutes", every: 20 }, { kind: "hourly" }, { kind: "daily", hour: 7, minute: 5 }, { kind: "weekdays", hour: 9, minute: 0 }, { kind: "weekly", day: "FR", hour: 17, minute: 30 }] as const) {
+    expect(scheduleChoice(scheduleRule(choice))).toEqual(choice);
+  }
+  expect(scheduleChoice("RRULE:FREQ=WEEKLY;BYDAY=FR,TH,WE,TU,MO;BYHOUR=9;BYMINUTE=0")).toEqual({ kind: "weekdays", hour: 9, minute: 0 });
+  for (const other of ["RRULE:FREQ=MONTHLY;BYMONTHDAY=1;BYHOUR=9;BYMINUTE=0", "RRULE:FREQ=DAILY;INTERVAL=2;BYHOUR=9;BYMINUTE=0", "RRULE:FREQ=DAILY;BYHOUR=9,17;BYMINUTE=0", "RRULE:FREQ=DAILY;BYHOUR=9;BYMINUTE=0;UNTIL=20301231T000000Z", "nonsense"]) {
+    expect(scheduleChoice(other)).toBeUndefined();
+  }
 });

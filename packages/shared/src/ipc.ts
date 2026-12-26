@@ -28,6 +28,7 @@ export const IPC_CHANNELS = {
   listProjects: "capsule:listProjects",
   createProject: "capsule:createProject",
   cloneRepository: "capsule:cloneRepository",
+  cancelClone: "capsule:cancelClone",
   listAgents: "capsule:listAgents",
   listSkills: "capsule:listSkills",
   listSkillFiles: "capsule:listSkillFiles",
@@ -37,12 +38,18 @@ export const IPC_CHANNELS = {
   setSessionWorkspaceMode: "capsule:setSessionWorkspaceMode",
   renameSession: "capsule:renameSession",
   setSessionTurnMode: "capsule:setSessionTurnMode",
+  /* The model a conversation's next turn runs on, whether or not its agent is started. */
+  setSessionModel: "capsule:setSessionModel",
   archiveSession: "capsule:archiveSession",
   restoreSession: "capsule:restoreSession",
+  /* Changes nothing, but it names a worktree's untracked files, so only a client that may delete can ask. */
+  inspectSessionRemoval: "capsule:inspectSessionRemoval",
   deleteSession: "capsule:deleteSession",
   listMessages: "capsule:listMessages",
   listMessagePage: "capsule:listMessagePage",
   messageImage: "capsule:messageImage",
+  /** All of a message the transcript shows only the start of. */
+  messageText: "capsule:messageText",
   sendMessage: "capsule:sendMessage",
   stopRun: "capsule:stopRun",
   forceStopRun: "capsule:forceStopRun",
@@ -64,6 +71,11 @@ export const IPC_CHANNELS = {
   openTerminal: "capsule:openTerminal",
   rendererReady: "capsule:rendererReady",
   revealDatabase: "capsule:revealDatabase",
+  retryStartup: "capsule:retryStartup",
+  testNotification: "capsule:testNotification",
+  openNotificationSettings: "capsule:openNotificationSettings",
+  storageUse: "capsule:storageUse",
+  compactStorage: "capsule:compactStorage",
   remoteStatus: "capsule:remoteStatus",
   analyticsStatus: "capsule:analyticsStatus",
   remotePair: "capsule:remotePair",
@@ -119,6 +131,7 @@ export const IPC_CHANNELS = {
   checkoutBranch: "capsule:checkoutBranch",
   gitCommit: "capsule:gitCommit",
   gitStage: "capsule:gitStage",
+  gitUnstage: "capsule:gitUnstage",
   gitDiscard: "capsule:gitDiscard",
   gitScopedDiff: "capsule:gitScopedDiff",
   gitReviewTargets: "capsule:gitReviewTargets",
@@ -129,6 +142,8 @@ export const IPC_CHANNELS = {
   /* Pull reaches the network and moves the branch; fetch only refreshes remote-tracking refs. Both write. */
   gitPull: "capsule:gitPull",
   gitFetch: "capsule:gitFetch",
+  gitCancel: "capsule:gitCancel",
+  gitOperation: "capsule:gitOperation",
   gitCreatePullRequest: "capsule:gitCreatePullRequest",
   pullRequestStart: "capsule:pullRequestStart",
   writeGitText: "capsule:writeGitText",
@@ -136,6 +151,7 @@ export const IPC_CHANNELS = {
   gitMergePullRequest: "capsule:gitMergePullRequest",
   gitSubmitPullRequestReview: "capsule:gitSubmitPullRequestReview",
   gitMergePullRequestStack: "capsule:gitMergePullRequestStack",
+  gitPullRequestAction: "capsule:gitPullRequestAction",
   gitRebasePullRequestStack: "capsule:gitRebasePullRequestStack",
   searchContents: "capsule:searchContents",
   listLocalServers: "capsule:listLocalServers",
@@ -267,6 +283,8 @@ export const IPC_CHANNELS = {
   finishDictation: "capsule:finishDictation",
   cancelDictation: "capsule:cancelDictation",
   openDictationSettings: "capsule:openDictationSettings",
+  /* Puts what the window has stored, such as unsent drafts, on disk now. Desktop window only; takes nothing. */
+  flushStorage: "capsule:flushStorage",
   /* Base branches a new worktree conversation can start from. */
   listWorktreeBases: "capsule:listWorktreeBases",
   setSessionWorktreeBase: "capsule:setSessionWorktreeBase",
@@ -308,6 +326,9 @@ export const IPC_CHANNELS = {
   automationsDismissMissed: "capsule:automations:dismissMissed",
   /* Add an automation from a template, paused, to a settings file, and open it. */
   automationsCreate: "capsule:automations:create",
+  /* Change or remove an automation in the settings file that holds it. */
+  automationsUpdate: "capsule:automations:update",
+  automationsRemove: "capsule:automations:remove",
   /* Plugins. Inspecting copies or fetches a plugin and lists what it adds; every one of these writes on this computer. */
   pluginsInspect: "capsule:plugins:inspect",
   pluginsInstall: "capsule:plugins:install",
@@ -324,6 +345,7 @@ export const IPC_EVENTS = {
   approval: "capsule:event:approval",
   connection: "capsule:event:connection",
   fullscreen: "capsule:event:fullscreen",
+  zoom: "capsule:event:zoom",
   terminalData: "capsule:event:terminalData",
   terminalExit: "capsule:event:terminalExit",
   agentInstallProgress: "capsule:event:agentInstallProgress",

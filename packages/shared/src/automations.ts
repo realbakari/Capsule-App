@@ -1,5 +1,5 @@
 import type { AutomationConfig, Provenance } from "./config.js";
-import { parseRRule, type RRule, type Weekday } from "./rrule.js";
+import { parseRRule, WEEKDAYS, type RRule, type Weekday } from "./rrule.js";
 
 export type AutomationRunStatus = "running" | "completed" | "failed";
 
@@ -115,6 +115,26 @@ export function scheduleRule(choice: ScheduleChoice): string {
     case "weekdays": return `RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;${at(choice.hour, choice.minute)}`;
     case "weekly": return `RRULE:FREQ=WEEKLY;BYDAY=${choice.day};${at(choice.hour, choice.minute)}`;
   }
+}
+
+/** The form's choice that means exactly this rule, or undefined when the form has none for it. */
+export function scheduleChoice(schedule: string): ScheduleChoice | undefined {
+  const parsed = parseRRule(schedule);
+  if (!parsed.ok) return undefined;
+  const { rule } = parsed;
+  const hour = rule.byHour[0] ?? 0;
+  const minute = rule.byMinute[0] ?? 0;
+  const candidates: ScheduleChoice[] = [{ kind: "minutes", every: rule.interval }, { kind: "hourly" }, { kind: "daily", hour, minute }, { kind: "weekdays", hour, minute }, { kind: "weekly", day: rule.byDay[0] ?? "MO", hour, minute }];
+  const plain = (value: RRule) => JSON.stringify([value.freq, value.interval, WEEKDAYS.filter((day) => value.byDay.includes(day)), value.byHour, value.byMinute, value.byMonthDay, value.until ?? null]);
+  return candidates.find((choice) => {
+    const same = parseRRule(scheduleRule(choice));
+    return same.ok && plain(same.rule) === plain(rule);
+  });
+}
+
+/** What the form changes about an automation already in a settings file. Everything else in its entry is kept. */
+export interface AutomationUpdateInput extends AutomationKeyInput {
+  draft: AutomationDraft;
 }
 
 export interface AutomationEnabledInput {

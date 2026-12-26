@@ -20,6 +20,11 @@ describe("ipc scopes", () => {
     }
   });
 
+  it("lets a reader have the whole of a message it can already see", () => {
+    expect(scopeForChannel("messageText")).toBe("read");
+    expect(isChannelAllowed("messageText", ["read"])).toBe(true);
+  });
+
   it("defaults an unknown channel to write", () => {
     // A channel added tomorrow is a write until someone decides otherwise:
     // the failure has to be a viewer that cannot do something, never a viewer
@@ -28,7 +33,7 @@ describe("ipc scopes", () => {
   });
 
   it("keeps share links and presence on the desktop, and lets a reader export what it reads", () => {
-    for (const channel of ["revealDatabase", "createShareLink", "listShareLinks", "revokeShareLink", "threadPresence", "exportThreadMarkdown"]) {
+    for (const channel of ["revealDatabase", "retryStartup", "testNotification", "openNotificationSettings", "storageUse", "compactStorage", "createShareLink", "listShareLinks", "revokeShareLink", "threadPresence", "exportThreadMarkdown"]) {
       expect(scopeForChannel(channel)).toBe("write");
       expect(isChannelAllowed(channel, ["read", "control"])).toBe(false);
     }
@@ -102,6 +107,8 @@ describe("ipc scopes", () => {
       "writeGitText",
       "cancelGitText",
       "gitMergePullRequestStack",
+      "gitPullRequestAction",
+      "cancelClone",
       "gitRebasePullRequestStack",
       "updateSettings",
       "deleteProject",
@@ -114,7 +121,9 @@ describe("ipc scopes", () => {
       "finishDictation",
       "cancelDictation",
       "openDictationSettings",
+      "flushStorage",
     ]) {
+      expect(Object.keys(IPC_CHANNELS)).toContain(channel);
       expect(scopeForChannel(channel)).toBe("write");
       expect(isChannelAllowed(channel, ["read"])).toBe(false);
     }
@@ -202,7 +211,7 @@ describe("MCP and profile channels", () => {
 
 describe("status line and automation channels", () => {
   it("keeps running a status line command, and running or pausing an automation, on the desktop", () => {
-    for (const channel of ["statusLineRun", "automationsRunNow", "automationsSetEnabled", "automationsDismissMissed", "automationsCreate"]) {
+    for (const channel of ["statusLineRun", "automationsRunNow", "automationsSetEnabled", "automationsDismissMissed", "automationsCreate", "automationsUpdate", "automationsRemove"]) {
       expect(scopeForChannel(channel)).toBe("write");
       expect(isChannelAllowed(channel, ["read"])).toBe(false);
       expect(isChannelAllowed(channel, ["control"])).toBe(false);

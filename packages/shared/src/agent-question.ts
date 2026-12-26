@@ -17,6 +17,8 @@ export interface AgentQuestionOption {
 export interface AgentQuestion {
   /** Stable within the request; answers are keyed by it. */
   id: string;
+  /** The agent's own name for it, when another question had taken that one. */
+  askedAs?: string;
   /** A short tag for the question, when the agent gave one. */
   header?: string;
   question: string;
@@ -81,15 +83,22 @@ export function readToolQuestions(input: unknown): AgentQuestion[] {
 export function readRequestQuestions(params: unknown): AgentQuestion[] {
   const questions = (params as { questions?: unknown } | undefined)?.questions;
   if (!Array.isArray(questions)) return [];
+  const taken = new Set(questions.map((item) => (item as { id?: unknown } | null)?.id));
+  const used = new Set<string>();
   return questions.slice(0, MAX_QUESTIONS).flatMap((item) => {
     const raw = (item ?? {}) as Record<string, unknown>;
-    const id = typeof raw.id === "string" ? raw.id.slice(0, 200) : "";
+    const given = typeof raw.id === "string" ? raw.id.slice(0, 200) : "";
     const question = text(raw.question, 1_000);
-    if (!id || !question) return [];
+    if (!given || !question) return [];
+    // Two questions under one id would share one answer on the card.
+    let id = given;
+    for (let copy = 2; used.has(id) || (id !== given && taken.has(id)); copy++) id = `${given}-${copy}`;
+    used.add(id);
     const header = text(raw.header, 40);
     const options = readOptions(raw.options);
     return [{
       id,
+      ...(id === given ? {} : { askedAs: given }),
       ...(header ? { header } : {}),
       question,
       options,
@@ -158,7 +167,12 @@ export function toolAnswerPayload(questions: readonly AgentQuestion[], answers: 
   return Object.fromEntries(questions.map((question) => [question.question, (answers[question.id] ?? []).join(", ")]));
 }
 
-/** The request form: question id to `{ answers: [...] }`. */
-export function requestAnswerPayload(answers: AgentQuestionAnswers): Record<string, { answers: string[] }> {
-  return Object.fromEntries(Object.entries(answers).map(([id, values]) => [id, { answers: values }]));
+/** The request form: the agent's question id to `{ answers: [...] }`, in the order asked where it used one id twice. */
+export function requestAnswerPayload(answers: AgentQuestionAnswers, questions: readonly AgentQuestion[] = []): Record<string, { answers: string[] }> {
+  const payload = new Map<string, { answers: string[] }>();
+  for (const [id, values] of Object.entries(answers)) {
+    const asked = questions.find((question) => question.id === id)?.askedAs ?? id;
+    payload.set(asked, { answers: [...(payload.get(asked)?.answers ?? []), ...values] });
+  }
+  return Object.fromEntries(payload);
 }

@@ -59,3 +59,14 @@ it("keeps what the agent said a command is for, through a result that does not r
   // Part of the work elsewhere: a tool that files an issue, say.
   expect(readToolActivityDetails({ rawInput: { title: "Bug", description: "It breaks" } }).purpose).toBeUndefined();
 });
+
+it("shows a line that redrew itself as it ended, not every step run together", () => {
+  const output = (text: string) => readToolActivityDetails({ rawOutput: text }).output;
+  expect(output("Downloading 10%\rDownloading 55%\rDownloading 100%\nDone\n")).toBe("Downloading 100%\nDone\n");
+  expect(output("one\r\ntwo\r\n")).toBe("one\ntwo\n");
+  expect(output("Working 40%\r")).toBe("Working 40%");
+  const bar = Array.from({ length: 3000 }, (_, step) => `step ${step}`).join("\r");
+  const long = readToolActivityDetails({ rawOutput: `${bar}\nerror: it broke\n` });
+  expect(long.output).toBe("step 2999\nerror: it broke\n");
+  expect(long.truncated).toBeUndefined();
+});

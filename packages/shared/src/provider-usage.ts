@@ -7,11 +7,12 @@ export interface ReportedQuotaWindow {
 
 /** A provider observation, not transcript accounting or a live balance. */
 export interface ProviderSubscriptionUsage {
-  providerId: "muse";
+  providerId: "muse" | "claude" | "codex";
   observedAtMs: number;
-  tier: string;
-  window: ReportedQuotaWindow & { windowDurationMins: number };
-  weekly: ReportedQuotaWindow;
+  tier?: string;
+  /** The shorter allowance, and the weekly one. An agent may report either alone. */
+  window?: ReportedQuotaWindow & { windowDurationMins: number };
+  weekly?: ReportedQuotaWindow;
 }
 
 export interface ProviderUsageSource {
@@ -41,6 +42,49 @@ function readWindow(value: unknown): ReportedQuotaWindow | undefined {
   return { usedPercent: row.usedPercent, resetsAtMs: row.resetsAtMs };
 }
 
+function readTier(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  // Strip terminal styling before the shared control/bidi sanitization.
+  // eslint-disable-next-line no-control-regex
+  const plain = value.slice(0, 512).replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "");
+  return sanitizeUntrusted(plain, { singleLine: true, maxChars: 80 }).trim() || undefined;
+}
+
+const WEEK_MINS = 7 * 24 * 60;
+
+/** Codex sends only what changed, so each report is laid over the one before. */
+export function readCodexSubscriptionUsage(value: unknown, previous: ProviderSubscriptionUsage | undefined, observedAtMs: number): ProviderSubscriptionUsage | undefined {
+  const row = record(value);
+  // Other limits belong to one model, not to the account's plan.
+  if (typeof row.limitId === "string" && row.limitId !== "codex") return undefined;
+  const read: Pick<ProviderSubscriptionUsage, "window" | "weekly"> = {};
+  for (const part of [row.secondary, row.primary].map(record)) {
+    const quota = readWindow({ usedPercent: typeof part.usedPercent === "number" ? Math.round(part.usedPercent) : undefined, resetsAtMs: typeof part.resetsAt === "number" ? part.resetsAt * 1000 : undefined });
+    const duration = part.windowDurationMins;
+    if (!quota || typeof duration !== "number" || !Number.isSafeInteger(duration) || duration <= 0) continue;
+    if (duration === WEEK_MINS) read.weekly = quota; else read.window = { ...quota, windowDurationMins: duration };
+  }
+  if (!read.window && !read.weekly) return undefined;
+  const tier = readTier(row.planType);
+  return { ...previous, providerId: "codex", observedAtMs, ...(tier ? { tier } : {}), ...read };
+}
+
+/** Claude reports one allowance at a time, as a share from 0 to 1. A refusal is a full one, whatever share it names. */
+export function readClaudeSubscriptionUsage(value: unknown, previous: ProviderSubscriptionUsage | undefined, observedAtMs: number): ProviderSubscriptionUsage | undefined {
+  const row = record(value);
+  if (row.rateLimitType !== "five_hour" && row.rateLimitType !== "seven_day") return undefined;
+  const share = typeof row.utilization === "number" ? Math.round(row.utilization * 100) : undefined;
+  const quota = readWindow({ usedPercent: row.status === "rejected" ? Math.max(100, share ?? 0) : share, resetsAtMs: typeof row.resetsAt === "number" ? row.resetsAt * 1000 : undefined });
+  if (!quota) return undefined;
+  return { ...previous, providerId: "claude", observedAtMs, ...(row.rateLimitType === "seven_day" ? { weekly: quota } : { window: { ...quota, windowDurationMins: 300 } }) };
+}
+
+/** When an account that is out of allowance has some again. Nothing when no reported window is full. */
+export function limitResetsAt(report: ProviderSubscriptionUsage | undefined, nowMs: number): number | undefined {
+  const full = [report?.window, report?.weekly].flatMap((quota) => quota && quota.usedPercent >= 100 && quota.resetsAtMs > nowMs ? [quota.resetsAtMs] : []);
+  return full.length ? Math.max(...full) : undefined;
+}
+
 /** Only the native adapter identifies the provider; untrusted payloads cannot. */
 export function readMuseSubscriptionUsage(value: unknown): ProviderSubscriptionUsage | undefined {
   const row = record(value);
@@ -48,11 +92,8 @@ export function readMuseSubscriptionUsage(value: unknown): ProviderSubscriptionU
   const weekly = readWindow(row.weekly);
   const duration = record(row.window).windowDurationMins;
   if (!window || !weekly || !validTimestamp(row.observedAtMs) || typeof duration !== "number"
-    || !Number.isSafeInteger(duration) || duration <= 0 || typeof row.tier !== "string") return undefined;
-  // Strip terminal styling before the shared control/bidi sanitization.
-  // eslint-disable-next-line no-control-regex
-  const plainTier = row.tier.slice(0, 512).replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "");
-  const tier = sanitizeUntrusted(plainTier, { singleLine: true, maxChars: 80 }).trim();
+    || !Number.isSafeInteger(duration) || duration <= 0) return undefined;
+  const tier = readTier(row.tier);
   if (!tier) return undefined;
   return { providerId: "muse", observedAtMs: row.observedAtMs, tier,
     window: { ...window, windowDurationMins: duration }, weekly };

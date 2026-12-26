@@ -1,7 +1,8 @@
 /**
- * A turn that stopped because the provider is out of allowance. Capsule's
- * routes do not receive structured limit windows, so this reads the words
- * the agent used and, when they name a time, when the limit lifts.
+ * A turn that stopped because the provider is out of allowance. A failure is
+ * only words, so this reads the ones the agent used and, when they name a
+ * time, when the limit lifts. `withResetTime` adds the time an agent reported
+ * beside words that name none.
  */
 
 export interface UsageLimit {
@@ -11,7 +12,7 @@ export interface UsageLimit {
 }
 
 // "quota" alone also matched errors like "Disk quota exceeded", which are not a provider limit.
-const LIMIT = /rate limit|usage limit|session limit|(?<!disk )quota|too many requests|limit (?:reached|exceeded)|out of (?:credits|budget)/i;
+const LIMIT = /rate limit|usage limit|session limit|(?:hit|reached) your (?:[\w-]+ ){0,3}limit|(?<!disk )quota|too many requests|limit (?:reached|exceeded)|out of (?:credits|budget)/i;
 
 const UNIT_MS: Record<string, number> = { second: 1_000, sec: 1_000, s: 1_000, minute: 60_000, min: 60_000, m: 60_000, hour: 3_600_000, hr: 3_600_000, h: 3_600_000, day: 86_400_000, d: 86_400_000 };
 /** Longest spelling first, or "h" would win over "hours" and drop the rest. */
@@ -156,6 +157,17 @@ export function detectUsageLimit(error: string | undefined, now = new Date()): U
   if (!text || !LIMIT.test(text)) return { limited: false };
   const resetsAt = relative(text, now) ?? absolute(text, now);
   return resetsAt ? { limited: true, resetsAt } : { limited: true };
+}
+
+/** A limit's failure with the reset time the agent reported, when its own words name none. */
+export function withResetTime(error: string, resetsAtMs: number | undefined, now = new Date()): string {
+  const limit = detectUsageLimit(error, now);
+  if (!limit.limited || limit.resetsAt || resetsAtMs === undefined || resetsAtMs <= now.getTime()) return error;
+  const at = new Date(resetsAtMs);
+  // Always these words, whatever this computer's language: they are read back to schedule a resend.
+  const date = at.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  const time = at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\s/gu, " ");
+  return `${error.trim().replace(/\.$/u, "")}. Resets on ${date} at ${time}.`;
 }
 
 export function formatResetTime(at: Date, now = new Date()): string {

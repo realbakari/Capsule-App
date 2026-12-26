@@ -17,7 +17,7 @@ export const GIT_TEXT_NOTES_LIMIT = 4_000;
 export type GitTextKind = "commit" | "pull-request";
 export type GitTextRequest =
   | { kind: "commit"; scope: GitCommitScope; notes?: string }
-  | { kind: "pull-request"; notes?: string };
+  | { kind: "pull-request"; notes?: string; base?: string };
 
 export interface GitTextDraft {
   title: string;
@@ -34,7 +34,10 @@ export interface PullRequestStart {
   body: string;
   draft: boolean;
   head?: string;
+  /** The branch it goes into, by its name on the remote. */
   base?: string;
+  /** Every branch it could go into, when the remote's branches are known. */
+  bases?: string[];
   /** Commits it would carry; absent when there is no base to count from. */
   commits?: number;
 }
@@ -45,6 +48,8 @@ export interface NewPullRequestInput {
   draft?: boolean;
   /** Use the title and body as they are, adding nothing. */
   exact?: boolean;
+  /** The branch it goes into, by its name on the remote. Left out, the one the work was started from. */
+  base?: string;
   sessionId?: string;
 }
 
@@ -79,7 +84,7 @@ export function parseNewPullRequest(value: unknown): NewPullRequestInput {
   if (value === undefined) return {};
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("A new pull request must be an object.");
   const raw = value as Record<string, unknown>;
-  const text = (key: "title" | "body" | "sessionId", limit: number) => {
+  const text = (key: "title" | "body" | "sessionId" | "base", limit: number) => {
     const item = raw[key];
     if (item === undefined) return {};
     if (typeof item !== "string") throw new Error(`A pull request's ${key} must be text.`);
@@ -94,5 +99,5 @@ export function parseNewPullRequest(value: unknown): NewPullRequestInput {
   };
   const exact = flag("exact");
   // Only an exact title is GitHub's title as it stands; the other form may carry a whole commit message.
-  return { ...text("title", raw.exact === true ? PULL_REQUEST_TITLE_LIMIT : PULL_REQUEST_BODY_LIMIT), ...text("body", PULL_REQUEST_BODY_LIMIT), ...flag("draft"), ...exact, ...text("sessionId", 256) };
+  return { ...text("title", raw.exact === true ? PULL_REQUEST_TITLE_LIMIT : PULL_REQUEST_BODY_LIMIT), ...text("body", PULL_REQUEST_BODY_LIMIT), ...flag("draft"), ...exact, ...text("base", 256), ...text("sessionId", 256) };
 }

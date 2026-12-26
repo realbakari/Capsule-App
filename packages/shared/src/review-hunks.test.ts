@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseUnifiedDiff } from "./diff.js";
-import { hunkActions, hunkPatch, hunkStage, quoteGitPath, type ReviewFileDiffs } from "./review-hunks.js";
+import { hunkActions, hunkPatch, hunkStage, quoteGitPath, reverseHunkApply, type ReviewFileDiffs } from "./review-hunks.js";
 
 const twoHunks = [
   "diff --git a/src/app.ts b/src/app.ts",
@@ -148,4 +148,11 @@ describe("hunkActions", () => {
     expect(hunkActions("branch", { shown: combined }, [0])).toEqual({});
     expect(hunkActions("unstaged", { shown: { ...unstaged, binary: true, hunks: [] } }, [])).toEqual({});
   });
+});
+
+it("takes an apply back with the same patches the other way round", () => {
+  const apply = { index: { patch: "i", reverse: true }, worktree: { patch: "w", reverse: true } };
+  expect(reverseHunkApply(apply)).toEqual({ index: { patch: "i", reverse: false }, worktree: { patch: "w", reverse: false } });
+  expect(reverseHunkApply(reverseHunkApply(apply))).toEqual(apply);
+  expect(reverseHunkApply({ worktree: { patch: "w", reverse: true } })).toEqual({ worktree: { patch: "w", reverse: false } });
 });

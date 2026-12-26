@@ -33,4 +33,25 @@ describe("delegation telemetry", () => {
     expect(delegatedTasks(run, Array.from({ length: 150 }, (_, i) => event({ ...start, toolCallId: String(i) })))).toHaveLength(100);
     expect(delegatedTasks(run, [event({ toolCallId: "bad", delegation: { role: {}, totalTokens: Infinity } })])).toEqual([]);
   });
+  it("keeps when a task started and ended, and the first line of why it failed", () => {
+    const at = (second: number) => ({ timestamp: `2026-01-01T00:00:${String(second).padStart(2, "0")}.000Z` });
+    const [failed] = delegatedTasks(run, [
+      event(start, at(1)), event({ toolCallId: "task", delegation: { step: "Read a.ts" } }, at(5)),
+      event({ toolCallId: "task", status: "failed", details: { output: "\n  The model is overloaded.\nRequest 42" } }, at(9)),
+      event({ toolCallId: "task", status: "failed", delegation: { totalTokens: 4 } }, at(12)),
+    ]);
+    expect(failed).toMatchObject({ status: "failed", startedAt: at(1).timestamp, endedAt: at(9).timestamp, error: "The model is overloaded.", totalTokens: 4 });
+    const [again] = delegatedTasks(run, [event(start, at(1)), event({ toolCallId: "task", status: "failed", delegation: { error: "Out of memory" } }, at(3)), event({ toolCallId: "task", status: "in_progress" }, at(4))]);
+    expect(again).toMatchObject({ status: "running", startedAt: at(1).timestamp });
+    expect([again!.endedAt, again!.error]).toEqual([undefined, undefined]);
+    // The Gateway keeps the call apart from its output.
+    expect(delegatedTasks(run, [event({ delegationTool: start }, at(1)), event({ delegationTool: { toolCallId: "task", status: "failed" }, details: { output: "No access" } }, at(2))])[0]).toMatchObject({ error: "No access" });
+  });
+  it("does not take a background launch for the end of the task", () => {
+    const at = (second: number) => ({ timestamp: `2026-01-01T00:00:0${second}.000Z` });
+    const launched = [event({ ...start, rawInput: { ...start.rawInput, run_in_background: true } }, at(1)), event({ toolCallId: "task", status: "completed" }, at(2))];
+    expect(delegatedTasks(run, launched)[0]).toMatchObject({ status: "completed", background: true });
+    expect(delegatedTasks(run, launched)[0]!.endedAt).toBeUndefined();
+    expect(delegatedTasks(run, [...launched, event({ toolCallId: "task", status: "completed", delegation: { finished: true } }, at(8))])[0]).toMatchObject({ finished: true, endedAt: at(8).timestamp });
+  });
 });

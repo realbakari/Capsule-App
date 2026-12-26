@@ -359,6 +359,8 @@ export interface FileEntry {
   type: "file" | "directory";
   /** The project's ignore rules match it. Set only on Files tree listings. */
   ignored?: true;
+  /** A link on disk. Only one that stays inside the project can be opened. */
+  link?: "inside" | "outside" | "broken";
 }
 
 export interface ProjectAction {
@@ -372,6 +374,8 @@ export interface ProjectAction {
    * checkout usually needs an install before anything else works.
    */
   runOnWorktreeCreate?: boolean;
+  /** With `runOnWorktreeCreate`: the conversation's first message waits until this has finished. */
+  waitBeforeFirstTurn?: boolean;
   /**
    * Open the preview URL when the action runs. Defaults to true for an action
    * that has one — that was the only behaviour before this was a choice.
@@ -535,6 +539,7 @@ export interface RewindResult {
   /** The removed prompt, for the composer to take back. */
   prompt?: string;
   attachments?: MessageAttachment[];
+  skillId?: string;
   removedMessages?: number;
   filesRestored?: boolean;
 }
@@ -622,6 +627,17 @@ export interface ContentHit {
   text: string;
 }
 
+/** Matching lines, and what the list leaves out. */
+export interface ContentSearchResult {
+  hits: ContentHit[];
+  /** Matching lines not listed, by file: only the first few of each are. */
+  more: Record<string, number>;
+  /** Files too large to search. */
+  tooLarge: number;
+  /** The list stopped at its limit, so other files may match too. */
+  cut: boolean;
+}
+
 export interface GitPullRequestStackMembership {
   /** Host stack id, not a pull request number. */
   number: number;
@@ -690,6 +706,10 @@ export interface GitPullRequestActivity {
   /** For a comment on the diff: its file, and its line unless that code has changed since. */
   path?: string;
   line?: number;
+  /** For a comment on the diff, when GitHub said: whether its conversation was settled, or its code changed since. */
+  thread?: { resolved: boolean; outdated: boolean };
+  /** What was answered under it, oldest first. */
+  replies?: GitPullRequestActivity[];
 }
 
 export interface GitPullRequestCommit {
@@ -745,6 +765,8 @@ export interface PullRequestViewer {
 export interface GitPullRequestDetail extends GitPullRequest {
   /** Absent when GitHub did not say. */
   viewer?: PullRequestViewer;
+  /** Set when it comes from a fork: which one, and whether its author lets others push to it. */
+  fork?: { repository: string; editable: boolean };
   body: string;
   mergedAt?: string;
   closedAt?: string;
@@ -785,6 +807,14 @@ export interface GitPullRequestDetail extends GitPullRequest {
   diffUnavailable?: string;
 }
 
+/** Something a person does to a pull request on GitHub, tied to the commit they were looking at. */
+export interface PullRequestAction {
+  kind: "merge" | "ready" | "close" | "rerun";
+  url: string;
+  number: number;
+  headCommit: string;
+}
+
 /**
  * What a commit takes: the index exactly as staged, or every change to these
  * paths (untracked included) while anything else staged stays out.
@@ -793,6 +823,15 @@ export type GitCommitScope = { staged: true } | { paths: string[] };
 
 /** How a pull joins the branch to its upstream: fast-forward only, or replay local commits on top. */
 export type GitPullMode = "ff-only" | "rebase";
+
+/** Something Git stopped part-way through, usually on conflicts. `am` applies patches from mail. */
+export interface GitOperation {
+  kind: "merge" | "rebase" | "cherry-pick" | "revert" | "am";
+  /** The branch a rebase is moving; HEAD is on none until it ends. */
+  branch?: string;
+  step?: number;
+  total?: number;
+}
 
 export interface GitStatus {
   available: boolean;
@@ -821,6 +860,7 @@ export interface GitStatus {
   checkedOutElsewhere?: Record<string, string>;
   /** Client hooks a commit or push runs, so a slow one can say why. */
   hooks?: string[];
+  operation?: GitOperation;
   /** Totals across `files`, for a one-line "+12 −3" summary. */
   added?: number;
   removed?: number;
@@ -1080,6 +1120,14 @@ export interface CloneRepositoryInput {
   url: string;
   parentDirectory: string;
   name?: string;
+  /** Chosen by the window: names this clone in its progress, and to cancel it. */
+  id?: string;
+}
+
+/** How far a clone has come through what it is doing now. */
+export interface CloneProgress {
+  step: "downloading" | "unpacking" | "writing";
+  percent: number;
 }
 
 export interface CreateSessionInput {
@@ -1118,6 +1166,7 @@ export interface AgentMessage {
 export interface SearchResults {
   projects: Project[];
   sessions: Session[];
+  /** Always empty: no client reads it, and filling it loaded every run. Kept for older paired apps. */
   runs: Run[];
   messages: Array<{
     id: string;
@@ -1126,6 +1175,8 @@ export interface SearchResults {
     sessionTitle: string;
     role: ChatMessage["role"];
     excerpt: string;
+    /** The matching words as the message has them, for find to open on. */
+    match?: string;
   }>;
 }
 
@@ -1139,6 +1190,16 @@ export interface DiagnosticsSnapshot {
   databaseStatus: ConnectionState;
   pluginStatus?: string;
   connectionLogs: string[];
+  /** The end of the saved log as it stood when Capsule opened: what a crash left behind. */
+  earlierLogs?: string[];
+}
+
+/** What Capsule keeps on this computer, in bytes. */
+export interface StorageUse {
+  database: number;
+  /** Left behind by deleted conversations and given back by Free up space. */
+  reclaimable: number;
+  attachments: number;
 }
 
 export type Unsubscribe = () => void;
@@ -1202,8 +1263,9 @@ export interface RemoteAccessStatus {
   /** Set when Capsule was started with remote access on; the setting cannot change it until Capsule quits. */
   heldByLaunch?: boolean;
   url?: string;
-  /** Undefined until someone asks for a link; it is only shown once. */
+  /** The last browser link made, while it can still be used. */
   pairingUrl?: string;
+  pairingExpiresAt?: number;
   controlAvailable?: boolean;
   /** Whether the encrypted phone listener is running, so a phone code can be made. */
   phoneAvailable?: boolean;

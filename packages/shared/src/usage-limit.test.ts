@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectUsageLimit, formatResetTime } from "./usage-limit.js";
+import { detectUsageLimit, formatResetTime, withResetTime } from "./usage-limit.js";
 
 const now = new Date("2026-10-12T10:00:00");
 
@@ -13,6 +13,17 @@ describe("detectUsageLimit", () => {
     // "chat 4" once parsed as "at 4", scheduling a resend at 04:00.
     expect(detectUsageLimit("Usage limit reached for this chat 4 times today.", now)).toEqual({ limited: true });
     expect(detectUsageLimit("Rate limit hit; using fallback 2 of 3.", now)).toEqual({ limited: true });
+  });
+
+  it("adds the time the agent reported when its words carry none, in words it can read back", () => {
+    const at = new Date("2026-10-15T15:40:00");
+    const said = withResetTime("You've hit your weekly limit", at.getTime(), now);
+    expect(said).toBe("You've hit your weekly limit. Resets on Oct 15, 2026 at 3:40 PM.");
+    expect(detectUsageLimit(said, now)).toEqual({ limited: true, resetsAt: at });
+    // Its own words win, and another failure says nothing about a limit.
+    expect(withResetTime("Usage limit reached. Resets at 11:00", at.getTime(), now)).toBe("Usage limit reached. Resets at 11:00");
+    expect(withResetTime("ENOENT", at.getTime(), now)).toBe("ENOENT");
+    expect(withResetTime("Usage limit reached", undefined, now)).toBe("Usage limit reached");
   });
 
   it("is not fooled by a disk quota", () => {

@@ -56,9 +56,19 @@ export interface ContextAttachment {
   detail?: string;
 }
 
+/** A context saved with a message or sent by a client, bounded; undefined for anything else. */
+export function readContextAttachment(value: unknown): ContextAttachment | undefined {
+  const row = value as Partial<ContextAttachment> | null | undefined;
+  if (!row || typeof row !== "object" || typeof row.label !== "string" || typeof row.excerpt !== "string") return undefined;
+  const source = CONTEXT_SOURCES.find((item) => item.kind === row.kind);
+  if (!source) return undefined;
+  return { kind: source.kind, label: row.label.slice(0, 400), excerpt: row.excerpt.slice(0, CONTEXT_EXCERPT_CHARS), ...(typeof row.detail === "string" ? { detail: row.detail.slice(0, 2_000) } : {}) };
+}
+
 /** Each attachment's own cap. Two of these fit the direct route's 3 MB prompt budget with room to spare. */
 export const CONTEXT_BYTE_LIMIT = 200 * 1024;
-const EXCERPT_CHARS = 1_600;
+/** How much of the attached text a chip previews. */
+export const CONTEXT_EXCERPT_CHARS = 1_600;
 
 export interface ResolvedContext {
   context: ContextAttachment;
@@ -70,7 +80,7 @@ export interface ResolvedContext {
 export function resolvedContext(kind: ContextKind, label: string, text: string, detail?: string): ResolvedContext {
   const bounded = clipText(text, CONTEXT_BYTE_LIMIT, "head").text;
   return {
-    context: { kind, label, excerpt: bounded.slice(0, EXCERPT_CHARS), ...(detail ? { detail } : {}) },
+    context: { kind, label, excerpt: bounded.slice(0, CONTEXT_EXCERPT_CHARS), ...(detail ? { detail } : {}) },
     text: bounded,
     fileName: contextFileName(kind, label),
   };

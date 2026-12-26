@@ -19,6 +19,13 @@ describe("the default keymap", () => {
     }
   });
 
+  it("knows the menu's zoom and close-window keys", () => {
+    for (const keys of ["cmd+=", "cmd+-", "cmd+0", "cmd+shift+w"]) {
+      const parsed = parseChordSequence(keys);
+      expect(parsed.ok && takenByMenu(parsed.sequence, true) && takenByMenu(parsed.sequence, false), keys).toBe(true);
+    }
+  });
+
   it("puts every command in a known group", () => {
     for (const command of KEY_COMMANDS) expect(KEY_COMMAND_GROUPS, command.id).toContain(command.group);
   });

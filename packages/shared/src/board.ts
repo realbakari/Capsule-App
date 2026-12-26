@@ -70,7 +70,7 @@ export function isInternalVerdict(message: string | undefined): boolean {
 }
 
 function failed(run: BoardRun): boolean {
-  return run.status === "failed" && !(run.hasResult ?? Boolean(run.result?.trim())) && !isInternalVerdict(run.error);
+  return run.status === "failed" && !isInternalVerdict(run.error);
 }
 
 export type DependencyState = "done" | "pending" | "missing" | BoardBlocker;

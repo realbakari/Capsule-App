@@ -25,6 +25,7 @@ export interface ScheduledResume {
   prompt: string;
   /** The stopped turn's files, so the resumed prompt is the same turn again. */
   attachments?: MessageAttachment[];
+  skillId?: string;
   /** Epoch milliseconds. */
   at: number;
 }
@@ -40,12 +41,15 @@ export interface FollowUps {
    * turn. Only the person's own send or a release lets it go.
    */
   held?: string;
+  /** The turn these were written for is gone, so a new prompt does not let them go; only a release does. */
+  orphaned?: boolean;
 }
 
 export type FollowUpPrompt = Pick<QueuedPrompt, "content" | "attachments" | "skillId">;
 
 export type FollowUpOp =
-  | { type: "add"; prompt: FollowUpPrompt }
+  /** `before` puts it ahead of that queued prompt, or at the end once that one has gone. */
+  | { type: "add"; prompt: FollowUpPrompt; before?: string }
   | { type: "remove"; id: string }
   | { type: "move"; id: string; direction: "up" | "down" }
   | { type: "schedule"; resume: ScheduledResume }
@@ -83,12 +87,15 @@ export function applyFollowUpOp(state: FollowUps, op: FollowUpOp, now = new Date
     case "add": {
       const result = enqueuePrompt(state.queue, op.prompt, now);
       if (!result.accepted) throw new Error("The follow-up queue is full. Wait for the running turn or remove a queued message.");
-      return { ...state, queue: result.queue };
+      const at = op.before === undefined ? -1 : result.queue.findIndex((item) => item.id === op.before);
+      if (at < 0) return { ...state, queue: result.queue };
+      const added = result.queue.at(-1)!;
+      return { ...state, queue: [...result.queue.slice(0, at), added, ...result.queue.slice(at, -1)] };
     }
     case "remove": {
       const queue = removeQueued(state.queue, op.id);
       // Removing the prompt that was stuck clears the reason it was stuck.
-      return { ...state, queue, ...(state.queue[0]?.id === op.id ? { blocked: undefined } : {}), ...(queue.length === 0 ? { held: undefined } : {}) };
+      return { ...state, queue, ...(state.queue[0]?.id === op.id ? { blocked: undefined } : {}), ...(queue.length === 0 ? { held: undefined, orphaned: undefined } : {}) };
     }
     case "move":
       return { ...state, queue: moveQueued(state.queue, op.id, op.direction) };
@@ -104,7 +111,7 @@ export function applyFollowUpOp(state: FollowUps, op: FollowUpOp, now = new Date
     case "release": {
       const chosen = op.id === undefined ? undefined : state.queue.find((item) => item.id === op.id);
       if (op.id !== undefined && !chosen) throw new Error("That queued message has already been sent.");
-      return { ...state, queue: chosen ? [chosen, ...state.queue.filter((item) => item !== chosen)] : state.queue, held: undefined };
+      return { ...state, queue: chosen ? [chosen, ...state.queue.filter((item) => item !== chosen)] : state.queue, held: undefined, orphaned: undefined };
     }
   }
 }
@@ -141,7 +148,8 @@ export function readFollowUpOp(value: unknown): FollowUpOp | undefined {
   switch (op.type) {
     case "add": {
       const prompt = readPrompt(op.prompt);
-      return prompt ? { type: "add", prompt } : undefined;
+      const before = text(op.before, 256);
+      return prompt ? { type: "add", prompt, ...(before ? { before } : {}) } : undefined;
     }
     case "remove": {
       const id = text(op.id, 256);
@@ -156,9 +164,10 @@ export function readFollowUpOp(value: unknown): FollowUpOp | undefined {
       const runId = text(resume?.runId, 256);
       const prompt = text(resume?.prompt, 2_000_000);
       const files = attachments(resume?.attachments ?? []);
+      const skillId = text(resume?.skillId, 512);
       const at = resume?.at;
       if (!runId || !prompt?.trim() || !files || typeof at !== "number" || !Number.isFinite(at)) return undefined;
-      return { type: "schedule", resume: { runId, prompt, attachments: files, at } };
+      return { type: "schedule", resume: { runId, prompt, attachments: files, ...(skillId ? { skillId } : {}), at } };
     }
     case "cancel-resume":
       return { type: "cancel-resume" };
@@ -186,7 +195,7 @@ export function readFollowUps(raw: string | undefined): FollowUps {
       ? parsed.queue.filter((item): item is QueuedPrompt => Boolean(item && typeof item.id === "string" && typeof item.content === "string" && Array.isArray(item.attachments) && typeof item.createdAt === "string")).slice(0, FOLLOW_UP_LIMIT)
       : [];
     const resume = parsed?.resume && typeof parsed.resume.runId === "string" && typeof parsed.resume.prompt === "string" && typeof parsed.resume.at === "number" ? parsed.resume : undefined;
-    return { queue, ...(resume ? { resume } : {}), ...(typeof parsed?.blocked === "string" ? { blocked: parsed.blocked } : {}), ...(typeof parsed?.held === "string" ? { held: parsed.held } : {}) };
+    return { queue, ...(resume ? { resume } : {}), ...(typeof parsed?.blocked === "string" ? { blocked: parsed.blocked } : {}), ...(typeof parsed?.held === "string" ? { held: parsed.held, ...(parsed.orphaned === true ? { orphaned: true } : {}) } : {}) };
   } catch {
     return { queue: [] };
   }

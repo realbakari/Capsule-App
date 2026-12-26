@@ -9,7 +9,7 @@ describe("Open in list", () => {
     expect(apps.map((app) => [app.id, app.added])).toEqual([["/B.app", false], ["/C.app", true]]);
   });
 
-  it("puts the favourite first and ignores a favourite that is gone", () => {
+  it("puts the favorite first and ignores a favorite that is gone", () => {
     const apps = mergeOpenInApps(system, [], []);
     expect(orderOpenInApps({ apps, favorite: "/B.app" }).map((app) => app.id)).toEqual(["/B.app", "/A.app"]);
     expect(favoriteOpenInApp({ apps, favorite: "/Gone.app" })).toBeUndefined();
@@ -23,6 +23,12 @@ describe("onePerApp", () => {
     const installed = app("/Applications/Editor.app", "com.example.editor");
     expect(onePerApp([build, installed])).toEqual([installed]);
     expect(onePerApp([build, installed], [build.id])).toEqual([build, installed]);
+  });
+  it("leaves out an app that was only built, unless it was chosen", () => {
+    const build = app("/Users/me/app/DerivedData/Build/Products/Debug/Editor.app", "com.example.editor");
+    const hidden = app("/Users/me/app/.worktrees/one/Viewer.app", "com.example.viewer");
+    expect(onePerApp([build, hidden])).toEqual([]);
+    expect(onePerApp([build, hidden], [build.id])).toEqual([build]);
   });
   it("keeps the first of several builds, and every app it cannot identify", () => {
     const builds = [app("/Users/me/a/Editor.app", "com.example.editor"), app("/Users/me/b/Editor.app", "com.example.editor")];
