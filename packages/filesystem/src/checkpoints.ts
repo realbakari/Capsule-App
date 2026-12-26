@@ -152,6 +152,8 @@ export async function readWorktreeRevision(cwd: string, also: readonly string[] 
         if (!kept.ok) throw new Error(kept.stderr || "add failed.");
       }
 
+      await carryStagedModes(cwd, env, pathspec, timeout);
+
       const tree = await checkpointGit(cwd, ["write-tree"], env, timeout);
       const treeOid = tree.stdout.trim();
       if (!tree.ok || !treeOid) throw new Error(tree.stderr || "write-tree failed.");
@@ -228,6 +230,33 @@ async function forcedPaths(cwd: string, also: readonly string[]): Promise<string
     if (stat && !stat.isDirectory() && !(await insideNestedRepository(root, file)) && !(await throughSymlink(root, file))) found.push(spec);
   }
   return found;
+}
+
+/**
+ * With core.filemode off, Git takes whether a file can be run from the index
+ * instead of the disk. This index starts from the commit, so what the user
+ * staged about it is copied over.
+ */
+async function carryStagedModes(cwd: string, env: NodeJS.ProcessEnv, pathspec: string, timeout?: number): Promise<void> {
+  if ((await git(cwd, ["config", "--type=bool", "--get", "core.filemode"])).stdout.trim() !== "false") return;
+  const read = async (from: NodeJS.ProcessEnv) => {
+    const listed = await git(cwd, ["ls-files", "--stage", "-z"], from, timeout);
+    if (!listed.ok) throw new Error(listed.stderr || "Could not read the staged files.");
+    // "100755 <object> 0\t<path>"; the other stages are the sides of a conflict.
+    return new Map(listed.stdout.split("\0").flatMap((row) => {
+      const match = /^(100[0-7]{3}) \S+ 0\t([^]+)$/.exec(row);
+      return match ? [[match[2]!, match[1]!] as const] : [];
+    }));
+  };
+  const [staged, saved] = await Promise.all([read(process.env), read(env)]);
+  for (const [mode, change] of [["100755", "+x"], ["100644", "-x"]] as const) {
+    const names = [...staged].filter(([name, own]) => own === mode && saved.has(name) && saved.get(name) !== mode).map(([name]) => `:(literal)${name}`);
+    if (!names.length) continue;
+    await fs.writeFile(pathspec, names.join("\0"));
+    // -f, because a staged file can be ignored too.
+    const carried = await checkpointGit(cwd, ["add", "-f", `--chmod=${change}`, `--pathspec-from-file=${pathspec}`, "--pathspec-file-nul"], env, timeout);
+    if (!carried.ok) throw new Error(carried.stderr || "add failed.");
+  }
 }
 
 async function insideNestedRepository(root: string, file: string): Promise<boolean> {
