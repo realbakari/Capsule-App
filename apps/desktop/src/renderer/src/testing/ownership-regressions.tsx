@@ -4,10 +4,8 @@ import { DEFAULT_CAPSULE_SETTINGS, type Session } from "@capsule/shared";
 import { WorkspaceProvider, useWorkspace } from "../lib/workspace.js";
 import { VirtualTurns } from "../features/conversation/VirtualTurns";
 import type { Turn } from "../lib/turns";
+import { assert } from "./control-harness";
 
-function assert(value: unknown, message: string): asserts value {
-  if (!value) throw new Error(message);
-}
 async function until(check: () => unknown, detail = "state update") {
   const deadline = performance.now() + 4000;
   while (!check()) {

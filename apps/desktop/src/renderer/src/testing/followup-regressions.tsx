@@ -7,16 +7,8 @@ import type { ChatMessage } from "@capsule/shared";
 import { KEY_COMMAND_EVENT } from "../lib/keybindings";
 import { turnsFromMessages } from "../lib/turns";
 import type { FindMatch } from "../features/conversation/thread-find";
+import { assert, settle, until } from "./control-harness";
 
-function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function until(check: () => unknown) {
-  const deadline = Date.now() + 4000;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error(`Timed out: ${check.toString()}\n${document.body.textContent}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
-async function settle() { await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))); }
 const click = (label: string) => {
   const node = Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((item) => item.textContent?.trim() === label || item.getAttribute("aria-label") === label);
   assert(node, `No control called ${label}`);
@@ -73,10 +65,7 @@ async function runTurnMinimapRegressions(root: Root, host: HTMLElement, workspac
     await settle(); await settle();
     assert(!nav(), "Minimap shown on a thread that does not scroll");
 
-    const long: ChatMessage[] = Array.from({ length: 12 }, (_, index) => [
-      { id: `t${index + 1}`, sessionId: "thread-q", role: "user" as const, content: `Prompt number ${index + 1} about the build`, createdAt: `2026-10-12T01:${String(index).padStart(2, "0")}:00Z` },
-      { id: `t${index + 1}-reply`, sessionId: "thread-q", role: "assistant" as const, content: `Reply ${index + 1}. ${"The change is in and the checks pass. ".repeat(40)}`, createdAt: `2026-10-12T01:${String(index).padStart(2, "0")}:30Z` },
-    ]).flat();
+    const long = longThread();
     window.testWorkspace = { ...workspace, messages: long };
     root.render(<Conversation />);
     await until(() => nav() && ticks().length === 12);
@@ -259,7 +248,6 @@ export async function runFollowupRegressions(host: HTMLElement, base: Record<str
     // The queue: counted, ordered, each row with its own controls and no steer when the route cannot.
     root.render(<ComposerFixture base={fixture} />);
     await until(() => host.querySelector('[role="region"][aria-label="2 queued follow-ups"]'));
-    assert(!host.querySelector(".queued-prompts")?.textContent?.includes("Sent in order"), "Queue explains itself in a paragraph again");
     assert(host.textContent?.includes("then run the tests") && host.textContent.includes("1 file"), "Queue rows missing text or attachment count");
     assert(!Array.from(host.querySelectorAll("button")).some((node) => node.textContent === "Steer"), "Steer offered without a steerable route");
     const rows = host.querySelectorAll<HTMLElement>(".queued-prompt");

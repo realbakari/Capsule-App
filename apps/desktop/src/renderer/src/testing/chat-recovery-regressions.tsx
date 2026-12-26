@@ -7,22 +7,7 @@ import { INSERT_COMMAND_EVENT } from "../lib/keybindings";
 import { MAX_PROMPT_STASH_ENTRIES } from "../lib/prompt-stash";
 import { ToastProvider } from "../lib/toasts";
 import { WorkspaceProvider, useWorkspace } from "../lib/workspace.js";
-
-function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-const settle = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-async function until(check: () => unknown, detail: string) {
-  const deadline = performance.now() + 4000;
-  while (!check()) {
-    if (performance.now() > deadline) throw new Error(`Chat recovery timed out: ${detail}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
-async function each(checks: Array<[string, () => Promise<void>]>, failures: string[]) {
-  for (const [name, check] of checks) {
-    try { await check(); }
-    catch (error) { failures.push(`${name}: ${error instanceof Error ? error.message : String(error)}`); }
-  }
-}
+import { assert, each, fill, settle, until } from "./control-harness";
 
 /** Queue, retry, steer, first send and stash, through the real provider. */
 async function provider(host: HTMLElement, failures: string[]) {
@@ -369,7 +354,7 @@ async function composer(host: HTMLElement, base: Record<string, unknown>, failur
         await press("Comment");
         const note = document.querySelector<HTMLInputElement>(".quote-selection-note input")!;
         assert(document.activeElement === note, "the comment field did not take the cursor");
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(note, "Use the median"); note.dispatchEvent(new Event("input", { bubbles: true })); await settle();
+        fill(note, "Use the median"); await settle();
         await press("Add"); await settle();
         assert(field.value === "Before\n\n> weekly average\n\nUse the median\n\n", `the comment became ${JSON.stringify(field.value)}`);
         assert(document.activeElement === field && field.selectionStart === field.value.length, "the cursor did not return to the message after the comment");
@@ -388,7 +373,7 @@ async function composer(host: HTMLElement, base: Record<string, unknown>, failur
         get pendingApprovals() { return asked.pending; }, refresh: async () => {},
         api: { answerAgentQuestion: async (_id: string, value: unknown) => { answers.push(value); } },
       }, "Also update the");
-      const type = async (value: string) => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, value); field.dispatchEvent(new Event("input", { bubbles: true })); await settle(); };
+      const type = async (value: string) => { fill(field, value); await settle(); };
       try {
         asked.pending = [{ id: "ask", sessionId: "context-thread", details: { questions: [{ id: "q", question: "Which database?", allowOther: true, options: [] }] } }];
         await type("Also update the docs"); await enter();
@@ -497,15 +482,13 @@ async function composer(host: HTMLElement, base: Record<string, unknown>, failur
       } finally { root.unmount(); }
     }],
     ["Enter during an @ search", async () => {
-      let find!: (files: unknown[]) => void;
-      const { root, field, enter } = await mount({ api: { searchFiles: () => new Promise((resolve) => { find = resolve; }), listFiles: () => new Promise(() => {}) } }, "look at ");
+      const { root, field, enter } = await mount({ api: { searchFiles: () => new Promise(() => {}), listFiles: () => new Promise(() => {}) } }, "look at ");
       try {
         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, "look at @read");
         field.setSelectionRange(13, 13);
         field.dispatchEvent(new Event("input", { bubbles: true })); await settle();
         await enter();
         assert(!calls.includes("send"), "Enter sent the half-typed name");
-        void find;
       } finally { root.unmount(); }
     }],
     ["A file name with a space after @", async () => {
@@ -566,7 +549,7 @@ async function composer(host: HTMLElement, base: Record<string, unknown>, failur
         return { messages: [row("3", "user", "much older")], hasMore: false };
       } } }, "");
       const up = async () => { field.setSelectionRange(0, 0); field.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })); await settle(); };
-      const set = async (text: string) => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, text); field.dispatchEvent(new Event("input", { bubbles: true })); await settle(); };
+      const set = async (text: string) => { fill(field, text); await settle(); };
       try {
         await up(); assert(field.value === "newest", "the last prompt did not come back");
         await up(); await until(() => calls.join() === "5,4", "older pages were read");

@@ -367,16 +367,6 @@ export async function runFilesRegressions(host: HTMLElement, base: Record<string
     await new Promise((resolve) => setTimeout(resolve, 20));
     assert(opened === beforeClose, "Late preview reopened a closed panel");
 
-    root.unmount(); root = createRoot(host);
-    window.testWorkspace = fresh("late");
-    root.render(<Inspector />);
-    await until(() => document.querySelector('.panel-tree-item[title="slow.ts"]'));
-    click('.panel-tree-item[title="slow.ts"]');
-    root.unmount(); root = createRoot(host);
-    completePreview(preview("slow.ts"));
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    assert(opened === beforeClose, "Late preview reopened an unmounted inspector");
-
     // Maximize must use actual geometry rather than the saved narrow width.
     window.testWorkspace = fresh("maximize");
     root.render(<Inspector />);

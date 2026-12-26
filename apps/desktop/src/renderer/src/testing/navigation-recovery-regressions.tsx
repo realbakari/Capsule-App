@@ -4,9 +4,7 @@ import { Toasts } from "../features/toasts/Toasts";
 import { ToastProvider, useToasts } from "../lib/toasts";
 import { HeaderPopover } from "../features/shell/HeaderPopover";
 import { MenuSelect } from "../features/shell/MenuSelect";
-
-function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-const settle = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+import { assert, settle } from "./control-harness";
 
 function ArchiveToast({ restore }: { restore: () => void }) {
   const { show } = useToasts();

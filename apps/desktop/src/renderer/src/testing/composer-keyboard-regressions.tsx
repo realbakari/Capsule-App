@@ -2,16 +2,8 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { ChatMessage } from "@capsule/shared";
 import { Composer } from "../features/conversation/Composer";
+import { assert, pause, until } from "./control-harness";
 
-function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function until(check: () => unknown, label: string) {
-  const deadline = Date.now() + 3000;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error(`Composer keyboard regression did not settle: ${label}\n${document.body.textContent}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
-const pause = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
 const field = () => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
 const options = () => Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).map((item) => item.querySelector(".suggest-name")?.textContent ?? "");
 
@@ -104,7 +96,7 @@ export async function runComposerKeyboardRegressions(host: HTMLElement, base: Re
 
     // A pasted path is not a command, and Enter with nothing to pick sends.
     typeKeys("/Users/me/app.log");
-    await pause();
+    await pause(30);
     assert(!document.querySelector(".suggest-menu"), "A pasted path opened the / menu");
     clear();
     typeKeys("/nothing-matches-this");
@@ -113,7 +105,7 @@ export async function runComposerKeyboardRegressions(host: HTMLElement, base: Re
     await until(() => sent.includes("/nothing-matches-this"), "Enter sends when the open menu has nothing to pick");
     clear();
     typeKeys("costs $5");
-    await pause();
+    await pause(30);
     assert(!document.querySelector(".suggest-menu"), "An amount of money opened the skill menu");
     clear();
     await until(() => field().value === "", "draft cleared");
@@ -164,14 +156,14 @@ export async function runComposerKeyboardRegressions(host: HTMLElement, base: Re
     key("Escape");
     await until(() => !document.querySelector(".composer-suggestion") && field().placeholder === "What’s next?", "Escape dismisses the suggestion");
     root.render(<Fixture base={fixture} />);
-    await pause();
+    await pause(30);
 
     // History: the arrows step only from the first line (up) or the last (down) of a recalled prompt.
     key("ArrowUp");
     await until(() => field().value === "first line\nsecond line\nthird line", "ArrowUp recalls the last prompt");
     field().setSelectionRange(field().value.length, field().value.length);
     key("ArrowUp");
-    await pause();
+    await pause(30);
     assert(field().value.startsWith("first line"), "ArrowUp on the last line of a recalled prompt stepped history");
     field().setSelectionRange(3, 3);
     key("ArrowUp");
@@ -180,7 +172,7 @@ export async function runComposerKeyboardRegressions(host: HTMLElement, base: Re
     await until(() => field().value.startsWith("first line"), "ArrowDown steps forward");
     field().setSelectionRange(3, 3);
     key("ArrowDown");
-    await pause();
+    await pause(30);
     assert(field().value.startsWith("first line"), "ArrowDown on the first line of a recalled prompt stepped history");
     field().setSelectionRange(field().value.length, field().value.length);
     key("ArrowDown");
@@ -202,7 +194,6 @@ export async function runComposerKeyboardRegressions(host: HTMLElement, base: Re
     assert(!drop.defaultPrevented, "The composer swallowed a text drop");
 
     // Escape: one that closed something is not followed by a stop; a lone one stops the turn.
-    window.testWorkspace = { ...window.testWorkspace };
     root.render(<Fixture base={{ ...fixture, activeRun: { id: "run-k", status: "running" } }} />);
     await until(() => document.querySelector('[aria-label="Stop"]'), "running composer");
     typeKeys("/");
@@ -210,7 +201,7 @@ export async function runComposerKeyboardRegressions(host: HTMLElement, base: Re
     key("Escape");
     await until(() => !document.querySelector('[role="option"]'), "Escape closed the menu");
     key("Escape");
-    await pause();
+    await pause(30);
     assert(stops.length === 0, "A second Escape right after closing the menu stopped the turn");
     clear();
     key("s", { metaKey: true });
@@ -272,7 +263,7 @@ export async function runComposerKeyboardRegressions(host: HTMLElement, base: Re
     const sentBefore = sent.length;
     root.render(<Fixture key="asked" base={asking([question])} />);
     await until(() => field()?.placeholder.startsWith("Answer the question"), "the field says it answers the question");
-    typeKeys("Celsius, one decimal"); await pause();
+    typeKeys("Celsius, one decimal"); await pause(30);
     key("Enter");
     await until(() => answers.length === 1 && field().value === "", "typed text answered the question");
     assert(JSON.stringify(answers[0]) === JSON.stringify(["ask-1", { q1: ["Celsius, one decimal"] }]) && sent.length === sentBefore, `The answer went elsewhere: ${JSON.stringify(answers)}`);
@@ -281,7 +272,7 @@ export async function runComposerKeyboardRegressions(host: HTMLElement, base: Re
     const removed: string[] = [];
     root.render(<Fixture key="with-file" base={{ ...asking([question]), attachments: [shot], removeAttachment: (path: string) => removed.push(path) }} />);
     await until(() => document.querySelector(".composer-attachments") && field()?.placeholder.startsWith("Answer the question"), "a file leaves the field answering");
-    typeKeys("Like this"); await pause();
+    typeKeys("Like this"); await pause(30);
     key("Enter");
     await until(() => answers.length === 2, "the file and text answered the question");
     const withFile = JSON.stringify(answers.pop());
@@ -298,11 +289,10 @@ export async function runComposerKeyboardRegressions(host: HTMLElement, base: Re
     await until(() => !remove("two.png") && document.activeElement === field(), "the message box takes the keyboard");
     root.render(<Fixture key="fixed" base={asking([{ ...question, allowOther: false }])} />);
     await until(() => field() && !field().placeholder.startsWith("Answer"), "a question with fixed choices keeps its own card");
-    typeKeys("Something else"); await pause();
+    typeKeys("Something else"); await pause(30);
     key("Enter");
     await until(() => sent.length === sentBefore + 1, "text beside a fixed-choice question is sent as a message");
     assert(answers.length === 1, "A fixed-choice question was given free text");
-    return "Composer keyboard regressions passed";
   } finally {
     root.unmount();
     window.capsule = originalApi;

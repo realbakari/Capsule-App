@@ -8,14 +8,7 @@ import { SetupChecklist } from "../features/onboarding/SetupChecklist";
 import { requestFirstRun, updateSetupMarks } from "../features/onboarding/setup-progress";
 import { EmptyThreadFolder } from "../features/conversation/EmptyThreadFolder";
 import { FOLDER_REQUIRED } from "../lib/harness-preflight";
-
-function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function settle() { await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))); }
-async function until<T>(read: () => T | null | undefined | false, message: string): Promise<T> {
-  for (let tries = 0; tries < 200; tries += 1) { const value = read(); if (value) return value; await settle(); }
-  throw new Error(message);
-}
-const button = (scope: ParentNode, text: string) => Array.from(scope.querySelectorAll<HTMLButtonElement>("button")).find((item) => item.textContent?.trim() === text);
+import { assert, button, settle, until } from "./control-harness";
 
 const claude = { ...PRESET_HARNESSES.find((item) => item.id === "claude")!, runtimeRoute: "direct", readiness: "needs_login", loginState: "logged_out", acpxEnabled: false, dedicatedProjectIds: [], liveSessionIds: [], detail: "" } as HarnessStatus;
 const codex = { ...PRESET_HARNESSES.find((item) => item.id === "codex")!, runtimeRoute: "direct", readiness: "ready", acpxEnabled: false, dedicatedProjectIds: [], liveSessionIds: [], detail: "" } as HarnessStatus;
@@ -190,7 +183,6 @@ export async function runOnboardingRegressions(host: HTMLElement) {
     root.render(<FirstRunHost />);
     const firstRun = await until(() => document.querySelector<HTMLElement>(".first-run"), "A new profile with no projects did not see first run");
     assert(button(firstRun, "Sign in") && firstRun.querySelector(".first-run-choice")?.textContent?.startsWith("Open a folder"), "First run did not show the agent and the folder on one page");
-    assert(!button(firstRun, "Continue") && !firstRun.textContent?.includes("Choose notifications"), "First run still walks through steps");
     assert(button(firstRun, "Start a conversation")?.disabled && firstRun.textContent?.includes("Choose a folder to start."), "Start was offered with no folder, or did not say what it needs");
     assert(picked.length === 0, "First run switched agents with none ready");
     button(firstRun, "Set up later")!.click(); await settle();

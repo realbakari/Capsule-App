@@ -7,13 +7,7 @@ import { Troubleshooting } from "../features/settings/Troubleshooting";
 import { VoiceSettings } from "../features/settings/VoiceSettings";
 import { HostedApp, HostedInFrame } from "../features/hosted/HostedApp";
 import { forgetHostedSession, readHostedSession } from "../features/hosted/hosted-link";
-
-function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function until<T>(read: () => T | null | undefined, message: string): Promise<T> {
-  for (let tries = 0; tries < 200; tries += 1) { const value = read(); if (value) return value; await settle(); }
-  throw new Error(message);
-}
-async function settle() { await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))); }
+import { assert, fill, settle, until } from "./control-harness";
 
 export async function runWebAccessRegressions(host: HTMLElement) {
   const previous = window.testWorkspace;
@@ -43,8 +37,7 @@ export async function runWebAccessRegressions(host: HTMLElement) {
   const field = (label: string) => host.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;
   const button = (name: string) => Array.from(host.querySelectorAll("button")).find((item) => item.textContent === name);
   const type = async (input: HTMLInputElement, value: string) => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
-    input.dispatchEvent(new Event("input", { bubbles: true })); await settle();
+    fill(input, value); await settle();
   };
   /** The capsule command: off until asked for, then where it is and what is in its way. */
   async function runTerminalSettings() {

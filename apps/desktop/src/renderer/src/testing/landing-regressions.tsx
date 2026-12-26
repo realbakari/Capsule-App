@@ -3,9 +3,7 @@ import { WebRoot } from "../features/landing/WebRoot";
 import { PolicyPage } from "../features/landing/PolicyPage";
 import { PublicPage } from "../features/landing/PublicPage";
 import { GUIDES, PUBLIC_PAGES } from "../features/landing/site-content";
-
-function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function settle() { await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))); }
+import { assert, settle } from "./control-harness";
 
 /** What reaches past the page's own width, so a failure names it. */
 function tooWide(page: HTMLElement): string {

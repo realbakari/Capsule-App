@@ -36,7 +36,7 @@ const base: GitStatus = {
 
 /** The one place that commits: staged-only commits, the checklist, Commit and push, Pull, and the default-branch question. */
 export async function runCommitControlRegressions(host: HTMLElement) {
-  const previous = (window as unknown as { testWorkspace?: Record<string, unknown> }).testWorkspace;
+  const previous = window.testWorkspace;
   const calls: Array<[string, ...unknown[]]> = [];
   let confirm: ConfirmState | undefined;
   let notice: string | undefined;
@@ -56,7 +56,7 @@ export async function runCommitControlRegressions(host: HTMLElement) {
   });
   const show = async (git: GitStatus) => {
     const value = workspace(git);
-    (window as unknown as { testWorkspace: unknown }).testWorkspace = value;
+    window.testWorkspace = value;
     const root = createRoot(host);
     root.render(<div data-commit-fixture><ReviewCommitForm key={JSON.stringify(git)} files={git.files} folder="/commit-test" onCommit={value.gitCommit} failure={value.gitFailure}
       operation={Boolean(git.operation)} footer={(commitAndPush, busy) => <ReviewGitActions lead={commitAndPush} disabled={busy} />} /></div>);
@@ -235,15 +235,14 @@ export async function runCommitControlRegressions(host: HTMLElement) {
     await until(() => document.activeElement === box());
     assert(!takeCommitRequest(), "An answered request waits to take focus again");
     root.unmount();
-    return "Commit control regressions passed";
   } finally {
-    (window as unknown as { testWorkspace?: unknown }).testWorkspace = previous;
+    window.testWorkspace = previous;
   }
 }
 
 /** Review's merge asks first, and says what goes where and how. */
 export async function runMergeRegressions(host: HTMLElement) {
-  const previous = (window as unknown as { testWorkspace?: Record<string, unknown> }).testWorkspace;
+  const previous = window.testWorkspace;
   const root = createRoot(host);
   const seen: { confirm?: ConfirmState } = {};
   const merges: unknown[] = [];
@@ -260,10 +259,10 @@ export async function runMergeRegressions(host: HTMLElement) {
     api: { isDesktop: true, getPullRequest: async () => { if (!readable) throw new Error("offline"); return { ...pullRequest, baseRefName: "release", headCommit: "b".repeat(40), checks: "failure", mergeState: "BLOCKED" }; } },
   };
   try {
-    (window as unknown as { testWorkspace: unknown }).testWorkspace = workspace;
+    window.testWorkspace = workspace;
     root.render(<ReviewGitActions />);
-    await until(() => chip("Merge #42") ?? chip("Merge PR"));
-    (chip("Merge #42") ?? chip("Merge PR"))!.click();
+    await until(() => chip("Merge #42"));
+    chip("Merge #42")!.click();
     await until(() => seen.confirm || merges.length);
     const confirm = seen.confirm;
     assert(!merges.length && confirm, "One click merged the pull request");
@@ -271,7 +270,7 @@ export async function runMergeRegressions(host: HTMLElement) {
     assert(confirm.detail.includes("Improve file search") && confirm.detail.includes("Checks are failing"), `The question leaves out the pull request or its checks: ${confirm.detail}`);
     assert(confirm.detail.includes("New commits"), `Commits that arrived since Review read it go unsaid: ${confirm.detail}`);
     // What was asked about is what merges, whatever the branch does while the question is open.
-    (window as unknown as { testWorkspace: unknown }).testWorkspace = { ...workspace, git: { ...workspace.git, pullRequest: { ...pullRequest, headCommit: "c".repeat(40) } } };
+    window.testWorkspace = { ...workspace, git: { ...workspace.git, pullRequest: { ...pullRequest, headCommit: "c".repeat(40) } } };
     root.render(<ReviewGitActions />);
     confirm.onConfirm();
     await until(() => chip("Merging…")?.disabled);
@@ -282,23 +281,22 @@ export async function runMergeRegressions(host: HTMLElement) {
 
     // Without details from GitHub it still asks, and does not guess the base.
     readable = false;
-    (window as unknown as { testWorkspace: unknown }).testWorkspace = { ...workspace, projectSettings: { prMergeMethod: "rebase", prAutoMerge: true } };
+    window.testWorkspace = { ...workspace, projectSettings: { prMergeMethod: "rebase", prAutoMerge: true } };
     const earlier = chip("Merge #42");
     root.render(<ReviewGitActions key="offline" />);
     await until(() => chip("Merge #42") && chip("Merge #42") !== earlier);
     chip("Merge #42")!.click();
     const unread = await until(() => seen.confirm).then(() => seen.confirm!);
     assert(unread.title === "Merge #42?" && unread.detail.includes("could not be read") && unread.detail.includes("once its requirements are met"), `An unread pull request was described as known: ${unread.title} ${unread.detail}`);
-    return "Merge regressions passed";
   } finally {
     root.unmount();
-    (window as unknown as { testWorkspace?: unknown }).testWorkspace = previous;
+    window.testWorkspace = previous;
   }
 }
 
 /** The palette's git rows: present, disabled with a reason when they cannot run, and wired to the same actions. */
 export async function runGitPaletteRegressions(host: HTMLElement, base: Record<string, unknown>) {
-  const previous = (window as unknown as { testWorkspace?: Record<string, unknown> }).testWorkspace;
+  const previous = window.testWorkspace;
   const root = createRoot(host);
   const pulls: string[] = [];
   const menus: string[] = [];
@@ -308,7 +306,7 @@ export async function runGitPaletteRegressions(host: HTMLElement, base: Record<s
   const show = async (patch: Record<string, unknown>) => {
     root.render(null);
     await until(() => !row("Commit…"));
-    (window as unknown as { testWorkspace: unknown }).testWorkspace = {
+    window.testWorkspace = {
       ...base, palette: true, paletteQuery: ">git", setPalette: () => {}, setPaletteQuery: () => {}, setView: () => {}, openInspector: (tab: string) => menus.push(tab),
       project: { id: "p", name: "Fixture", workingDirectory: "/fixture" }, api: { ...(base.api as object), isDesktop: true },
       gitPull: async (mode: string) => { pulls.push(mode); return true; }, ...patch,
@@ -336,12 +334,11 @@ export async function runGitPaletteRegressions(host: HTMLElement, base: Record<s
 
     await show({ git: fixtureGit(), api: { ...(base.api as object), isDesktop: false } });
     assert(row("Commit…")?.textContent?.includes("Available in the desktop app."), "A paired device was offered git writes");
-    return "Git palette regressions passed";
   } finally {
     window.removeEventListener(OPEN_BRANCH_MENU_EVENT, onMenu);
     takeCommitRequest();
     root.unmount();
-    (window as unknown as { testWorkspace?: unknown }).testWorkspace = previous;
+    window.testWorkspace = previous;
   }
 }
 

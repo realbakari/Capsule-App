@@ -2,23 +2,7 @@ import { createRoot } from "react-dom/client";
 import type { GitStatus } from "@capsule/shared";
 import { NewPullRequest } from "../features/git-writing/NewPullRequest";
 import { ReviewCommitForm } from "../features/shell/ReviewCommitForm";
-
-function assert(value: unknown, message: string): asserts value {
-  if (!value) throw new Error(message);
-}
-
-async function until(check: () => unknown) {
-  const end = Date.now() + 3000;
-  while (!check()) {
-    if (Date.now() > end) throw new Error(`UI did not settle: ${check.toString()}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
-
-function typeInto(field: HTMLInputElement | HTMLTextAreaElement, value: string) {
-  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, value);
-  field.dispatchEvent(new Event("input", { bubbles: true }));
-}
+import { assert, fill, until } from "./control-harness";
 
 const git: GitStatus = {
   available: true, isRepo: true, branch: "feature", dirty: true, changed: 2, summary: "",
@@ -28,8 +12,7 @@ const git: GitStatus = {
 
 /** Text written on request, in the commit box and in the new pull request form. */
 export async function runGitWritingRegressions(host: HTMLElement) {
-  const holder = window as unknown as { testWorkspace?: Record<string, unknown> };
-  const previous = holder.testWorkspace;
+  const previous = window.testWorkspace;
   const calls: Array<[string, ...unknown[]]> = [];
   const named = (name: string) => calls.filter(([item]) => item === name);
   let answer: { resolve(value: unknown): void; reject(error: Error): void } | undefined;
@@ -52,13 +35,13 @@ export async function runGitWritingRegressions(host: HTMLElement) {
   try {
     // The commit box: written from what would be committed, with the typed words as notes, and Undo puts them back.
     const form = <ReviewCommitForm files={git.files} folder="/writing-test" onCommit={async () => true} />;
-    holder.testWorkspace = workspace();
+    window.testWorkspace = workspace();
     root.render(form);
     await until(() => host.querySelector(".git-write"));
     const box = () => host.querySelector<HTMLTextAreaElement>("textarea")!;
     const button = () => host.querySelector<HTMLButtonElement>(".git-write")!;
     const commit = () => host.querySelector<HTMLButtonElement>(".review-commit-button")!;
-    typeInto(box(), "rounding");
+    fill(box(), "rounding");
     await until(() => !commit().disabled);
     assert(button().getAttribute("aria-label") === "Write a commit message with Claude Code", `The button does not say who writes: ${button().getAttribute("aria-label")}`);
     button().click();
@@ -92,11 +75,11 @@ export async function runGitWritingRegressions(host: HTMLElement) {
     for (const stops of [true, false]) {
       let end!: (ok: boolean) => void;
       root = createRoot(host);
-      holder.testWorkspace = workspace({ gitCancel: async () => { calls.push(["stop"]); return stops; } });
+      window.testWorkspace = workspace({ gitCancel: async () => { calls.push(["stop"]); return stops; } });
       root.render(<ReviewCommitForm files={git.files} folder="/cancel-test" onCommit={() => new Promise((resolve) => { end = resolve; })} failure={() => "Commit cancelled."} />);
       await until(() => host.querySelector("textarea"));
       assert(!host.querySelector(".chip"), "Cancel is offered with nothing running");
-      typeInto(box(), "Slow hook");
+      fill(box(), "Slow hook");
       await until(() => !commit().disabled);
       commit().click();
       await until(() => host.querySelector(".chip")?.textContent === "Cancel");
@@ -112,7 +95,7 @@ export async function runGitWritingRegressions(host: HTMLElement) {
     // Nobody to write, or a paired device: no button at all.
     for (const more of [{ harnesses: [{ ...claude, loginState: "logged_out" }] }, { api: { isDesktop: false } }]) {
       root = createRoot(host);
-      holder.testWorkspace = workspace(more);
+      window.testWorkspace = workspace(more);
       root.render(form);
       await until(() => host.querySelector("textarea"));
       assert(!host.querySelector(".git-write"), "Writing is offered where nobody can write");
@@ -126,7 +109,7 @@ export async function runGitWritingRegressions(host: HTMLElement) {
     const action = (text: string) => Array.from(dialog().querySelectorAll<HTMLButtonElement>("button")).find((item) => item.textContent === text)!;
     const show = async (more: object = {}) => {
       root = createRoot(host);
-      holder.testWorkspace = workspace(more);
+      window.testWorkspace = workspace(more);
       root.render(<NewPullRequest />);
       await until(() => document.querySelector(".new-pull-request"));
     };
@@ -155,9 +138,9 @@ export async function runGitWritingRegressions(host: HTMLElement) {
     assert(!named("open").length, "Writing opened the pull request");
 
     // A key in a public description is pointed out.
-    typeInto(body(), `Use ghp_${"a1B2c3D4e5".repeat(4).slice(0, 36)}`);
+    fill(body(), `Use ghp_${"a1B2c3D4e5".repeat(4).slice(0, 36)}`);
     await until(() => dialog().textContent?.includes("Anyone who can read the pull request will see it."));
-    typeInto(body(), "My words");
+    fill(body(), "My words");
     await until(() => body().value === "My words");
 
     // Refused: the reason shows, the words stay, and they are still there when the form opens again.
@@ -192,6 +175,6 @@ export async function runGitWritingRegressions(host: HTMLElement) {
     root.unmount();
     return "Git writing regressions passed";
   } finally {
-    holder.testWorkspace = previous;
+    window.testWorkspace = previous;
   }
 }

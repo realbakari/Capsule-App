@@ -5,15 +5,7 @@ import { PersistentTerminals } from "../features/terminal/TerminalDock";
 import { ProjectActionsControl } from "../features/shell/ProjectActionsControl";
 import { requestTerminalCommand } from "../lib/terminal-requests";
 import { rememberLastAction } from "../lib/project-actions";
-
-function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function until(check: () => unknown, detail: string) {
-  const deadline = performance.now() + 3000;
-  while (!check()) {
-    if (performance.now() > deadline) throw new Error(`Project action regression timed out: ${detail}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
+import { assert, until } from "./control-harness";
 
 const dev: ProjectAction = { id: "dev", name: "dev", command: "pnpm dev" };
 const test: ProjectAction = { id: "test", name: "test", command: "pnpm test" };

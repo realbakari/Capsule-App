@@ -245,9 +245,11 @@ export async function runInterfaceRegressions(host: HTMLElement, base: Record<st
     await settle();
     assert(!updateButton(), "An idle update control took a place in the footer");
 
+    update = { state: "update-available", current: "0.13.0", latest: "0.14.0", canInstall: true };
     renderUpdates(false);
-    await until(() => document.querySelector(".sidebar-footer") && !updateButton()).catch(() => undefined);
-    assert(!updateButton(), "A paired device can drive the host's update");
+    await settle();
+    assert(document.querySelector(".sidebar-footer") && !updateButton(), "A paired device can drive the host's update");
+    update = { state: "up-to-date", current: "0.13.0" };
 
     // The palette: one header per group, recent threads first with their age,
     // a named target for New conversation, ">" for commands only, and an

@@ -2,9 +2,7 @@ import { createRoot } from "react-dom/client";
 import type { KeybindingEdit } from "@capsule/shared";
 import { KeybindingsSettings } from "../features/settings/KeybindingsSettings";
 import { effectiveKeymap, shortcutLabel } from "../lib/keybindings";
-
-function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function settle() { await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))); }
+import { assert, fill, settle } from "./control-harness";
 
 /* Settings → Shortcuts: grouped boxes, recording asks before taking another command's keys, and refuses the menu's. */
 export async function runKeybindingsRegressions(host: HTMLElement, base: Record<string, unknown>) {
@@ -42,8 +40,7 @@ export async function runKeybindingsRegressions(host: HTMLElement, base: Record<
     assert(edits.length === 1 && row("Toggle terminal")!.textContent?.includes("belongs to the application menu"), "A menu key was bound, or refused without saying why");
 
     const search = host.querySelector<HTMLInputElement>('input[aria-label="Search shortcuts"]')!;
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-    setter.call(search, shortcutLabel("open-review", effectiveKeymap([]))); search.dispatchEvent(new Event("input", { bubbles: true })); await settle();
+    fill(search, shortcutLabel("open-review", effectiveKeymap([]))!); await settle();
     assert(host.querySelectorAll(".shortcut-setting").length === 1 && row("Toggle Review"), "Searching by the keys as shown did not find Toggle Review");
 
     window.testWorkspace = { ...window.testWorkspace, api: { ...window.testWorkspace.api as object, isDesktop: false } };

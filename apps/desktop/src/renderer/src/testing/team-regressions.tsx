@@ -143,7 +143,6 @@ export async function runTeamRegressions(host: HTMLElement, base: Record<string,
     root.render(<TeamsProvider key="viewer"><TeamPane /><ProjectMemory projectId="p" /><SecondOpinionRow /></TeamsProvider>);
     await until(() => host.querySelectorAll(".team-member").length === 2);
     assert(!host.querySelector(".team-say") && !button("End team") && !button("Add") && !button("Ask again"), "A paired viewer is offered writes");
-    console.log("Team, memory and second opinion regressions passed");
   } finally {
     root.unmount();
     window.testWorkspace = previous;

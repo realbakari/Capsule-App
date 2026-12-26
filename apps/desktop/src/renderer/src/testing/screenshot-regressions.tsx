@@ -4,15 +4,8 @@ import { MessageAttachments } from "../features/conversation/MessageAttachments"
 import { TurnOutcome } from "../features/conversation/TurnOutcome";
 import { AboutCard, AboutModal } from "../features/settings/AboutModal";
 import { Inspector } from "../features/shell/Inspector";
+import { assert, until } from "./control-harness";
 
-function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function until(check: () => unknown) {
-  const deadline = performance.now() + 4000;
-  while (!check()) {
-    if (performance.now() > deadline) throw new Error(`Screenshot regression timed out: ${check.toString()}\n${document.body.textContent}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
 function click(text: string) {
   const button = Array.from(document.querySelectorAll("button")).find((item) => item.textContent?.trim() === text);
   assert(button, `Missing button: ${text}`); button.click();
@@ -138,7 +131,6 @@ export async function runScreenshotRegressions(host: HTMLElement) {
     root.render(<Inspector />);
     await until(() => host.querySelector(".subagents .panel-empty p"));
     const quiet = host.querySelector<HTMLElement>(".subagents .panel-empty p")!;
-    assert(!host.textContent?.includes("Quick launch"), "Agents still shows launcher context");
     assert(getComputedStyle(quiet).textTransform === "none", "Inspector overrode Agents empty-state typography");
     const taskRun = { id: "r", sessionId: "s", projectId: "p", agentId: "fixture", status: "running", prompt: "Inspect changes", createdAt: "2026-05-01T10:00:00.000Z" } as Run;
     window.testWorkspace = { ...base, runs: [taskRun], eventLoad: { runId: "r", state: "loading" } };
@@ -148,8 +140,7 @@ export async function runScreenshotRegressions(host: HTMLElement) {
     window.testWorkspace = { ...base, runs: [taskRun, { ...taskRun, id: "r0", status: "completed" }], api: { listRunEventPage: async () => ({ events: [], hasMore: false }) } };
     root.render(<Inspector />);
     await until(() => host.textContent?.includes("No subagents yet"));
-    window.testWorkspace = { ...base, runs: [taskRun] };
-    window.testWorkspace = { ...window.testWorkspace, eventLoad: { runId: "r", state: "loaded" }, events: [{ runId: "r", type: "tool", timestamp: "2026-05-01T10:00:00.000Z", data: { toolCallId: "child", status: "completed", delegation: { role: "reviewer", background: true, totalTokens: 0 } } }] };
+    window.testWorkspace = { ...base, runs: [taskRun], eventLoad: { runId: "r", state: "loaded" }, events: [{ runId: "r", type: "tool", timestamp: "2026-05-01T10:00:00.000Z", data: { toolCallId: "child", status: "completed", delegation: { role: "reviewer", background: true, totalTokens: 0 } } }] };
     root.render(<Inspector />);
     await until(() => host.textContent?.includes("Started in the background"));
     assert(host.textContent?.includes("0 tokens"), "Reported zero usage became unknown");

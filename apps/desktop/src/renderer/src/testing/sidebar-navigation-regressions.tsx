@@ -6,14 +6,8 @@ import { JUMP_HINT_DELAY_MS } from "../features/shell/useJumpHints";
 import { SIDEBAR_FOLDED_KEY, SIDEBAR_GROUPING_KEY, SIDEBAR_PROJECT_FILTER_KEY, SIDEBAR_SHOW_MORE_KEY } from "../lib/sidebar";
 import { sidebarOrder } from "../lib/session-cycle";
 import { effectiveKeymap, isMac } from "../lib/keybindings";
+import { assert, fill, pause, settle } from "./control-harness";
 
-function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function settle() { await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))); }
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-function type(input: HTMLInputElement, value: string) {
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
-  input.dispatchEvent(new Event("input", { bubbles: true }));
-}
 const press = (target: EventTarget, key: string, init: KeyboardEventInit = {}) =>
   target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }));
 const row = (id: string) => document.querySelector<HTMLElement>(`[data-thread-id="${id}"]`);
@@ -85,10 +79,10 @@ export async function runSidebarNavigationRegressions(host: HTMLElement, base: R
     await groupOption("Filter projects…");
     const picker = document.querySelector<HTMLInputElement>('input[aria-label="Find a project"]')!;
     assert(picker && document.activeElement === picker, "Opening the project filter did not focus its search");
-    type(picker, "alp"); await settle();
+    fill(picker, "alp"); await settle();
     press(picker, "Enter"); await settle();
     assert(sidebarOrder().join() === "asked,renamed", "Project filter left a hidden thread in keyboard navigation");
-    type(picker, "gam"); await settle();
+    fill(picker, "gam"); await settle();
     press(picker, "Enter"); await settle();
     press(picker, "Escape"); await settle();
     assert(picker.value === "" && document.querySelectorAll('.project-filter-options [aria-pressed="true"]').length === 2, "Clearing the project search lost selected projects");
@@ -98,11 +92,11 @@ export async function runSidebarNavigationRegressions(host: HTMLElement, base: R
       await groupOption(label);
       assert(row("asked") && !row("other"), `Project filter lost in ${label}`);
     }
-    type(search, "payload"); await wait(400); await settle();
+    fill(search, "payload"); await pause(400); await settle();
     assert(!document.querySelector('[data-message-hit="hit"]'), "Message search returned an excluded project");
     document.querySelector<HTMLButtonElement>('[aria-label="Clear project filter"]')!.click();
     // The filter is part of the question, so the search runs again before it answers.
-    await wait(400); await settle();
+    await pause(400); await settle();
     assert(document.querySelector('[data-message-hit="hit"]') && String(search.value) === "payload", "Clearing the project filter lost the conversation query");
     press(search, "Escape"); await settle();
     await groupOption("Filter projects…");
@@ -114,7 +108,7 @@ export async function runSidebarNavigationRegressions(host: HTMLElement, base: R
     document.querySelector<HTMLButtonElement>('[aria-label="Clear project filter"]')!.click(); await settle();
     select("asked"); await settle();
 
-    type(search, "audit"); await settle();
+    fill(search, "audit"); await settle();
     press(search, "ArrowDown"); await settle();
     assert(row("other")?.classList.contains("search-highlight"), "↓ did not highlight the first match");
     press(search, "Enter"); await settle();
@@ -122,21 +116,21 @@ export async function runSidebarNavigationRegressions(host: HTMLElement, base: R
     press(search, "Escape"); await settle();
     assert(search.value === "" && row("renamed"), "Escape did not clear the search");
 
-    type(search, "payload"); await wait(400); await settle();
+    fill(search, "payload"); await pause(400); await settle();
     const hit = document.querySelector<HTMLElement>('[data-message-hit="hit"]');
     assert(hit && hit.closest('section[aria-label="Messages"]') && hit.textContent?.includes("payload"), "Message text matches were not listed");
     press(search, "ArrowDown"); await settle();
     assert(hit.classList.contains("search-highlight"), "↓ did not reach a message match after the threads");
     press(search, "Enter"); await settle();
     assert(calls.at(-1) === "find:other:payload", "A message match did not open find on the query");
-    type(search, "payloads"); await settle();
+    fill(search, "payloads"); await settle();
     assert(document.querySelector('[data-message-hit="hit"]'), "Message matches blinked out while the next search was on its way");
     press(search, "Escape"); await settle();
 
     row("renamed")!.focus(); press(row("renamed")!, "F2"); await settle();
     const field = () => document.querySelector<HTMLInputElement>('input[aria-label="Conversation title"]');
     assert(field()?.value === "Fix login redirect", "F2 did not start renaming the focused row");
-    type(field()!, "Fix login にほん"); await settle();
+    fill(field()!, "Fix login にほん"); await settle();
     press(field()!, "Enter", { isComposing: true }); await settle();
     assert(field() && !calls.some((call) => call.startsWith("rename:")), "Enter while composing saved the title");
     press(field()!, "Enter"); await settle(); await settle();
@@ -149,7 +143,7 @@ export async function runSidebarNavigationRegressions(host: HTMLElement, base: R
 
     const modifier = isMac() ? { key: "Meta", metaKey: true } : { key: "Control", ctrlKey: true };
     window.dispatchEvent(new KeyboardEvent("keydown", modifier));
-    await wait(JUMP_HINT_DELAY_MS + 80); await settle();
+    await pause(JUMP_HINT_DELAY_MS + 80); await settle();
     const hints = Array.from(document.querySelectorAll(".thread-jump-hint"), (item) => item.textContent);
     assert(hints.join() === (isMac() ? "⌘1,⌘2,⌘3" : "Ctrl+1,Ctrl+2,Ctrl+3"), `Holding the jump key did not number the rows: ${hints.join()}`);
     window.dispatchEvent(new KeyboardEvent("keyup", { key: modifier.key }));
@@ -223,25 +217,25 @@ export async function runSidebarListRegressions(host: HTMLElement, base: Record<
     assert(!(await choose(project("alpha"), "Project actions", "Move up")), "The first project can still move up");
     assert(await choose(row("pin-late")!, "Conversation actions", "Move up") && calls.includes("pin:pin-late:pin-first"), `Moving a pin sent ${calls.join(" ")}`);
 
-    type(search(), "redirect fix"); await settle();
+    fill(search(), "redirect fix"); await settle();
     assert(listed() === "login", `Words in another order found ${listed()}`);
-    type(search(), "auth-loop"); await settle();
+    fill(search(), "auth-loop"); await settle();
     assert(listed() === "login", `A branch name found ${listed()}`);
-    type(search(), "payload"); await wait(200); await settle();
+    fill(search(), "payload"); await pause(200); await settle();
     assert(calls.includes("search:payload:all"), "Message search did not run");
     assert(document.querySelector(".sidebar-scroll")!.textContent?.includes("Archived conversations are not included"), "Search did not say archived conversations are left out");
     document.querySelector<HTMLButtonElement>("[data-message-hit]")!.click();
     assert(calls.includes("find:login:Payload"), "A message did not open on the words it matched");
-    type(search(), ""); await settle();
+    fill(search(), ""); await settle();
 
     // Narrowed to one project; the choice survives a relaunch, and opening something else adds to it.
     localStorage.setItem(SIDEBAR_PROJECT_FILTER_KEY, JSON.stringify(["alpha", "deleted-project"]));
     root.unmount(); root = createRoot(host); root.render(<Fixture />); await settle(); await settle();
     assert(listed() === "pin-first,pin-late,open", `The project filter was lost on relaunch: ${listed()}`);
     assert(localStorage.getItem(SIDEBAR_PROJECT_FILTER_KEY) === '["alpha"]', "A project that is gone stayed in the filter");
-    type(search(), "payload"); await wait(200); await settle();
+    fill(search(), "payload"); await pause(200); await settle();
     assert(calls.includes("search:payload:alpha"), "Message search looked outside the project filter");
-    type(search(), ""); await settle();
+    fill(search(), ""); await settle();
     select("gamma", "theme"); await settle(); await settle();
     assert(listed() === "pin-first,pin-late,open,theme" && localStorage.getItem(SIDEBAR_PROJECT_FILTER_KEY) === '["alpha","gamma"]', `Opening a conversation threw the project filter away: ${listed()}`);
 
