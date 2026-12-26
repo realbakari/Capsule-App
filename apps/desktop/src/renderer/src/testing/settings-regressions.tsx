@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { DEFAULT_CAPSULE_SETTINGS, PRESET_HARNESSES, type AgentStoreEntry, type CapsuleSettings, type HarnessStatus, type PluginView } from "@capsule/shared";
+import { BACKDROP_SCENES, DEFAULT_CAPSULE_SETTINGS, PRESET_HARNESSES, type AgentStoreEntry, type CapsuleSettings, type HarnessStatus, type PluginView } from "@capsule/shared";
 import { BackdropCard } from "../features/appearance/BackdropCard";
 import { AutomationsSettings } from "../features/automations/AutomationsSettings";
 import { customizationCommands } from "../features/customization/customization-commands";
@@ -390,7 +390,9 @@ export async function runSettingsRegressions(host: HTMLElement) {
 
   await check("two quick theme changes both stay", async (scope, render) => {
     const writes: Array<{ value: { backdrop?: Record<string, unknown> } }> = []; const finish: Array<() => void> = [];
-    const themes = { themes: [], selection: {}, overrides: {}, light: "capsule-light", dark: "capsule-dark", backdrop: { light: { opacity: 1, dim: 0, blur: 0 }, dark: { opacity: 1, dim: 0, blur: 0 } } };
+    // A scene is in use, since None has nothing to dim.
+    const drawn = { scene: BACKDROP_SCENES[1], opacity: 1, dim: 0, blur: 0 };
+    const themes = { themes: [], selection: {}, overrides: {}, light: "capsule-light", dark: "capsule-dark", backdrop: { light: drawn, dark: drawn } };
     await render(<BackdropCard />, { config: { themes }, setConfigValue: (input: { value: { backdrop?: Record<string, unknown> } }) => { writes.push(input); return new Promise<void>((resolve) => { finish.push(resolve); }); } });
     const slide = async (name: string, value: string) => { const node = scope.querySelector<HTMLInputElement>(`[aria-label="Backdrop ${name}"]`)!; fill(node, value); await settle(); node.dispatchEvent(new PointerEvent("pointerup", { bubbles: true })); await settle(); };
     scope.querySelectorAll<HTMLButtonElement>(".backdrop-tile")[1]!.click(); await settle();
@@ -549,9 +551,9 @@ export async function runSettingsRegressions(host: HTMLElement) {
     let confirm: { onConfirm: () => void } | undefined;
     const mine = { name: "docs", transport: "stdio", detail: "docs-mcp", source: { scope: "user" }, enabled: true, status: { state: "offered" } };
     const shared = { ...mine, name: "team", source: { scope: "project" } };
-    await render(<McpServersSettings />, { config: { mcpServers: [mine, shared] }, setConfirm: (next: typeof confirm) => { confirm = next; },
-      api: { isDesktop: true, mcpAdd: async (input: unknown) => { added.push(input); }, mcpRemove: async (name: string) => { removed.push(name); },
-        mcpTest: async ({ name }: { name: string }) => { tested.push(name); return { ok: true, tools: [], durationMs: 1 }; } } });
+    await render(<McpServersSettings />, { config: { mcpServers: [mine, shared] }, setConfirm: (next: typeof confirm) => { confirm = next; } },
+      { mcpAdd: async (input: unknown) => { added.push(input); }, mcpRemove: async (name: string) => { removed.push(name); },
+        mcpTest: async ({ name }: { name: string }) => { tested.push(name); return { ok: true, tools: [], durationMs: 1 }; } });
     button(scope, "Add server")!.click(); await settle();
     const form = scope.querySelector<HTMLFormElement>(".setting-form")!;
     const [name, target, variable] = Array.from(form.querySelectorAll("input"));
