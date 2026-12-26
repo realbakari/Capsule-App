@@ -1,6 +1,6 @@
 /*
  * The content policy of the web app at /app. The build writes it into the page,
- * and vercel.json sends the same text as a header; a test keeps the two equal.
+ * and apps/desktop/vercel.json sends the same text as a header; a test keeps the two equal.
  * It is not read from vercel.json: on the host, that file has no headers while
  * the build runs.
  */

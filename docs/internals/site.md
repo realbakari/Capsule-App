@@ -25,8 +25,10 @@ source is `apps/desktop/src/renderer/src/features/landing/`.
 | `/privacy`, `/security`, `/terms` | Policies |
 | `/docs`, `/docs/<guide>` | The user guides |
 
-There is no pricing page. Capsule is free, and `vercel.json` redirects `/pricing`
-to `/faq`. One shell, `SiteShell.tsx`, owns the header and footer of every page.
+There is no pricing page. Capsule is free, and `apps/desktop/vercel.json` redirects
+`/pricing` to `/faq`. The file sits there because the host builds from that folder.
+One at the top of the repository is not applied, and nothing reports it. One
+shell, `SiteShell.tsx`, owns the header and footer of every page.
 
 ## Build
 
@@ -89,7 +91,7 @@ server of ours in the path.
   plain HTTP, which a secure page cannot reach.
 - **Whoever can publish the site can change this page's code.** Treat a deploy
   as a security change. The page's content policy is in
-  `scripts/web-app-policy.mjs`, and `vercel.json` sends the same text.
+  `scripts/web-app-policy.mjs`, and `apps/desktop/vercel.json` sends the same text.
 - The page and the computer can be different versions. They compare
   `HOSTED_PROTOCOL`, and a mismatch sends the person to the computer's own page.
 
