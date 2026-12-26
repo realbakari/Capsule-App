@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { DEFAULT_CAPSULE_SETTINGS, type GitPullRequest, type GitPullRequestDetail } from "@capsule/shared";
 import { mergeQuestion } from "../pull-request/merge-question";
 import { useWorkspace } from "../../lib/workspace";
@@ -7,15 +7,19 @@ import { ArrowDownIcon, CloudUploadIcon, GitMergeIcon, GitPullRequestIcon } from
 import { GitCancel } from "./GitCancel";
 import { useGitActions, type GitRunner } from "./use-git-actions";
 
-/** Review's push, pull and pull-request row; the same rules as the header's commit menu. */
-export function ReviewGitActions() {
-  const { api, git, project, projectSettings, session, settings, setConfirm, gitPull, gitMergePullRequest } = useWorkspace();
+/** Review's push, pull and pull-request row, after what the commit form puts first. A paired device commits and pushes; the rest stays on the computer. */
+export function ReviewGitActions({ lead, disabled = false }: { lead?: ReactNode; /** A commit is running. */ disabled?: boolean }) {
+  const { api, git, project, projectSettings, session, settings, setConfirm, gitFetch, gitPull, gitMergePullRequest } = useWorkspace();
   const actions = useGitActions();
   const sync = git?.isRepo ? syncState(git) : undefined;
   const blocked = sync ? pushBlocked(sync) : undefined;
   const desktop = api.isDesktop !== false;
   const [merging, setMerging] = useState<"asking" | "merging">();
   const [working, setWorking] = useState<"pull" | "push">();
+  const busy = disabled || Boolean(working);
+  // Ahead and behind are only as fresh as the last fetch.
+  const repository = Boolean(git?.isRepo);
+  useEffect(() => { if (repository) void gitFetch(); }, [repository, gitFetch]);
   const running = (kind: NonNullable<typeof working>): GitRunner => async (work) => {
     setWorking(kind);
     try { return await work(); } finally { setWorking(undefined); }
@@ -45,31 +49,35 @@ export function ReviewGitActions() {
       },
     });
   }
+  const note = sync?.kind === "diverged" ? `${git?.branch} and ${sync.upstream} have both changed: ${sync.ahead} ahead, ${sync.behind} behind.${desktop ? "" : " Rebase on the computer before pushing."}`
+    : blocked && sync?.kind !== "synced" && sync?.kind !== "operation" ? blocked : undefined;
   return (
+    <>
     <div className="git-actions">
+      {lead}
       {desktop && sync?.kind === "behind" ? (
-        <button className="chip" type="button" disabled={Boolean(working)} onClick={() => void running("pull")(() => gitPull("ff-only"))}>
+        <button className="chip" type="button" disabled={busy} onClick={() => void running("pull")(() => gitPull("ff-only"))}>
           <ArrowDownIcon size={13} />{working === "pull" ? "Pulling…" : `Pull ${sync.behind}`}
         </button>
       ) : null}
       {desktop && sync?.kind === "diverged" ? (
-        <button className="chip" type="button" title={`${sync.ahead} ahead of ${sync.upstream}, ${sync.behind} behind`} disabled={Boolean(working)} onClick={() => void running("pull")(() => gitPull("rebase"))}>
+        <button className="chip" type="button" title={`${sync.ahead} ahead of ${sync.upstream}, ${sync.behind} behind`} disabled={busy} onClick={() => void running("pull")(() => gitPull("rebase"))}>
           <ArrowDownIcon size={13} />{working === "pull" ? "Rebasing…" : `Rebase onto ${sync.upstream}`}
         </button>
       ) : null}
-      <button className="chip" type="button" disabled={Boolean(blocked) || Boolean(working)} title={blocked} onClick={() => void actions.push(running("push"))}>
-        <CloudUploadIcon size={13} />{working === "push" ? "Pushing…" : sync?.kind === "publish" ? "Publish" : sync?.kind === "ahead" ? `Push ${plural(sync.ahead, "commit")}` : "Push"}
+      <button className="chip" type="button" disabled={Boolean(blocked) || busy} title={blocked} onClick={() => void actions.push(running("push"))}>
+        <CloudUploadIcon size={13} />{working === "push" ? git?.hooks?.includes("pre-push") ? "Running the pre-push hook…" : "Pushing…" : sync?.kind === "publish" ? "Publish" : sync?.kind === "ahead" ? `Push ${plural(sync.ahead, "commit")}` : "Push"}
       </button>
       {working ? <GitCancel className="chip" /> : null}
       {desktop && git?.pullRequest?.state === "OPEN" ? (
-        <button className="chip" type="button" disabled={Boolean(merging) || Boolean(working)} title={git.pullRequest.title} onClick={() => void askToMerge(git.pullRequest!)}>
+        <button className="chip" type="button" disabled={Boolean(merging) || busy} title={git.pullRequest.title} onClick={() => void askToMerge(git.pullRequest!)}>
           <GitMergeIcon size={13} />{merging === "merging" ? "Merging…" : `Merge #${git.pullRequest.number}`}
         </button>
       ) : desktop ? (
         <button
           className="chip"
           type="button"
-          disabled={git?.ghAvailable === false || Boolean(working)}
+          disabled={git?.ghAvailable === false || busy}
           title={git?.ghAvailable === false ? "The GitHub CLI (gh) is not installed or not signed in." : undefined}
           onClick={() => actions.createPullRequest()}
         >
@@ -77,5 +85,7 @@ export function ReviewGitActions() {
         </button>
       ) : null}
     </div>
+    {note ? <p className="review-commit-note">{note}</p> : null}
+    </>
   );
 }

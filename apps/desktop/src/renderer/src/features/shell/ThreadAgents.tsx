@@ -44,7 +44,7 @@ function DelegatedTaskCard({ task, turnActive }: { task: DelegatedTask; turnActi
 export function ThreadAgents() {
   const {
     api, session, projectId, runs, activeRun, events: liveEvents, eventLoad, loadSession,
-    setNotice, harnesses, agents, stoppingRunIds, setView,
+    setNotice, harnesses, agents, stoppingRunIds, openAgents, harnessStatuses,
   } = useWorkspace();
   const candidates = [...new Map([activeRun, ...runs].filter((item) => item && item.sessionId === session?.id && item.projectId === projectId).map((item) => [item!.id, item!])).values()];
   const [selected, setSelected] = useState<{ thread: string; id: string }>();
@@ -134,7 +134,7 @@ export function ThreadAgents() {
         </section>
       )}
       <footer>
-        <button type="button" className="ghost" onClick={() => setView("runtimes")}>Manage agents</button>
+        <button type="button" className="ghost" onClick={openAgents}>Manage agents</button>
       </footer>
     </div>
   );

@@ -1,10 +1,12 @@
 import { createRoot } from "react-dom/client";
 import type { GitCommitScope, GitStatus } from "@capsule/shared";
 import type { ConfirmState } from "../lib/workspace";
-import { CommitControl } from "../features/shell/CommitControl";
+import { ReviewCommitForm } from "../features/shell/ReviewCommitForm";
 import { ReviewGitActions } from "../features/shell/ReviewGitActions";
 import { Palette } from "../features/shell/Palette";
-import { OPEN_GIT_MENU_EVENT } from "../lib/git-palette";
+import { OPEN_BRANCH_MENU_EVENT } from "../lib/git-palette";
+import { gitStanding } from "../lib/git-plan";
+import { requestCommit, takeCommitRequest } from "../lib/commit-draft";
 
 function assert(value: unknown, message: string): asserts value {
   if (!value) throw new Error(message);
@@ -24,7 +26,7 @@ function typeInto(selector: string, value: string) {
   field.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-const menuButton = (text: string) => Array.from(document.querySelectorAll<HTMLButtonElement>(".commit-menu button")).find((button) => button.textContent?.includes(text));
+const menuButton = (text: string) => Array.from(document.querySelectorAll<HTMLButtonElement>("[data-commit-fixture] button")).find((button) => button.textContent?.includes(text));
 
 const base: GitStatus = {
   available: true, isRepo: true, branch: "feature", dirty: true, changed: 3, summary: "",
@@ -32,7 +34,7 @@ const base: GitStatus = {
   branches: ["main", "feature"], upstream: "origin/feature", pushRemote: "origin", defaultBranch: "main", ahead: 0, behind: 0,
 };
 
-/** The header commit menu: staged-only commits, the checklist, Pull, and the default-branch question. */
+/** The one place that commits: staged-only commits, the checklist, Commit and push, Pull, and the default-branch question. */
 export async function runCommitControlRegressions(host: HTMLElement) {
   const previous = (window as unknown as { testWorkspace?: Record<string, unknown> }).testWorkspace;
   const calls: Array<[string, ...unknown[]]> = [];
@@ -53,23 +55,23 @@ export async function runCommitControlRegressions(host: HTMLElement) {
     setPullRequestForm: (value?: object) => { calls.push(["form", value]); },
   });
   const show = async (git: GitStatus) => {
-    (window as unknown as { testWorkspace: unknown }).testWorkspace = workspace(git);
+    const value = workspace(git);
+    (window as unknown as { testWorkspace: unknown }).testWorkspace = value;
     const root = createRoot(host);
-    root.render(<CommitControl key={JSON.stringify(git)} />);
-    await until(() => host.querySelector(".session-details-action"));
-    host.querySelector<HTMLButtonElement>(".session-details-action")!.click();
-    await until(() => document.querySelector(".commit-menu"));
+    root.render(<div data-commit-fixture><ReviewCommitForm key={JSON.stringify(git)} files={git.files} folder="/commit-test" onCommit={value.gitCommit} failure={value.gitFailure}
+      operation={Boolean(git.operation)} footer={(commitAndPush, busy) => <ReviewGitActions lead={commitAndPush} disabled={busy} />} /></div>);
+    await until(() => host.querySelector(".git-actions"));
     return root;
   };
   try {
     // Something staged: the commit takes the index, and says so.
     let root = await show(base);
-    assert(calls.some(([name]) => name === "fetch"), "Opening the menu did not refresh remote refs");
-    assert(menuButton("Commit 1 staged file"), "A staged commit does not say it takes only what is staged");
-    assert(!document.querySelector(".commit-menu-files"), "The checklist showed while something is staged");
-    typeInto(".commit-menu textarea", "Subject\n\nBody");
-    await until(() => !menuButton("Commit 1 staged file")?.disabled);
-    document.querySelector(".commit-menu textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true }));
+    assert(calls.some(([name]) => name === "fetch"), "Opening Review did not refresh remote refs");
+    assert(menuButton("Commit 1 staged"), "A staged commit does not say it takes only what is staged");
+    assert(!document.querySelector(".commit-files"), "The checklist showed while something is staged");
+    typeInto("[data-commit-fixture] textarea", "Subject\n\nBody");
+    await until(() => !menuButton("Commit 1 staged")?.disabled);
+    document.querySelector("[data-commit-fixture] textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true }));
     await until(() => calls.some(([name]) => name === "commit"));
     const staged = calls.find(([name]) => name === "commit")!;
     assert(staged[1] === "Subject\n\nBody" && JSON.stringify(staged[2]) === JSON.stringify({ staged: true }), `Staged commit sent ${JSON.stringify(staged)}`);
@@ -80,9 +82,9 @@ export async function runCommitControlRegressions(host: HTMLElement) {
     const rebasing: GitStatus = { ...base, branch: "HEAD", operation: { kind: "rebase", branch: "feature", step: 1, total: 2 }, files: [{ path: "src/a.ts", code: "UU" }] };
     root = await show(rebasing);
     const state = () => document.querySelector(".git-state")!;
-    assert(host.querySelector(".session-details-action")!.textContent?.includes("Rebase in progress"), "The header does not say a rebase is in progress");
+    assert(gitStanding(rebasing) === "Rebase in progress", "Conversation details does not say a rebase is in progress");
     assert(state().textContent?.includes("A rebase of feature is in progress (1 of 2). Resolve the conflicts in 1 file"), `The notice says ${state().textContent}`);
-    assert(!document.querySelector(".commit-menu textarea") && menuButton("Continue")?.disabled, "A commit or Continue is offered with conflicts left");
+    assert(!document.querySelector("[data-commit-fixture] textarea") && menuButton("Continue")?.disabled, "A commit or Continue is offered with conflicts left");
     assert(menuButton("Push")?.disabled && menuButton("Push")?.title === "Continue or abort the rebase first.", "Push does not name the rebase");
     menuButton("Abort…")!.click();
     await until(() => confirm);
@@ -106,15 +108,14 @@ export async function runCommitControlRegressions(host: HTMLElement) {
     // Nothing staged: every file ticked, untracked apart; unticking leaves it out.
     calls.length = 0;
     root = await show({ ...base, files: [{ path: "src/a.ts", code: " M" }, { path: "notes.md", code: "??" }] });
-    const headings = Array.from(document.querySelectorAll(".commit-menu-files h5")).map((node) => node.textContent);
-    assert(headings.join() === "Changes,Untracked", `Checklist sections were ${headings.join()}`);
-    assert(menuButton("Commit 2 files"), "The checklist commit does not count its files");
-    const untracked = Array.from(document.querySelectorAll<HTMLLabelElement>(".commit-menu-file")).find((label) => label.textContent?.includes("notes.md"))!;
+    assert(menuButton("Commit all 2") && !document.querySelector<HTMLDetailsElement>(".commit-files")!.open, "With nothing staged, every file is not the folded default");
+    const untracked = Array.from(document.querySelectorAll<HTMLLabelElement>(".commit-files label")).find((label) => label.textContent?.includes("notes.md"))!;
+    assert(untracked.textContent?.includes("New"), "A file Git does not track yet is not marked");
     untracked.querySelector("input")!.click();
-    await until(() => menuButton("Commit 1 file"));
-    typeInto(".commit-menu textarea", "Only a");
-    await until(() => !menuButton("Commit 1 file")?.disabled);
-    menuButton("Commit 1 file")!.click();
+    await until(() => menuButton("Commit 1 of 2"));
+    typeInto("[data-commit-fixture] textarea", "Only a");
+    await until(() => !menuButton("Commit 1 of 2")?.disabled);
+    menuButton("Commit 1 of 2")!.click();
     await until(() => calls.some(([name]) => name === "commit"));
     assert(JSON.stringify(calls.find(([name]) => name === "commit")![2]) === JSON.stringify({ paths: ["src/a.ts"] }), "Unticked file was committed");
     root.unmount();
@@ -123,52 +124,50 @@ export async function runCommitControlRegressions(host: HTMLElement) {
     calls.length = 0;
     pushWorks = false;
     root = await show(base);
-    assert(document.querySelector<HTMLTextAreaElement>(".commit-menu textarea")!.value === "", "A committed message came back");
-    typeInto(".commit-menu textarea", "Kept in the folder");
+    assert(document.querySelector<HTMLTextAreaElement>("[data-commit-fixture] textarea")!.value === "", "A committed message came back");
+    typeInto("[data-commit-fixture] textarea", "Kept in the folder");
     await until(() => !menuButton("Commit and push")?.disabled);
     root.unmount();
     root = await show({ ...base, changed: 4 });
-    assert(document.querySelector<HTMLTextAreaElement>(".commit-menu textarea")!.value === "Kept in the folder", "Closing the menu lost the message being written");
+    assert(document.querySelector<HTMLTextAreaElement>("[data-commit-fixture] textarea")!.value === "Kept in the folder", "Closing Review lost the message being written");
     menuButton("Commit and push")!.click();
     await until(() => notice);
     assert(notice === "Your commit is saved here, but it was not pushed. The remote refused it.", `A failed push said ${notice}`);
-    await until(() => document.querySelector<HTMLTextAreaElement>(".commit-menu textarea")!.value === "");
+    await until(() => document.querySelector<HTMLTextAreaElement>("[data-commit-fixture] textarea")!.value === "");
     pushWorks = true;
     root.unmount();
 
     // An unresolved merge cannot be committed, and says what to do.
     root = await show({ ...base, files: [{ path: "src/a.ts", code: "UU" }, { path: "src/b.ts", code: "M " }] });
-    assert(document.querySelector(".commit-menu")?.textContent?.includes("Resolve the conflicts in 1 file, then stage it to commit."), "An unresolved merge is not explained");
+    assert(document.querySelector("[data-commit-fixture]")?.textContent?.includes("Resolve the conflicts in 1 file, then stage it to commit."), "An unresolved merge is not explained");
     assert(menuButton("Commit and push")!.disabled, "An unresolved merge can be committed");
     root.unmount();
 
     // Behind: Pull is offered and Push is held back with the reason.
     calls.length = 0;
     root = await show({ ...base, dirty: false, files: [], behind: 2 });
-    assert(menuButton("Pull 2 commits"), "Behind did not offer Pull");
+    assert(menuButton("Pull 2"), "Behind did not offer Pull");
     assert(menuButton("Push")!.disabled && document.body.textContent?.includes("Pull first: origin/feature has 2 commits"), "Push was not held back while behind");
-    menuButton("Pull 2 commits")!.click();
+    menuButton("Pull 2")!.click();
     await until(() => calls.some(([name, mode]) => name === "pull" && mode === "ff-only"));
     root.unmount();
 
-    // Clean and level with its remote: the button says so, and the menu has no commit form to fill in.
+    // Clean and level with its remote: details has nothing to add, and there is no commit form to fill in.
     calls.length = 0;
     root = await show({ ...base, dirty: false, changed: 0, files: [], ghAvailable: true });
-    assert(host.querySelector(".session-details-action")?.textContent === "Up to date", `A clean, synced branch says ${host.querySelector(".session-details-action")?.textContent}`);
-    assert(!document.querySelector(".commit-menu textarea") && !menuButton("Commit"), "A clean tree offers a commit");
-    menuButton("Create pull request")!.click();
-    await until(() => calls.some(([name]) => name === "form") && !document.querySelector(".commit-menu"));
-    root.unmount();
-
-    // Clean with nowhere to push: there is no remote to be level with.
-    root = await show({ ...base, dirty: false, changed: 0, files: [], upstream: undefined, pushRemote: undefined });
-    assert(host.querySelector(".session-details-action")?.textContent === "Nothing to commit", "A branch without a remote claims to be up to date or offers a push");
+    assert(gitStanding({ ...base, dirty: false }) === undefined, "A clean, synced branch is said to need something");
+    assert(!document.querySelector("[data-commit-fixture] textarea") && !menuButton("Commit"), "A clean tree offers a commit");
+    menuButton("Pull request")!.click();
+    await until(() => calls.some(([name]) => name === "form"));
     root.unmount();
 
     // Changes with nowhere to push them can only be committed; so can a detached head's.
     for (const nowhere of [{ upstream: undefined, pushRemote: undefined }, { branch: "HEAD", upstream: undefined }]) {
       root = await show({ ...base, ...nowhere });
-      assert(host.querySelector(".session-details-action")?.textContent === "Commit", `A branch that cannot be pushed offers ${host.querySelector(".session-details-action")?.textContent}`);
+      typeInto("[data-commit-fixture] textarea", "Stays here");
+      await until(() => !menuButton("Commit 1 staged")?.disabled);
+      assert(menuButton("Commit and push")!.disabled && menuButton("Commit and push")!.title && gitStanding({ ...base, ...nowhere }) === undefined, "A branch that cannot be pushed offers a push, or does not say why not");
+      typeInto("[data-commit-fixture] textarea", "");
       root.unmount();
     }
 
@@ -176,8 +175,7 @@ export async function runCommitControlRegressions(host: HTMLElement) {
     calls.length = 0;
     const merged = { number: 41, title: "Earlier work", url: "https://github.com/example/repo/pull/41", isDraft: false, state: "MERGED" };
     root = await show({ ...base, dirty: false, files: [], ahead: 1, ghAvailable: true, pullRequest: merged });
-    assert(menuButton("Create pull request"), "A merged pull request blocks creating the next one");
-    assert(!document.querySelector(".commit-menu")?.textContent?.includes("#41 is open"), "A merged pull request is called open");
+    assert(menuButton("Pull request"), "A merged pull request blocks creating the next one");
     root.unmount();
 
     // Diverged: rebase is offered by name.
@@ -189,7 +187,7 @@ export async function runCommitControlRegressions(host: HTMLElement) {
 
     // Never pushed: Publish, not a disabled Push.
     root = await show({ ...base, dirty: false, files: [], upstream: undefined, ahead: undefined, behind: undefined });
-    assert(menuButton("Publish branch") && !menuButton("Publish branch")!.disabled, "A never-pushed branch cannot be published");
+    assert(menuButton("Publish") && !menuButton("Publish")!.disabled, "A never-pushed branch cannot be published");
     root.unmount();
 
     // On the default branch, Push asks, and offers a new branch named from the work.
@@ -210,9 +208,9 @@ export async function runCommitControlRegressions(host: HTMLElement) {
     confirm = undefined as ConfirmState | undefined;
     api = { isDesktop: false, remoteMode: "control" };
     root = await show({ ...base, branch: "main", upstream: "origin/main", ghAvailable: true });
-    typeInto(".commit-menu textarea", "From the other room");
+    typeInto("[data-commit-fixture] textarea", "From the other room");
     await until(() => !menuButton("Commit and push")?.disabled);
-    assert(!menuButton("Create pull request"), "A paired browser is offered a pull request it cannot open");
+    assert(!menuButton("Pull request"), "A paired browser is offered a pull request it cannot open");
     menuButton("Commit and push")!.click();
     await until(() => confirm);
     assert(confirm!.title === "Commit and push to main?" && !confirm!.secondary && !confirm!.detail?.includes("new branch"), "A paired browser is offered a branch it cannot make");
@@ -221,7 +219,19 @@ export async function runCommitControlRegressions(host: HTMLElement) {
     assert(JSON.stringify(calls.filter(([name]) => name !== "fetch")) === JSON.stringify([["commit", "From the other room", { staged: true }], ["push", true]]), `A paired commit ran ${JSON.stringify(calls)}`);
     root.unmount();
     root = await show({ ...base, dirty: false, files: [], ahead: 1, behind: 1 });
-    assert(!menuButton("Rebase onto") && document.querySelector(".commit-menu")?.textContent?.includes("have both changed"), "A paired browser is offered a rebase, or not told why it cannot push");
+    assert(!menuButton("Rebase onto") && document.querySelector("[data-commit-fixture]")?.textContent?.includes("have both changed"), "A paired browser is offered a rebase, or not told why it cannot push");
+    root.unmount();
+
+    // "Commit…" elsewhere lands in the message, whether Review was open or is only now being drawn.
+    api = { isDesktop: true };
+    requestCommit();
+    root = await show(base);
+    const box = () => document.querySelector<HTMLTextAreaElement>("[data-commit-fixture] textarea")!;
+    await until(() => document.activeElement === box());
+    box().blur();
+    requestCommit();
+    await until(() => document.activeElement === box());
+    assert(!takeCommitRequest(), "An answered request waits to take focus again");
     root.unmount();
     return "Commit control regressions passed";
   } finally {
@@ -243,6 +253,7 @@ export async function runMergeRegressions(host: HTMLElement) {
     projectId: "p", project: { id: "p" }, session: { id: "s" }, git: { ...base, dirty: false, files: [], pullRequest },
     settings: { prMergeMethod: "merge", prAutoMerge: false }, projectSettings: { prMergeMethod: "squash", prAutoMerge: false },
     setConfirm: (value?: ConfirmState) => { seen.confirm = value; },
+    gitFetch: async () => {},
     gitMergePullRequest: (shown: unknown) => { merges.push(shown); return new Promise<void>((resolve) => { finish = resolve; }); },
     api: { isDesktop: true, getPullRequest: async () => { if (!readable) throw new Error("offline"); return { ...pullRequest, baseRefName: "release", headCommit: "b".repeat(40), checks: "failure", mergeState: "BLOCKED" }; } },
   };
@@ -289,14 +300,14 @@ export async function runGitPaletteRegressions(host: HTMLElement, base: Record<s
   const root = createRoot(host);
   const pulls: string[] = [];
   const menus: string[] = [];
-  const onMenu = (event: Event) => menus.push((event as CustomEvent<string>).detail);
-  window.addEventListener(OPEN_GIT_MENU_EVENT, onMenu);
+  const onMenu = () => menus.push("branch");
+  window.addEventListener(OPEN_BRANCH_MENU_EVENT, onMenu);
   const row = (text: string) => Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find((node) => node.textContent?.startsWith(text));
   const show = async (patch: Record<string, unknown>) => {
     root.render(null);
     await until(() => !row("Commit…"));
     (window as unknown as { testWorkspace: unknown }).testWorkspace = {
-      ...base, palette: true, paletteQuery: ">git", setPalette: () => {}, setPaletteQuery: () => {}, setView: () => {},
+      ...base, palette: true, paletteQuery: ">git", setPalette: () => {}, setPaletteQuery: () => {}, setView: () => {}, openInspector: (tab: string) => menus.push(tab),
       project: { id: "p", name: "Fixture", workingDirectory: "/fixture" }, api: { ...(base.api as object), isDesktop: true },
       gitPull: async (mode: string) => { pulls.push(mode); return true; }, ...patch,
     };
@@ -310,7 +321,7 @@ export async function runGitPaletteRegressions(host: HTMLElement, base: Record<s
     row("Pull 2 commits")!.click();
     await until(() => pulls.includes("ff-only"));
     row("Commit…")!.click();
-    await until(() => menus.includes("commit"));
+    await until(() => menus.includes("changes"));
     row("Switch branch…")!.click();
     await until(() => menus.includes("branch"));
 
@@ -325,7 +336,8 @@ export async function runGitPaletteRegressions(host: HTMLElement, base: Record<s
     assert(row("Commit…")?.textContent?.includes("Available in the desktop app."), "A paired device was offered git writes");
     return "Git palette regressions passed";
   } finally {
-    window.removeEventListener(OPEN_GIT_MENU_EVENT, onMenu);
+    window.removeEventListener(OPEN_BRANCH_MENU_EVENT, onMenu);
+    takeCommitRequest();
     root.unmount();
     (window as unknown as { testWorkspace?: unknown }).testWorkspace = previous;
   }

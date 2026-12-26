@@ -10,6 +10,7 @@ import { agentEnabled, type HarnessLiveStatus, type HarnessStatus } from "@capsu
 import { AgentGlyph } from "../shell/AgentGlyph";
 import { GatewayBanner } from "../shell/GatewayBanner";
 import { Switch } from "../settings/controls";
+import { SettingSource } from "../customization/SettingSource";
 import { useWorkspace } from "../../lib/workspace";
 import { HarnessSessionDiagnostics } from "./HarnessSessionDiagnostics";
 import { formatUserError } from "../../lib/errors";
@@ -18,7 +19,7 @@ import { harnessStatusIdentity } from "../../lib/harness-status-cache";
 /** Said per route: direct mode has no Gateway to blame for an empty list. */
 function emptyAgentsCopy(runtimeMode: string | undefined, connected: boolean): string {
   if (runtimeMode === "direct") return "No agents found on this computer yet.";
-  if (!connected) return "No agents yet. Connect the Gateway, or run agents on this computer from Settings, under Agents.";
+  if (!connected) return "No agents yet. Connect the Gateway, or choose On this computer under Where agents run.";
   return "The Gateway reported no agents.";
 }
 
@@ -55,7 +56,8 @@ function isInstalled(harness: HarnessStatus): boolean {
   );
 }
 
-export function RuntimesView() {
+/** Every agent on this computer: sign-in, updates, launch options and open sessions. Settings, Agents opens with it, and it is nowhere else. */
+export function InstalledAgents() {
   const {
     harnesses: shownHarnessList,
     allHarnesses: harnessList = shownHarnessList,
@@ -139,14 +141,11 @@ export function RuntimesView() {
   }, [configuredSession, project, harnessStatuses, refreshHarnessStatus]);
 
   return (
-    <section className="panel">
-      <div className="panel-inner">
-        <div className="panel-header">
-          <h2>Agents</h2>
-          <p>
-            Coding agents Capsule can start locally or through an optional Gateway.
-          </p>
-        </div>
+      <section className="installed-agents" aria-label="Installed agents" data-reveal="Installed agents">
+        <header className="installed-agents-head">
+          <h3>Installed agents</h3>
+          <SettingSource setting="agentOverrides" />
+        </header>
         {needsGateway && <GatewayBanner />}
         {/* The banner already says the Gateway is missing. */}
         {blockReason && !(needsGateway && !connected) && <p className="notice">{blockReason}</p>}
@@ -212,8 +211,7 @@ export function RuntimesView() {
         {signInId && harnesses.some((item) => item.id === signInId) ? (
           <SignInDialog harness={harnesses.find((item) => item.id === signInId)!} onClose={() => setSignInId(undefined)} />
         ) : null}
-      </div>
-    </section>
+      </section>
   );
 }
 

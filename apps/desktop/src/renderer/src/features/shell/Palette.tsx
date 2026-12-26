@@ -26,7 +26,8 @@ import { ACTION_ICONS } from "./ActionMenu";
 import { ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, ChartIcon, ColumnsIcon, CompareIcon, CpuIcon, DiffIcon, FileIcon, FolderIcon, GitBranchIcon, GitCommitIcon, GitPullRequestIcon, GlobeIcon, HistoryIcon, InfoIcon, LaptopIcon, ListIcon, ListTodoIcon, MessageSquareIcon, MessageSquarePlusIcon, MoonIcon, MousePointerClickIcon, PanelLeftIcon, PanelRightIcon, PlusIcon, RedoIcon, RefreshIcon, KeyboardIcon, LinkIcon, SearchIcon, SettingsIcon, ShieldIcon, SmartphoneIcon, SparkIcon, StarIcon, StopIcon, SunIcon, TerminalIcon } from "./icons";
 import { SearchDialog, type SearchDialogItem } from "./SearchDialog";
 import { useGitActions } from "./use-git-actions";
-import { gitPaletteRows, OPEN_GIT_MENU_EVENT, type GitMenu, type GitPaletteAction } from "../../lib/git-palette";
+import { requestCommit } from "../../lib/commit-draft";
+import { gitPaletteRows, OPEN_BRANCH_MENU_EVENT, type GitPaletteAction } from "../../lib/git-palette";
 import { requestRename } from "./ThreadTitleMenu";
 import { useBranching } from "../conversation/branching/use-branching";
 import { HANDOFF_LABEL } from "../handoff/Handoff";
@@ -131,7 +132,7 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
     sessions, session, setProjectId, setAboutOpen, openInspector, setFilePicker, setContentSearch,
     project, terminalOpen, setTerminalOpen, sidebarCollapsed, setSidebarCollapsed, inspectorOpen, setInspectorOpen, inspectorTab, refresh,
     setPromptJump, runs, turnMode, setTurnMode, attachContext, setNotice, setPermissionProfile, draftApproval, setDraftApproval,
-    draft, setDraft, setAsideDraft, commands, config, setSettingsTab, startWithProfile, keyBindings, projectRuns, findInThread,
+    draft, setDraft, setAsideDraft, commands, config, setSettingsTab, openAgents, startWithProfile, keyBindings, projectRuns, findInThread,
   } = workspace;
   const branching = useBranching();
   const lastTurn = useMemo(() => runs
@@ -232,19 +233,18 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
     ];
   }
 
-  /* Commit, push, pull, pull request and branches for the open project, through the same guards as the commit menu. */
+  /* Commit, push, pull, pull request and branches for the open project, through the same guards as Review. */
   function gitEntries(): Entry[] {
-    const openMenu = (menu: GitMenu) => { setView("chat"); window.dispatchEvent(new CustomEvent<GitMenu>(OPEN_GIT_MENU_EVENT, { detail: menu })); };
     const handlers: Record<GitPaletteAction, () => void> = {
-      "commit-menu": () => openMenu("commit"),
-      "branch-menu": () => openMenu("branch"),
+      commit: () => { openInspector("changes"); requestCommit(); },
+      "branch-menu": () => { setView("chat"); window.dispatchEvent(new Event(OPEN_BRANCH_MENU_EVENT)); },
       push: () => void gitActions.push(),
       pull: () => void workspace.gitPull("ff-only"),
       rebase: () => void workspace.gitPull("rebase"),
       "pull-request": () => gitActions.createPullRequest(),
     };
     const icons: Record<GitPaletteAction, ReactNode> = {
-      "commit-menu": icon(GitCommitIcon), push: icon(ArrowUpIcon), pull: icon(ArrowDownIcon), rebase: icon(ArrowDownIcon),
+      commit: icon(GitCommitIcon), push: icon(ArrowUpIcon), pull: icon(ArrowDownIcon), rebase: icon(ArrowDownIcon),
       "pull-request": icon(GitPullRequestIcon), "branch-menu": icon(GitBranchIcon),
     };
     return gitPaletteRows(workspace.git, { hasProject: Boolean(project), desktop: api.isDesktop !== false, mayCommit: api.remoteMode === "control" }).map((row) => ({
@@ -439,7 +439,7 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
       { id: "chat", label: "Open conversation", group: "Go to", icon: icon(MessageSquareIcon), run: () => setView("chat") },
       { id: "channels", label: "Shared channels", group: "Go to", icon: icon(MessageSquareIcon), disabledReason: desktopOnly, run: () => setView("channels") },
       { id: "skills", label: "Skills", group: "Go to", icon: icon(SparkIcon), run: () => setView("skills") },
-      { id: "harness", label: "Agents", group: "Go to", icon: icon(CpuIcon), keywords: "harness", run: () => setView("runtimes") },
+      { id: "harness", label: "Agents", group: "Go to", icon: icon(CpuIcon), keywords: "harness", run: openAgents },
       { id: "shortcuts", label: "Keyboard shortcuts", group: "Go to", icon: icon(KeyboardIcon), command: "show-shortcuts", keywords: "keys", run: () => window.dispatchEvent(new CustomEvent(SHOW_SHORTCUTS_EVENT)) },
       { id: "archived", label: "Archived conversations…", group: "Go to", icon: icon(HistoryIcon), keywords: "restore unarchive", keepOpen: true,
         disabledReason: archived.length ? undefined : "Nothing is archived.", run: () => openPage("archived") },

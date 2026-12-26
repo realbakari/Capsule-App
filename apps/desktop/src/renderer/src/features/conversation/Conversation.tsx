@@ -297,6 +297,7 @@ export function Conversation() {
     runs: workspaceRuns,
     setNotice,
     setView,
+    openAgents,
     openFile,
     createTask,
     settings,
@@ -941,7 +942,7 @@ export function Conversation() {
               )}
               <CopyButton text={failure} label="Copy error" />
               {failedRun?.signIn && !readOnlyViewer && (
-                <button type="button" className="chip" onClick={() => setView("runtimes")}>Open Agents</button>
+                <button type="button" className="chip" onClick={openAgents}>Open Agents</button>
               )}
               {failedRun?.prompt && !readOnlyViewer && (
                 <button type="button" className="chip" onClick={() => { retryPrompt(failedRun.prompt!, failedRun.runId); setDismissedFailures((current) => new Set(current).add(failureKey)); }}>Retry</button>

@@ -173,6 +173,7 @@ export function Composer({
     stopRun,
     createTask,
     setView,
+    openAgents,
     setSkillId,
     skillId,
     setPermissionProfile,
@@ -833,13 +834,10 @@ export function Composer({
     {agentPermissionsOption && <div className="permissions-agent"><p>Agent permissions</p>{settingRows(agentPermissionsOption, "Agent permissions")}</div>}
   </> : undefined;
   const hasPermissions = Boolean(approvalChoice || agentPermissionSettings);
-  const permissionsMenu = (className: string, chevron = false) => <PermissionsMenu className={className} chevron={chevron} approval={approvalChoice} agentSettings={agentPermissionSettings} />;
-  /* On a new conversation the row under the composer holds the choice; once it has started, the model picker does, with a chip while it differs from the default. */
-  const permissionsChip = !readOnlyViewer && !newThread && !runOn.active && hasPermissions && Boolean(approvalChoice) && approval.id !== defaultApproval.id;
-  const settingLabels = [
-    ...(effortOption ? ["Reasoning effort"] : []),
-    ...(!readOnlyViewer && hasPermissions && !newThread ? ["Permissions"] : []),
-  ];
+  /* One place before and after the first message: the end of the row under the composer. It reads stronger while it differs from the default. */
+  const permissions = hasPermissions && !runOn.active ? <PermissionsMenu approval={approvalChoice} agentSettings={agentPermissionSettings}
+    changed={!newThread && Boolean(approvalChoice) && approval.id !== defaultApproval.id} /> : null;
+  const settingLabels = effortOption ? ["Reasoning effort"] : [];
   const recentAgents = useMemo(() => [...new Set([...workspace.sessions ?? []].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1)).flatMap((item) => item.harnessId ?? []))], [workspace.sessions]);
   /* The Reasoning column says why it is empty rather than vanishing. */
   const reasoning = effortOption ? settingRows(effortOption, "Reasoning effort")
@@ -1360,7 +1358,7 @@ export function Composer({
                 Check agent
               </button>
             ) : null}
-            {readOnlyViewer || session?.paused || sendBlockReason === FOLDER_REQUIRED ? null : <button className="ghost" type="button" onClick={() => setView("runtimes")}>
+            {readOnlyViewer || session?.paused || sendBlockReason === FOLDER_REQUIRED ? null : <button className="ghost" type="button" onClick={openAgents}>
               Open Agents
             </button>}
           </div>
@@ -1388,7 +1386,6 @@ export function Composer({
             {/* Plan shows only while it is on (from /plan or ⇧Tab); asking the agent for a plan needs no switch. */}
             {!readOnlyViewer && !runOn.active && turnMode === "plan" && <TurnModeChip support={planSupport} onTurnOff={toggleTurnMode}
               disabledReason={busy ? "Wait for the message to send." : undefined} />}
-            {permissionsChip && permissionsMenu("composer-permissions-chip")}
           </div>
           <div className="composer-controls">
             {/* Under Run on…, the candidates are the agents; the single-agent controls would describe a turn that is not sent. */}
@@ -1397,7 +1394,7 @@ export function Composer({
               disabled={busy || Boolean(activeRun) || !mayChooseModel}
               disabledReason={!mayChooseModel ? "Change the agent or model on the computer running Capsule." : busy || activeRun ? "The agent and model can change once this turn finishes." : undefined}
               loading={discovery.loading} error={discovery.error} onRetry={discovery.retry}
-              onManage={api.isDesktop === false ? undefined : () => setView("runtimes")} onOpenChange={setModelPickerOpen}
+              onManage={api.isDesktop === false ? undefined : openAgents} onOpenChange={setModelPickerOpen}
               onAgent={setAgentId} onModel={chooseModel}
               favorites={favoriteModels} onToggleFavorite={readOnlyViewer || api.isDesktop === false ? undefined : (id) => void toggleFavoriteModel(agentId, id).catch((error: unknown) => workspace.setNotice(formatUserError(error)))}
               modeModels={settings?.modeModels[agentId]}
@@ -1407,8 +1404,7 @@ export function Composer({
                 void workspace.updateSettings({ modeModels: { ...current, [agentId]: row } }).catch((error: unknown) => workspace.setNotice(formatUserError(error)));
               }}
               profiles={workspace.config?.profiles} onProfile={(id) => void workspace.startWithProfile(id)}
-              recentAgents={recentAgents} detail={effortLabel} settingLabels={settingLabels} reasoning={reasoning}
-              permissions={hasPermissions && !newThread ? permissionsMenu("agent-model-permissions", true) : undefined} />}
+              recentAgents={recentAgents} detail={effortLabel} settingLabels={settingLabels} reasoning={reasoning} />}
           </div>
           <div className="composer-prompt-actions">
             <DictationButton state={dictation.state} unavailable={dictationUnavailableReason(api)} onToggle={dictation.toggle} />
@@ -1513,11 +1509,11 @@ export function Composer({
               />}
             </span>
           )}
-          {hasPermissions && !runOn.active && permissionsMenu("composer-context-permissions")}
+          {permissions}
         </span>
         </>}
         {/* A started conversation keeps its branch in view; the count of changes opens Review. */}
-        {!newThread && git?.isRepo && git.branch && (
+        {!newThread && ((git?.isRepo && git.branch) || permissions) && (
           <span className="composer-context-end">
             {session?.workspaceMode === "worktree" && <span className="workspace-mode-label">Worktree</span>}
             <button type="button" className="composer-branch-status" title={git.dirty ? `${git.changed} changed ${git.changed === 1 ? "file" : "files"} on ${git.branch} · Open Review` : `${git.branch} · Open Review`}
@@ -1526,6 +1522,8 @@ export function Composer({
               <span className="composer-branch-name">{git.branch}</span>
               {git.dirty && git.changed > 0 ? <span className="composer-branch-changes">{git.changed} changed</span> : null}
             </button>
+            </>}
+            {permissions}
           </span>
         )}
         <StatusLine />

@@ -12,6 +12,7 @@ import { Troubleshooting } from "./Troubleshooting";
 import { VoiceSettings } from "./VoiceSettings";
 import { RuntimeModeRow } from "./RuntimeModeRow";
 import { useRevealSetting } from "./reveal";
+import { InstalledAgents } from "../harness/InstalledAgents";
 import { SourceControlTools } from "./SourceControlTools";
 import { WorktreeStorage } from "./WorktreeStorage";
 import { OpenInSettings } from "../open-in/OpenInSettings";
@@ -56,7 +57,6 @@ import { dictationUnavailableReason } from "../../lib/dictation";
 import { shortcutLabel } from "../../lib/keybindings";
 import { useWorkspace } from "../../lib/workspace";
 import { ActionMenu } from "../shell/ActionMenu";
-import { SettingSource } from "../customization/SettingSource";
 
 /*
  * Sections a user can name before they open them. The old list had a
@@ -246,12 +246,6 @@ export function SettingsView() {
             <div className="settings-crumbbar">
               {/* One heading per page: the section's name, as the titlebar's breadcrumb ends with. */}
               <h2 className="settings-title">{SETTINGS_SECTION_LABELS[tab]}</h2>
-              {tab === "agents" && (
-                <div className="settings-crumb-actions" data-reveal="Installed agents">
-                  <SettingSource setting="agentOverrides" />
-                  <button type="button" className="ghost" title="Each agent's sign-in, updates and launch options" onClick={() => setView("runtimes")}>Open Agents</button>
-                </div>
-              )}
               {tab === "skills" && (
                 <div className="settings-crumb-actions">
                   <button type="button" className="ghost" onClick={() => setView("skills")}>Open skills library</button>
@@ -324,6 +318,7 @@ export function SettingsView() {
 
             {tab === "agents" && (
               <div className="appearance-page">
+                <InstalledAgents />
                 <NewConversationsCard
                   settings={settings}
                   agents={agents}

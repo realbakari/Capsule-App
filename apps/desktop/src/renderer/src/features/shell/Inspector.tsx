@@ -46,6 +46,7 @@ import { PullRequestList } from "./PullRequestList";
 import { PullRequestCheckoutDialog } from "../worktree-base/PullRequestCheckoutDialog";
 import { ReviewCommitForm } from "./ReviewCommitForm";
 import { ReviewGitActions } from "./ReviewGitActions";
+import { commitRequested, onCommitRequest } from "../../lib/commit-draft";
 import { RequestScope } from "../../lib/request-scope";
 import { useScopedState } from "../../lib/scoped-state";
 import { ReviewScopeBar, useReviewTargets, useReviewTurns } from "../review/ReviewScopeBar";
@@ -276,6 +277,16 @@ export function Inspector() {
   const reviewTargets = useReviewTargets(projectId, session?.id, reviewBase(projectId), Boolean(git?.isRepo));
   const diffScope = reviewSelection(reviewKind, reviewThread, reviewTurnList.turns, reviewTurnList.loading, projectId, reviewTargets);
   const diffTurn = diffScope.kind === "turn" ? reviewTurnList.turns.find((turn) => turn.runId === diffScope.runId) : undefined;
+  /* "Commit…" elsewhere means the working tree, so it leaves a pull request or a past turn that Review was showing. */
+  const showWorkingTree = useRef(() => {});
+  showWorkingTree.current = () => {
+    setSelectedPullRequest(undefined);
+    if (projectId && diffScope.kind === "turn") chooseReview(projectId, reviewThread, "uncommitted");
+  };
+  useEffect(() => {
+    if (commitRequested()) showWorkingTree.current();
+    return onCommitRequest(() => showWorkingTree.current());
+  }, []);
   const ignoreWhitespace = ignoreWhitespaceFor(reviewThread, settings?.diffIgnoreWhitespace ?? false);
   const directoryCache = useMemo(() => new DirectoryListings(async (path) => {
     if (!projectId || !activeRoot) return [];
@@ -1281,11 +1292,10 @@ export function Inspector() {
 
             {/* Pinned to the pane's foot, so committing never waits for the end of a long diff. */}
             {!readOnlyPeer && git?.isRepo !== false && <div className="review-foot">
-              {git?.isRepo && <ReviewCommitForm key={`${projectId}/${session?.id ?? ""}/${session?.workingDirectory ?? project?.workingDirectory ?? ""}`}
-                files={git.files ?? []} folder={session?.workingDirectory ?? project?.workingDirectory ?? ""} onCommit={gitCommit} failure={gitFailure} operation={Boolean(git.operation)} />}
-              <div className="panel-review-header">
-                <ReviewGitActions />
-              </div>
+              {git?.isRepo ? <ReviewCommitForm key={`${projectId}/${session?.id ?? ""}/${session?.workingDirectory ?? project?.workingDirectory ?? ""}`}
+                files={git.files ?? []} folder={session?.workingDirectory ?? project?.workingDirectory ?? ""} onCommit={gitCommit} failure={gitFailure} operation={Boolean(git.operation)}
+                footer={(commitAndPush, busy) => <div className="panel-review-header"><ReviewGitActions lead={commitAndPush} disabled={busy} /></div>} />
+                : <div className="panel-review-header"><ReviewGitActions /></div>}
             </div>}
               </>
             )}

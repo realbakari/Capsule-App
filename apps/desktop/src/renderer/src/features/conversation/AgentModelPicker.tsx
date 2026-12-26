@@ -40,8 +40,6 @@ export function AgentModelPicker(props: {
   detail?: string;
   /** The Reasoning column's body: effort levels, or why there are none here. */
   reasoning?: ReactNode;
-  /** The control in the row under the columns. */
-  permissions?: ReactNode;
   /** The labels of the settings inside, so a shortcut knows which it can reach. */
   settingLabels?: readonly string[];
 }) {
@@ -91,10 +89,10 @@ export function AgentModelPicker(props: {
   useEffect(() => {
     if (!open) return;
     /* A setting's own popover opens outside the panel; choosing from it is not a click away. */
-    const insideNested = (target: EventTarget | null) => target instanceof Element && Boolean(target.closest(".menu-select-pop, .permissions-pop"));
+    const insideNested = (target: EventTarget | null) => target instanceof Element && Boolean(target.closest(".menu-select-pop"));
     const dismiss = (event: PointerEvent) => { if (!anchor.current?.contains(event.target as Node) && !panel.current?.contains(event.target as Node) && !insideNested(event.target)) reset(); };
     /* Escape closes it even when focus has left the panel (a click on its padding, a disabled row), but a nested popover closes first. */
-    const escape = (event: KeyboardEvent) => { if (event.key === "Escape" && !event.defaultPrevented && !document.querySelector(".menu-select-pop, .permissions-pop")) { event.preventDefault(); close(); } };
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape" && !event.defaultPrevented && !document.querySelector(".menu-select-pop")) { event.preventDefault(); close(); } };
     document.addEventListener("pointerdown", dismiss);
     document.addEventListener("keydown", escape);
     return () => { document.removeEventListener("pointerdown", dismiss); document.removeEventListener("keydown", escape); };
@@ -127,9 +125,8 @@ export function AgentModelPicker(props: {
           if (event.shiftKey && document.activeElement === controls[0]) { event.preventDefault(); controls.at(-1)?.focus(); }
           else if (!event.shiftKey && document.activeElement === controls.at(-1)) { event.preventDefault(); controls[0]?.focus(); }
         }
-        const inFooter = event.target instanceof Element && event.target.closest(".agent-model-picker-footer");
         /* Right from a model reaches the Reasoning column; left from there comes back to the chosen model. */
-        if ((event.key === "ArrowRight" || event.key === "ArrowLeft") && event.target instanceof Element && event.target !== search.current && !inFooter) {
+        if ((event.key === "ArrowRight" || event.key === "ArrowLeft") && event.target instanceof Element && event.target !== search.current) {
           const fromReasoning = Boolean(event.target.closest(".agent-model-reasoning"));
           const target = event.key === "ArrowRight" && !fromReasoning ? panel.current?.querySelector<HTMLElement>('.agent-model-reasoning [tabindex="0"]')
             : event.key === "ArrowLeft" && fromReasoning ? panel.current?.querySelector<HTMLElement>('[data-model-choice][aria-pressed="true"]:not(:disabled)') ?? panel.current?.querySelector<HTMLElement>("[data-model-choice]:not(:disabled)") ?? search.current : undefined;
@@ -138,7 +135,6 @@ export function AgentModelPicker(props: {
         }
         if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
           if ((event.key === "Home" || event.key === "End") && event.target === search.current) return;
-          if (inFooter) return;
           const inRail = event.target instanceof Element && event.target.closest(".agent-model-rail");
           const rows = Array.from(panel.current?.querySelectorAll<HTMLButtonElement>(inRail ? ".agent-model-rail button:not(:disabled)" : '[data-model-choice]:not(:disabled), [data-harness-choice]:not(:disabled)') ?? []);
           if (!rows.length) return;
@@ -234,7 +230,6 @@ export function AgentModelPicker(props: {
             onClick={() => props.onModeModel?.(mode, props.currentModel!)}>{MODE_LABELS[mode]}</button>;
         })}
       </div> : null}
-      {props.permissions ? <footer className="agent-model-picker-footer">{props.permissions}</footer> : null}
     </div>, document.body)}
   </div>;
 }

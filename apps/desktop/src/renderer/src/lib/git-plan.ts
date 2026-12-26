@@ -83,3 +83,16 @@ export function suggestBranch(prefix: string | undefined, words: string | undefi
   for (let count = 2; taken.includes(name); count++) name = `${base}-${count}`;
   return name;
 }
+
+/** What is left to share, in a few words beside the changes; undefined when the branch and its remote agree. */
+export function gitStanding(git: GitStatus): string | undefined {
+  const sync = syncState(git);
+  switch (sync.kind) {
+    case "operation": { const name = operationName(sync.operation); return `${name[0]!.toUpperCase()}${name.slice(1)} in progress`; }
+    case "ahead": return `${sync.ahead} to push`;
+    case "behind": return `${sync.behind} to pull`;
+    case "diverged": return `${sync.ahead} to push, ${sync.behind} to pull`;
+    case "publish": return "Not published";
+    default: return undefined;
+  }
+}

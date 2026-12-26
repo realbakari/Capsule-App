@@ -2,7 +2,6 @@ import { useEffect, type CSSProperties } from "react";
 import { Conversation } from "./features/conversation/Conversation";
 import { ChannelsView } from "./features/channels/ChannelsView";
 import { ProjectView } from "./features/project/ProjectView";
-import { RuntimesView } from "./features/harness/RuntimesView";
 import { SkillsView } from "./features/library/LibraryViews";
 import { UsageView } from "./features/library/UsageView";
 import { BoardView } from "./features/board/BoardView";
@@ -103,7 +102,6 @@ function Shell() {
           <ViewErrorBoundary key={view} label="This view">
             {view === "channels" && <ChannelsView />}
             {view === "project" && <ProjectView />}
-            {view === "runtimes" && <RuntimesView />}
             {view === "skills" && <SkillsView />}
             {view === "usage" && <UsageView />}
             {view === "settings" && <SettingsView />}

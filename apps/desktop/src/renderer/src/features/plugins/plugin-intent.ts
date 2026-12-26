@@ -1,5 +1,5 @@
 /**
- * The palette, the library and the doctor ask the Plugins screen to start an
+ * The palette and the doctor ask the Plugins screen to start an
  * install or a validation. The screen owns the install dialog, so the request
  * waits here until it is mounted to take it.
  */

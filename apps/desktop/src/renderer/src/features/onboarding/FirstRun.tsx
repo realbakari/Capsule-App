@@ -50,7 +50,7 @@ function focusComposer(): void {
  * yet is finished from the conversation, where the composer says how.
  */
 function FirstRun({ onClose }: { onClose: () => void }) {
-  const { harnesses, projects, project, settings, updateSettings, createTask, agentId, setAgentId, setView } = useWorkspace();
+  const { harnesses, projects, project, settings, updateSettings, createTask, agentId, setAgentId, openAgents } = useWorkspace();
   const [signInId, setSignInId] = useState<string>();
   const [cloneOpen, setCloneOpen] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
@@ -119,7 +119,7 @@ function FirstRun({ onClose }: { onClose: () => void }) {
 
         <section className="first-run-section" aria-labelledby="first-run-agents-title">
           <h3 id="first-run-agents-title">Agent</h3>
-          <AgentsSection onSignIn={setSignInId} onOpenAgents={adding ? undefined : () => { onClose(); setView("runtimes"); }} />
+          <AgentsSection onSignIn={setSignInId} onOpenAgents={adding ? undefined : () => { onClose(); openAgents(); }} />
         </section>
         <section className="first-run-section" aria-labelledby="first-run-folder-title">
           <h3 id="first-run-folder-title">Folder</h3>

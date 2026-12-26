@@ -20,8 +20,7 @@ const EXAMPLE = `{
 
 /**
  * Plugins: install from a folder, a zip or a git address, see exactly what
- * each adds, turn it on or off, fill in its options, and remove it. Settings
- * and the library both show this.
+ * each adds, turn it on or off, fill in its options, and remove it.
  */
 export function PluginsPanel() {
   const { api, config } = useWorkspace();

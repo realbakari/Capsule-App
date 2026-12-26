@@ -304,7 +304,7 @@ export function ProjectView() {
             <div>
               <h3>Actions</h3>
               <p className="muted">
-                Commands run from the top bar. Ones declared in {PROJECT_FILE_NAME} come with the
+                Run these from Details. Ones declared in {PROJECT_FILE_NAME} come with the
                 repository and are the same for everyone who clones it.
               </p>
             </div>

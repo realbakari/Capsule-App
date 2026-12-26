@@ -125,7 +125,6 @@ export type View =
   | "channels"
   | "chat"
   | "project"
-  | "runtimes"
   | "skills"
   | "usage"
   | "settings"
@@ -209,6 +208,8 @@ export interface WorkspaceValue {
       the settings nav while the panel renders the section's body. */
   settingsTab: SettingsSectionId;
   setSettingsTab: (tab: SettingsSectionId) => void;
+  /** Settings, Agents: where installed agents, their sign-in and their defaults are. */
+  openAgents: () => void;
   /** Reset one settings section to its defaults. */
   resetSettingsSection: (section: string) => Promise<void>;
   status?: RuntimeStatus;
@@ -560,6 +561,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   const [stoppingRunIds, setStoppingRunIds] = useState<string[]>([]);
   const [view, setView] = useState<View>("chat");
   const [settingsTab, setSettingsTab] = useState<SettingsSectionId>("general");
+  const openAgents = useCallback(() => { setSettingsTab("agents"); setView("settings"); }, []);
   const [status, setStatus] = useState<RuntimeStatus>();
   const [subsystems, setSubsystems] = useState<SubsystemStatus>();
   const [projects, setProjects] = useState<Project[]>([]);
@@ -1271,7 +1273,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
           const { sessionId: target, side } = payload as { sessionId?: string; side?: boolean };
           if (target) void shellCommands.current.openThread(target).then(() => { if (side) shellCommands.current.openInspector("side"); });
         }
-        if (command === "harness") setView("runtimes");
+        if (command === "harness") openAgents();
         if (command === "new-project") void shellCommands.current.createProjectFromFolder();
         if (command === "open-folder") void shellCommands.current.openFolder();
         if (command === "open-files") void shellCommands.current.pickFilesToMention();
@@ -3457,6 +3459,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       setView,
       settingsTab,
       setSettingsTab,
+      openAgents,
       resetSettingsSection,
       status,
       subsystems,

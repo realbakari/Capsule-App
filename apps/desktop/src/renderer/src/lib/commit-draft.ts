@@ -2,8 +2,7 @@ import { useSyncExternalStore } from "react";
 import { KeptMap } from "./kept-map";
 
 /*
- * The commit message being written, one per folder. Review and the header's
- * commit menu commit the same files, so they share it.
+ * The commit message being written, one per folder, kept while Review is closed.
  */
 const messages = new KeptMap<string>("capsule.commitMessages", 40, (value): value is string => typeof value === "string");
 const listeners = new Set<() => void>();
@@ -21,4 +20,29 @@ export function commitMessageUsed(folder: string, committed: string): void {
 
 export function useCommitMessage(folder: string): string {
   return useSyncExternalStore(subscribe, () => messages.get(folder) ?? "", () => "");
+}
+
+/*
+ * "Commit…" elsewhere opens Review and asks its form for focus. The form may
+ * not be mounted yet, so the request waits here until it is.
+ */
+let requested = false;
+const requests = new Set<() => void>();
+
+export function requestCommit(): void {
+  requested = true;
+  for (const listener of requests) listener();
+}
+
+export const commitRequested = (): boolean => requested;
+
+export function takeCommitRequest(): boolean {
+  const taken = requested;
+  requested = false;
+  return taken;
+}
+
+export function onCommitRequest(listener: () => void): () => void {
+  requests.add(listener);
+  return () => { requests.delete(listener); };
 }
