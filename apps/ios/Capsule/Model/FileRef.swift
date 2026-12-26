@@ -82,6 +82,16 @@ nonisolated struct FileRef: Equatable, Sendable {
         self.init(path: ref.path, line: ref.line ?? line, name: ref.name)
     }
 
+    /// A picture a reply shows from the project: `![Chart](out/chart.png)`. An address on the web isn't one.
+    init?(image source: String) {
+        var path = source.hasPrefix("file://") ? URL(string: source)?.path(percentEncoded: false) ?? "" : source.removingPercentEncoding ?? source
+        guard path.firstMatch(of: Self.scheme_) == nil, !path.hasPrefix("//"), !path.lowercased().hasPrefix("data:") else { return nil }
+        while path.hasPrefix("./") { path.removeFirst(2) }
+        let name = (path as NSString).lastPathComponent
+        guard ["png", "jpg", "jpeg", "gif", "webp", "heic", "bmp", "svg", "avif"].contains((name as NSString).pathExtension.lowercased()) else { return nil }
+        self.init(path: path, line: nil, name: name)
+    }
+
     init?(url: URL) {
         guard url.scheme == Self.scheme, let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
               let path = items.first(where: { $0.name == "path" })?.value else { return nil }

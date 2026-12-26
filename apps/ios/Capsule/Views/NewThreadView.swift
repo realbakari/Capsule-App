@@ -14,8 +14,12 @@ struct NewThreadView: View {
     @Environment(Workspace.self) private var workspace
     @Environment(\.dismiss) private var dismiss
     @State private var project: Project?
-    /// Photos picked here or shared from another app, sent with the first message.
-    @State private var photos: [PendingAttachment]
+    /// Picked here or shared from another app, sent with the first message.
+    @State private var files: [PendingAttachment]
+    @State private var skill: SkillInfo?
+    @State private var planning = false
+    @State private var skills: [SkillInfo] = []
+    @State private var pickingSkill = false
     /// Set for a share: what to do when it's thrown away instead of started.
     let onDiscard: (() -> Void)?
     /// Set for a share: saves what was typed around it for next time.
@@ -27,33 +31,37 @@ struct NewThreadView: View {
     @State private var agents: [AgentInfo] = []
     @State private var agentsFailed = false
     @State private var agentID: String?
-    /// Made on an earlier try whose message didn't go; trying again sends there instead of making another.
-    @State private var created: ChatThread?
+    /// Set once the conversation exists, before its first message.
+    @State private var model: ModelCatalog.Model?
+    @State private var pickingModel = false
+    /// The conversation has everything now, so nothing here is a draft any more.
+    @State private var started = false
     @State private var confirmDiscard = false
     @State private var showPhotos = false
     @State private var showCamera = false
+    @State private var showFiles = false
     @State private var picked: [PhotosPickerItem] = []
     @State private var dictation = Dictation()
     /// The message as it was when dictation started; heard words go after it.
     @State private var dictationBase = ""
     @FocusState private var writing: Bool
 
-    static let maxPhotos = 4
-    private var photosRefused: Bool { !photos.isEmpty && workspace.canControl && !workspace.canAttach }
+    private var room: Int { ComposerView.maxFiles - files.count }
+    private var filesRefused: Bool { !files.isEmpty && workspace.canControl && !workspace.canAttach }
     private var trimmed: String { message.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var canStart: Bool {
-        project != nil && workspace.canControl && !working && !photosRefused && !dictation.isActive
-            && !photos.blockStarting && (!trimmed.isEmpty || !photos.isEmpty)
+        project != nil && workspace.canControl && !working && !filesRefused && !dictation.isActive
+            && !files.blockStarting && (!trimmed.isEmpty || !files.isEmpty)
     }
     private var agent: AgentInfo? { agents.first { $0.id == agentID } }
+    /// The agent whose models can be listed; nil when it isn't known which one will run, or it has none.
+    private var modelAgent: String? { workspace.agentForModels(chosen: agentID, project: project) }
 
-    init(project: Project?, message: String = "", images: [Data] = [], onDiscard: (() -> Void)? = nil, onKeep: ((String) -> Void)? = nil,
+    init(project: Project?, message: String = "", files: [PendingAttachment] = [], onDiscard: (() -> Void)? = nil, onKeep: ((String) -> Void)? = nil,
          onCreated: @escaping (ChatThread) -> Void) {
         _project = State(initialValue: project)
         _message = State(initialValue: message)
-        _photos = State(initialValue: images.map { data in
-            PendingAttachment(name: "", mimeType: "image/jpeg", data: data, preview: UIImage(data: data)?.scaledDown(toLongSide: 240))
-        })
+        _files = State(initialValue: files)
         self.onDiscard = onDiscard
         self.onKeep = onKeep
         self.onCreated = onCreated
@@ -96,13 +104,37 @@ struct NewThreadView: View {
         }
         .onAppear {
             writing = true
-            if onDiscard == nil, message.isEmpty { message = Drafts.load(Drafts.newThread(in: project?.id)) }
+            if onDiscard == nil, message.isEmpty, files.isEmpty {
+                message = Drafts.load(Drafts.newThread(in: project?.id))
+                restoreFiles()
+            }
         }
-        .onChange(of: message) { if onDiscard == nil { Drafts.save(message, for: Drafts.newThread(in: project?.id)) } }
-        .onChange(of: project?.id) { old, new in if onDiscard == nil { message = Drafts.moveNewThread(message, from: old, to: new) } }
+        // Another agent has other models.
+        .onChange(of: modelAgent) { model = nil }
+        .onChange(of: message) { if onDiscard == nil, !started { Drafts.save(message, for: Drafts.newThread(in: project?.id)) } }
+        .onChange(of: files) { keepFiles() }
+        .onChange(of: skill) { keepFiles() }
+        .onChange(of: project?.id) { old, new in
+            guard onDiscard == nil else { return }
+            message = Drafts.moveNewThread(message, from: old, to: new)
+            // Files go along with the text. With none chosen, the other project's own come back.
+            if files.isEmpty { restoreFiles() } else { DraftFiles.remove(Drafts.newThread(in: old)); keepFiles() }
+        }
+        .task(id: SkillSource(projectID: project?.id, connected: workspace.isConnected)) {
+            guard let project else { return }
+            let loaded = await workspace.skills(projectID: project.id, threadID: nil)
+            guard !Task.isCancelled, let loaded else { return }
+            skills = loaded
+            // Another project may not have it.
+            if let skill, !loaded.contains(where: { $0.id == skill.id }) { self.skill = nil }
+        }
+        .sheet(isPresented: $pickingSkill) { SkillPicker(skills: skills, selection: $skill) }
         // A share asks first; anything else is kept as a draft.
         .interactiveDismissDisabled(working || onDiscard != nil)
-        .task(id: workspace.isConnected) { await loadAgents() }
+        .task(id: workspace.isConnected) {
+            await workspace.loadComposerSettings()
+            await loadAgents()
+        }
         .onChange(of: dictation.transcript) { _, heard in
             if !heard.isEmpty { message = Dictation.joined(dictationBase, heard) }
         }
@@ -110,17 +142,24 @@ struct NewThreadView: View {
             if case .failed(let reason) = state { error = reason }
         }
         .onDisappear { if dictation.isActive { Task { await dictation.stop() } } }
-        .photosPicker(isPresented: $showPhotos, selection: $picked, maxSelectionCount: max(1, Self.maxPhotos - photos.count),
+        .photosPicker(isPresented: $showPhotos, selection: $picked, maxSelectionCount: max(1, min(4, room)),
                       selectionBehavior: .ordered, matching: .images)
         .onChange(of: picked) { _, items in
             guard !items.isEmpty else { return }
             picked = []
             // Their places are taken at once, in the order picked; Start waits for them.
-            let places = PendingAttachment.places(for: items, room: Self.maxPhotos - photos.count)
-            photos += places
+            let places = PendingAttachment.places(for: items, room: room)
+            files += places
             for place in places { Task { await read(place) } }
         }
         .fullScreenCover(isPresented: $showCamera) { CameraPicker { add($0) }.ignoresSafeArea() }
+        .fileImporter(isPresented: $showFiles, allowedContentTypes: Array(PastedFiles.types.dropFirst())) { result in
+            guard case .success(let url) = result else { return }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard let data = try? Data(contentsOf: url) else { error = String(localized: "Couldn't read that file."); return }
+            add(data, name: url.lastPathComponent)
+        }
     }
 
     // MARK: Where it runs
@@ -131,6 +170,10 @@ struct NewThreadView: View {
             if !agents.isEmpty {
                 Divider().overlay(Color.hairline).padding(.leading, typeSize.isAccessibilitySize ? 16 : 56)
                 agentRow
+                if let modelAgent, project != nil {
+                    Divider().overlay(Color.hairline).padding(.leading, typeSize.isAccessibilitySize ? 16 : 56)
+                    modelRow(modelAgent)
+                }
             } else if agentsFailed {
                 Divider().overlay(Color.hairline).padding(.leading, 16)
                 Button { Task { await loadAgents() } } label: {
@@ -145,8 +188,7 @@ struct NewThreadView: View {
         }
         .background(Color.card, in: .rect(cornerRadius: 26, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(Color.hairline, lineWidth: 0.5))
-        // The conversation exists once a first try made it; its place can't change.
-        .disabled(created != nil || working)
+        .disabled(working)
     }
 
     private var projectRow: some View {
@@ -187,6 +229,26 @@ struct NewThreadView: View {
         .accessibilityValue(Text(verbatim: agent?.name ?? String(localized: "Project default")))
     }
 
+    private func modelRow(_ agentID: String) -> some View {
+        Button { pickingModel = true } label: {
+            PlaceRow(name: model?.name ?? String(localized: "Agent default"), detail: String(localized: "Model"), picks: true) {
+                Image(systemName: "cpu").font(.body).foregroundStyle(Color.textMuted)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(Text("Model"))
+        .accessibilityValue(Text(verbatim: model?.name ?? String(localized: "Agent default")))
+        .sheet(isPresented: $pickingModel) {
+            ModelPicker(agent: agents.first { $0.id == agentID }?.name ?? AgentName.display(agentID), current: model?.id, offersDefault: true,
+                        locked: workspace.canControl ? nil : String(localized: "Waiting for your computer.")) {
+                guard let project else { return nil }
+                return try await workspace.models(projectID: project.id, agentID: agentID)
+            } choose: { model = $0 }
+        }
+    }
+
     private func agentChoice(_ id: String?, name: String) -> some View {
         Button { agentID = id; Haptics.selection() } label: {
             if id == agentID { Label(name, systemImage: "checkmark") } else { Text(verbatim: name) }
@@ -202,12 +264,12 @@ struct NewThreadView: View {
 
     private var composer: some View {
         VStack(spacing: 8) {
-            if photosRefused {
+            if filesRefused {
                 HStack(spacing: 10) {
-                    Text("Photos can't be sent over this pairing. Pair with a phone code to send them, or start without them.")
+                    Text("Files can't be sent over this pairing. Pair with a phone code to send them, or start without them.")
                         .font(.footnote).foregroundStyle(Color.textSecondary)
                     Spacer(minLength: 0)
-                    Button("Remove photos") { photos = [] }
+                    Button("Remove files") { files = [] }
                         .font(.footnote.weight(.semibold)).frame(minHeight: 44)
                 }
                 .padding(.horizontal, 14)
@@ -220,7 +282,8 @@ struct NewThreadView: View {
                     .padding(.horizontal, 14)
             }
             VStack(spacing: 0) {
-                if !photos.isEmpty { photoStrip }
+                if !files.isEmpty { fileStrip }
+                if planning || skill != nil { selectedOptions }
                 let prompt = agent.map { String(localized: "What should \($0.name) do?") } ?? String(localized: "What should the agent do?")
                 TextField(prompt, text: $message, prompt: Text(prompt).foregroundStyle(Color.textTertiary), axis: .vertical)
                     .font(.body)
@@ -232,7 +295,7 @@ struct NewThreadView: View {
                     .padding(.vertical, 10)
                     .accessibilityLabel(Text("Message"))
                 HStack(spacing: 0) {
-                    if !dictation.isActive, workspace.canAttach { addMenu }
+                    if !dictation.isActive { addMenu }
                     Spacer(minLength: 0)
                     if dictation.isActive { dictationControls } else { micButton; startButton }
                 }
@@ -240,6 +303,11 @@ struct NewThreadView: View {
             }
             .padding(5)
             .glassSurface(cornerRadius: 27)
+            .onDrop(of: PastedFiles.types, isTargeted: nil) { providers in
+                guard workspace.canAttach, !working else { return false }
+                add(providers)
+                return true
+            }
         }
         .padding(.horizontal, WorkspaceLayout.gutter)
         .padding(.bottom, 8)
@@ -247,22 +315,45 @@ struct NewThreadView: View {
         .frame(maxWidth: .infinity)
     }
 
-    private var photoStrip: some View {
+    private var selectedOptions: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                if planning {
+                    Button { planning = false } label: { Chip(symbol: "list.bullet.clipboard", text: Text("Plan")) }
+                        .accessibilityValue(Text("On"))
+                        .accessibilityHint(Text("Turns off plan mode."))
+                }
+                if let skill {
+                    Button { self.skill = nil } label: { Chip(symbol: "wand.and.stars", text: Text(skill.name), skill: skill) }
+                        .accessibilityLabel(Text("Skill: \(skill.name)"))
+                        .accessibilityHint(Text("Removes the skill."))
+                }
+            }
+            .buttonStyle(ComposerButtonStyle())
+            .padding(.horizontal, 8)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollIndicators(.hidden)
+        .disabled(working)
+    }
+
+    private var fileStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(Array(photos.enumerated()), id: \.element.id) { index, photo in
-                    photoTile(photo)
+                ForEach(Array(files.enumerated()), id: \.element.id) { index, file in
+                    let label = file.isImage ? String(localized: "Photo \(index + 1)") : file.name
+                    tile(file)
                         .accessibilityElement(children: .contain)
-                        .accessibilityLabel(Text("Photo \(index + 1)"))
+                        .accessibilityLabel(Text(verbatim: label))
                         .overlay(alignment: .topTrailing) {
-                            Button { photos.removeAll { $0.id == photo.id } } label: {
+                            Button { files.removeAll { $0.id == file.id } } label: {
                                 Image(systemName: "xmark").font(.caption2.weight(.bold)).foregroundStyle(Color.screen)
                                     .frame(width: 22, height: 22).background(Color.textPrimary, in: .circle)
                                     .frame(width: 44, height: 44, alignment: .topTrailing).contentShape(.rect)
                             }
                             .buttonStyle(.plain)
                             .padding(4)
-                            .accessibilityLabel(Text("Remove photo \(index + 1)"))
+                            .accessibilityLabel(Text("Remove \(label)"))
                         }
                 }
             }
@@ -273,9 +364,18 @@ struct NewThreadView: View {
         .disabled(working)
     }
 
-    @ViewBuilder private func photoTile(_ photo: PendingAttachment) -> some View {
+    @ViewBuilder private func tile(_ photo: PendingAttachment) -> some View {
         Group {
-            if let preview = photo.preview {
+            if !photo.isImage {
+                VStack(spacing: 4) {
+                    Image(systemName: FileKind.of(photo.name).symbol).font(.title3)
+                    Text(verbatim: photo.name).font(.caption2).lineLimit(1).truncationMode(.middle)
+                }
+                .foregroundStyle(Color.textSecondary)
+                .padding(6)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.subtle)
+            } else if let preview = photo.preview {
                 Image(uiImage: preview).resizable().scaledToFill()
             } else if photo.reading {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.subtle)
@@ -295,14 +395,20 @@ struct NewThreadView: View {
 
     private var addMenu: some View {
         Menu {
-            if photos.count >= Self.maxPhotos {
-                Text("A new conversation can start with \(Self.maxPhotos) photos.")
-            } else {
+            if workspace.canAttach, room <= 0 {
+                Text("A message can carry \(ComposerView.maxFiles) files.")
+            } else if workspace.canAttach {
                 Button("Photo library", systemImage: "photo.on.rectangle") { showPhotos = true }
                 if UIImagePickerController.isSourceTypeAvailable(.camera) {
                     Button("Take photo", systemImage: "camera") { showCamera = true }
                 }
+                Button("Text file", systemImage: "doc.text") { showFiles = true }
+                if UIPasteboard.general.hasImages {
+                    Button("Paste image", systemImage: "doc.on.clipboard") { add(UIPasteboard.general.itemProviders) }
+                }
             }
+            if !skills.isEmpty { Button("Skill", systemImage: "wand.and.stars") { pickingSkill = true } }
+            Toggle(isOn: $planning) { Label("Plan first", systemImage: "list.bullet.clipboard") }
         } label: {
             Image(systemName: "plus").font(.title3.weight(.medium)).foregroundStyle(Color.textPrimary)
                 .frame(width: 44, height: 44).contentShape(.rect)
@@ -338,7 +444,7 @@ struct NewThreadView: View {
         .hoverEffect(.lift)
         .keyboardShortcut(.return, modifiers: .command)
         .disabled(!canStart)
-        .accessibilityLabel(created == nil ? Text("Start conversation") : Text("Send"))
+        .accessibilityLabel(Text("Start conversation"))
         .accessibilityHint(project == nil ? Text("Choose a project first.") : Text(""))
     }
 
@@ -346,11 +452,46 @@ struct NewThreadView: View {
         DictationControls(dictation: dictation, discard: { message = dictationBase }, done: { writing = true })
     }
 
+    private func keepFiles() {
+        guard onDiscard == nil, !started else { return }
+        DraftFiles.save(files, skill: skill, unconfirmed: nil, for: Drafts.newThread(in: project?.id))
+    }
+
+    private func restoreFiles() {
+        let kept = DraftFiles.load(Drafts.newThread(in: project?.id))
+        // None of these has been sent anywhere, which is as it should be here.
+        files = kept.files.map { file in
+            var file = file
+            file.uploaded = nil
+            file.error = nil
+            return file
+        }
+        skill = kept.draft.skill
+    }
+
     private func add(_ image: UIImage) {
-        guard photos.count < Self.maxPhotos else { return }
+        guard room > 0 else { return }
         var photo = PendingAttachment(name: "", mimeType: "image/jpeg", data: Data(), preview: nil)
         photo.fill(with: image)
-        photos.append(photo)
+        files.append(photo)
+    }
+
+    private func add(_ data: Data, name: String) {
+        guard room > 0 else { return }
+        guard data.count <= SharedInbox.maxFileSize else { error = String(localized: "That file is over 3 MB."); return }
+        files.append(PendingAttachment(name: name, mimeType: PastedFiles.mimeType(name), data: data))
+    }
+
+    private func add(_ providers: [NSItemProvider]) {
+        for provider in providers {
+            Task {
+                switch await PastedFiles.read(provider) {
+                case .image(let image): add(image)
+                case .text(let data, let name): add(data, name: name)
+                case nil: error = String(localized: "Capsule can take pictures and text files here.")
+                }
+            }
+        }
     }
 
     /// Loads a picked photo into the place it holds.
@@ -361,7 +502,7 @@ struct NewThreadView: View {
     }
 
     private func change(_ id: UUID, _ change: (inout PendingAttachment) -> Void) {
-        if let index = photos.firstIndex(where: { $0.id == id }) { change(&photos[index]) }
+        if let index = files.firstIndex(where: { $0.id == id }) { change(&files[index]) }
     }
 
     private func loadAgents() async {
@@ -377,51 +518,65 @@ struct NewThreadView: View {
     }
 
     private func start() async {
-        guard let project, !photosRefused else { return }
+        guard let project, !filesRefused else { return }
         working = true
         error = nil
         defer { working = false }
+        let thread: ChatThread
         do {
-            let thread: ChatThread
-            if let created { thread = created } else {
-                thread = try await workspace.createThread(in: project.id, agentID: agentID)
-                created = thread
-            }
-            let model = workspace.model(for: thread.id)
-            do {
-                func upload(_ index: Int) async throws -> MessageAttachment {
-                    let stored = try await workspace.upload(photos[index].data, name: "Photo \(index + 1).jpg", mimeType: "image/jpeg", threadID: thread.id)
-                    photos[index].uploaded = stored
-                    return stored
-                }
-                // One already up from an earlier try stays there.
-                for index in photos.indices where photos[index].uploaded == nil { _ = try await upload(index) }
-                try await Uploads.send(Array(photos.indices), stored: photos.compactMap(\.uploaded), forget: {
-                    for index in photos.indices { photos[index].uploaded = nil }
-                }, upload: upload) { files in
-                    try await workspace.send(message.trimmingCharacters(in: .whitespacesAndNewlines), to: model, attachments: files)
-                }
-                Haptics.success()
-            } catch {
-                Haptics.warning()
-                guard photos.isEmpty else {
-                    // Photos live only here: stay, so they can be sent again.
-                    self.error = String(localized: "The conversation is in your list, but the message didn't go. \(error.localizedDescription)")
-                    return
-                }
-                // The thread exists; open it with the message still to send, and why.
-                model.draft = message
-                model.sendError = error.localizedDescription
-            }
-            if onDiscard == nil { Drafts.save("", for: Drafts.newThread(in: project.id)) }
-            onCreated(thread)
-            dismiss()
+            thread = try await workspace.createThread(in: project.id, agentID: agentID)
         } catch {
+            // Trying again finds the conversation if the computer did make it.
             self.error = error.localizedDescription
             Haptics.warning()
+            return
         }
+        started = true
+        let model = workspace.model(for: thread.id)
+        do {
+            // Before the message, which must not go to another model, or as anything but a plan.
+            if let chosen = self.model { try await workspace.setModel(chosen.id, threadID: thread.id, agentID: modelAgent) }
+            let detail = planning ? try await workspace.setPlanning(true, threadID: thread.id) : nil
+            func upload(_ index: Int) async throws -> MessageAttachment {
+                let file = files[index]
+                let stored = try await workspace.upload(file.data, name: file.isImage ? "Photo \(index + 1).jpg" : file.name, mimeType: file.mimeType, threadID: thread.id)
+                files[index].uploaded = stored
+                return stored
+            }
+            for index in files.indices { _ = try await upload(index) }
+            try await Uploads.send(Array(files.indices), stored: files.compactMap(\.uploaded), forget: {
+                for index in files.indices { files[index].uploaded = nil }
+            }, upload: upload) { stored in
+                model.willSend(trimmed, typed: message, files: files, skillID: skill?.id)
+                try await workspace.send(trimmed, to: model, skillID: skill?.id, attachments: stored)
+            }
+            model.didSend()
+            if let detail { model.sendError = detail }
+            if let skill, !workspace.isSample { RecentSkills.record(skill.id) }
+            Haptics.success()
+        } catch {
+            Haptics.warning()
+            // The conversation exists: it opens with everything still to send in its message box, and why.
+            model.draft = message
+            model.skill = skill
+            model.attachments = files.enumerated().map { index, file in
+                var file = file
+                file.name = file.isImage ? "Photo \(index + 1).jpg" : file.name
+                if file.uploaded == nil { file.error = String(localized: "Not sent to your computer yet.") }
+                return file
+            }
+            model.sendFailed(error)
+        }
+        if onDiscard == nil {
+            Drafts.save("", for: Drafts.newThread(in: project.id))
+            DraftFiles.remove(Drafts.newThread(in: project.id))
+        }
+        onCreated(thread)
+        dismiss()
     }
 }
+
+private struct SkillSource: Equatable { let projectID: String?; let connected: Bool }
 
 /// One line of where a conversation runs: a mark, a name, and what it is.
 private struct PlaceRow<Mark: View>: View {

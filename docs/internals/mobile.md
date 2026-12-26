@@ -63,7 +63,8 @@ uses. It adds nothing to the channel allowlist:
   Events are `{type:"event", event, payload}`.
 - The reads the app uses are listed below.
   - Threads: `listProjects`, `listSessions`, `listLatestRuns`,
-    `listApprovals`, `listMessagePage`, `listRuns` and `listRunEventPage`.
+    `listApprovals`, `listMessagePage`, `listRunPage` and `listRunEventPage`.
+    `getRun` and `listMessages` are called only for a message's full text.
   - Changes: `turnDiff` is called first with `summaryOnly` for the file list,
     then with `relative` (and `ignoreWhitespace` when Hide whitespace changes
     is on) for one file's patch, so a big turn never sends a whole patch.
@@ -103,12 +104,13 @@ configured. It is described below.
     browser link is never accepted on the phone listener.
   - The phone listener rejects any request with an `Origin` header, which
     keeps every web page off it, and it serves no static files.
-- **Ready frame.** The `ready` frame also carries `protocol` (currently 2)
+- **Ready frame.** The `ready` frame also carries `protocol` (currently 3)
   and the desktop's `version`. The app shows the version in Settings and
   asks for an update when `protocol` is below the one it needs (1). Protocol 2
   takes files with an answer (`answerAgentQuestion`'s third argument, uploaded
   paths only). An older computer would drop them silently, so the app offers
-  photos in an answer only from 2.
+  photos in an answer only from 2. Protocol 3 adds the model, steering, commit,
+  push and triage channels.
 - **Lifetime.** A phone session lasts 30 days and renews on every `ready`.
   The `ready` frame carries `expiresAt`, and the app saves it. Browser
   sessions keep their 12 hours.
@@ -157,8 +159,8 @@ the link was made with.
 
 `apps/desktop/src/main/remote-control.ts` rebuilds the arguments of every
 control channel; a control channel without rules there is refused.
-- **Follow-ups.** `updateFollowUps` accepts `add` with text only (no
-  attachments, which are local paths), plus `remove`, `move` and
+- **Follow-ups.** `updateFollowUps` accepts `add` and `replace` with text, a skill
+  and files this phone uploaded (never a local path), plus `remove`, `move`, `release` and
   `cancel-resume`. `schedule` is refused because it replays a stopped turn's
   files.
 - **Thread actions.** `renameSession` (title 1–200 characters),
@@ -213,26 +215,46 @@ control channel; a control channel without rules there is refused.
 - **Force stop.** Eight seconds after Stop with the run still live, the strip
   reads "Not responding to Stop" and offers a confirmed **Force stop**.
 - **Retry.** A failed latest turn offers **Retry**, which sends `run.prompt`
-  again with `sendMessage`, with the files this phone uploaded for it. If any
+  again with `sendMessage`, with its skill and the files this phone uploaded for it.
+  A prompt cut short in the lists is read in full with `getRun` first. If any
   file didn't come from a phone the host refuses, and nothing is sent. When
   `UsageLimit.detect` recognises the error, measured from when the turn ended,
   `RunProblem` names the reset time and keeps Retry quiet until then.
-- **Not on the phone yet**, because each needs a new control channel and a
-  security decision first:
-  - *Git actions*: `gitCommit(projectId, message, sessionId?, scope?)`
-    rebuilt as a known project id, a message of 1 to 500 characters, the
-    thread's own id and no `scope` beyond the defaults; `gitPush(projectId,
-    sessionId?, toDefaultBranch?)` with `toDefaultBranch` forced to `false`
-    from a phone; `gitDiscard(projectId, relative, sessionId?)` and
-    `gitStage` with `relative` checked against that project's current
-    `gitStatus` files, never a free path. Discard destroys work, so it also
-    needs a decision on whether a phone may do it at all.
-  - *Model switching*: `setHarnessOption({ sessionId, key, value })` limited
-    to `key: "model"` and a value from the models the thread's agent last
-    reported; any other key is refused.
-  - *Steering a running turn*: `steerHarness(sessionId, instruction)` rebuilt
-    as a thread id plus text capped like a message, no attachments, only
-    while that thread has a live run.
+  `TurnEnding` decides which turns get the row, by the desktop's rules: failed,
+  finished without a reply, or interrupted by Capsule quitting.
+- **Protocol 3 controls.** Model choice, steering, commits, pushes and triage
+  need `Workspace.hasPhoneControls` (protocol 3 or the sample) and a control
+  pairing. Against an older computer they aren't drawn.
+- **Model.** `ModelCatalog` reads the agent's own report: the model option when
+  it has one, else its plain list. A running agent is asked with
+  `harnessStatus`; otherwise `discoverHarness` starts the installed one for a
+  moment, so it is called only when the picker opens. `setSessionModel` carries
+  the agent as its third argument until the agent runs, or the computer drops a
+  model that belongs to another agent than the one the thread was made for. New
+  conversation keeps the choice and sets it after `createSession`, before the
+  first message. A refusal there stops the send and keeps the message.
+- **Steering.** `Workspace.canSteer` mirrors `steer` in
+  `packages/shared/src/harness-capabilities.ts`. Plain text goes to
+  `steerHarness`; files, a skill or a leading `/` queue. The computer's
+  `followUpBehavior` picks the default and touch and hold on Send the other.
+  `Workspace.deliver` keeps it to one delivery: a refusal queues the text, and
+  an answer that never came does neither and leaves it in the box as unconfirmed.
+  Moving a queued message into the turn removes it first, because the turn can
+  end meanwhile; a refusal puts it back in its place, and text with no certain
+  place returns to the message box.
+- **Commit and push.** `gitCommit` always names its files, by the paths in
+  `gitStatus`. `gitPush` sends `true` only after an alert that names the default
+  branch. Both wait up to 10.5 minutes, past the computer's own limit. A commit
+  that worked with a push that didn't says so and leaves **Push** to try again.
+- **Triage.** `triageSession` settles, snoozes, wakes and shares what was read.
+  `Workspace.shelf` puts a thread away unless it works or waits for an answer.
+- **Read marks.** The computer's `lastViewedAt` counts. A mark made here is
+  stored locally until the computer confirms it, and `ReadMark.next` decides
+  after each list read whether it is still news. A mark never replaces a later
+  one, or an unread mark made on the computer since. With an older computer, a
+  read-only pairing or no connection the local record stays.
+- **Not on the phone**: discarding or staging changes, branches, merges, and
+  settings of an agent other than its model.
 
 ## Notifications while the app is closed (designed, not built)
 
@@ -264,10 +286,11 @@ background grace period, and `BGAppRefreshTask`. The welcome screen covers pairi
 
 ## Sample workspace
 
-`Store/SampleData.swift` holds fixtures for one project with three threads:
+`Store/SampleData.swift` holds fixtures for one project with five threads:
 - a finished turn with steps and a two-file diff
 - a pending approval
 - a research answer with a table
+- a snoozed one and a settled one
 
 `Workspace.startSample()` loads them with no connection. Approval and question
 cards use `canControl` for their waiting state so sample actions remain local
@@ -277,7 +300,10 @@ live connection; leaving it, switching computer, or answering a real request
 from a notification clears the sample and reconnects.
 - **Sending** appends the user message and a fixed reply.
 - **Approving** settles the sample run.
-- **Thread actions** edit the fixtures.
+- **Thread actions**, settling, snoozing and the model edit the fixtures. The
+  models have made-up names.
+- **Commit and push** change a copy of the sample's Git status
+  (`Workspace.sampleGit`) that starting the sample again resets.
 - **Search** scans the fixtures.
 
 Nothing leaves the device. It exists for App Review (guideline 2.1) and for
@@ -301,18 +327,30 @@ Rules the code keeps:
   "check before trying again", and a write that times out says it may have
   arrived (`RemoteError.timedOut`). The composer keeps its text, approval cards
   re-enable, and a notification action that can't confirm posts "Couldn't
-  confirm your answer" instead of retrying.
-- **Queue, don't block.** While a turn runs, the composer queues through
-  `updateFollowUps`. The desktop sends queued prompts when the thread frees
+  confirm your answer" instead of retrying. `RemoteError.mayHaveArrived` marks
+  these errors. `Unconfirmed` notes a message before it goes, on disk, and
+  `ThreadModel.settleUnconfirmed` empties the box only when a message or queue
+  entry with the same text and file count, newer than the send, turns up. There is no message id
+  to match on, so anything less certain stays in the box. A `createSession`
+  nobody confirmed is looked for (`Workspace.leftover`: new, same project and
+  agent, no messages) before another is made.
+- **Queue, don't block.** While a turn runs, the composer steers (above) or
+  queues through `updateFollowUps`. The desktop sends queued prompts when the thread frees
   up, even with no phone connected. The queue arrives with the thread load
   (`getFollowUps`) and through `follow-ups-updated` state events.
 - **Refetch on ready.** Every `ready` triggers a full read of the list data and
   the threads on screen (`Workspace.reloads`). Threads opened earlier take only
   their latest run and load when next opened: reading them all at once would
-  pass the host's limit on calls in flight. Events are applied on top; nothing is stitched together
+  pass the host's limit on calls in flight. The read runs beside the event stream, so
+  `CatchUp` keeps what an event changed after the lists were asked for. Turns
+  that ended and approvals that appeared since the last read notify as their
+  events would have (`Workspace.take`). Events are applied on top; nothing is stitched together
   from missed events.
 - **Backoff.** Retries start at 1.5 s and double to 30 s, with ±20% jitter.
   A network path change or returning to the foreground retries immediately.
+  A computer that isn't on screen reads as offline from its first failed attempt
+  until it answers (`HostWatcher.standing`), because a change at every attempt
+  would rebuild an open computer menu and lose the tap.
   An unanswered ping after 25 s idle drops the socket.
 - **Offline copy.** Projects, threads, latest runs, pending approvals and the
   last 60 messages of the 30 most recent threads are kept per host in
@@ -344,6 +382,20 @@ Rules the code keeps:
   `ThreadModel.draft` holds it, so it belongs to the thread rather than the
   view. A send removes only what was sent; text typed meanwhile stays. An
   attachment that failed to upload blocks Send until retried or removed.
+  `DraftFiles` keeps attachments, the skill, the unconfirmed message and review notes in
+  Application Support, protected and out of backups, one hashed folder per
+  thread. They go with the message, with the computer, or after thirty days. The sample keeps nothing.
+- **Editing the queue.** `ThreadModel.editing` holds the queued message and the
+  draft it displaced; the draft on disk stays the displaced one. Saving sends
+  `{type: "replace"}`. The host refuses once the message has gone, and the edit then
+  becomes the draft. Only files uploaded in this run of the app can be named
+  again, so other messages with files offer no **Edit**.
+- **Long conversations.** Turns load by page (`listRunPage`, 100 at a time), and
+  older ones when older messages need them. Messages show even when the turns
+  can't be read. Leaving a thread keeps its newest 60 messages
+  (`ThreadModel.trim`), and only the last eight idle threads stay in memory.
+- **Offline copy.** `Pacer` saves at most every 2 s while events arrive, however
+  steady they are, and once more on leaving the app and when its grace period ends.
 - **Reloads.** `replaceMessages` keeps earlier pages when the new page overlaps
   what is held, and drops them when it doesn't, so a gap never looks complete.
   `ThreadModel.noteInterruption` marks turns that were live when the connection
@@ -380,7 +432,14 @@ Rules the code keeps:
   `-CapsuleSample YES` opens states the sample doesn't reach by itself.
 - **Links.** `TextLinks` handles taps in replies, Markdown files and pull
   requests. `LinkRule` opens http, https and mailto; anything else shows its
-  address. Scheme-less links are read as files.
+  address. Scheme-less links are read as files. So is a project image in a reply
+  (`FileRef(image:)`); a web image still waits for a tap.
+- **Shortened messages.** `Workspace.loadWhole` reads a cut message from its turn
+  when that text continues what is shown, or else from `listMessages`. Copy under a reply
+  loads it first and copies nothing if that fails; the menu's Copy and Share say
+  "shortened" until then.
+- **Reading direction.** `reads(like:)` lays a paragraph, list item, quote or
+  question out from its first letter outside code, whatever the phone's language.
 - **Worktrees.** Files, file search and file links pass the thread's
   `workingDirectory` as the root when it differs from the project's. The host
   checks that it belongs to the project.
@@ -448,7 +507,7 @@ carries. No server is involved.
   through once and releases it only when the answer couldn't be confirmed; that
   also posts "Couldn't confirm your answer". The activity's `hostID` sends the
   answer to the computer that asked, after switching to another one.
-- **Widget data.** After each offline-copy save, `publishWidget()` writes a
+- **Widget data.** When a run, message or approval changes, `publishWidget()` writes a
   `WidgetSnapshot` (counts and up to four threads) to the App Group
   `group.dev.capsule.mobile.shared` and reloads the `CapsuleStatus` timeline. It
   skips unchanged snapshots and reloads at most every 30 s, except when the
@@ -495,8 +554,9 @@ carries. No server is involved.
 - **New conversation** (`Views/NewThreadView.swift`). Where it runs is a card of
   `PlaceRow` menus; a lone project isn't a menu. The message box matches the
   conversation's and shares `DictationControls`. No title is sent, so the engine
-  names the conversation from the first message. Once a try has made the
-  conversation, the card locks and Send retries into it.
+  names the conversation from the first message. Plan mode is set before the message
+  goes. Once the conversation exists the sheet closes: if the message didn't go, its
+  text, files and skill move to the conversation's box with the reason.
 - **Settings** (`Views/SettingsView.swift`, `Views/ComputerSettings.swift`).
   `ComputerList` orders pairings and folds ended ones; `ComputerStanding` is the
   only place a computer's state gets its words and colour. The
@@ -518,8 +578,8 @@ carries. No server is involved.
 - **Navigation.** iPhone uses a `NavigationStack` path; iPad uses a split
   view. Search and compose sit in the bottom toolbar; compose opens the form in
   the latest project and lists projects on touch and hold. A thread's title and
-  project are the system title and subtitle, with rename, pin, unread and
-  archive in the title menu. The trailing menu holds the project, copy actions
+  project are the system title and subtitle, with rename, pin, unread,
+  settle, snooze and archive in the title menu. The trailing menu holds the project, copy actions
   and the sample exit. Leaving the sample clears both the
   selection and navigation path. The thread list keeps Exit in its toolbar.
 - **Deployment target.** iOS 26, for Liquid Glass, toolbar spacers and the
@@ -533,7 +593,10 @@ carries. No server is involved.
   `SpeechTranscriber` (volatile results), fed from an `AVAudioEngine` tap
   through an `AVAudioConverter` into `bestAvailableAudioFormat`. On-device
   only; assets install on first use. The transcript lands in the draft and is
-  never sent automatically.
+  never sent automatically. The idle timer is off while it listens, and a change of audio
+  route stops it and keeps what was heard.
+- **Files by name.** `FileMention` reads an `@name` at the end of the draft and
+  `searchFiles` fills the list; the path goes in as text, as on the desktop.
 - **Agent commands.** `harnessStatus` (a read channel) returns
   `parsed.availableCommands`; the composer lists them under `/` beside
   skills. The answer is cached per thread for five minutes, because asking
@@ -547,7 +610,9 @@ carries. No server is involved.
   `hostID` names the computer), answer approvals directly, and stop with the
   active connection 25 s after the app goes to the background, unless it came
   back first. Opening one of their
-  threads activates that computer. No protocol change.
+  threads activates that computer. How their turns stood is kept between launches
+  (`Persistence.runsElsewhere`, without prompts), so a background check can tell which ended. That
+  check waits up to 10 s for every computer, not just the active one.
 - **Inspector.** At regular width, changes and the project open with
   `.inspector`, and `SidebarRoom` hides the split view's sidebar while one is
   open. On compact width they stay sheets: an inspector attached there, even
@@ -556,14 +621,13 @@ carries. No server is involved.
   visible threads are a set, one entry per window, so notification
   suppression is right with two windows.
 - **Share extension** (`CapsuleShare`, `dev.capsule.mobile.share`). Writes
-  `SharedItem` JSON and reduced JPEGs to `Inbox/<id>/` in the App Group. An
+  `SharedItem` JSON, reduced JPEGs and UTF-8 text files up to 3 MB to `Inbox/<id>/` in the App Group. An
   extension can't open its app without private API, so the app checks the
   inbox when it becomes active and presents `NewThreadView` prefilled. Items
   expire after a week. Starting one or choosing Discard removes it; keeping it
   for later, or swiping the sheet down, offers it again after the app has been
-  away. If its photos can't be sent the sheet stays open, and trying again uses
-  the thread already created. A share waits while there is no paired computer
-  or the sample is open.
+  away. The next share is offered when the sheet closes (`Router.offerShare`).
+  A share waits while there is no paired computer or the sample is open.
 - **Ask about lines.** `PatchLines` takes an `ask` closure; tapped lines form
   a range and `PatchLines.quote` writes `path` lines N–M plus a diff block
   into `pendingInsert`.
@@ -583,8 +647,7 @@ carries. No server is involved.
   stays a line; quoted and spaced paths are decoded.
   Wrap, Hide whitespace and the one-time tap hint are `@AppStorage`.
 - **Review comments.** Notes on selected lines are `ReviewComment` values in
-  `Workspace.reviewComments`, per turn, in memory only (a draft, as on the
-  desktop). **Add to message** writes `ReviewComment.block`, the desktop's
+  `Workspace.reviewComments`, per turn, kept by `DraftFiles`. **Add to message** writes `ReviewComment.block`, the desktop's
   "Review comments:" format, into `pendingInsert`; nothing is sent.
 - **File kinds** (`Model/FileKind.swift`). One table, mirroring the desktop's
   `file-kind`, gives each name an SF Symbol or letters and a theme tone;

@@ -90,6 +90,8 @@ struct ApprovalCard: View {
                 let who = approval.agentName ?? String(localized: "The agent")
                 Text(verbatim: Self.reason(approval).map { "\(who): \($0.showingHidden)" } ?? String(localized: "\(who) is waiting"))
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .reads(like: Self.reason(approval) ?? who)
             }
             .font(.subheadline)
             .foregroundStyle(Color.textSecondary)

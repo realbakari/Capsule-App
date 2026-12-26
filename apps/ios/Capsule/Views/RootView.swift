@@ -62,7 +62,7 @@ struct RootView: View {
                let item = try? SharedInbox.save(text: "Why does the hourly chart skip midnight?", url: "https://example.com/issue/42", images: []) {
                 router.pendingShare = item
             }
-            // `-CapsuleFixture question|visual|risky|many|working|held|limit|empty|noprojects|links|pair|untrusted|network|offline|computers`: a state the sample doesn't reach by itself.
+            // `-CapsuleFixture question|visual|risky|many|working|held|limit|unanswered|interrupted|replies|empty|noprojects|links|pair|untrusted|network|offline|computers`: a state the sample doesn't reach by itself.
             if let fixture = UserDefaults.standard.string(forKey: "CapsuleFixture") {
                 if fixture == "pair" {
                     workspace.showFixture("computers")
@@ -129,9 +129,11 @@ struct RootView: View {
         .sheet(item: Bindable(router).pendingShare, onDismiss: {
             // Only a share that was started or thrown away is done with; swiping the sheet down keeps it.
             if let id = handledShare { router.postponedShares.insert(id); handledShare = nil }
+            // Two things shared before opening the app are offered one after the other.
+            Task { router.offerShare(in: workspace) }
         }) { item in
             NewThreadView(project: workspace.projects.count == 1 ? workspace.projects.first : nil,
-                          message: item.message, images: SharedInbox.imageData(item),
+                          message: item.message, files: PendingAttachment.shared(item),
                           onDiscard: { SharedInbox.remove(item.id) },
                           onKeep: { SharedInbox.rewrite(item, message: $0) }) { thread in
                 SharedInbox.remove(item.id)

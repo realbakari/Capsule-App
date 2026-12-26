@@ -79,6 +79,22 @@ nonisolated enum Persistence {
         try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
+    /// How another computer's turns stood when it was last connected: enough to tell which ended since.
+    static func setRunsElsewhere(_ runs: [String: Run], for id: UUID) {
+        let bare = runs.mapValues { run in
+            Run(id: run.id, sessionId: run.sessionId, status: run.status, createdAt: run.createdAt, updatedAt: run.updatedAt, completedAt: run.completedAt)
+        }
+        guard let url = runsURL(id), let data = try? JSONEncoder().encode(bare) else { return }
+        try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    static func runsElsewhere(_ id: UUID) -> [String: Run] {
+        guard let url = runsURL(id), let data = try? Data(contentsOf: url) else { return [:] }
+        return (try? JSONDecoder().decode([String: Run].self, from: data)) ?? [:]
+    }
+
+    private static func runsURL(_ id: UUID) -> URL? { snapshotURL(id)?.deletingPathExtension().appendingPathExtension("runs.json") }
+
     /// Bytes used by a computer's saved copy.
     static func snapshotSize(_ id: UUID) -> Int {
         guard let url = snapshotURL(id), let values = try? url.resourceValues(forKeys: [.fileSizeKey]) else { return 0 }
@@ -86,7 +102,6 @@ nonisolated enum Persistence {
     }
 
     static func deleteSnapshot(_ id: UUID) {
-        guard let url = snapshotURL(id) else { return }
-        try? FileManager.default.removeItem(at: url)
+        for url in [snapshotURL(id), runsURL(id)] { if let url { try? FileManager.default.removeItem(at: url) } }
     }
 }

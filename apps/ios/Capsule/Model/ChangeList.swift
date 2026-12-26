@@ -151,10 +151,10 @@ nonisolated struct ReviewScope: Hashable, Sendable {
 
 /*
  * A note left on diff lines, held per turn until it goes to the message box
- * with the others as one block. A draft, not a record: it lives as long as the
- * app does. `removed` says the line numbers count in the old file.
+ * with the others as one block. A draft, not a record: it's kept on this device
+ * until it goes. `removed` says the line numbers count in the old file.
  */
-nonisolated struct ReviewComment: Identifiable, Equatable, Sendable {
+nonisolated struct ReviewComment: Identifiable, Equatable, Codable, Sendable {
     var id = UUID()
     let path: String
     let lines: ClosedRange<Int>

@@ -86,7 +86,8 @@ nonisolated enum SampleProject {
     static var status: GitStatus {
         let files = SampleData.diffSummary.files.map { GitChange(path: $0.path, code: $0.status == "added" ? "A" : "M", added: $0.added, removed: $0.removed) }
         return GitStatus(available: true, isRepo: true, branch: "hourly-chart", dirty: true, changed: files.count, summary: "", files: files,
-                         branches: ["main", "hourly-chart"], ahead: 1, behind: 0, added: 45, removed: 5)
+                         branches: ["main", "hourly-chart"], ahead: 1, behind: 0, added: 45, removed: 5,
+                         upstream: "origin/hourly-chart", pushRemote: "origin", defaultBranch: "main")
     }
 
     static let pullRequests = PullRequestList(items: [

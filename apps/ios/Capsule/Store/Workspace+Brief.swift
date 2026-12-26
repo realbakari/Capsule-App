@@ -99,7 +99,9 @@ extension Workspace {
             guard !run.status.isLive, run.status != .unknown, !pendingApprovals.contains(where: { $0.runId == run.id }), let at = Timestamp.date(run.completedAt ?? run.updatedAt), at > since else { continue }
             // What finished with the app open wasn't missed, and neither was what you've read since.
             if let returned, returned > since, at > returned { continue }
-            if let seen = lastViewed[threadID], seen != Self.markedUnread, seen >= (run.completedAt ?? run.updatedAt) { continue }
+            if lastViewed[threadID] != Self.markedUnread, let seen = seen(thread), seen >= (run.completedAt ?? run.updatedAt) { continue }
+            // Put away by hand since.
+            if shelf(of: thread) != .active { continue }
             let outcome: Brief.Item.Outcome = switch run.status {
             case .completed: .finished
             case .cancelled: .stopped

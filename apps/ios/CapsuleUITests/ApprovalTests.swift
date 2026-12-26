@@ -136,6 +136,38 @@ nonisolated final class ApprovalTests: XCTestCase {
         XCTAssertTrue(sent.waitForExistence(timeout: 8))
     }
 
+    @MainActor func testStartAConversationWithAPlanAndASkill() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-CapsuleSample", "YES", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let named = app.buttons.matching(NSPredicate(format: "label == 'New conversation'"))
+        XCTAssertTrue(named.firstMatch.waitForExistence(timeout: 20))
+        named.element(boundBy: named.count - 1).tap()
+        let start = app.buttons["Start conversation"], menu = app.buttons["Add to message"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 8))
+        menu.tap()
+        app.buttons["Plan first"].tap()
+        XCTAssertTrue(app.buttons["Plan"].waitForExistence(timeout: 5))
+        menu.tap()
+        app.buttons["Skill"].tap()
+        let details = app.buttons["Details for Inspect layout"]
+        XCTAssertTrue(details.waitForExistence(timeout: 5))
+        details.tap()
+        app.buttons["Attach to next message"].tap()
+        XCTAssertTrue(app.buttons["Skill: Inspect layout"].waitForExistence(timeout: 5))
+        let field = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Message' AND (elementType == %d OR elementType == %d)",
+                                                                        XCUIElement.ElementType.textView.rawValue, XCUIElement.ElementType.textField.rawValue)).firstMatch
+        field.tap()
+        field.typeText("Add wind speed")
+        keep(app, "New conversation with a plan and a skill")
+        start.tap()
+        XCTAssertTrue(start.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'You: Add wind speed'")).firstMatch.waitForExistence(timeout: 8))
+        // The conversation keeps planning, as if it had been turned on there.
+        XCTAssertTrue(app.buttons["Plan"].waitForExistence(timeout: 5))
+    }
+
     @MainActor func testPreviewAttachAndRemoveSkill() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -194,5 +226,72 @@ nonisolated final class ApprovalTests: XCTestCase {
         let answered = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Allowed once' AND label CONTAINS 'npm test -- dates'")).firstMatch
         XCTAssertTrue(answered.waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["Stop the running turn"].waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor private func keep(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    /// The app keeps a draft on purpose, so one from an earlier run can still be in the box.
+    @MainActor private func empty(_ box: XCUIElement) {
+        guard let left = box.value as? String, !left.isEmpty, left != box.placeholderValue else { return }
+        box.typeKey("a", modifierFlags: .command)
+        box.typeText(XCUIKeyboardKey.delete.rawValue)
+    }
+
+    @MainActor func testChangeAQueuedMessage() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-CapsuleSample", "YES", "-CapsuleOpen", "sample-thread-tests", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        func box() -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Message' AND (elementType == %d OR elementType == %d)",
+                                                                                          XCUIElement.ElementType.textView.rawValue, XCUIElement.ElementType.textField.rawValue)).firstMatch }
+        XCTAssertTrue(box().waitForExistence(timeout: 20))
+        box().tap()
+        empty(box())
+        box().typeText("Then update the notes")
+        // It would go into the running turn; held down, the button offers the queue instead.
+        app.buttons["Send into this turn"].press(forDuration: 1.2)
+        let queue = app.buttons["Send after this turn"]
+        XCTAssertTrue(queue.waitForExistence(timeout: 5))
+        queue.tap()
+        let queued = app.buttons["1 queued"]
+        XCTAssertTrue(queued.waitForExistence(timeout: 5))
+        queued.tap()
+        // What's being written waits while the queued message is changed.
+        box().tap()
+        box().typeText("Half a thought")
+        app.buttons["Options for queued message 1"].tap()
+        app.buttons["Edit"].tap()
+        XCTAssertTrue(app.buttons["Editing queued message"].waitForExistence(timeout: 5))
+        XCTAssertEqual(box().value as? String, "Then update the notes")
+        keep(app, "Editing a queued message")
+        box().typeText(" and the changelog")
+        app.buttons["Save queued message"].tap()
+        XCTAssertTrue(app.buttons["Editing queued message"].waitForNonExistence(timeout: 5))
+        XCTAssertEqual(box().value as? String, "Half a thought")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'the notes and the changelog'")).firstMatch.exists)
+    }
+
+    @MainActor func testPointAtAFile() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-CapsuleSample", "YES", "-CapsuleOpen", "sample-thread-weather", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let box = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Message' AND (elementType == %d OR elementType == %d)",
+                                                                       XCUIElement.ElementType.textView.rawValue, XCUIElement.ElementType.textField.rawValue)).firstMatch
+        XCTAssertTrue(box.waitForExistence(timeout: 20))
+        box.tap()
+        empty(box)
+        box.typeText("Look at @hourly")
+        let file = app.buttons["Sources/Forecast/HourlyChart.swift"]
+        XCTAssertTrue(file.waitForExistence(timeout: 5))
+        keep(app, "Files after an at sign")
+        file.tap()
+        XCTAssertEqual((box.value as? String)?.trimmingCharacters(in: .whitespaces), "Look at @Sources/Forecast/HourlyChart.swift")
+        XCTAssertTrue(file.waitForNonExistence(timeout: 5))
     }
 }

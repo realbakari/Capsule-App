@@ -2,6 +2,11 @@ import SwiftUI
 
 /// Links in text someone else wrote: files open here, the web opens in the browser, and
 /// anything else shows its address and stops.
+extension EnvironmentValues {
+    /// Whether a file named in the text can be opened from where it's shown.
+    @Entry var opensFiles = false
+}
+
 struct TextLinks: ViewModifier {
     /// Opens a file the text names; without it, such links do nothing.
     var openFile: ((FileRef) -> Void)? = nil
@@ -9,6 +14,7 @@ struct TextLinks: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .environment(\.opensFiles, openFile != nil)
             .environment(\.openURL, OpenURLAction { url in
                 if let ref = FileRef(url: url) ?? FileRef(relativeLink: url) {
                     openFile?(ref)

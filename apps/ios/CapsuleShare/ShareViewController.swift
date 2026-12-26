@@ -4,7 +4,7 @@ import UIKit
 import UniformTypeIdentifiers
 
 /*
- * "Capsule" in the share sheet. Collects the text, link and photos, keeps
+ * "Capsule" in the share sheet. Collects the text, link, photos and text files, keeps
  * them for the app, and says where they'll show up. Nothing leaves the
  * phone here: the app sends them to your computer once you pick a project.
  */
@@ -30,6 +30,9 @@ final class ShareModel {
     var text = ""
     var url: String?
     var images: [UIImage] = []
+    var files: [(name: String, data: Data)] = []
+    /// A file among several that can't come along.
+    var note: String?
     /// Saving didn't work. The form stays, so what was typed isn't lost.
     var saveError: String?
 
@@ -39,9 +42,17 @@ final class ShareModel {
 
     func load() async {
         let providers = (context?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
-        var texts: [String] = []
+        var texts: [String] = [], problem: String?
         for provider in providers {
-            if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
+            // First: a file in the Files app also calls itself a link and, if it's text, a piece of text.
+            if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier),
+               !provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+                guard files.count < SharedInbox.maxFiles else { continue }
+                switch await Self.file(from: provider) {
+                case .success(let file): files.append(file)
+                case .failure(let why): problem = why.text
+                }
+            } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
                let value = try? await provider.loadItem(forTypeIdentifier: UTType.url.identifier),
                let link = value as? URL, link.scheme == "http" || link.scheme == "https" {
                 url = link.absoluteString
@@ -53,14 +64,16 @@ final class ShareModel {
             }
         }
         text = texts.joined(separator: "\n\n")
-        state = text.isEmpty && url == nil && images.isEmpty ? .failed(String(localized: "There's nothing here Capsule can use.")) : .ready
+        note = problem
+        state = text.isEmpty && url == nil && images.isEmpty && files.isEmpty
+            ? .failed(problem ?? String(localized: "There's nothing here Capsule can use.")) : .ready
     }
 
     func save() {
         saveError = nil
         let photos = images.compactMap { $0.jpegData(compressionQuality: 0.8) }
         do {
-            _ = try SharedInbox.save(text: text, url: url, images: photos)
+            _ = try SharedInbox.save(text: text, url: url, images: photos, files: files)
             state = .saved
         } catch {
             saveError = String(localized: "Couldn't save this for Capsule. Try again.")
@@ -70,6 +83,30 @@ final class ShareModel {
     func finish() { context?.completeRequest(returningItems: nil) }
 
     func cancel() { context?.cancelRequest(withError: CocoaError(.userCancelled)) }
+
+    private struct Refusal: Error { let text: String }
+
+    /// A file of text, whatever it's called: that's all the computer takes from a phone.
+    private static func file(from provider: NSItemProvider) async -> Result<(name: String, data: Data), Refusal> {
+        let unusable = Refusal(text: String(localized: "Capsule can take text, links, photos and text files."))
+        let types = provider.registeredTypeIdentifiers.filter { UTType($0)?.conforms(to: .fileURL) == false }
+        guard let type = types.first else { return .failure(unusable) }
+        return await withCheckedContinuation { continuation in
+            provider.loadFileRepresentation(forTypeIdentifier: type) { url, _ in
+                guard let url, let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { continuation.resume(returning: .failure(unusable)); return }
+                // Before reading it: an extension has little memory.
+                guard size <= SharedInbox.maxFileSize else {
+                    continuation.resume(returning: .failure(Refusal(text: String(localized: "That file is over 3 MB."))))
+                    return
+                }
+                guard let data = try? Data(contentsOf: url), !data.isEmpty, String(data: data, encoding: .utf8) != nil else {
+                    continuation.resume(returning: .failure(unusable))
+                    return
+                }
+                continuation.resume(returning: .success((url.lastPathComponent, data)))
+            }
+        }
+    }
 
     /// Reduced while it's read from its file: an extension has too little memory for a full-size photo.
     private static func image(from provider: NSItemProvider) async -> UIImage? {
@@ -104,6 +141,11 @@ struct ShareView: View {
                         if let url = model.url {
                             Text(verbatim: url).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
                         }
+                        ForEach(model.files.indices, id: \.self) { index in
+                            Label { Text(verbatim: model.files[index].name).lineLimit(1).truncationMode(.middle) } icon: { Image(systemName: "doc.text") }
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                        if let note = model.note { Text(note).font(.footnote).foregroundStyle(.secondary) }
                         if !model.images.isEmpty {
                             ScrollView(.horizontal) {
                                 HStack(spacing: 8) {

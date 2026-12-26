@@ -1,6 +1,7 @@
 import AVFoundation
 import Observation
 import Speech
+import UIKit
 
 /*
  * The composer's microphone. Speech is transcribed on the device, never sent
@@ -14,7 +15,10 @@ import Speech
 final class Dictation {
     enum State: Equatable { case idle, preparing, listening, failed(String) }
 
-    private(set) var state: State = .idle
+    private(set) var state: State = .idle {
+        // Nobody touches the screen while speaking, and locking ends the microphone.
+        didSet { if isActive != (oldValue == .preparing || oldValue == .listening) { keepAwake(isActive) } }
+    }
     /// Final text so far, plus the volatile tail.
     private(set) var finalText = ""
     private(set) var volatileText = ""
@@ -44,9 +48,12 @@ final class Dictation {
     /// (for permission, a download) finds out it's no longer wanted before opening the microphone.
     @ObservationIgnored private var attempt = 0
     @ObservationIgnored private let askPermission: () async -> Bool
+    @ObservationIgnored private let keepAwake: (Bool) -> Void
 
-    init(askPermission: @escaping () async -> Bool = { await AVAudioApplication.requestRecordPermission() }) {
+    init(askPermission: @escaping () async -> Bool = { await AVAudioApplication.requestRecordPermission() },
+         keepAwake: @escaping (Bool) -> Void = { UIApplication.shared.isIdleTimerDisabled = $0 }) {
         self.askPermission = askPermission
+        self.keepAwake = keepAwake
     }
 
     func start() async {
@@ -128,11 +135,23 @@ final class Dictation {
                             block: Self.tap(converter: converter, format: format, into: continuation, meter: meter))
             // Kept first, so a failure from here on stops it.
             self.engine = engine
+            // Headphones came or went: iOS stops the engine and the tap no longer fits the new microphone.
+            // Keep what was heard rather than look like it's still listening.
+            tasks.append(Task { [weak self, weak engine] in
+                for await _ in NotificationCenter.default.notifications(named: .AVAudioEngineConfigurationChange).map({ _ in () }) {
+                    guard let self, let engine, mine == self.attempt else { return }
+                    guard self.engine === engine, !engine.isRunning, self.state == .listening else { continue }
+                    Task { await self.stop() }
+                    return
+                }
+            })
             engine.prepare()
             try engine.start()
             try await analyzer.start(inputSequence: stream)
             guard mine == attempt else { return }
             state = .listening
+            // It can change while the recogniser is starting, too.
+            if !engine.isRunning { await stop() }
         } catch {
             guard mine == attempt else { return }
             teardown()

@@ -16,6 +16,8 @@ nonisolated struct Project: Codable, Identifiable, Hashable, Sendable {
     /// The project's own icon, as a data URL the computer resolved.
     var iconDataUrl: String?
     var updatedAt: String?
+    /// The agent a conversation here starts with, when the project names one.
+    var defaultAgentId: String? = nil
 }
 
 nonisolated struct ChatThread: Codable, Identifiable, Hashable, Sendable {
@@ -25,6 +27,8 @@ nonisolated struct ChatThread: Codable, Identifiable, Hashable, Sendable {
     var title: String
     var state: String?
     var harnessId: String?
+    /// How the agent session stands: "running", "waiting", "closed"…
+    var harnessState: String?
     /// The live agent session's id; `direct:` when Capsule runs the agent itself.
     var openclawSessionKey: String?
     /// "plan" or "act": how the computer sends the next message.
@@ -37,11 +41,21 @@ nonisolated struct ChatThread: Codable, Identifiable, Hashable, Sendable {
     var updatedAt: String
     /// What the agent keeps working toward. Absent from an older Capsule.
     var goal: ThreadGoal?
+    /// The model chosen for this conversation; nil leaves it to the agent.
+    var modelOverride: String?
+    /// When it was put away as done.
+    var settledAt: String?
+    /// Out of the way until then.
+    var snoozedUntil: String?
+    /// The newest moment read, here or on the computer.
+    var lastViewedAt: String?
 
     /// A goal cleared while its agent wasn't running is kept only so the agent can be told.
     var shownGoal: ThreadGoal? { goal?.forget == true ? nil : goal }
     var isArchived: Bool { state == "archived" }
     var isPlanning: Bool { turnMode == "plan" }
+    /// Its agent is running now, rather than waiting to be started by the next message.
+    var isLive: Bool { openclawSessionKey != nil && ["spawning", "running", "waiting"].contains(harnessState ?? "") }
     /// The direct route asks again for each request, so it can't allow for a whole thread.
     var isDirect: Bool { openclawSessionKey?.hasPrefix("direct:") == true }
 }
@@ -158,9 +172,14 @@ nonisolated struct Run: Codable, Identifiable, Hashable, Sendable {
     var sessionId: String
     var projectId: String?
     var agentId: String?
+    /// The skill its message went with.
+    var skillId: String?
     var status: RunStatus
+    /// Cut short when it comes in a list; `getRun` has all of it.
     var prompt: String?
     var result: String?
+    /// In place of the result when it comes in a list.
+    var hasResult: Bool?
     var error: String?
     var checkpointRef: String?
     var createdAt: String
@@ -174,6 +193,15 @@ nonisolated struct Run: Codable, Identifiable, Hashable, Sendable {
         guard known.id == id else { return known.createdAt <= createdAt }
         return known.status.isLive || !status.isLive || known.updatedAt < updatedAt
     }
+}
+
+nonisolated struct RunPage: Codable, Sendable {
+    nonisolated struct Cursor: Codable, Sendable, Equatable { var createdAt: String; var id: String }
+    /// Newest first.
+    var runs: [Run]
+    var hasMore: Bool
+    /// Where the next page back starts.
+    var before: Cursor?
 }
 
 nonisolated struct RunEvent: Codable, Identifiable, Hashable, Sendable {
@@ -394,7 +422,16 @@ nonisolated struct GitStatus: Codable, Sendable, Equatable {
     var behind: Int?
     var added: Int?
     var removed: Int?
+    /// The remote branch this one follows; nil when it was never pushed.
+    var upstream: String? = nil
+    /// Where a push goes; nil when there is nowhere.
+    var pushRemote: String? = nil
+    var defaultBranch: String? = nil
+    /// A merge, rebase or the like that Git left part-way.
+    var operation: GitOperation? = nil
 }
+
+nonisolated struct GitOperation: Codable, Sendable, Equatable { var kind: String }
 
 nonisolated struct GitPullRequest: Codable, Identifiable, Hashable, Sendable {
     var number: Int
@@ -480,11 +517,6 @@ nonisolated struct AgentCommandInfo: Codable, Identifiable, Hashable, Sendable {
 }
 
 /// The part of `harnessStatus` the phone reads.
-nonisolated struct HarnessStatusInfo: Decodable, Sendable {
-    nonisolated struct Parsed: Decodable, Sendable { var availableCommands: [AgentCommandInfo]? }
-    var parsed: Parsed?
-}
-
 nonisolated struct SkillInfo: Codable, Identifiable, Hashable, Sendable {
     nonisolated struct Provider: Codable, Hashable, Sendable {
         let name: String

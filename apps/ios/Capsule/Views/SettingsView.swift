@@ -124,7 +124,9 @@ struct SettingsView: View {
                 titleVisibility: .visible,
                 presenting: confirmForget
             ) { host in
-                Button("Forget \(host.name)", role: .destructive) {
+                // Two computers can share a name, so the question says which one.
+                let which = [host.name, host.distinguisher(among: workspace.hosts)].compactMap(\.self).joined(separator: " · ")
+                Button("Forget \(which)", role: .destructive) {
                     Task { await workspace.forget(host) }
                 }
             } message: { _ in
@@ -179,8 +181,8 @@ extension SettingsView {
             HostRow(host: host)
         }
         .swipeActions {
-            // Named tints: the app's accent otherwise paints Forget near-white in dark mode.
-            Button("Forget", role: .destructive) { confirmForget = host }.tint(Color.failure)
+            // No destructive role: the list would take the row away before the question is answered.
+            Button("Forget") { confirmForget = host }.tint(Color.failure)
         }
         .contextMenu {
             Button("Forget this computer", systemImage: "trash", role: .destructive) { confirmForget = host }

@@ -6,7 +6,8 @@ import UniformTypeIdentifiers
  * The message box, floating over the transcript. With a control pairing it
  * sends; while a turn runs, a strip above the field says what the agent is
  * doing and for how long, with Stop beside it — the computer runs one turn
- * per thread, so the send button queues. The box stays editable while the
+ * per thread, so the send button adds to that turn or queues behind it, as
+ * the computer's setting says. The box stays editable while the
  * connection comes back; only Send waits for it, and nothing typed is sent
  * on its own once it returns. Without control it says so plainly instead of
  * offering a box that would fail. Drafts are kept per thread.
@@ -24,6 +25,7 @@ struct ComposerView: View {
     @State private var controlsChanged = Date.distantPast
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var pickingSkill = false
+    @State private var pickingModel = false
     @State private var skills: [SkillInfo] = []
     @State private var skillsFailed = false
     @State private var removed: UndoToast.Action?
@@ -35,6 +37,10 @@ struct ComposerView: View {
     /// The draft as it was when dictation started; heard words go after it.
     @State private var dictationBase = ""
     @State private var commands: [AgentCommandInfo] = []
+    /// Project files matching the name after "@".
+    @State private var files: [FileEntry] = []
+    /// Something is being dragged over the box.
+    @State private var dropping = false
     @FocusState private var focused: Bool
 
     private var text: String {
@@ -65,7 +71,7 @@ struct ComposerView: View {
 
     /// Text after a leading "/", which searches skills instead of being sent.
     private var skillQuery: String? {
-        guard text.hasPrefix("/"), !text.contains(" "), !text.contains("\n") else { return nil }
+        guard model.editing == nil, text.hasPrefix("/"), !text.contains(" "), !text.contains("\n") else { return nil }
         return String(text.dropFirst())
     }
 
@@ -79,6 +85,7 @@ struct ComposerView: View {
         return Array(commands.filter { q.isEmpty || $0.name.lowercased().hasPrefix(q) }.prefix(6))
     }
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var fileQuery: String? { dictation.isActive ? nil : FileMention.query(in: text) }
 
     var body: some View {
         VStack(spacing: 8) {
@@ -93,7 +100,18 @@ struct ComposerView: View {
                     }
                     if let live = model.liveRun, stopAsked?.runID == live.id { ignoredStopStrip(live) }
                     if !model.followUps.queue.isEmpty {
-                        QueueStrip(model: model, error: $model.sendError, removed: offerBack)
+                        QueueStrip(model: model, error: $model.sendError, removed: offerBack) { item in
+                            model.beginEditing(item)
+                            focused = true
+                        }
+                    }
+                    if fileQuery != nil, !files.isEmpty {
+                        FileSuggestions(files: files) { file in
+                            text = FileMention.complete(text, with: file.path)
+                            files = []
+                            focused = true
+                            Haptics.selection()
+                        }
                     }
                     if let query = skillQuery, !matchingSkills(query).isEmpty || !matchingCommands(query).isEmpty {
                         SkillSuggestions(skills: matchingSkills(query), commands: matchingCommands(query)) { picked in
@@ -108,14 +126,28 @@ struct ComposerView: View {
                             Haptics.selection()
                         }
                     }
-                    if !attachments.isEmpty {
-                        PendingStrip(items: $model.attachments) { item in Task { await retry(item) } }
+                    if model.editing != nil {
+                        // The message keeps its own files and skill, so the box's wait out of the way.
+                        editingChip
+                    } else {
+                        if !attachments.isEmpty {
+                            PendingStrip(items: $model.attachments) { item in Task { await retry(item) } }
+                        }
+                        if planning || skill != nil { selectedOptions }
                     }
-                    if planning || skill != nil { selectedOptions }
                     field
                 }
                 .glassSurface(cornerRadius: 27)
+                .overlay {
+                    if dropping { RoundedRectangle(cornerRadius: 27, style: .continuous).strokeBorder(Color.textSecondary, lineWidth: 2) }
+                }
+                .onDrop(of: PastedFiles.types, isTargeted: $dropping) { providers in
+                    guard workspace.canAttach, model.editing == nil else { return false }
+                    add(providers)
+                    return true
+                }
                 .sheet(isPresented: $pickingSkill) { SkillPicker(skills: skills, selection: $model.skill) }
+                .sheet(isPresented: $pickingModel) { ThreadModelPicker(threadID: model.threadID) }
             } else {
                 readOnly
             }
@@ -163,8 +195,18 @@ struct ComposerView: View {
             guard case .success(let urls) = result, let url = urls.first else { return }
             Task { await attachFile(url) }
         }
+        .task(id: fileQuery) {
+            guard let query = fileQuery, let thread = workspace.thread(model.threadID) else { files = []; return }
+            // While the name is still being typed, only the last of it is looked for.
+            try? await Task.sleep(for: .milliseconds(200))
+            guard !Task.isCancelled else { return }
+            let found = try? await workspace.searchFiles(projectID: thread.projectId, query: query, root: workspace.ownFolder(threadID: thread.id))
+            guard !Task.isCancelled else { return }
+            files = Array((found ?? []).filter { !$0.isDirectory }.prefix(6))
+        }
         .task(id: workspace.isConnected) {
             guard workspace.canControl else { return }
+            await workspace.loadComposerSettings()
             await loadSkills()
             commands = await workspace.agentCommands(threadID: model.threadID)
             if workspace.canSetGoal(threadID: model.threadID), !commands.contains(where: { $0.name == "goal" }) {
@@ -186,8 +228,8 @@ struct ComposerView: View {
         let stacked = typeSize.isAccessibilitySize || dictation.isActive || text.contains("\n") || (queues && hasContent)
         let layout = stacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(alignment: .bottom, spacing: 0))
         return layout {
-            if !stacked { addMenu }
-            let placeholder = queues ? String(localized: "Add a follow-up") : harness.map { String(localized: "Reply to \($0.name)") } ?? String(localized: "Reply")
+            if !stacked, model.editing == nil { addMenu }
+            let placeholder = steers ? String(localized: "Add to this turn") : queues ? String(localized: "Add a follow-up") : harness.map { String(localized: "Reply to \($0.name)") } ?? String(localized: "Reply")
             TextField(placeholder, text: $model.draft, prompt: Text(placeholder).foregroundStyle(Color.textTertiary), axis: .vertical)
                 .font(.body)
                 .lineLimit(typeSize.isAccessibilitySize ? 1...3 : 1...8)
@@ -200,7 +242,7 @@ struct ComposerView: View {
                 .accessibilityLabel(Text("Message"))
             HStack(spacing: 0) {
                 if stacked {
-                    if !dictation.isActive { addMenu }
+                    if !dictation.isActive, model.editing == nil { addMenu }
                     Spacer(minLength: 0)
                 }
                 if dictation.isActive { dictationControls } else { actions }
@@ -220,6 +262,10 @@ struct ComposerView: View {
                     Button("Take photo", systemImage: "camera") { showCamera = true }
                 }
                 Button("Text file", systemImage: "doc.text") { showFiles = true }
+                // Asking what kind of thing is there doesn't read it; iOS asks before that.
+                if UIPasteboard.general.hasImages {
+                    Button("Paste image", systemImage: "doc.on.clipboard") { add(UIPasteboard.general.itemProviders) }
+                }
             }
             if !skills.isEmpty {
                 Button("Skill", systemImage: "wand.and.stars") { pickingSkill = true }
@@ -230,6 +276,12 @@ struct ComposerView: View {
                 Label("Plan first", systemImage: "list.bullet.clipboard")
             }
             .disabled(changingPlan || !workspace.canControl)
+            if let thread = workspace.thread(model.threadID), workspace.canChooseModel(thread) {
+                Button { pickingModel = true } label: {
+                    Label("Model", systemImage: "cpu")
+                    if let name = workspace.modelName(of: thread) { Text(verbatim: name) }
+                }
+            }
         } label: {
             Image(systemName: "plus")
                 .font(.title3.weight(.medium))
@@ -238,6 +290,18 @@ struct ComposerView: View {
                 .contentShape(.rect)
         }
         .accessibilityLabel(Text("Add to message"))
+    }
+
+    private var editingChip: some View {
+        HStack {
+            Button { model.endEditing() } label: { Chip(symbol: "pencil", text: Text("Editing queued message")) }
+                .buttonStyle(ComposerButtonStyle())
+                .disabled(model.isSending)
+                .accessibilityLabel(Text("Editing queued message"))
+                .accessibilityHint(Text("Stops editing. The queued message stays as it was."))
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
     }
 
     private var selectedOptions: some View {
@@ -297,7 +361,8 @@ struct ComposerView: View {
             Group {
                 if model.isSending { ProgressView().tint(Color.primaryText) }
                 else {
-                    Image(systemName: "arrow.up").font(.body.weight(.bold))
+                    // Waiting its turn looks different from going now.
+                    Image(systemName: queues && !steers && model.editing == nil ? "text.line.first.and.arrowtriangle.forward" : "arrow.up").font(.body.weight(.bold))
                 }
             }
             .frame(width: 36, height: 36)
@@ -308,16 +373,54 @@ struct ComposerView: View {
         .hoverEffect(.lift)
         .keyboardShortcut(.return, modifiers: .command)
         .disabled(!canSend)
-        .accessibilityLabel(queues ? Text("Queue") : Text("Send"))
+        .contextMenu {
+            // The way this message wouldn't go by itself, for this message only.
+            if offersOther {
+                if steers {
+                    Button("Send after this turn", systemImage: "text.line.first.and.arrowtriangle.forward") { Task { await send(steering: false) } }
+                } else {
+                    Button("Send into this turn", systemImage: "arrow.turn.down.right") { Task { await send(steering: true) } }
+                }
+            }
+        }
+        .accessibilityLabel(model.editing != nil ? Text("Save queued message") : steers ? Text("Send into this turn") : queues ? Text("Queue") : Text("Send"))
         .accessibilityHint(!workspace.canControl ? Text("Waiting for your computer. What you type is kept.")
-                           : queues ? Text("Sends after the current turn finishes.") : Text(""))
+                           : model.editing != nil || !queues ? Text("")
+                           : steers ? Text("The agent reads it at its next step. Touch and hold to queue it instead.")
+                           : offersOther ? Text("Sends after the current turn finishes. Touch and hold to send it into this turn.")
+                           : Text("Sends after the current turn finishes."))
     }
+
+    /// This message could go into the running turn as well as wait behind it.
+    private var offersOther: Bool {
+        queues && model.editing == nil && workspace.canSteer(threadID: model.threadID)
+            && (!hasContent || Workspace.isPlain(text, files: attachments.count, skillID: skill?.id))
+    }
+    /// What Send does with it, going by the computer's setting.
+    private var steers: Bool { offersOther && workspace.steersByDefault }
 
     /// While a turn runs, the button queues the message behind it instead.
     private var queues: Bool { model.liveRun != nil }
-    private var hasContent: Bool { !trimmed.isEmpty || !attachments.isEmpty }
+    private var hasContent: Bool {
+        if let editing = model.editing { return !trimmed.isEmpty || editing.item.attachments?.isEmpty == false }
+        return !trimmed.isEmpty || !attachments.isEmpty
+    }
     private var canSend: Bool {
-        workspace.canControl && hasContent && !model.isSending && !attachments.blockSending
+        workspace.canControl && hasContent && !model.isSending && (model.editing != nil || !attachments.blockSending)
+    }
+
+    /// Pasted or dropped pictures and text files take their places like picked ones do.
+    private func add(_ providers: [NSItemProvider]) {
+        for provider in providers {
+            guard room > 0 else { error = String(localized: "A message can carry \(Self.maxFiles) files."); return }
+            Task {
+                switch await PastedFiles.read(provider) {
+                case .image(let image): await attachImage(image)
+                case .text(let data, let name): await upload(data, name: name, mimeType: PastedFiles.mimeType(name), preview: nil)
+                case nil: error = String(localized: "Capsule can take pictures and text files here.")
+                }
+            }
+        }
     }
 
     /// Photos go up as JPEG at most 2048 px on the long side.
@@ -358,6 +461,8 @@ struct ComposerView: View {
     /// A message taken off the queue comes back with Undo.
     private func offerBack(_ item: QueuedPrompt, from index: Int) {
         let files = item.attachments?.isEmpty == false
+        // Nothing left to change; what was being written before comes back.
+        if model.editing?.item.id == item.id { model.endEditing() }
         removed = UndoToast.Action(label: "Removed from the queue") {
             do {
                 // With no turn to wait behind it would be sent at once, which Undo doesn't ask for.
@@ -377,8 +482,7 @@ struct ComposerView: View {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url) else { error = String(localized: "Couldn't read that file."); return }
-        let mime = url.pathExtension.lowercased() == "json" ? "application/json" : url.pathExtension.lowercased() == "md" ? "text/markdown" : "text/plain"
-        await upload(data, name: url.lastPathComponent, mimeType: mime, preview: nil)
+        await upload(data, name: url.lastPathComponent, mimeType: PastedFiles.mimeType(url.lastPathComponent), preview: nil)
     }
 
     /// The computer refuses a message with more than this.
@@ -510,30 +614,50 @@ struct ComposerView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func send() async {
+    /// `steering`: how this one goes when a turn is running; nil leaves it to the computer's setting.
+    private func send(steering: Bool? = nil) async {
+        let into = queues && (steering ?? steers) && offersOther
         let sent = text, message = trimmed, files = attachments, picked = skill
         guard canSend else { return }
-        model.isSending = true
-        defer { model.isSending = false }
+        var refusedSteer = false
+        if let editing = model.editing { await save(editing, message); return }
+        model.willSend(message, typed: sent, files: files, skillID: picked?.id)
         do {
             try await Uploads.send(files, stored: files.compactMap(\.uploaded), forget: {
                 for file in files { updateAttachment(file.id) { $0.uploaded = nil } }
             }, upload: { try await store($0) }) { stored in
                 if queues {
-                    try await workspace.queue(message, in: model, skillID: picked?.id, attachments: stored)
+                    let steer: (() async throws -> Void)? = into ? { try await workspace.steer(message, in: model) } : nil
+                    let went = try await Workspace.deliver(steer: steer) {
+                        try await workspace.queue(message, in: model, skillID: picked?.id, attachments: stored)
+                    }
+                    if went == .steered { onSent() }
+                    refusedSteer = went == .queuedInstead
                 } else {
                     try await workspace.send(message, to: model, skillID: picked?.id, attachments: stored)
                     onSent()
                 }
             }
-            // Only what went: the box stays open meanwhile, and anything added since is for the next message.
-            if skill?.id == picked?.id { skill = nil }
-            attachments.removeAll { item in files.contains { $0.id == item.id } }
-            text = Drafts.remaining(text, afterSending: sent)
-            error = nil
+            model.didSend()
+            if refusedSteer { error = String(localized: "The agent couldn't take that during this turn, so it's queued and goes when the turn ends.") }
             Haptics.success()
         } catch {
-            // The text stays in the box: nothing is lost, and nothing is resent behind the user's back.
+            model.sendFailed(error)
+            Haptics.warning()
+        }
+    }
+
+    private func save(_ editing: QueuedEdit, _ message: String) async {
+        model.isSending = true
+        defer { model.isSending = false }
+        do {
+            try await workspace.replaceQueued(editing.item, with: message, in: model)
+            if model.editing?.item == editing.item { model.endEditing() }
+            Haptics.success()
+        } catch {
+            // It went before the change did: the words are the start of the next message now. For anything
+            // else the editing goes on, and saving again changes the same message.
+            if error.localizedDescription == Workspace.alreadyStarted, model.editing?.item == editing.item { model.endEditing(keeping: text) }
             self.error = error.localizedDescription
             Haptics.warning()
         }
@@ -628,6 +752,7 @@ private struct QueueStrip: View {
     @Binding var error: String?
     /// A message was taken off, and where it was.
     let removed: (QueuedPrompt, Int) -> Void
+    let edit: (QueuedPrompt) -> Void
     @State private var expanded = false
 
     var body: some View {
@@ -690,6 +815,10 @@ private struct QueueStrip: View {
                         }
                         Spacer(minLength: 4)
                         Menu {
+                            if workspace.mayEdit(item) { Button("Edit", systemImage: "pencil") { edit(item) } }
+                            if canSteer(item) {
+                                Button("Send into this turn", systemImage: "arrow.turn.down.right") { run { try await workspace.steerQueued(item, in: model) } }
+                            }
                             if index > 0 { Button("Move up", systemImage: "arrow.up") { run { try await workspace.moveQueued(item.id, up: true, in: model) } } }
                             if index < queue.count - 1 { Button("Move down", systemImage: "arrow.down") { run { try await workspace.moveQueued(item.id, up: false, in: model) } } }
                             Button("Remove", systemImage: "trash", role: .destructive) { run { try await workspace.removeQueued(item.id, in: model); removed(item, index) } }
@@ -710,6 +839,12 @@ private struct QueueStrip: View {
         .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
     }
 
+    /// Not while it's in the message box being changed: the words there would go nowhere.
+    private func canSteer(_ item: QueuedPrompt) -> Bool {
+        model.liveRun != nil && model.editing?.item.id != item.id && workspace.canSteer(threadID: model.threadID)
+            && Workspace.isPlain(item.content, files: item.attachments?.count ?? 0, skillID: item.skillId)
+    }
+
     private func run(_ action: @escaping () async throws -> Void) {
         Task {
             do { try await action(); Haptics.tap() } catch { self.error = error.localizedDescription; Haptics.warning() }
@@ -717,7 +852,7 @@ private struct QueueStrip: View {
     }
 }
 
-private struct Chip: View {
+struct Chip: View {
     let symbol: String
     let text: Text
     var skill: SkillInfo?
@@ -798,10 +933,85 @@ private struct SkillSuggestions: View {
     }
 }
 
+/// Project files matching what follows "@" in the message box.
+private struct FileSuggestions: View {
+    let files: [FileEntry]
+    let pick: (FileEntry) -> Void
+
+    var body: some View {
+        CappedHeight(max: 240) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(files) { file in
+                        Button { pick(file) } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: FileKind.of(file.name).symbol).font(.subheadline).foregroundStyle(Color.textMuted).frame(width: 24)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(verbatim: file.name).font(.subheadline.weight(.medium)).foregroundStyle(Color.textPrimary).lineLimit(1)
+                                    if file.path != file.name {
+                                        Text(verbatim: file.path).font(.caption).foregroundStyle(Color.textMuted).lineLimit(1).truncationMode(.middle)
+                                    }
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 6)
+                            .frame(minHeight: 44)
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(RowButtonStyle())
+                        .accessibilityLabel(Text(verbatim: file.path))
+                        .accessibilityHint(Text("Adds the file's path to the message."))
+                    }
+                }
+                .padding(.top, 6)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+    }
+}
+
+/// Pictures and text files from the clipboard or another app.
+enum PastedFiles {
+    enum Item { case image(UIImage), text(Data, name: String) }
+    static let types: [UTType] = [.image, .plainText, .json, UTType(filenameExtension: "md") ?? .plainText]
+
+    /// The types the computer takes. Anything else that's text goes as plain text.
+    nonisolated static func mimeType(_ name: String) -> String {
+        switch (name as NSString).pathExtension.lowercased() {
+        case "json": "application/json"
+        case "md", "markdown": "text/markdown"
+        default: "text/plain"
+        }
+    }
+
+    static func read(_ provider: NSItemProvider) async -> Item? {
+        if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+            return await data(provider, .image).flatMap { UIImage(data: $0.data) }.map(Item.image)
+        }
+        for type in types.dropFirst() where provider.hasItemConformingToTypeIdentifier(type.identifier) {
+            guard let file = await data(provider, type), String(data: file.data, encoding: .utf8) != nil else { continue }
+            let ending = type.preferredFilenameExtension ?? "txt"
+            let name = file.name ?? provider.suggestedName ?? String(localized: "Pasted text")
+            return .text(file.data, name: (name as NSString).pathExtension.isEmpty ? "\(name).\(ending)" : name)
+        }
+        return nil
+    }
+
+    private static func data(_ provider: NSItemProvider, _ type: UTType) async -> (data: Data, name: String?)? {
+        await withCheckedContinuation { done in
+            // As a file first: it knows its own name.
+            provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, _ in
+                done.resume(returning: url.flatMap { url in (try? Data(contentsOf: url)).map { ($0, url.lastPathComponent) } })
+            }
+        }
+    }
+}
+
 /// A photo or file on its way to the computer, then ready to send.
 struct PendingAttachment: Identifiable, Equatable {
-    let id = UUID()
-    let name: String
+    var id = UUID()
+    var name: String
     let mimeType: String
     var data: Data
     var preview: UIImage?
@@ -818,6 +1028,15 @@ struct PendingAttachment: Identifiable, Equatable {
             PendingAttachment(name: photoName(index), mimeType: "image/jpeg", data: Data(), preview: nil, reading: true, picked: item)
         }
     }
+
+    /// What came with a share.
+    static func shared(_ item: SharedItem) -> [PendingAttachment] {
+        SharedInbox.imageData(item).map { data in
+            PendingAttachment(name: "", mimeType: "image/jpeg", data: data, preview: UIImage(data: data)?.scaledDown(toLongSide: 240))
+        } + SharedInbox.fileData(item).map { PendingAttachment(name: $0.name, mimeType: PastedFiles.mimeType($0.name), data: $0.data) }
+    }
+
+    var isImage: Bool { mimeType.hasPrefix("image/") }
 
     static func photoName(_ index: Int = 0) -> String {
         "Photo \(Date.now.formatted(.dateTime.hour().minute().second()))\(index == 0 ? "" : " \(index + 1)").jpg"

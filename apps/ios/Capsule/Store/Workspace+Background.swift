@@ -16,10 +16,15 @@ extension Workspace {
         let grace = GraceTask()
         grace.id = app.beginBackgroundTask(withName: "capsule.grace") { grace.end() }
         graceTimer?.cancel()
+        // First: iOS can end a suspended app without a word, and what came in since the last save goes with it.
+        rememberElsewhere()
+        await saveCopy()
+        guard !isForeground else { grace.end(); return }
         let timer = Task {
             try? await Task.sleep(for: .seconds(25))
             // Back on screen, or left again since: that visit has its own timer.
             guard !Task.isCancelled, !isForeground else { return }
+            await saveCopy()
             liveActivities.connectionEnding()
             await disconnect()
             await stopWatchers()
@@ -49,6 +54,9 @@ extension Workspace {
         return before.id == run.id ? before.status.isLive : run.createdAt > before.createdAt
     }
 
+    /// Whether a background check has heard all it can: the computer in view, and each of the others.
+    nonisolated static func haveAnswered(active: Bool, others: [Bool]) -> Bool { active && others.allSatisfy { $0 } }
+
     func backgroundCheck() async {
         guard activeHost != nil, !isSample else { return }
         // Opened meanwhile: the connection belongs to what's on screen.
@@ -59,24 +67,13 @@ extension Workspace {
             await stopWatchers()
             publishWidget(now: true)
         }
-        let before = latestRuns
-        let knownApprovals = Set(pendingApprovals.map(\.id))
         connect()
-        // Give the connection a moment; background time is short.
-        for _ in 0..<40 where !isConnected {
+        // Give every computer a moment, whichever one is in view: it may be the one asleep. Background time is short.
+        for _ in 0..<40 where !Self.haveAnswered(active: isConnected, others: watchers.values.map { $0.lastRead != nil }) {
             try? await Task.sleep(for: .milliseconds(250))
         }
-        guard isConnected else { await finish(); return }
-        await refresh()
-        for (sessionID, run) in latestRuns {
-            if Self.endedMeanwhile(run, before: before[sessionID], known: !before.isEmpty) {
-                notifier.runSettled(run, thread: thread(sessionID), visible: isVisible(sessionID), hostID: notificationHost)
-            }
-        }
-        for approval in pendingApprovals where !knownApprovals.contains(approval.id) {
-            let sessionID = latestRuns.values.first { $0.id == approval.runId }?.sessionId
-            notifier.approvalRequested(approval, thread: sessionID.flatMap(thread), visible: isVisible(sessionID), hostID: notificationHost)
-        }
+        // Reading the lists again tells of what happened meanwhile; the others do it as they connect.
+        if isConnected { await refresh(); await saveCopy() }
         // Background time may end before the burst timer fires.
         notifier.flushTurns()
         await finish()

@@ -111,7 +111,7 @@ struct PairingView: View {
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .pairingCard()
-        Text("A phone code is encrypted, and lets you send messages and answer approvals. A browser link over plain HTTP only lets you read.")
+        Text("A phone code is encrypted, and lets you send messages, answer approvals, and commit and push. A browser link over plain HTTP only lets you read.")
             .font(.footnote)
             .foregroundStyle(Color.textMuted)
             .frame(maxWidth: .infinity, alignment: .leading)

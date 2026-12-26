@@ -391,7 +391,7 @@ struct WorkLogView: View {
                         .padding(.vertical, 4)
                 } else {
                     ForEach(entries) { entry in
-                        EntryRow(entry: entry, live: live, waiting: run.status == .approvalRequired)
+                        EntryRow(model: model, entry: entry, live: live, waiting: run.status == .approvalRequired)
                             .background(highlight == entry.id ? Color.attention.opacity(0.12) : .clear, in: .rect(cornerRadius: 10))
                     }
                 }
@@ -574,6 +574,7 @@ struct AnsweredRow: View {
 }
 
 private struct EntryRow: View {
+    let model: ThreadModel
     let entry: WorkEntry
     let live: Bool
     let waiting: Bool
@@ -591,7 +592,7 @@ private struct EntryRow: View {
         case .thought(_, let text, _):
             ThoughtRow(text: text)
         case .message(let message):
-            MessageView(message: message)
+            MessageView(message: message, model: model)
                 .padding(.leading, 32)
                 .padding(.vertical, 4)
         }

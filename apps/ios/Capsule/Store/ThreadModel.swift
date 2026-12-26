@@ -32,10 +32,21 @@ final class ThreadModel {
     /// Settled turns whose folded work is open.
     var openFolds: Set<String> = []
     /// The message box. Kept here, not in the view, so it can't follow the view to another thread.
-    var draft: String { didSet { if draft != oldValue { Drafts.save(draft, for: threadID) } } }
-    /// Files and the skill going with it. In memory: they last as long as the app does.
-    var attachments: [PendingAttachment] = []
-    var skill: SkillInfo?
+    var draft: String { didSet { if draft != oldValue, editing == nil { Drafts.save(draft, for: threadID) } } }
+    /// Files and the skill going with it, kept across launches like the text.
+    var attachments: [PendingAttachment] = [] { didSet { if attachments != oldValue { keep() } } }
+    var skill: SkillInfo? { didSet { if skill != oldValue { keep() } } }
+    /// The last message sent from here, until the computer answers for it.
+    private(set) var unconfirmed: Unconfirmed? { didSet { if unconfirmed != oldValue { keep() } } }
+    /// A queued message being changed in the message box, and what the box held before.
+    private(set) var editing: QueuedEdit?
+    /// All of a message the computer had cut short, by message.
+    private(set) var whole: [String: String] = [:]
+    /// Where the turns before the ones here start; nil when there are none.
+    @ObservationIgnored private(set) var earlierRuns: RunPage.Cursor?
+    @ObservationIgnored private var hasRuns = false
+    /// False for the sample workspace, which leaves nothing behind.
+    @ObservationIgnored private let keeps: Bool
     /// Why the page before the first message didn't load. `loadError` is about the thread itself.
     var olderError: String?
     /// Questions half answered, by approval. In memory only: an answer can be a secret.
@@ -47,9 +58,118 @@ final class ThreadModel {
     /// Why the last message didn't go, shown over the message box.
     var sendError: String?
 
-    init(threadID: String) {
+    init(threadID: String, keeps: Bool = true) {
         self.threadID = threadID
+        self.keeps = keeps
         draft = Drafts.load(threadID)
+        guard keeps else { return }
+        let kept = DraftFiles.load(threadID)
+        attachments = kept.files
+        skill = kept.draft.skill
+        unconfirmed = kept.draft.unconfirmed
+        if unconfirmed != nil { sendError = RemoteError.timedOut("sendMessage").message }
+    }
+
+    private func keep() { if keeps { DraftFiles.save(attachments, skill: skill, unconfirmed: unconfirmed, for: threadID) } }
+
+    // MARK: Sending
+
+    /// Noted before a message goes: if the app is closed before the answer, it's still known that it went.
+    func willSend(_ text: String, typed: String, files: [PendingAttachment], skillID: String?) {
+        isSending = true
+        unconfirmed = Unconfirmed(text: text, typed: typed, files: files.map(\.id), skillID: skillID, sentAt: .now,
+                                  after: messages.last?.createdAt, queued: Set(followUps.queue.map(\.id)))
+    }
+
+    /// The computer has it: only what went leaves the box, which stays open meanwhile.
+    func didSend() {
+        isSending = false
+        if let sent = unconfirmed { clear(sent) }
+        sendError = nil
+    }
+
+    /// The text stays in the box: nothing is lost, and nothing is sent again behind anyone's back.
+    func sendFailed(_ error: any Error) {
+        isSending = false
+        sendError = error.localizedDescription
+        if (error as? RemoteError)?.mayHaveArrived != true { unconfirmed = nil }
+        // Its message can arrive before the news that the connection was lost.
+        settleUnconfirmed()
+    }
+
+    /// A message nobody answered for turned up in the conversation or its queue: it did arrive.
+    private func settleUnconfirmed() {
+        guard !isSending, let sent = unconfirmed,
+              messages.contains(where: sent.matches) || followUps.queue.contains(where: sent.matches) else { return }
+        clear(sent)
+        sendError = nil
+    }
+
+    private func clear(_ sent: Unconfirmed) {
+        unconfirmed = nil
+        if skill?.id == sent.skillID { skill = nil }
+        attachments.removeAll { sent.files.contains($0.id) }
+        if let editing {
+            // A queued message is in the box; what went is in what waits behind it.
+            let waiting = Drafts.remaining(editing.draft, afterSending: sent.typed)
+            self.editing = QueuedEdit(item: editing.item, draft: waiting)
+            Drafts.save(waiting, for: threadID)
+        } else {
+            draft = Drafts.remaining(draft, afterSending: sent.typed)
+        }
+    }
+
+    func show(whole text: String, of messageID: String) { whole[messageID] = text }
+
+    // MARK: Changing a queued message
+
+    /// Takes a waiting message into the box. What was being written waits meanwhile, and is what's kept if the app is closed.
+    func beginEditing(_ item: QueuedPrompt) {
+        let draft = editing?.draft ?? draft
+        editing = QueuedEdit(item: item, draft: draft)
+        self.draft = item.content
+        sendError = nil
+    }
+
+    /// `keeping`: words that found no place on the computer, so they stay in the box before what was there.
+    func endEditing(keeping text: String? = nil) {
+        guard let editing else { return }
+        self.editing = nil
+        draft = [text ?? "", editing.draft].filter { !$0.isEmpty }.joined(separator: "\n\n")
+        // The box may hold the same words as before the editing began, or none.
+        Drafts.save(draft, for: threadID)
+    }
+
+    /// Words that found no place on the computer go after what's being written, never over it.
+    func giveBack(_ text: String) {
+        func joined(_ draft: String) -> String { [draft, text].filter { !$0.isEmpty }.joined(separator: "\n\n") }
+        if let editing {
+            let waiting = joined(editing.draft)
+            self.editing = QueuedEdit(item: editing.item, draft: waiting)
+            Drafts.save(waiting, for: threadID)
+        } else {
+            draft = joined(draft)
+        }
+    }
+
+    // MARK: Leaving
+
+    /// Whether nothing would be lost by reading it from the computer again.
+    var isIdle: Bool { liveRun == nil && !isSending && !isLoading && attachments.isEmpty && answersInProgress.isEmpty && editing == nil && sendError == nil }
+
+    /// Back to the newest messages: pages read back through don't stay in memory once the conversation is left.
+    func trim(to count: Int = 60) {
+        whole = [:]
+        guard messages.count > count else { return }
+        messages = Array(messages.suffix(count))
+        hasOlder = true
+        let shown = Set(messages.compactMap(\.runId)), first = messages[0].createdAt
+        let kept = runs.filter { $0.value.status.isLive || shown.contains($0.key) || $0.value.createdAt >= first }
+        guard kept.count < runs.count else { return }
+        runs = kept
+        logs = logs.filter { kept[$0.key] != nil }
+        openFolds.formIntersection(kept.keys)
+        earlierRuns = kept.values.min { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }.map { RunPage.Cursor(createdAt: $0.createdAt, id: $0.id) }
     }
 
     var liveRun: Run? {
@@ -72,6 +192,7 @@ final class ThreadModel {
         for message in page.messages where message.role == .assistant {
             if let runID = message.runId, let reply = replies[runID], message.content.hasPrefix(reply.text) { replies[runID] = nil }
         }
+        settleUnconfirmed()
     }
 
     func prependOlder(_ page: MessagePage) {
@@ -94,11 +215,28 @@ final class ThreadModel {
             messages.insert(message, at: at)
         }
         if message.role == .assistant, let runID = message.runId { replies[runID] = nil }
+        if message.role == .user { settleUnconfirmed() }
     }
 
     func apply(runs list: [Run]) {
         for run in list { apply(run: run) }
     }
+
+    /// The newest turns. Ones read back through stay, unless something is missing between them and these.
+    func apply(newest page: RunPage) {
+        let joins = hasRuns && page.runs.contains { runs[$0.id] != nil }
+        apply(runs: page.runs)
+        if !joins { earlierRuns = page.hasMore ? page.before : nil }
+        hasRuns = true
+    }
+
+    func apply(older page: RunPage) {
+        apply(runs: page.runs)
+        earlierRuns = page.hasMore ? page.before : nil
+    }
+
+    /// Messages here whose turn isn't, though the computer has older turns to give.
+    var lacksRuns: Bool { earlierRuns != nil && messages.contains { message in message.runId.map { runs[$0] == nil } ?? false } }
 
     /// Turns running when the connection dropped, whose steps have a hole in them.
     @ObservationIgnored private var interrupted: Set<String> = []
@@ -110,6 +248,12 @@ final class ThreadModel {
     /// `watching`: the thread is on screen.
     func apply(run: Run, watching: Bool = false) {
         guard run.supersedes(runs[run.id]) else { return }
+        var run = run
+        // The list of latest turns leaves these out.
+        if let known = runs[run.id] {
+            if run.prompt?.isEmpty != false { run.prompt = known.prompt }
+            run.skillId = run.skillId ?? known.skillId
+        }
         // Stopped or failed while being read: what was on screen stays open.
         if watching, runs[run.id]?.status.isLive == true, [.cancelled, .failed, .blocked].contains(run.status) { openFolds.insert(run.id) }
         if runs[run.id] != run { runs[run.id] = run }
@@ -121,6 +265,7 @@ final class ThreadModel {
 
     func apply(followUps value: FollowUps) {
         if followUps != value { followUps = value }
+        settleUnconfirmed()
     }
 
     func setEvents(_ list: [RunEvent], for runID: String) {
@@ -157,6 +302,13 @@ final class ThreadModel {
         logs[runID] = log
         return log
     }
+}
+
+/// A queued message taken into the message box to be changed.
+struct QueuedEdit: Equatable {
+    let item: QueuedPrompt
+    /// What was being written before; it comes back afterwards.
+    let draft: String
 }
 
 /// What you decided, in the words the card used.

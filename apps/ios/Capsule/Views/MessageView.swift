@@ -1,9 +1,53 @@
 import SwiftUI
 
 struct MessageView: View {
+    @Environment(Workspace.self) private var workspace
     let message: ChatMessage
+    let model: ThreadModel
     /// A turn's final answer carries a quiet row of actions under it.
     var actions = false
+    @State private var loadingWhole = false
+    @State private var wholeError: String?
+
+    /// All of it, once it was asked for.
+    private var text: String { model.whole[message.id] ?? message.content }
+    private var isCut: Bool { message.contentTruncated == true && model.whole[message.id] == nil }
+
+    /// A long message comes cut short; the rest is a tap away, and nothing passes on the short one unsaid.
+    @ViewBuilder private var shortened: some View {
+        if isCut {
+            HStack(spacing: 8) {
+                Label("Shortened here.", systemImage: "text.append").foregroundStyle(Color.textTertiary)
+                Button { Task { await loadWhole() } } label: {
+                    HStack(spacing: 6) {
+                        if loadingWhole { ProgressView().controlSize(.mini) }
+                        Text("Show all")
+                    }
+                    .fontWeight(.semibold).frame(minHeight: 44).contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.textSecondary)
+                .disabled(loadingWhole || !workspace.isConnected)
+                .accessibilityHint(Text("Loads the whole message from your computer."))
+            }
+            .font(.footnote)
+            if let wholeError { Text(wholeError).font(.footnote).foregroundStyle(Color.failure) }
+        }
+    }
+
+    @discardableResult private func loadWhole() async -> Bool {
+        loadingWhole = true
+        defer { loadingWhole = false }
+        do {
+            try await workspace.loadWhole(message, in: model)
+            wholeError = nil
+            return true
+        } catch {
+            wholeError = error.localizedDescription
+            Haptics.warning()
+            return false
+        }
+    }
 
     var body: some View {
         switch message.role {
@@ -19,40 +63,43 @@ struct MessageView: View {
                             .font(.caption)
                             .foregroundStyle(Color.textTertiary)
                     }
-                    switch ThreadGoal.prompt(message.content) {
+                    switch ThreadGoal.prompt(text) {
                     case .set(let objective):
                         Label("Goal", systemImage: "target").font(.caption).foregroundStyle(Color.textTertiary)
                         PromptBubble(text: objective)
                     case .resumed:
                         Label("Resumed the goal", systemImage: "target").font(.caption).foregroundStyle(Color.textTertiary)
                     case nil:
-                        if !message.content.isEmpty { PromptBubble(text: message.content) }
+                        if !text.isEmpty { PromptBubble(text: text) }
                     }
+                    shortened
                 }
             }
             .padding(.top, 6)
             .accessibilityElement(children: .contain)
             .contextMenu {
                 Text(String(localized: "Sent \(message.createdAt.messageTime)"))
-                CopyButton(text: message.content)
+                CopyButton(text: text, cut: isCut)
             }
         case .assistant:
             VStack(alignment: .leading, spacing: 6) {
-                MarkdownView(text: message.content)
-                if message.contentTruncated == true {
-                    Label("Shortened here. Open it on your computer for the full reply.", systemImage: "text.append")
-                        .font(.caption)
-                        .foregroundStyle(Color.textTertiary)
-                }
-                if actions, !message.content.isEmpty {
-                    CopyReply(text: message.content)
+                MarkdownView(text: text)
+                shortened
+                if actions, !text.isEmpty {
+                    CopyReply {
+                        // The whole reply or nothing: a cut one looks complete wherever it's pasted.
+                        if isCut { guard await loadWhole() else { return false } }
+                        UIPasteboard.general.string = text
+                        return true
+                    }
+                    .disabled(loadingWhole)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contextMenu {
                 Text(String(localized: "Sent \(message.createdAt.messageTime)"))
-                CopyButton(text: message.content)
-                ShareLink(item: message.content)
+                CopyButton(text: text, cut: isCut)
+                ShareLink(item: text) { Label(isCut ? "Share shortened text" : "Share", systemImage: "square.and.arrow.up") }
             }
         case .system, .unknown:
             Text(message.content)
@@ -84,6 +131,7 @@ private struct PromptBubble: View {
                 .foregroundStyle(Color.userBubbleText)
                 .tint(Color.userBubbleText)
                 .textSelection(.enabled)
+                .reads(like: text)
             if fold {
                 Button { expanded = true } label: {
                     Text("Show full message").frame(minHeight: 44).contentShape(.rect)
@@ -124,15 +172,19 @@ nonisolated enum LongPrompt {
 /// Copy, always visible under an answer: nobody finds a menu they can't see. Share is in the long press.
 private struct CopyReply: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let text: String
+    /// Puts the reply on the clipboard; false when it couldn't.
+    let copy: () async -> Bool
     @State private var copied = false
 
     var body: some View {
         Button {
-            UIPasteboard.general.string = text
-            Haptics.tap()
-            copied = true
-            Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
+            Task {
+                guard await copy() else { return }
+                Haptics.tap()
+                copied = true
+                try? await Task.sleep(for: .seconds(1.5))
+                copied = false
+            }
         } label: {
             Image(systemName: copied ? "checkmark" : "doc.on.doc")
                 .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
@@ -149,12 +201,14 @@ private struct CopyReply: View {
 
 struct CopyButton: View {
     let text: String
+    /// Only the first part of it is here.
+    var cut = false
     var body: some View {
         Button {
             UIPasteboard.general.string = text
             Haptics.tap()
         } label: {
-            Label("Copy", systemImage: "doc.on.doc")
+            Label(cut ? "Copy shortened text" : "Copy", systemImage: "doc.on.doc")
         }
     }
 }
@@ -196,12 +250,16 @@ private struct MarkdownBlockView: View {
                 .foregroundStyle(Color.textPrimary)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .reads(like: body)
         case .heading(let level, let body):
             let style: Font.TextStyle = level <= 1 ? .title3 : level == 2 ? .headline : .callout
             Text(MarkdownBlock.inline(body, in: style))
                 .font(.system(style).weight(.semibold))
                 .foregroundStyle(Color.textPrimary)
                 .accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .reads(like: body)
         case .listItem(let marker, let depth, let body):
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(marker).font(.body.monospacedDigit()).foregroundStyle(Color.textSecondary)
@@ -210,6 +268,8 @@ private struct MarkdownBlockView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.leading, CGFloat(depth) * 16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .reads(like: body)
         case .quote(let body):
             Text(MarkdownBlock.inline(body))
                 .font(.body)
@@ -217,6 +277,8 @@ private struct MarkdownBlockView: View {
                 .foregroundStyle(Color.textSecondary)
                 .padding(.leading, 12)
                 .overlay(alignment: .leading) { Capsule().fill(Color.subtleStrong).frame(width: 3) }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .reads(like: body)
         case .code(let language, let code):
             CodeBlock(language: language, code: code, unfinished: unfinished)
         case .chart(let spec):
@@ -789,10 +851,15 @@ struct ZoomingImage: UIViewRepresentable {
 
 /// `![alt](url)` from an agent. Nothing is fetched until it's tapped, so a
 /// reply can't make the phone call out to a server on its own.
+///
+/// One in the project opens as any other file there does.
 struct RemoteImageBlock: View {
+    @Environment(\.openURL) private var openURL
+    @Environment(\.opensFiles) private var opensFiles
     let alt: String
     let url: String
     @State private var load = false
+    private var file: FileRef? { opensFiles ? FileRef(image: url) : nil }
 
     var body: some View {
         if load, let target = URL(string: url), target.scheme == "https" {
@@ -811,13 +878,14 @@ struct RemoteImageBlock: View {
             .frame(maxHeight: 360)
             .accessibilityLabel(Text(alt.isEmpty ? String(localized: "Image") : alt))
         } else {
+            let file = file, web = URL(string: url)?.scheme == "https"
             Button {
-                load = true
+                if let link = file?.url { openURL(link) } else { load = true }
             } label: {
                 Label {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(alt.isEmpty ? String(localized: "Image") : alt).font(.subheadline.weight(.medium))
-                        Text(URL(string: url)?.host() ?? String(localized: "On your computer: \(url)")).font(.caption).foregroundStyle(Color.textTertiary).lineLimit(1)
+                        Text(file?.path ?? URL(string: url)?.host() ?? String(localized: "On your computer: \(url)")).font(.caption).foregroundStyle(Color.textTertiary).lineLimit(1)
                     }
                 } icon: {
                     Image(systemName: "photo")
@@ -828,8 +896,9 @@ struct RemoteImageBlock: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(Color.textSecondary)
-            .disabled(URL(string: url)?.scheme != "https")
-            .accessibilityHint(URL(string: url)?.scheme == "https" ? Text("Loads the image from the internet.") : Text("This image can't be loaded here."))
+            .disabled(file == nil && !web)
+            .accessibilityHint(file != nil ? Text("Opens the image from your computer.")
+                               : web ? Text("Loads the image from the internet.") : Text("This image can't be loaded here."))
         }
     }
 }

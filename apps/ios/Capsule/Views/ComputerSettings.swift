@@ -243,6 +243,7 @@ struct ComputerDetail: View {
                 : String(localized: "Pair again to reconnect.")
         }
         if isActive, !standing.isConnected, let problem = workspace.lastConnectionProblem { return problem }
+        if isActive, workspace.canCommit { return String(localized: "This device can send, stop, approve and commit.") }
         return current.canControl ? String(localized: "This device can send, stop and approve.") : String(localized: "This device can only read.")
     }
 }
