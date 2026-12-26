@@ -145,6 +145,8 @@ actor Connection {
         task?.cancel(with: .goingAway, reason: nil)
         generation += 1
         let current = generation
+        // The old socket's end is no longer listened to, so what was asked on it fails here.
+        failPending(RemoteError.disconnected)
         isReady = false
         handshakeExpired = false
         _ = trust.takeRefusal()
@@ -353,10 +355,14 @@ actor Connection {
 
     private func drop(error: Error, emit state: ConnectionState) {
         isReady = false
+        failPending(error)
+        continuation.yield(.state(state))
+    }
+
+    private func failPending(_ error: Error) {
         let waiting = pending
         pending.removeAll()
         for waiter in waiting.values { waiter.resume(throwing: error) }
-        continuation.yield(.state(state))
     }
 
     /// 1.5 s doubling to 30 s, with jitter so several phones don't retry in step.

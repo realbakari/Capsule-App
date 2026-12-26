@@ -443,6 +443,20 @@ struct SyntaxTests {
         #expect(kinds("echo a#b # done", "sh").map(\.1) == ["echo", "# done"])
     }
 
+    @Test func aRustLifetimeIsNotAString() {
+        #expect(kinds("fn first<'a>(x: &'a str) -> &'static str {", "rs").map(\.1) == ["fn"])
+        #expect(kinds(#"let c = 'x'; let n = '\n'; let s = "hi";"#, "rust").filter { $0.0 == .string }.map(\.1) == ["'x'", #"'\n'"#, #""hi""#])
+        #expect(kinds("x = 'a' + 'a b'", "py").map(\.1) == ["'a'", "'a b'"])
+    }
+
+    @Test func sqlKeywordsAreColouredInEitherCase() {
+        let query = "select a from t right outer join u on x group by a having b"
+        let words = ["select", "from", "right", "outer", "join", "on", "group", "by", "having"]
+        #expect(kinds(query, "sql").map(\.1) == words)
+        #expect(kinds(query.uppercased(), "sql").map(\.1) == words.map { $0.uppercased() })
+        #expect(kinds("LET x", "swift").isEmpty)
+    }
+
     @Test func unknownLanguageStaysPlain() {
         #expect(SyntaxHighlighter.language("brainfuck") == nil)
         #expect(SyntaxHighlighter.language(nil) == nil)
@@ -542,6 +556,14 @@ struct HarnessTests {
         #expect(aider?.markKey == nil)
         #expect(aider?.initials == "AI")
         #expect(Harness(name: "Open Interpreter")?.initials == "OI")
+    }
+
+    @Test func namesAreSpelledAsTheComputerSpellsThem() {
+        #expect(Harness("kilocode")?.name == "Kilo Code")
+        #expect(Harness("opencode")?.name == "OpenCode")
+        #expect(Harness("gemini-flash")?.name == "Gemini Flash")
+        #expect(Harness("trae")?.name == "Trae")
+        #expect(Harness("aider")?.name == "Aider")
     }
 
     @Test func aMarkWithoutABrandColourTakesTheTextColour() {
@@ -814,6 +836,79 @@ struct GoalTests {
         #expect(ThreadGoal.prompt("/goals are nice") == nil)
         #expect(ThreadGoal.prompt("the /goal is near") == nil)
         #expect(ThreadGoal.prompt("/goal") == nil)
+    }
+}
+
+/// The same cases as the computer's own, so both read a failure alike.
+@Suite("Usage limits")
+struct UsageLimitTests {
+    /// Monday 12 October 2026, 10:00, on this device's clock.
+    private let now = UsageLimitTests.at(2026, 10, 12, 10)
+
+    private static func at(_ year: Int, _ month: Int, _ day: Int, _ hour: Int, _ minute: Int = 0, zone: TimeZone = .current) -> Date {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        return calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute))!
+    }
+
+    private func resets(_ text: String, now: Date? = nil) -> Date? {
+        UsageLimit.detect("Usage limit reached. \(text)", now: now ?? self.now).resetsAt
+    }
+
+    @Test func aResetOnAnotherDayKeepsItsDate() {
+        // What the computer adds when it knows the time and the agent's words don't say it.
+        let winter = Self.at(2026, 12, 27, 10)
+        #expect(resets("Resets on Dec 31, 2026 at 3:00 PM.", now: winter) == Self.at(2026, 12, 31, 15))
+        #expect(resets("Resets Jan 2 at 9am.", now: winter) == Self.at(2027, 1, 2, 9))
+        #expect(resets("Resets Oct 16, 3:30 p.m.") == Self.at(2026, 10, 16, 15, 30))
+        #expect(resets("Available again at 15:00 on 16 October.") == Self.at(2026, 10, 16, 15))
+        #expect(resets("Resets Thursday at 9am.") == Self.at(2026, 10, 15, 9))
+        #expect(resets("Resets Monday at 9am.") == Self.at(2026, 10, 19, 9))
+        #expect(resets("Resets today at 3pm.") == Self.at(2026, 10, 12, 15))
+        #expect(resets("Resets tomorrow at 3pm.") == Self.at(2026, 10, 13, 15))
+    }
+
+    @Test func aClockTimeAloneIsTheNextOne() {
+        #expect(resets("Resets at 3pm.") == Self.at(2026, 10, 12, 15))
+        #expect(resets("Resets at 9:30am.") == Self.at(2026, 10, 13, 9, 30))
+        #expect(resets("Try again in 3 days, 2 hours and 5 minutes.") == now.addingTimeInterval(((3 * 24 + 2) * 60 + 5) * 60))
+    }
+
+    @Test func aNamedTimeZoneIsKept() throws {
+        let now = Self.at(2026, 10, 12, 10, zone: .gmt)
+        #expect(resets("Resets 3pm (America/New_York).", now: now) == Self.at(2026, 10, 12, 19, zone: .gmt))
+        #expect(resets("Resets Oct 16 at 9am (Asia/Tokyo).", now: now) == Self.at(2026, 10, 16, 0, zone: .gmt))
+        #expect(resets("Resets Oct 16 at 15:00 UTC.", now: now) == Self.at(2026, 10, 16, 15, zone: .gmt))
+        #expect(resets("Resets at 23:30 UTC.", now: now) == Self.at(2026, 10, 12, 23, 30, zone: .gmt))
+    }
+
+    @Test(arguments: ["Resets 3pm PST.", "Resets at 3pm Pacific time.", "Resets at 3pm UTC+2.", "Resets 3pm (Mars/Olympus).", "Resets 1/9 at 3pm.",
+                      "Resets 2026-10-16 at 15:00.", "Resets next Monday at 9am.", "Resets at 9am UTC on Friday.", "Resets on the 16th at 3pm.",
+                      "Resets Oct 1 at 3pm.", "Resets Oct 1, 2026 at 3pm.", "Resets Feb 30 at 3pm.", "Resets Feb 30, 2027 at 3pm.", "Resets today at 9am.",
+                      "Resets Oct 16.", "Resets at 3.", "Resets at 15pm.", "The request failed at 09:15.", "Used in this chat 4 times today.",
+                      "Session limit resets at 3pm, weekly limit resets at 5pm."])
+    func noTimeRatherThanAWrongOne(_ text: String) {
+        #expect(UsageLimit.detect("Usage limit reached. \(text)", now: now) == UsageLimit.Result(limited: true))
+    }
+
+    @Test func aLimitYouHitIsAUsageLimit() {
+        for text in ["You've hit your limit", "You've reached your weekly limit", "5-hour limit reached", "Daily token limit exceeded"] {
+            #expect(UsageLimit.detect(text, now: now).limited, "\(text)")
+        }
+        let said = "You've hit your limit. Resets on Oct 15, 2026 at 3:40 PM."
+        #expect(UsageLimit.detect(said, now: now) == UsageLimit.Result(limited: true, resetsAt: Self.at(2026, 10, 15, 15, 40)))
+    }
+
+    @Test func aLimitOfTheWorkItselfIsNot() {
+        for text in ["Context limit reached", "Context window limit exceeded", "Command time limit exceeded", "Memory limit exceeded",
+                     "The turn hit your context limit", "File size limit reached", "Disk quota exceeded"] {
+            #expect(!UsageLimit.detect(text, now: now).limited, "\(text)")
+        }
+    }
+
+    @Test func aResetAWeekAwayNamesItsDate() {
+        #expect(UsageLimit.formatReset(Self.at(2026, 10, 19, 9), now: now).contains("19"))
+        #expect(!UsageLimit.formatReset(Self.at(2026, 10, 15, 9), now: now).contains("15"))
     }
 }
 

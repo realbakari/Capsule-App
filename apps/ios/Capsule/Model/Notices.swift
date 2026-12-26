@@ -171,7 +171,9 @@ nonisolated enum UsageLimit {
     struct Result: Equatable { var limited: Bool; var resetsAt: Date? }
 
     // "quota" alone also matches "Disk quota exceeded", which is not a provider limit.
-    private static let limit = "rate limit|usage limit|session limit|(?<!disk )quota|too many requests|limit (?:reached|exceeded)|out of (?:credits|budget)"
+    // Nor is a limit on the work itself: its context, time, memory or size.
+    private static let ofTheWork = "(?<!\\b(?:context(?: window| length)?|time|memory|size) )"
+    private static let limit = "rate limit|usage limit|session limit|(?:hit|reached) your (?:[\\w-]+ ){0,3}\(ofTheWork)limit|(?<!disk )quota|too many requests|\(ofTheWork)limit (?:reached|exceeded)|out of (?:credits|budget)"
     private static let units = "seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d"
 
     private static func unitSeconds(_ raw: String?) -> Double {
@@ -195,7 +197,7 @@ nonisolated enum UsageLimit {
     private static func relative(_ text: String, now: Date) -> Date? {
         let full = NSRange(text.startIndex..., in: text)
         var amount: String?
-        if let match = regex("(?:try again|retry|resets?|available|back)\\s+(?:again\\s+)?(?:in|after)\\s+((?:\\d+\\s*(?:\(units))\\b\\s*(?:and\\s+)?)+)")?
+        if let match = regex("(?:try again|retry|resets?|available|back)\\s+(?:again\\s+)?(?:in|after)\\s+((?:\\d+\\s*(?:\(units))\\b,?\\s*(?:and\\s+)?)+)")?
             .firstMatch(in: text, range: full) {
             amount = group(match, 1, in: text)
         } else if let match = regex("retry-after:?\\s*(\\d+)\\s*(?:s|seconds?)?")?.firstMatch(in: text, range: full) {
@@ -214,21 +216,89 @@ nonisolated enum UsageLimit {
            let stamp = group(match, 1, in: text), let date = Timestamp.date(stamp), date > now {
             return date
         }
-        // Whole words only: "chat 4 times" is not a clock time.
-        guard let clock = regex("\\b(?:resets?|available|back|until|at)\\s+(?:at\\s+)?(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?\\b(\\s*(?:UTC|GMT|Z)\\b)?")?
-            .firstMatch(in: text, range: full), var hours = Int(group(clock, 1, in: text) ?? "") else { return nil }
-        let minutes = Int(group(clock, 2, in: text) ?? "0") ?? 0
-        let meridiem = group(clock, 3, in: text)?.lowercased()
-        if meridiem == "pm" && hours < 12 { hours += 12 }
-        if meridiem == "am" && hours == 12 { hours = 0 }
-        guard hours <= 23, minutes <= 59 else { return nil }
-        var calendar = Calendar(identifier: .gregorian)
-        // A time named in UTC is not the person's local clock.
-        calendar.timeZone = group(clock, 4, in: text) != nil ? TimeZone(identifier: "UTC")! : .current
-        guard var date = calendar.date(bySettingHour: hours, minute: minutes, second: 0, of: now) else { return nil }
-        // A clock time already behind us means tomorrow.
-        if date <= now { date = calendar.date(byAdding: .day, value: 1, to: date) ?? date }
-        return date
+        return clockTime(text, now: now)
+    }
+
+    private static let months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+    private static let days = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
+    private static let month = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+    private static let weekday = "(?:sun(?:day)?|mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:rs?(?:day)?)?|fri(?:day)?|sat(?:urday)?)"
+    private static let dayOfMonth = "\\d{1,2}(?:st|nd|rd|th)?"
+    private static let date = "(?:\(weekday),?\\s+)?(?:\(month)\\.?\\s+\(dayOfMonth)|\(dayOfMonth)\\s+\(month))\\b(?:,?\\s+\\d{4}\\b)?|\(weekday)\\b|today\\b|tomorrow\\b"
+    /// Whole words only, and a time must carry minutes or am/pm: "chat 4 times" and "at 3" are not clock times.
+    private static let clock = "\\b(?:resets?|refresh(?:es)?|renews?|lifts?|available|back|until|again|retry|continue|resumes?)\\s+(?:(?:on|at|after)\\s+)?"
+        + "(?:(?<before>\(date)),?\\s+(?:at\\s+)?)?"
+        + "(?<hour>\\d{1,2})(?::(?<minute>\\d{2})(?::\\d{2})?)?(?:\\s*(?<half>[ap])\\.?m\\b\\.?)?(?![\\d:])"
+        + "(?:,?\\s+(?:on\\s+)?(?<after>\(date)))?"
+    private static let region = "^\\s*\\(?\\s*([A-Za-z_]+(?:/[A-Za-z0-9_+-]+)+)\\s*\\)?"
+    private static let utc = "^\\s*\\(?\\s*(?:UTC|GMT|Z)\\b(?!\\s*[+-]\\s*\\d)\\s*\\)?"
+    /// Beside a time these change what it means, and can't be placed: "3pm PST", "3pm +02:00", "3pm Pacific time".
+    private static let otherZone = "^\\s*\\(?\\s*(?:[A-Z]{2,5}\\b|(?:UTC|GMT)?\\s*[+-]\\s*\\d|(?!local\\b|your\\b)[A-Za-z]+\\s+(?:[A-Za-z]+\\s+)?time\\b)"
+    /// Day and zone words left over once the times are read: a time was only partly understood.
+    private static let unread = "\\b(?:\(month)\\.?\\s+\\d|\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?\(month)\\b|\(weekday)\\b|today\\b|tomorrow\\b|next\\s+\\w"
+        + "|\\d{4}-\\d{2}-\\d{2}|\\d{1,2}/\\d{1,2}|\\d+\\s+(?:days?|weeks?)\\b|(?:UTC|GMT)\\b|time\\s?zone)"
+    /// No allowance runs longer than a couple of months, so a date without a year further off than this is an old one.
+    private static let farthest: TimeInterval = 62 * 86_400
+
+    private static func found(_ pattern: String, in text: String, options: NSRegularExpression.Options = [.caseInsensitive]) -> NSTextCheckingResult? {
+        (try? NSRegularExpression(pattern: pattern, options: options))?.firstMatch(in: text, range: NSRange(text.startIndex..., in: text))
+    }
+
+    /// The one moment the text's clock times name, or nothing when a date, weekday or time zone beside them can't be read.
+    private static func clockTime(_ text: String, now: Date) -> Date? {
+        var rest = text
+        var moment: Date?
+        for match in regex(clock)?.matches(in: text, range: NSRange(text.startIndex..., in: text)) ?? [] {
+            func part(_ name: String) -> String? { Range(match.range(withName: name), in: text).map { String(text[$0]) } }
+            let half = part("half")?.lowercased(), before = part("before"), after = part("after")
+            guard part("minute") != nil || half != nil, let whole = Range(match.range, in: text) else { continue }
+            let tail = String(text[whole.upperBound...])
+            var calendar = Calendar(identifier: .gregorian)
+            var zone = ""
+            if let named = found(region, in: tail) {
+                guard let place = group(named, 1, in: tail).flatMap(TimeZone.init(identifier:)) else { return nil }
+                calendar.timeZone = place
+                zone = group(named, 0, in: tail) ?? ""
+            } else if let named = found(utc, in: tail) {
+                calendar.timeZone = .gmt
+                zone = group(named, 0, in: tail) ?? ""
+            } else if found(otherZone, in: tail, options: []) != nil {
+                return nil
+            }
+            guard before == nil || after == nil, var hour = Int(part("hour") ?? ""), let minute = Int(part("minute") ?? "0") else { return nil }
+            if let half {
+                guard (1...12).contains(hour) else { return nil }
+                hour = hour % 12 + (half == "p" ? 12 : 0)
+            }
+            guard hour <= 23, minute <= 59, let at = Self.moment(before ?? after, hour: hour, minute: minute, calendar: calendar, now: now),
+                  moment == nil || moment == at else { return nil }
+            moment = at
+            if let read = rest.range(of: text[whole] + zone) { rest.replaceSubrange(read, with: " ") }
+        }
+        return found(unread, in: rest) == nil ? moment : nil
+    }
+
+    /// The next time a clock shows this on the day named, or on the first day it can when none is.
+    private static func moment(_ day: String?, hour: Int, minute: Int, calendar: Calendar, now: Date) -> Date? {
+        var parts = DateComponents(hour: hour, minute: minute)
+        func next() -> Date? { calendar.nextDate(after: now, matching: parts, matchingPolicy: .nextTime, repeatedTimePolicy: .last) }
+        guard let day = day?.lowercased() else { return next() }
+        if day == "today" || day == "tomorrow" {
+            let at = calendar.date(byAdding: .day, value: day == "today" ? 0 : 1, to: now)
+                .flatMap { calendar.date(bySettingHour: hour, minute: minute, second: 0, of: $0) }
+            return at.flatMap { $0 > now ? $0 : nil }
+        }
+        guard let named = found("\\b\(month)\\b", in: day).flatMap({ group($0, 0, in: day) }) else {
+            parts.weekday = days.firstIndex(of: String(day.prefix(3))).map { $0 + 1 }
+            return next()
+        }
+        parts.month = months.firstIndex(of: String(named.prefix(3))).map { $0 + 1 }
+        parts.day = found("\\b\\d{1,2}(?!\\d)", in: day).flatMap { group($0, 0, in: day) }.flatMap { Int($0) }
+        parts.year = found("\\b\\d{4}\\b", in: day).flatMap { group($0, 0, in: day) }.flatMap { Int($0) }
+        guard let at = parts.year == nil ? next() : calendar.date(from: parts), at > now,
+              // 30 February rolls into March, which is not what was said.
+              calendar.component(.day, from: at) == parts.day else { return nil }
+        return parts.year != nil || at.timeIntervalSince(now) <= farthest ? at : nil
     }
 
     static func detect(_ error: String?, now: Date = .now) -> Result {
@@ -239,6 +309,9 @@ nonisolated enum UsageLimit {
 
     static func formatReset(_ at: Date, now: Date = .now) -> String {
         let time = at.formatted(date: .omitted, time: .shortened)
-        return Calendar.current.isDate(at, inSameDayAs: now) ? time : "\(at.formatted(.dateTime.weekday(.abbreviated))) \(time)"
+        if Calendar.current.isDate(at, inSameDayAs: now) { return time }
+        // Within the week a weekday is enough; past it the same name would mean a nearer day.
+        let day = Date.FormatStyle.dateTime.weekday(.abbreviated)
+        return "\(at.formatted(at.timeIntervalSince(now) < 6 * 86_400 ? day : day.month(.abbreviated).day())) \(time)"
     }
 }

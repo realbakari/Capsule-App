@@ -647,7 +647,8 @@ private struct StepRow: View {
     let step: ToolStep
     var waiting = false
     @State private var open = false
-    @State private var showAll = false
+    @State private var showAllInput = false
+    @State private var showAllOutput = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6 + StepLine.overlap) {
@@ -695,12 +696,12 @@ private struct StepRow: View {
             if open {
                 ForEach(step.changes) { change in StepChange(change: change, named: step.changes.count > 1) }
                 if showsInput, let input = step.input {
-                    DetailBlock(label: "Input", text: input, limit: 12, showAll: $showAll)
+                    DetailBlock(label: "Input", text: input, limit: 12, showAll: $showAllInput)
                 }
                 if let output = step.output {
                     // A split output is short by construction (12 lines, then 40), and its tail is the point.
                     DetailBlock(label: outputLabel, text: ToolStep.keptOutput(head: output, tail: step.outputTail, omitted: step.omittedLines),
-                                limit: step.isOutputSplit ? .max : 16, showAll: $showAll, truncated: step.outputTruncated)
+                                limit: step.isOutputSplit ? .max : 16, showAll: $showAllOutput, truncated: step.outputTruncated)
                 }
                 if step.allowed { Text("You allowed this.").font(.caption).foregroundStyle(Color.textTertiary) }
             }

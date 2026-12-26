@@ -173,6 +173,14 @@ struct PullRequestSummaryTests {
         #expect(pr.hasConflicts)
     }
 
+    @Test func aCancelledCheckIsNotShownAsPassed() {
+        func worst(_ states: String...) -> String { PullRequestDetailView.worst(states.map { .init(name: $0, state: $0) }) }
+        #expect(worst("success", "cancelled", "success") == "cancelled")
+        #expect(worst("pending", "cancelled", "failure") == "failure")
+        #expect(worst("success", "pending") == "pending")
+        #expect(worst("success", "skipped") == "success")
+    }
+
     @Test func aListRowSaysTheWorstThingFirst() {
         func row(_ checks: String?, review: String? = nil, draft: Bool = false) -> String? {
             PullRequestRow.standing(GitPullRequest(number: 1, url: "", title: "t", isDraft: draft, state: "OPEN", reviewDecision: review, checks: checks))?.text

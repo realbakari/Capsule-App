@@ -1281,7 +1281,7 @@ final class Workspace {
             return
         }
         guard let connection, canControl else { throw RemoteError.notConnected }
-        try await connection.call("clearSessionGoal", [.string(model.threadID)], as: JSONValue?.self)
+        _ = try await connection.call("clearSessionGoal", [.string(model.threadID)], as: JSONValue?.self)
     }
 
     func stop(_ run: Run) async throws {

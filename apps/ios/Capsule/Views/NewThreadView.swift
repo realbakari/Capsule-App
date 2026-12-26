@@ -282,6 +282,15 @@ struct NewThreadView: View {
             }
             VStack(spacing: 0) {
                 if !files.isEmpty { fileStrip }
+                // One that can't go holds Start back, so it says why.
+                if let failure = files.lazy.compactMap(\.error).first {
+                    Text(verbatim: failure)
+                        .font(.footnote)
+                        .foregroundStyle(Color.failure)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12)
+                        .padding(.top, 6)
+                }
                 if planning || skill != nil {
                     SelectedOptions(planning: planning, skill: skill, inset: 8) { planning = false } removeSkill: { skill = nil }
                         .disabled(working)
@@ -371,6 +380,15 @@ struct NewThreadView: View {
         }
         .frame(width: 64, height: 64)
         .clipShape(.rect(cornerRadius: 12, style: .continuous))
+        .overlay {
+            if photo.error != nil { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.failure, lineWidth: 1.5) }
+        }
+    }
+
+    /// Says why instead of dropping what there's no place for.
+    private func hasRoom() -> Bool {
+        if room <= 0 { error = String(localized: "A message can carry \(ComposerView.maxFiles) files.") }
+        return room > 0
     }
 
     private var addMenu: some View {
@@ -450,14 +468,14 @@ struct NewThreadView: View {
     }
 
     private func add(_ image: UIImage) {
-        guard room > 0 else { return }
+        guard hasRoom() else { return }
         var photo = PendingAttachment(name: "", mimeType: "image/jpeg", data: Data(), preview: nil)
         photo.fill(with: image)
         files.append(photo)
     }
 
     private func add(_ data: Data, name: String) {
-        guard room > 0 else { return }
+        guard hasRoom() else { return }
         guard data.count <= SharedInbox.maxFileSize else { error = String(localized: "That file is over 3 MB."); return }
         files.append(PendingAttachment(name: name, mimeType: PastedFiles.mimeType(name), data: data))
     }

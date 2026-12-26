@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import PhotosUI
 import SwiftUI
 import Testing
@@ -55,6 +56,61 @@ struct HostAddressTests {
     @Test func scannedCodesWithAnImpossibleHostAreRejected() {
         let fp = String(repeating: "ab", count: 32)
         #expect(throws: PairingLink.ParseError.badHost) { try PairingLink.parse("capsule://pair?host=a:b&port=1&fp=\(fp)&token=t") }
+    }
+}
+
+/// A computer on this device that accepts the phone and never answers a request.
+private nonisolated final class SilentComputer: Sendable {
+    let port: Int
+    /// The requests that reached it.
+    let requests: AsyncStream<Void>
+    private let listener: NWListener
+
+    init() async throws {
+        let parameters = NWParameters.tcp
+        parameters.requiredInterfaceType = .loopback
+        parameters.defaultProtocolStack.applicationProtocols.insert(NWProtocolWebSocket.Options(), at: 0)
+        let listener = try NWListener(using: parameters)
+        let (requests, arrived) = AsyncStream.makeStream(of: Void.self)
+        let (states, changed) = AsyncStream.makeStream(of: NWListener.State.self)
+        listener.stateUpdateHandler = { changed.yield($0) }
+        listener.newConnectionHandler = { phone in
+            phone.start(queue: .global())
+            phone.receiveMessage { _, _, _, _ in
+                let text = NWConnection.ContentContext(identifier: "ready", metadata: [NWProtocolWebSocket.Metadata(opcode: .text)])
+                phone.send(content: Data(#"{"type":"ready","scopes":["control"]}"#.utf8), contentContext: text, completion: .contentProcessed { _ in })
+                phone.receiveMessage { data, _, _, _ in if data != nil { arrived.yield() } }
+            }
+        }
+        listener.start(queue: .global())
+        for await state in states {
+            if case .ready = state { break }
+            if case .failed(let error) = state { throw error }
+        }
+        (self.listener, self.requests, port) = (listener, requests, Int(listener.port!.rawValue))
+    }
+
+    func stop() { listener.cancel() }
+}
+
+@Suite("Changing address", .timeLimit(.minutes(1)))
+struct RelocationTests {
+    @Test func whatWasAskedAtTheOldAddressFailsAtOnce() async throws {
+        let computer = try await SilentComputer()
+        defer { computer.stop() }
+        let host = PairedHost(id: UUID(), name: "Studio", host: "127.0.0.1", port: computer.port, usesTLS: false, scopes: ["control"],
+                              pairedAt: .now, expiresAt: .now.addingTimeInterval(3600))
+        let connection = Connection(host: host, token: "t")
+        await connection.start()
+        for await signal in connection.signals { if case .state(.ready) = signal { break } }
+        let asked = Task { try await connection.call("listProjects") }
+        for await _ in computer.requests { break }
+        let started = ContinuousClock.now
+        await connection.relocate(to: host)
+        await #expect(throws: RemoteError.self) { try await asked.value }
+        // Not after the thirty seconds an unanswered request is given.
+        #expect(ContinuousClock.now - started < .seconds(5))
+        await connection.stop()
     }
 }
 
