@@ -3,6 +3,9 @@ const { app, BrowserWindow, session } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 
+// Windows stops drawing a window that another covers, and the parts run side by side.
+if (process.platform === "win32") app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
+
 app.whenReady().then(async () => {
   session.defaultSession.webRequest.onBeforeRequest((details, done) => {
     done({ cancel: /^https?:/i.test(details.url) });
@@ -15,6 +18,7 @@ app.whenReady().then(async () => {
   try {
     const bundlePath = process.argv.find((arg) => arg.startsWith("--renderer-test-bundle="))?.slice("--renderer-test-bundle=".length);
     if (!bundlePath) throw new Error("Missing renderer test bundle");
+    const part = Number(process.argv.find((arg) => arg.startsWith("--renderer-test-part="))?.slice("--renderer-test-part=".length));
     await window.loadFile(path.join(path.dirname(bundlePath), "index.html"));
     await window.webContents.executeJavaScript(fs.readFileSync(bundlePath, "utf8"));
     // Hosted macOS runners can request reduced motion. Emulate one known setting
@@ -23,9 +27,14 @@ app.whenReady().then(async () => {
     // Hidden windows update activeElement without delivering normal focus events.
     await window.webContents.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
     await window.webContents.debugger.sendCommand("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
-    const result = await window.webContents.executeJavaScript("window.runRendererRegressions().then(value => ({ value }), error => ({ error: String(error.stack || error) }))");
+    // Set to 6 to see how the checks fare on a machine six times slower, where waits that are too short show.
+    const slowdown = Number(process.env.CAPSULE_TEST_SLOWDOWN);
+    if (slowdown > 1) await window.webContents.debugger.sendCommand("Emulation.setCPUThrottlingRate", { rate: slowdown });
+    const result = await window.webContents.executeJavaScript(`window.runRendererRegressions(${part}).then(value => ({ value }), error => ({ error: String(error.stack || error) }))`);
     if (result.error) throw new Error(result.error);
     console.log(result.value);
+    // What follows resizes the window through whole pages, once, after the first part.
+    if (part !== 1) { app.exit(0); return; }
     for (const width of [380, 900, 1280]) {
       window.setContentSize(width, 800);
       // The native resize arrives asynchronously, so measure only once the page has it.

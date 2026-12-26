@@ -75,6 +75,7 @@ import { MenuSelect } from "../features/shell/MenuSelect";
 import { RunSummary } from "../features/conversation/RunSummary";
 import { AgentModelPicker } from "../features/conversation/AgentModelPicker";
 import { runDiscoveryRegressions } from "./discovery-regressions";
+import { settle, until } from "./control-harness";
 import { AgentControl } from "../features/harness/AgentControl";
 import { Composer } from "../features/conversation/Composer";
 import { ComposerTasks } from "../features/conversation/ComposerTasks";
@@ -93,7 +94,7 @@ declare global {
   interface Window {
     runLandingRegressions: typeof runLandingRegressions;
     testWorkspace: Record<string, unknown>;
-    runRendererRegressions: () => Promise<string>;
+    runRendererRegressions: (part: number) => Promise<string>;
     runSurfaceRegressions: typeof runSurfaceRegressions;
     renderComposerPreview: (resting: boolean, theme?: "dark" | "light") => Promise<void>;
     renderFilesPreview: (width: number, openFile: boolean, theme?: "light" | "dark") => Promise<void>;
@@ -123,13 +124,6 @@ function applyPreviewPalette(theme: "dark" | "light") {
   root.dataset.theme = theme;
   for (const [name, value] of Object.entries(appearanceCssVars(theme === "light" ? DEFAULT_LIGHT_PALETTE : DEFAULT_DARK_PALETTE))) root.style.setProperty(name, value);
   root.style.background = "var(--bg)";
-}
-async function until(check: () => unknown) {
-  const deadline = Date.now() + 4000;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error(`Timed out: ${check.toString()}\n${document.body.textContent}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
 }
 function button(label: string) {
   const found = Array.from(document.querySelectorAll("button")).find((item) => item.textContent?.trim() === label);
@@ -164,7 +158,8 @@ function ComposerContextFixture({ base }: { base: Record<string, unknown> }) {
   return <Composer />;
 }
 
-window.runRendererRegressions = async () => {
+/** Every part runs the opening checks, which set up what the rest share, then its own. The parts take about as long as each other. */
+window.runRendererRegressions = async (part) => {
   const startedAt = performance.now();
   const phase = (name: string) => console.log(`Renderer phase: ${name} (${Math.round(performance.now() - startedAt)}ms)`);
   phase("controls");
@@ -179,7 +174,7 @@ window.runRendererRegressions = async () => {
   assert(document.activeElement?.textContent === "Files", "An action menu did not focus its first choice");
   document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   await until(() => !document.querySelector('[role="listbox"]'));
-  assert(document.activeElement === panels && modelChanges === 0, "Closing a menu changed the value or lost focus");
+  await until(() => document.activeElement === panels && modelChanges === 0, "Closing a menu changed the value or lost focus");
   let openedFile = "";
   root.render(<><MenuSelect ariaLabel="Unavailable model" value="" options={[{ id: "x", label: "Example" }]} unavailableReason="Direct model is fixed at startup" onChange={() => modelChanges++} /><CapabilityDetails compact /><RunSummary label="Used tools" run={{ status: "failed" } as Run} touchedFiles={[{ path: "src/example.ts", action: "modified" }]} onOpenFile={(file) => { openedFile = file; }} /></>);
   await until(() => document.querySelector('[aria-label="Unavailable model"]'));
@@ -210,7 +205,7 @@ window.runRendererRegressions = async () => {
   await until(() => document.querySelector('[data-model-choice]'));
   document.querySelector<HTMLButtonElement>('[data-model-choice]')!.click();
   await until(() => selectedModel === "example" && !document.querySelector('.agent-model-picker'));
-  assert(document.activeElement === pickerTrigger, "Model selection lost keyboard focus");
+  await until(() => document.activeElement === pickerTrigger, "Model selection lost keyboard focus");
   pickerTrigger.click(); await until(() => document.querySelector('.agent-model-picker'));
   document.querySelector('[aria-label="Search models"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
   assert(document.activeElement?.hasAttribute("data-model-choice"), "Picker keyboard navigation did not focus a model");
@@ -224,7 +219,7 @@ window.runRendererRegressions = async () => {
   assert(document.querySelector('.agent-model-picker')?.textContent?.includes("Direct mode cannot change live models"), "Unavailable model has no explanation");
   document.querySelector('.agent-model-picker')!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   await until(() => !document.querySelector('.agent-model-picker'));
-  assert(document.activeElement === pickerTrigger, "Escape did not restore picker focus");
+  await until(() => document.activeElement === pickerTrigger, "Escape did not restore picker focus");
   const signedOut = "Codex CLI is not authenticated. Run `codex login` and try again.";
   const allHarnesses: HarnessStatus[] = PRESET_HARNESSES.map((preset) => ({ ...preset, runtimeRoute: "direct", readiness: preset.id === "codex" ? "needs_login" : "ready", binaryPath: "/fixture/agent", acpxEnabled: false, dedicatedProjectIds: [], liveSessionIds: [], detail: preset.id === "codex" ? signedOut : "Installed" }));
   root.render(<AgentModelPicker key="all-harnesses" {...pickerProps} agents={[]} harnesses={allHarnesses} models={undefined} liveHarnessId={undefined} availability={{ state: "unavailable", detail: "Start an agent" }} />);
@@ -254,6 +249,7 @@ window.runRendererRegressions = async () => {
   const effortRow = (name: string) => Array.from(document.querySelectorAll<HTMLButtonElement>('[aria-label="Reasoning effort"] [role="radio"]')).find((item) => item.textContent === name)!;
   root.render(<AgentControl sessionId="configured-thread" option={effortOption} label="Reasoning effort" />);
   await until(() => document.querySelector('[aria-label="Reasoning effort"] [role="radio"]'));
+  await settle();
   effortRow("High").click();
   await until(() => configCalls.length === 1);
   assert(JSON.stringify(configCalls[0]) === JSON.stringify(["configured-thread", "effort_wire_id", "high"]), "Composer did not use the reported setting ID");
@@ -372,7 +368,7 @@ window.runRendererRegressions = async () => {
   fill(".skills-search-input", "lint");
   await until(() => document.querySelectorAll(".installed-skill-row").length === 2);
   document.querySelector<HTMLInputElement>(".skills-search-input")!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
-  assert(document.activeElement === document.querySelector(".installed-skill-row"), "Down from search does not reach the first skill");
+  await until(() => document.activeElement === document.querySelector(".installed-skill-row"), "Down from search does not reach the first skill");
   (document.activeElement as HTMLButtonElement).click();
   await until(() => document.querySelector('[role="dialog"]'));
   assert(document.querySelector(".skill-modal-meta")?.textContent?.includes("/skills/global:claude:lint"), "Detail does not say where the skill lives");
@@ -689,7 +685,7 @@ window.runRendererRegressions = async () => {
   button("Retry").click();
   await until(() => document.querySelector('[aria-label="result.ts, line 17: the match"]'));
   const searchInput = document.querySelector<HTMLInputElement>('input[aria-label="Search in files"]')!;
-  assert(document.activeElement === searchInput, "Retry lost keyboard focus");
+  await until(() => document.activeElement === searchInput, "Retry lost keyboard focus");
   const pressSearchKey = (key: string, isComposing = false) =>
     searchInput.dispatchEvent(new KeyboardEvent("keydown", { key, isComposing, bubbles: true, cancelable: true }));
   pressSearchKey("End");
@@ -765,7 +761,7 @@ window.runRendererRegressions = async () => {
   assert(document.activeElement?.textContent === "Open file diff", "Keyboard could not enter the preview");
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   await until(() => !document.querySelector('.saved-diff-preview'));
-  assert(document.activeElement === binaryRow, "Escape did not return focus to the file");
+  await until(() => document.activeElement === binaryRow, "Escape did not return focus to the file");
   binaryRow.blur(); changedRow.focus();
   if (!document.hasFocus()) changedRow.dispatchEvent(new FocusEvent("focusin", { bubbles: true, relatedTarget: binaryRow }));
   await until(() => document.querySelector('.saved-diff-preview'));
@@ -1029,7 +1025,8 @@ window.runRendererRegressions = async () => {
   const late = { ...streamed[0]!, id: "late-event", message: "Late output" };
   emit("run", late);
   holdEvents!([...savedEvents]); deferEvents = false;
-  await until(() => actualWorkspace.events.some((event) => event.id === "late-event"));
+  // The late event shows before the saved ones are merged with it.
+  await until(() => actualWorkspace.events.some((event) => event.id === "late-event") && actualWorkspace.events[0]?.data?.earlierEvents);
   assert(actualWorkspace.events.length === 1_000 && actualWorkspace.events[0]?.data?.earlierEvents, "Snapshot did not retain a bounded, disclosed live-event window");
   assert(actualWorkspace.messages.some((message) => message.id === "older") && !actualWorkspace.hasOlderMessages, "Reconnect discarded older pages or reset their cursor");
   assert(actualWorkspace.artifacts.length === 1, "Saved artifacts did not load");
@@ -1307,7 +1304,6 @@ window.runRendererRegressions = async () => {
   // checks. The fixture contains no user's conversations or file paths.
   let previewRoot: ReturnType<typeof createRoot> | undefined;
   window.renderTurnDetailsPreview = async (expanded, theme) => {
-    const settle = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     (document.getElementById("composer-test-styles") as HTMLStyleElement).media = "all";
     applyPreviewPalette(theme);
     host.style.cssText = "width:100%;padding:24px;box-sizing:border-box";
@@ -1634,91 +1630,104 @@ window.runRendererRegressions = async () => {
   }
   root.unmount();
   document.documentElement.style.removeProperty("font-size");
-  phase("UI polish");
-  await runUiPolishRegressions(host);
-  await runCommitControlRegressions(host);
-  await runGitWritingRegressions(host);
-  await runVisualReplyRegressions(host);
-  await runMergeRegressions(host);
-  phase("screenshots");
-  await runScreenshotRegressions(host);
-  phase("ownership");
-  await runOwnershipRegressions(host);
-  await runThreadNavigationRegressions(host);
-  await runArchivedConversationRegressions(host);
-  await runBlankConversationRegressions(host);
-  await runThreadSelectionRegressions(host);
-  await runProjectSettingsRegressions(host);
-  await runAttentionRegressions(host);
-  phase("runtime extensions");
-  await runRuntimeExtensionRegressions(host);
-  phase("interface");
-  await runInterfaceRegressions(host, contextBase);
-  phase("panels");
-  await runPanelRegressions(host, contextBase);
-  await runGitPaletteRegressions(host, contextBase);
-  phase("sidebar navigation");
-  await runSidebarNavigationRegressions(host, contextBase);
-  await runSidebarListRegressions(host, contextBase);
-  phase("shell recovery");
-  await runShellRecoveryRegressions(host, contextBase);
-  phase("simulator");
-  await runSimulatorRegressions(host, contextBase);
-  phase("follow-ups");
-  await runFollowupRegressions(host, contextBase);
-  phase("chat recovery");
-  await runTurnWorkRegressions(host);
-  await runChatRecoveryRegressions(host, contextBase);
-  phase("board");
-  await runBoardRegressions(host, contextBase);
-  await runBestOfNRegressions(host, contextBase);
-  phase("activity and startup");
-  await runActivityRegressions(host);
-  await runNoticeRegressions(host);
-  await runGoalRegressions(host, contextBase);
-  await runSideChatRegressions(host, contextBase);
-  await runFeatureReviewRegressions(host);
-  await runToastRegressions(host);
-  await runProjectActionRegressions(host);
-  await runChannelRegressions(host);
-  phase("composer layout matrix");
-  await runComposerLayoutRegressions(host, contextBase);
-  phase("model picker");
-  await runModelPickerRegressions(host, contextBase);
-  phase("dictation");
-  await runDictationRegressions(host, contextBase);
-  phase("native settings");
-  await runMuseSettingsRegressions(host, contextBase);
-  phase("keyboard shortcuts settings");
-  await runKeybindingsRegressions(host, contextBase);
-  await runTerminalKeyRegressions(host);
-  await runCloseTabRegressions(host);
-  await runTooltipRegressions(host);
-  await runWebAccessRegressions(host);
-  phase("agent store, sign-in and first run");
-  await runOnboardingRegressions(host);
-  await runWorktreeStorageRegressions(host);
-  await runNavigationRecoveryRegressions(host);
-  phase("saved previews");
-  await runSavedPreviewRegressions(host);
-  await runSavedPreviewLayoutRegressions(host);
-  phase("workspace extensions");
-  await runWorkspaceExtensionRegressions(host, contextBase);
-  phase("composer context sources");
-  await runComposerContextRegressions(host, contextBase);
-  phase("composer keyboard");
-  await runComposerKeyboardRegressions(host, contextBase);
-  phase("files layout and navigation");
-  await runFilesRegressions(host, contextBase);
-  phase("review hunk actions");
-  await runReviewHunkRegressions(host, contextBase);
-  await runRepositoryRegressions(host);
-  await runPullRequestRegressions(host);
-  await runReadingRegressions(host);
-  phase("Markdown rendering and themes");
-  await runMarkdownRegressions(host);
-  phase("backdrop surfaces");
-  await runBackdropRegressions(host);
+  const parts = [
+    async () => {
+      phase("UI polish");
+      await runUiPolishRegressions(host);
+      await runCommitControlRegressions(host);
+      await runGitWritingRegressions(host);
+      await runVisualReplyRegressions(host);
+      await runMergeRegressions(host);
+      phase("screenshots");
+      await runScreenshotRegressions(host);
+      phase("ownership");
+      await runOwnershipRegressions(host);
+      await runThreadNavigationRegressions(host);
+      await runArchivedConversationRegressions(host);
+      await runBlankConversationRegressions(host);
+      await runThreadSelectionRegressions(host);
+      await runProjectSettingsRegressions(host);
+      await runAttentionRegressions(host);
+      phase("runtime extensions");
+      await runRuntimeExtensionRegressions(host);
+      phase("interface");
+      await runInterfaceRegressions(host, contextBase);
+      phase("panels");
+      await runPanelRegressions(host, contextBase);
+      await runGitPaletteRegressions(host, contextBase);
+    },
+    async () => {
+      phase("sidebar navigation");
+      await runSidebarNavigationRegressions(host, contextBase);
+      await runSidebarListRegressions(host, contextBase);
+      phase("shell recovery");
+      await runShellRecoveryRegressions(host, contextBase);
+      phase("simulator");
+      await runSimulatorRegressions(host, contextBase);
+      phase("follow-ups");
+      await runFollowupRegressions(host, contextBase);
+      phase("chat recovery");
+      await runTurnWorkRegressions(host);
+      await runChatRecoveryRegressions(host, contextBase);
+      phase("board");
+      await runBoardRegressions(host, contextBase);
+      await runBestOfNRegressions(host, contextBase);
+    },
+    async () => {
+      phase("activity and startup");
+      await runActivityRegressions(host);
+      await runNoticeRegressions(host);
+      await runGoalRegressions(host, contextBase);
+      await runSideChatRegressions(host, contextBase);
+      await runFeatureReviewRegressions(host);
+      await runToastRegressions(host);
+      await runProjectActionRegressions(host);
+      await runChannelRegressions(host);
+      phase("composer layout matrix");
+      await runComposerLayoutRegressions(host, contextBase);
+    },
+    async () => {
+      phase("model picker");
+      await runModelPickerRegressions(host, contextBase);
+      phase("dictation");
+      await runDictationRegressions(host, contextBase);
+      phase("native settings");
+      await runMuseSettingsRegressions(host, contextBase);
+      phase("keyboard shortcuts settings");
+      await runKeybindingsRegressions(host, contextBase);
+      await runTerminalKeyRegressions(host);
+      await runCloseTabRegressions(host);
+      await runTooltipRegressions(host);
+      await runWebAccessRegressions(host);
+      phase("agent store, sign-in and first run");
+      await runOnboardingRegressions(host);
+      await runWorktreeStorageRegressions(host);
+      await runNavigationRecoveryRegressions(host);
+      phase("saved previews");
+      await runSavedPreviewRegressions(host);
+      await runSavedPreviewLayoutRegressions(host);
+      phase("workspace extensions");
+      await runWorkspaceExtensionRegressions(host, contextBase);
+      phase("composer context sources");
+      await runComposerContextRegressions(host, contextBase);
+      phase("composer keyboard");
+      await runComposerKeyboardRegressions(host, contextBase);
+      phase("files layout and navigation");
+      await runFilesRegressions(host, contextBase);
+      phase("review hunk actions");
+      await runReviewHunkRegressions(host, contextBase);
+      await runRepositoryRegressions(host);
+      await runPullRequestRegressions(host);
+      await runReadingRegressions(host);
+      phase("Markdown rendering and themes");
+      await runMarkdownRegressions(host);
+      phase("backdrop surfaces");
+      await runBackdropRegressions(host);
+    },
+  ];
+  const own = parts[part - 1];
+  if (!own) throw new Error(`There is no part ${part}`);
+  await own();
   phase("complete");
   layoutStyles.media = "not all";
   return "Renderer regressions passed: recovery, editor ownership and memoization, browser navigation and discovery, bounded diff pages and review notes, terminal persistence, send admission, 1,000 stream frames without snapshot reloads, reconnect/history reconciliation.";
