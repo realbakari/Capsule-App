@@ -84,6 +84,23 @@ export function onThisComputer(origin: string): boolean {
   return origin.startsWith("http:") && isLoopback(origin);
 }
 
+/**
+ * Safari, and every browser on an iPhone or iPad, refuses http://127.0.0.1 from
+ * a secure page and gives no reason. Knowing it first saves a failed attempt.
+ */
+export function refusesThisComputer(origin: string, userAgent = navigator.userAgent): boolean {
+  return onThisComputer(origin) && /AppleWebKit\//u.test(userAgent) && !/Chrome\//u.test(userAgent);
+}
+
+/** Whether the person, or a policy, told this browser not to let the page reach their network. A browser without that setting says no. */
+export async function networkDenied(origin: string): Promise<boolean> {
+  const names = [onThisComputer(origin) ? "loopback-network" : "local-network", "local-network-access"];
+  const states = await Promise.all(names.map(async (name) => {
+    try { return (await navigator.permissions.query({ name: name as PermissionName })).state; } catch { return undefined; }
+  }));
+  return states.includes("denied");
+}
+
 /** The computer's own page, with the link when it has not been used. */
 export function ownPage(origin: string, token?: string): string {
   return `${origin}/${token ? `#pair=${token}` : ""}`;

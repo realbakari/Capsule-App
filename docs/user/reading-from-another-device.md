@@ -46,7 +46,7 @@ These steps connect a browser on the same computer. For another device, also set
 
 cpcl.dev serves the page, and your work then goes straight between the browser and your computer. You are trusting that page with whatever the link allows, so leave the setting off if you do not need it. Turning it off ends its sessions at once.
 
-Some browsers block a secure page from reaching an address on your own computer. If nothing answers, use another browser or your computer's own link.
+Safari does not let a secure page reach an address on your own computer, so the web app cannot connect there without an **HTTPS address**. Use another browser, or your computer's own link.
 
 ## Before you use This network
 

@@ -910,7 +910,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   const sendBlockReason = api.isDesktop === false && api.remoteMode === "share"
     ? "This device can only read."
     : api.isDesktop === false && api.remoteMode !== "control"
-    ? "This device can only read. To send from here, pair it with conversation control on the computer running Capsule."
+    ? "To send from here, pair this device with conversation control on the computer running Capsule."
     : session?.state === "archived"
     ? "This conversation is archived. Restore it to continue."
     : session?.paused

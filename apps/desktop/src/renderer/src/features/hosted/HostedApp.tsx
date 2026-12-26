@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { applyStoredTheme } from "../../lib/appearance";
 import { createRemoteBridge, exchangePairing, PairingRefusedError, PairingUnreachableError } from "../../lib/remote-bridge";
 import {
-  forgetHostedSession, HOSTED_PROTOCOL, onThisComputer, ownPage, reachable, readHostedSession, readPastedLink, saveHostedSession,
+  forgetHostedSession, HOSTED_PROTOCOL, networkDenied, onThisComputer, ownPage, reachable, readHostedSession, readPastedLink, refusesThisComputer, saveHostedSession,
   type HostedLink, type HostedSession,
 } from "./hosted-link";
 import "./hosted.css";
@@ -23,7 +23,7 @@ type Phase =
   | { at: "connecting"; origin: string; link?: HostedLink }
   | { at: "open" }
   /** `link` is there while it has not been used. */
-  | { at: "failed"; why: "unreachable" | "expired" | "revoked" | "protocol" | "unfinished"; origin: string; link?: HostedLink; version?: string };
+  | { at: "failed"; why: "unreachable" | "denied" | "expired" | "revoked" | "protocol" | "unfinished"; origin: string; link?: HostedLink; version?: string };
 
 /** Inside another site's page, that site could place its own words around Connect. The host's headers refuse a frame too. */
 export function HostedInFrame() {
@@ -74,7 +74,9 @@ export function HostedApp({ link: given, unreadable, workspace }: HostedAppProps
       const version = bridge.remoteVersion;
       controller.abort();
       if (why === "revoked") forgetHostedSession();
-      setPhase({ at: "failed", why, origin: session.origin, ...(version ? { version } : {}) });
+      const failed = (reason: typeof why | "denied") => setPhase({ at: "failed", why: reason, origin: session.origin, ...(version ? { version } : {}) });
+      if (why !== "unreachable") return failed(why);
+      void networkDenied(session.origin).then((denied) => { if (attempt.current === controller) failed(denied ? "denied" : why); });
     });
   }, []);
 
@@ -97,8 +99,10 @@ export function HostedApp({ link: given, unreadable, workspace }: HostedAppProps
       attach(session, controller);
     } catch (error) {
       if (controller.signal.aborted) return;
-      if (error instanceof PairingUnreachableError) setPhase({ at: "failed", why: "unreachable", origin: link.origin, link });
-      else setPhase({ at: "failed", why: error instanceof PairingRefusedError ? "expired" : "unfinished", origin: link.origin });
+      if (error instanceof PairingUnreachableError) {
+        const denied = await networkDenied(link.origin);
+        if (!controller.signal.aborted) setPhase({ at: "failed", why: denied ? "denied" : "unreachable", origin: link.origin, link });
+      } else setPhase({ at: "failed", why: error instanceof PairingRefusedError ? "expired" : "unfinished", origin: link.origin });
     }
   }, [attach, begin]);
 
@@ -114,7 +118,7 @@ export function HostedApp({ link: given, unreadable, workspace }: HostedAppProps
     return () => window.removeEventListener("hashchange", opened);
   }, []);
 
-  const startOver = () => { attempt.current?.abort(); forgetHostedSession(); setPhase({ at: "start" }); };
+  const startOver = () => { attempt.current?.abort(); attempt.current = undefined; forgetHostedSession(); setPhase({ at: "start" }); };
 
   if (phase.at === "open") return <>{workspace}</>;
   return (
@@ -195,6 +199,19 @@ function Review({ link, connect, startOver }: { link: HostedLink; connect: () =>
       <p className="hosted-note">That connection is not encrypted. Use it only on a network you trust.</p>
     </>;
   }
+  if (refusesThisComputer(link.origin)) {
+    return <>
+      <Title>Open Capsule’s own page instead</Title>
+      <Address origin={link.origin} />
+      <p>This browser does not let a secure page connect to that address. On the computer itself, Capsule’s own page is the same app, and your link works there.</p>
+      <p>From another device, set an <b>HTTPS address</b> in Capsule on the computer and create a new link.</p>
+      <div className="hosted-actions">
+        <a className="hosted-button primary" href={ownPage(link.origin, link.token)} rel="noreferrer">Open that computer’s page</a>
+        <button className="hosted-button" type="button" onClick={connect}>Try anyway</button>
+        <button className="hosted-button" type="button" onClick={startOver}>Use another link</button>
+      </div>
+    </>;
+  }
   return <>
     <Title>Connect to this computer?</Title>
     <Address origin={link.origin} />
@@ -208,6 +225,7 @@ function Review({ link, connect, startOver }: { link: HostedLink; connect: () =>
 
 const FAILED: Record<Extract<Phase, { at: "failed" }>["why"], string> = {
   unreachable: "Could not reach that computer",
+  denied: "Your browser blocked the connection",
   expired: "This link has expired",
   revoked: "This browser is no longer paired",
   protocol: "This page does not match that Capsule",
@@ -217,6 +235,7 @@ const FAILED: Record<Extract<Phase, { at: "failed" }>["why"], string> = {
 function Failed({ phase, again, startOver }: { phase: Extract<Phase, { at: "failed" }>; again: () => void; startOver: () => void }) {
   const { why, origin, link, version } = phase;
   const local = onThisComputer(origin);
+  const retry = why === "unreachable" || why === "denied" || why === "protocol";
   return <>
     <Title>{FAILED[why]}</Title>
     <Address origin={origin} />
@@ -230,14 +249,15 @@ function Failed({ phase, again, startOver }: { phase: Extract<Phase, { at: "fail
         {local ? <li>Your browser blocks this kind of address from a secure page. Try another browser, or that computer’s own page.</li> : null}
         <li><b>Allow the web app at cpcl.dev</b> is off in Settings on that computer.</li>
       </ul>
-    </> : <p role="alert">{why === "expired" ? "A pairing link works once, for five minutes. Create another on your computer and open it here."
+    </> : <p role="alert">{why === "denied" ? "cpcl.dev is not allowed to reach your network, so nothing was sent. Open the site’s settings beside the address, allow access to the local network, then try again."
+      : why === "expired" ? "A pairing link works once, for five minutes. Create another on your computer and open it here."
       : why === "revoked" ? "The pairing ran out after twelve hours, was revoked, or the web app was turned off on that computer. Create a new link to connect again."
         : why === "unfinished" ? "It answered, but not with a session. Create another link on your computer."
           : `That computer runs ${version ? `Capsule ${version}` : "another version of Capsule"}, which this page does not understand. Update Capsule there, or use the computer’s own page, which always matches it. That page needs a new pairing link.`}</p>}
     <div className="hosted-actions">
-      {why === "unreachable" || why === "protocol" ? <button className="hosted-button primary" type="button" onClick={again}>Try again</button> : null}
-      {why === "protocol" || why === "unreachable" && link ? <a className="hosted-button" href={ownPage(origin, link?.token)} rel="noreferrer">Open that computer’s page</a> : null}
-      <button className={`hosted-button${why === "unreachable" || why === "protocol" ? "" : " primary"}`} type="button" onClick={startOver}>Use another link</button>
+      {retry ? <button className="hosted-button primary" type="button" onClick={again}>Try again</button> : null}
+      {why === "protocol" || retry && link ? <a className="hosted-button" href={ownPage(origin, link?.token)} rel="noreferrer">Open that computer’s page</a> : null}
+      <button className={`hosted-button${retry ? "" : " primary"}`} type="button" onClick={startOver}>Use another link</button>
     </div>
     <p className="hosted-note"><a href={GUIDE}>Read the setup guide</a></p>
   </>;

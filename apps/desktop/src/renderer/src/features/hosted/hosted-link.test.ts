@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { REMOTE_PROTOCOL } from "../../../../../../../packages/remote/src/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  HOSTED_PROTOCOL, isHostedPage, isPublicSite, ownPage, reachable, readHostedFragment, readHostedSession, readPastedLink, saveHostedSession, takeHostedLink,
+  HOSTED_PROTOCOL, isHostedPage, isPublicSite, networkDenied, ownPage, reachable, readHostedFragment, readHostedSession, readPastedLink, refusesThisComputer, saveHostedSession, takeHostedLink,
 } from "./hosted-link";
 
 const TOKEN = "AbC123_def-456";
@@ -50,6 +50,24 @@ it("knows which addresses a secure page may connect to", () => {
   expect(["http://192.168.1.5:5000", "http://my-mac.local:5000", "http://127.0.0.1.example:5000"].map(reachable)).toEqual([false, false, false]);
   expect(ownPage("http://192.168.1.5:5000", TOKEN)).toBe(`http://192.168.1.5:5000/#pair=${TOKEN}`);
   expect(ownPage("https://capsule.example")).toBe("https://capsule.example/");
+});
+
+it("knows which browsers refuse this computer's own address", () => {
+  const safari = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15";
+  const chromeOnPhone = "Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/159.0 Mobile/15E148 Safari/604.1";
+  const chrome = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36";
+  const firefox = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:150.0) Gecko/20100101 Firefox/150.0";
+  expect([safari, chromeOnPhone, chrome, firefox].map((agent) => refusesThisComputer("http://127.0.0.1:5000", agent))).toEqual([true, true, false, false]);
+  expect(refusesThisComputer("https://capsule.example", safari)).toBe(false);
+});
+
+it("says the network was refused only when the browser says so", async () => {
+  const query = vi.fn(async ({ name }: { name: string }) => { if (name !== "loopback-network") throw new TypeError("unknown name"); return { state: "denied" }; });
+  vi.stubGlobal("navigator", { permissions: { query } });
+  expect(await networkDenied("http://127.0.0.1:5000")).toBe(true);
+  expect(await networkDenied("https://capsule.example")).toBe(false);
+  vi.stubGlobal("navigator", {});
+  expect(await networkDenied("http://127.0.0.1:5000")).toBe(false);
 });
 
 it("keeps a session with its address, and drops one it could not use", () => {

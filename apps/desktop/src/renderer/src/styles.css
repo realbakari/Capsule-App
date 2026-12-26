@@ -10151,6 +10151,7 @@ div.session-details-row { min-height: var(--control-h-md); margin: 0; }
 
 /* In a read-only viewer the reason is the whole notice: let it wrap instead of clamping. */
 .composer-preflight.read-only > span { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.composer-preflight.read-only { padding: 0 0.125rem; border: 0; background: none; font-size: var(--text-xs); }
 
 /* Settings sections: icon then label, under small group headings. */
 .settings-nav > button:not(.settings-result) { justify-content: flex-start; gap: 0.55rem; }

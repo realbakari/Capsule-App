@@ -359,6 +359,7 @@ export async function runFollowupRegressions(host: HTMLElement, base: Record<str
     root.render(<ComposerFixture base={window.testWorkspace as Record<string, unknown>} />);
     await until(() => host.textContent?.includes("On hold: Codex isn't signed in."));
     assert(host.querySelector<HTMLTextAreaElement>(".composer-field")?.placeholder === "Read only on this device", "Read-only composer did not say why its controls are missing");
+    assert(!host.querySelector(".composer-attach, .send-btn, .dictation-btn"), "Read-only composer offers buttons that can do nothing");
     assert(!host.querySelector('.queued-prompt [aria-label="Remove from queue"]') && !host.querySelector('.queued-prompt [aria-label="Move down"]'), "Read-only queue offered write controls");
 
     // One with conversation control picks a model and steers; where a new conversation runs is told, not offered.

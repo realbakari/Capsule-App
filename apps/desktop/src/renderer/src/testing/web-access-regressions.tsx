@@ -154,6 +154,16 @@ export async function runWebAccessRegressions(host: HTMLElement) {
       button("Use another link")!.click(); await settle();
       assert(title() === "Connect your computer", "There was no way back to the start");
 
+      // A refused network permission is named, not guessed at, and the unused link is kept.
+      const query = navigator.permissions.query;
+      navigator.permissions.query = async () => ({ state: "denied" }) as PermissionStatus;
+      try {
+        answer = async () => { throw new TypeError("Failed to fetch"); };
+        await show({ link }); button("Connect")!.click();
+        await until(() => title() === "Your browser blocked the connection", "A refused network permission was not named");
+        assert(button("Try again") && host.querySelector<HTMLAnchorElement>("a.hosted-button")?.href.endsWith("#pair=one-time-token"), "The refusal lost the unused link");
+      } finally { navigator.permissions.query = query; }
+
       root.render(<HostedInFrame />); await settle();
       const own = host.querySelector<HTMLAnchorElement>("a.hosted-button");
       assert(!button("Connect") && !host.querySelector("#hosted-link") && own?.target === "_blank" && own.getAttribute("href") === "/app", "Another site's page could frame Connect");

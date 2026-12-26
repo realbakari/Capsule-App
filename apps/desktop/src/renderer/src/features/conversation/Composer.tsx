@@ -340,6 +340,8 @@ export function Composer({
   }, []);
   /* A paired browser without conversation control can read but never send. */
   const readOnlyViewer = api.isDesktop === false && api.remoteMode !== "control";
+  /* Paired or shared for reading: what it cannot do is left out, and one line says how to change that. The website's sample keeps its buttons. */
+  const viewing = readOnlyViewer && Boolean(api.remoteMode);
   const toggleTurnMode = () => void setTurnMode(turnMode === "plan" ? "act" : "plan");
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const liveHarnessId = harnessLive ? session?.harnessId : undefined;
@@ -1412,9 +1414,9 @@ export function Composer({
         <div className="composer-row">
           {/* Attach on the left, with a turn setting beside it only while it differs from the usual. */}
           <div className="composer-tools">
-            <button className="icon-btn composer-attach" title="Attach files" aria-label="Attach files" onClick={() => void pickAttachments()}>
+            {!viewing && <button className="icon-btn composer-attach" title="Attach files" aria-label="Attach files" onClick={() => void pickAttachments()}>
               <PaperclipIcon size={14} />
-            </button>
+            </button>}
             {/* The keys that open the menus, as buttons, so nobody has to know them first. */}
             {!readOnlyViewer && ([["@", "Mention a file"], ["/", "Commands and skills"]] as const).map(([key, label]) => <button key={key} type="button"
               className="icon-btn composer-key" title={`${label} · type ${key}`} aria-label={label} disabled={dictation.active}
@@ -1449,7 +1451,7 @@ export function Composer({
               recentAgents={recentAgents} detail={effortLabel} settingLabels={settingLabels} reasoning={reasoning} />}
           </div>
           <div className="composer-prompt-actions">
-            <DictationButton state={dictation.state} unavailable={dictationUnavailableReason(api)} onToggle={dictation.toggle} />
+            {!viewing && <DictationButton state={dictation.state} unavailable={dictationUnavailableReason(api)} onToggle={dictation.toggle} />}
             {/* Quiet until it fills up: the ring is neutral below the warning level and colours from there. */}
             {contextUsage && (
               <ContextWindowMeter
@@ -1465,7 +1467,7 @@ export function Composer({
                 idleMinutes={idleMinutes}
               />
             )}
-            {queuedEdit ? (
+            {viewing ? null : queuedEdit ? (
               <button className="send-btn" aria-label="Update queued message" title="Update queued message · Esc cancels the edit"
                 disabled={busy || picking || dictation.active || !hasContent || readOnlyViewer || Boolean(contextWait)}
                 onClick={() => void submit()}>
