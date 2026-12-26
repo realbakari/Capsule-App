@@ -287,7 +287,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
   preset(
     "claude",
     "Claude Code",
-    "Claude Code through its native SDK or the optional Gateway. Claude owns the coding loop.",
+    "Anthropic's coding agent.",
     ["claude"],
     "Install and sign in to Claude Code on this computer. New direct conversations use the installed CLI through its SDK.",
     "https://claude.ai/code",
@@ -305,7 +305,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
   preset(
     "codex",
     "Codex",
-    "Codex through its native app-server or the optional Gateway. Codex owns the coding loop.",
+    "OpenAI's coding agent.",
     ["codex"],
     "Install and sign in to the Codex CLI on the computer running the agent. New direct conversations use its built-in app-server.",
     "https://developers.openai.com/codex/cli",
@@ -319,7 +319,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
   preset(
     "grok",
     "Grok Build",
-    "xAI Grok Build through its native ACP stdio mode. Capsule owns the workspace; Grok owns the coding loop.",
+    "xAI's coding agent.",
     ["grok"],
     "Install and authenticate Grok Build on the OpenClaw Gateway host.",
     "https://github.com/xai-org/grok-build",
@@ -333,7 +333,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
     },
   ),
   preset(
-    "muse", "Muse Code", "Muse Code through its native session protocol. Muse owns the coding loop and authentication.",
+    "muse", "Muse Code", "Meta's coding agent.",
     ["muse"], "Install Muse Code, sign in in a terminal, and use a build that supports `muse serve`.",
     "https://dev.meta.ai/docs/muse-code", undefined,
     { featured: true, nativeCommand: { protocol: "msp", command: "muse", args: ["serve"] } },
@@ -341,7 +341,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
   preset(
     "copilot",
     "GitHub Copilot",
-    "GitHub Copilot CLI through its native ACP mode or the optional Gateway.",
+    "GitHub's coding agent for the terminal.",
     ["copilot"],
     "Install and sign in to Copilot CLI on the computer running the agent. Direct mode uses its built-in ACP server.",
     "https://docs.github.com/en/copilot/concepts/agents/copilot-cli/about-copilot-cli",
@@ -352,7 +352,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
   preset(
     "cursor",
     "Cursor",
-    "Cursor CLI through its ACP stdio interface.",
+    "Cursor's coding agent for the terminal.",
     ["cursor-agent", "cursor"],
     "Install and sign in to Cursor CLI on the computer running the agent.",
     "https://cursor.com/docs/cli/acp",
@@ -363,7 +363,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
   preset(
     "droid",
     "Factory Droid",
-    "Factory Droid CLI through acpx. `factory-droid` and `factorydroid` also resolve to this adapter.",
+    "Factory's coding agent.",
     ["droid", "factory-droid"],
     "Authenticate Factory/Droid or set FACTORY_API_KEY on the Gateway host.",
     "https://www.factory.ai",
@@ -371,7 +371,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
   preset(
     "gemini-flash",
     "Gemini Flash",
-    "Google's Gemini CLI in its own ACP mode, pinned to the Flash model. Capsule owns the workspace; Gemini owns the coding loop.",
+    "Google's coding agent, kept on the Flash model.",
     ["gemini"],
     "Install Gemini CLI on the Gateway host and give it a key: GEMINI_API_KEY, or Vertex AI. A personal Google sign-in is not accepted by current releases.",
     "https://github.com/google-gemini/gemini-cli",
@@ -387,7 +387,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
   preset(
     "gemini",
     "Gemini CLI",
-    "Google Gemini CLI in its own ACP mode, on whichever model the CLI defaults to.",
+    "Google's coding agent, on the model it picks.",
     ["gemini"],
     "Install Gemini CLI on the Gateway host and give it a key: GEMINI_API_KEY, or Vertex AI. A personal Google sign-in is not accepted by current releases.",
     "https://github.com/google-gemini/gemini-cli",
@@ -402,7 +402,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
   preset(
     "opencode",
     "OpenCode",
-    "OpenCode through its built-in ACP server or the optional Gateway.",
+    "An open-source coding agent for many model providers.",
     ["opencode"],
     "Install and authenticate OpenCode on the computer running the agent.",
     "https://opencode.ai",
@@ -412,7 +412,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
   preset(
     "openclaw",
     "OpenClaw ACP",
-    "OpenClaw Gateway bridge through `openclaw acp` — an ACP-aware harness talking back to a Gateway session.",
+    "A session on your OpenClaw Gateway, rather than a coding agent of its own.",
     ["openclaw"],
     "The Gateway host needs a working `openclaw` CLI. This is bridge mode, not a coding CLI install.",
     "https://docs.openclaw.ai/cli/acp",
@@ -420,7 +420,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
   preset(
     "qwen",
     "Qwen Code",
-    "Qwen Code through its built-in ACP server or the optional Gateway.",
+    "The Qwen team's coding agent.",
     ["qwen"],
     "Install and authenticate Qwen Code on the computer running the agent.",
     "https://github.com/QwenLM/qwen-code",
@@ -430,7 +430,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
   preset(
     "kimi",
     "Kimi",
-    "Kimi Code through its built-in ACP server or the optional Gateway.",
+    "Moonshot AI's coding agent.",
     ["kimi"],
     "Install Kimi Code and run kimi login on the computer running the agent.",
     "https://github.com/MoonshotAI/kimi-cli",
@@ -440,7 +440,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
   preset(
     "kilocode",
     "Kilo Code",
-    "Kilo Code CLI through its built-in ACP server or the optional Gateway.",
+    "Kilo's coding agent for the terminal.",
     ["kilo", "kilocode"],
     "Install and authenticate the current Kilo Code CLI on the computer running the agent.",
     "https://kilocode.ai",
@@ -450,7 +450,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
   preset(
     "kiro",
     "Kiro",
-    "Kiro CLI through its built-in ACP server or the optional Gateway.",
+    "Kiro's coding agent for the terminal.",
     ["kiro-cli", "kiro"],
     "Install and sign in to Kiro CLI on the computer running the agent. Direct mode requires its current ACP interface.",
     "https://kiro.dev",
@@ -460,7 +460,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
   preset(
     "iflow",
     "iFlow",
-    "iFlow CLI through acpx.",
+    "iFlow's coding agent for the terminal.",
     ["iflow"],
     "Install iFlow CLI on the Gateway host.",
     "https://github.com/iflow-ai/iflow-cli",
@@ -468,7 +468,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
   preset(
     "mux",
     "Mux",
-    "Mux CLI ACP adapter. acpx may fetch it on demand with npx.",
+    "Coder's agent for the terminal.",
     ["mux"],
     "Install Mux CLI or let acpx fetch the adapter on first spawn.",
     "https://mux.coder.com",
@@ -476,7 +476,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
   preset(
     "qoder",
     "Qoder",
-    "Qoder CLI through its built-in ACP server or the optional Gateway.",
+    "Qoder's coding agent for the terminal.",
     ["qoder"],
     "Install Qoder CLI and run qoder login on the computer running the agent.",
     "https://docs.qoder.com/cli/acp",
@@ -486,7 +486,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
   preset(
     "trae",
     "Trae",
-    "Trae CLI ACP adapter.",
+    "Trae's coding agent for the terminal.",
     ["trae"],
     "Install Trae CLI on the Gateway host.",
     "https://docs.trae.cn/cli",
@@ -494,7 +494,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
   preset(
     "fast-agent",
     "fast-agent",
-    "fast-agent-mcp ACP adapter. acpx may fetch it on demand with uvx.",
+    "An open-source agent you can shape yourself.",
     ["fast-agent"],
     "Install fast-agent or let acpx fetch the adapter on first spawn.",
     "https://fast-agent.ai",

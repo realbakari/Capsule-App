@@ -5,9 +5,11 @@ import { isSharedAction, PROJECT_FILE_NAME } from "@capsule/shared";
 
 import { useWorkspace } from "../../lib/workspace";
 import { formatUserError } from "../../lib/errors";
+import { revealLabel } from "../shell/file-row-actions";
 import { formatProjectRoot } from "../../lib/paths";
 import { useScopedState } from "../../lib/scoped-state";
 import { AgentGlyph } from "../shell/AgentGlyph";
+import { ProjectMark } from "../shell/ProjectMark";
 import { MenuSelect } from "../shell/MenuSelect";
 import { WorktreeBasePicker } from "../worktree-base/WorktreeBasePicker";
 import { SettingRow } from "../settings/controls";
@@ -94,8 +96,9 @@ export function ProjectView() {
 
   return (
     <section className="panel">
-      <div className="panel-inner">
-        <div className="panel-header">
+      <div className="panel-inner settings-page">
+        <div className="settings-body">
+        <div className="panel-header project-page-header">
           <h2>{project.name}</h2>
           <p>
             {formatProjectRoot(project.workingDirectory, {
@@ -125,13 +128,9 @@ export function ProjectView() {
             label="Icon"
             hint={project.iconPath ? project.iconPath : "Taken from the folder when it has one."}
           >
-            <div className="actions" style={{ marginTop: 0 }}>
+            <div className="actions">
               <span className="project-settings-icon">
-                {project.iconDataUrl ? (
-                  <img src={project.iconDataUrl} alt="" />
-                ) : (
-                  project.name.slice(0, 1).toUpperCase()
-                )}
+                <ProjectMark name={project.name} image={project.iconDataUrl} />
               </span>
               <button
                 className="chip"
@@ -165,7 +164,7 @@ export function ProjectView() {
                 : "Following the app default. Pick one to pin it to this project."
             }
           >
-            <div className="actions" style={{ marginTop: 0 }}>
+            <div className="actions">
               <MenuSelect
                 ariaLabel="Default agent"
                 placeholder="App default"
@@ -204,6 +203,7 @@ export function ProjectView() {
           >
             <select
               className="field-select"
+              aria-label="Workspace"
               value={project.defaultWorkspaceMode ?? ""}
               onChange={(event) =>
                 void patch({
@@ -245,18 +245,21 @@ export function ProjectView() {
                 rest are readable by the agent and the file tree.
               </p>
             </div>
-            <button className="chip" type="button" onClick={() => void addProjectFolder(project.id)}>
+            {project.workingDirectory ? <button className="chip" type="button" onClick={() => void addProjectFolder(project.id)}>
               <PlusIcon size={12} /> Add folder
-            </button>
+            </button> : <button className="chip" type="button" onClick={() => void pickProjectDirectory(project.id)}>
+              <PlusIcon size={12} /> Choose folder
+            </button>}
           </div>
-          {[project.workingDirectory, ...extras].filter(Boolean).map((folder, index) => (
-            <div className="row project-folder-row" key={folder}>
+          {(project.workingDirectory || extras.length > 0) && <ul className="setting-list" aria-label="Folders">{[project.workingDirectory, ...extras].filter(Boolean).map((folder, index) => (
+            <li className="project-folder-row" key={folder}>
               <span className="inline-icon mono">
                 <FolderIcon size={12} />
                 <span className="truncate" title={folder}>{formatProjectRoot(folder, { home: window.capsule.homeDir })}</span>
               </span>
-              {index === 0 ? <span className="chip-static">working folder</span> : null}
-              <div className="actions" style={{ marginTop: 0 }}>
+              {index === 0 && extras.length > 0 ? <span className="chip-static">Working folder</span> : null}
+              <div className="actions">
+                {index === 0 ? <button className="ghost" type="button" onClick={() => void pickProjectDirectory(project.id)}>Change</button> : null}
                 <button
                   className="ghost"
                   type="button"
@@ -267,7 +270,7 @@ export function ProjectView() {
                   <CopyIcon size={12} />
                 </button>
                 <button className="ghost" type="button" onClick={() => void openPath(folder!)}>
-                  Show in folder
+                  {revealLabel(window.capsule.platform)}
                 </button>
                 {index > 0 ? (
                   <>
@@ -288,13 +291,8 @@ export function ProjectView() {
                   </>
                 ) : null}
               </div>
-            </div>
-          ))}
-          {!project.workingDirectory && (
-            <button className="chip" type="button" onClick={() => void pickProjectDirectory(project.id)}>
-              Attach a folder
-            </button>
-          )}
+            </li>
+          ))}</ul>}
         </div>
 
         {project.workingDirectory ? <ProjectInstructions projectId={project.id} /> : null}
@@ -325,14 +323,14 @@ export function ProjectView() {
           {actions.length === 0 ? (
             <p className="faint">No actions yet.</p>
           ) : (
-            actions.map((action) => (
-              <div className="row project-action-listing" key={action.id}>
+            <ul className="setting-list" aria-label="Actions">{actions.map((action) => (
+              <li className="project-action-listing" key={action.id}>
                 <span className="inline-icon">
                   <TerminalIcon size={12} />
                   <b>{action.name}</b>
                   <code className="mono">{action.command}</code>
                 </span>
-                <div className="actions" style={{ marginTop: 0 }}>
+                <div className="actions">
                   {action.runOnWorktreeCreate ? <span className="chip-static">setup</span> : null}
                   {action.check ? <span className="chip-static" title="@diagnostics runs this">check</span> : null}
                   {action.previewUrl ? <span className="chip-static">preview</span> : null}
@@ -373,14 +371,14 @@ export function ProjectView() {
                     Delete
                   </button>
                 </div>
-              </div>
-            ))
+              </li>
+            ))}</ul>
           )}
         </div>
 
         {!isInbox && (
           <div className="card">
-            <h3>Danger</h3>
+            <h3>Delete</h3>
             <SettingRow
               label="Delete this project"
               hint="Its conversations, runs and artifacts go with it. The folder on disk is untouched."
@@ -395,6 +393,7 @@ export function ProjectView() {
             </SettingRow>
           </div>
         )}
+        </div>
       </div>
 
       {editing ? (

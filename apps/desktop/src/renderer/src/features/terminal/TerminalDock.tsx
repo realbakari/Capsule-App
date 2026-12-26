@@ -679,6 +679,7 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
         onKeyDown={resizeByKey}
       />
       <div className="terminal-tabs">
+        <div className="terminal-tab-scroll">
         {panes.map((pane) => (
           <div
             key={pane.id}
@@ -699,6 +700,7 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
             </button>
           </div>
         ))}
+        </div>
         <button
           type="button"
           className="icon-btn"

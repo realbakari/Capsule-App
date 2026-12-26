@@ -83,6 +83,12 @@ export interface SidebarStatusGroup {
   threads: Session[];
 }
 
+/** What a conversation is doing now, in the sidebar's words, when that matters more than when it last moved. */
+export function threadStatusText(session: Session, run: Run | undefined): string | undefined {
+  const kind = resolveSidebarThreadKind({ liveHarness: isWorkingHarnessState(session.harnessState), runStatus: run?.status, runError: run?.error });
+  return kind === "approval" ? "Needs you" : kind === "working" ? "Working" : kind === "failed" ? "Failed" : undefined;
+}
+
 /** Group only lightweight summaries; a settled row does not imply verification. */
 export function groupSidebarThreads(
   sessions: readonly Session[],

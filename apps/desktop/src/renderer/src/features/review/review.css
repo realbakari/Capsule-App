@@ -111,6 +111,7 @@
 .review-diff-stat { color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .review-diff-add { color: var(--green); }
 .review-diff-del { color: var(--red); }
+.review-diff-bar .diff-viewed-count { margin-left: 0; }
 .review-diff-tools { display: inline-flex; align-items: center; gap: 0.125rem; margin-left: auto; }
 .review-diff-tools .icon-btn { width: 1.75rem; height: 1.75rem; }
 

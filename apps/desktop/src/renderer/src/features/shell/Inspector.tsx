@@ -120,6 +120,7 @@ export function Inspector() {
     setView,
     toggleInspector,
     setInspectorOpen,
+    initializeGit,
     inspectorOpen,
     api,
     projectId,
@@ -888,7 +889,7 @@ export function Inspector() {
           * simulator left React removing the menus from a detached node.
           */}
         {/* Surfaces with their own header controls draw them here, in the titlebar's row. */}
-        <span className="inspector-head-slot" ref={setHeadSlot} hidden={!HEAD_SLOT_TOOLS.has(activeTool)} />
+        <span className="inspector-head-slot" ref={setHeadSlot} hidden={!HEAD_SLOT_TOOLS.has(activeTool)} data-title={SURFACES.find((surface) => surface.tool === activeTool)?.label} />
         <MenuSelect
           ariaLabel="Switch panel"
           value={activeTool}
@@ -922,19 +923,9 @@ export function Inspector() {
               {git?.isRepo ? <span className="mono" title={git.branch}>{git.branch ?? "Detached HEAD"}</span> : null}
               {diffScope.kind === "turn" && !selectedPullRequest ? (
                 <span className="panel-breadcrumb-count">{diffTurn ? `Turn ${diffTurn.number}` : "Saved turn"}</span>
-              ) : git?.changed ? (
-                <span className="panel-breadcrumb-count">{git.changed} changed</span>
               ) : null}
             </>
-          ) : activeTool === "browser" ? (
-            <>
-              {browserUrl ? <span className="truncate">{browserUrl}</span> : null}
-            </>
-          ) : activeTool === "simulator" ? (
-            null
-          ) : (
-            null
-          )}
+          ) : null}
         </span>
         <div className="panel-chrome-actions">
           {activeTool === "files" && !readOnlyPeer && (
@@ -949,7 +940,7 @@ export function Inspector() {
               <MousePointerClickIcon size={14} />
             </button>
           )}
-          {activeTool === "files" && (
+          {activeTool === "files" && previewDoc && activeRoot && (
             <button
               type="button"
               className={`icon-btn${showTree ? " active" : ""}`}
@@ -1007,6 +998,7 @@ export function Inspector() {
                   >
                     <Icon size={16} />
                     <span className="panel-launcher-name">{surface.label}</span>
+                    {surface.tool === "review" && !blocked && git?.dirty ? <span className="panel-launcher-fact"><span className="sr-only">{git.added ?? 0} lines added, {git.removed ?? 0} removed</span><span aria-hidden><span className="review-diff-add">+{git.added ?? 0}</span> <span className="review-diff-del">−{git.removed ?? 0}</span></span></span> : null}
                     {blocked ? <span className="panel-launcher-reason">{blocked}</span>
                       : <kbd className="panel-launcher-kbd" aria-hidden>{surface.key.toUpperCase()}</kbd>}
                   </button>
@@ -1040,7 +1032,7 @@ export function Inspector() {
                 </>}
               </div>
             )}
-            <div className={`panel-files-workspace${compactFiles ? " compact" : ""}${showTree && activeRoot ? " tree-visible" : ""}`}>
+            <div className={`panel-files-workspace${compactFiles ? " compact" : ""}${previewDoc ? "" : " no-file"}${(showTree || !previewDoc) && activeRoot ? " tree-visible" : ""}`}>
               <div className="panel-file-preview-pane">
                 {previewDoc ? (
                   <FilePreviewView
@@ -1104,7 +1096,7 @@ export function Inspector() {
                 )}
               </div>
 
-              {showTree && activeRoot ? (
+              {(showTree || !previewDoc) && activeRoot ? (
                 <FileTreePane
                   listing={listing}
                   expanded={expanded}
@@ -1224,7 +1216,11 @@ export function Inspector() {
               />
             ) : (
               <>
-            <ReviewScopeBar
+            {git && !git.isRepo ? <div className="panel-empty">
+              <p>{git.available === false ? "Git is not installed" : "This folder does not use Git yet"}</p>
+              <span>{git.available === false ? "Install Git to see what changed here." : "Start Git here to see what each turn changes, and to undo it."}</span>
+              {git.available && desktop && !readOnlyPeer ? <button type="button" className="chip" onClick={() => void initializeGit()}>Start Git in this folder</button> : null}
+            </div> : <ReviewScopeBar
               selection={diffScope}
               turns={reviewTurnList.turns}
               loadingTurns={reviewTurnList.loading}
@@ -1232,7 +1228,7 @@ export function Inspector() {
               onBase={(base) => { if (projectId) setReviewBase(projectId, base); }}
               hasThread={Boolean(session)}
               onChoose={(value) => { if (projectId) chooseReview(projectId, reviewThread, value); }}
-            />
+            />}
             {diffScope.kind === "turn" ? (
               <>
                 <div className="review-turn-banner" role="note">
@@ -1254,10 +1250,10 @@ export function Inspector() {
               * The full panel stays while git status loads (it can be slow); only a
               * definite "not a repository" collapses it. Nothing here invents a branch.
               */}
-            {git && !git.isRepo ? <p className="faint review-git-state">This folder is not a git repository.</p> : <>
+            {git && !git.isRepo ? null : <>
             {/* The diff lists every file under its own header, so this list stays folded until someone wants the short view. */}
             {git?.files?.length ? <details className="panel-review-files review-files-fold">
-              <summary>Changed files ({git.files.length})</summary>
+              <summary>Changed files</summary>
               {git.files.map((entry) => (
                   <div className="change-row" key={entry.path}>
                     <button className="list-item" onClick={() => showFileDiff(entry.path)}>
@@ -1278,9 +1274,9 @@ export function Inspector() {
               <ReviewDiff key={`${projectId}/${session?.id ?? ""}`} projectId={projectId} sessionId={session?.id} thread={reviewThread}
                 selection={diffScope} ignoreWhitespace={ignoreWhitespace} path={reviewPath} onShowAll={() => setReviewPath(undefined)} onShowFile={showFileDiff}
                 headerTools={!desktop || !["uncommitted", "unstaged", "staged"].includes(diffScope.kind) ? undefined : (file) => reviewFileActions(file, diffScope.kind === "staged")} />
-            ) : (
+            ) : git && !artifacts.some((item) => item.kind === "patch" && item.content) ? null : (
               <div className="panel-diff-section">
-                <h4>Diff</h4>
+                <h4 className="sr-only">Diff</h4>
                 {artifacts
                   .filter((item) => item.kind === "patch" && item.content)
                   .map((artifact) => (

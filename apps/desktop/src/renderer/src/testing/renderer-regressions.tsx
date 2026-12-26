@@ -1579,11 +1579,11 @@ window.runRendererRegressions = async () => {
   await until(() => !window.testWorkspace.skillId);
   root.unmount(); root = createRoot(host);
   const taskRun = { id: "task-run", sessionId: "context-thread", projectId: "context-project", agentId: "general", status: "running", prompt: "Review the changes" } as Run;
-  window.testWorkspace = { ...contextBase, runs: [taskRun], events: [], agents: [], harnesses: [], stoppingRunIds: [] };
+  window.testWorkspace = { ...contextBase, runs: [taskRun], events: [], messages: [], showMessage: () => {}, agents: [], harnesses: [], stoppingRunIds: [] };
   root.render(<ThreadAgents />);
-  await until(() => document.body.textContent?.includes("No subagents in this turn"));
+  await until(() => document.body.textContent?.includes("No subagents yet"));
   assert(!document.body.textContent?.includes("Spawn"), "Agents panel still launches unrelated harness sessions");
-  const taskEvent = { id: "task-event", runId: taskRun.id, sessionId: taskRun.sessionId, type: "tool", data: { toolCallId: "task", status: "in_progress", delegation: { role: "reviewer", title: "Review changes" } } };
+  const taskEvent = { id: "task-event", runId: taskRun.id, sessionId: taskRun.sessionId, timestamp: "2026-05-01T10:00:00.000Z", type: "tool", data: { toolCallId: "task", status: "in_progress", delegation: { role: "reviewer", title: "Review changes" } } };
   window.testWorkspace = { ...window.testWorkspace, events: [taskEvent] }; root.render(<ThreadAgents />);
   await until(() => document.querySelector('[aria-label="Delegated task"]')?.textContent?.includes("Running"));
   assert(!document.querySelector('[aria-label="Delegated task"]')?.textContent?.includes("not reported"), "A delegated task printed a not-reported placeholder");

@@ -162,11 +162,13 @@ export async function runCommitControlRegressions(host: HTMLElement) {
     root.unmount();
 
     // Changes with nowhere to push them can only be committed; so can a detached head's.
-    for (const nowhere of [{ upstream: undefined, pushRemote: undefined }, { branch: "HEAD", upstream: undefined }]) {
+    for (const nowhere of [{ upstream: undefined, pushRemote: undefined }, { branch: "HEAD", upstream: undefined }] as { branch?: string; upstream: undefined }[]) {
       root = await show({ ...base, ...nowhere });
       typeInto("[data-commit-fixture] textarea", "Stays here");
       await until(() => !menuButton("Commit 1 staged")?.disabled);
-      assert(menuButton("Commit and push")!.disabled && menuButton("Commit and push")!.title && gitStanding({ ...base, ...nowhere }) === undefined, "A branch that cannot be pushed offers a push, or does not say why not");
+      if (nowhere.branch) assert(menuButton("Commit and push")!.disabled && menuButton("Commit and push")!.title, "A detached head offers a push, or does not say why not");
+      else assert(!menuButton("Commit and push") && !menuButton("Push") && !menuButton("Pull request") && document.body.textContent!.includes("no remote to push to"), "A repository with no remote offers a push, or does not say why not");
+      assert(gitStanding({ ...base, ...nowhere }) === undefined, "A branch that cannot be pushed is said to need something");
       typeInto("[data-commit-fixture] textarea", "");
       root.unmount();
     }

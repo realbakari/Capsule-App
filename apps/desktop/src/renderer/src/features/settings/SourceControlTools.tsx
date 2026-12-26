@@ -55,7 +55,7 @@ export function SourceControlTools() {
           disabled={checking}
           onClick={() => setNonce((value) => value + 1)}
         >
-          {checking ? "Checking…" : "Re-check"}
+          {checking ? "Checking…" : "Check again"}
         </button>
       </div>
 

@@ -45,6 +45,7 @@ import {
   XIcon,
   WrenchIcon,
   GitBranchIcon,
+  ArrowLeftIcon,
 } from "./icons";
 
 type PullRequestTab = "summary" | "timeline" | "code";
@@ -319,7 +320,7 @@ export function GitPullRequestDetail({
     <section className="pr-detail">
       <div className="pr-detail-actions">
         <button className="ghost" type="button" onClick={onBack}>
-          ← Pull requests
+          <ArrowLeftIcon size={14} /> Pull requests
         </button>
         <div className="pr-action-button-group">
           <button className="pr-icon-btn" type="button" disabled={loading || commitLoading} title={error ? "Retry loading pull request" : "Refresh pull request"} aria-label={loading ? "Refreshing pull request" : error ? "Retry loading pull request" : "Refresh pull request"} onClick={() => {

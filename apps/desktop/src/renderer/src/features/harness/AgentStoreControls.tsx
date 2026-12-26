@@ -79,8 +79,8 @@ export function AgentStoreControls({ harnessId, name, inline = false }: { harnes
     case "offer":
       return act
         ? <div className="agent-store">
-          <button type="button" className={inline ? "chip" : "send"} onClick={() => void store.install(harnessId)}>Install</button>
-          <span className="agent-store-caption">v{row.version} {row.from}</span>
+          <button type="button" className={inline ? "chip" : "send"} title={`Version ${row.version}, ${row.from}`} onClick={() => void store.install(harnessId)}>Install</button>
+          {!inline && <span className="agent-store-caption">v{row.version} {row.from}</span>}
         </div>
         : <p className="agent-store-note">Capsule can install v{row.version} {row.from} on the computer running it.</p>;
     case "installed":

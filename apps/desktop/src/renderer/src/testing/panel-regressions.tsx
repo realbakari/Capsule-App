@@ -276,7 +276,7 @@ export async function runPanelRegressions(host: HTMLElement, base: Record<string
 
     const reviewApi = { ...(window.testWorkspace.api as object), listPullRequests: async () => ({ pullRequests: [] }), gitScopedDiff: async () => ({ patch: "" }) };
     const reviewBase = { ...window.testWorkspace, api: reviewApi, inspectorTab: "changes", projectId: "review-fixture",
-      git: { isRepo: true, branch: "main", dirty: true, files: [{ path: "app.ts", code: "M" }] } };
+      git: { isRepo: true, branch: "main", pushRemote: "origin", dirty: true, files: [{ path: "app.ts", code: "M" }] } };
     const reviewWrites = () => ["Stage app.ts", "Discard changes to app.ts"].filter((label) => document.querySelector(`[aria-label="${label}"]`))
       .concat(Array.from(document.querySelectorAll(".git-actions button, .review-commit-button")).map((button) => button.textContent ?? ""));
     window.testWorkspace = reviewBase;

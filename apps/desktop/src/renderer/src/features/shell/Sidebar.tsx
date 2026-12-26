@@ -65,6 +65,7 @@ import { ActionMenu } from "./ActionMenu";
 import { useImportSessions } from "../import/ImportSessions";
 import { MenuSelect } from "./MenuSelect";
 import { AddProjectPicker, type ProjectSourceId } from "./AddProjectPicker";
+import { CLONE_REPOSITORY_EVENT } from "../../lib/clone-request";
 import { CloneRepositoryDialog } from "./CloneRepositoryDialog";
 import { FirstRunHost } from "../onboarding/FirstRun";
 import { AgentUpdatesPill } from "../harness/AgentUpdatesPill";
@@ -170,6 +171,14 @@ function moveInList(event: ReactKeyboardEvent, list: HTMLElement) {
   event.preventDefault();
   if (next < 0) list.closest(".sidebar")?.querySelector<HTMLInputElement>("input[type='search']")?.focus();
   else rows[next]?.focus();
+}
+
+/** A list with nothing in it yet, and the way to put something there. */
+function NoConversations({ onNew }: { onNew?: () => void }) {
+  return <div className="sidebar-onboarding">
+    <p>No conversations yet</p>
+    {onNew && <button type="button" className="chip" onClick={onNew}><PlusIcon size={12} /> New conversation</button>}
+  </div>;
 }
 
 /** The rest of a cut list, with a dot when something in it is unread. */
@@ -333,14 +342,19 @@ export function Sidebar() {
     try { await api.reorderProjects(ordered); await refresh(); }
     catch (error) { setNotice(formatUserError(error)); }
   }
-  const [cloneOpen, setCloneOpen] = useState<"git-url" | "github">();
+  const [cloneOpen, setCloneOpen] = useState<{ source: "git-url" | "github"; address?: string }>();
+  useEffect(() => {
+    const show = (event: Event) => setCloneOpen({ source: "git-url", address: (event as CustomEvent<string | undefined>).detail });
+    window.addEventListener(CLONE_REPOSITORY_EVENT, show);
+    return () => window.removeEventListener(CLONE_REPOSITORY_EVENT, show);
+  }, []);
   const [addProjectOpen, setAddProjectOpen] = useState(false);
 
   /* One entry point, three ways in. */
-  function addProject(source: ProjectSourceId) {
+  function addProject(source: ProjectSourceId, address?: string) {
     setAddProjectOpen(false);
     if (source === "folder") void createProjectFromFolder();
-    else setCloneOpen(source);
+    else setCloneOpen({ source, address });
   }
 
   /* Folded projects and how far each one's list is opened outlast a relaunch, like the grouping. */
@@ -928,7 +942,7 @@ export function Sidebar() {
     ) : null;
     return (
       <SidebarThreadPreview key={session.id} id={previewId} title={session.title} detail={facts}
-        project={projectNames.get(session.projectId)} updatedAt={activity} disabled={sidebarCollapsed || Boolean(menu) || Boolean(editing)}>
+        project={projectNames.get(session.projectId)} updatedAt={activity} disabled={sidebarCollapsed || Boolean(menu) || Boolean(editing) || (waiting && !active)}>
       <div
         role="button"
         tabIndex={0}
@@ -1242,7 +1256,7 @@ export function Sidebar() {
       {isOpen && (
         <div className="session-list">
           {threads.length === 0 ? (
-            <div className="sidebar-empty">No conversations</div>
+            <div className="sidebar-empty">No conversations yet</div>
           ) : (
             <>
               {groups.pinned.length > 0 && <div className="session-label">Pinned</div>}
@@ -1485,7 +1499,7 @@ export function Sidebar() {
               {SHELF_GROUPS.has(group.id) ? <button type="button" className="show-more" aria-expanded={expanded} onClick={toggle}>{expanded ? "Hide" : `Show ${group.label.toLowerCase()}`}</button> : hidden > 0 || (expanded && group.threads.length > STATUS_THREAD_PREVIEW) ? <ShowMore label={hidden > 0 ? `Show ${hidden} more` : "Show fewer"} unread={unreadBeyond(group.threads, visible)} onClick={toggle} /> : null}
             </section>;
           })}
-          {ready && projects.length > 0 && statusGroups.length === 0 && !messagesMatch && <div className="sidebar-empty">{nothingFound ?? "No conversations"}</div>}
+          {ready && projects.length > 0 && statusGroups.length === 0 && !messagesMatch && (nothingFound ? <div className="sidebar-empty">{nothingFound}</div> : <NoConversations onNew={readOnlyPeer ? undefined : () => void createTask()} />)}
         </> : grouping === "recent" ? <section className="sidebar-recents" aria-label="Recent conversations">
           {/* The open thread stays listed past the cut, as it does under a project. */}
           {recentWaiting.length > 0 && <section className="sidebar-waiting" aria-label="Waiting on you">
@@ -1496,7 +1510,7 @@ export function Sidebar() {
           {foldComparisons([previewThreads(recentQuiet, recentLimit, sessionId)], bestOfN.groups, recentActive).map((entries) => entries.map((entry) => renderEntry(entry, "recent")))}
           {recentQuiet.length > recentLimit && <ShowMore label="Show more" unread={unreadBeyond(recentQuiet, previewThreads(recentQuiet, recentLimit, sessionId))} onClick={() => setRecentLimit((limit) => limit + 20)} />}
           {recentLimit > 20 && <button type="button" className="show-more" onClick={() => setRecentLimit(20)}>Show fewer</button>}
-          {ready && projects.length > 0 && recentThreads.length === 0 && !messagesMatch && <div className="sidebar-empty">{nothingFound ?? "No conversations"}</div>}
+          {ready && projects.length > 0 && recentThreads.length === 0 && !messagesMatch && (nothingFound ? <div className="sidebar-empty">{nothingFound}</div> : <NoConversations onNew={readOnlyPeer ? undefined : () => void createTask()} />)}
           {ready && <div className="sidebar-shelves">
             {([["snoozed", "Snoozed"], ["settled", "Settled"]] as const).map(([shelfId, label]) => {
               const shelved = recentThreads.filter((thread) => shelfOf(thread) === shelfId);
@@ -1536,7 +1550,7 @@ export function Sidebar() {
               }))} /> : null}
             </section>;
           })}
-          {ready && projects.length > 0 && tagGroups.length === 0 && !messagesMatch && <div className="sidebar-empty">{nothingFound ?? "No conversations"}</div>}
+          {ready && projects.length > 0 && tagGroups.length === 0 && !messagesMatch && (nothingFound ? <div className="sidebar-empty">{nothingFound}</div> : <NoConversations onNew={readOnlyPeer ? undefined : () => void createTask()} />)}
           {ready && tagGroups.length > 0 && tagGroups.every((group) => !group.tag) && !searching && <div className="sidebar-empty">No tags yet. Add one from a conversation’s menu.</div>}
         </> : filteredProjects.map((item) => renderProject(item))}
         {searching && messageSearch.active && (messageHits.length > 0 || messageSearch.error) ? (
@@ -1638,7 +1652,7 @@ export function Sidebar() {
         <AddProjectPicker onPick={addProject} onClose={() => setAddProjectOpen(false)} />
       ) : null}
       {cloneOpen ? (
-        <CloneRepositoryDialog source={cloneOpen} onClose={() => setCloneOpen(undefined)} />
+        <CloneRepositoryDialog source={cloneOpen.source} address={cloneOpen.address} onClose={() => setCloneOpen(undefined)} />
       ) : null}
       <span className="sr-only" role="status">{pickedThreads.length ? `${pickedThreads.length} conversations selected` : highlightSpoken || nothingFound}</span>
       <FirstRunHost />

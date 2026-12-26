@@ -12,6 +12,7 @@ import { Troubleshooting } from "./Troubleshooting";
 import { VoiceSettings } from "./VoiceSettings";
 import { RuntimeModeRow } from "./RuntimeModeRow";
 import { useRevealSetting } from "./reveal";
+import { ProjectMark } from "../shell/ProjectMark";
 import { InstalledAgents } from "../harness/InstalledAgents";
 import { SourceControlTools } from "./SourceControlTools";
 import { WorktreeStorage } from "./WorktreeStorage";
@@ -51,6 +52,7 @@ import { ChartIcon, CpuIcon, FileIcon, FolderIcon, GitBranchIcon, GridIcon, Hist
 import { formatProjectRoot } from "../../lib/paths";
 import { copyAnchor, type MenuAnchor } from "../../lib/action-menu";
 import { formatUserError } from "../../lib/errors";
+import { revealLabel } from "../shell/file-row-actions";
 import { useToasts } from "../../lib/toasts";
 import { modifiedKeys } from "../../lib/config-view";
 import { dictationUnavailableReason } from "../../lib/dictation";
@@ -237,6 +239,7 @@ export function SettingsView() {
   const voice = dictationUnavailableReason(api) ? "Unavailable here" : dictationKeys ? `Dictate with ${dictationKeys}` : "Dictate from the composer";
   const styleName = config?.styles?.styles.find((style) => style.id === config.styles.selected)?.name ?? "Standard";
 
+  const inboxFolder = settings?.projectlessFolder || `${window.capsule.homeDir}/Documents/Capsule`;
   return (
     <SettingSourceContext.Provider value={sources}>
     <section className="panel">
@@ -431,73 +434,37 @@ export function SettingsView() {
                 <h3>Inbox</h3>
                 <SettingRow
                   label="Inbox folder" setting="projectlessFolder"
-                  hint="Where conversations outside a project run. Each one gets a dated subfolder."
+                  hint={<>Conversations outside a project run in <code>{formatProjectRoot(inboxFolder, { home: window.capsule.homeDir })}</code>. Each one gets a dated subfolder.</>}
                 >
-                  <div className="setting-stack">
-                    <div className="mono setting-path">
-                      {formatProjectRoot(settings.projectlessFolder, {
-                        home: window.capsule.homeDir,
-                        fallback: `${window.capsule.homeDir}/Documents/Capsule`,
-                      })}
-                    </div>
-                    <div className="actions" style={{ marginTop: 0 }}>
-                      <button
-                        className="ghost"
-                        type="button"
-                        onClick={() => {
-                          void attempt(async () => {
-                            const directory = await api.pickDirectory();
-                            if (directory) await save({ projectlessFolder: directory });
-                          });
-                        }}
-                      >
-                        Choose folder
-                      </button>
-                      <button
-                        className="ghost"
-                        type="button"
-                        onClick={() =>
-                          void attempt(() => api.openPath(
-                            settings.projectlessFolder ||
-                              `${window.capsule.homeDir}/Documents/Capsule`,
-                          ))
-                        }
-                      >
-                        Show in folder
-                      </button>
-                      {settings.projectlessFolder && (
-                        <button
-                          className="ghost"
-                          type="button"
-                          onClick={() => void patch({ projectlessFolder: "" })}
-                        >
-                          Use default
-                        </button>
-                      )}
-                    </div>
-                  </div>
+                  <button className="ghost" type="button" onClick={() => {
+                    void attempt(async () => {
+                      const directory = await api.pickDirectory();
+                      if (directory) await save({ projectlessFolder: directory });
+                    });
+                  }}>Choose folder</button>
+                  <button className="ghost" type="button" onClick={() => void attempt(() => api.openPath(inboxFolder))}>{revealLabel(window.capsule.platform)}</button>
+                  {settings.projectlessFolder && <button className="ghost" type="button" onClick={() => void patch({ projectlessFolder: "" })}>Use default</button>}
                 </SettingRow>
               </div>
               <div className="card">
                 <h3>Your projects</h3>
                 <p className="muted">
-                  Deleting a project removes its conversations from Capsule, not its folder.
-                  Extra folders stay readable, while Git and new conversations use the first.
+                  Open one for its name, icon, folders and agent. Deleting it removes its conversations from Capsule, not its folder.
                 </p>
                 {/* The Inbox has its own card above; its folder is set there and it cannot be deleted. */}
                 {projects.filter((item) => item.name !== "Inbox").map((item) => (
                   <div className="setting project-settings-row" key={item.id}>
                     <span className="project-settings-icon" aria-hidden>
-                      {item.iconDataUrl ? <img src={item.iconDataUrl} alt="" /> : item.name.slice(0, 1).toUpperCase()}
+                      <ProjectMark name={item.name} image={item.iconDataUrl} />
                     </span>
                     <div className="setting-copy">
                       <button
                         type="button"
                         className="project-settings-name"
-                        title={`Open ${item.name}`}
+                        title={`Settings for ${item.name}`}
                         onClick={() => {
                           setProjectId(item.id);
-                          setView("chat");
+                          setView("project");
                         }}
                       >
                         {item.name}
@@ -508,37 +475,6 @@ export function SettingsView() {
                       </p>
                     </div>
                     <div className="setting-control">
-                      <button className="ghost" type="button" aria-label={`Choose a folder for ${item.name}`} onClick={() => void pickProjectDirectory(item.id)}>
-                        Choose folder
-                      </button>
-                      <button
-                        className="ghost"
-                        type="button"
-                        aria-label={`Choose an icon for ${item.name}`}
-                        onClick={() => {
-                          void attempt(async () => {
-                            const paths = (await api.pickFiles()) as string[] | undefined;
-                            const iconPath = paths?.[0];
-                            if (!iconPath) return;
-                            await api.updateProject(item.id, { iconPath });
-                            await refresh();
-                          });
-                        }}
-                      >
-                        Choose icon
-                      </button>
-                      {item.iconPath ? (
-                        <button
-                          className="ghost"
-                          type="button"
-                          title="Go back to the icon Capsule finds in the project"
-                          onClick={() => {
-                            void attempt(async () => { await api.updateProject(item.id, { iconPath: null }); await refresh(); });
-                          }}
-                        >
-                          Automatic icon
-                        </button>
-                      ) : null}
                       <button className="ghost" type="button" aria-label={`Delete ${item.name}`} onClick={() => deleteProject(item.id)}>
                         Delete…
                       </button>

@@ -178,7 +178,7 @@ function NotificationTest() {
   if (!window.capsule.isDesktop) return null;
   return (
     <SettingRow
-      label="Test"
+      label="Test notification"
       hint={sent === undefined ? "Send one desktop notification to check that they reach you." : sent
         ? "Sent. If nothing appeared, notifications for Capsule are off in your system settings, or a Focus mode is hiding them." : "Notifications are not available on this computer."}
     >
@@ -190,6 +190,14 @@ function NotificationTest() {
   );
 }
 
+/** What the chosen option does. The menu names the others. */
+const PRESET_HINTS: Record<NotificationPreset | "custom", string> = {
+  everything: "Finished turns, approvals and long commands, while Capsule is in the background.",
+  needed: "Only when an agent is waiting on you.",
+  app: "Nothing outside the window.",
+  custom: "Your own mix, set under Advanced.",
+};
+
 export function NotificationsCard({ settings, onPatch }: SectionProps) {
   const preset = notificationPreset(settings);
   return (
@@ -197,7 +205,7 @@ export function NotificationsCard({ settings, onPatch }: SectionProps) {
       <h3>Notifications</h3>
       <SettingRow
         label="Notify me"
-        hint="What reaches you while Capsule is in the background. Everything covers finished turns, approvals and long commands. When I'm needed covers only an agent waiting on you. Only in the app shows nothing outside the window."
+        hint={PRESET_HINTS[preset]}
       >
         <select
           className="field-select"
@@ -413,7 +421,7 @@ export function GitCard({ settings, onPatch }: SectionProps) {
   const automations = [
     settings.prWatchAndFix && "Watch and fix",
     settings.prAutoMerge && "Auto-merge",
-    settings.autoSettleMerged && "Settle merged",
+    settings.autoSettleMerged && "Settle after merge",
     settings.prWatchUntilMerged && "Watch until merged",
   ].filter(Boolean);
   return (

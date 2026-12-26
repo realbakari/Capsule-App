@@ -48,7 +48,7 @@
 .run-on-agent-name { min-width: 0; }
 
 /* --- Compare surface --- */
-.compare-pane { display: flex; flex-direction: column; gap: 0.75rem; padding: 0.75rem; min-width: 0; overflow-x: hidden; font-size: var(--text-ui); }
+.compare-pane { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; overflow-x: hidden; font-size: var(--text-ui); }
 .compare-empty { align-items: flex-start; color: var(--text-muted); }
 .compare-empty p { margin: 0; line-height: 1.5; }
 .compare-empty > svg { color: var(--red); }

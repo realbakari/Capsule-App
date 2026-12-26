@@ -165,11 +165,12 @@ async function panelBar(root: Root) {
       assert(toggled === 1, "the panel button did not toggle the panel");
     },
     "Details has one way to each thing": async () => {
-      await render();
+      await render({ session: { id: "s", projectId: "p", title: "Closed", state: "active", harnessState: "closed", openclawSessionKey: "direct:acp:fixture" } });
       query<HTMLButtonElement>('[aria-label="Conversation details"]')!.click();
       const details = await until(() => query(".session-details"), "details");
       await settle();
       assert(!button(details, "Review"), "a Review button repeats the bar's");
+      assert(details.textContent?.includes("Runs on this computer"), "a closed conversation no longer says where it ran");
       const counts = details.querySelector<HTMLButtonElement>(".session-details-changes-row button");
       assert(/Changes/.test(counts?.textContent ?? "") && /3/.test(counts?.textContent ?? "") && /2/.test(counts?.textContent ?? ""), `the Changes row does not say what changed: ${counts?.textContent}`);
       assert(!details.textContent?.includes("Background tasks") && !details.textContent?.includes("Nothing running"), "an empty section says nothing is running");
@@ -252,7 +253,7 @@ async function panel(root: Root) {
       const positions = order.filter(Boolean) as HTMLElement[];
       for (let index = 1; index < positions.length; index++) assert(positions[index - 1]!.compareDocumentPosition(positions[index]!) & Node.DOCUMENT_POSITION_FOLLOWING, `block ${index} of Review is out of order`);
       const fold = query<HTMLDetailsElement>(".review-files-fold")!;
-      assert(!fold.open && fold.querySelector("summary")?.textContent === "Changed files (2)", `the file list is open or unnamed: ${fold.querySelector("summary")?.textContent}`);
+      assert(!fold.open && fold.querySelector("summary")?.textContent === "Changed files", `the file list is open or unnamed: ${fold.querySelector("summary")?.textContent}`);
       const stage = diff.querySelector<HTMLButtonElement>('[aria-label="Stage a.ts"]'), discard = diff.querySelector<HTMLButtonElement>('[aria-label="Discard changes to a.ts"]');
       assert(stage && discard, "a diff header lost Stage or Discard");
       stage.click(); discard.click();
@@ -503,18 +504,19 @@ async function finding(root: Root) {
       assert(item("src/a.ts").querySelector(".panel-git-badge")?.textContent === "M", "a changed file lost its letter");
       assert(!item("src").querySelector(".panel-git-badge") && item("src").querySelector(".panel-git-dot"), "a folder still borrows a file's letter");
     },
-    "Agents lists delegated work first": async () => {
+    "Subagents shows what was handed over, turn by turn": async () => {
+      let shown = "";
       const run = { id: "r1", sessionId: "open", projectId: "p", agentId: "codex", status: "running", prompt: "Review it", createdAt: at };
       const old = { ...run, id: "r0", status: "completed", prompt: "Earlier" };
-      window.testWorkspace = bar({ runs: [run, old], events: [], agents: [], harnesses: [], stoppingRunIds: [], setView: () => {} }, { listRunEventPage: async () => ({ hasMore: false, events: [{ id: "e", runId: "r0", sessionId: "open", type: "tool", data: { toolCallId: "c", status: "completed", delegation: { title: "Read the tests", role: "reviewer" } } }] }) });
+      window.testWorkspace = bar({ runs: [run, old], events: [], agents: [], harnesses: [], stoppingRunIds: [], messages: [{ id: "m0", runId: "r0", sessionId: "open", role: "user", content: "Earlier", createdAt: at }], showMessage: (id: string) => { shown = id; }, setView: () => {} }, { listRunEventPage: async () => ({ hasMore: false, events: [{ id: "e", timestamp: at, runId: "r0", sessionId: "open", type: "tool", data: { toolCallId: "c", status: "completed", delegation: { title: "Read the tests", role: "reviewer" } } }] }) });
       root.render(null); await settle(); root.render(<ThreadAgents />); await settle();
       assert(!query('[aria-label="Primary agent"]') && !document.body.textContent?.includes("Delegated tasks"), "the panel repeats the turn, or heads an empty list");
-      assert(document.body.textContent?.includes("No subagents in this turn"), "an empty turn says nothing");
-      const select = query<HTMLSelectElement>('[aria-label="Agent activity turn"]')!;
-      select.value = "r0"; select.dispatchEvent(new Event("change", { bubbles: true }));
-      const task = await until(() => query('[aria-label="Delegated task"]'), "the earlier turn's task");
-      const primary = query('[aria-label="Primary agent"]');
-      assert(primary && task.compareDocumentPosition(primary) & Node.DOCUMENT_POSITION_FOLLOWING, "an earlier turn does not say which agent ran it, after its tasks");
+      assert(!query("select") && !query("footer"), "an empty panel offers a turn to pick, or a stray button");
+      await until(() => query('[aria-label="Delegated task"]'), "the earlier turn's task, found without being asked");
+      const turn = query('.subagent-turn')!;
+      assert(turn.querySelector("header")?.textContent?.includes("Earlier"), "a task does not say which turn it belongs to");
+      turn.querySelector<HTMLButtonElement>("header button")!.click();
+      assert(shown === "m0", "the turn's name does not go to it in the conversation");
     },
   };
 }

@@ -751,8 +751,10 @@ Installed agents are the first section of Settings, Agents
   component drawn twice would otherwise sign in twice. It carries
   `data-keyboard-passthrough`, so Tab and Escape reach the program.
 - Capsule never reads or stores an agent's credentials.
-- The Agents panel lists only tasks the agent reported, up to 100. A value that was not
-  reported is left out. "Started in the background" does not mean finished.
+- The Subagents panel lists only tasks the agent reported, up to 100 a turn, grouped by
+  the turn that started them. Turns without any are left out. It reads the last ten
+  earlier turns by itself, and further back when asked. A value that was not reported is
+  left out. "Started in the background" does not mean finished.
 
 ## Skills and customization
 

@@ -110,28 +110,24 @@ export async function runWorkspaceExtensionRegressions(host: HTMLElement, base: 
 
     const latest = { id: "latest", sessionId: "history-thread", projectId: "history-project", status: "completed", agentId: "codex", prompt: "Latest" } as Run;
     const old = { ...latest, id: "old", prompt: "Earlier review" };
-    let read = 0, resolveOld!: (value: unknown) => void;
-    const historyBase = { ...base, projectId: latest.projectId, session: { id: latest.sessionId }, activeRun: undefined,
-      runs: [latest, old], events: [], api: { listRunEventPage: async () => { read++; return new Promise((resolve) => { resolveOld = resolve; }); } } };
+    let read = 0;
+    const child = (id: string, title: string) => ({ id, runId: old.id, sessionId: old.sessionId, type: "tool", timestamp: "2026-05-01T10:00:00.000Z", data: { toolCallId: id, status: "in_progress", delegation: { title, role: "reviewer" } } });
+    const historyBase = { ...base, projectId: latest.projectId, session: { id: latest.sessionId }, activeRun: undefined, messages: [], showMessage: () => {},
+      runs: [latest, old], events: [], api: { listRunEventPage: async () => { read++; return { hasMore: true, events: read === 1 ? [child("child", "Recorded review")] : [] }; } } };
     window.testWorkspace = historyBase;
     root.render(<ThreadAgents />);
-    await until(() => document.querySelector('[aria-label="Agent activity turn"]'));
-    assert(read === 0, "Collapsed history triggered an eager scan");
-    changeSelect('[aria-label="Agent activity turn"]', "old");
-    await until(() => read === 1 && document.body.textContent?.includes("Loading activity"));
-    resolveOld({ hasMore: true, events: [{ id: "delegation", runId: old.id, sessionId: old.sessionId, type: "tool", data: {
-      toolCallId: "child", status: "in_progress", delegation: { title: "Recorded review", role: "reviewer" },
-    } }] });
     await until(() => document.querySelector('[aria-label="Delegated task"]')?.textContent?.includes("Recorded review"));
-    assert(document.body.textContent?.includes("Last reported") && document.body.textContent?.includes("partial task list"), "Historical child status or retention was overstated");
-    changeSelect('[aria-label="Agent activity turn"]', "latest");
-    await until(() => !document.querySelector('[aria-label="Delegated task"]'));
-    changeSelect('[aria-label="Agent activity turn"]', "old");
-    await until(() => read === 2);
+    assert(read === 5, `A long turn was read ${read} pages deep, not a bounded 5`);
+    assert(document.body.textContent?.includes("Last reported") && document.body.textContent?.includes("Some of its subagents may be missing"), "Historical child status or retention was overstated");
+    // A read that ends after the person has moved on belongs to the conversation it was for.
+    let finish!: (value: unknown) => void;
+    window.testWorkspace = { ...historyBase, session: { id: "history-thread-2" }, runs: [latest, old].map((run) => ({ ...run, sessionId: "history-thread-2" })), api: { listRunEventPage: () => new Promise((resolve) => { finish = resolve; }) } };
+    root.render(<ThreadAgents />);
+    await until(() => document.body.textContent?.includes("Looking through this conversation") && finish);
     window.testWorkspace = { ...historyBase, session: { id: "another-thread" } };
     root.render(<ThreadAgents />);
-    await until(() => !document.querySelector('[aria-label="Agent activity turn"]'));
-    resolveOld({ hasMore: false, events: [{ id: "foreign", runId: old.id, type: "tool", data: { toolCallId: "foreign", delegation: { title: "Stale child" } } }] });
+    await until(() => !document.querySelector('[aria-label="Delegated task"]'));
+    finish({ hasMore: false, events: [child("foreign", "Stale child")] });
     await new Promise((resolve) => setTimeout(resolve, 20));
     assert(!document.body.textContent?.includes("Stale child"), "Historical completion crossed threads");
 

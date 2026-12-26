@@ -27,19 +27,28 @@
 .review-files-fold > summary:hover { background: var(--bg-hover); color: var(--text); }
 .review-files-fold > summary:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); }
 .review-files-fold[open] { margin-bottom: 0.5rem; }
+/* Nothing to show, said once in the middle of the space the panel has. */
+.panel-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.375rem; max-width: 19rem; margin: auto; padding: 2.5rem 1rem; color: var(--text-muted); font-size: var(--text-xs); line-height: 1.5; text-align: center; text-wrap: balance; overflow-wrap: anywhere; }
+.panel-empty > svg { margin-bottom: 0.375rem; color: var(--text-faint); }
+.panel-empty > p { margin: 0; color: var(--text); font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.panel-empty > button { margin-top: 0.625rem; }
+/* The foot rests on the panel's end even when there is little above it. */
+.panel-tool-pane:has(> .review-foot) { display: flex; flex-direction: column; }
+.panel-tool-pane:has(> .review-foot) > * { flex-shrink: 0; }
 .review-foot {
   position: sticky;
   /* Past the pane's padding, so no code shows under it. */
   bottom: -0.85rem;
   z-index: var(--z-sticky);
-  margin: 0.85rem -0.85rem -0.85rem;
+  margin: auto -0.85rem -0.85rem;
   padding: 0.65rem 0.85rem;
   border-top: 1px solid var(--border-color);
   background: var(--bg);
 }
 .review-foot .commit-form { margin-top: 0; }
 .review-foot .panel-review-header { margin: 0.5rem 0 0; }
-.review-foot > .panel-review-header:first-child { margin-top: 0; }
+.review-foot .panel-review-header:first-child { margin-top: 0; }
+.review-foot .git-actions { margin-top: 0; }
 /* A focused control never comes to rest under the pinned foot. */
 .panel-tool-pane:has(> .review-foot) { scroll-padding-bottom: 8rem; }
 

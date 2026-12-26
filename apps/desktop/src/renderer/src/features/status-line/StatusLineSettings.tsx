@@ -111,7 +111,6 @@ export function StatusLineSettings() {
       {failure && <p className="commands-card-error" role="alert">{failure}</p>}
       {fromProject && <p className="muted">This project's settings file{projectSource ? <> (<code>{projectSource.path.split("/").slice(-2).join("/")}</code>)</> : null} sets the status line here. Change it there, or open another project to change your own.</p>}
       {!fromProject && fromPlugin && <p className="muted">A plugin sets this status line. Changing it here replaces the plugin's with your own.</p>}
-      <h4 className="commands-card-subhead">Items</h4>
       <ul className="status-line-items" aria-label="Status line items">
         {order.map((item) => {
           const on = items.includes(item);
