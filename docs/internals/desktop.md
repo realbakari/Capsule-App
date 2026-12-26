@@ -3973,9 +3973,9 @@ conversation. The home screen is unchanged.
 
 - **Data.** A card is a `Session`. A draft carries `pendingStart` (prompt,
   `dependsOn`, `autoStart`, `createdAt`, and `error` when a start was refused
-  before a turn was recorded). `doneAt` is set only by the person's **Mark
-  done** and cleared by **Reopen**. Both persist on the sessions table
-  (migration 20) and are written only by `updateSessionBoard`, so a turn
+  before a turn was recorded). `doneAt` is set by the person's **Mark
+  done** or **Settle** and cleared by **Reopen**, **Return to active** or a new turn. Both persist on the sessions table
+  (migration 20) and are written only by `updateSessionBoard` and `updateSessionTriage`, so a turn
   updating its thread from an older copy cannot undo a done mark.
 - **Columns.** `groupBoardCards` / `boardCardState` in `@capsule/shared/board`
   derive Draft, Queued, Running, Needs you, Review and Done from the thread and
@@ -3986,7 +3986,7 @@ conversation. The home screen is unchanged.
   no `pendingStart` are left out.
 - **Chaining.** `BoardService` in core starts every draft whose `autoStart` is
   on and whose prerequisites all have `doneAt`. It runs on engine start
-  (restart recovery), after Mark done, and after create, link and edit. A run
+  (restart recovery), after Mark done or Settle, and after create, link and edit. A run
   ending never triggers it. The pending prompt is cleared before the send, which
   goes through `sendMessage` exactly as the composer does, so the thread's
   harness, route, model and workspace mode apply. A refusal before a turn was
@@ -4439,7 +4439,11 @@ bumps `updated_at`, so reading a thread does not reorder the sidebar.
   turn whose reply arrived after the mark that was current when the thread was
   opened. The mark is read once per opening so the line does not move while you
   read. No rule when the first turn is already new.
-- **Settle** means done but close at hand; archive still means gone. Settled
+- **Settle** means done but close at hand; archive still means gone. It is the
+  board's Done: `settle` also sets `doneAt` (not on a draft or a thread at work) and
+  starts cards waiting on it; `unsettle`, `snooze` and a new turn clear both.
+  Migration 144 joined the two, leaving a settled thread that a card waits on
+  as it was, so an update never starts an agent. Settled
   threads fold into a Settled shelf at the end of their project (or the Settled
   group in status view). **Snooze** hides a thread until a time: presets (Later
   today, This evening, Tomorrow 9:00, Next week Monday 9:00, dropped when less

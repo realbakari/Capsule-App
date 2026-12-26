@@ -329,10 +329,10 @@ export class CapsuleRepositories {
    * their thread from objects read seconds earlier; if those writes carried
    * these columns, a turn finishing could undo a card marked done meanwhile.
    */
-  updateSessionBoard(session: Pick<Session, "id" | "pendingStart" | "doneAt" | "updatedAt">): void {
+  updateSessionBoard(session: Pick<Session, "id" | "pendingStart" | "doneAt" | "settledAt" | "snoozedUntil" | "updatedAt">): void {
     this.db.sqlite
-      .prepare("UPDATE sessions SET pending_start = ?, done_at = ?, updated_at = ? WHERE id = ?")
-      .run(session.pendingStart ? JSON.stringify(session.pendingStart) : null, session.doneAt ?? null, session.updatedAt, session.id);
+      .prepare("UPDATE sessions SET pending_start = ?, done_at = ?, settled_at = ?, snoozed_until = ?, updated_at = ? WHERE id = ?")
+      .run(session.pendingStart ? JSON.stringify(session.pendingStart) : null, session.doneAt ?? null, session.settledAt ?? null, session.snoozedUntil ?? null, session.updatedAt, session.id);
   }
 
   /** Written on its own: a turn finishing must not put back a reading it loaded earlier. */
@@ -512,10 +512,10 @@ export class CapsuleRepositories {
    * Triage is the person's bookkeeping, written apart from the row so that
    * reading a thread never bumps `updated_at` and reorders the sidebar.
    */
-  updateSessionTriage(session: Pick<Session, "id" | "lastViewedAt" | "settledAt" | "snoozedUntil">): void {
+  updateSessionTriage(session: Pick<Session, "id" | "lastViewedAt" | "settledAt" | "snoozedUntil" | "doneAt">): void {
     this.db.sqlite
-      .prepare("UPDATE sessions SET last_viewed_at = ?, settled_at = ?, snoozed_until = ? WHERE id = ?")
-      .run(session.lastViewedAt ?? null, session.settledAt ?? null, session.snoozedUntil ?? null, session.id);
+      .prepare("UPDATE sessions SET last_viewed_at = ?, settled_at = ?, snoozed_until = ?, done_at = ? WHERE id = ?")
+      .run(session.lastViewedAt ?? null, session.settledAt ?? null, session.snoozedUntil ?? null, session.doneAt ?? null, session.id);
   }
 
   /** Places projects in this order; ones not named keep no position and list first. */

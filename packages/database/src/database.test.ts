@@ -512,7 +512,7 @@ describe("the copy kept before an update changes the file", () => {
     const db = new CapsuleDatabase(file);
     expect(existsSync(`${file}.before-update`)).toBe(false);
     db.sqlite.exec("CREATE TABLE marker (word TEXT); INSERT INTO marker VALUES ('before')");
-    db.sqlite.prepare("DELETE FROM schema_migrations WHERE version = 143").run();
+    db.sqlite.prepare("DELETE FROM schema_migrations WHERE version = 144").run();
     db.close();
     return file;
   };
@@ -525,7 +525,7 @@ describe("the copy kept before an update changes the file", () => {
     db.close();
     const kept = new Database(copy, { readonly: true });
     expect(kept.prepare("SELECT word FROM marker").get()).toEqual({ word: "before" });
-    expect(kept.prepare("SELECT max(version) AS version FROM schema_migrations").get()).toEqual({ version: 142 });
+    expect(kept.prepare("SELECT max(version) AS version FROM schema_migrations").get()).toEqual({ version: 143 });
     kept.close();
     expect(existsSync(`${copy}.part`)).toBe(false);
 
@@ -575,4 +575,30 @@ it("gives back the space deleted conversations left, and keeps what remains", ()
   expect(before.database - after.database).toBeGreaterThan(1_500_000);
   expect(db.sqlite.prepare("SELECT body FROM filler").all()).toEqual([{ body: "kept" }]);
   db.close();
+});
+
+it("makes Settled and Done one state on update, without releasing a card that waits", () => {
+  const file = path.join(mkdtempSync(path.join(tmpdir(), "capsule-db-done-")), "capsule.sqlite");
+  const db = new CapsuleDatabase(file);
+  const repos = new CapsuleRepositories(db);
+  repos.insertWorkspace({ id: "w", name: "Local", createdAt: "2026-10-01T00:00:00.000Z", updatedAt: "2026-10-01T00:00:00.000Z" });
+  const at = "2026-10-01T00:00:00.000Z";
+  repos.insertProject({ id: "p", workspaceId: "w", name: "P", defaultMode: "chat", defaultAgentId: "general", defaultSkillIds: [], createdAt: at, updatedAt: at } as Parameters<CapsuleRepositories["insertProject"]>[0]);
+  const thread = (id: string, patch: object = {}) => {
+    const session = { id, workspaceId: "w", projectId: "p", title: id, agentId: "general", mode: "chat", state: "active", createdAt: at, updatedAt: at, ...patch } as Parameters<CapsuleRepositories["insertSession"]>[0];
+    repos.insertSession(session);
+    return session;
+  };
+  for (const id of ["done", "settled", "awaited"]) thread(id);
+  thread("next", { pendingStart: { prompt: "Go", dependsOn: ["awaited"], autoStart: true, createdAt: at } });
+  db.sqlite.prepare("UPDATE sessions SET done_at = ? WHERE id = 'done'").run(at);
+  db.sqlite.prepare("UPDATE sessions SET settled_at = ? WHERE id IN ('settled', 'awaited')").run(at);
+  db.sqlite.prepare("DELETE FROM schema_migrations WHERE version = 144").run();
+  db.close();
+  const after = new CapsuleDatabase(file);
+  const rows = after.sqlite.prepare("SELECT id, settled_at IS NOT NULL AS settled, done_at IS NOT NULL AS done FROM sessions ORDER BY id").all();
+  expect(rows).toEqual([
+    { id: "awaited", settled: 1, done: 0 }, { id: "done", settled: 1, done: 1 }, { id: "next", settled: 0, done: 0 }, { id: "settled", settled: 1, done: 1 },
+  ]);
+  after.close();
 });

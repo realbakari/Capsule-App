@@ -557,6 +557,8 @@ export class CapsuleEngine {
     listSessions: () => this.repos.listSessions(),
     latestRun: (sessionId) => this.repos.listRuns(sessionId).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0],
     write: (session) => this.repos.updateSessionTriage(session),
+    isBusy: (sessionId) => this.admittingSessions.has(sessionId) || this.repos.listRuns(sessionId).some((run) => ACTIVE_RUN_STATUSES.has(run.status)),
+    completed: () => this.board.startReady(),
     changed: () => this.events.emit("state", { command: "sessions-updated" }),
     woke: (session) => this.events.emit("session-woke", session),
   });

@@ -20,6 +20,10 @@ visit** shows where you left off.
 still needs you. It comes back by itself as soon as its agent starts a new turn,
 or choose **Return to active**.
 
+On the [board](board.md) a settled conversation is in **Done**, and a card you
+mark done is settled here. Cards set to start on their own when it is done
+start then.
+
 Hover a conversation in the sidebar for a one-click **Settle** in place of its
 age. A settled conversation offers **Return to active** there instead, and a
 snoozed one **Wake now**. A conversation that is working or waiting for your
@@ -155,7 +159,7 @@ back there. `F6` moves between the sidebar, the conversation, the message box
 and the side panel, and any notification on screen, which waits while you are on it.
 
 When Capsule is watching a pull request for a conversation and the pull request
-merges, that conversation is settled for you. Turn this off in Settings › Source
+merges, that conversation is settled for you, and is Done on the board. Turn this off in Settings › Source
 control › Pull requests › Advanced › **Settle merged conversations**.
 
 ## Arranging projects

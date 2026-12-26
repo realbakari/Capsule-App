@@ -19,7 +19,8 @@ conversation.
   if it wrote something first), or the
   card is waiting on a card whose turn failed or was stopped.
 - **Review** — the agent finished. The card stays here until you mark it done.
-- **Done** — you marked it done.
+- **Done** — you marked it done, or settled the conversation. They are the same:
+  a card marked done is settled in the sidebar too.
 
 A card shows its agent, its branch when it has its own worktree, the latest
 thing the agent did, and how long it has been running or since it last changed.
@@ -54,13 +55,14 @@ that off or on again.
 A chained card starts on its own only when every card it waits for has been
 **marked done** by you. An agent finishing its turn is not enough: the card
 before goes to Review, and the next one waits until you have looked at the
-work and pressed **Mark done**. Turn off **Start on its own** when you make
+work and pressed **Mark done**, or settled its conversation. Turn off **Start on its own** when you make
 the card to keep it for starting by hand instead.
 
 If a card it waits for fails or is stopped, the waiting card moves to Needs
 you and says **Blocked by …**. Fix the earlier card and mark it done, or press
 **Start anyway**. **Reopen** moves a done card back to Review; cards that
-already started because of it keep going.
+already started because of it keep going. A new message in a done conversation reopens
+it too.
 
 Chains keep working with the window closed, and a card that was ready to start
 when Capsule quit starts the next time it opens. A card that could not be sent

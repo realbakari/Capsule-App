@@ -96,4 +96,49 @@ describe("thread triage", () => {
       expect(isThreadUnread(reread(engine, session.id), latest(engine, session.id))).toBe(true);
     });
   });
+
+  it("settles and finishes a conversation as one thing, from either place", async () => {
+    await withEngine(async (engine, session) => {
+      const { run } = await engine.sendMessage({ sessionId: session.id, content: "hello", agentId: "general", mode: "chat" });
+      await finished(engine, run.id);
+      const both = () => { const { settledAt, doneAt } = reread(engine, session.id); return [Boolean(settledAt), Boolean(doneAt)]; };
+
+      engine.triageSession(session.id, { kind: "settle" });
+      expect(both()).toEqual([true, true]);
+      await engine.updateBoardCard(session.id, { type: "reopen" });
+      expect(both()).toEqual([false, false]);
+      await engine.updateBoardCard(session.id, { type: "done" });
+      expect(both()).toEqual([true, true]);
+      engine.triageSession(session.id, { kind: "unsettle" });
+      expect(both()).toEqual([false, false]);
+
+      // Snoozing something finished means it is not finished.
+      await engine.updateBoardCard(session.id, { type: "done" });
+      engine.triageSession(session.id, { kind: "snooze", until: new Date(Date.now() + 3_600_000).toISOString() });
+      expect(both()).toEqual([false, false]);
+      await engine.updateBoardCard(session.id, { type: "done" });
+      expect(reread(engine, session.id).snoozedUntil).toBeUndefined();
+      // New work reopens both.
+      const again = await engine.sendMessage({ sessionId: session.id, content: "more", agentId: "general", mode: "chat" });
+      expect(both()).toEqual([false, false]);
+      await finished(engine, again.run.id);
+    });
+  });
+
+  it("starts a card waiting on a conversation once that is settled, and never finishes a draft", async () => {
+    await withEngine(async (engine, session) => {
+      const { run } = await engine.sendMessage({ sessionId: session.id, content: "hello", agentId: "general", mode: "chat" });
+      await finished(engine, run.id);
+      const next = await engine.createBoardCard({ projectId: session.projectId, title: "Next", prompt: "Carry on", dependsOn: [session.id], autoStart: true });
+      const draft = await engine.createBoardCard({ projectId: session.projectId, title: "Idea", prompt: "Someday", dependsOn: [], autoStart: false });
+      engine.triageSession(draft.id, { kind: "settle" });
+      expect(reread(engine, draft.id)).toMatchObject({ settledAt: expect.any(String), pendingStart: expect.anything() });
+      expect(reread(engine, draft.id).doneAt).toBeUndefined();
+      expect(engine.listRuns(next.id)).toHaveLength(0);
+
+      engine.triageSession(session.id, { kind: "settle" });
+      await expect.poll(() => engine.listRuns(next.id).length, { timeout: 5000 }).toBe(1);
+      await finished(engine, latest(engine, next.id)!.id);
+    });
+  });
 });

@@ -30,7 +30,7 @@ export interface BoardHost {
   getSession(id: string): Session | undefined;
   listSessions(): Session[];
   /** Writes only the card's own fields, never the rest of the thread. */
-  saveCard(session: Pick<Session, "id" | "pendingStart" | "doneAt" | "updatedAt">): void;
+  saveCard(session: Pick<Session, "id" | "pendingStart" | "doneAt" | "settledAt" | "snoozedUntil" | "updatedAt">): void;
   latestRuns(): ReadonlyMap<string, BoardRun>;
   /** A turn is running or being admitted in this thread. */
   isBusy(sessionId: string): boolean;
@@ -114,11 +114,15 @@ export class BoardService {
       case "done":
         if (session.pendingStart) throw new Error("This card has not started yet.");
         if (this.host.isBusy(session.id)) throw new Error("This card is still working. Stop it or wait for the turn to finish first.");
-        if (!session.doneAt) this.save({ ...session, doneAt: this.host.now() });
+        // Done here is Settled in the sidebar.
+        if (!session.doneAt || !session.settledAt) {
+          const at = this.host.now();
+          this.save({ ...session, doneAt: session.doneAt ?? at, settledAt: session.settledAt ?? at, snoozedUntil: undefined });
+        }
         this.startReady();
         break;
       case "reopen":
-        if (session.doneAt) this.save({ ...session, doneAt: undefined });
+        if (session.doneAt) this.save({ ...session, doneAt: undefined, settledAt: undefined });
         break;
     }
     return this.host.getSession(sessionId) ?? session;

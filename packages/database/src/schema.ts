@@ -552,4 +552,13 @@ export const MIGRATIONS: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_policy_decisions_run ON policy_decisions(run_id);
       CREATE INDEX IF NOT EXISTS idx_contracts_run ON contracts(run_id);`,
   },
+  {
+    // Settled in the sidebar and Done on the board are one state from here on.
+    // A settled thread that a waiting card depends on is left as it was: an
+    // update must never be what starts an agent.
+    version: 144,
+    sql: `UPDATE sessions SET settled_at = done_at WHERE done_at IS NOT NULL AND settled_at IS NULL AND snoozed_until IS NULL;
+      UPDATE sessions SET done_at = settled_at WHERE settled_at IS NOT NULL AND done_at IS NULL AND pending_start IS NULL
+        AND NOT EXISTS (SELECT 1 FROM sessions waiting WHERE instr(waiting.pending_start, sessions.id) > 0);`,
+  },
 ];
