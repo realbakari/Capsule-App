@@ -1,13 +1,14 @@
+import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import path from "node:path";
-import { AgentBusyError, MAX_FRAME_BYTES, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
-import { readRequestQuestions, requestAnswerPayload, type AgentQuestionAnswers, type ReportedGoal } from "@capsule/shared";
-import type { AcpModelCatalog, AgentCapabilityReport, AgentPromptBlock, ReportedContextUsage } from "@capsule/shared";
-import { readReportedTurnUsage, readPlanEntries, permissionSubject, unwrapShell, type PermissionSubject } from "@capsule/shared";
+import { AgentBusyError, MAX_FRAME_BYTES, type AcpMcpServer, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
+import { mcpElicitationRefusal, readMcpElicitation, readRequestQuestions, requestAnswerPayload, subagentTitle, type AgentQuestionAnswers, type ReportedGoal } from "@capsule/shared";
+import type { AcpModelCatalog, AgentCapabilityReport, ApprovalToolDetails, AgentPromptBlock, ProviderSubscriptionUsage, ReportedContextUsage } from "@capsule/shared";
+import { readCodexSubscriptionUsage, readReportedTurnUsage, readPlanEntries, permissionSubject, unwrapShell, type PermissionSubject } from "@capsule/shared";
 import { CodexRequestError, CodexTransport, object } from "./transport.js";
 import { GOALS_UNSUPPORTED, goalsUnsupported, readGoal } from "./goal.js";
 import { nativeToolDetails } from "./tool-details.js";
-import { codexMcpConfig } from "./mcp.js";
+import { clashingServers, codexMcpConfig } from "./mcp.js";
 import { modeOption, permissionOption, PLAN_TURN_PERMISSIONS, readModelSettings, turnPermissions, type CodexTurnMode, type ModelSettings, type NativePermissions } from "./configuration.js";
 
 const text = (value: unknown): string | undefined => typeof value === "string" ? value : undefined;
@@ -31,7 +32,16 @@ function changeSubjects(title: string, { paths, deleted }: FileChanges = { paths
   ];
 }
 
-type Turn = { id?: string; resolve(value: { stopReason?: string }): void; reject(error: Error): void; starting: Promise<unknown>; finished: Promise<void>; settle(): void; cancelling: boolean; early: Record<string, unknown>[]; earlyBytes: number; goal?: GoalTurn };
+type Turn = { id?: string; resolve(value: { stopReason?: string }): void; reject(error: Error): void; starting: Promise<unknown>; finished: Promise<void>; settle(): void; cancelling: boolean; early: Record<string, unknown>[]; earlyBytes: number; goal?: GoalTurn;
+  /** Messages Codex took into this turn and has not said it read, by the id each was sent with. */
+  unread: Map<string, string>;
+  /** Those it read before it had even answered that it took them. */
+  read: Set<string>;
+  /** The reply being written. A message read meanwhile ends it without a word, and the next has another id. */
+  speaking?: string;
+  /** Stopped or failed, so a message it had not read never will be. */
+  cutShort?: boolean };
+type Child = { name?: string; /** The turn it is in. Codex leaves it going when the reply ends. */ turnId?: string; step?: string; status?: "in_progress" | "completed" | "failed" };
 /** A turn that lasts as long as its goal: Codex ends a step and starts the next one itself, moments later. */
 type GoalTurn = {
   /** The goal is set but not active yet, so a step that ends now is not the end. */
@@ -42,6 +52,41 @@ type GoalTurn = {
 };
 const NEXT_STEP_MS = 5_000;
 
+type Reply = { result: unknown } | { error: { code: number; message: string } };
+type OpenRequest = { requestId: string | number; params: Record<string, unknown>; child?: Child };
+const NO_ACCESS = { permissions: {}, scope: "turn" };
+/** What each request hears when nobody can be asked. A server's own request is dismissed: the person did not refuse it. */
+const REFUSALS: Readonly<Record<string, Record<string, unknown>>> = {
+  "item/commandExecution/requestApproval": { decision: "decline" }, "item/fileChange/requestApproval": { decision: "decline" },
+  "item/tool/requestUserInput": { answers: {} }, "item/permissions/requestApproval": NO_ACCESS, "mcpServer/elicitation/request": { action: "cancel" },
+};
+
+/** The access Codex asks for beyond the turn's own, or nothing when any of it cannot be named. */
+function readAccess(value: unknown): { writes: string[]; reads: string[]; other: boolean; lines: string[] } | undefined {
+  const files = object(object(value).fileSystem);
+  // Everything asked for is granted together, so a part this does not know is not granted unseen.
+  if (Object.keys(object(value)).some((key) => !["fileSystem", "network"].includes(key)) || Object.keys(files).some((key) => !["read", "write", "entries", "globScanMaxDepth"].includes(key))
+    || Object.keys(object(object(value).network)).some((key) => key !== "enabled")) return undefined;
+  const lists = (["write", "read"] as const).map((access) => {
+    const listed = [...(Array.isArray(files[access]) ? files[access] : [])] as unknown[];
+    for (const entry of Array.isArray(files.entries) ? files.entries.map(object) : []) if (entry.access === access) listed.push(object(entry.path).type === "path" ? object(entry.path).path : entry.path);
+    return [...new Set(listed)];
+  });
+  const named = lists.map((list) => list.filter((item): item is string => typeof item === "string" && item.length > 0));
+  const patterns = lists.map((list) => list.filter((item) => typeof item !== "string" && Object.keys(object(item)).length > 0));
+  if (lists.some((list, index) => list.length !== named[index]!.length + patterns[index]!.length)) return undefined;
+  if ((Array.isArray(files.entries) ? files.entries.map(object) : []).some((entry) => !["read", "write", "none", "deny"].includes(String(entry.access)))) return undefined;
+  const network = object(object(value).network).enabled === true;
+  const lines = [...["Write", "Read"].flatMap((verb, index) => [...named[index]!, ...patterns[index]!.map((item) => JSON.stringify(item))].map((item) => `${verb} ${item}`)), ...(network ? ["Use the network"] : [])];
+  return lines.length ? { writes: named[0]!, reads: named[1]!, other: network || patterns.some((list) => list.length > 0), lines } : undefined;
+}
+
+/** "Reconnecting... 2/5" is what Codex says; only the count is worth repeating. */
+function retryNotice(message: string | undefined): string {
+  const count = /\b(\d{1,3})\s*\/\s*(\d{1,3})\b/u.exec(message ?? "");
+  return `Codex lost its connection. Trying again${count ? ` (attempt ${count[1]} of ${count[2]})` : ""}.`;
+}
+
 /** Native app-server client. The installed CLI owns authentication, tools and the agent loop. */
 export class DirectCodexSession implements DirectAgentSession {
   private readonly emitter = new EventEmitter();
@@ -50,7 +95,10 @@ export class DirectCodexSession implements DirectAgentSession {
   private catalog: AcpModelCatalog = { availableModels: [] };
   private context?: ReportedContextUsage;
   private turn?: Turn;
-  private approvals = new Map<string | number, () => void>();
+  /** Open requests: how each is marked over, and how a subagent's, which the turn's end does not answer, is refused. */
+  private approvals = new Map<string | number, { settle(): void; refuse?(): void }>();
+  /** Threads this conversation's agent started, directly or through another. */
+  private children = new Map<string, Child>();
   private streamed = new Set<string>();
   private filePreviews = new Map<string, string>();
   private fileChanges = new Map<string, FileChanges>();
@@ -66,6 +114,9 @@ export class DirectCodexSession implements DirectAgentSession {
   /** Reading the goal of a conversation just loaded; a step Codex began meanwhile. */
   private quieting = false;
   private unasked?: string;
+  private subscriptionUsage?: ProviderSubscriptionUsage;
+  /** What the next turn says about how the conversation was opened. */
+  private readonly unsaid: string[] = [];
 
   constructor(private readonly options: DirectAcpOptions & { model?: string; goalStepMs?: number }) {
     this.selectedModel = options.model;
@@ -83,6 +134,7 @@ export class DirectCodexSession implements DirectAgentSession {
   get models() { return this.catalog; }
   get reportedContext() { return this.context; }
   get reportedCommands() { return undefined; }
+  get reportedSubscriptionUsage() { return this.running && !this.closing ? this.subscriptionUsage : undefined; }
   get reportedCapabilities(): AgentCapabilityReport {
     const settings = this.selectedModel ? this.modelSettings.get(this.selectedModel) : undefined;
     return { name: "Codex", images: true, embeddedContext: true, httpMcp: false, resumeSession: true,
@@ -129,13 +181,14 @@ export class DirectCodexSession implements DirectAgentSession {
   async start(resumeSessionId?: string): Promise<string> {
     await this.discover();
     try {
+      const servers = await this.offeredServers();
       const openThread = (excludeTurns = true) => this.transport.request(resumeSessionId ? "thread/resume" : "thread/start", {
         // Capsule keeps its own transcript. A long conversation's turns can be larger than any message it reads.
         ...(resumeSessionId ? { threadId: resumeSessionId, ...(excludeTurns ? { excludeTurns: true } : {}) } : {}), cwd: this.options.cwd ?? process.cwd(),
         // Never inherit a saved session's full-access policy or automatic reviewer.
         approvalPolicy: "untrusted", approvalsReviewer: "user", sandbox: "read-only",
         ...(this.options.model ? { model: this.options.model } : {}),
-        ...(this.options.mcpServers?.length ? { config: codexMcpConfig(this.options.mcpServers) } : {}),
+        ...(servers.length ? { config: codexMcpConfig(servers) } : {}),
       });
       const open = () => openThread().catch((error: unknown) => {
         // A Codex from before this option rejects it by name; ask again without it.
@@ -215,6 +268,20 @@ export class DirectCodexSession implements DirectAgentSession {
     this.noteGoal(object(await this.transport.request("thread/goal/set", { threadId: this.threadId, status: "paused", origin: "user" })).goal);
   }
 
+  /** The servers this conversation gets, without any that would keep Codex from starting. */
+  private async offeredServers(): Promise<readonly AcpMcpServer[]> {
+    const servers = this.options.mcpServers ?? [];
+    if (!servers.length) return servers;
+    const read = await this.transport.request("config/read", { cwd: this.options.cwd ?? process.cwd(), includeLayers: false }).catch((error: unknown) => {
+      // An older Codex cannot say, and is opened as before.
+      if (error instanceof CodexRequestError) return undefined;
+      throw error;
+    });
+    const clashes = clashingServers(servers, object(object(read).config).mcp_servers);
+    for (const name of clashes) this.unsaid.push(`Codex already has its own MCP server named ${name}, set up differently, so it uses that one. Rename one of them to use both.`);
+    return servers.filter((server) => !clashes.includes(server.name));
+  }
+
   private noteGoal(value: unknown): void {
     const goal = readGoal(value);
     if (!goal) return;
@@ -290,8 +357,9 @@ export class DirectCodexSession implements DirectAgentSession {
     return new Promise((resolve, reject) => {
       let settle!: () => void;
       const finished = new Promise<void>((resolve) => { settle = resolve; });
-      const turn: Turn = { resolve, reject, cancelling: false, starting: Promise.resolve(), finished, settle, early: [], earlyBytes: 0, ...(goal ? { goal: { activating: true, between: false } } : {}) };
+      const turn: Turn = { resolve, reject, cancelling: false, starting: Promise.resolve(), finished, settle, early: [], earlyBytes: 0, unread: new Map(), read: new Set(), ...(goal ? { goal: { activating: true, between: false } } : {}) };
       this.turn = turn;
+      for (const text of this.unsaid.splice(0)) this.emitter.emit("notice", { text });
       const start = () => this.transport.request("turn/start", { threadId: this.threadId, input: blocks,
         ...(this.mode === "plan" ? PLAN_TURN_PERMISSIONS : turnPermissions(this.permissions)), ...(this.selectedModel ? { model: this.selectedModel } : {}), ...(this.effort ? { effort: this.effort } : {}) });
       turn.starting = goal ? this.setGoal(goal.objective).then(start) : start();
@@ -317,12 +385,36 @@ export class DirectCodexSession implements DirectAgentSession {
     const turn = this.turn;
     await turn?.starting;
     if (!turn || this.turn !== turn || !turn.id || turn.cancelling || turn.goal) throw new Error("Codex cannot take this message during its turn.");
-    await this.transport.request("turn/steer", { threadId: this.threadId, expectedTurnId: turn.id, input: [{ type: "text", text, text_elements: [] }] });
+    const messageId = randomUUID();
+    await this.transport.request("turn/steer", { threadId: this.threadId, expectedTurnId: turn.id, clientUserMessageId: messageId, input: [{ type: "text", text, text_elements: [] }] });
+    if (turn.read.has(messageId)) return;
+    if (turn.cutShort) throw new Error("The turn ended before Codex read this message.");
+    if (this.turn === turn) turn.unread.set(messageId, text);
   }
+
+  /** Subagents that said they began and have not said they ended. */
+  private get working(): Array<[string, Child]> { return this.running ? [...this.children].filter(([, child]) => child.turnId) : []; }
+  get backgroundTasks() { return this.working.length; }
+  get backgroundNames(): readonly string[] { return this.working.map(([, child]) => child.name ?? "Subagent"); }
 
   async cancel(): Promise<void> {
     const turn = this.turn;
-    if (!turn || turn.cancelling) return;
+    if (!turn) { await this.stopChildren(); return; }
+    if (turn.cancelling) return;
+    await this.stopTurn(turn);
+    // One that would not stop is still named as running, with a Stop of its own.
+    await this.stopChildren().catch(() => undefined);
+  }
+
+  /** Stopping the reply leaves its subagents going, so each is told. */
+  private async stopChildren(): Promise<void> {
+    await Promise.all(this.working.map(async ([threadId, { turnId }]) => {
+      try { await this.transport.request("turn/interrupt", { threadId, turnId }); }
+      catch { if (this.children.get(threadId)?.turnId === turnId && this.running) throw new Error("Codex couldn't stop a subagent. Close the agent to end it."); }
+    }));
+  }
+
+  private async stopTurn(turn: Turn): Promise<void> {
     turn.cancelling = true;
     try {
       await turn.starting;
@@ -351,12 +443,15 @@ export class DirectCodexSession implements DirectAgentSession {
 
   private finish(error?: Error, stopReason = "end_turn"): void {
     const turn = this.turn; this.turn = undefined;
-    for (const settle of this.approvals.values()) settle();
+    for (const { settle, refuse } of [...this.approvals.values()]) { if (refuse && this.running) refuse(); else settle(); }
     this.approvals.clear(); this.streamed.clear(); this.filePreviews.clear(); this.fileChanges.clear();
     if (!turn) return;
     clearTimeout(turn.goal?.timer);
     // However this turn ended, no step may follow it unseen.
     if (this.goal?.status === "active" && this.running) void this.pauseGoal().catch(() => undefined);
+    // A turn that ended well read what it was sent, whether or not this Codex says so.
+    turn.cutShort = Boolean(error) || stopReason === "cancelled";
+    if (turn.cutShort && turn.unread.size) this.emitter.emit("unread", { texts: [...turn.unread.values()] });
     turn.settle();
     if (error) turn.reject(error);
     else { this.emitter.emit("done", { stopReason }); turn.resolve({ stopReason }); }
@@ -375,6 +470,21 @@ export class DirectCodexSession implements DirectAgentSession {
     if (typeof message.id === "number" || typeof message.id === "string") {
       this.serverRequest(message.id, method, params); return;
     }
+    if (method === "thread/started") { this.noteChild(object(params.thread)); return; }
+    if (method === "serverRequest/resolved") {
+      const requestId = params.requestId;
+      if ((typeof requestId === "number" || typeof requestId === "string") && (params.threadId === this.threadId || this.children.has(String(params.threadId)))) {
+        this.approvals.get(requestId)?.settle(); this.approvals.delete(requestId);
+      }
+      return;
+    }
+    if (method === "account/rateLimits/updated") {
+      const report = readCodexSubscriptionUsage(params.rateLimits, this.subscriptionUsage, Date.now());
+      if (report) { this.subscriptionUsage = report; this.emitter.emit("subscription-usage"); }
+      return;
+    }
+    if (method === "item/started" || method === "item/completed") this.noteSpawned(params);
+    if (this.children.has(String(params.threadId))) { this.noteChildWork(String(params.threadId), method, params); return; }
     if (params.threadId !== this.threadId) return;
     if (method === "thread/goal/updated") { this.noteGoal(params.goal); return; }
     if (method === "thread/goal/cleared") { this.goal = undefined; return; }
@@ -391,17 +501,16 @@ export class DirectCodexSession implements DirectAgentSession {
       return;
     }
     if (!this.turn) return;
-    if (method === "serverRequest/resolved") {
-      const requestId = params.requestId;
-      if (typeof requestId === "number" || typeof requestId === "string") { this.approvals.get(requestId)?.(); this.approvals.delete(requestId); }
-      return;
-    }
     const turnId = id(params.turnId) ?? id(object(params.turn).id);
     if (turnId && this.turn.id && turnId !== this.turn.id) return;
     if (method === "item/agentMessage/delta" || method === "item/reasoning/summaryTextDelta" || method === "item/reasoning/textDelta") {
       if (typeof params.delta !== "string") return;
       const itemId = id(params.itemId);
       if (itemId && this.streamed.size < 4096) this.streamed.add(itemId);
+      if (method === "item/agentMessage/delta") {
+        if (this.turn.speaking !== undefined && itemId !== this.turn.speaking) this.emitter.emit("message-end");
+        this.turn.speaking = itemId;
+      }
       this.emitter.emit("text", { text: params.delta, thought: method !== "item/agentMessage/delta" });
     } else if (method === "item/started" || method === "item/completed") {
       const item = object(params.item); const itemId = id(item.id); const completed = method === "item/completed";
@@ -410,14 +519,24 @@ export class DirectCodexSession implements DirectAgentSession {
         this.fileChanges.set(itemId, readFileChanges(item.changes));
       }
       if (item.type === "agentMessage" && completed) {
+        if (this.turn.speaking !== undefined && itemId !== this.turn.speaking) this.emitter.emit("message-end");
+        this.turn.speaking = undefined;
         if (itemId && !this.streamed.has(itemId) && typeof item.text === "string") this.emitter.emit("text", { text: item.text, thought: false });
         this.emitter.emit("message-end");
-      } else if (typeof item.type === "string" && !["userMessage", "reasoning", "agentMessage"].includes(item.type)) {
+      } else if (item.type === "userMessage") this.noteRead(this.turn, item);
+      else if (item.type === "contextCompaction") { if (completed) this.emitter.emit("compaction", { trigger: "auto" }); }
+      else if (typeof item.type === "string" && !["reasoning", "agentMessage"].includes(item.type)) {
         this.emitter.emit("tool", { toolCallId: itemId, kind: item.type === "commandExecution" ? "execute" : item.type === "fileChange" ? "edit" : item.type === "webSearch" ? "search" : "other", title: (text(item.command) ?? text(item.tool) ?? item.type).slice(0, 512),
           status: completed ? (item.status === "failed" || item.status === "declined"
             || (typeof item.exitCode === "number" && item.exitCode !== 0) ? "failed" : "completed") : "in_progress",
           details: nativeToolDetails(item) });
       }
+    } else if (method === "error") {
+      if (params.willRetry === true) this.emitter.emit("notice", { text: retryNotice(text(object(params.error).message)), waiting: true });
+    } else if (method === "model/rerouted") {
+      const name = (value: unknown) => this.catalog.availableModels.find((model) => model.modelId === value)?.name ?? text(value)?.slice(0, 128);
+      const [from, to] = [name(params.fromModel), name(params.toModel)];
+      if (from && to && from !== to) this.emitter.emit("notice", { text: `Codex moved this turn from ${from} to ${to} on its own.` });
     } else if (method === "turn/plan/updated" && Array.isArray(params.plan)) {
       const entries = readPlanEntries(params.plan.slice(0, 32).map((entry) => ({ content: object(entry).step, status: object(entry).status })));
       if (entries) this.emitter.emit("plan", { entries });
@@ -438,71 +557,181 @@ export class DirectCodexSession implements DirectAgentSession {
     }
   }
 
+  /** A thread Codex opened. Only one that this conversation, or a subagent of it, started is this conversation's. */
+  private noteChild(thread: Record<string, unknown>): void {
+    const threadId = id(thread.id);
+    const spawn = object(object(object(thread.source).subAgent).thread_spawn);
+    const parent = id(thread.parentThreadId) ?? id(spawn.parent_thread_id);
+    if (threadId && parent) this.addChild(parent, threadId, text(thread.agentNickname) ?? text(spawn.agent_nickname) ?? text(thread.agentRole) ?? text(spawn.agent_role));
+  }
+
+  /** Some versions say what was started only in the call that started it. */
+  private noteSpawned(params: Record<string, unknown>): void {
+    const item = object(params.item); const parent = id(params.threadId);
+    if (!parent) return;
+    if (item.type === "collabAgentToolCall" && Array.isArray(item.receiverThreadIds)) for (const child of item.receiverThreadIds.slice(0, 64)) { if (id(child)) this.addChild(parent, child as string); }
+    if (item.type === "subAgentActivity" && id(item.agentThreadId)) this.addChild(parent, item.agentThreadId as string, text(item.agentPath)?.split("/").filter(Boolean).at(-1));
+  }
+
+  private addChild(parent: string, child: string, name?: string): void {
+    if (child === this.threadId || (parent !== this.threadId && !this.children.has(parent))) return;
+    const known = this.children.get(child);
+    if (!known && this.children.size >= 256) return;
+    const next: Child = { ...known, name: known?.name ?? (name?.trim() ? name.trim().slice(0, 80) : undefined) };
+    this.children.set(child, next);
+    if (!known) this.showChild(child, next, "in_progress");
+    else if (next.name !== known.name && next.status) this.showChild(child, next, next.status);
+  }
+
+  /** What a subagent is doing. Its words are for the agent that started it; the person sees its step. */
+  private noteChildWork(threadId: string, method: string | undefined, params: Record<string, unknown>): void {
+    const child = this.children.get(threadId)!;
+    const began = method === "turn/started" ? id(object(params.turn).id) : method === "item/started" ? id(params.turnId) : undefined;
+    if (began && began !== child.turnId) { child.turnId = began; this.emitter.emit("configuration"); }
+    if (child.turnId && (method === "turn/completed" || method === "thread/closed" || (method === "thread/status/changed" && object(params.status).type !== "active"))) {
+      child.turnId = undefined; this.emitter.emit("configuration");
+    }
+    if (method === "turn/started") { if (child.status !== "in_progress") this.showChild(threadId, child, "in_progress"); }
+    else if (method === "turn/completed") {
+      const turn = object(params.turn); const error = text(object(turn.error).message)?.slice(0, 300);
+      this.showChild(threadId, child, turn.status === "completed" ? "completed" : "failed", error ? { error } : {});
+    }
+    else if (method === "item/started") {
+      const item = object(params.item);
+      const step = (text(item.command) ?? text(item.query) ?? text(item.tool) ?? (item.type === "fileChange" ? "Edit files" : undefined))?.split("\n")[0]!.slice(0, 160);
+      if (!step || step === child.step) return;
+      child.step = step; this.showChild(threadId, child, "in_progress", { step });
+    }
+  }
+
+  private showChild(threadId: string, child: Child, status: NonNullable<Child["status"]>, detail: { step?: string; error?: string } = {}): void {
+    child.status = status;
+    this.emitter.emit("tool", { toolCallId: `agent:${threadId}`, title: "Subagent", kind: "other", status, delegation: { role: child.name ?? "Subagent", ...detail } });
+  }
+
+  private noteRead(turn: Turn, item: Record<string, unknown>): void {
+    const sent = id(item.clientId);
+    if (sent) { turn.unread.delete(sent); turn.read.add(sent); return; }
+    const said = (Array.isArray(item.content) ? item.content : []).map((block) => text(object(block).text) ?? "").join("");
+    const match = [...turn.unread].find(([, unread]) => unread === said)?.[0];
+    if (match) turn.unread.delete(match);
+  }
+
   private serverRequest(requestId: string | number, method: string | undefined, params: Record<string, unknown>): void {
-    // A request with no readable question still ends the turn as unsupported below.
-    if (method === "item/tool/requestUserInput" && readRequestQuestions(params).length > 0) { this.userInputRequest(requestId, params); return; }
-    const approval = method === "item/commandExecution/requestApproval" || method === "item/fileChange/requestApproval";
-    if (!approval) {
-      this.transport.send({ id: requestId, error: { code: -32601, message: "This client does not support this interactive request." } });
-      if (params.threadId === this.threadId && this.turn) {
-        this.finish(new Error("The agent requested an unsupported interaction. Continue this task in its CLI.")); void this.close().catch(() => undefined);
-      }
+    const refusal = REFUSALS[method ?? ""];
+    const refuse = (message?: string) => {
+      this.transport.send({ id: requestId, ...(refusal ? { result: refusal } : { error: { code: -32601, message: "This client does not support this request." } }) });
+      if (message) this.emitter.emit("notice", { text: message });
+    };
+    const asker = id(params.threadId);
+    const child = asker ? this.children.get(asker) : undefined;
+    // Not about any conversation, such as a question from Codex to its host.
+    if (!asker) { refuse(); return; }
+    if (asker !== this.threadId && !child) { refuse("Something outside this conversation asked Codex for approval, so it was declined."); return; }
+    // Refusing leaves the turn to go on. Nothing Capsule cannot show is a reason to end it.
+    if (!this.turn || (!child && this.turn.id && id(params.turnId) && params.turnId !== this.turn.id) || this.approvals.size >= 64 || !this.emitter.listenerCount("permission")) {
+      const stops = !child && (method === "item/commandExecution/requestApproval" || method === "item/fileChange/requestApproval");
+      if (stops) this.transport.send({ id: requestId, result: { decision: "cancel" } });
+      else refuse(child && !this.turn ? `${child.name ? `The subagent ${child.name}` : "A subagent"} asked for approval after the reply had ended, so it was declined.` : undefined);
       return;
     }
-    if (!this.turn || params.threadId !== this.threadId || (this.turn.id && params.turnId !== this.turn.id)) {
-      this.transport.send({ id: requestId, result: { decision: "cancel" } }); return;
-    }
-    if (this.approvals.size >= 64) { this.transport.send({ id: requestId, result: { decision: "cancel" } }); return; }
+    const open: OpenRequest = { requestId, params, child };
+    if (method === "item/commandExecution/requestApproval" || method === "item/fileChange/requestApproval") this.changeRequest(open, method === "item/fileChange/requestApproval");
+    else if (method === "item/tool/requestUserInput") { if (!this.userInputRequest(open)) refuse("Codex asked a question Capsule couldn't read, so it was declined."); }
+    else if (method === "item/permissions/requestApproval") { if (!this.accessRequest(open)) refuse("Codex asked for more access without saying what for, so it was declined."); }
+    else if (method === "mcpServer/elicitation/request") { if (!this.serverQuestion(open)) refuse(mcpElicitationRefusal(params)); }
+    else refuse("Codex asked for something Capsule can't show, so it was declined.");
+  }
+
+  /** Puts one request to the person. Whatever they choose is sent once. */
+  private ask({ requestId, child }: OpenRequest, request: { title: string; canApproveOnce: boolean; details: ApprovalToolDetails; allow: Reply; deny: Reply; cancel: Reply; answer?(answers: AgentQuestionAnswers): Reply }): void {
     let settle!: () => void;
     let answered = false;
     const settled = new Promise<void>((resolve) => { settle = () => { answered = true; resolve(); }; });
-    const answer = (decision: "accept" | "decline" | "cancel") => {
+    const reply = (message: Reply) => {
       if (answered) return;
-      settle(); this.approvals.delete(requestId); this.transport.send({ id: requestId, result: { decision } });
+      settle(); this.approvals.delete(requestId); this.transport.send({ id: requestId, ...message });
     };
-    this.approvals.set(requestId, settle);
-    if (!this.emitter.listenerCount("permission")) { answer("cancel"); return; }
+    // Cancelling refuses what a subagent asked and leaves the subagent to go on.
+    const cancel = () => reply(child ? request.deny : request.cancel);
+    this.approvals.set(requestId, { settle, ...(child ? { refuse: cancel } : {}) });
+    const { answer } = request;
+    this.emitter.emit("permission", { title: child ? subagentTitle(request.title, child.name) : request.title, canApproveOnce: request.canApproveOnce, settled, details: request.details,
+      allow: () => reply(request.allow), deny: () => reply(request.deny), cancel,
+      ...(answer ? { answer: (answers: AgentQuestionAnswers) => reply(answer(answers)) } : {}) });
+  }
+
+  private changeRequest(open: OpenRequest, files: boolean): void {
+    const { params } = open;
     const canApproveOnce = !Array.isArray(params.availableDecisions) || params.availableDecisions.includes("accept");
     const itemId = id(params.itemId);
     const preview = [text(params.command), text(params.reason), text(params.grantRoot), itemId ? this.filePreviews.get(itemId) : undefined,
       params.networkApprovalContext ? JSON.stringify(params.networkApprovalContext) : undefined].filter(Boolean).join("\n");
-    const files = method === "item/fileChange/requestApproval";
     const changes = files && itemId ? this.fileChanges.get(itemId) : undefined;
     const cwd = typeof params.cwd === "string" ? [params.cwd] : [];
     const title = files ? "Allow proposed file changes?" : "Allow this command?";
     const command = !files && typeof params.command === "string" && params.command.length <= 4096 ? unwrapShell(params.command) : undefined;
     const parts = files ? changeSubjects(title, changes) : [permissionSubject({ kind: "execute", title, rawInput: { command: command ?? "" } })];
-    this.emitter.emit("permission", { title, canApproveOnce, settled,
-      details: { toolCallId: id(params.itemId), kind: !files ? "execute" : changes?.deleted.length ? "delete" : "edit", locations: files ? changes?.paths ?? [] : cwd,
+    this.ask(open, { title, canApproveOnce,
+      details: { toolCallId: itemId, kind: !files ? "execute" : changes?.deleted.length ? "delete" : "edit", locations: files ? changes?.paths ?? [] : cwd,
         ...(command !== undefined ? { command } : {}), subject: parts[0]!, ...(parts.length > 1 ? { parts } : {}),
         insists: Boolean(params.networkApprovalContext || params.additionalPermissions || params.grantRoot || (files && !changes?.paths.length)), preview: preview.slice(0, 8000), truncated: preview.length > 8000, canApproveOnce },
-      allow: () => answer(canApproveOnce ? "accept" : "decline"), deny: () => answer("decline"), cancel: () => answer("cancel") });
+      allow: { result: { decision: canApproveOnce ? "accept" : "decline" } }, deny: { result: { decision: "decline" } }, cancel: { result: { decision: "cancel" } } });
   }
 
-  /*
-   * The agent's request_user_input: questions with choices or free text. It
-   * used to end the turn as an unsupported interaction; now it reaches the
-   * question card and the answers go back keyed by question id.
-   */
-  private userInputRequest(requestId: string | number, params: Record<string, unknown>): void {
-    const questions = readRequestQuestions(params);
-    if (!this.turn || params.threadId !== this.threadId || this.approvals.size >= 64 || !this.emitter.listenerCount("permission")) {
-      this.transport.send({ id: requestId, error: { code: -32603, message: "No one is available to answer right now." } });
-      return;
+  /** The agent's request_user_input: questions with choices or free text, answered by question id. */
+  private userInputRequest(open: OpenRequest): boolean {
+    const questions = readRequestQuestions(open.params);
+    if (!questions.length) return false;
+    this.ask(open, { title: "The agent has a question", canApproveOnce: true,
+      details: { toolCallId: id(open.params.itemId), kind: "question", locations: [], truncated: false, canApproveOnce: true, questions },
+      allow: { result: { answers: {} } }, deny: { result: { answers: {} } }, cancel: { error: { code: -32800, message: "The question was cancelled." } },
+      answer: (answers) => ({ result: { answers: requestAnswerPayload(answers, questions) } }) });
+    return true;
+  }
+
+  /** More access than the turn has. All of it is named, all of it is granted or none, and only until the turn ends. */
+  private accessRequest(open: OpenRequest): boolean {
+    const access = readAccess(open.params.permissions);
+    if (!access) return false;
+    const title = "Allow more access?";
+    const parts = [...(access.writes.length ? [permissionSubject({ kind: "edit", title, locations: access.writes })] : []),
+      ...(access.reads.length ? [permissionSubject({ kind: "read", title, locations: access.reads })] : []),
+      ...(access.other ? [permissionSubject({ kind: "other", title })] : [])];
+    const preview = [text(open.params.reason), ...access.lines].filter(Boolean).join("\n");
+    // Longer than the card can show is not something to agree to.
+    if (preview.length > 8000) return false;
+    this.ask(open, { title, canApproveOnce: true,
+      details: { toolCallId: id(open.params.itemId), kind: access.writes.length ? "edit" : "other", locations: [...access.writes, ...access.reads], subject: parts[0]!, ...(parts.length > 1 ? { parts } : {}),
+        insists: true, preview, truncated: false, canApproveOnce: true },
+      allow: { result: { permissions: open.params.permissions, scope: "turn" } }, deny: { result: NO_ACCESS }, cancel: { result: NO_ACCESS } });
+    return true;
+  }
+
+  /** An MCP server asking through Codex: whether one of its tools may run, or a short form of its own. */
+  private serverQuestion(open: OpenRequest): boolean {
+    const asked = readMcpElicitation(open.params);
+    if (!asked) return false;
+    const refusals = { deny: { result: { action: "decline" } }, cancel: { result: { action: "cancel" } } };
+    if (asked.questions.length) {
+      this.ask(open, { title: "The agent has a question", canApproveOnce: true, ...refusals, allow: refusals.deny,
+        details: { kind: "question", locations: [], truncated: false, canApproveOnce: true, questions: asked.questions },
+        answer: (answers) => {
+          const content = asked.content(answers);
+          if (content) return { result: { action: "accept", content } };
+          this.emitter.emit("notice", { text: `An answer didn't fit what ${asked.server} asked for, so nothing was sent.` });
+          return refusals.cancel;
+        } });
+      return true;
     }
-    let answered = false;
-    let settle!: () => void;
-    const settled = new Promise<void>((resolve) => { settle = () => { answered = true; resolve(); }; });
-    const reply = (message: Record<string, unknown>) => {
-      if (answered) return;
-      settle(); this.approvals.delete(requestId); this.transport.send({ id: requestId, ...message });
-    };
-    this.approvals.set(requestId, settle);
-    const decline = () => reply({ result: { answers: {} } });
-    this.emitter.emit("permission", { title: "The agent has a question", canApproveOnce: true, settled,
-      details: { toolCallId: id(params.itemId), kind: "question", locations: [], truncated: false, canApproveOnce: true, questions },
-      allow: decline, deny: decline,
-      cancel: () => reply({ error: { code: -32800, message: "The question was cancelled." } }),
-      answer: (answers: AgentQuestionAnswers) => reply({ result: { answers: requestAnswerPayload(answers) } }) });
+    const title = asked.tool ? `Allow ${asked.tool} from ${asked.server}?` : `Allow what ${asked.server} asks?`;
+    const input = asked.toolInput === undefined ? "" : JSON.stringify(asked.toolInput, null, 2);
+    const preview = [asked.message, input].filter(Boolean).join("\n");
+    this.ask(open, { title, canApproveOnce: true, ...refusals,
+      // A rule about the server's tools answers for a tool, never for something else the server asks.
+      details: { kind: asked.tool ? "mcp" : "other", locations: [], insists: !asked.tool, preview: preview.slice(0, 8000), truncated: preview.length > 8000, canApproveOnce: true,
+        subject: permissionSubject({ kind: "other", title: asked.tool ? `mcp__${asked.server}__${asked.tool}` : title }) },
+      allow: { result: { action: "accept", content: {} } } });
+    return true;
   }
 }

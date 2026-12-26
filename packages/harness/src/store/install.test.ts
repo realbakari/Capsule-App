@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AgentInstallProgress } from "@capsule/shared";
-import { installAgent, readManifest, runProcess, StoreError, uninstallAgent, type InstallablePlan, type Runner } from "./install.js";
+import { installAgent, readManifest, removeOldVersions, runProcess, StoreError, uninstallAgent, type InstallablePlan, type Runner } from "./install.js";
 import { createAgentStore } from "./service.js";
 
 const SCRIPT = '#!/bin/sh\necho "agent $1"\n';
@@ -66,14 +66,22 @@ describe("installAgent", () => {
     expect(existsSync(path.join(agentsDir, ".staging", "kimi"))).toBe(false);
   });
 
-  it("converges when run again, and an update drops the old version", async () => {
+  it("converges when run again, and keeps the old version, which a conversation may still run from, until the next start", async () => {
     await install(rawPlan("1.0.0"), serve(SCRIPT));
     await install(rawPlan("1.0.0"), serve(SCRIPT));
     expect(readdirSync(path.join(agentsDir, "kimi")).sort()).toEqual(["1.0.0", "manifest.json"]);
 
     await install(rawPlan("1.1.0"), serve('#!/bin/sh\necho "new $1"\n'));
-    expect(readdirSync(path.join(agentsDir, "kimi")).sort()).toEqual(["1.1.0", "manifest.json"]);
+    expect(readdirSync(path.join(agentsDir, "kimi")).sort()).toEqual(["1.0.0", "1.1.0", "manifest.json"]);
     expect(runShim("kimi", "x")).toBe("new x");
+    await removeOldVersions(agentsDir);
+    expect(readdirSync(path.join(agentsDir, "kimi")).sort()).toEqual(["1.1.0", "manifest.json"]);
+    // Stopped between the launcher and the record: what the launcher starts stays.
+    mkdirSync(path.join(agentsDir, "kimi", "1.2.0"));
+    writeFileSync(path.join(agentsDir, "bin", "kimi"), `exec '${path.join(agentsDir, "kimi", "1.2.0", "kimi")}' "$@"`);
+    await removeOldVersions(agentsDir);
+    expect(readdirSync(path.join(agentsDir, "kimi")).sort()).toEqual(["1.1.0", "1.2.0", "manifest.json"]);
+    await install(rawPlan("1.1.0"), serve(SCRIPT));
     expect((await readManifest(agentsDir, "kimi"))?.version).toBe("1.1.0");
   });
 

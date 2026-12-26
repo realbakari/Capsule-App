@@ -102,10 +102,24 @@ export const ACP_AUTH_REQUIRED = -32000;
 
 /** An agent answered a request with a JSON-RPC error; the code survives for callers that act on it. */
 export class AcpRpcError extends Error {
-  constructor(message: string, readonly code: number) {
+  /** When a limit lifts, for an agent that puts it beside the message. */
+  readonly resetsAtMs?: number;
+  constructor(message: string, readonly code: number, data?: unknown) {
     super(message);
     this.name = "AcpRpcError";
+    this.resetsAtMs = readResetTime(data);
   }
+}
+
+/** A date and time with its zone. Without one the time would be a guess, and a resend is scheduled from it. */
+function readResetTime(data: unknown): number | undefined {
+  const value = data && typeof data === "object" ? (data as { resetsAt?: unknown }).resetsAt : undefined;
+  const match = typeof value === "string" ? /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/iu.exec(value) : null;
+  if (!match) return undefined;
+  // 30 February rolls into March, which is not what was said.
+  const day = new Date(`${match[1]}T00:00:00Z`);
+  const at = Date.parse(match[0]);
+  return Number.isFinite(at) && Number.isFinite(day.getTime()) && day.toISOString().startsWith(match[1]!) ? at : undefined;
 }
 
 /*

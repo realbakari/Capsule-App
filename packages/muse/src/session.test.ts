@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { EXPECTED_SCHEMA_FINGERPRINT } from "@muse-code/sdk";
-import { DirectAcpHost, type DirectAcpEvents } from "@capsule/acp";
+import { AgentAuthRequiredError, AgentBusyError, DirectAcpHost, type DirectAcpEvents } from "@capsule/acp";
 import { PRESET_HARNESSES } from "@capsule/shared";
 import { DirectMuseSession } from "./session.js";
 import { approvalChoices, museInput } from "./protocol.js";
@@ -29,8 +29,8 @@ describe("native Muse sessions", () => {
     let reports = 0;
     session.on("subscription-usage", () => { reports++; });
     await session.start();
-    await expect.poll(() => session.reportedSubscriptionUsage?.window.usedPercent).toBe(0);
-    expect(session.reportedSubscriptionUsage?.weekly.usedPercent).toBe(125);
+    await expect.poll(() => session.reportedSubscriptionUsage?.window?.usedPercent).toBe(0);
+    expect(session.reportedSubscriptionUsage?.weekly?.usedPercent).toBe(125);
     await session.prompt("First");
     await session.prompt("Second"); // The fixture rejects repeated usage/read calls.
     expect(reports).toBe(1);
@@ -43,9 +43,9 @@ describe("native Muse sessions", () => {
     let reports = 0;
     session.on("subscription-usage", () => { reports++; });
     await session.start();
-    await expect.poll(() => session.reportedSubscriptionUsage?.window.usedPercent).toBe(80);
+    await expect.poll(() => session.reportedSubscriptionUsage?.window?.usedPercent).toBe(80);
     await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(session.reportedSubscriptionUsage?.window.usedPercent).toBe(80);
+    expect(session.reportedSubscriptionUsage?.window?.usedPercent).toBe(80);
     expect(reports).toBe(1);
     expect(session.running).toBe(true);
   });
@@ -199,12 +199,93 @@ describe("native Muse sessions", () => {
     expect(approvals).toHaveLength(1);
   });
 
-  it.each(["failed", "early-failure", "die", "gap", "unhealthy", "oversized", "question"])("fails explicitly instead of claiming a complete %s turn", async (scenario) => {
+  it.each(["failed", "early-failure", "die", "gap", "unhealthy", "oversized"])("fails explicitly instead of claiming a complete %s turn", async (scenario) => {
     const session = create(scenario);
     await session.start();
     await expect(session.prompt("Work")).rejects.toThrow();
     expect(session.busy).toBe(false);
     expect(session.running).toBe(false);
+  });
+
+  type Asked = Parameters<DirectAcpEvents["permission"]>[0];
+  const questioned = async (scenario: string, act: (request: Asked) => void) => {
+    const session = create(scenario);
+    const asked: Asked[] = []; const said: string[] = []; const notices: string[] = [];
+    session.on("permission", (request) => { asked.push(request); act(request); });
+    session.on("text", ({ text }) => said.push(text)); session.on("notice", ({ text }) => notices.push(text));
+    await session.start();
+    const result = await session.prompt("Work");
+    expect(session.running).toBe(true);
+    return { asked, said: said.length ? JSON.parse(said.join("")) as unknown : undefined, notices, result };
+  };
+
+  it("puts Muse's question to the person and answers in its own terms, once", async () => {
+    const { asked, said, result } = await questioned("question", (request) => {
+      request.answer!({ approach: ["Small", "Keep the API"], checks: ["Tests", "Lint"] }); request.answer!({ approach: ["Large"], checks: ["Tests"] });
+    });
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.details!.questions).toEqual([
+      { id: "approach", header: "Approach", question: "How big a change?", options: [{ label: "Small", description: "Only the fix" }, { label: "Large" }], multiSelect: false, allowOther: true, secret: false },
+      { id: "checks", header: "Checks", question: "What to run?", options: [{ label: "Tests" }, { label: "Lint" }], multiSelect: true, allowOther: true, secret: false },
+    ]);
+    expect(said).toEqual([{ questionId: "approach", selectedLabel: "Small", note: "Keep the API" }, { questionId: "checks", selectedLabels: ["Tests", "Lint"] }]);
+    expect(result).toEqual({ stopReason: "end_turn" });
+    const typed = await questioned("question", (request) => request.answer!({ approach: ["x".repeat(600)], checks: ["Tests"] }));
+    expect(typed.said).toMatchObject([{ questionId: "approach", freeText: "x".repeat(500) }, {}]);
+    expect(typed.notices).toEqual(["Muse takes at most 500 typed characters for an answer, so yours was shortened."]);
+  });
+
+  it("goes on when a question is skipped, expires, is refused or cannot be read", async () => {
+    expect((await questioned("question", (request) => request.deny())).said).toEqual({ declined: "The user chose not to answer. Continue with your best judgement." });
+    const unreadable = await questioned("question-unreadable", () => undefined);
+    expect([unreadable.asked.length, unreadable.notices, unreadable.result]).toEqual([0, ["Muse asked a question Capsule couldn't read, so it was declined."], { stopReason: "end_turn" }]);
+    const refused = await questioned("question-refused", (request) => request.answer!({ approach: ["Small"], checks: ["Tests"] }));
+    expect(refused.notices).toEqual(["Muse didn't take that answer, so its question was dismissed. Send it as a message instead."]);
+    const expired = await questioned("question-expired", () => undefined);
+    await expired.asked[0]!.settled;
+  });
+
+  it("carries a long turn to its end, and says when a reply is too long to show whole", async () => {
+    const run = async (scenario: string) => {
+      const session = create(scenario, 20_000);
+      let length = 0; const notices: string[] = [];
+      session.on("text", ({ text }) => { length += text.length; }); session.on("notice", ({ text }) => notices.push(text));
+      await session.start();
+      expect(await session.prompt("Work")).toEqual({ stopReason: "end_turn" });
+      expect(session.running).toBe(true);
+      return { length, notices };
+    };
+    expect(await run("long")).toEqual({ length: 33_000, notices: [] });
+    expect(await run("long-text")).toEqual({ length: 4 * 1024 * 1024, notices: ["This reply is longer than Capsule can show, so the rest was left out. Muse went on working."] });
+  }, 30_000);
+
+  it("says why a turn failed, in Muse's words", async () => {
+    const session = create("failed-why");
+    await session.start();
+    await expect(session.prompt("Work")).rejects.toThrow("The model is overloaded. Try later.");
+    const signedOut = create("failed-auth");
+    await signedOut.start();
+    await expect(signedOut.prompt("Work")).rejects.toBeInstanceOf(AgentAuthRequiredError);
+  });
+
+  it("names a missing project folder, and a session that is busy", async () => {
+    const missing = new DirectMuseSession({ command: process.execPath, args: [fixture], cwd: path.join(tmpdir(), "capsule-no-such-folder"), timeoutMs: 3000 });
+    sessions.push(missing);
+    await expect(missing.start()).rejects.toThrow("The working folder is missing: ");
+    await expect(create("unfinished").start("fixture-session")).rejects.toBeInstanceOf(AgentBusyError);
+  });
+
+  it("closes a question when the turn is stopped", async () => {
+    const session = create("question-stop");
+    const asked: Asked[] = []; session.on("permission", (request) => asked.push(request));
+    await session.start();
+    const turn = session.prompt("Work");
+    await expect.poll(() => asked.length).toBe(1);
+    await session.cancel();
+    expect(await turn).toEqual({ stopReason: "cancelled" });
+    await asked[0]!.settled;
+    asked[0]!.allow(); asked[0]!.answer!({ approach: ["Small"], checks: ["Tests"] });
+    expect(session.running).toBe(true);
   });
 
   it("coalesces simultaneous cancellation requests", async () => {

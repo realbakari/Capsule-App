@@ -1,4 +1,5 @@
 import { Connection } from "@muse-code/sdk";
+import { statSync } from "node:fs";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { spawnCommand, stopChild } from "@capsule/process";
 import { MAX_FRAME_BYTES, type DirectAcpOptions } from "@capsule/acp";
@@ -28,7 +29,12 @@ export function openMuseTransport(options: DirectAcpOptions, onExit: (error: Err
     ended = true;
     onExit(error, code);
   };
-  child.on("error", () => end(new Error("Could not start Muse. Install its CLI and make muse available on PATH."), null));
+  child.on("error", () => {
+    // A missing working folder fails the launch exactly like a missing CLI.
+    const { cwd } = options;
+    const missing = cwd && !statSync(cwd, { throwIfNoEntry: false })?.isDirectory();
+    end(new Error(missing ? `The working folder is missing: ${cwd}` : "Could not start Muse. Install its CLI and make muse available on PATH."), null);
+  });
   // A tool may inherit the pipes after the leader exits. Do not leave the
   // current turn waiting for EOF from a process that can no longer answer.
   child.on("exit", (code) => end(failure(code), code));

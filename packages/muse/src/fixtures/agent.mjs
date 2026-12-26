@@ -31,7 +31,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   const { id, method, params: p = {} } = JSON.parse(line);
   if (!method) return;
   if (method === "initialize") {
-    if (p.clientInfo?.name !== "capsule" || p.capabilities?.userInputDialogs !== false) process.exit(10);
+    if (p.clientInfo?.name !== "capsule" || p.capabilities?.userInputDialogs !== true) process.exit(10);
     if (scenario === "timeout") return;
     if (scenario === "disabled") { process.exit(5); return; }
     return reply(id, { schema: { version: 1, fingerprint: schema }, serverInfo: { name: "fixture", version: "1" },
@@ -117,8 +117,30 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     if (scenario === "gap") { notify("view/gap", { after: "cursor-old", next: "cursor-new" }); return; }
     if (scenario === "unhealthy") { notify("session/viewHealthChanged", { health: "unavailable" }); return; }
     if (scenario === "oversized") { process.stdout.write("x".repeat(32 * 1024 * 1024 + 1) + "\n"); return; }
-    if (scenario === "question") {
-      notify("userInput/requested", { turnId, userInputId: "question-one", questions: [] });
+    if (scenario === "long") {
+      for (let index = 0; index < 2_100; index++) notify("item/completed", { item: { itemId: `tool-${index}`, turnId, kind: "toolCall", revision: 1, status: "completed", tool: "read_file" } });
+      notify("item/started", { item: item("", "inProgress", 1) });
+      for (let index = 0; index < 33_000; index++) notify("item/delta", { itemId: "message-" + turnId, field: "text", delta: "x" });
+      notify("item/completed", { item: item("x".repeat(33_000)) });
+      complete(); return;
+    }
+    if (scenario === "long-text") {
+      notify("item/started", { item: item("", "inProgress", 1) });
+      for (let index = 0; index < 5; index++) notify("item/delta", { itemId: "message-" + turnId, field: "text", delta: "x".repeat(1024 * 1024) });
+      notify("item/completed", { item: item("x".repeat(5 * 1024 * 1024)) });
+      complete(); return;
+    }
+    if (scenario === "failed-why" || scenario === "failed-auth") {
+      notify("turn/completed", { turnId, terminal: "failed", error: scenario === "failed-auth" ? { kind: "authRequired", message: "Token expired", retryable: false } : { kind: "modelError", message: "The model is\u0007 overloaded.\nTry later.", retryable: true } });
+      return;
+    }
+    if (scenario.startsWith("question")) {
+      const single = { id: "approach", header: "Approach", question: "How big a change?", options: [{ label: "Small", description: "Only the fix" }, { label: "Large" }], selection: { mode: "single" } };
+      const several = { id: "checks", header: "Checks", question: "What to run?", options: [{ label: "Tests" }, { label: "Lint" }], selection: { mode: "multiple", minSelections: 1, maxSelections: 2 } };
+      const params = { sessionId, turnId, userInputId: "question-one", questions: scenario === "question-unreadable" ? [{ ...single, selection: { mode: "ranked" } }] : [single, several] };
+      notify("userInput/requested", params);
+      emit({ id: 2, method: "userInput/request", params });
+      if (scenario === "question-expired") setTimeout(() => { notify("userInput/settled", { userInputId: "question-one", outcome: "timedOut", answers: [] }); complete(); }, 30);
       return;
     }
     if (["approval", "no-once", "approval-refresh"].includes(scenario)) {
@@ -173,6 +195,15 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     complete();
     return;
   }
-  if (method === "userInput/cancel") return reply(id, { commandId: p.commandId, status: "accepted" });
+  if (method === "userInput/answer" && scenario === "question-refused") return emit({ id, error: { code: -32057, message: "userInputAnswerInvalid" } });
+  if (method === "userInput/answer" || method === "userInput/cancel") {
+    if (++decisions > 1) process.exit(12);
+    reply(id, { commandId: p.commandId, status: "accepted", userInputId: p.userInputId });
+    notify("userInput/settled", { userInputId: p.userInputId, outcome: method === "userInput/answer" ? "answered" : "cancelled", answers: [] });
+    if (scenario === "question-stop") return;
+    notify("item/completed", { item: item(JSON.stringify(p.answers ?? { declined: p.reason })) });
+    complete();
+    return;
+  }
   emit({ id, error: { code: -32601, message: "Unknown fixture method" } });
 });

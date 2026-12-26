@@ -237,16 +237,14 @@ const STEPS: Record<AgentInstallPhase, (state: InstallState) => Promise<void>> =
     const manifest: StoreManifest = { version: recipe.version, kind: recipe.kind, installedAt: new Date().toISOString(), target };
     await writeAtomic(paths.manifest, `${JSON.stringify(manifest, null, 2)}\n`, 0o644);
 
-    for (const name of await readdir(paths.home)) {
-      if (name !== recipe.version && name !== "manifest.json") await rm(path.join(paths.home, name), { recursive: true, force: true });
-    }
     await rm(state.staging, { recursive: true, force: true });
   },
 };
 
 /**
  * Install or update one agent: stage it, then switch the shim and manifest to
- * it and drop older versions. Running it again converges on the same result.
+ * it. Older versions stay for conversations still running from them, until
+ * `removeOldVersions`. Running it again converges on the same result.
  */
 export async function installAgent(request: InstallRequest): Promise<StoreManifest> {
   const { plan, report } = request;
@@ -293,6 +291,27 @@ export async function readManifest(agentsDir: string, storeKey: string): Promise
   }
   const exists = await stat(value.target).then(() => true, () => false);
   return exists ? { version: value.version, kind: value.kind, installedAt: value.installedAt, target: value.target } : undefined;
+}
+
+/**
+ * Drop versions an update replaced. Only for when no agent runs yet: one may
+ * load a file from its folder long after it started. A version some launcher
+ * still starts is kept, whatever the record says.
+ */
+export async function removeOldVersions(agentsDir: string): Promise<void> {
+  const list = (folder: string) => readdir(folder, { withFileTypes: true }).catch(() => []);
+  const bin = path.join(agentsDir, "bin");
+  const launchers = await Promise.all((await list(bin)).filter((entry) => entry.isFile()).map((entry) => readFile(path.join(bin, entry.name), "utf8").catch(() => "")));
+  for (const agent of await list(agentsDir)) {
+    const manifest = agent.isDirectory() && agent.name !== "bin" && !agent.name.startsWith(".") ? await readManifest(agentsDir, agent.name) : undefined;
+    if (!manifest) continue;
+    const { home } = storePaths(agentsDir, agent.name);
+    for (const version of await list(home)) {
+      const folder = path.join(home, version.name);
+      if (!version.isDirectory() || version.name === manifest.version || launchers.some((text) => text.includes(`${path.join(agent.name, version.name)}${path.sep}`))) continue;
+      await rm(folder, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
 }
 
 /** Remove the shim and the agent's own folder. Nothing outside them is touched. */

@@ -2,10 +2,11 @@ import { EventEmitter } from "node:events";
 import path from "node:path";
 import { realpath } from "node:fs/promises";
 import { checkServedFingerprint, type Connection } from "@muse-code/sdk";
-import { AgentTimeoutError, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
-import { permissionSubject, unwrapShell, type PermissionSubject, readReportedTurnUsage, readMuseSubscriptionUsage, type ProviderSubscriptionUsage, type AgentCapabilityReport, type AgentPromptBlock, type AcpModelCatalog } from "@capsule/shared";
+import { AgentAuthRequiredError, AgentBusyError, AgentTimeoutError, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
+import { type AgentQuestionAnswers, permissionSubject, sanitizeUntrusted, unwrapShell, type PermissionSubject, readReportedTurnUsage, readMuseSubscriptionUsage, type ProviderSubscriptionUsage, type AgentCapabilityReport, type AgentPromptBlock, type AcpModelCatalog } from "@capsule/shared";
 import { approvalChoices, identifier, label, museInput, object, readModels, type MuseModel } from "./protocol.js";
 import { openMuseTransport } from "./transport.js";
+import { readMuseQuestions } from "./question.js";
 import { REASONING_HISTORY_LIMIT, readReasoningEffort, reasoningFromPage, reasoningOption, type ReasoningEffort } from "./configuration.js";
 import { OptionalQuery } from "./optional-query.js";
 
@@ -19,6 +20,17 @@ function ruleSubjects(title: string, subject: Record<string, unknown>): Permissi
   return kinds.map((kind) => permissionSubject({ kind, title, rawInput: { path: subject.path } }));
 }
 
+const MAX_CURSORS = 32_768;
+const MAX_ITEMS = 2_048;
+const MAX_TEXT_BYTES = 4 * 1024 * 1024;
+
+/** Why a turn failed, in Muse's words when it gave any. */
+function turnFailure(error: Record<string, unknown>): Error {
+  if (error.kind === "authRequired") return new AgentAuthRequiredError("Muse Code");
+  const said = typeof error.message === "string" ? sanitizeUntrusted(error.message, { singleLine: true, maxChars: 600 }).trim() : "";
+  return new Error(said || "Muse reported that the turn failed. Check its CLI diagnostics before retrying.");
+}
+
 interface Item { kind: string; text: string; revision: number; ended: boolean }
 interface Turn {
   commandId: string;
@@ -26,6 +38,8 @@ interface Turn {
   items: Map<string, Item>;
   cursors: Set<string>;
   bytes: number;
+  /** It has said more than is kept. */
+  full?: boolean;
   settled: boolean;
   early: Array<{ method: string; params: Record<string, unknown> }>;
   earlyBytes: number;
@@ -59,6 +73,8 @@ export class DirectMuseSession implements DirectAgentSession {
   private readonly usageRead = new OptionalQuery();
   private readonly approvals = new Map<string, { stage: string; params: Record<string, unknown>; cancel(): void }>();
   private readonly decidedRequirements = new Set<string>();
+  /** Every question asked this turn, by its id, and how to close its card. */
+  private readonly questions = new Map<string, () => boolean>();
   private report: AgentCapabilityReport = {
     name: "Muse Code", images: true, embeddedContext: false, httpMcp: false,
     loadSession: false, resumeSession: false, closeSession: false, configOptions: [],
@@ -89,7 +105,7 @@ export class DirectMuseSession implements DirectAgentSession {
     connection.onServerRequest(async ({ method, params }) => {
       // These requests are wake-up hints; the decision is a separate command.
       if (method === "approval/request") this.permission(object(params));
-      else if (method === "userInput/request") this.unsupportedQuestion(object(params));
+      else if (method === "userInput/request") this.question(object(params));
       else throw new Error("Unsupported Muse client request.");
       return {};
     });
@@ -101,7 +117,7 @@ export class DirectMuseSession implements DirectAgentSession {
     try {
       const initialized = await this.request("initialize", {
         clientInfo: { name: "capsule", title: "Capsule", version: "1" },
-        capabilities: { userInputDialogs: false },
+        capabilities: { userInputDialogs: true },
       });
       const schema = object(initialized.schema);
       if (schema.version !== 1 || !identifier(schema.fingerprint)) throw new Error("This Muse protocol version is not supported.");
@@ -131,7 +147,7 @@ export class DirectMuseSession implements DirectAgentSession {
         throw new Error("The Muse session belongs to a different workspace. Capsule will not resume it here.");
       }
       if (session.status !== "idle" || session.activeTurnId != null || (Array.isArray(result.pendingRequests) && result.pendingRequests.length)) {
-        throw new Error("This Muse session has unfinished work. Resolve it in the Muse CLI before resuming it here.");
+        throw new AgentBusyError("This Muse session has unfinished work. Resolve it in the Muse CLI before resuming it here.");
       }
       this.id = id;
       for (const report of this.earlyReasoning.splice(0)) {
@@ -381,9 +397,12 @@ export class DirectMuseSession implements DirectAgentSession {
     const cursor = identifier(params.viewCursor);
     if (cursor && turn.cursors.has(cursor)) return;
     if (cursor) turn.cursors.add(cursor);
-    if (turn.cursors.size > 32_768 || turn.items.size > 2048) {
-      this.fail(new Error("Muse exceeded the live activity budget. Start a new turn to continue."));
-      return;
+    // Only a recent repeat needs recognising, so a long turn forgets its oldest pieces.
+    if (turn.cursors.size > MAX_CURSORS) turn.cursors.delete(turn.cursors.values().next().value!);
+    if (turn.items.size > MAX_ITEMS) {
+      const over = [...turn.items].find(([, state]) => state.ended)?.[0];
+      if (over === undefined) { this.fail(new Error("Muse has too many steps open at once. Start a new turn to continue.")); return; }
+      turn.items.delete(over);
     }
     if (method === "turn/completed") {
       const usage = object(params.usage);
@@ -391,9 +410,10 @@ export class DirectMuseSession implements DirectAgentSession {
       if (report) this.emitter.emit("usage", { turn: report });
       if (params.terminal === "completed") this.finish("end_turn");
       else if (params.terminal === "cancelled") this.finish("cancelled");
-      else this.finish(undefined, new Error(params.terminal === "failed" ? "Muse reported that the turn failed. Check its CLI diagnostics before retrying." : "Muse returned an unknown turn outcome."));
+      else this.finish(undefined, params.terminal === "failed" ? turnFailure(object(params.error)) : new Error("Muse returned an unknown turn outcome."));
     } else if (method === "approval/requested" || method === "approval/updated") this.permission(params);
-    else if (method === "userInput/requested") this.unsupportedQuestion(params);
+    else if (method === "userInput/requested") this.question(params);
+    else if (method === "userInput/settled") this.questions.get(String(params.userInputId))?.();
     else if (itemId && method === "item/delta") {
       const previous = turn.items.get(itemId);
       if (previous && !previous.ended && (previous.kind === "agentMessage" || previous.kind === "reasoning")
@@ -421,7 +441,7 @@ export class DirectMuseSession implements DirectAgentSession {
     turn.items.set(itemId, state);
     if (state.kind === "agentMessage" || state.kind === "reasoning") {
       const snapshot = typeof item.text === "string" ? item.text : "";
-      if (!snapshot.startsWith(state.text)) {
+      if (!turn.full && !snapshot.startsWith(state.text)) {
         this.fail(new Error("Muse revised text that was already displayed. Reopen the session to avoid an inconsistent reply."));
         return;
       }
@@ -439,10 +459,11 @@ export class DirectMuseSession implements DirectAgentSession {
   }
 
   private appendText(item: Item, text: string, turn: Turn) {
-    if (!text) return;
+    if (!text || turn.full) return;
     turn.bytes += Buffer.byteLength(text, "utf8");
-    if (turn.bytes > 4 * 1024 * 1024) {
-      this.fail(new Error("Muse exceeded the live text budget. Start a new turn to continue."));
+    if (turn.bytes > MAX_TEXT_BYTES) {
+      turn.full = true;
+      this.emitter.emit("notice", { text: "This reply is longer than Capsule can show, so the rest was left out. Muse went on working." });
       return;
     }
     item.text += text;
@@ -511,19 +532,54 @@ export class DirectMuseSession implements DirectAgentSession {
     if (!this.emitter.emit("permission", request)) request.cancel();
   }
 
-  private unsupportedQuestion(params: Record<string, unknown>) {
-    if (params.sessionId !== this.id || !this.turn || params.turnId !== this.turn.id) return;
+  /** A question Muse waits on, as a card. Skipping it, or one that cannot be shown, leaves the turn to go on. */
+  private question(params: Record<string, unknown>) {
+    const turn = this.turn;
+    if (!this.id || params.sessionId !== this.id || !turn || turn.settled || params.turnId !== turn.id) return;
     const id = identifier(params.userInputId);
-    if (!id) return;
-    void this.command("userInput/cancel", { sessionId: this.id, userInputId: id, reason: "Answer questions in a follow-up message in Capsule." })
-      .then(() => this.fail(new Error("Muse requested an interactive questionnaire. Answer it in a follow-up message; questionnaire forms are not supported here yet.")))
-      .catch(() => this.fail(new Error("Muse's interactive question could not be dismissed. Reopen the session.")));
+    // It is announced twice: as an event, and as a request to this client.
+    if (!id || this.questions.has(id) || this.questions.size >= 64) return;
+    let open = true;
+    let settle!: () => void;
+    const settled = new Promise<void>((resolve) => { settle = resolve; });
+    const close = () => { if (!open) return false; open = false; settle(); return true; };
+    this.questions.set(id, close);
+    const live = () => !this.closed && this.turn === turn && !turn.settled;
+    const dismiss = (reason: string) => this.command("userInput/cancel", { sessionId: this.id, userInputId: id, reason }).then(() => undefined, () => {
+      if (live() && !this.cancelling) this.fail(new Error("Muse's question could not be dismissed. Reopen the session."));
+    });
+    const asked = readMuseQuestions(params.questions);
+    if (!asked) {
+      close();
+      this.emitter.emit("notice", { text: "Muse asked a question Capsule couldn't read, so it was declined." });
+      void dismiss("This client could not show the question. Ask it in your reply instead.");
+      return;
+    }
+    const skip = () => { if (close() && live()) void dismiss("The user chose not to answer. Continue with your best judgement."); };
+    const handled = this.emitter.emit("permission", {
+      title: "The agent has a question", canApproveOnce: true, settled,
+      details: { kind: "question", locations: [], truncated: false, canApproveOnce: true, questions: asked.questions },
+      allow: skip, deny: skip, cancel: skip,
+      answer: (answers: AgentQuestionAnswers) => {
+        if (!close() || !live()) return;
+        const reply = asked.reply(answers);
+        if (reply.shortened) this.emitter.emit("notice", { text: "Muse takes at most 500 typed characters for an answer, so yours was shortened." });
+        void this.command("userInput/answer", { sessionId: this.id, userInputId: id, answers: reply.answers }).catch(() => {
+          if (!live()) return;
+          this.emitter.emit("notice", { text: "Muse didn't take that answer, so its question was dismissed. Send it as a message instead." });
+          void dismiss("The answer could not be read. Continue with your best judgement.");
+        });
+      },
+    });
+    if (!handled) skip();
   }
 
   private clearApprovals() {
     for (const approval of this.approvals.values()) approval.cancel();
     this.approvals.clear();
     this.decidedRequirements.clear();
+    for (const close of this.questions.values()) close();
+    this.questions.clear();
   }
   private finish(stopReason?: string, error?: Error) {
     const turn = this.turn;

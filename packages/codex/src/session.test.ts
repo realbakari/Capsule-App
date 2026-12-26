@@ -153,7 +153,7 @@ it("interrupts a turn, refuses overlap, and allows the next turn", async () => {
   const next = session.prompt("Next"); await session.cancel(); expect(await next).toEqual({ stopReason: "cancelled" });
 });
 
-it.each([["fail", "Model unavailable"], ["exit", "stopped"], ["unsupported", "unsupported interaction"]])("settles %s rather than leaving the turn spinning", async (scenario, error) => {
+it.each([["fail", "Model unavailable"], ["exit", "stopped"]])("settles %s rather than leaving the turn spinning", async (scenario, error) => {
   const session = create(scenario); await session.start();
   await expect(session.prompt("Work")).rejects.toThrow(error); expect(session.busy).toBe(false);
 });
@@ -320,4 +320,178 @@ it("puts a message into the turn under way, and refuses one when none is running
   await session.steer("Also the tests");
   expect(await turn).toEqual({ stopReason: "end_turn" });
   expect(said.join("")).toBe("Read: Also the tests");
+});
+
+type Asked = Parameters<DirectAcpEvents["permission"]>[0];
+/** One turn in which the agent asks something: what was asked, what the turn said, and what the agent heard back. */
+async function asked(scenario: string, answer: (request: Asked) => void = (request) => request.allow()) {
+  const session = create(scenario); await session.start();
+  const requests: Asked[] = []; const notices: string[] = []; let said = "";
+  session.on("permission", (request) => { requests.push(request); answer(request); });
+  session.on("notice", (notice) => notices.push(notice.text));
+  session.on("text", (event) => { said += event.text; });
+  expect(await session.prompt("Work")).toEqual({ stopReason: "end_turn" });
+  expect(session.running).toBe(true);
+  return { request: requests[0], notices, heard: said ? JSON.parse(said) as Record<string, unknown> : undefined };
+}
+
+it("asks before a tool of an MCP server runs, and carries the answer once", async () => {
+  const allowed = await asked("mcp-tool");
+  expect(allowed.request).toMatchObject({ title: "Allow create_issue from tracker?", details: { kind: "mcp", insists: false, subject: { kind: "mcp", mcp: { server: "tracker", tool: "create_issue" } } } });
+  expect(allowed.request?.details?.preview).toContain("Broken link");
+  // Nothing about remembering it: the next call asks again.
+  expect(allowed.heard).toEqual({ action: "accept", content: {} });
+  expect((await asked("mcp-tool", (request) => request.deny())).heard).toEqual({ action: "decline" });
+});
+
+it("puts an MCP server's form to the person as questions", async () => {
+  const { request, heard } = await asked("mcp-form", (item) => item.answer?.({ board: ["Phone"], notify: ["Yes"], size: ["Leave blank"] }));
+  expect(request?.details?.questions?.map((question) => [question.id, question.header, question.options.map((option) => option.label)])).toEqual([
+    ["board", "tracker", ["Web", "Phone"]], ["notify", "tracker", ["Yes", "No", "Leave blank"]], ["size", "tracker", ["Leave blank"]]]);
+  expect(heard).toEqual({ action: "accept", content: { board: "b2", notify: true } });
+});
+
+it("asks for more access by naming all of it, and grants only that, for this turn", async () => {
+  const { request, heard } = await asked("permissions");
+  expect(request).toMatchObject({ title: "Allow more access?", details: { insists: true, locations: ["/tmp/cache"], preview: "Write the cache\nWrite /tmp/cache\nUse the network" } });
+  expect(request?.details?.parts?.map((part) => [part.kind, part.paths])).toEqual([["edit", ["/tmp/cache"]], ["other", []]]);
+  expect(heard).toEqual({ permissions: { fileSystem: { write: ["/tmp/cache"], read: null }, network: { enabled: true } }, scope: "turn" });
+  expect((await asked("permissions", (item) => item.deny())).heard).toEqual({ permissions: {}, scope: "turn" });
+});
+
+it.each([
+  ["mcp-url", { action: "cancel" }, "tracker asked you to open a page (example.com). Capsule can't do that yet, so it was declined."],
+  ["permissions-empty", { permissions: {}, scope: "turn" }, "Codex asked for more access without saying what for, so it was declined."],
+  ["permissions-unknown", { permissions: {}, scope: "turn" }, "Codex asked for more access without saying what for, so it was declined."],
+  ["unreadable", { answers: {} }, "Codex asked a question Capsule couldn't read, so it was declined."],
+  ["unknown-ask", { code: -32601 }, "Codex asked for something Capsule can't show, so it was declined."],
+])("declines %s, says so, and lets the turn go on", async (scenario, answer, notice) => {
+  const { request, heard, notices } = await asked(scenario);
+  expect(request).toBeUndefined();
+  expect(heard).toMatchObject(answer);
+  expect(notices).toEqual([notice]);
+});
+
+it("puts a subagent's request to the person by name, and never answers it by itself", async () => {
+  const child = await asked("child-approval");
+  expect(child.request).toMatchObject({ title: "Allow this command for the subagent Euler?", details: { command: "ls", subject: { kind: "execute", command: "ls", title: "Allow this command?" } } });
+  expect(child.heard).toEqual({ decision: "accept" });
+  // Refusing it refuses that command, not the turn.
+  expect((await asked("child-approval", (request) => request.cancel())).heard).toEqual({ decision: "decline" });
+  expect((await asked("grandchild-approval")).request?.title).toContain("subagent Noether");
+  expect((await asked("called-child-approval")).request?.title).toBe("Allow proposed file changes for a subagent?");
+  const stranger = await asked("stranger-approval");
+  expect([stranger.request, stranger.heard, stranger.notices]).toEqual([undefined, { decision: "decline" }, ["Something outside this conversation asked Codex for approval, so it was declined."]]);
+});
+
+it("ends the answer a message cut off before the next one starts", async () => {
+  const session = create("steer-mid-answer"); await session.start();
+  const said: string[] = [""];
+  session.on("text", (event) => { said[said.length - 1] += event.text; }); session.on("message-end", () => said.push(""));
+  const turn = session.prompt("Work");
+  await vi.waitFor(() => expect(said[0]).toBe("Without te"));
+  await session.steer("Also the tests");
+  await turn;
+  expect(said.filter(Boolean)).toEqual(["Without te", "With tests."]);
+});
+
+it("hands back a message Codex had not read when its turn was stopped", async () => {
+  for (const [scenario, expected] of [["steer-unread", [["Also the tests"]]], ["steer-read", []]] as const) {
+    const session = create(scenario); await session.start();
+    const unread: Array<readonly string[]> = []; session.on("unread", ({ texts }) => unread.push(texts));
+    const turn = session.prompt("Work");
+    await session.steer("Also the tests");
+    await session.cancel(); await turn;
+    expect(unread).toEqual(expected);
+  }
+});
+
+it("says that it compacted its context, not that it ran a tool", async () => {
+  const session = create("compaction"); await session.start();
+  const tools: string[] = []; const compactions: unknown[] = [];
+  session.on("tool", (tool) => tools.push(tool.title)); session.on("compaction", (event) => compactions.push(event));
+  await session.prompt("Work");
+  expect(compactions).toEqual([{ trigger: "auto" }]);
+  expect(tools).not.toContain("contextCompaction");
+});
+
+it.each([
+  ["retry", [{ text: "Codex lost its connection. Trying again (attempt 2 of 5).", waiting: true }]],
+  ["retry-plain", [{ text: "Codex lost its connection. Trying again.", waiting: true }]],
+  ["rerouted", [{ text: "Codex moved this turn from One to Two on its own." }]],
+])("says what holds a turn up or changes it on its own (%s)", async (scenario, expected) => {
+  const session = create(scenario); const notices: unknown[] = [];
+  session.on("notice", (notice) => notices.push(notice));
+  await session.start();
+  expect(await session.prompt("Work")).toEqual({ stopReason: "end_turn" });
+  expect(notices).toEqual(expected);
+});
+
+it("leaves out a server the person's own configuration has under the same name but starts another way", async () => {
+  const session = new DirectCodexSession({ command: process.execPath, args: [fixture, "own-servers"], cwd: process.cwd(), env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }, mcpServers: [
+    { type: "http", name: "tracker", url: "https://example.com/mcp" }, { name: "docs", command: "other-docs", args: [], env: [] }, { type: "http", name: "maps", url: "https://example.com/maps" },
+  ] });
+  sessions.push(session);
+  const output: string[] = []; const notices: string[] = [];
+  session.on("text", ({ text }) => output.push(text)); session.on("notice", ({ text }) => notices.push(text));
+  await session.start(); await session.prompt("Work"); await session.prompt("Again");
+  expect(JSON.parse(output[0]!)).toEqual(["mcp_servers.docs", "mcp_servers.maps"]);
+  expect(notices).toEqual(["Codex already has its own MCP server named tracker, set up differently, so it uses that one. Rename one of them to use both."]);
+});
+
+it("reports the account's limits as Codex sends them, a part at a time", async () => {
+  const session = create("limits"); const changed = vi.fn();
+  session.on("subscription-usage", changed);
+  await session.start();
+  expect(session.reportedSubscriptionUsage).toBeUndefined();
+  await session.prompt("Work");
+  expect(session.reportedSubscriptionUsage).toMatchObject({ providerId: "codex", tier: "plus",
+    window: { usedPercent: 41, windowDurationMins: 300, resetsAtMs: 1893495600000 }, weekly: { usedPercent: 12, resetsAtMs: 1893900000000 } });
+  expect(changed).toHaveBeenCalledTimes(2);
+  await session.close();
+  expect(session.reportedSubscriptionUsage).toBeUndefined();
+});
+
+it("names the subagents still working after the reply, and stops them", async () => {
+  const session = create("helpers-stay"); const changed = vi.fn();
+  session.on("configuration", changed);
+  await session.start(); await session.prompt("Look into it");
+  expect([session.busy, session.backgroundTasks, session.backgroundNames]).toEqual([false, 1, ["Euler"]]);
+  changed.mockClear();
+  await session.cancel();
+  await vi.waitFor(() => expect(session.backgroundTasks).toBe(0));
+  expect(changed).toHaveBeenCalled();
+  expect(session.running).toBe(true);
+  await session.prompt("Again");
+  await session.close();
+  expect(session.backgroundTasks).toBe(0);
+});
+
+it("says when a subagent's request came after the reply and was declined", async () => {
+  const session = create("helpers-ask-late"); const notices: string[] = []; const asked = vi.fn();
+  session.on("notice", ({ text }) => notices.push(text)); session.on("permission", asked);
+  await session.start(); await session.prompt("Look into it");
+  await vi.waitFor(() => expect(notices).toEqual(["The subagent Euler asked for approval after the reply had ended, so it was declined."]));
+  expect(asked).not.toHaveBeenCalled();
+});
+
+it("says why a subagent failed", async () => {
+  const session = create("helpers-fail");
+  const tools: Array<Parameters<DirectAcpEvents["tool"]>[0]> = [];
+  session.on("tool", (tool) => { if (tool.delegation) tools.push(tool); });
+  await session.start(); await session.prompt("Look into it");
+  await vi.waitFor(() => expect(tools.at(-1)).toMatchObject({ status: "failed", delegation: { role: "Euler", error: "The model is overloaded." } }));
+});
+
+it("shows each subagent's step on a row of its own, and its end after the reply", async () => {
+  const session = create("helpers");
+  const tools: Array<Parameters<DirectAcpEvents["tool"]>[0]> = []; const output: string[] = [];
+  session.on("tool", (tool) => { if (tool.delegation) tools.push(tool); }); session.on("text", ({ text }) => output.push(text));
+  await session.start(); await session.prompt("Look into it");
+  expect(output.join("")).toBe("Hello model-one");
+  expect(tools).toEqual([
+    { toolCallId: "agent:child-thread", title: "Subagent", kind: "other", status: "in_progress", delegation: { role: "Euler" } },
+    { toolCallId: "agent:child-thread", title: "Subagent", kind: "other", status: "in_progress", delegation: { role: "Euler", step: "rg TODO" } },
+  ]);
+  await vi.waitFor(() => expect(tools.at(-1)).toMatchObject({ toolCallId: "agent:child-thread", status: "completed" }));
 });

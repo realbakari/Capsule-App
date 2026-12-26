@@ -174,8 +174,13 @@ The native route supports replies, images, text files, tool activity, plans,
 questions, model and reasoning selection, and once-only command/file approvals.
 It starts conservatively with read-only sandboxing and user-reviewed approvals.
 PDFs and other binary files cannot be attached in this route. A message sent
-during a turn joins it. Unsupported interactions report an error instead of silently
-waiting.
+during a turn joins it. When a tool from an MCP server needs your approval, or a
+subagent does, Capsule asks you and names it. A request Capsule can't read is
+declined; the turn goes on and says what was declined.
+
+If a server in Capsule's settings has the same name as one in Codex's own
+configuration but connects differently, Codex keeps its own and the turn says
+so. Rename one of them to use both.
 
 ### Local Claude Code
 
@@ -241,8 +246,9 @@ access. Connection errors explain those requirements. Sign-in stays with the
 CLI, and Capsule never reads its credentials.
 
 This integration has fixture-based protocol and workspace tests, not validation
-against every signed-in account. Interactive questionnaire forms, live steering,
-permission setting changes, and Capsule browser-tool injection are
+against every signed-in account. When Muse asks a question, you can answer it in
+the conversation; it takes up to 500 typed characters. Live steering, permission
+setting changes, and Capsule browser-tool injection are
 not supported for Muse yet. Manual browsing remains available. Unsupported
 content or an unavailable activity stream produces an error, not a successful
 empty reply.
@@ -280,7 +286,10 @@ session; the earlier conversation was passed along." Threads created before
 native session identity was recorded retain their Capsule history but cannot
 restore that missing identity.
 
-Claude Code sometimes continues on its own, for example to report on a
+If the agent no longer offers the model or a setting the conversation was using,
+the turn says which one was dropped.
+
+Some agents continue on their own, for example Claude Code reporting on a
 background task that finished after your turn ended. Capsule records that as a
 turn of its own: its reply appears in the conversation, any approval it asks
 for can be answered, and Stop ends it. While it runs, the conversation shows as

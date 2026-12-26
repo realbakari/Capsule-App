@@ -20,6 +20,11 @@ describe("parseShellEnvironment", () => {
     expect(parseShellEnvironment(noisy)).toEqual({ PATH: "/a" });
   });
 
+  it("takes where tools and certificates are, and never a key", () => {
+    expect(parseShellEnvironment("PATH=/a\nSSH_AUTH_SOCK=/agent.sock\nJAVA_HOME=/jdk\nNODE_EXTRA_CA_CERTS=/ca.pem\nANTHROPIC_API_KEY=example\nGITHUB_TOKEN=example"))
+      .toEqual({ PATH: "/a", SSH_AUTH_SOCK: "/agent.sock", JAVA_HOME: "/jdk", NODE_EXTRA_CA_CERTS: "/ca.pem" });
+  });
+
   it("drops an empty value rather than blanking the real one", () => {
     expect(parseShellEnvironment("PATH=\n")).toEqual({});
   });
@@ -41,29 +46,29 @@ describe("mergePath", () => {
 });
 
 describe("readLoginShellEnvironment", () => {
-  it("says nothing on Windows rather than running a POSIX shell", () => {
-    expect(readLoginShellEnvironment({ platform: "win32" })).toEqual({});
+  it("says nothing on Windows rather than running a POSIX shell", async () => {
+    expect(await readLoginShellEnvironment({ platform: "win32" })).toEqual({});
   });
 
-  it.skipIf(process.platform === "win32")("still finds PATH when an rc file prints something shaped like an assignment", () => {
+  it.skipIf(process.platform === "win32")("still finds PATH when an rc file prints something shaped like an assignment", async () => {
     const directory = mkdtempSync(path.join(tmpdir(), "capsule-shell-"));
     const shell = path.join(directory, "shell");
     writeFileSync(shell, '#!/bin/sh\necho "THEME=dark"\nPATH=/fixture/bin:/usr/bin:/bin\nexport PATH\neval "$2"\n');
     chmodSync(shell, 0o755);
-    try { expect(readLoginShellEnvironment({ shell, platform: "linux" }).PATH).toBe("/fixture/bin:/usr/bin:/bin"); }
+    try { expect((await readLoginShellEnvironment({ shell, platform: "linux" })).PATH).toBe("/fixture/bin:/usr/bin:/bin"); }
     finally { rmSync(directory, { recursive: true, force: true }); }
   });
 
-  it("finds the PATH this machine's shell actually has", () => {
+  it("finds the PATH this machine's shell actually has", async () => {
     // The point of the whole module: an app launched from the Dock gets a
     // minimal PATH, and the entries a harness lives in are in the shell's.
-    const env = readLoginShellEnvironment();
+    const env = await readLoginShellEnvironment();
     expect(env.PATH ?? "").toContain("/bin");
   });
 });
 
 describe("the PATH a Dock-launched app would end up with", () => {
-  it("gains the directories a harness actually lives in", () => {
+  it("gains the directories a harness actually lives in", async () => {
     /*
      * The real failure this module exists for. macOS hands a GUI app roughly
      * this PATH, and the hardcoded list Capsule used to add to it did not
@@ -72,7 +77,7 @@ describe("the PATH a Dock-launched app would end up with", () => {
      * Capsule spawned inherited the same gap.
      */
     const dockPath = "/usr/bin:/bin:/usr/sbin:/sbin";
-    const merged = mergePath(readLoginShellEnvironment().PATH, dockPath);
+    const merged = mergePath((await readLoginShellEnvironment()).PATH, dockPath);
     expect(merged.split(":").length).toBeGreaterThan(4);
     // Whatever this machine has, the shell's entries are now in front of the
     // minimal ones rather than missing.

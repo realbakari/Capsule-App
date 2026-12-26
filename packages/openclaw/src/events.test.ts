@@ -145,7 +145,7 @@ describe("isAcpControlOutput", () => {
     const dump =
       "ACP status: ----- session: agent:claude:acp:f3627e45 backend: acpx agent: claude " +
       'acpx record id: agent:claude:acp:f3627e45 sessionMode: persistent state: idle ' +
-      'runtimeDetails: {"cwd":"/Users/x/t3code","configOptions":[{"id":"model"}]}';
+      'runtimeDetails: {"cwd":"/Users/x/app","configOptions":[{"id":"model"}]}';
     expect(isAcpControlOutput(dump)).toBe(true);
   });
 

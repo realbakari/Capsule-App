@@ -63,7 +63,7 @@ on agents by the protocol. See [retained output](harness.md#completion-and-retai
   Tool activity retains title/status and selected bounded metadata, not every
   rich result. Plans are recorded as `plan` run events (their entries kept) and
   shown in the turn's activity, not as a dedicated checklist; advertised
-  commands fill the composer's **Agent commands** menu. Session-info updates do
+  commands are listed in the composer's `/` menu. Session-info updates do
   not drive UI yet. Message IDs separate streamed replies; they do
   not implement history replay, edits or protocol-ID-based deduplication.
 - **Browser automation.** The optional MCP tools cover status, navigation,
