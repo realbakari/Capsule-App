@@ -3071,7 +3071,8 @@ app.whenReady().then(() => startup.run(async () => {
   app.setName("Capsule");
   serveBackdropImages((token) => engine?.config.backdropImage(token));
   if (process.platform === "win32") app.setAppUserModelId("ai.capsule.desktop");
-  app.setAsDefaultProtocolClient(APP_SCHEME);
+  // A build run from source would take the links away from the installed app, and keep them.
+  if (app.isPackaged) app.setAsDefaultProtocolClient(APP_SCHEME);
   loadLocalEnv();
   applyDockIcon();
   registerIpc();
