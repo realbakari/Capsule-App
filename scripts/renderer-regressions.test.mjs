@@ -22,7 +22,7 @@ const features = ["open-in/open-in", "channels/channels", "landing/landing", "re
 let directory, bundle;
 beforeAll(async () => {
   directory = await mkdtemp(path.join(os.tmpdir(), "capsule-renderer-regressions-"));
-  bundle = await bundleRegressions(directory, "renderer-regressions", ["styles.css", ...features.map((name) => `features/${name}.css`)], ' id="composer-test-styles" media="not all"');
+  bundle = await bundleRegressions(directory, "testing/renderer-regressions", ["styles.css", ...features.map((name) => `features/${name}.css`)], ' id="composer-test-styles" media="not all"');
 }, 60_000);
 afterAll(() => rm(directory, { recursive: true, force: true }));
 

@@ -8,7 +8,7 @@ it("keeps the sidebar, panel bar, launcher, Review order and palette quiet and r
   for (const folder of ["shell", "triage", "threads", "review", "best-of-n"]) {
     for (const name of await readdir(`apps/desktop/src/renderer/src/features/${folder}`)) if (name.endsWith(".css")) features.push(`features/${folder}/${name}`);
   }
-  const result = await runRegressions("shell-chrome-regressions", [...features, "styles.css"], { limit: 200_000 });
+  const result = await runRegressions("testing/shell-chrome-regressions", [...features, "styles.css"], { limit: 200_000 });
   expect(result.code, result.output).toBe(0);
   expect(result.output).toContain("Shell chrome regressions passed");
 });

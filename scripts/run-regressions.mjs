@@ -24,10 +24,10 @@ export function runElectron(directory, args, limit, profile = "profile") {
   });
 }
 
-/** Bundles testing/<name>.tsx and a page with these renderer stylesheets into `directory`. Returns the bundle. */
+/** Bundles <name>.tsx from the renderer and a page with these renderer stylesheets into `directory`. Returns the bundle. */
 export async function bundleRegressions(directory, name, styles, styleAttributes = "") {
   const bundle = await build({
-    entryPoints: [`${source}/testing/${name}.tsx`],
+    entryPoints: [`${source}/${name}.tsx`],
     bundle: true, write: false, platform: "browser", format: "iife", jsx: "automatic",
     loader: { ".css": "empty" },
     define: { "process.env.NODE_ENV": '"test"' },
@@ -43,9 +43,9 @@ export async function bundleRegressions(directory, name, styles, styleAttributes
   return bundlePath;
 }
 
-/** Bundles testing/<name>.tsx with these renderer stylesheets and runs it in a hidden Electron. */
+/** Bundles <name>.tsx from the renderer with these renderer stylesheets and runs it in a hidden Electron. */
 export async function runRegressions(name, styles, { limit }) {
-  const directory = await mkdtemp(path.join(os.tmpdir(), `capsule-${name}-`));
+  const directory = await mkdtemp(path.join(os.tmpdir(), `capsule-${path.basename(name)}-`));
   try {
     const bundle = await bundleRegressions(directory, name, styles);
     return await runElectron(directory, [path.resolve("scripts/control-regressions.cjs"), `--renderer-test-bundle=${bundle}`], limit);

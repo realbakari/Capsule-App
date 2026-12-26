@@ -29,13 +29,15 @@ A pull request runs its checks on eleven machines at once.
 | --- | --- | --- |
 | Types and lint | Linux | Typecheck and lint |
 | Tests 1 to 4 | Linux | Every test except the interface checks, a quarter each |
-| Mac interface 1 and 2 | Mac | Renderer and browser checks in Electron, half each |
+| Mac interface 1 and 2 | Mac | Renderer, browser, feature and shell checks in Electron, split between the two |
 | Mac files | Mac | Git, worktrees, large folders and running programs |
 | Mac programs and controls | Mac | Terminals, agents, the simulator, the main process, and the control, sidebar and showcase checks |
 | Mac app | Mac | Build and the desktop smoke test |
 | Windows interface | Windows | Renderer checks in Electron |
 
 After a merge, `main` also runs the remaining tests on a Mac. A test that depends on macOS belongs in one of the Mac jobs too, or it is first checked there after the merge.
+
+A test that opens an Electron window goes in `scripts/<name>-regressions.test.mjs`, which the Linux jobs leave out, and is named in a Mac job in `ci.yml`. `scripts/verification.test.mjs` fails if either is missing.
 
 Electron and its compiled native modules are cached by system and locked version. Releases do not use that cache.
 
