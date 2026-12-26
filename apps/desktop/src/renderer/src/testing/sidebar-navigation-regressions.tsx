@@ -139,8 +139,13 @@ export async function runSidebarNavigationRegressions(host: HTMLElement, base: R
     type(field()!, "Fix login にほん"); await settle();
     press(field()!, "Enter", { isComposing: true }); await settle();
     assert(field() && !calls.some((call) => call.startsWith("rename:")), "Enter while composing saved the title");
-    press(field()!, "Enter"); await settle(); await settle();
-    assert(!field() && calls.at(-1) === "rename:renamed:Fix login にほん", "Enter did not save once composition ended");
+    // On a busy machine a frame comes before React has closed the field. Here every frame does.
+    const frame = window.requestAnimationFrame;
+    window.requestAnimationFrame = (callback) => { queueMicrotask(() => callback(performance.now())); return 0; };
+    try {
+      press(field()!, "Enter");
+      await until(() => !field() && calls.at(-1) === "rename:renamed:Fix login にほん", "Enter did not save once composition ended");
+    } finally { window.requestAnimationFrame = frame; }
     await until(() => document.activeElement === row("renamed"), "A keyboard rename did not give focus back to its row");
     rename = async () => { throw new Error("The database is locked."); };
     press(row("renamed")!, "F2"); await settle();

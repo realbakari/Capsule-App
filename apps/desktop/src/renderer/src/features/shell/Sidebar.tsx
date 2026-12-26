@@ -3,6 +3,7 @@ import { ProjectMark } from "./ProjectMark";
 import { UpdateButton } from "./UpdateButton";
 import { ProjectPullRequests } from "./ProjectPullRequests";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from "react";
+import { flushSync } from "react-dom";
 import { hasPromptDraft } from "../../lib/prompt-stash";
 import { DEFAULT_SIDEBAR_WIDTH, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, clampSidebarWidth, usePanelResize } from "../../lib/panel-resize";
 import { groupThreadsByTag, matchesTerms, parseThreadQuery, pullRequestBadge, searchTerms, threadShelf, type Session } from "@capsule/shared";
@@ -636,13 +637,14 @@ export function Sidebar() {
     } finally {
       committing.current.delete(key);
       // A rename started on another row while this one saved stays open.
-      setEditing((current) => current && editKey(current) !== key ? current : undefined);
+      // Closed at once: a frame can come before React has, and the field would still hold the focus.
+      flushSync(() => setEditing((current) => current && editKey(current) !== key ? current : undefined));
       if (refocus) focusRow(editing);
     }
   }
   function cancelEdit() {
     const target = editing;
-    setEditing(undefined);
+    flushSync(() => setEditing(undefined));
     if (target) focusRow(target);
   }
   /* A keyboard rename gives focus back to the row it started on. */
