@@ -1,3 +1,4 @@
+import { modalOpen } from "./modal-focus";
 import { applyAppearance } from "./appearance";
 import { CYCLE_FAVORITE_MODEL_EVENT, useFavoriteModels, useTurnMode } from "./turn-mode";
 import { ACT_ON_PLAN_PROMPT, agentEnabled, type TurnMode } from "@capsule/shared";
@@ -1258,7 +1259,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
           if (target) void readHarnessStatus(target, true).catch(() => undefined);
         }
         if (command === "palette") setPalette(true);
-        if (command === "new-task") void shellCommands.current.createTask();
+        if (command === "new-task") {
+          // It opens a conversation, so whatever is searching for one steps aside.
+          setPalette(false); setPaletteQuery(""); setFilePicker(false); setContentSearch(false);
+          void shellCommands.current.createTask();
+        }
         if (command === "skills") setView("skills");
         if (command === "about") setAboutOpen(true);
         if (command === "check-updates") { setAboutOpen(true); void api.checkForUpdates?.().catch(() => undefined); }
@@ -1304,7 +1309,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
           }
         }
         if (command === "settings") {
-          setPalette(false);
+          setPalette(false); setPaletteQuery("");
           setView("settings");
         }
         if (
@@ -3435,7 +3440,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     if (api.isDesktop === false) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || !event.ctrlKey || (event.key !== "`" && event.code !== "Backquote")) return;
-      if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]")) return;
+      if (modalOpen() || event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]")) return;
       event.preventDefault();
       setTerminalOpen(true);
       setView("chat");

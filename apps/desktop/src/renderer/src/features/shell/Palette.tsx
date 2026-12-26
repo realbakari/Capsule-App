@@ -464,7 +464,8 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
     ];
     const projectNames = new Map(projects.map((item) => [item.id, item.name]));
     /* Activity is the latest turn, so a rename or a pin does not make a thread look new. */
-    const threads: Entry[] = sessions.filter((item) => item.state === "active" && item.id !== session?.id && (!tags.length || matchesThreadTags(item, tags)))
+    // The open one is left out of the opening list, which is for going elsewhere; a search still finds it by name.
+    const threads: Entry[] = sessions.filter((item) => item.state === "active" && (Boolean(query) || item.id !== session?.id) && (!tags.length || matchesThreadTags(item, tags)))
       .map((item) => ({ item, active: threadActivityAt(item, latestRuns.get(item.id)) }))
       .sort((a, b) => b.active.localeCompare(a.active))
       .map(({ item, active }) => ({

@@ -78,3 +78,8 @@ describe("near misses", () => {
     expect(nearMiss("banana", "Dark theme")).toBe(false);
   });
 });
+
+it("finds a curly apostrophe by a straight one, and the other way round", () => {
+  expect(fuzzyScore("don't", "Don’t ask again")?.positions).toEqual([0, 1, 2, 3, 4]);
+  expect(fuzzyScore("don’t", "Don't ask again")).toBeDefined();
+});

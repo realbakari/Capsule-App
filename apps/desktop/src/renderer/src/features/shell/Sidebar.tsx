@@ -179,6 +179,8 @@ function ShowMore({ label, unread, title, onClick }: { label: string; unread: nu
   </button>;
 }
 
+const NO_MATCH = "No conversations match this search.";
+
 const SIDEBAR_SHELVES_KEY = "capsule.sidebarOpenShelves";
 function readOpenShelves(): Set<string> {
   try {
@@ -586,15 +588,23 @@ export function Sidebar() {
     setView("chat");
   }
 
-  /* Only what is still in the list, so an action never reaches a conversation that has left it. */
-  useEffect(() => { setPicked((current) => keepThreads(current, (id) => visibleSessions.some((session) => session.id === id && session.state === "active"))); }, [visibleSessions]);
+  /* Only what is on screen, so an action never reaches a conversation that has left the list or is folded away. One being renamed is a field for now, not a row. */
+  useLayoutEffect(() => {
+    if (!picked.ids.length || view === "settings") return;
+    const shown = new Set(rowsShown());
+    setPicked((current) => keepThreads(current, (id) => shown.has(id) || (editing?.kind === "session" && editing.id === id)));
+  });
   useEffect(() => { setPicked(NO_THREADS); }, [query, grouping, view]);
   const pickedThreads = picked.ids.length > 1 ? picked.ids.flatMap((id) => sessions.find((session) => session.id === id) ?? []) : [];
   /** One of several, so its menu is about all of them. */
   const isPicked = (id: string) => pickedThreads.some((session) => session.id === id);
   const isBusy = (session: Session) => ["working", "approval"].includes(kindOf(session));
+  /* The rows themselves, whatever the grouping, fold and search; a thread under two tags has two. */
+  const threadRows = () => Array.from(sidebarRef.current?.querySelectorAll<HTMLElement>("[data-thread-item]") ?? []).filter((row) => row.getClientRects().length > 0);
   const rowsShown = () => sidebarRef.current ? readSidebarOrder(sidebarRef.current) : [];
 
+  /* Whether the second click of a double click is what opened its row: two rows clicked in quick succession, not one clicked twice. */
+  const openedLate = useRef(false);
   function openThread(session: Session, event: MouseEvent) {
     const adds = event.metaKey || (!isMac() && event.ctrlKey);
     if (canPick && (adds || event.shiftKey)) {
@@ -603,7 +613,9 @@ export function Sidebar() {
       setPicked((current) => adds ? toggleThread(current, session.id, open) : extendThreads(current, order, session.id, open));
       return;
     }
-    if (event.detail > 1) return;
+    // The second click of a double click, which starts a rename.
+    if (event.detail > 1 && session.id === sessionId && (view === undefined || view === "chat")) return;
+    openedLate.current = event.detail > 1;
     setPicked(NO_THREADS);
     setProjectId(session.projectId, session.id);
     setView("chat");
@@ -677,6 +689,50 @@ export function Sidebar() {
     return () => cancelAnimationFrame(frame);
   }, [sessionId]);
 
+  /*
+   * Settings takes the list's place, so leaving it draws the list anew. It
+   * comes back where it was, or at the open conversation when that changed.
+   */
+  const inSettings = view === "settings";
+  const listTop = useRef(0);
+  const listSession = useRef(sessionId);
+  useLayoutEffect(() => {
+    if (inSettings) return;
+    const list = sidebarRef.current?.querySelector(".sidebar-scroll");
+    if (list) list.scrollTop = listTop.current;
+    if (sessionId && listSession.current !== sessionId) list?.querySelector(`[data-thread-id="${CSS.escape(sessionId)}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [inSettings]);
+  useEffect(() => { if (!inSettings) listSession.current = sessionId; }, [inSettings, sessionId]);
+
+  /*
+   * Settling, archiving or waking a conversation takes its row away, and the
+   * keyboard with it. When that leaves focus nowhere, it goes to the row now
+   * in that place. A row that only moved, as when its agent finishes, keeps it.
+   */
+  const heldRow = useRef<{ row: HTMLElement; index: number; shelf?: string }>(undefined);
+  const shelfById = (id: string | undefined) => { const session = sessions.find((item) => item.id === id && item.state === "active"); return session && threadShelf(session); };
+  const holdRow = (event: FocusEvent<HTMLElement>) => {
+    const row = event.target.closest<HTMLElement>("[data-thread-item]");
+    heldRow.current = row ? { row, index: threadRows().indexOf(row), shelf: shelfById(row.dataset.threadId) } : undefined;
+  };
+  useLayoutEffect(() => {
+    const held = heldRow.current;
+    if (!held) return;
+    const rows = threadRows();
+    const adrift = !document.activeElement || document.activeElement === document.body;
+    if (held.row.isConnected) {
+      held.index = rows.indexOf(held.row);
+      // Only the button pressed is gone.
+      if (adrift) held.row.focus({ preventScroll: true });
+      return;
+    }
+    heldRow.current = undefined;
+    if (!adrift) return;
+    const { threadId, threadScope } = held.row.dataset;
+    const moved = shelfById(threadId) === held.shelf ? rows.find((row) => row.dataset.threadId === threadId && row.dataset.threadScope === threadScope) : undefined;
+    (moved ?? rows[Math.min(held.index, rows.length - 1)])?.focus({ preventScroll: true });
+  });
+
   /* The order ⌃Tab and ⌘1–9 walk is the one on screen, read after each draw. */
   useLayoutEffect(() => {
     const list = sidebarRef.current?.querySelector(".sidebar-scroll");
@@ -705,7 +761,13 @@ export function Sidebar() {
   /* The list says nothing matched only once the message search has found nothing either. */
   const messagesMatch = messageSearch.active && (messageHits.length > 0 || messageSearch.pending);
   const [searchHighlight, setSearchHighlight] = useState<string>();
-  useEffect(() => { setSearchHighlight(undefined); }, [query, projectFilter]);
+  /* The keyboard stays in the field, so a screen reader is told which result the arrows are on. */
+  const [highlightSpoken, setHighlightSpoken] = useState("");
+  useEffect(() => { setSearchHighlight(undefined); setHighlightSpoken(""); }, [query, projectFilter]);
+  /* Seen in the list and announced; both wait for the message search, which may still find something. */
+  const nothingFound = !ready || !searching || messagesMatch ? undefined
+    : grouping === "project" ? filteredProjects.length ? undefined : tagFilter.length ? NO_MATCH : `No project matches “${needle}”.`
+    : projects.length > 0 && !(grouping === "status" ? statusGroups : grouping === "recent" ? recentThreads : tagGroups).length ? NO_MATCH : undefined;
   function openSearchResult(key: string) {
     const [kind, id] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
     if (kind === "message") {
@@ -741,7 +803,10 @@ export function Sidebar() {
     const next = results[index < 0 ? (step === 1 ? 0 : results.length - 1) : (index + step + results.length) % results.length]!;
     setSearchHighlight(next);
     const [kind, id] = [next.slice(0, next.indexOf(":")), next.slice(next.indexOf(":") + 1)];
-    requestAnimationFrame(() => list?.querySelector(kind === "thread" ? `[data-thread-id="${CSS.escape(id)}"]` : `[data-message-hit="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" }));
+    const row = list?.querySelector(kind === "thread" ? `[data-thread-id="${CSS.escape(id)}"]` : `[data-message-hit="${CSS.escape(id)}"]`);
+    const hit = kind === "message" ? messageHits.find((item) => item.id === id) : undefined;
+    setHighlightSpoken(`${hit ? `Message in ${hit.sessionTitle}: ${hit.excerpt}` : row?.getAttribute("aria-label") ?? ""}, ${results.indexOf(next) + 1} of ${results.length}`);
+    requestAnimationFrame(() => row?.scrollIntoView({ block: "nearest" }));
   }
 
   const { startResize } = usePanelResize(!sidebarCollapsed);
@@ -904,7 +969,7 @@ export function Sidebar() {
         }}
         onClick={(event) => openThread(session, event)}
         onDoubleClick={(event) => {
-          if (readOnlyPeer || event.metaKey || event.ctrlKey || event.shiftKey || (event.target instanceof Element && event.target.closest("button"))) return;
+          if (readOnlyPeer || openedLate.current || event.metaKey || event.ctrlKey || event.shiftKey || (event.target instanceof Element && event.target.closest("button"))) return;
           event.preventDefault();
           setEditing({ kind: "session", id: session.id, value: session.title, scope });
         }}
@@ -917,8 +982,7 @@ export function Sidebar() {
             setView("chat");
           }
           if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key) && !event.metaKey && !event.altKey && !event.ctrlKey && (!event.shiftKey || canPick)) {
-            /* Rows are read from the screen, so this follows every grouping, fold and search. */
-            const rows = Array.from(sidebarRef.current?.querySelectorAll<HTMLElement>("[data-thread-item]") ?? []).filter((row) => row.getClientRects().length > 0);
+            const rows = threadRows();
             const at = rows.indexOf(event.currentTarget);
             const next = event.key === "Home" ? rows[0] : event.key === "End" ? rows.at(-1) : rows[at + (event.key === "ArrowDown" ? 1 : -1)];
             event.preventDefault();
@@ -1383,7 +1447,8 @@ export function Sidebar() {
           }} /> :
         scoped && <ProjectFilterSummary projects={scopedProjects} onOpen={() => setFilterOpen(true)}
           onClear={() => { setProjectFilter(new Set()); focusGroupMenu(); }} />)}
-      <div className="sidebar-scroll">
+      <div className="sidebar-scroll" onScroll={(event) => { listTop.current = event.currentTarget.scrollTop; }}
+        onFocus={holdRow} onBlur={() => { heldRow.current = undefined; }}>
         {/* Loading, empty and "your search found nothing" are three different
             things, and a bare label in the corner said none of them. */}
         {!ready ? (
@@ -1392,9 +1457,7 @@ export function Sidebar() {
             <span className="skeleton skeleton-line short" />
             <span className="skeleton skeleton-line medium" />
           </div>
-        ) : grouping === "project" && filteredProjects.length === 0 && searching ? messagesMatch ? null : (
-          <div className="sidebar-empty">{tagFilter.length ? "No conversations match this search." : `No project matches “${needle}”.`}</div>
-        ) : (
+        ) : grouping === "project" && filteredProjects.length === 0 && searching ? nothingFound ? <div className="sidebar-empty">{nothingFound}</div> : null : (
           <SetupChecklist fallback={projects.length === 0 ? (
             <div className="sidebar-onboarding">
               <p>No projects yet</p>
@@ -1422,7 +1485,7 @@ export function Sidebar() {
               {SHELF_GROUPS.has(group.id) ? <button type="button" className="show-more" aria-expanded={expanded} onClick={toggle}>{expanded ? "Hide" : `Show ${group.label.toLowerCase()}`}</button> : hidden > 0 || (expanded && group.threads.length > STATUS_THREAD_PREVIEW) ? <ShowMore label={hidden > 0 ? `Show ${hidden} more` : "Show fewer"} unread={unreadBeyond(group.threads, visible)} onClick={toggle} /> : null}
             </section>;
           })}
-          {ready && projects.length > 0 && statusGroups.length === 0 && !messagesMatch && <div className="sidebar-empty">{searching ? "No conversations match this search." : "No conversations"}</div>}
+          {ready && projects.length > 0 && statusGroups.length === 0 && !messagesMatch && <div className="sidebar-empty">{nothingFound ?? "No conversations"}</div>}
         </> : grouping === "recent" ? <section className="sidebar-recents" aria-label="Recent conversations">
           {/* The open thread stays listed past the cut, as it does under a project. */}
           {recentWaiting.length > 0 && <section className="sidebar-waiting" aria-label="Waiting on you">
@@ -1433,7 +1496,7 @@ export function Sidebar() {
           {foldComparisons([previewThreads(recentQuiet, recentLimit, sessionId)], bestOfN.groups, recentActive).map((entries) => entries.map((entry) => renderEntry(entry, "recent")))}
           {recentQuiet.length > recentLimit && <ShowMore label="Show more" unread={unreadBeyond(recentQuiet, previewThreads(recentQuiet, recentLimit, sessionId))} onClick={() => setRecentLimit((limit) => limit + 20)} />}
           {recentLimit > 20 && <button type="button" className="show-more" onClick={() => setRecentLimit(20)}>Show fewer</button>}
-          {ready && projects.length > 0 && recentThreads.length === 0 && !messagesMatch && <div className="sidebar-empty">{searching ? "No conversations match this search." : "No conversations"}</div>}
+          {ready && projects.length > 0 && recentThreads.length === 0 && !messagesMatch && <div className="sidebar-empty">{nothingFound ?? "No conversations"}</div>}
           {ready && <div className="sidebar-shelves">
             {([["snoozed", "Snoozed"], ["settled", "Settled"]] as const).map(([shelfId, label]) => {
               const shelved = recentThreads.filter((thread) => shelfOf(thread) === shelfId);
@@ -1473,7 +1536,7 @@ export function Sidebar() {
               }))} /> : null}
             </section>;
           })}
-          {ready && projects.length > 0 && tagGroups.length === 0 && !messagesMatch && <div className="sidebar-empty">{searching ? "No conversations match this search." : "No conversations"}</div>}
+          {ready && projects.length > 0 && tagGroups.length === 0 && !messagesMatch && <div className="sidebar-empty">{nothingFound ?? "No conversations"}</div>}
           {ready && tagGroups.length > 0 && tagGroups.every((group) => !group.tag) && !searching && <div className="sidebar-empty">No tags yet. Add one from a conversation’s menu.</div>}
         </> : filteredProjects.map((item) => renderProject(item))}
         {searching && messageSearch.active && (messageHits.length > 0 || messageSearch.error) ? (
@@ -1577,7 +1640,7 @@ export function Sidebar() {
       {cloneOpen ? (
         <CloneRepositoryDialog source={cloneOpen} onClose={() => setCloneOpen(undefined)} />
       ) : null}
-      <span className="sr-only" role="status">{pickedThreads.length ? `${pickedThreads.length} conversations selected` : ""}</span>
+      <span className="sr-only" role="status">{pickedThreads.length ? `${pickedThreads.length} conversations selected` : highlightSpoken || nothingFound}</span>
       <FirstRunHost />
     </aside>
   );

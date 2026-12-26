@@ -11,6 +11,7 @@ import { ProjectView } from "../features/project/ProjectView";
 import { Palette } from "../features/shell/Palette";
 import { Titlebar } from "../features/shell/Titlebar";
 import { useAttentionTitle } from "../features/triage/useAttentionTitle";
+import { runSidebarPaletteRegressions } from "./sidebar-palette-regressions";
 import { assert, button, fill, pause, settle, until, workspace as workspaceOf } from "./control-harness";
 
 export const PROJECT = "navigation-project";
@@ -118,6 +119,8 @@ export async function runThreadNavigationRegressions(host: HTMLElement) {
     (await until(undo, "Archive offered no Undo")).click();
     await until(() => state().sessionId === "only", "Undo did not return to the only conversation");
   });
+
+  await runSidebarPaletteRegressions(host);
 }
 
 /** New conversation goes back to a blank one rather than adding another, and never to one with something in it. */
