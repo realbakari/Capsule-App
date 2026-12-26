@@ -4,6 +4,5 @@ export async function clearBrowserData(
   kind: "cache" | "storage",
 ): Promise<void> {
   if (kind === "cache") await session.clearCache();
-  else if (kind === "storage") await session.clearStorageData();
-  else throw new Error("Unknown browser data operation.");
+  else await session.clearStorageData();
 }

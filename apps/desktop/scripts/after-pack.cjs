@@ -1,4 +1,3 @@
-/* eslint-disable */
 const { execSync } = require("node:child_process");
 const path = require("node:path");
 
@@ -12,7 +11,6 @@ module.exports = async function afterPack(context) {
     const appPath = path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`);
     console.log(`[afterPack] Stripping extended attributes from ${appPath}...`);
     try {
-      execSync(`xattr -cr "${appPath}"`);
       execSync(`xattr -cr "${context.appOutDir}"`);
     } catch (err) {
       console.warn(`[afterPack] Note: xattr cleanup warning: ${err.message}`);

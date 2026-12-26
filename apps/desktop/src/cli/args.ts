@@ -70,7 +70,7 @@ export function parseArgs(argv: readonly string[], isFolder: (value: string) => 
   const text = (name: string) => flags.get(name) as string | undefined;
   const on = (name: string) => flags.has(name);
   const allow = (...names: string[]) => {
-    for (const name of flags.keys()) if (!names.includes(name)) throw new UsageError(`${name === "no-wait" || name.length > 1 ? "--" : "-"}${name} does not go with ${word ? `capsule ${word}` : "a conversation"}.`);
+    for (const name of flags.keys()) if (!names.includes(name)) throw new UsageError(`--${name} does not go with ${word ? `capsule ${word}` : "a conversation"}.`);
   };
   const one = () => { if (rest.length > 1) throw new UsageError(`capsule ${word} takes one folder.`); return rest[0]; };
   const conversation = () => {

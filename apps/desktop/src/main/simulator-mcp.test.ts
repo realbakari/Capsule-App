@@ -66,9 +66,9 @@ describe("simulator tools", () => {
     expect(result).toMatchObject({ ok: false, detail: expect.stringContaining("Attach") });
   });
 
-  it("says in every mutating tool that dispatch is not proof", () => {
-    for (const tool of SIMULATOR_TOOLS) {
-      if (["simulator_tap", "simulator_launch"].includes(tool.name)) expect(tool.description).toMatch(/not proof|screenshot/i);
+  it("warns that a tap or a launch is not proof", () => {
+    for (const name of ["simulator_tap", "simulator_launch"]) {
+      expect(SIMULATOR_TOOLS.find((tool) => tool.name === name)?.description).toMatch(/not proof|screenshot/i);
     }
   });
 });

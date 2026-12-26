@@ -83,7 +83,7 @@ import { FirstShow } from "./first-show";
 import { GatewayWake } from "./gateway-wake";
 import { agentsAtWork, AwakeHold } from "./keep-awake";
 import { openLocation } from "./open-path";
-import { busyTerminals, confirmQuit, liveTurns, terminalsPrompt } from "./quit-prompt";
+import { busyTerminals, confirmQuit, terminalsPrompt } from "./quit-prompt";
 import { RendererRecovery } from "./renderer-recovery";
 import { flashUntilFocused } from "./window-attention";
 import {
@@ -196,9 +196,8 @@ let engine: CapsuleEngine | undefined;
 let analytics: ProductAnalytics | undefined;
 /*
  * The window is shown before the engine has opened its database, so the
- * renderer's first calls can arrive first. They used to be answered with
- * "Capsule engine is not ready" — a red banner over an empty app on every
- * cold start. They wait for it instead.
+ * renderer's first calls can arrive first. They wait for it: failing them would
+ * show an error over an empty app on every cold start.
  */
 let engineStarted: Promise<void> | undefined;
 
@@ -351,16 +350,9 @@ function loadIcon(file: string): Electron.NativeImage | undefined {
 }
 
 function preloadPath(): string {
-  const candidates = [
-    path.join(__dirname, "../preload/index.cjs"),
-    path.join(__dirname, "../preload/index.js"),
-    path.join(__dirname, "../preload/index.mjs"),
-  ];
-  const found = candidates.find((candidate) => existsSync(candidate));
-  if (!found) {
-    throw new Error(`Preload script missing. Looked in ${candidates.join(", ")}`);
-  }
-  return found;
+  const file = path.join(__dirname, "../preload/index.cjs");
+  if (!existsSync(file)) throw new Error(`Preload script missing. Looked in ${file}`);
+  return file;
 }
 
 function applyDockIcon(): void {
@@ -486,7 +478,7 @@ function checkDesktopUpdates(): Promise<UpdateCheck> {
   if (updateCheckPending) return updateCheckPending;
   const operation = (async () => {
     const status = await ensureUpdater().check();
-    if (status.state === "unavailable") await checkForUpdates();
+    if (status.state === "unavailable") lastUpdateCheck = await fetchLatestRelease();
     send(IPC_EVENTS.state, { command: "update-status" });
     return currentUpdateStatus();
   })();
@@ -505,12 +497,6 @@ function scheduleUpdateCheck(delay = 4000): void {
     }, () => scheduleUpdateCheck(15 * 60_000));
   }, delay);
   updateTimer.unref();
-}
-
-async function checkForUpdates(): Promise<UpdateCheck> {
-  const result = await fetchLatestRelease();
-  lastUpdateCheck = result;
-  return result;
 }
 
 async function fetchLatestRelease(): Promise<UpdateCheck> {
@@ -571,11 +557,6 @@ function readWindowState(): WindowState | undefined {
   }
 }
 
-/*
- * Written on move, resize and close. A window nobody saved opens at the
- * default size every launch, which is what made Capsule look like it opened
- * small and then jumped to the size you actually work in.
- */
 /** The colour the renderer last painted, remembered for the next launch. */
 let paintedBackground: string | undefined;
 
@@ -672,17 +653,12 @@ function createWindow(): BrowserWindow {
     // Keep native Windows caption controls, resize borders and snap layouts.
     ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: trafficLightPosition(windowZoom) } : {}),
     /*
-     * The frame the window paints before the renderer has drawn anything. It
-     * was always the dark base, so opening the app in light mode flashed
-     * near-black, and even in dark mode it was a shade under every surface the
-     * app then painted. `nativeTheme` is what the renderer will resolve
-     * "system" to, so the two agree.
-     */
-    /*
      * The colour the app painted last time, when it is known. The palette is a
      * setting that only the renderer can resolve, and it does so several
      * frames after this window has already drawn itself — so guessing from the
      * system theme alone opened a default-coloured window in front of an app with its own background.
+     * With no colour saved yet, `nativeTheme` is what the renderer will resolve
+     * "system" to.
      */
     backgroundColor:
       saved?.background ?? (nativeTheme.shouldUseDarkColors ? "#1a1917" : "#f8f7f4"),
@@ -880,13 +856,6 @@ function createWindow(): BrowserWindow {
   // header layout, so push it on both transitions and once at startup.
   window.on("enter-full-screen", reportFullscreen);
   window.on("leave-full-screen", reportFullscreen);
-  /*
-   * Not shown on "ready-to-show": that fires on the renderer's first frame,
-   * which for a dev build is the empty document Vite serves before React has
-   * mounted. The window appeared blank and then filled in — the pop the app
-   * seemed to do on every start. The renderer says when it has painted, and
-   * these are the fallbacks for when it cannot.
-   */
   if (saved?.maximized) firstShow.maximizeWhenShown(window);
 
   let saveTimer: NodeJS.Timeout | undefined;
@@ -908,6 +877,8 @@ function createWindow(): BrowserWindow {
   };
   // The renderer signals rendererReady once React has settled data and completed two
   // animation frames. If the renderer crashes or fails to signal, fallback after 1500ms.
+  // Not at once on ready-to-show: in a dev build that fires on the empty document Vite
+  // serves before React has mounted.
   window.once("ready-to-show", () => {
     const fallback = setTimeout(showWhenPainted, 1500);
     fallback.unref?.();
@@ -1043,7 +1014,6 @@ async function collectResourceSample(): Promise<ResourceSample> {
 }
 
 function startResourceSampling(): void {
-  if (sampleTimer) return;
   let last = 0;
   const sample = () => {
     // Nothing running and nobody looking: once a minute keeps the history without spending battery on it.
@@ -1134,14 +1104,12 @@ function terminalsIn(folder: string): string[] {
   return [...terminalFolders].filter(([, cwd]) => { const resolved = path.resolve(cwd); return resolved === root || resolved.startsWith(root + path.sep); }).map(([id]) => id);
 }
 
-function stopTerminalsIn(folder: string, reason = "Stopped because its conversation was paused."): number {
-  const found = terminalsIn(folder);
-  for (const id of found) {
+function stopTerminalsIn(folder: string, reason = "Stopped because its conversation was paused."): void {
+  for (const id of terminalsIn(folder)) {
     stopTerminal(id);
     // stopTerminal drops the output flow, so its exit is never announced; the dock still needs to hear it.
     send(IPC_EVENTS.terminalExit, { id, code: -1, error: reason });
   }
-  return found.length;
 }
 
 async function confirmEndingTerminals(window: BrowserWindow, action: "reload" | "close"): Promise<boolean> {
@@ -1175,7 +1143,7 @@ const desktopNotices = new DesktopNotices({
   show: ({ title, body, silent, sessionId, side }) => {
     if (!Notification.isSupported()) return undefined;
     const notification = new Notification({ title, body, silent });
-    if (sessionId) notification.on("click", () => commandWindow({ command: "open-session", sessionId, ...(side ? { side } : {}) }));
+    if (sessionId) notification.on("click", () => windowCommands.run({ command: "open-session", sessionId, ...(side ? { side } : {}) }));
     notification.show();
     return notification;
   },
@@ -1225,10 +1193,6 @@ function notifyRunSettled(run: Run): void {
   if (!runNotifications.firstSettlement(run)) return;
   const notice = runNotice(run);
   if (notice) notifyThread(run.sessionId, notice);
-}
-
-function notifySessionWoke(session: Session): void {
-  notifyThread(session.id, { kind: "snooze-ended" });
 }
 
 /**
@@ -1550,6 +1514,13 @@ function subscribeRemote(emit: (event: string, payload: unknown) => void): () =>
   });
 }
 
+/** Asks for files or folders over the workspace window when there is one. Empty when nothing was chosen. */
+async function pickPaths(options: Electron.OpenDialogOptions): Promise<string[]> {
+  const window = desktopWindow.current ?? BrowserWindow.getFocusedWindow();
+  const picked = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
+  return picked.canceled ? [] : picked.filePaths;
+}
+
 function registerIpc(): void {
   const requireEngine = () => {
     if (!engine) throw new Error("Capsule engine is not ready");
@@ -1745,21 +1716,16 @@ function registerIpc(): void {
       root ? String(root) : undefined,
     ),
   );
-  handle(IPC_CHANNELS.writeFile, (projectId, relative, content, options) =>
-    requireEngine().writeFile(String(projectId), String(relative), String(content), {
+  handle(IPC_CHANNELS.writeFile, (projectId, relative, content, options) => {
+    const given = options as { origin?: "user" | "agent"; expectedRevision?: string; root?: string } | undefined;
+    return requireEngine().writeFile(String(projectId), String(relative), String(content), {
       // Only the renderer's own editor calls this channel, and reaching it
       // required a person typing into the file.
-      origin: (options as { origin?: "user" | "agent"; } | undefined)?.origin ?? "user",
-      ...(() => {
-        const revision = (options as { expectedRevision?: string; } | undefined)?.expectedRevision;
-        return revision === undefined ? {} : { expectedRevision: revision };
-      })(),
-      ...(() => {
-        const root = (options as { root?: string; } | undefined)?.root;
-        return root ? { root } : {};
-      })(),
-    }),
-  );
+      origin: given?.origin ?? "user",
+      expectedRevision: given?.expectedRevision,
+      root: given?.root || undefined,
+    });
+  });
   handle(IPC_CHANNELS.listFiles, (projectId, relative, root) =>
     requireEngine().listFiles(
       String(projectId),
@@ -2047,51 +2013,15 @@ function registerIpc(): void {
     shell.showItemInFolder(requireEngine().resolveOpenTarget(projectId, sessionId, target));
   });
   handle(IPC_CHANNELS.pickDirectory, async () => {
-    const win = desktopWindow.current ?? BrowserWindow.getFocusedWindow();
-    const options: Electron.OpenDialogOptions = {
+    const [folder] = await pickPaths({
       title: "Open folder",
       message: "Choose the code folder Capsule should work in",
       buttonLabel: "Open",
       properties: ["openDirectory", "createDirectory"],
-    };
-    const result = win
-      ? await dialog.showOpenDialog(win, options)
-      : await dialog.showOpenDialog(options);
-    return result.canceled ? undefined : result.filePaths[0];
+    });
+    return folder;
   });
-  handle(IPC_CHANNELS.pickFiles, async () => {
-    const win = desktopWindow.current ?? BrowserWindow.getFocusedWindow();
-    const options: Electron.OpenDialogOptions = {
-      title: "Open files",
-      buttonLabel: "Open",
-      properties: ["openFile", "multiSelections"],
-    };
-    const result = win
-      ? await dialog.showOpenDialog(win, options)
-      : await dialog.showOpenDialog(options);
-    return result.canceled ? [] : result.filePaths;
-  });
-  /*
-   * A screenshot on the clipboard, written to a file the agent can open.
-   *
-   * Pasting an image did nothing at all: the composer only ever accepted
-   * filesystem paths, which is why dropping a file worked and pasting a
-   * screenshot did not — clipboard image data has no path to hand over. This
-   * reads the bitmap the OS is holding and gives it one.
-   *
-   * Stored under userData rather than a temp directory, because an attachment
-   * has to still be there when the turn runs, and a prompt can be stashed and
-   * picked up days later.
-   */
-  /*
-   * Which WebContents the browser pane is showing.
-   *
-   * A <webview> is a guest the main process can reach by id, so the agent's
-   * browser tools run here rather than hopping through the renderer. The
-   * renderer only has to say which id it owns, and say so again as undefined
-   * when the pane closes — a stale id would let a tool drive a page nobody is
-   * looking at.
-   */
+  handle(IPC_CHANNELS.pickFiles, () => pickPaths({ title: "Open files", buttonLabel: "Open", properties: ["openFile", "multiSelections"] }));
   /*
    * Composer dictation. These stay out of the remote
    * handler map: only the desktop window's own frame may start the microphone,
@@ -2139,6 +2069,8 @@ function registerIpc(): void {
   });
   handle(IPC_CHANNELS.storageUse, async () => ({ ...requireEngine().storageUse(), attachments: await folderBytes(path.join(app.getPath("userData"), "attachments")) }));
   handle(IPC_CHANNELS.compactStorage, () => requireEngine().compactStorage());
+  // The page the browser pane shows, and undefined when it closes: a stale id
+  // would let a tool drive a page nobody is looking at.
   handle(IPC_CHANNELS.registerBrowserView, (webContentsId, threadId, domReady) => {
     if (webContentsId !== undefined && (typeof webContentsId !== "number" || !browserGuestIds.has(webContentsId))) {
       throw new Error("That browser page does not belong to Capsule.");
@@ -2176,27 +2108,26 @@ function registerIpc(): void {
     if (typeof owner !== "string") throw new Error("Select a conversation first.");
     return backgroundBrowsers.inspect(owner, true);
   });
-  handle(IPC_CHANNELS.clearBrowserData, async (id, kind) => {
-    if (typeof id !== "number" || !browserGuestIds.has(id)) throw new Error("That browser page is no longer open.");
-    if (kind !== "cache" && kind !== "storage") throw new Error("Unknown browser data operation.");
-    const guest = webContents.fromId(id);
+  const openGuest = (id: unknown) => {
+    const guest = typeof id === "number" && browserGuestIds.has(id) ? webContents.fromId(id) : undefined;
     if (!guest || guest.isDestroyed()) throw new Error("That browser page is no longer open.");
+    return guest;
+  };
+  handle(IPC_CHANNELS.clearBrowserData, async (id, kind) => {
+    const guest = openGuest(id);
+    if (kind !== "cache" && kind !== "storage") throw new Error("Unknown browser data operation.");
     const { clearBrowserData } = await import("./browser-data.js");
     await clearBrowserData(guest.session, kind);
     return true;
   });
   handle(IPC_CHANNELS.copyBrowserScreenshot, async (id) => {
-    if (typeof id !== "number" || !browserGuestIds.has(id)) throw new Error("That browser page is no longer open.");
-    const guest = webContents.fromId(id);
-    if (!guest || guest.isDestroyed()) throw new Error("That browser page is no longer open.");
+    const guest = openGuest(id);
     const { copyBrowserScreenshot } = await import("./browser-clipboard.js");
     await copyBrowserScreenshot(guest, (image) => clipboard.writeImage(image));
     return true;
   });
   handle(IPC_CHANNELS.captureBrowserElement, async (id, rect) => {
-    if (typeof id !== "number" || !browserGuestIds.has(id)) throw new Error("That browser page is no longer open.");
-    const guest = webContents.fromId(id);
-    if (!guest || guest.isDestroyed()) throw new Error("That browser page is no longer open.");
+    const guest = openGuest(id);
     const { captureElement } = await import("./browser-inspect.js");
     const png = await captureElement(guest, rect);
     if (!png) return undefined;
@@ -2204,13 +2135,13 @@ function registerIpc(): void {
     return saveImageAttachment(path.join(app.getPath("userData"), "attachments"), png);
   });
   handle(IPC_CHANNELS.emulateBrowserDevice, async (id, device) => {
-    if (typeof id !== "number" || !browserGuestIds.has(id)) throw new Error("That browser page is no longer open.");
-    const guest = webContents.fromId(id);
-    if (!guest || guest.isDestroyed()) throw new Error("That browser page is no longer open.");
+    const guest = openGuest(id);
     const { emulateDevice } = await import("./browser-inspect.js");
     emulateDevice(guest, device);
     return true;
   });
+  // Kept under userData rather than a temp folder: a prompt can be stashed and
+  // picked up days later, and its attachment has to still be there.
   handle(IPC_CHANNELS.saveClipboardImage, async () => {
     const image = clipboard.readImage();
     if (image.isEmpty()) return undefined;
@@ -2328,13 +2259,9 @@ function registerIpc(): void {
   // A folder or zip is picked here, so the renderer never names a path to read.
   handleArgs(IPC_CHANNELS.pluginsInspect, [pluginsInspectInput], async (input: import("@capsule/shared").PluginsInspectInput) => {
     if (input.from === "git") return requireEngine().inspectPlugin({ kind: "git", url: input.url! });
-    const win = desktopWindow.current ?? BrowserWindow.getFocusedWindow();
-    const zip = input.from === "zip";
-    const options: Electron.OpenDialogOptions = zip
+    const [chosen] = await pickPaths(input.from === "zip"
       ? { title: "Install plugin from zip", buttonLabel: "Inspect", properties: ["openFile"], filters: [{ name: "Zip", extensions: ["zip"] }] }
-      : { title: input.from === "dev" ? "Load plugin folder for development" : "Choose plugin folder", buttonLabel: input.from === "dev" ? "Load" : "Inspect", properties: ["openDirectory"] };
-    const picked = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
-    const chosen = picked.canceled ? undefined : picked.filePaths[0];
+      : { title: input.from === "dev" ? "Load plugin folder for development" : "Choose plugin folder", buttonLabel: input.from === "dev" ? "Load" : "Inspect", properties: ["openDirectory"] });
     return chosen ? requireEngine().inspectPlugin({ kind: input.from, path: chosen }) : undefined;
   });
   handleArgs(IPC_CHANNELS.pluginsInstall, [pluginsInstallInput], (input: import("@capsule/shared").PluginsInstallInput) => requireEngine().installPlugin(input));
@@ -2352,19 +2279,13 @@ function registerIpc(): void {
   handleArgs(IPC_CHANNELS.themesImport, [themeImportInput], async (input: import("@capsule/shared").ThemeImportInput): Promise<import("@capsule/shared").ThemeImportResult> => {
     if (input.from === "share") return requireEngine().importTheme({ kind: "share", text: input.text });
     if (input.from === "dropped") return requireEngine().importTheme({ kind: "file", text: input.text, name: input.name });
-    const win = desktopWindow.current ?? BrowserWindow.getFocusedWindow();
-    const options: Electron.OpenDialogOptions = { title: "Import theme", buttonLabel: "Import", properties: ["openFile"], filters: [{ name: "Theme", extensions: ["json"] }] };
-    const picked = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
-    const file = picked.canceled ? undefined : picked.filePaths[0];
+    const [file] = await pickPaths({ title: "Import theme", buttonLabel: "Import", properties: ["openFile"], filters: [{ name: "Theme", extensions: ["json"] }] });
     if (!file) return { imported: false };
     if (statSync(file).size > MAX_THEME_FILE_BYTES) throw new Error("A theme file is at most 256 KB.");
     return requireEngine().importTheme({ kind: "file", text: readFileSync(file, "utf8"), name: path.basename(file) });
   });
   handle(IPC_CHANNELS.backdropChooseImage, async () => {
-    const win = desktopWindow.current ?? BrowserWindow.getFocusedWindow();
-    const options: Electron.OpenDialogOptions = { title: "Choose backdrop image", buttonLabel: "Choose", properties: ["openFile"], filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "gif"] }] };
-    const picked = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
-    const file = picked.canceled ? undefined : picked.filePaths[0];
+    const [file] = await pickPaths({ title: "Choose backdrop image", buttonLabel: "Choose", properties: ["openFile"], filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "gif"] }] });
     return file ? requireEngine().importBackdropImage(file) : undefined;
   });
   /*
@@ -2377,12 +2298,8 @@ function registerIpc(): void {
   handle(IPC_CHANNELS.checkForUpdates, checkDesktopUpdates, withoutWorkspace);
   /*
    * What is already known, for the renderer that just heard the status change.
-   *
-   * It used to answer that event by running the full check again — a GitHub
-   * request and a fresh autoUpdater check, per event. Progress events arrive
-   * many times a second, so downloading an update meant hundreds of calls to
-   * an API that allows sixty an hour, and each one reset the download it was
-   * reporting on. This reads the state and nothing else.
+   * Never a new check: progress events arrive many times a second, GitHub
+   * allows sixty requests an hour, and a check resets the running download.
    */
   handle(IPC_CHANNELS.updateStatus, currentUpdateStatus, withoutWorkspace);
   handle(IPC_CHANNELS.downloadUpdate, async () => {
@@ -2390,19 +2307,13 @@ function registerIpc(): void {
     return currentUpdateStatus();
   }, withoutWorkspace);
   handle(IPC_CHANNELS.installUpdate, installUpdate, withoutWorkspace);
-  /*
-   * Electron's own accounting for this app's process tree. It costs nothing to
-   * collect and needs no native code — which is also its limit: per-process
-   * disk throughput and a host-wide process scan are not exposed here, so they
-   * are absent rather than guessed at.
-   */
+  handle(IPC_CHANNELS.sourceControlTools, () => requireEngine().sourceControlTools());
   /*
    * Host conditions, all from Electron's powerMonitor. Worth reporting next to
    * the process table because they explain it: a machine on battery in a
    * serious thermal state is throttling, and a slow agent turn is the symptom
    * rather than the cause.
    */
-  handle(IPC_CHANNELS.sourceControlTools, () => requireEngine().sourceControlTools());
   handle(IPC_CHANNELS.hostState, () => {
     const idleSeconds = powerMonitor.getSystemIdleTime();
     return {
@@ -2416,7 +2327,6 @@ function registerIpc(): void {
 
   handle(IPC_CHANNELS.processMetrics, () => latestSample ?? sampleResources());
   handle(IPC_CHANNELS.processHistory, () => [...resourceHistory]);
-  // The renderer has painted the app, not just an empty document.
   handle(IPC_CHANNELS.windowBackground, (color) => {
     if (!isHexColor(color)) return false;
     if (paintedBackground === color) return true;
@@ -2712,7 +2622,7 @@ function bindEngineEvents(): void {
     waitingChanged();
     if (installWhenQuiet) installOnceQuiet();
   });
-  engine.events.on("session-woke", (session: Session) => notifySessionWoke(session));
+  engine.events.on("session-woke", (session: Session) => notifyThread(session.id, { kind: "snooze-ended" }));
   engine.events.on("run-event", (event) => send(IPC_EVENTS.run, event));
   engine.events.on("long-command", notifyLongCommand);
   engine.events.on("message", (message) => send(IPC_EVENTS.message, message));
@@ -2752,7 +2662,7 @@ function createMenu(): void {
     mac: process.platform === "darwin",
     appName: app.name,
     safeMode,
-    command: commandWindow,
+    command: (command) => windowCommands.run(command),
     restart: restartWithSafeMode,
     reload: () => {
       const window = desktopWindow.current;
@@ -2786,20 +2696,12 @@ function createTray(): void {
   }
 }
 
-/*
- * The menu bar extra, as a place to find the thread that wants you.
- *
- * It held a fixed list of destinations and never changed, so with a dozen
- * threads running there was no way to tell which one had stopped for a
- * decision without opening them. The threads waiting on a person go at the
- * top, most urgent first, and clicking one opens it.
- */
 function trayAction(action: TrayAction): void {
   switch (action.kind) {
-    case "open-session": commandWindow({ command: "open-session", sessionId: action.sessionId }); break;
-    case "new-conversation": commandWindow({ command: "new-task" }); break;
+    case "open-session": windowCommands.run({ command: "open-session", sessionId: action.sessionId }); break;
+    case "new-conversation": windowCommands.run({ command: "new-task" }); break;
     case "show": revealWindow(); break;
-    case "settings": commandWindow({ command: "settings" }); break;
+    case "settings": windowCommands.run({ command: "settings" }); break;
     case "quit": app.quit(); break;
   }
 }
@@ -2953,25 +2855,19 @@ async function startEngineOnce(): Promise<void> {
    * cannot use, not a Capsule that will not open.
    */
   try {
+    const unavailable = (what: string) => (error: unknown) => { console.warn(`${what} unavailable:`, error instanceof Error ? error.message : error); return undefined; };
     browserMcp = await startBrowserMcpServer((operation) => updateAdmission.run(IPC_CHANNELS.setBrowserControl, operation));
     if (process.platform === "darwin") {
-      simulatorMcp = await startSimulatorMcpServer((operation) => updateAdmission.run(IPC_CHANNELS.simulatorAction, operation)).catch((error: unknown) => {
-        console.warn("Simulator tools unavailable:", error instanceof Error ? error.message : error);
-        return undefined;
-      });
+      simulatorMcp = await startSimulatorMcpServer((operation) => updateAdmission.run(IPC_CHANNELS.simulatorAction, operation)).catch(unavailable("Simulator tools"));
     }
     /* Board tasks an agent may create from its thread; the engine scopes each call to that thread's project. */
     tasksMcp = await startTasksMcpServer(
       (threadId, name, args) => engine ? engine.callAgentTaskTool(threadId, name, args) : Promise.resolve({ ok: false, detail: "Capsule is closing." }),
       (operation) => updateAdmission.run(IPC_CHANNELS.createBoardCard, operation),
-    ).catch((error: unknown) => {
-      console.warn("Task tools unavailable:", error instanceof Error ? error.message : error);
-      return undefined;
-    });
+    ).catch(unavailable("Task tools"));
     /* Notes for every conversation in a project; the team board only for one that is on a team. */
     const teamCall = (threadId: string, name: string, args: Record<string, unknown>) =>
       engine ? engine.callTeamTool(threadId, name, args) : Promise.resolve({ ok: false, detail: "Capsule is closing." });
-    const unavailable = (what: string) => (error: unknown) => { console.warn(`${what} unavailable:`, error instanceof Error ? error.message : error); return undefined; };
     notesMcp = await startNotesMcpServer(teamCall, (operation) => updateAdmission.run(IPC_CHANNELS.updateProjectNotes, operation)).catch(unavailable("Note tools"));
     teamMcp = await startTeamMcpServer(teamCall, (operation) => updateAdmission.run(IPC_CHANNELS.updateTeam, operation)).catch(unavailable("Team tools"));
     engine.offerDirectMcpServers(({ threadId, harnessId }) => {
@@ -2992,22 +2888,7 @@ async function startEngineOnce(): Promise<void> {
         threadId,
         allowed: () => engine?.getSettings().agentSimulatorAccess === true,
       });
-      return { servers: [{
-        type: "http",
-        name: "capsule-browser",
-        url: connection.url,
-        headers: Object.entries(connection.headers).map(([name, value]) => ({ name, value })),
-      }, ...(simulator ? [{
-        type: "http" as const,
-        name: "capsule-simulator",
-        url: simulator.url,
-        headers: Object.entries(simulator.headers).map(([name, value]) => ({ name, value })),
-      }] : []), ...(tasks ? [{
-        type: "http" as const,
-        name: "capsule-tasks",
-        url: tasks.url,
-        headers: Object.entries(tasks.headers).map(([name, value]) => ({ name, value })),
-      }] : []), ...local("capsule-notes", notes), ...local("capsule-team", team)], dispose: () => { connection.dispose(); simulator?.dispose(); tasks?.dispose(); notes?.dispose(); team?.dispose(); backgroundBrowsers.revokeAgent(threadId); browserAccess.revoke(threadId); } };
+      return { servers: [...local("capsule-browser", connection), ...local("capsule-simulator", simulator), ...local("capsule-tasks", tasks), ...local("capsule-notes", notes), ...local("capsule-team", team)], dispose: () => { connection.dispose(); simulator?.dispose(); tasks?.dispose(); notes?.dispose(); team?.dispose(); backgroundBrowsers.revokeAgent(threadId); browserAccess.revoke(threadId); } };
     });
   } catch (error) {
     console.warn("Browser tools unavailable:", error instanceof Error ? error.message : error);
@@ -3053,9 +2934,6 @@ process.on("unhandledRejection", (reason) => {
   console.error("Unhandled rejection", reason);
   writeLog(`Unhandled rejection: ${describeError(reason)}`);
 });
-function commandWindow(payload: { command: string; [key: string]: unknown }): void {
-  windowCommands.run(payload);
-}
 let smokeWindowReloaded = false;
 let smokeWindowReopened = false;
 
@@ -3078,7 +2956,7 @@ function handleDeepLink(raw: string): void {
   if (!ownsProfile || shutdown.started) return;
   const link = readAppLink(raw);
   if (!link) return;
-  if (link.command) commandWindow(link.command);
+  if (link.command) windowCommands.run(link.command);
   else revealWindow();
 }
 
@@ -3087,9 +2965,8 @@ function handleDeepLink(raw: string): void {
  *
  * Two instances open the same SQLite file, keep their own idea of which agent
  * sessions are live, both watch the same pull requests, and both try to bind
- * the remote-access port. Nothing stopped it: a second launch simply started
- * and neither said a word. The second instance now hands its argv to the first
- * and quits.
+ * the remote-access port. The second instance hands its argv to the first and
+ * quits.
  */
 if (!ownsProfile) {
   app.quit();
@@ -3240,7 +3117,7 @@ app.on("before-quit", (event) => {
     }
     const terminalsRunning = busyAtQuit ?? 0;
     busyAtQuit = undefined;
-    const confirmed = confirmQuit(liveTurns(engine?.listActiveRuns() ?? []), {
+    const confirmed = confirmQuit(engine?.listActiveRuns().length ?? 0, {
       platform: process.platform,
       window: () => desktopWindow.current,
       reveal: revealWindow,

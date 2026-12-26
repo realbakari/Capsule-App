@@ -25,7 +25,7 @@ const SMALL = [
   "⢠⣎⣀⣜⣀⣰⣀⣀⣆⣀⣣⣀⣱⡄",
 ];
 export type MarkSize = "large" | "small";
-export const markSize = (size: MarkSize) => ({ columns: size === "large" ? 24 : 14, rows: size === "large" ? LARGE.length : SMALL.length });
+export const markColumns = (size: MarkSize) => size === "large" ? 24 : 14;
 
 /** How long the lines take to run out from the binding. */
 export const MARK_MS = 700;

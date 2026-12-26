@@ -53,7 +53,6 @@ export class DictationHelper {
 
   private capture(mode: Mode, onEvent?: (event: DictationEvent) => void): Promise<string | undefined> {
     const checking = mode === "--check";
-    if (this.input && !checking) return Promise.reject(new Error("Dictation is already running."));
     let started: Operation | undefined;
     const outcome = new Promise<string | undefined>((resolve, reject) => {
       const child = this.start(this.helper, [mode]);
@@ -103,8 +102,7 @@ export class DictationHelper {
         if (this.check?.child === child) this.check = undefined;
         if (cancelled) resolve(undefined);
         else if (error) reject(error);
-        // macOS aborts a process that asks for speech access from an app without a usage description.
-        // Only a build without the speech usage description is aborted; a privacy setting cannot fix that, so none is offered.
+        // macOS aborts only a build without the speech usage description; a privacy setting cannot fix that, so none is offered.
         else if (!checking && signal === "SIGABRT" && !listening) reject(new VoiceError("Dictation works in the installed Capsule app. This build can't use macOS speech recognition."));
         else if (code !== 0 || !completed) reject(new Error("Dictation stopped unexpectedly."));
         else resolve(result);

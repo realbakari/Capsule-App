@@ -62,7 +62,7 @@ const api = {
   /* Resolved once at preload time so path display can abbreviate the home
      directory without an IPC round trip on every render. */
   homeDir: process.argv.find((arg) => arg.startsWith("--capsule-home="))?.slice("--capsule-home=".length) ?? "",
-  platform: process.platform as NodeJS.Platform,
+  platform: process.platform,
   getPathForFile: (file: File): string => webUtils.getPathForFile(file),
   listProjects: () => ipcRenderer.invoke(IPC_CHANNELS.listProjects),
   createProject: (input: unknown) => ipcRenderer.invoke(IPC_CHANNELS.createProject, input),

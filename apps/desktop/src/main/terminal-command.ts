@@ -54,12 +54,12 @@ export function commandFolders(home: string): string[] {
 export function installCommand(target: CommandTarget, options: { home: string; searchPath: string; folders?: string[] }): TerminalCommandStatus {
   // macOS runs a freshly downloaded app from a temporary copy, whose path is gone at the next launch.
   if (target.executable.includes("/AppTranslocation/")) return { error: "Move Capsule to your Applications folder and open it from there. Then this can point at it." };
-  const searched = new Set(options.searchPath.split(":").map((entry) => entry.replace(/\/+$/u, "")));
+  const order = options.searchPath.split(":").map((entry) => entry.replace(/\/+$/u, "")).filter(Boolean);
+  const searched = new Set(order);
   const folders = options.folders ?? commandFolders(options.home);
   const existing = folders.find((folder) => isOurs(path.join(folder, "capsule")));
   const free = folders.filter((folder) => !taken(path.join(folder, "capsule")));
   // Another program may go by the same name. The shell runs whichever it finds first.
-  const order = options.searchPath.split(":").map((entry) => entry.replace(/\/+$/u, "")).filter(Boolean);
   const other = order.findIndex((folder) => runnable(path.join(folder, "capsule")) && !isOurs(path.join(folder, "capsule")));
   const leads = (folder: string) => other < 0 || (searched.has(folder) && order.indexOf(folder) < other);
   const own = folders[0]!;

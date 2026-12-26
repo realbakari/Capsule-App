@@ -29,8 +29,6 @@ export class Transcript {
     if (this.place) this.place.block = Math.max(0, this.place.block - KEPT / 10);
     this.selected = undefined;
   }
-  clear(): void { this.blocks = []; this.place = undefined; this.selected = undefined; }
-  get empty(): boolean { return this.blocks.length === 0; }
 
   /** The rows for a window `room` high, with `live` after everything that is finished. */
   view(at: Layout, live: readonly string[], room: number): string[] {

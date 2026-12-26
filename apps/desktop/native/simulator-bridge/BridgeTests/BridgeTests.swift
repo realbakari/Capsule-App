@@ -33,7 +33,7 @@ final class BridgeTests: XCTestCase {
       return
     }
     let server = BridgeServer(port: port, token: token)
-    try server.start()
+    server.start()
     NSLog("CAPSULE_BRIDGE_READY port=%d", Int(rawPort))
     while !server.stopped {
       RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.2))
@@ -127,7 +127,7 @@ final class Gestures {
       let app = foreground(command.candidates)
       guard app.keyboards.count > 0 else { throw BridgeError.failed("No text field is focused on the device, so there is nothing to type into.") }
       app.typeText(text)
-      return ["app": app.description]
+      return [:]
     case "key":
       let app = foreground(command.candidates)
       guard app.keyboards.count > 0 else { throw BridgeError.failed("No text field is focused on the device.") }
@@ -165,7 +165,7 @@ final class BridgeServer {
     self.token = Array(token.utf8)
   }
 
-  func start() throws {
+  func start() {
     listener.newConnectionHandler = { [weak self] connection in self?.accept(connection) }
     listener.start(queue: queue)
   }

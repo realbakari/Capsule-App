@@ -279,7 +279,7 @@ describe("a conversation in the terminal", () => {
     await it_.settle();
     for (const [columns, rows] of [[207, 64], [119, 40], [80, 24], [48, 12], [30, 8], [20, 6]] as const) {
       Object.assign(it_.page.size, { columns, rows });
-      it_.chat.resized();
+      it_.chat.redraw();
       await it_.settle();
       const { lines } = it_.page.whole;
       expect(lines).toHaveLength(rows);
@@ -296,7 +296,7 @@ describe("a conversation in the terminal", () => {
     await it_.say("approval", ask({ reason: "To start clean.", details: { command: Array.from({ length: 30 }, (_value, index) => `line ${index}`).join("\n") } }));
     for (const rows of [40, 24, 16, 12, 9]) {
       Object.assign(it_.page.size, { columns: 90, rows });
-      it_.chat.resized();
+      it_.chat.redraw();
       await it_.settle();
       expect(it_.page.whole.lines).toHaveLength(rows);
       for (const text of ["wants to run a command", "line 0", "Press v to read all of it", "Don't allow"]) expect(it_.page.text).toContain(text);
@@ -369,7 +369,7 @@ describe("a conversation in the terminal", () => {
     expect(it_.page.text).toMatch(/│ Tasks +0 of 1/u);
     expect(it_.page.text).toMatch(/│ src\/limit\.ts +\+3 −1/u);
     it_.page.size.columns = 100;
-    it_.chat.resized();
+    it_.chat.redraw();
     await it_.settle();
     expect(it_.page.text).not.toContain("│");
   });

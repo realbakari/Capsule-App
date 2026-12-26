@@ -2,7 +2,7 @@ import { nativeImage } from "electron";
 import { assertBundleId, assertOpenableUrl, launch, listApps, listDevices, openUrl, screenshot } from "@capsule/simulator";
 import { localTimings } from "@capsule/shared";
 import { startLocalMcpServer, toolSchema, type LocalMcpServer, type LocalToolResult } from "./local-mcp";
-import { attachedSimulator, simulatorTouch } from "./simulator";
+import { attachedSimulator, touchBridge, touchReady } from "./simulator";
 
 /**
  * Simulator tools for agents Capsule spawns itself. An agent reaches exactly
@@ -44,16 +44,6 @@ async function resolveDevice(target: SimulatorTarget): Promise<{ udid: string; n
 
 const isFailure = (value: unknown): value is LocalToolResult => typeof (value as LocalToolResult)?.ok === "boolean";
 
-async function touchReady(udid: string): Promise<{ width: number; height: number }> {
-  const bridge = simulatorTouch();
-  const status = bridge.status(udid);
-  if (status.state === "ready") return { width: status.width, height: status.height };
-  const availability = await bridge.available();
-  if (!availability.available) throw new Error(availability.detail ?? "Touch input is unavailable on this Mac.");
-  bridge.retry(udid);
-  return bridge.ensure(udid);
-}
-
 const number = (value: unknown, name: string, max = 10_000): number => {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > max) throw new Error(`${name} must be a number between 0 and ${max}.`);
   return value;
@@ -62,7 +52,7 @@ const number = (value: unknown, name: string, max = 10_000): number => {
 export async function callSimulatorTool(target: SimulatorTarget, name: string, args: Record<string, unknown>): Promise<LocalToolResult> {
   const device = await resolveDevice(target);
   if (isFailure(device)) return device;
-  const bridge = simulatorTouch();
+  const bridge = touchBridge();
   const after = "Dispatched; not proof of the result. Take simulator_screenshot to check.";
   switch (name) {
     case "simulator_status": {

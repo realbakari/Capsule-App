@@ -75,7 +75,6 @@ export class Updater {
   }
 
   current(): UpdaterStatus { return this.status; }
-  get installable(): boolean { return this.options.canInstall; }
 
   check(): Promise<UpdaterStatus> {
     if (!this.options.canInstall) {
@@ -169,7 +168,7 @@ export function mergeUpdateStatus(updater: UpdaterStatus, fallback?: UpdateCheck
       ...(updater.notApplied ? { notApplied: updater.notApplied } : {}) };
     default: return updater.retry ? { ...common, state: "unreachable" }
       : { ...(fallback ?? { state: "unreachable", current: updater.current }),
-        ...(updater.state === "unavailable" ? { development: true } : {}),
+        development: true,
         detail: [fallback?.detail, updater.detail].filter(Boolean).join(" ") || undefined };
   }
 }

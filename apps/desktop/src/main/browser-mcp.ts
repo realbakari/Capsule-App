@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage } from "node:http";
 import { randomBytes } from "node:crypto";
 import { localTimings } from "@capsule/shared";
 import { browserDiagnostics } from "./browser-diagnostics";
+import { browserKeys } from "./browser-keys";
 import {
   browserNavigate, browserSnapshot, browserStatus, browserInteract, browserScroll,
   browserPress, browserScreenshot, type BrowserTarget, type ToolResult,
@@ -23,7 +24,7 @@ export const BROWSER_TOOLS = [
   { name: "browser_click", description: "Click an enabled, uncovered element from the latest snapshot. Dispatch is not proof of success; inspect afterward. Downloads are not supported.", inputSchema: schema(refProperties, ["snapshotId", "ref"]) },
   { name: "browser_type", description: "Replace a text input or textarea's contents. Does not submit. Passwords, file inputs and rich text editors require manual interaction.", inputSchema: schema({ ...refProperties, text: { type: "string", maxLength: 10000 } }, ["snapshotId", "ref", "text"]) },
   { name: "browser_select", description: "Choose an enabled option in a select element by its exact value.", inputSchema: schema({ ...refProperties, text: { type: "string", maxLength: 10000 } }, ["snapshotId", "ref", "text"]) },
-  { name: "browser_press", description: "Focus a snapshot element and press one key. No system shortcuts or modifiers. Inspect afterward to check the result.", inputSchema: schema({ ...refProperties, key: { type: "string", enum: ["Enter","Escape","Tab","Backspace","Delete","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Space"] } }, ["snapshotId", "ref", "key"]) },
+  { name: "browser_press", description: "Focus a snapshot element and press one key. No system shortcuts or modifiers. Inspect afterward to check the result.", inputSchema: schema({ ...refProperties, key: { type: "string", enum: browserKeys } }, ["snapshotId", "ref", "key"]) },
   { name: "browser_scroll", description: "Scroll the page vertically by bounded CSS pixels, then take a fresh snapshot.", inputSchema: schema({ deltaY: { type: "number", minimum: -5000, maximum: 5000 } }, ["deltaY"]) },
   { name: "browser_screenshot", description: "Capture the visible viewport as a bounded image, not the full page. Visible content may be sensitive.", inputSchema: schema() },
   { name: "browser_diagnostics", description: "Read bounded console messages, load failures and crashes since this page's last navigation. On demand only; may include sensitive page text. Not a network request log.", inputSchema: schema() },

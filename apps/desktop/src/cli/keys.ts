@@ -23,6 +23,7 @@ const MOUSE_REST = /^\[<\d+;\d+;\d+[Mm]/u;
 const PASTE_END = "\u001b[201~";
 /** A paste larger than this is not something typed at a prompt. */
 const PASTE_LIMIT = 1024 * 1024;
+const ESCAPE_MS = 40;
 
 function mouseKey(button: number, row: number, column: number, up: boolean): Key | undefined {
   // Shift, Option and Control add 4, 8 and 16. They change nothing here.
@@ -37,7 +38,7 @@ export class KeyReader {
   private paste: string | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(private readonly onKey: (key: Key) => void, private readonly escapeMs = 40) {}
+  constructor(private readonly onKey: (key: Key) => void) {}
 
   push(chunk: string): void {
     clearTimeout(this.timer);
@@ -63,8 +64,8 @@ export class KeyReader {
         const whole = /^\u001b(?:\[[0-?]*[ -/]*[@-~]|O[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)|[^[O\]])/u.exec(this.rest);
         if (!whole) {
           // On a slow connection a sequence comes in pieces. Its start is never text, so a piece is waited for longer and then dropped.
-          if (this.rest.startsWith("\u001b[")) this.timer = setTimeout(() => { this.rest = ""; }, this.escapeMs * 25);
-          else this.timer = setTimeout(() => { const more = this.rest.slice(1); this.rest = ""; this.onKey({ name: "escape" }); if (more) this.push(more); }, this.escapeMs);
+          if (this.rest.startsWith("\u001b[")) this.timer = setTimeout(() => { this.rest = ""; }, ESCAPE_MS * 25);
+          else this.timer = setTimeout(() => { const more = this.rest.slice(1); this.rest = ""; this.onKey({ name: "escape" }); if (more) this.push(more); }, ESCAPE_MS);
           return;
         }
         if (whole[0] === "\u001b\u001b") { this.rest = this.rest.slice(1); this.onKey({ name: "escape" }); continue; }

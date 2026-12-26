@@ -26,43 +26,19 @@ export default defineConfig({
       externalizeDepsPlugin({
         exclude: [
           "@capsule/core",
-          "@capsule/config",
-          "@capsule/acp",
-          "@capsule/muse",
-          "@capsule/claude",
-          "@muse-code/sdk",
-          "@capsule/process",
           "@capsule/shared",
-          "@capsule/database",
-          "@capsule/projects",
-          "@capsule/sessions",
-          "@capsule/agents",
-          "@capsule/skills",
-          "@capsule/tools",
-          "@capsule/runs",
-          "@capsule/policies",
           "@capsule/contracts",
-          "@capsule/verification",
-          "@capsule/artifacts",
           "@capsule/filesystem",
           "@capsule/terminal",
           "@capsule/simulator",
           "@capsule/remote",
-          "@capsule/openclaw",
           "@capsule/harness",
-          "@capsule/buzz",
-          "@capsule/ui",
         ],
-        /* Native modules stay external: bundling them rewrites the dynamic
-           require that loads the .node binary, and the app dies at startup. */
-        include: [
-          "better-sqlite3",
-          "node-pty",
-          "@openclaw/gateway-client",
-          "@openclaw/gateway-protocol",
-          "ws",
-          "@anthropic-ai/claude-agent-sdk",
-        ],
+        /* This package's own dependencies are external already, and native
+           modules have to be: bundling them rewrites the dynamic require that
+           loads the .node binary, and the app dies at startup. `ws` comes in
+           through @capsule/remote, so it is named here. */
+        include: ["ws"],
       }),
     ],
   },
