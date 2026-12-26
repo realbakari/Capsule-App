@@ -451,3 +451,14 @@ export function extractTouchedFiles(
 
   return Array.from(map.values());
 }
+
+/**
+ * "Starting Codex", while this turn's agent is still starting. Once it has
+ * started, or a later turn finds it running, there is nothing to say until it
+ * does something.
+ */
+export function startingAgent(events: readonly RunEvent[], runId: string | undefined): string | undefined {
+  if (!runId) return undefined;
+  const latest = events.findLast((event) => event.runId === runId && event.data?.step === "harness");
+  return latest?.data?.starting === true ? latest.message?.trim() || undefined : undefined;
+}

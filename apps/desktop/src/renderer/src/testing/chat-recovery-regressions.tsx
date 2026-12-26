@@ -249,6 +249,66 @@ async function provider(host: HTMLElement, failures: string[]) {
         assert(saved().length === 0, "the edit would come back twice");
         await until(() => state.ready && state.sessionId, "provider ready again"); queues.clear();
       }],
+      ["Updating a queued message while a file attaches", async () => {
+        queues.clear(); queued("a", "old"); await open("a"); await until(() => state.queue.length === 1, "queue");
+        state.editQueued("queued-a"); await until(() => state.queuedEdit, "editing");
+        state.setDraft("see the file"); await settle();
+        block(); const attaching = state.attachFiles(["/tmp/notes.txt"]); await until(() => state.preparingAttachments === 1, "attaching");
+        const saved = await state.saveQueuedEdit(); await settle();
+        assert(!saved && state.queuedEdit && !calls.some((call) => call.startsWith("replace:")), "the message was updated without its file");
+        release(); await attaching; await settle();
+        assert(await state.saveQueuedEdit(), "the message could not be updated once the file was ready"); await settle();
+        block(); const next = state.attachFiles(["/tmp/other.txt"]); await until(() => state.preparingAttachments === 1, "attaching to the draft");
+        state.editQueued("queued-a"); await settle();
+        assert(!state.queuedEdit, "a file meant for the draft would land in the queued message");
+        release(); await next; await settle();
+        state.removeAttachment("/tmp/other.txt"); state.setNotice(undefined); await settle();
+      }],
+      ["Files that take different times to attach", async () => {
+        queues.clear(); await open("a");
+        block(); const slow = state.attachFiles(["/tmp/first.txt"]); await settle();
+        const finish = release; hold = undefined;
+        await state.attachFiles(["/tmp/second.txt"]); finish(); await slow; await settle();
+        const order = state.attachments.map((file) => file.name).join();
+        for (const file of state.attachments) state.removeAttachment(file.path); await settle();
+        assert(order === "first.txt,second.txt", `they are in the order ${order}`);
+      }],
+      ["Typing on while the agent starts", async () => {
+        queues.clear(); await open("b"); deliver = undefined;
+        let start!: () => void;
+        const api = window.capsule as unknown as Record<string, unknown>;
+        api.spawnHarness = () => new Promise<void>((resolve) => { start = resolve; });
+        api.setHarnessOption = async () => {};
+        state.setDraftHarnessConfig({ model: "fast", options: {} }); state.setDraft("the message"); await settle();
+        const kept = () => Object.entries({ ...localStorage }).filter(([key, value]) => key.startsWith("capsule.unsent.") && value.includes("the message"));
+        const sending = state.send(); await until(() => start, "agent starting"); await settle();
+        const left = state.draft;
+        assert(kept().length === 1, "closing Capsule now would lose the message");
+        state.setDraft("the next one"); await settle();
+        start(); await until(() => deliver, "sent"); deliver!(); await sending; await settle(); deliver = undefined;
+        assert(left === "" && (state.draft as string) === "the next one", `the composer held “${left}”, then “${state.draft}”`);
+        assert(kept().length === 0, "a sent message would come back");
+        state.setDraft(""); await settle();
+      }],
+      ["The agent not starting", async () => {
+        queues.clear(); await open("b");
+        const api = window.capsule as unknown as Record<string, unknown>;
+        api.spawnHarness = async () => { throw new Error("The agent did not start."); };
+        state.setDraftHarnessConfig({ model: "fast", options: {} }); state.setDraft("the message"); await settle();
+        await state.send(); await settle();
+        const back = state.draft;
+        state.setDraftHarnessConfig({ options: {} }); state.setDraft(""); state.setNotice(undefined); await settle();
+        assert(back === "the message", `the composer holds “${back}”`);
+      }],
+      ["Capsule closing before the agent had a message", async () => {
+        await open("b"); root.render(null); await settle();
+        localStorage.setItem("capsule.unsent.v1:p:b", JSON.stringify({ prompt: "almost sent", attachments: [] }));
+        root.render(<ToastProvider><WorkspaceProvider key="reopened"><Capture /></WorkspaceProvider></ToastProvider>); await settle();
+        await until(() => state.ready && state.sessionId, "provider ready"); await open("b");
+        assert(state.draft === "almost sent", `the composer holds “${state.draft}”`);
+        assert(!Object.keys({ ...localStorage }).some((key) => key.startsWith("capsule.unsent.") && localStorage.getItem(key)!.includes("almost")), "it would come back twice");
+        state.setDraft(""); await settle();
+      }],
       ["A full stash", async () => {
         for (let index = state.promptStashes.length; index < MAX_PROMPT_STASH_ENTRIES; index++) {
           state.setDraft(`prompt ${index}`); await until(() => state.draft === `prompt ${index}`, "draft");
@@ -320,6 +380,65 @@ async function composer(host: HTMLElement, base: Record<string, unknown>, failur
       const { root, enter } = await mount({ queuedEdit: { id: "q" } }, "!important: keep the tests");
       try { await enter(); assert(calls.join() === "save", `Enter did ${calls.join() || "nothing"}`); }
       finally { root.unmount(); }
+    }],
+    ["A question that arrives in the middle of a message", async () => {
+      const asked = { pending: [] as unknown[] };
+      const answers: unknown[] = [];
+      const { root, field, enter } = await mount({
+        get pendingApprovals() { return asked.pending; }, refresh: async () => {},
+        api: { answerAgentQuestion: async (_id: string, value: unknown) => { answers.push(value); } },
+      }, "Also update the");
+      const type = async (value: string) => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, value); field.dispatchEvent(new Event("input", { bubbles: true })); await settle(); };
+      try {
+        asked.pending = [{ id: "ask", sessionId: "context-thread", details: { questions: [{ id: "q", question: "Which database?", allowOther: true, options: [] }] } }];
+        await type("Also update the docs"); await enter();
+        assert(!answers.length && calls.join() === "send", "a message begun before the question was given as its answer");
+        await type(""); await type("SQLite"); await enter();
+        assert(JSON.stringify(answers) === '[{"q":["SQLite"]}]', `the answer sent was ${JSON.stringify(answers)}`);
+      } finally { root.unmount(); }
+    }],
+    ["Moving the caret onto a command already written", async () => {
+      const { root, field } = await mount({}, "/st");
+      const at = async (position: number) => { field.setSelectionRange(position, position); field.dispatchEvent(new Event("select", { bubbles: true })); await settle(); };
+      try {
+        await at(0); await at(2);
+        assert(!document.querySelector(".suggest-menu"), "moving the caret opened the menu");
+        document.execCommand("insertText", false, "t"); await settle();
+        assert(document.querySelector(".suggest-menu, .suggest-empty"), "typing in the command did not open its menu");
+      } finally { root.unmount(); }
+    }],
+    ["The @ button after the caret has moved", async () => {
+      const { root, field } = await mount({}, "hello world");
+      try {
+        field.setSelectionRange(5, 5);
+        host.querySelector<HTMLButtonElement>('[aria-label="Mention a file"]')!.click(); await settle();
+        assert(field.value === "hello @ world", `the message became “${field.value}”`);
+      } finally { root.unmount(); }
+    }],
+    ["A narrower message box", async () => {
+      const { root, field } = await mount({}, "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen");
+      const width = host.style.width;
+      try {
+        host.style.width = "720px"; await settle(); await settle();
+        const before = field.clientHeight;
+        host.style.width = "260px"; await until(() => field.clientHeight > before, "the box grew with its wrapped text");
+        assert(field.scrollHeight <= field.clientHeight + 1, "lines are hidden under the box's edge");
+      } finally { host.style.width = width; root.unmount(); }
+    }],
+    ["The arrows in a recalled message that wraps", async () => {
+      const long = Array.from({ length: 80 }, (_, index) => `word${index}`).join(" ");
+      const { root, field } = await mount({ messages: [
+        { id: "old", sessionId: "context-thread", role: "user", content: "older ask", createdAt: "2026-01-01T00:00:00Z" },
+        { id: "new", sessionId: "context-thread", role: "user", content: long, createdAt: "2026-01-01T00:00:01Z" },
+      ] }, "");
+      const up = async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })); await settle(); };
+      try {
+        await up(); assert(field.value === long, "↑ did not recall the last message");
+        field.setSelectionRange(long.length, long.length); await up();
+        assert(field.value === long, "↑ inside a wrapped line went to another message");
+        field.setSelectionRange(0, 0); await up();
+        assert(field.value === "older ask", "↑ at the start did not go on to the message before");
+      } finally { root.unmount(); }
     }],
     ["Double-clicking Send", async () => {
       let start!: () => void;

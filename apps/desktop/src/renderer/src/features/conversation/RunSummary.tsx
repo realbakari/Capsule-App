@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { TouchedFile } from "../../lib/activity";
 import { ChevronRightIcon, TerminalIcon } from "../shell/icons";
 import { runActivityLabel, type Run } from "@capsule/shared";
+import { useOpened } from "../../lib/opened";
 
 interface RunSummaryProps {
   /** Pre-computed by summariseWork, which owns the counting rules. */
@@ -26,8 +27,9 @@ export function RunSummary({
   onOpenFile,
   children,
 }: RunSummaryProps) {
-  const [expanded, setExpanded] = useState(false);
-  const [visited, setVisited] = useState(false);
+  // Kept once the turn is over: what is opened while it runs shows other things.
+  const [expanded, setExpanded] = useOpened(run?.completedAt ? `summary:${run.id}` : undefined);
+  const [visited, setVisited] = useState(expanded);
   const activity = runActivityLabel(run, stopping, asking);
   // The live clock already labels work in progress. Keep results and failures.
   const showActivity = run && ["failed", "blocked", "cancelled", "completed"].includes(run.status)

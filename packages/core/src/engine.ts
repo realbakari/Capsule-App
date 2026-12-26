@@ -3428,7 +3428,7 @@ export class CapsuleEngine {
         isLiveHarnessState(session.harnessState) && session.harnessId === harnessId;
       if (!alreadyLive) {
         this.appendEvent(run.id, "lifecycle", `Starting ${harnessName}`, {
-          step: "harness",
+          step: "harness", starting: true,
           streamKind: "lifecycle",
         });
       }

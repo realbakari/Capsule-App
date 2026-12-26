@@ -38,10 +38,21 @@ export function returnText(places: DraftPlaces, key: string, value: PromptDraft)
   return "stash";
 }
 
-/** Files added to a draft once each, or nothing when it has no room for them. */
-export function withFiles(draft: PromptDraft, files: PromptDraft["attachments"]): PromptDraft | undefined {
-  const byPath = new Map([...draft.attachments, ...files].map((file) => [file.path, file]));
-  return byPath.size > MAX_ATTACHMENTS ? undefined : { ...draft, attachments: [...byPath.values()] };
+/**
+ * Files added to a draft once each, or nothing when it has no room for them.
+ * `order` numbers each file by when it was added, so one that takes longer to
+ * prepare still lands before those added after it.
+ */
+export function withFiles(draft: PromptDraft, files: PromptDraft["attachments"], order?: ReadonlyMap<string, number>): PromptDraft | undefined {
+  const list = [...draft.attachments];
+  for (const file of files) {
+    const same = list.findIndex((item) => item.path === file.path);
+    if (same >= 0) { list[same] = file; continue; }
+    const mine = order?.get(file.path) ?? Infinity;
+    const later = list.findIndex((item) => (order?.get(item.path) ?? 0) > mine);
+    list.splice(later < 0 ? list.length : later, 0, file);
+  }
+  return list.length > MAX_ATTACHMENTS ? undefined : { ...draft, attachments: list };
 }
 
 /** `text` in place of `typed` at `at`, if those words are still there; anything typed around them stays. */

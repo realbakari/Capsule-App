@@ -29,6 +29,8 @@ interface MarkdownActions {
   /** The person's own words: every tag shows as it was typed. */
   asTyped?: boolean;
   inLink?: boolean;
+  /** `[x] ` or `[ ] `, for the first line of a task to carry when it is copied. */
+  taskText?: string;
 }
 
 export interface MarkdownNode {
@@ -169,7 +171,12 @@ function blockDirection(node: MarkdownNode): "rtl" | "auto" {
   return first(node) ? "rtl" : "auto";
 }
 
-function renderNode(node: MarkdownNode, actions: MarkdownActions): ReactNode {
+/** The drawn box is not text, so a copied list takes its state from here. On the task's own line, and never seen or read out. */
+function TaskText({ text }: { text?: string }) {
+  return text ? <span aria-hidden="true" dir="ltr" style={{ fontSize: 0, whiteSpace: "pre" }}>{text}</span> : null;
+}
+
+function renderNode(node: MarkdownNode, { taskText, ...actions }: MarkdownActions): ReactNode {
   const { token, children } = node;
   switch (token.type) {
     case "text": return actions.renderText ? actions.renderText(node.text ?? token.content) : node.text ?? token.content;
@@ -193,13 +200,14 @@ function renderNode(node: MarkdownNode, actions: MarkdownActions): ReactNode {
       return presentationHtml(token.content, actions, true);
     case "html_block": return presentationHtml(token.content, actions, false);
     case "paragraph_open": {
-      if (token.hidden) return renderNodes(children, actions);
+      const task = <TaskText text={taskText} />;
+      if (token.hidden) return <>{task}{renderNodes(children, actions)}</>;
       const parts = (children[0]?.children ?? []).filter((part) => part.token.type !== "text" || part.token.content !== "");
       // Preserve Capsule's compact bold-only section headings.
       if (parts.length === 1 && parts[0]?.token.type === "strong_open") {
-        return <h4 className="md-h md-h-bold" dir={blockDirection(node)}>{renderNodes(parts[0].children, actions)}</h4>;
+        return <h4 className="md-h md-h-bold" dir={blockDirection(node)}>{task}{renderNodes(parts[0].children, actions)}</h4>;
       }
-      return <p className="md-p" dir={blockDirection(node)}>{renderNodes(children, actions)}</p>;
+      return <p className="md-p" dir={blockDirection(node)}>{task}{renderNodes(children, actions)}</p>;
     }
     case "heading_open": {
       // The conversation and author own h1/h2. Keep reply levels below them.
@@ -221,9 +229,15 @@ function renderNode(node: MarkdownNode, actions: MarkdownActions): ReactNode {
       const task = TASK_MARKER.exec(firstInline(node)?.token.content ?? "");
       if (!task) return <li>{renderNodes(children, actions)}</li>;
       const done = task[1] !== " ";
+      const text = done ? "[x] " : "[ ] ";
+      const [first, ...rest] = withoutPrefix(node, TASK_MARKER).children;
+      const line = first?.token.type === "paragraph_open";
       return <li className={`md-task${done ? " is-done" : ""}`}>
-        <span className="md-task-mark" role="img" aria-label={done ? "Completed" : "Not completed"}>{done ? "✓" : ""}</span>
-        <div>{renderNodes(withoutPrefix(node, TASK_MARKER).children, actions)}</div>
+        <span className="md-task-mark" role="img" aria-label={done ? "Completed" : "Not completed"} style={{ userSelect: "none", WebkitUserSelect: "none" }}>{done ? "✓" : ""}</span>
+        <div>
+          {line ? renderNode(first, { ...actions, taskText: text }) : <TaskText text={text} />}
+          {renderNodes(line || !first ? rest : [first, ...rest], actions)}
+        </div>
       </li>;
     }
     case "table_open": return <MarkdownTable>{renderNodes(children, actions)}</MarkdownTable>;

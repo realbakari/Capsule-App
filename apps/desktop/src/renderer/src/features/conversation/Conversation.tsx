@@ -2,6 +2,7 @@ import { formatFullStamp, formatStamp } from "../../lib/display-prefs";
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChatMessage, Run } from "@capsule/shared";
 import { openedRows, useOpened } from "../../lib/opened";
+import { useTurnEvents } from "../../lib/turn-events";
 import { requestsFor, threadEnd, waitingBelow, type ThreadEnd } from "../../lib/thread-waiting";
 import { changedFiles } from "../../lib/discard";
 import { harnessDisplayName } from "../../lib/harness";
@@ -37,7 +38,7 @@ import {
 } from "../../lib/turns";
 import { RunSummary } from "./RunSummary";
 import { runActivityLabel } from "@capsule/shared";
-import { summariseWork, extractTouchedFiles } from "../../lib/activity";
+import { summariseWork, extractTouchedFiles, startingAgent } from "../../lib/activity";
 import { outcomesByTurn } from "../../lib/turn-outcomes";
 import { stoppedEarly, threadFeedback } from "../../lib/thread-error";
 import { composerPageDirection, glideScroll, PAGE_OVERLAP_PX, shouldFollowLatest } from "../../lib/composer-rest";
@@ -102,6 +103,8 @@ const MessageRow = memo(function MessageRow({
 }) {
   const [whole, setWhole] = useState<string>();
   const [loading, setLoading] = useState(false);
+  /* Asked for once, it is there again after its turn has been scrolled away and back. */
+  const [wantWhole, setWantWhole] = useOpened(`whole:${message.id}`);
   const shown = whole ?? message.content;
   const cut = Boolean(message.contentTruncated) && whole === undefined;
   /* What acts on the message acts on all of it, whatever part is on screen. */
@@ -111,8 +114,11 @@ const MessageRow = memo(function MessageRow({
   };
   const showAll = () => {
     setLoading(true);
-    void loadText(message.id).then(setWhole).catch(() => onNotice("Couldn’t load the rest of this message. Try again.")).finally(() => setLoading(false));
+    setWantWhole(true);
+    void loadText(message.id).then(setWhole).catch(() => { setWantWhole(false); onNotice("Couldn’t load the rest of this message. Try again."); }).finally(() => setLoading(false));
   };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (wantWhole && cut) showAll(); }, []);
   const reading = useReading(message.id);
   const command = message.role === "user" ? goalCommand(message.content) : undefined;
   const goal = command?.type === "set" || command?.type === "resume" ? command : undefined;
@@ -392,20 +398,17 @@ export function Conversation() {
   const turnOutcomes = useMemo(() => outcomesByTurn(turns, runs, session?.id, project?.id), [turns, runs, session?.id, project?.id]);
   /* Settings › reasoning: hidden keeps thoughts out of the work log too. */
   const reasoning = projectSettings?.reasoningSummary;
+  const turnEvents = useTurnEvents(session?.id, events, (runId) => api.listRunEventPage(runId));
   const transcripts = useMemo(() => {
     const currentRuns = activeRun ? [activeRun, ...runs.filter((run) => run.id !== activeRun.id)] : runs;
     const owners = outcomesByTurn(turns, currentRuns, session?.id, project?.id, { includeInFlight: true });
-    const byRun = new Map<string, typeof events>();
-    for (const event of events) {
-      const rows = byRun.get(event.runId) ?? [];
-      rows.push(event); byRun.set(event.runId, rows);
-    }
     return new Map(turns.flatMap((turn) => {
       const run = (owners.get(turn.id) ?? []).find((item) => item.id === turn.prompt?.runId)
         ?? owners.get(turn.id)?.[0];
-      return run ? [[turn.id, { ...turnTranscript(turn.messages, byRun.get(run.id) ?? [], run, { reasoning }), run, plan: tasksFromRunEvents(byRun.get(run.id) ?? []) }] as const] : [];
+      return run ? [[turn.id, { ...turnTranscript(turn.messages, turnEvents.byRun.get(run.id) ?? [], run, { reasoning }), run, plan: tasksFromRunEvents(turnEvents.byRun.get(run.id) ?? []) }] as const] : [];
     }));
-  }, [turns, runs, activeRun, events, session?.id, project?.id, reasoning]);
+  }, [turns, runs, activeRun, turnEvents.byRun, session?.id, project?.id, reasoning]);
+  const unreadSteps = (turnId: string) => { const run = transcripts.get(turnId)?.run; return run && turnEvents.unread(run, latestRun?.id); };
   const activeTurnId = activeRun && [...transcripts].find(([, transcript]) => transcript.run.id === activeRun.id)?.[0];
 
   /*
@@ -442,22 +445,12 @@ export function Conversation() {
    * A step once there is one. Before that there is a real wait — starting the
    * agent can take seconds — and the lifecycle events carry the only account
    * of it, so the line says "Starting Claude Code" rather than sitting blank
-   * with a spinner.
+   * with a spinner. Once it has started, the line's own words return.
    */
   const lastEventAt = useMemo(() => activeRun && events.reduce<string | undefined>((latest, event) => event.runId === activeRun.id && (!latest || event.timestamp > latest) ? event.timestamp : latest, undefined), [activeRun?.id, events]);
   const waiting = useMemo(() => activeRun && waitingNotice(activeRun, events), [activeRun?.id, events]);
   const helpers = useMemo(() => activeRun ? workingAgents(delegatedTasks(activeRun, events)) : [], [activeRun, events]);
-  const liveActivity = useMemo(() => {
-    const step = steps.at(-1)?.label;
-    if (step) return step;
-    for (let index = events.length - 1; index >= 0; index -= 1) {
-      const event = events[index];
-      if (event?.data?.step !== "harness") continue;
-      const message = event.message?.trim();
-      if (message) return message;
-    }
-    return undefined;
-  }, [events, steps]);
+  const liveActivity = useMemo(() => steps.at(-1)?.label || startingAgent(events, activeRun?.id), [activeRun?.id, events, steps]);
 
   // A failed run owns its error; the send rejection is only a fallback until
   // that run arrives. Remember dismissals per attempt, not per error string.
@@ -766,7 +759,7 @@ export function Conversation() {
                 </div>
               )}
               {historyNavigation}
-              <VirtualTurns key={`${session?.id}:${settings?.timeFormat ?? "system"}:${settings?.toolCallDisplay ?? "compact"}`} turns={turns} scroller={scroller} stick={stick} following={following} running={Boolean(activeRun)} endSpace={endSpace} focus={focusTurn} restoreKey={session?.id} onRestore={() => setStick(false)} onDisclosure={() => setStick(false)}>{(turn) =>
+              <VirtualTurns key={`${session?.id}:${settings?.timeFormat ?? "system"}:${settings?.toolCallDisplay ?? "compact"}`} turns={turns} scroller={scroller} stick={stick} following={following} running={Boolean(activeRun)} endSpace={endSpace} focus={focusTurn} restoreKey={session?.id} onRestore={() => setStick(false)} onDisclosure={() => setStick(false)} onDisclosureAtEnd={() => { if (!hasNewerMessages) setStick(true); }}>{(turn) =>
                 isCompactionTurn(turn.prompt) ? (
                   <Fragment key={turn.id}>
                     {dayRule(turn.id)}
@@ -780,7 +773,7 @@ export function Conversation() {
                   <TurnTranscript key={transcripts.get(turn.id)?.run.id ?? turn.id}
                     onOpenFile={openFile} reveal={findReveal?.turnId === turn.id ? findReveal.messageId : undefined}
                     rows={transcripts.get(turn.id)?.rows ?? turn.messages.map((message) => ({ kind: "message" as const, id: message.id, message }))}
-                    run={transcripts.get(turn.id)?.run} partial={transcripts.get(turn.id)?.partial} plan={transcripts.get(turn.id)?.plan}
+                    run={transcripts.get(turn.id)?.run} partial={transcripts.get(turn.id)?.partial} unread={unreadSteps(turn.id)} plan={transcripts.get(turn.id)?.plan}
                     stopping={stoppingRunIds?.includes(transcripts.get(turn.id)?.run.id ?? "")}
                     current={turn.id === activeTurnId && showClock ? currentTool?.id : undefined}
                     details={(() => {
@@ -805,7 +798,7 @@ export function Conversation() {
                     {(turnOutcomes.get(turn.id) ?? []).map((run) => {
                       const answered = turn.messages.some((message) => message.role === "assistant");
                       /* What a turn did folds under its own "Worked for" row. */
-                      const worked = transcripts.get(turn.id)?.rows.some((row) => row.kind === "activity");
+                      const worked = Boolean(unreadSteps(turn.id)) || transcripts.get(turn.id)?.rows.some((row) => row.kind === "activity");
                       return <Fragment key={run.id}>
                       {run.status === "completed" && !run.hasResult && !run.result?.trim() && !turn.messages.some((message) => message.role === "assistant") && <p className="muted turn-missing-reply" role="status">The agent finished without replying.{run.prompt && !readOnlyViewer ? <> <button type="button" className="chip" onClick={() => retryPrompt(run.prompt!, run.id)}>Send again</button></> : null}</p>}
                       {/* A failure after part of a reply raises no banner (the reply is there), so say here that it stopped early. */}

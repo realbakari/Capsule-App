@@ -112,6 +112,7 @@ import { requestLabel, withSlowNotice } from "./slow-requests";
 import { MAX_ATTACHMENTS, MAX_PROMPT_STASH_ENTRIES,
   promptDraftKey,
   queuedEditKey,
+  unsentKey,
   takeInterruptedEdits,
   readPromptStash,
   recoverFailedPrompt,
@@ -1357,8 +1358,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   useLayoutEffect(() => {
     skipDraftSave.current = true;
     try {
-      const saved = promotedDrafts.current.get(currentDraftKey) ?? draftRecovery.read(localStorage, currentDraftKey);
+      let saved = promotedDrafts.current.get(currentDraftKey) ?? draftRecovery.read(localStorage, currentDraftKey);
       promotedDrafts.current.delete(currentDraftKey);
+      // A message Capsule closed on before the agent had it. One being sent now is not that.
+      const unsent = submissions.current.has(currentDraftKey) ? undefined : draftRecovery.read(localStorage, unsentKey(currentDraftKey));
+      if (unsent && (unsent.prompt || unsent.attachments.length || unsent.skillId)) {
+        draftRecovery.save(localStorage, unsentKey(currentDraftKey), { prompt: "", attachments: [] });
+        if (saved.prompt.trim() || saved.attachments.length) keepInStash(unsent);
+        else saved = { ...saved, ...unsent };
+        showToast({ key: `unsent:${currentDraftKey}`, tone: "info", title: "A message was not sent", detail: "Capsule closed before the agent had it. The text is still here." });
+      }
       setDraft(saved.prompt);
       setAttachments(saved.attachments);
       setSkillId(saved.skillId);
@@ -1921,6 +1930,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     let opened = false;
     let preparedThread = false;
     let accepted = false;
+    /* The message has left the composer, so whatever is there now was typed after it. */
+    let cleared = false;
+    let clearedRevision: number | undefined;
+    let submittedKey = submissionKey;
+    const submitted: PromptDraft = { prompt: typedText, attachments: filesToSend, ...(promptSkill ? { skillId: promptSkill } : {}) };
     const stillHere = () => draftScopes.isCurrent(ui.draftScope);
     const recoverSubmission = (error: unknown, targetProjectId = projectId) => {
       const recovery = recoverFailedPrompt(localStorage, latestStashes.current, {
@@ -1932,18 +1946,41 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       ui.setNotice(`The message was not sent and was ${location}. Your new draft is unchanged. ${formatUserError(error)}`);
     };
     /* The person opened another conversation while this one was being set up. Its composer kept the text. */
-    const leftBeforeSending = () => showToast({ key: `unsent:${submissionKey}`, tone: "info", title: "Message not sent", detail: "You opened another conversation before it could go. The text is still in its composer." });
-    // A first message that fails goes back into its new conversation's composer, or to Stash if that composer is in use.
+    const leftBeforeSending = () => {
+      if (cleared) returnText(draftPlaces(), shown.key, submitted);
+      showToast({ key: `unsent:${submissionKey}`, tone: "info", title: "Message not sent", detail: "You opened another conversation before it could go. The text is still in its composer." });
+    };
+    // What failed goes back into the composer it left, wherever the person is now, or to Stash if that composer is in use.
     const giveBack = (error: unknown) => {
-      const composer = latestDraft.current;
-      if (!command && stillHere() && composer.key === shown.key && !composer.value.prompt.trim() && composer.value.attachments.length === 0) {
-        ui.setDraft(draft);
-        ui.setAttachments(filesToSend);
-        ui.setSkillId(promptSkill);
-        ui.setNotice(formatUserError(error));
-      } else recoverSubmission(error, shown.projectId);
+      const place = command ? undefined : changeDraft(draftPlaces(), shown.key, (now) =>
+        now.prompt.trim() || now.attachments.length || now.skillId ? undefined : { ...now, ...submitted });
+      if (place === "shown") ui.setNotice(formatUserError(error));
+      else if (place === "saved") showToast({ key: `unsent:${shown.key}`, tone: "error", title: "Message not sent", detail: `It is back in its composer. ${formatUserError(error)}` });
+      else recoverSubmission(error, shown.projectId);
+    };
+    /*
+     * Starting the agent can take a while. The message leaves the composer
+     * first, so what is typed meanwhile is the next one, and it is kept until
+     * the agent has it in case Capsule closes before then.
+     */
+    const leaveComposer = () => {
+      if (command) return;
+      if (!opened) {
+        // Drawn now: a refusal can arrive at once, and has to find the composer empty to give the message back.
+        flushSync(() => {
+          setDraft("");
+          setAttachments([]);
+          setSkillId(undefined);
+        });
+        clearedRevision = draftRevision.current;
+      }
+      cleared = true;
+      submittedKey = shown.key;
+      draftRecovery.save(localStorage, unsentKey(submittedKey), submitted);
+      storageChanged();
     };
     try {
+      if (sessionId) leaveComposer();
       if (historyWindow.detached) await returnToLatest();
       let currentSessionId = sessionId;
       let currentProjectId = projectId ?? projects[0]?.id;
@@ -1981,7 +2018,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         ui.setBusy(true);
       }
       if (!currentSessionId) return false;
-      if (!stillHere()) return false;
+      if (opened) leaveComposer();
+      if (!stillHere()) { leftBeforeSending(); return false; }
       preparedThread = true;
       if (api.isDesktop === false) {
         // A paired browser names the model; the computer starts the agent with it when the message arrives.
@@ -2011,14 +2049,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
           createdAt: new Date().toISOString(),
         },
       ]);
-      // An opened conversation's composer was emptied when it was selected.
-      const unchanged = !opened && !command && draftRevision.current === submittedRevision;
-      if (unchanged) {
-        setDraft("");
-        setAttachments([]);
-        setSkillId(undefined);
-      }
-      let clearedRevision = unchanged ? draftRevision.current : undefined;
       setDelivering(currentSessionId);
       try {
         await api.sendMessage({
@@ -2068,17 +2098,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       } catch (error) {
         if (!accepted) {
           ui.setMessages((current) => current.filter((item) => item.id !== optimisticId));
-          if (opened) throw error;
-          if (draftScopes.isCurrent(draftScope) && draftRevision.current === clearedRevision) {
-            // What was typed, not the words Capsule sends when only a skill is chosen.
-            setDraft(typedText);
-            setAttachments(filesToSend);
-            setSkillId(skillId);
-          } else {
-            // Keep the new draft and preserve the failed submission separately.
-            recoverSubmission(error, currentProjectId);
-            return false;
-          }
+          if (opened || cleared) throw error;
+          recoverSubmission(error, currentProjectId);
+          return false;
         } else {
           if (stillHere()) {
             setProjectId(currentProjectId);
@@ -2090,11 +2112,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         throw error;
       }
     } catch (error) {
-      if (opened && !accepted) giveBack(error);
+      if ((opened || cleared) && !accepted) giveBack(error);
       else if (!preparedThread && draftRevision.current !== submittedRevision) recoverSubmission(error);
       else ui.setNotice(formatUserError(error));
       return false;
     } finally {
+      // The agent has it, or it is back where it came from.
+      if (cleared) draftRecovery.save(localStorage, unsentKey(submittedKey), { prompt: "", attachments: [] });
       submissions.current.delete(submissionKey);
       submissions.current.delete(shown.key);
       setDelivering((current) => current === shown.sessionId ? undefined : current);
@@ -2122,6 +2146,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   function editQueued(id: string) {
     const item = queue.find((entry) => entry.id === id);
     if (!item || queuedEdit?.id === id) return;
+    // A file still on its way would land in the queued message instead of the draft it was added to.
+    if (attachmentReservations.get(currentDraftKey)) { setNotice("An attachment is still being added. Edit the queued message when it is ready."); return; }
     removedWhileEditing.current = undefined;
     const unsaved = unsavedQueuedEdit();
     if (unsaved && keepInStash(unsaved)) showToast({ key: "queued-edit", tone: "info", title: "Your other edit is in Stash", detail: "It was not saved to its queued message." });
@@ -2147,6 +2173,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   async function commitQueuedEdit(): Promise<boolean> {
     if (!queuedEdit || !sessionId) return false;
     const revision = draftRevision.current;
+    if (attachmentReservations.get(currentDraftKey)) {
+      setNotice("Attachments are still being prepared. Wait for them before updating the message.");
+      return false;
+    }
     if (!draft.trim() && attachments.length === 0) {
       setNotice("A queued message needs text. Remove it from the queue instead.");
       return false;
@@ -2307,6 +2337,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   }
 
   const attachNotice = useRef<string | undefined>(undefined);
+  /* When each file was added, so a slow one still lands in its place. */
+  const attachmentTurn = useRef(0);
+  const attachmentOrder = useRef(new Map<string, number>());
   /* A draft as it is now, whichever conversation is open. */
   const draftPlaces = (): DraftPlaces => ({
     shown: () => ({ key: latestDraft.current.key, value: { ...latestDraft.current.value, attachments: attachmentState.current.value } }),
@@ -2359,9 +2392,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       return false;
     }
     reserveAttachments(owner, count);
+    const turn = ++attachmentTurn.current;
     try {
       const paths = await resolvePaths();
       if (!paths?.length) return false;
+      for (const path of paths) attachmentOrder.current.set(path, turn);
       const files = paths.map((filePath) => ({ name: folderBasename(filePath) ?? filePath, path: filePath }));
       let validated: MessageAttachment[];
       let refused: string[] = [];
@@ -2385,7 +2420,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         if (!validated.length) throw new Error(refused.join("\n"));
       }
       const added = validated.map((item) => context ? { ...item, context } : item);
-      const place = changeDraft(places, owner, (value) => withFiles(value, added));
+      const place = changeDraft(places, owner, (value) => withFiles(value, added, attachmentOrder.current));
       if (!place) {
         const over = new Set([...held().attachments, ...added].map((item) => item.path)).size - MAX_ATTACHMENTS;
         throw new Error(over > 0 ? tooManyAttachments(over) : `${added.map((item) => item.name).join(", ")} could not be added to that conversation. Attach ${added.length === 1 ? "it" : "them"} again there.`);

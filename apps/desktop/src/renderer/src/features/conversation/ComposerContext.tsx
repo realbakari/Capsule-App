@@ -254,7 +254,7 @@ export function TemplateForm({ template, onCancel, onFill }: { template: PromptT
   return (
     <form className="composer-context-picker composer-template-form" aria-label={`Fill in ${template.name}`}
       onSubmit={(event) => { event.preventDefault(); submit(); }}
-      onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); onCancel(); } }}>
+      onKeyDown={(event) => { if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.preventDefault(); onCancel(); } }}>
       <div className="composer-context-tabs">
         <span className="composer-context-title">{template.name}</span>
         <button type="button" onClick={onCancel} aria-label="Close prompt form"><XIcon size={14} /></button>

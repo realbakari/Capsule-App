@@ -5,6 +5,7 @@ import {
   cleanActivityDetail,
   detailAddsSomething,
   extractTouchedFiles,
+  startingAgent,
   summariseWork,
 } from "./activity.js";
 
@@ -560,5 +561,22 @@ describe("counts the card is willing to show", () => {
       added: 12,
       removed: 4,
     });
+  });
+});
+
+describe("startingAgent", () => {
+  const harness = (runId: string, message: string, starting?: true): RunEvent => ({
+    ...event("lifecycle", message, `${runId}-${message}`), runId, data: { step: "harness", streamKind: "lifecycle", ...(starting ? { starting } : {}) },
+  });
+
+  it("names the agent only while it starts", () => {
+    const starting = harness("run_1", "Starting Codex", true);
+    expect(startingAgent([starting], "run_1")).toBe("Starting Codex");
+    expect(startingAgent([starting, harness("run_1", "Codex is ready")], "run_1")).toBeUndefined();
+  });
+
+  it("says nothing about an earlier turn's start", () => {
+    expect(startingAgent([harness("run_1", "Starting Codex", true)], "run_2")).toBeUndefined();
+    expect(startingAgent([], undefined)).toBeUndefined();
   });
 });

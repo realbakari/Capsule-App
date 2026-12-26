@@ -30,6 +30,7 @@ import { runRuntimeExtensionRegressions } from "./runtime-extension-regressions"
 import { runInterfaceRegressions } from "./interface-regressions";
 import { runPanelRegressions } from "./panel-regressions";
 import { runChatRecoveryRegressions } from "./chat-recovery-regressions";
+import { runTurnWorkRegressions } from "./turn-work-regressions";
 import { runShellRecoveryRegressions } from "./shell-recovery-regressions";
 import { runSidebarListRegressions, runSidebarNavigationRegressions } from "./sidebar-navigation-regressions";
 import { runActivityRegressions, renderActivityPreview } from "./activity-regressions";
@@ -1549,7 +1550,8 @@ window.runRendererRegressions = async () => {
   await until(() => document.querySelector('textarea[aria-label="Message"]'));
   const composerInput = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
   composerInput.focus(); composerInput.setSelectionRange(composerInput.value.length, composerInput.value.length);
-  composerInput.dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight", bubbles: true }));
+  // Its list opens for someone typing, not for a caret passing by.
+  document.execCommand("delete"); document.execCommand("insertText", false, "v");
   await until(() => document.querySelectorAll('.suggest-menu [role="option"]').length === 2);
   assert(!document.querySelector('.suggest-menu')?.textContent?.includes("Disabled"), "Disabled skill is selectable");
   composerInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
@@ -1665,6 +1667,7 @@ window.runRendererRegressions = async () => {
   phase("follow-ups");
   await runFollowupRegressions(host, contextBase);
   phase("chat recovery");
+  await runTurnWorkRegressions(host);
   await runChatRecoveryRegressions(host, contextBase);
   phase("board");
   await runBoardRegressions(host, contextBase);

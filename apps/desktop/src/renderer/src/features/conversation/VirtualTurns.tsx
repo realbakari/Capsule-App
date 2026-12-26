@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { Turn } from "../../lib/turns";
+import { LEAVE_LATEST_PX } from "../../lib/composer-rest";
 import { localTimings } from "@capsule/shared";
 import { recallTurnAnchor, rememberTurnAnchor, type TurnAnchor } from "../../lib/turn-anchors";
 
@@ -7,6 +8,8 @@ const OVERSCAN = 700;
 /** Where a turn lands below the top of the view: a jump to it, or a prompt just sent. */
 const TURN_TOP = 48;
 /** A control that opens or closes part of the transcript in place. A menu button opens a popover instead. */
+/** Longer than any disclosure takes to open or close. */
+const DISCLOSURE_SETTLE_MS = 320;
 const DISCLOSURE = "[aria-expanded]:not([aria-haspopup]), summary";
 
 /** Only a view actually scrolled up from the latest turn is a place worth coming back to. */
@@ -23,7 +26,7 @@ function answered(turn: Turn | undefined): boolean {
  * The first and last turns stay mounted, so heading navigation reaches both
  * ends of the thread.
  */
-export function VirtualTurns({ turns, scroller, stick, following: followingNow, running = false, endSpace, focus, restoreKey, onRestore, onDisclosure, children }: {
+export function VirtualTurns({ turns, scroller, stick, following: followingNow, running = false, endSpace, focus, restoreKey, onRestore, onDisclosure, onDisclosureAtEnd, children }: {
   turns: Turn[];
   scroller: RefObject<HTMLDivElement | null>;
   stick: boolean;
@@ -39,6 +42,8 @@ export function VirtualTurns({ turns, scroller, stick, following: followingNow, 
   endSpace?: RefObject<HTMLDivElement | null>;
   /** Told when a disclosure is toggled, so the parent stops following the latest. */
   onDisclosure?: () => void;
+  /** Told when a toggled disclosure has settled with the end still in view, so following can go on. */
+  onDisclosureAtEnd?: () => void;
   /**
    * A turn to scroll to and mark; the nonce lets the same turn be asked for
    * twice. Find keeps its mark; a jump flashes it briefly.
@@ -80,8 +85,8 @@ export function VirtualTurns({ turns, scroller, stick, following: followingNow, 
     total += height;
     return row;
   });
-  const live = useRef({ rows, stick, followingNow, restoreKey, endSpace, onDisclosure });
-  live.current = { rows, stick, followingNow, restoreKey, endSpace, onDisclosure };
+  const live = useRef({ rows, stick, followingNow, restoreKey, endSpace, onDisclosure, onDisclosureAtEnd });
+  live.current = { rows, stick, followingNow, restoreKey, endSpace, onDisclosure, onDisclosureAtEnd };
   /** Sizes the end space for the sent turn; true when its height changed. */
   const fitEnd = (root: HTMLElement): boolean => {
     const space = live.current.endSpace?.current;
@@ -126,6 +131,7 @@ export function VirtualTurns({ turns, scroller, stick, following: followingNow, 
     const list = container.current;
     if (!root || !list) return;
     let frame = 0;
+    let settle: ReturnType<typeof setTimeout> | undefined;
     const readViewport = () => {
       const top = root.scrollTop - (list.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop);
       setViewport((current) => current.top === top && current.height === root.clientHeight ? current : { top, height: root.clientHeight });
@@ -161,6 +167,12 @@ export function VirtualTurns({ turns, scroller, stick, following: followingNow, 
       if (!control || !root.contains(control)) return;
       held.current = { element: control, top: control.getBoundingClientRect().top - root.getBoundingClientRect().top };
       live.current.onDisclosure?.();
+      // Once it has opened or closed. A turn of the wheel or a key in between is the reader's own choice.
+      const mine = held.current;
+      clearTimeout(settle);
+      settle = setTimeout(() => {
+        if (held.current === mine && root.scrollHeight - root.scrollTop - root.clientHeight < LEAVE_LATEST_PX) { held.current = undefined; live.current.onDisclosureAtEnd?.(); }
+      }, DISCLOSURE_SETTLE_MS);
     };
     // Content after the turns (the live run's summary, a request card) changes the end too.
     const thread = list.parentElement;
@@ -181,6 +193,7 @@ export function VirtualTurns({ turns, scroller, stick, following: followingNow, 
     readViewport();
     return () => {
       cancelAnimationFrame(frame);
+      clearTimeout(settle);
       for (const type of input) window.removeEventListener(type, release, { capture: true });
       observer.disconnect();
       threadObserver.disconnect();

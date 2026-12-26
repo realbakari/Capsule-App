@@ -1,7 +1,8 @@
 import { useOpened } from "../../lib/opened";
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import type { ChatMessage, Run, RunTask } from "@capsule/shared";
 import type { TranscriptRow } from "../../lib/turn-timeline";
+import type { UnreadSteps } from "../../lib/turn-events";
 import { formatFullStamp } from "../../lib/display-prefs";
 import { formatDuration } from "../../lib/turns";
 import { stepSummary } from "../../lib/live-status";
@@ -17,6 +18,8 @@ interface Props {
   /** The step the live line is telling, so it is not listed twice. */
   current?: string;
   partial?: boolean;
+  /** An earlier turn whose steps have not been read; opening its work reads them. */
+  unread?: UnreadSteps;
   /** The run's last reported plan; shown once the turn has settled. */
   plan?: readonly RunTask[];
   /** The turn's checks, kept at the foot of the folded work. */
@@ -43,11 +46,17 @@ function workLabel(run: Run | undefined, elapsed: number): string {
  * prompt and the answer folds under one row: tool calls and the progress
  * notes the agent wrote along the way. Only the answer stays open.
  */
-export function TurnTranscript({ rows, run, stopping, current, partial, plan, details, onOpenFile, reveal, children }: Props) {
+export function TurnTranscript({ rows, run, stopping, current, partial, unread, plan, details, onOpenFile, reveal, children }: Props) {
   const [expanded, setExpanded] = useOpened(run && SETTLED.includes(run.status) ? `turn:${run.id}` : undefined);
   // Once opened, the fold stays mounted while closed, so what was opened inside it stays open.
   const [visited, setVisited] = useState(expanded);
   const [revealed, setRevealed] = useState<string>();
+  const wanted = expanded && unread?.state === "unread";
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (wanted) unread?.load(); }, [wanted, run?.id]);
+  // Read and found empty: the row the person opened stays, and says so.
+  const [asked, setAsked] = useState(false);
+  if (wanted && !asked) setAsked(true);
   const renderRow = (row: TranscriptRow) => <Fragment key={row.id}>{row.kind === "message"
     ? children(row.message)
     : row.kind === "note" ? <WorkNoteRow note={row.note} rowKey={`${run?.id ?? ""}:${row.id}`} />
@@ -74,7 +83,8 @@ export function TurnTranscript({ rows, run, stopping, current, partial, plan, de
   }
   const earlier = partial && <p className="faint">Showing recent activity.{run?.status === "failed" || run?.status === "blocked" ? " Turn details below have the rest." : ""}</p>;
   const planCard = settled && plan?.length ? <TurnPlan tasks={plan} /> : null;
-  if (!settled || work.length === 0) return <>{earlier}{rows.slice(0, promptEnd).map(renderRow)}{planCard}{rows.slice(promptEnd).map(renderRow)}</>;
+  const foldable = Boolean(run) && (finalIndex >= 0 || unanswered) && (Boolean(unread) || asked);
+  if (!settled || (work.length === 0 && !foldable)) return <>{earlier}{rows.slice(0, promptEnd).map(renderRow)}{planCard}{rows.slice(promptEnd).map(renderRow)}</>;
   const prompt = rows[0]?.kind === "message" ? rows[0].message : undefined;
   const answer = rows[finalIndex]?.kind === "message" ? (rows[finalIndex] as Extract<TranscriptRow, { kind: "message" }>).message : undefined;
   const startedAt = run?.createdAt ?? prompt?.createdAt ?? "";
@@ -91,7 +101,13 @@ export function TurnTranscript({ rows, run, stopping, current, partial, plan, de
         <span>{workLabel(run, elapsed)}{steps ? ` · ${steps}` : ""}</span>
         <ChevronRightIcon size={13} className={expanded ? "open" : ""} aria-hidden />
       </button>
-      {visited && <div className="turn-work-body" hidden={!expanded}>{earlier}{work.map(renderRow)}{details}</div>}
+      {visited && <div className="turn-work-body" hidden={!expanded}>
+        {earlier}{work.map(renderRow)}
+        {unread?.state === "error" ? <p className="faint" role="alert">Couldn’t load what the agent did. {unread.detail} <button type="button" className="chip" onClick={unread.load}>Retry</button></p>
+          : unread ? <p className="faint" role="status">Loading what the agent did…</p>
+            : work.length === 0 && <p className="faint">No steps were recorded for this turn.</p>}
+        {details}
+      </div>}
     </section>
     {between.filter(staysInView).map(renderRow)}
     {finalIndex >= 0 && rows.slice(finalIndex, foldTail ? finalIndex + 1 : undefined).map(renderRow)}

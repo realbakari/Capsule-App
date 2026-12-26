@@ -108,7 +108,7 @@ export function RestoreDialog({ target, onClose, onRestore }: {
             )}
           </section>
         ) : null}
-        <p className="restore-redo-note">You can redo this until you send another message in this conversation.</p>
+        <p className="restore-redo-note">You can redo this until you send another message in this conversation.{scope === "conversation" ? "" : " Only files in this folder are restored: anything a command did elsewhere, such as in a database or online, stays."}</p>
         {error && <p role="alert" className="restore-error">{error}</p>}
         <div className="actions">
           <button className="ghost" data-cancel onClick={close} disabled={busy}>Cancel</button>

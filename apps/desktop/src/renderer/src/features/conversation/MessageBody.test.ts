@@ -106,8 +106,10 @@ describe("chat markdown", () => {
     expect(html).toContain('class="md-task"');
     expect(html).toContain("Done item");
     expect(html).toContain("Open item");
-    expect(html).not.toContain("[x]");
-    expect(html).not.toContain("[ ]");
+    // Only for copying: neither drawn nor read out.
+    const hidden = /<span aria-hidden="true" dir="ltr" style="font-size:0;white-space:pre">(\[[x ]\] )<\/span>/g;
+    expect(Array.from(html.matchAll(hidden), (match) => match[1])).toEqual(["[x] ", "[ ] "]);
+    expect(html.replace(hidden, "")).not.toMatch(/\[[x ]\]/);
   });
   it("starts each block on the side its words read from, and keeps code left to right", () => {
     const html = renderToStaticMarkup(createElement(MarkdownBody, {

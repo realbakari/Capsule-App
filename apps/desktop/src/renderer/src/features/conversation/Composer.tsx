@@ -62,7 +62,7 @@ import { GoalRow } from "../goal/GoalRow";
 import { QueuedPrompts } from "./QueuedPrompts";
 import { earlierPrompts, recallablePrompts } from "../../lib/prompt-queue";
 import { distinctSkills, searchComposerSkills, skillCommand, skillSource } from "../../lib/composer-skills";
-import { composerPlaceholder, RESTING_CHARS, shouldRestComposer } from "../../lib/composer-rest";
+import { composerPlaceholder, RESTING_CHARS, shouldRestComposer, visualLines } from "../../lib/composer-rest";
 import { composerPrimaryAction, PRIMARY_ACTION_LABELS } from "../../lib/composer-primary-action";
 import { openComposerControl } from "../../lib/composer-controls";
 import { COMMAND_SOURCE_LABELS, commandDetail, commandInDraft } from "../../lib/commands";
@@ -237,6 +237,8 @@ export function Composer({
   const [dropping, setDropping] = useState(false);
   const [caret, setCaret] = useState(0);
   const [menuDismissed, setMenuDismissed] = useState(false);
+  /* The caret was moved onto a word already written. Its menu waits until that word is typed in. */
+  const [caretMoved, setCaretMoved] = useState(false);
   const menuId = useId();
   const [picker, setPicker] = useState<"file" | "skill">();
   const [contextPicker, setContextPicker] = useState<ContextPickerKind>();
@@ -278,6 +280,7 @@ export function Composer({
       if (draftNow.current.trim() !== text.trim() && setAsideNow.current()) setNoticeNow.current("What you were writing is in Stash.");
       setDraft(text);
       setMenuDismissed(false);
+      setCaretMoved(false);
       setPendingSelection({ scope: JSON.stringify([projectId, session?.id, text]), position: text.length });
     };
     window.addEventListener(INSERT_COMMAND_EVENT, insert);
@@ -359,15 +362,27 @@ export function Composer({
   const trigger = word ?? (spacedFits ? spaced : undefined);
   const written = word ?? spaced;
   const noSuchFile = useRef<{ start: number; query: string }>(undefined);
-  const menuOpen = Boolean(picker || trigger) && !menuDismissed && !dictation.active;
+  const menuOpen = Boolean(picker || (trigger && !caretMoved)) && !menuDismissed && !dictation.active;
   /* A warning about a key has to be seen before the send, so the box opens for it. */
   const holdsSecret = useMemo(() => findSecrets(draft).length > 0, [draft]);
   /* One question the agent will take any answer to can be answered from here as well as from its card. */
-  const answering = useMemo(() => {
+  const askable = useMemo(() => {
     const asked = readOnlyViewer ? [] : workspace.pendingApprovals.filter((request) => request.details?.questions?.length);
     const question = asked.length === 1 && asked[0]!.details!.questions!.length === 1 ? asked[0]!.details!.questions![0]! : undefined;
     return question?.allowOther && !question.secret ? { request: asked[0]!, question } : undefined;
   }, [readOnlyViewer, workspace.pendingApprovals]);
+  /*
+   * A question can arrive in the middle of a message. What was begun before it
+   * is still a message, so Enter does not hand it over as the answer. An empty
+   * field ends that: whatever is written next has the question in view.
+   */
+  const begunBefore = useRef(new Map<string, boolean>());
+  if (askable) {
+    const { id } = askable.request;
+    if (!begunBefore.current.has(id)) begunBefore.current.set(id, Boolean(draft.trim()));
+    else if (!draft.trim()) begunBefore.current.set(id, false);
+  }
+  const answering = askable && !begunBefore.current.get(askable.request.id) ? askable : undefined;
   const resting = shouldRestComposer({
     awayFromLatest,
     blocking: Boolean(holdsSecret || picker || contextPicker || template || modelPickerOpen || stashOpen || dropping || menuOpen || dictation.state.phase !== "idle"),
@@ -386,8 +401,17 @@ export function Composer({
     document.addEventListener("pointerdown", close);
     return () => document.removeEventListener("pointerdown", close);
   }, [menuOpen]);
-  useEffect(() => { setPicker(undefined); setPickerQuery(""); setMenuDismissed(true); setContextPicker(undefined); setTemplate(undefined); setStashOpen(false); }, [projectId, session?.id]);
+  useEffect(() => { setPicker(undefined); setPickerQuery(""); setMenuDismissed(true); setCaretMoved(true); setContextPicker(undefined); setTemplate(undefined); setStashOpen(false); }, [projectId, session?.id]);
 
+  /* A narrower box wraps the same words onto more lines, so its height is measured again. */
+  const [fieldWidth, setFieldWidth] = useState(0);
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => setFieldWidth(el.clientWidth));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   useLayoutEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
@@ -404,7 +428,7 @@ export function Composer({
     // Let the CSS text scale own the cap rather than freezing it at 176px.
     const maximumHeight = Number.parseFloat(getComputedStyle(el).maxHeight);
     el.style.height = `${Number.isFinite(maximumHeight) ? Math.min(el.scrollHeight, maximumHeight) : el.scrollHeight}px`;
-  }, [draft, resting]);
+  }, [draft, resting, fieldWidth]);
 
   const spacedQuery = !picker && !menuDismissed && !dictation.active ? spaced?.query : undefined;
   const spacedStart = spaced?.start;
@@ -591,9 +615,9 @@ export function Composer({
   }
 
   async function submit(continueToNew = false) {
-    if (workspace.queuedEdit) { await workspace.saveQueuedEdit(); return; }
-    // An @ source or ! command still running would be left behind by this send.
+    // An @ source or ! command still running would be left behind by this send, or by this edit.
     if (contextWait) { workspace.setNotice(contextWait); return; }
+    if (workspace.queuedEdit) { await workspace.saveQueuedEdit(); return; }
     // The agent hears nothing until its question is answered, so what is written now is the answer.
     if (answering && (draft.trim() || attachments.length) && !skillId && !/^\s*[/!]/u.test(draft)) {
       if (workspace.preparingAttachments) { workspace.setNotice("Attachments are still being prepared. Wait for them before sending."); return; }
@@ -651,7 +675,11 @@ export function Composer({
 
   function syncCaret() {
     const el = textareaRef.current;
-    if (el) setCaret(el.selectionStart);
+    if (!el || el.selectionStart === caret) return;
+    const next = el.selectionStart;
+    const under = detectTrigger(draft, next) ?? spacedMention(draft, next);
+    if (!menuOpen || under?.start !== written?.start) setCaretMoved(true);
+    setCaret(next);
   }
 
   /*
@@ -676,6 +704,17 @@ export function Composer({
     }
     setDraft(next);
     return next;
+  }
+
+  /** The @ and / buttons type their key where the caret is now, which another conversation's caret is not. */
+  function insertKey(key: "@" | "/") {
+    const now = draftRef.current, at = Math.min(textareaRef.current?.selectionStart ?? now.length, now.length);
+    const free = !at || (/(?:^|\s)$/.test(now.slice(0, at)) && (key === "@" || now[at - 1] === "\n"));
+    const text = `${free ? "" : key === "@" ? " " : "\n"}${key}`;
+    setMenuDismissed(false);
+    const next = editDraft(at, at, text);
+    setCaretMoved(false);
+    setPendingSelection({ scope: JSON.stringify([projectId, session?.id, next]), position: at + text.length });
   }
 
   async function applyItem(item: SuggestItem) {
@@ -1130,6 +1169,7 @@ export function Composer({
           onChange={(event) => {
             setDraft(event.target.value);
             setCaret(event.target.selectionStart);
+            setCaretMoved(false);
           }}
           onClick={syncCaret}
           onKeyUp={syncCaret}
@@ -1222,8 +1262,10 @@ export function Composer({
               const field = event.currentTarget;
               const history = recallable;
               const atStart = draft === "" || (field.selectionStart === 0 && field.selectionEnd === 0);
-              const onFirstLine = !field.value.slice(0, field.selectionStart).includes("\n");
-              const onLastLine = !field.value.slice(field.selectionEnd).includes("\n");
+              // A long line wraps, and only the browser knows where: there the arrows move until the caret reaches the end of the text.
+              const wraps = visualLines(field) > field.value.split("\n").length;
+              const onFirstLine = wraps ? field.selectionStart === 0 : !field.value.slice(0, field.selectionStart).includes("\n");
+              const onLastLine = wraps ? field.selectionEnd === field.value.length : !field.value.slice(field.selectionEnd).includes("\n");
               if (event.key === "ArrowUp" && (atStart || (recall && onFirstLine)) && (recall?.index ?? -1) >= history.length - 1 && (past ? past.hasMore : workspace.hasOlderMessages)) {
                 event.preventDefault();
                 void recallOlder(recall?.index ?? -1, recall?.original ?? draft);
@@ -1376,7 +1418,7 @@ export function Composer({
             {/* The keys that open the menus, as buttons, so nobody has to know them first. */}
             {!readOnlyViewer && ([["@", "Mention a file"], ["/", "Commands and skills"]] as const).map(([key, label]) => <button key={key} type="button"
               className="icon-btn composer-key" title={`${label} · type ${key}`} aria-label={label} disabled={dictation.active}
-              onClick={() => { setMenuDismissed(false); editDraft(caret, caret, `${!caret || /(?:^|\s)$/.test(draft.slice(0, caret)) && (key === "@" || draft[caret - 1] === "\n") ? "" : key === "@" ? " " : "\n"}${key}`); }}>{key}</button>)}
+              onClick={() => insertKey(key)}>{key}</button>)}
             {promptStashes.length > 0 && !readOnlyViewer && <button type="button" className="icon-btn stash-trigger"
               aria-haspopup="dialog" aria-expanded={stashOpen} aria-label={`Open stash, ${promptStashes.length} saved`}
               title="Stashed prompts" disabled={dictation.active}
@@ -1515,6 +1557,7 @@ export function Composer({
         {/* A started conversation keeps its branch in view; the count of changes opens Review. */}
         {!newThread && ((git?.isRepo && git.branch) || permissions) && (
           <span className="composer-context-end">
+            {git?.isRepo && git.branch && <>
             {session?.workspaceMode === "worktree" && <span className="workspace-mode-label">Worktree</span>}
             <button type="button" className="composer-branch-status" title={git.dirty ? `${git.changed} changed ${git.changed === 1 ? "file" : "files"} on ${git.branch} · Open Review` : `${git.branch} · Open Review`}
               onClick={() => { workspace.setInspectorTab("changes"); workspace.setInspectorOpen(true); }}>
