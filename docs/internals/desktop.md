@@ -2903,7 +2903,14 @@ current branch's PR and passes its explicit URL to the GitHub CLI.
 
 Browser attachment effects follow the mounted guest, not its initial URL.
 Home-to-same-address navigation reconnects listeners and tool registration.
-HTTP(S) popup requests load in that guest; other schemes are denied and never
+A page that asks for a window of its own (`disposition` `new-window`, what a
+"Sign in with" button does) gets one from `browserPopups`, so the result reaches
+`window.opener`. It keeps the guest's sandbox and partition, stays on HTTP(S),
+opens nothing itself, and closes with its page; one at a time per page. It has no
+address bar, so its title always starts with the site. Any other new-tab request
+is denied as a window: main sends `browser-open-tab` and the panel opens the
+address as a tab, at most twenty from links, so the page that asked keeps its
+place. Background pages open no windows. Other schemes are denied and never
 forwarded to the system browser. Popup enablement is a string attribute because
 React drops a boolean on the custom element. Browser snapshots independently
 bound text, titles, links and labels in guest and main, with a 96 KB UTF-8 result

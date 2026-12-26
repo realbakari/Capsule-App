@@ -58,13 +58,14 @@ import type { CapsuleEngine } from "@capsule/core";
 import { isDirectSessionKey } from "@capsule/acp";
 import { mergePath, readLoginShellEnvironment, SHELL_FIRST } from "@capsule/harness";
 import electronUpdater from "electron-updater";
-import { readNavigableUrl, type BrowserTarget } from "./browser-tools";
+import type { BrowserTarget } from "./browser-tools";
 import { appMenuTemplate } from "./app-menu";
 import { externalLinkTarget, isAppDocument } from "./app-navigation";
 import { BrowserAccess } from "./browser-access";
 import { RunNotifications } from "./run-notifications";
 import { DesktopNotices } from "./desktop-notices";
 import { observeBrowser } from "./browser-diagnostics";
+import { browserPopups, isWebAddress } from "./browser-popups";
 import { secureBrowserSession } from "./browser-security";
 import { startBrowserMcpServer, type BrowserMcpServer } from "./browser-mcp";
 import { startSimulatorMcpServer, type SimulatorMcpServer } from "./simulator-mcp";
@@ -744,24 +745,13 @@ function createWindow(): BrowserWindow {
       browserGuestIds.delete(contents.id);
       if (browserViewId === contents.id) browserViewId = undefined;
     });
-    contents.setWindowOpenHandler((details) => {
-      // Popup links stay in the sandboxed guest. Never forward page-supplied
-      // custom schemes to an external application.
-      const target = readNavigableUrl(details.url);
-      if (target.url) void contents.loadURL(target.url).catch(() => undefined);
-      return { action: "deny" };
+    browserPopups(contents, {
+      openTab: (url, background) => desktopWindow.send(IPC_EVENTS.state, { command: "browser-open-tab", webContentsId: contents.id, url, background }),
+      opened: (popup) => attachTextMenu(popup.webContents),
     });
-    contents.on("will-navigate", (event, url) => {
-      try {
-        const protocol = new URL(url).protocol;
-        if (protocol !== "http:" && protocol !== "https:") event.preventDefault();
-      } catch {
-        event.preventDefault();
-      }
-    });
-    contents.on("will-redirect", (event, url) => {
-      if (!readNavigableUrl(url).url) event.preventDefault();
-    });
+    const webOnly = (event: { preventDefault(): void }, url: string) => { if (!isWebAddress(url)) event.preventDefault(); };
+    contents.on("will-navigate", webOnly);
+    contents.on("will-redirect", webOnly);
   });
 
   window.webContents.on("did-fail-load", (_event, code, description, url) => {

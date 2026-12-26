@@ -268,7 +268,12 @@ and **Retry**. A failed scan is not reported as “no servers”. Page errors fr
 embedded frames do not replace a successfully loaded main page.
 
 Returning home and reopening the same address reconnects browser tools to the
-new page. Web popup links stay inside the browser; page-supplied custom app
+new page. A link that asks for a new tab opens as one, and the page you came from
+stays. A page that asks for a window of its own, as "Sign in with" buttons do,
+gets a small one, and closing it brings you back to the page. Its title always starts
+with the site it is showing, so check that before you type a password. A page can
+have one such window at a time. Messages a page shows, such as "Leave this page?",
+appear as dialogs. Page-supplied custom app
 schemes are blocked. Use the explicit system-browser button to leave Capsule.
 
 Moving to another side panel, such as Review, keeps this conversation's page as you
