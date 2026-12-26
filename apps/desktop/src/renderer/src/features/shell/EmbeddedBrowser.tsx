@@ -972,7 +972,7 @@ export function EmbeddedBrowser({
                     >
                       <span className="local-server-icon" aria-hidden><GlobeIcon size={14} /></span>
                       <span className="local-server-copy">
-                        <b>{recent.title}</b>
+                        <b title={recent.title}>{recent.title}</b>
                         <small>
                           {hostOf(recent.url)} · {recentAge(recent.lastUsedAt)}
                         </small>
@@ -1011,7 +1011,7 @@ export function EmbeddedBrowser({
                 >
                   <span className="local-server-icon" aria-hidden><TerminalIcon size={14} /></span>
                   <span className="local-server-copy">
-                    <b>{server.title || server.command || `Port ${server.port}`}</b>
+                    <b title={server.title || server.command}>{server.title || server.command || `Port ${server.port}`}</b>
                     <small>{hostOf(server.url)}</small>
                   </span>
                 </button>

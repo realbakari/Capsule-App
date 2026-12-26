@@ -25,6 +25,8 @@ import "./terminal.css";
 const MIN_HEIGHT = 140;
 const MAX_HEIGHT_RATIO = 0.75;
 const DEFAULT_HEIGHT = 280;
+const MAX_TERMINALS = 8;
+const FULL = "This folder has eight terminals. Close one before opening another.";
 const HEIGHT_STEP = 24;
 const HEIGHT_KEY = "capsule.terminal.height";
 /* Enough for a full build or test log; xterm's own default of 1,000 lines cuts most of them. */
@@ -201,8 +203,8 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
   }, []);
 
   const openPane = useCallback(async (tab?: ActionTab): Promise<Pane | undefined> => {
-    if (panesRef.current.length + openingPanes.current >= 8) {
-      setError("This folder has eight terminals. Close one before opening another.");
+    if (panesRef.current.length + openingPanes.current >= MAX_TERMINALS) {
+      setError(FULL);
       return undefined;
     }
     openingPanes.current++;
@@ -704,8 +706,9 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
         <button
           type="button"
           className="icon-btn"
-          title="New terminal"
+          title={panes.length >= MAX_TERMINALS ? FULL : "New terminal"}
           aria-label="New terminal"
+          disabled={panes.length >= MAX_TERMINALS}
           onClick={() => void openPane()}
         >
           <PlusIcon size={13} />

@@ -92,3 +92,7 @@
 
 /* Picked to act on together. Stronger than the open conversation, which may or may not be one of them. */
 .sidebar .thread-row.picked { background: color-mix(in srgb, var(--text) 14%, transparent); color: var(--text); }
+/* The project's name reads the same on its settings as in a conversation; here it also goes back. */
+.breadcrumb-link { margin-inline: -0.25rem; padding: 0.125rem 0.25rem; border: 0; border-radius: var(--radius-xs); background: none; color: inherit; font: inherit; }
+.breadcrumb-link:hover { background: var(--bg-hover); color: var(--text); }
+.breadcrumb-link:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); }

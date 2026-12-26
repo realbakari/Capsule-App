@@ -140,8 +140,8 @@
 .verification-details > :not(summary) { margin-top: 0.75rem; }
 .verification-path { display: block; }
 .verification-error { color: var(--red); overflow-wrap: anywhere; }
-.turn-missing-reply { display: flex; align-items: flex-start; gap: 1rem; font-size: var(--text-ui); line-height: 1.5; margin: 0.25rem 0 0.75rem; }
-.turn-missing-reply > button { flex: none; margin-block: -0.125rem; }
+.turn-missing-reply { display: flex; align-items: baseline; gap: 0.75rem; font-size: var(--text-ui); line-height: 1.5; margin: 0.25rem 0 0.75rem; }
+.turn-missing-reply > button { flex: none; }
 .verification-action { display: grid; gap: 0.5rem; }
 .verification-body pre { max-height: 18rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-ui); }
 
@@ -277,6 +277,12 @@
   background: var(--bg-active);
   color: var(--text);
 }
+.icon-btn:disabled {
+  background: transparent;
+  color: var(--text-faint);
+  opacity: var(--disabled-opacity);
+  cursor: default;
+}
 
 /* Search, then the icons that shape and add to the list, on one row. */
 .sidebar-toolbar {
@@ -294,6 +300,9 @@
   padding: 0.1rem var(--sidebar-content-inset) 0.45rem;
   width: 100%;
 }
+/* The arrow and the word stand under the icons and labels of the list above. */
+.sidebar-footer .sidebar-text-btn { padding-inline: calc(0.45rem - 1px); }
+.sidebar-footer .sidebar-text-btn .inline-icon { gap: 0.55rem; }
 .sidebar-text-btn:hover {
   color: var(--text);
 }
@@ -301,13 +310,14 @@
 .sidebar-search {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.55rem;
   flex: 1;
   min-width: 0;
   height: 2rem;
   box-sizing: border-box;
   margin: 0;
-  padding: 0 0.5rem;
+  /* Its icon and text stand on the same lines as the rows below. */
+  padding: 0 0.5rem 0 calc(0.45rem - 1px);
   border: 1px solid transparent;
   border-radius: var(--radius-md);
   color: var(--text-muted);
@@ -346,6 +356,7 @@
   color: var(--text);
   appearance: none;
   -webkit-appearance: none;
+  padding: 0;
 }
 .sidebar-search input::-webkit-search-decoration,
 .sidebar-search input::-webkit-search-cancel-button {
@@ -1326,6 +1337,8 @@
   flex-shrink: 0;
 }
 .file-chip-name {
+  /* The name sits on the sentence's line; the small kind beside it is centered on the name. */
+  align-self: baseline;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1337,8 +1350,6 @@
 .md-task {
   display: grid;
   grid-template-columns: 0.85rem minmax(0, 1fr);
-  /* The name sits on the sentence's line; the small kind beside it is centered on the name. */
-  align-self: baseline;
   gap: 0.45rem;
   align-items: start;
   list-style: none;
@@ -1579,6 +1590,12 @@
   color: var(--text-muted);
   font-size: var(--text-ui);
 }
+/* What a fold holds starts where its own label does, wherever the fold is, and never touches the frame. */
+.advanced > :not(summary) { margin-inline: 0.75rem; }
+.advanced > :last-child:not(summary) { margin-bottom: 0.75rem; }
+.advanced > :is(p, ul) { font-size: var(--text-xs); line-height: 1.5; }
+/* The run log brings its own inset. */
+.run-event-log > :not(summary), .run-event-log > :last-child:not(summary) { margin-inline: 0; margin-bottom: 0; }
 /* Execution rows: fixed-width time, a dim kind tag, then the text. */
 .event-log > div {
   display: flex;
@@ -1590,12 +1607,6 @@
   color: var(--text-faint);
   flex-shrink: 0;
   min-width: 4.5rem;
-/* What a fold holds starts where its own label does, wherever the fold is, and never touches the frame. */
-.advanced > :not(summary) { margin-inline: 0.75rem; }
-.advanced > :last-child:not(summary) { margin-bottom: 0.75rem; }
-.advanced > :is(p, ul) { font-size: var(--text-xs); line-height: 1.5; }
-/* The run log brings its own inset. */
-.run-event-log > :not(summary), .run-event-log > :last-child:not(summary) { margin-inline: 0; margin-bottom: 0; }
 }
 .event-text { min-width: 0; overflow-wrap: anywhere; }
 .run-event-log .event-text { white-space: pre-wrap; }
@@ -2194,7 +2205,7 @@ textarea.composer-field--resting {
 .menu-select-pop button.active {
   background: var(--bg-hover);
 }
-.menu-option-group { padding: .5rem .6rem .3rem; color: var(--text-faint); font-size: var(--text-2xs); font-weight: 500; }
+.menu-option-group { padding: .5rem .5rem .3rem; color: var(--text-faint); font-size: var(--text-2xs); font-weight: 500; }
 .menu-select-pop button[aria-disabled="true"] { color: var(--text-muted); cursor: help; }
 .menu-select-pop button:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); }
 
@@ -3752,6 +3763,7 @@ select:focus,
 .recent-server-grid .local-server-card {
   border-bottom: 0;
 }
+.local-server-grid:empty { display: none; }
 .local-server-list h4 { margin: 0 0 0.15rem; font-size: var(--text-ui); }
 .local-server-list p { margin: 0; font-size: var(--text-2xs); }
 .local-server-grid {
@@ -3792,6 +3804,7 @@ select:focus,
 .local-server-copy small { color: var(--text-faint); font-size: var(--text-2xs); }
 
 .change-row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 0.25rem;
@@ -3804,7 +3817,6 @@ select:focus,
   display: flex;
   /* One line at rest beside the button; a body below the subject grows only the message. */
   align-items: flex-end;
-  position: relative;
   gap: 0.5rem;
   margin-top: 0.65rem;
 }
@@ -4537,6 +4549,8 @@ select:focus,
   .inspector.maximized {
     width: 100% !important;
   }
+  /* It ends at the sidebar. Over part of it, the list would be cut through its middle. */
+  .app:not(.sidebar-collapsed) .inspector { max-width: calc(100vw - var(--sidebar-width)); }
   .inspector-rail {
     display: none;
   }
@@ -4756,6 +4770,12 @@ select:focus,
   padding: 0.28rem 0.4rem;
   font-size: var(--text-xs);
 }
+/* Ticks and sliders are graphite wherever they are, not the system's blue. */
+body { accent-color: var(--accent); }
+/* The browser insets these by a few pixels, which puts them off the text above and the switches beside them. */
+:where(input[type="checkbox"], input[type="radio"]) { margin-left: 0; }
+:where(input[type="range"]) { margin-inline: 0; }
+.appearance-editor-head p.muted { margin-top: 0.25rem; font-size: var(--text-xs); line-height: 1.45; }
 .contrast-control {
   display: flex;
   align-items: center;
@@ -4770,12 +4790,6 @@ label.field {
   display: grid;
   gap: 0.28rem;
   margin-top: 0.7rem;
-/* Ticks and sliders are graphite wherever they are, not the system's blue. */
-body { accent-color: var(--accent); }
-/* The browser insets these by a few pixels, which puts them off the text above and the switches beside them. */
-:where(input[type="checkbox"], input[type="radio"]) { margin-left: 0; }
-:where(input[type="range"]) { margin-inline: 0; }
-.appearance-editor-head p.muted { margin-top: 0.25rem; font-size: var(--text-xs); line-height: 1.45; }
   font-size: var(--text-xs);
   color: var(--text-faint);
 }
@@ -6300,6 +6314,7 @@ body:has(> #root .palette-backdrop > [role="alertdialog"]) > :is(.header-popover
 .settings-body .card h3 { font-size: var(--text-base); font-weight: var(--weight-semibold, 600); letter-spacing: -0.01em; }
 .settings-body .card > :is(.setting, .settings-advanced, .settings-fold, .appearance-panel, .advanced) { margin-inline: calc(-1 * var(--settings-edge)); }
 .settings-body .card > h3 { margin: 0 0 0.6rem; }
+.settings-body .card > .row p.muted { margin: 0.25rem 0 0; max-width: 36rem; font-size: var(--text-xs); line-height: 1.45; }
 .settings-body .card > p.muted,
 .settings-body .card > p.faint { margin: -0.3rem 0 0.6rem; max-width: 42rem; font-size: var(--text-xs); line-height: 1.45; }
 .settings-body .card > :is(.setting, .settings-advanced) {
@@ -6314,7 +6329,6 @@ body:has(> #root .palette-backdrop > [role="alertdialog"]) > :is(.header-popover
 }
 .settings-body .card > :is(.setting, .settings-advanced):not(:is(.setting, .settings-advanced) + *) {
   border-top-width: 1px;
-.settings-body .card > .row p.muted { margin: 0.25rem 0 0; max-width: 36rem; font-size: var(--text-xs); line-height: 1.45; }
   border-top-left-radius: var(--radius-lg);
   border-top-right-radius: var(--radius-lg);
 }
@@ -6994,6 +7008,8 @@ button.shortcut-keys {
   padding: 0.15rem 0.3rem;
   cursor: pointer;
 }
+/* The caps, not the button around them, end where the other controls do. */
+.setting-control > button.shortcut-keys { margin-right: calc(-0.3rem - 1px); }
 button.shortcut-keys:hover:not(:disabled) {
   border-color: var(--border-color);
 }
@@ -7007,9 +7023,8 @@ button.shortcut-keys.capturing {
   font-size: var(--text-2xs);
   color: var(--accent);
 }
+.shortcut-unbound { color: var(--text-faint); }
 .usage-report-status, .usage-report-error {
-/* The caps, not the button around them, end where the other controls do. */
-.setting-control > button.shortcut-keys { margin-right: calc(-0.3rem - 1px); }
   margin: 0;
   padding: .25rem 0 .65rem;
   font-size: var(--text-xs);
@@ -7023,7 +7038,6 @@ button.shortcut-keys.capturing {
   font-variant-numeric: tabular-nums;
 }
 .usage-report-status:empty { display: none; }
-.shortcut-unbound { color: var(--text-faint); }
 .usage-report-status span { margin-inline-start: auto; }
 .usage-report-error { color: var(--red); }
 .settings-keybind-error {
@@ -7089,12 +7103,14 @@ button.shortcut-keys.capturing {
   color: var(--text);
   box-shadow: 0 0 0 1px var(--border-color);
 }
+.usage-range button:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
 .usage-source {
   font-size: var(--text-2xs);
   color: var(--text-faint);
 }
 /* A range switch keeps the old figures on screen until the new ones land; dim
    them so they are not read as the new range. */
+.usage-page .card > p:last-child, .usage-page .usage-body > p:last-child { margin-bottom: 0; }
 .usage-tokens[aria-busy="true"] .usage-body {
   opacity: 0.45;
 }
@@ -7103,14 +7119,12 @@ button.shortcut-keys.capturing {
   gap: 1.5rem;
   margin-top: 1rem;
 }
-.usage-range button:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
 .usage-tiles {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
   gap: 0.75rem;
 }
 .usage-tile {
-.usage-page .card > p:last-child, .usage-page .usage-body > p:last-child { margin-bottom: 0; }
   display: grid;
   align-content: start;
   gap: 0.15rem;
@@ -7426,6 +7440,7 @@ button.shortcut-keys.capturing {
 }
 .usage-figure-cell {
   display: grid;
+  align-content: start;
   gap: 0.1rem;
   min-width: 0;
 }
@@ -7440,7 +7455,6 @@ button.shortcut-keys.capturing {
 }
 /*
  * A table that is wider than its column scrolls inside itself.
-  align-content: start;
  *
  * The process table has a first column reserved at 12rem plus five more, and
  * on a narrow window it was wider than the settings page — so instead of
@@ -7741,7 +7755,12 @@ button.shortcut-keys.capturing {
   min-width: 0;
 }
 .harness-identity > div { min-width: 0; }
+/* As large as a drawn mark, so every agent's name starts on the same line. */
+.harness-identity > .agent-glyph { width: 24px; height: 24px; margin-top: 0; font-size: var(--text-2xs); }
+/* Why an agent cannot run is read here in full. */
+.harness-identity > div > .faint { white-space: normal; line-height: 1.45; }
 .harness-identity b { font-size: var(--text-sm); }
+.harness-identity .mono { color: var(--text-muted); }
 .harness-identity .muted { margin-top: 0.2rem; font-size: var(--text-xs); line-height: 1.45; }
 .harness-identity .mono,
 .harness-identity .faint {
@@ -7755,12 +7774,7 @@ button.shortcut-keys.capturing {
 .harness-doctor {
   margin-top: 0.75rem;
   border: 1px solid var(--border-color);
-/* As large as a drawn mark, so every agent's name starts on the same line. */
-.harness-identity > .agent-glyph { width: 24px; height: 24px; margin-top: 0; font-size: var(--text-2xs); }
-/* Why an agent cannot run is read here in full. */
-.harness-identity > div > .faint { white-space: normal; line-height: 1.45; }
   border-radius: var(--radius-md);
-.harness-identity .mono { color: var(--text-muted); }
   padding: 0.55rem;
   background: var(--surface-0);
 }
@@ -9360,7 +9374,7 @@ details[open] > summary > .pr-disclosure-caret { transform: none; }
 .run-summary-body > .turn-verification > summary, .run-summary-body > .run-event-log > summary { padding: .625rem 0; }
 .run-summary-body > .run-event-log:first-child { border-top: 0; margin-top: 0; }
 .run-event-log .event-log { max-height: 18rem; overflow: auto; overscroll-behavior: contain; padding: .25rem 0; }
-.run-event-log .event-log > div { display: grid; grid-template-columns: 5rem 6.5rem minmax(0, 1fr); }
+.run-event-log .event-log > div { display: grid; grid-template-columns: 2.75rem 10.5rem minmax(0, 1fr); }
 .run-event-log .event-kind { min-width: 0; overflow-wrap: anywhere; }
 .run-event-log .run-log-pages { padding: .5rem 0 0; }
 .run-event-log .run-log-pages button { background: transparent; color: var(--text-muted); border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: var(--text-xs); padding: .25rem .5rem; }
@@ -10002,6 +10016,8 @@ details[open] > summary > .pr-disclosure-caret { transform: none; }
 .change-row-actions { position: absolute; right: 0; display: inline-flex; gap: 0.15rem; opacity: 0; transition: opacity var(--motion-fast) var(--ease-in-out); }
 .change-row:hover .change-row-actions,
 .change-row:focus-within .change-row-actions { opacity: 1; }
+/* They take the place of the counts, which would otherwise hold back from the edge for buttons nobody sees. */
+.change-row:is(:hover, :focus-within):has(.change-row-actions) :is(.change-row-stat, .meta) { opacity: 0; }
 .change-row-discard:hover { color: var(--red); }
 @media (hover: none) {
   .change-row-actions { position: static; flex-shrink: 0; opacity: 1; }
@@ -10016,8 +10032,6 @@ details[open] > summary > .pr-disclosure-caret { transform: none; }
   min-width: 0;
   max-width: 100%;
   height: var(--control-h-sm);
-/* They take the place of the counts, which would otherwise hold back from the edge for buttons nobody sees. */
-.change-row:is(:hover, :focus-within):has(.change-row-actions) :is(.change-row-stat, .meta) { opacity: 0; }
   padding: 0 0.4rem;
   margin-left: -0.4rem;
   border: 0;
@@ -10223,6 +10237,8 @@ details[open] > summary > .pr-disclosure-caret { transform: none; }
 .browser-tab-close:hover { background: var(--bg-hover); color: var(--text); }
 .browser-tab-new { flex-shrink: 0; }
 .browser-head .preview-actions-cluster { margin-left: auto; flex-shrink: 0; }
+/* Tools that need a page stay out of a narrow header until there is one, so the tab keeps its title. */
+@container browser-head (max-width: 24rem) { .browser-head .preview-actions-cluster .preview-chrome-btn:disabled { display: none; } }
 .panel-browser-pane .panel-browser-nav { flex-wrap: nowrap; height: 2.5rem; padding-block: 0; }
 /* Back, forward and reload come first, as in any browser; the address takes the rest. */
 .panel-browser-pane .panel-browser-nav .preview-address-group { order: 0; flex: 1 1 auto; min-width: 0; }

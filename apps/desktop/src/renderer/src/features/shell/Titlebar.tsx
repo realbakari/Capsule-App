@@ -85,7 +85,7 @@ export function Titlebar() {
             </> : view === "project" ? <>
               <span className="breadcrumb-segment project-segment">
                 <span className="breadcrumb-project-mark" aria-hidden><ProjectMark name={projectName} image={project?.iconDataUrl} /></span>
-                <button type="button" className="ghost truncate" title="Back to its conversations" onClick={() => setView("chat")}>{projectName}</button>
+                <button type="button" className="breadcrumb-link truncate" title="Back to its conversations" onClick={() => setView("chat")}>{projectName}</button>
               </span><span className="breadcrumb-separator">/</span>
               <b>Project settings</b>
             </> : <b>{VIEW_TITLE[view] ?? ""}</b>}</div>

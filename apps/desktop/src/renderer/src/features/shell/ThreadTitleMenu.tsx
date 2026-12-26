@@ -72,7 +72,7 @@ export function ThreadTitleMenu() {
         onClick={(event) => setAnchor(anchor ? undefined : copyAnchor(event.currentTarget.getBoundingClientRect()))}
         onDoubleClick={() => { if (session.state === "archived") return; setAnchor(undefined); setEditing(session.title); }}
       >
-        <span className="truncate" dir="auto">{session.title}</span>
+        <span className="truncate" dir="auto" title={session.title}>{session.title}</span>
         <ChevronDownIcon size={12} />
       </button>
       {anchor && (
