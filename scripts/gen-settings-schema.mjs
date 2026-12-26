@@ -4,34 +4,21 @@
  * packages/shared/src/settings-schema.ts, so editors complete and check a
  * settings file against exactly the keys Capsule reads.
  *
- * The registry is TypeScript whose imports name `.js` files, which Node's
- * type stripping cannot resolve, so it is bundled with esbuild in memory.
- *
  * Usage: node scripts/gen-settings-schema.mjs [--check]
  * `--check` writes nothing and exits 1 when the committed schema is stale.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { build } from "esbuild";
+import { importTypeScript } from "./import-typescript.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const shared = path.join(root, "packages/shared/src");
 const schemaFile = path.join(root, "schemas/settings.schema.json");
 
-const bundle = await build({
-  stdin: {
-    contents: 'export { settingsJsonSchema } from "./settings-schema.js"; export { SETTINGS_SCHEMA_URL } from "./config.js";',
-    resolveDir: shared,
-    loader: "ts",
-  },
-  bundle: true,
-  write: false,
-  format: "esm",
-  platform: "node",
-  logLevel: "silent",
-});
-const { settingsJsonSchema, SETTINGS_SCHEMA_URL } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`);
+const { settingsJsonSchema, SETTINGS_SCHEMA_URL } = await importTypeScript(
+  'export { settingsJsonSchema } from "./settings-schema.js"; export { SETTINGS_SCHEMA_URL } from "./config.js";',
+  path.join(root, "packages/shared/src"),
+);
 const expected = `${JSON.stringify({ $id: SETTINGS_SCHEMA_URL, ...settingsJsonSchema() }, null, 2)}\n`;
 
 if (process.argv.includes("--check")) {

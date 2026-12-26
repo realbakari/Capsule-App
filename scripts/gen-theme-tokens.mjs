@@ -20,7 +20,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { build } from "esbuild";
+import { importTypeScript } from "./import-typescript.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const cssFile = path.join(root, "packages/ui/src/tokens.css");
@@ -96,21 +96,9 @@ ${record("dark")}
 const COLOUR_PATTERN =
   "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|(rgba?|hsla?|oklch)\\([0-9.,%\\s/+-]*(deg|turn|rad)?[0-9.,%\\s/+-]*\\))$";
 
-/* The backdrop key's schema lives in TypeScript beside its parser; see gen-settings-schema.mjs for why it is bundled. */
-async function backdropSchema() {
-  const bundle = await build({
-    stdin: { contents: 'export { BACKDROP_JSON_SCHEMA } from "./backdrop.js";', resolveDir: path.join(root, "packages/shared/src"), loader: "ts" },
-    bundle: true,
-    write: false,
-    format: "esm",
-    platform: "node",
-    logLevel: "silent",
-  });
-  const module = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`);
-  return module.BACKDROP_JSON_SCHEMA;
-}
-
 async function renderSchema(tokens) {
+  /* The backdrop key's schema lives in TypeScript beside its parser. */
+  const { BACKDROP_JSON_SCHEMA } = await importTypeScript('export { BACKDROP_JSON_SCHEMA } from "./backdrop.js";', path.join(root, "packages/shared/src"));
   const colour = { type: "string", pattern: COLOUR_PATTERN };
   const syntax = tokens.filter((t) => t.name.startsWith("syntax-"));
   const schema = {
@@ -137,7 +125,7 @@ async function renderSchema(tokens) {
         additionalProperties: false,
         properties: Object.fromEntries(syntax.map((t) => [t.name.slice("syntax-".length), colour])),
       },
-      backdrop: await backdropSchema(),
+      backdrop: BACKDROP_JSON_SCHEMA,
     },
   };
   return `${JSON.stringify(schema, null, 2)}\n`;

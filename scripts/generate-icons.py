@@ -69,7 +69,7 @@ def resize_app_icon(source: Image.Image, size: int) -> Image.Image:
     image = source.resize((size, size), Image.Resampling.LANCZOS)
     if size <= 64:
         image = image.filter(ImageFilter.UnsharpMask(radius=0.6, percent=120, threshold=2))
-    return apply_macos_shape(image.convert("RGBA"))
+    return apply_macos_shape(image)
 
 
 def tray_template(source: Image.Image, size: int) -> Image.Image:
@@ -119,8 +119,6 @@ def main() -> None:
             resize_app_icon(source, size).save(iconset / name, format="PNG", optimize=True)
         icns = BUILD / "icon.icns"
         subprocess.run(["iconutil", "-c", "icns", "-o", str(icns), str(iconset)], check=True)
-        if not icns.is_file():
-            raise SystemExit("iconutil did not write icon.icns")
 
     print(f"Wrote icons from {SOURCE.relative_to(ROOT)} (source unchanged)")
     for path in sorted(BUILD.iterdir()):

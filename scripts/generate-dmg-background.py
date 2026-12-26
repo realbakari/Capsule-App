@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""Draw the DMG installer background.
-
-A clean, polished dark canvas matching Capsule's desktop aesthetic:
-- Unified deep graphite background
-- Clean centered header with crisp native macOS typography
-- Sleek vector connector arrow between Capsule and Applications
-- High-DPI @2x support for Retina displays
-"""
+"""Draw the DMG installer background."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -16,7 +9,6 @@ WIDTH, HEIGHT = 540, 380
 # Must match dmg.contents in electron-builder.yml
 APP_X, APP_Y = 145, 195
 LINK_X, LINK_Y = 395, 195
-ICON_SIZE = 96
 
 BACKGROUND = (13, 13, 16)
 ARROW_COLOR = (90, 90, 100)
@@ -32,11 +24,11 @@ FONT_PATHS = [
 ]
 
 
-def load_font(size: int, index: int = 0) -> ImageFont.FreeTypeFont:
+def load_font(size: int) -> ImageFont.FreeTypeFont:
     for path in FONT_PATHS:
         if Path(path).exists():
             try:
-                return ImageFont.truetype(path, size, index=index)
+                return ImageFont.truetype(path, size)
             except OSError:
                 continue
     return ImageFont.load_default()
@@ -44,10 +36,9 @@ def load_font(size: int, index: int = 0) -> ImageFont.FreeTypeFont:
 
 def draw(scale: int) -> Image.Image:
     width, height = WIDTH * scale, HEIGHT * scale
-    image = Image.new("RGBA", (width, height), BACKGROUND + (255,))
+    image = Image.new("RGB", (width, height), BACKGROUND)
     canvas = ImageDraw.Draw(image)
 
-    # Centered Header Typography
     title_font = load_font(20 * scale)
     subtitle_font = load_font(13 * scale)
 
@@ -78,10 +69,8 @@ def draw(scale: int) -> Image.Image:
     end_x = (LINK_X - 58) * scale
     line_width = max(2, int(2.5 * scale))
 
-    # Connector line
     canvas.line([(start_x, y), (end_x - 6 * scale, y)], fill=ARROW_COLOR, width=line_width)
 
-    # Modern Chevron Arrowhead
     head_len = 9 * scale
     head_h = 7 * scale
     arrow_points = [
@@ -92,10 +81,7 @@ def draw(scale: int) -> Image.Image:
     ]
     canvas.polygon(arrow_points, fill=ARROW_HEAD)
 
-    # Convert to RGB for output
-    final_image = Image.new("RGB", (width, height), BACKGROUND)
-    final_image.paste(image, (0, 0), image)
-    return final_image
+    return image
 
 
 def main() -> None:

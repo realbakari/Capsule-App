@@ -23,18 +23,17 @@ fs.mkdirSync(tmpRelease, { recursive: true });
 console.log("==> Building application and native helpers...");
 execSync("pnpm build", { cwd: repoRoot, stdio: "inherit" });
 
-// 3. Run electron-builder with output in /tmp/capsule-release to prevent iCloud FileProvider detritus
+// Run electron-builder with output in /tmp/capsule-release to prevent iCloud FileProvider detritus
 console.log("==> Running electron-builder with signing and notarization in /tmp...");
 execSync(
   `npx electron-builder --mac --arm64 -c.directories.output="${tmpRelease}" --publish never`,
   {
     cwd: desktopDir,
     stdio: "inherit",
-    env: process.env,
   }
 );
 
-// 4. Copy final artifacts to apps/desktop/release using ditto to preserve symlinks and code signatures
+// Copy final artifacts to apps/desktop/release using ditto to preserve symlinks and code signatures
 console.log(`==> Copying release artifacts to ${finalRelease}...`);
 fs.mkdirSync(finalRelease, { recursive: true });
 const files = fs.readdirSync(tmpRelease);

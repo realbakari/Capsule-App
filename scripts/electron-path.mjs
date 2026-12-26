@@ -2,10 +2,8 @@
 /**
  * Where Electron's binary is, and whether it is intact.
  *
- * Three scripts used to work this out for themselves by reading path.txt and
- * joining it onto dist/. That is fine until the install is half-finished: a
- * path.txt pointing at a file that exists but is not a Mach-O binary passes an
- * existsSync check and then fails at launch with nothing useful to say.
+ * Use this rather than joining path.txt onto dist/: after a half-finished
+ * install that file can exist and still fail at launch with nothing useful to say.
  */
 import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";

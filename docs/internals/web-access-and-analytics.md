@@ -208,7 +208,7 @@ consenting installations only; no universal user count is available. Run duratio
 includes waiting and approvals, not just model inference. Tokens and costs are
 not emitted. Do not turn on provider-side enrichments that contradict the policy.
 
-Verify with `node scripts/verify-web-access.mjs`. This runs real local-server
+Verify with `node scripts/verify.mjs web-access`. This runs real local-server
 pairing/authorization tests, analytics payload/withdrawal tests with an injected
 transport, and renderer interaction regressions. Tests never contact the live
 analytics project.

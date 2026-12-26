@@ -62,20 +62,15 @@ jobs:
         run: pnpm install
 
       - name: Check for signing credentials
-        id: creds
         env:
           CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
         run: |
-          if [ -n "$CSC_LINK" ]; then
-            echo 'signed=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'signed=false' >> "$GITHUB_OUTPUT"
+          if [ -z "$CSC_LINK" ]; then
             echo '::error::MAC_CSC_LINK is required. Public update feeds must not distribute unsigned builds.'
             exit 1
           fi
 
       - name: Validate notarization credentials
-        if: steps.creds.outputs.signed == 'true'
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
@@ -95,7 +90,6 @@ jobs:
           echo 'Notarization credentials accepted by Apple.'
 
       - name: Package macOS app (signed and notarized)
-        if: steps.creds.outputs.signed == 'true'
         env:
           CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
@@ -105,7 +99,6 @@ jobs:
         run: pnpm package:mac
 
       - name: Verify signature and notarization
-        if: steps.creds.outputs.signed == 'true'
         run: |
           for APP in apps/desktop/release/mac*/*.app; do
             echo "Verifying $APP"

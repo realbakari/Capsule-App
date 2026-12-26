@@ -40,6 +40,8 @@ const files = walk(renderer);
 const appCss = files.filter((file) => file.endsWith(".css") && !file.includes(`${path.sep}landing${path.sep}`));
 const code = files.filter((file) => /\.(tsx?|jsx?)$/.test(file)).map((file) => readFileSync(file, "utf8")).join("\n");
 const cssByFile = new Map([...appCss, tokens].map((file) => [file, readFileSync(file, "utf8")]));
+/* Comments are blanked, not removed, so line numbers hold. */
+const blankedCss = new Map([...cssByFile].map(([file, text]) => [file, text.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "))]));
 const allCss = [...cssByFile.values()].join("\n");
 
 const defined = new Set();
@@ -73,8 +75,7 @@ for (const [file, text] of cssByFile) {
 }
 
 /* A declaration whose parentheses do not balance is dropped by the browser without a word. */
-for (const [file, text] of cssByFile) {
-  const body = text.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "));
+for (const [file, body] of blankedCss) {
   for (const block of body.matchAll(/\{([^{}]*)\}/g)) {
     const start = body.slice(0, block.index).split("\n").length;
     for (const declaration of block[1].split(";")) {
@@ -92,9 +93,8 @@ for (const [file, text] of cssByFile) {
  * sizes (0.9375rem and up), em sizes, percentages and hairline radii under
  * 4px are allowed.
  */
-for (const [file, text] of cssByFile) {
+for (const [file, body] of blankedCss) {
   if (file === tokens) continue;
-  const body = text.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "));
   body.split("\n").forEach((line, index) => {
     for (const match of line.matchAll(/font-size:\s*(\d*\.?\d+)(rem|px)\b/g)) {
       const rem = match[2] === "px" ? Number(match[1]) / 16 : Number(match[1]);

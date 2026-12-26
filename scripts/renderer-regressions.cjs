@@ -23,9 +23,13 @@ app.whenReady().then(async () => {
     // Hidden windows update activeElement without delivering normal focus events.
     await window.webContents.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
     await window.webContents.debugger.sendCommand("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
-    const result = await window.webContents.executeJavaScript("window.runRendererRegressions().then(value => ({ value }), error => ({ error: String(error.stack || error) }))");
-    if (result.error) throw new Error(result.error);
-    console.log(result.value);
+    // The error travels as a value, so its renderer stack survives.
+    const check = async (call) => {
+      const { value, error } = await window.webContents.executeJavaScript(`window.${call}.then(value => ({ value }), error => ({ error: String(error.stack || error) }))`);
+      if (error) throw new Error(error);
+      if (value) console.log(value);
+    };
+    await check("runRendererRegressions()");
     for (const width of [380, 900, 1280]) {
       window.setContentSize(width, 800);
       // The native resize arrives asynchronously, so measure only once the page has it.
@@ -35,27 +39,20 @@ app.whenReady().then(async () => {
           : performance.now() > deadline ? reject(new Error("Window stayed at " + innerWidth + ", not ${width}")) : requestAnimationFrame(look);
         look();
       })`);
-      const landing = await window.webContents.executeJavaScript("window.runLandingRegressions().then(value => ({ value }), error => ({ error: String(error.stack || error) }))");
-      if (landing.error) throw new Error(landing.error);
-      console.log(landing.value);
+      await check("runLandingRegressions()");
     }
     window.setContentSize(800, 600);
     for (const scheme of ["dark", "light"]) {
       await window.webContents.debugger.sendCommand("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
       await window.webContents.executeJavaScript("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
-      for (const theme of [scheme, "system"]) {
-        const surface = await window.webContents.executeJavaScript(`window.runSurfaceRegressions(${JSON.stringify(theme)}).then(value => ({ value }), error => ({ error: String(error.stack || error) }))`);
-        if (surface.error) throw new Error(surface.error);
-        console.log(surface.value);
-      }
+      for (const theme of [scheme, "system"]) await check(`runSurfaceRegressions(${JSON.stringify(theme)})`);
     }
     // Exercise a real narrow viewport as well as the default desktop width.
     window.setContentSize(380, 650);
     // A native resize arrives asynchronously. Opening the preview before that
     // event races its intentional resize dismissal.
     await window.webContents.executeJavaScript("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
-    const narrowDiff = await window.webContents.executeJavaScript("window.runDiffPreviewRegressions().then(() => ({}), error => ({ error: String(error.stack || error) }))");
-    if (narrowDiff.error) throw new Error(narrowDiff.error);
+    await check("runDiffPreviewRegressions()");
     for (const width of [380, 900]) {
       window.setContentSize(width, 650);
       await window.webContents.executeJavaScript('window.renderAgentControlsPreview("dark")');
@@ -68,39 +65,68 @@ app.whenReady().then(async () => {
         }
       })()`);
     }
-    const skillsScreenshots = process.env.CAPSULE_SKILLS_SCREENSHOTS_DIRECTORY;
-    if (skillsScreenshots) fs.mkdirSync(skillsScreenshots, { recursive: true });
+    const screenshots = process.env.CAPSULE_RENDERER_SCREENSHOTS_DIRECTORY;
+    if (screenshots) fs.mkdirSync(screenshots, { recursive: true });
+    const capture = async (name, selector) => {
+      const bounds = selector && await window.webContents.executeJavaScript(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return {x: Math.floor(r.x), y: Math.floor(r.y), width: Math.ceil(r.width), height: Math.ceil(r.height)}; })()`);
+      fs.writeFileSync(path.join(screenshots, `${name}.png`), (await window.webContents.capturePage(bounds)).toPNG());
+    };
     for (const width of [1000, 380]) {
       window.setContentSize(width, 900);
       for (const theme of ["light", "dark"]) {
         await window.webContents.executeJavaScript(`window.renderSkillsPreview(${JSON.stringify(theme)})`);
-        if (skillsScreenshots) fs.writeFileSync(path.join(skillsScreenshots, `skills-${width}-${theme}.png`), (await window.webContents.capturePage()).toPNG());
+        if (screenshots) await capture(`skills-${width}-${theme}`);
       }
     }
-    const sidebarScreenshots = process.env.CAPSULE_SIDEBAR_SCREENSHOTS_DIRECTORY;
-    const turnScreenshots = process.env.CAPSULE_TURN_SCREENSHOTS_DIRECTORY;
-    if (turnScreenshots) {
-      fs.mkdirSync(turnScreenshots, { recursive: true });
+    if (screenshots) {
+      window.setContentSize(1000, 500);
+      for (const resting of [false, true]) {
+        await window.webContents.executeJavaScript(`window.renderComposerPreview(${resting})`);
+        await capture(resting ? "composer-compact" : "composer-expanded", ".composer");
+      }
+      window.setContentSize(1000, 650);
+      for (const [width, openFile, name] of [[420, false, "files-narrow-tree"], [420, true, "files-narrow-preview"], [800, false, "files-split"]]) {
+        await window.webContents.executeJavaScript(`window.renderFilesPreview(${width}, ${openFile})`);
+        await capture(name, ".panel-inspector");
+      }
+      for (const [width, theme, scrolled] of [[1000, "dark", false], [1000, "dark", true], [1000, "light", false], [380, "dark", true], [380, "light", false]]) {
+        window.setContentSize(width, 650);
+        await window.webContents.executeJavaScript(`window.renderDiffPreview(${JSON.stringify(theme)}, ${scrolled})`);
+        await capture(`diff-${theme}-${width}${scrolled ? "-scrolled" : ""}`, ".saved-diff-preview");
+      }
+      for (const [width, theme, closing] of [[1000, "dark", false], [380, "light", false], [1000, "dark", true]]) {
+        window.setContentSize(width, 650);
+        await window.webContents.executeJavaScript(`window.renderActivityPreview(${closing}, ${JSON.stringify(theme)})`);
+        await capture(`activity-${theme}-${width}${closing ? "-closing" : ""}`);
+      }
+      for (const [width, theme] of [[900, "dark"], [380, "light"]]) {
+        window.setContentSize(width, 500);
+        await window.webContents.executeJavaScript(`window.renderWorktreeStoragePreview(${JSON.stringify(theme)})`);
+        await capture(`worktree-storage-${theme}-${width}`);
+      }
+      for (const [width, theme, surface] of [[1280, "dark", "connecting"], [380, "light", "connecting"], [380, "dark", "connection-error"], [1280, "dark", "channel"], [1280, "dark", "thread"], [1280, "dark", "members"], [1280, "dark", "empty"], [1280, "dark", "settings"], [1280, "dark", "mentions"], [1280, "dark", "reactions"], [380, "light", "thread"], [380, "dark", "mentions"], [380, "light", "settings"], [1280, "dark", "harness"], [380, "light", "harness"], [1280, "dark", "route"], [380, "light", "route"]]) {
+        window.setContentSize(width, 800);
+        await window.webContents.executeJavaScript(`window.renderChannelPreview(${JSON.stringify(surface)}, ${JSON.stringify(theme)})`);
+        await capture(`channels-${surface}-${theme}-${width}`);
+        if (surface === "channel") {
+          await window.webContents.executeJavaScript(`document.querySelector('[aria-label="View Alex profile"]').click(); new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+          await window.webContents.executeJavaScript(`(() => { const box = document.querySelector('.channel-profile-heading .channel-avatar').getBoundingClientRect(); if (Math.abs(box.width - box.height) > 1) throw new Error('Profile avatar is not square'); })()`);
+          await capture("channel-profile");
+          await window.webContents.executeJavaScript(`document.querySelector('[aria-label="Close profile"]').click(); document.querySelector('[aria-label="Formatting options"]').click(); new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+          await capture("channel-formatting");
+        }
+      }
       for (const [width, expanded, theme] of [[900, false, "dark"], [900, true, "dark"], [380, true, "light"]]) {
         window.setContentSize(width, 650);
         await window.webContents.executeJavaScript(`window.renderTurnDetailsPreview(${expanded}, ${JSON.stringify(theme)})`);
-        fs.writeFileSync(path.join(turnScreenshots, `turn-${width}-${expanded ? "expanded" : "compact"}-${theme}.png`), (await window.webContents.capturePage()).toPNG());
+        await capture(`turn-${width}-${expanded ? "expanded" : "compact"}-${theme}`);
       }
-    }
-    if (sidebarScreenshots) {
-      fs.mkdirSync(sidebarScreenshots, { recursive: true });
       for (const theme of ["dark", "light"]) {
         window.setContentSize(720, 740);
         await window.webContents.executeJavaScript(`window.renderWorkspacePreview("sidebar", ${JSON.stringify(theme)})`);
         await window.webContents.executeJavaScript(`document.querySelector('[data-thread-item]').focus({preventScroll: true}); new Promise(resolve => setTimeout(resolve, 550))`);
-        fs.writeFileSync(path.join(sidebarScreenshots, `sidebar-${theme}.png`), (await window.webContents.capturePage()).toPNG());
+        await capture(`sidebar-${theme}`);
       }
-    }
-    const screenshots = process.env.CAPSULE_RENDERER_SCREENSHOTS_DIRECTORY;
-    const controlScreenshots = process.env.CAPSULE_CONTROLS_SCREENSHOTS_DIRECTORY;
-    const simulatorScreenshots = process.env.CAPSULE_SIMULATOR_SCREENSHOTS_DIRECTORY;
-    if (simulatorScreenshots) {
-      fs.mkdirSync(simulatorScreenshots, { recursive: true });
       for (const [width, height] of [[546, 780], [380, 560]]) {
         window.setContentSize(width, height);
         for (const theme of ["light", "dark"]) {
@@ -115,84 +141,30 @@ app.whenReady().then(async () => {
             if (card.scrollWidth > card.clientWidth || card.scrollHeight > card.clientHeight)
               throw new Error("Simulator setup overflows " + card.clientWidth + "x" + card.clientHeight);
           })()`);
-          fs.writeFileSync(path.join(simulatorScreenshots, `simulator-${width}-${theme}.png`), (await window.webContents.capturePage()).toPNG());
+          await capture(`simulator-${width}-${theme}`);
         }
       }
-    }
-    const filesScreenshots = process.env.CAPSULE_FILES_SCREENSHOTS_DIRECTORY;
-    if (filesScreenshots) {
-      fs.mkdirSync(filesScreenshots, { recursive: true });
       for (const width of [960, 420]) {
         window.setContentSize(width, 600);
         for (const theme of ["light", "dark"]) {
           await window.webContents.executeJavaScript(`window.renderFilesPreview(${width}, true, ${JSON.stringify(theme)})`);
-          fs.writeFileSync(path.join(filesScreenshots, `files-${width}-${theme}.png`), (await window.webContents.capturePage()).toPNG());
+          await capture(`files-${width}-${theme}`);
         }
       }
-    }
-    if (controlScreenshots) {
-      fs.mkdirSync(controlScreenshots, { recursive: true });
       for (const theme of ["light", "dark"]) {
         window.setContentSize(800, 310);
         for (const surface of ["Report", "AgentControls"]) {
           await window.webContents.executeJavaScript(`window.render${surface}Preview(${JSON.stringify(theme)}).then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))`);
-          fs.writeFileSync(path.join(controlScreenshots, `${surface}-${theme}.png`), (await window.webContents.capturePage()).toPNG());
+          await capture(`${surface}-${theme}`);
         }
       }
       for (const [width, theme] of [[900, "dark"], [380, "light"]]) {
         window.setContentSize(width, 650);
-        /* The picker, then the Permissions popover opened from its footer. */
-        for (const [name, clicks] of [["Agent and model", ['[aria-label="Agent and model"]']], ["Permissions", ['[aria-label="Agent and model"]', '.agent-model-picker [data-setting="Permissions"]']]]) {
+        for (const [name, selector] of [["Agent and model", '[aria-label="Agent and model"]'], ["Permissions", '[data-setting="Permissions"]']]) {
           await window.webContents.executeJavaScript(`window.renderAgentControlsPreview(${JSON.stringify(theme)})`);
-          for (const selector of clicks) await window.webContents.executeJavaScript(`document.querySelector(${JSON.stringify(selector)}).click(); new Promise(resolve => setTimeout(resolve, 150))`);
-          fs.writeFileSync(path.join(controlScreenshots, `${width}-${theme}-${name}.png`), (await window.webContents.capturePage()).toPNG());
-          for (let i = 0; i < clicks.length; i++) await window.webContents.executeJavaScript(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); new Promise(resolve => setTimeout(resolve, 50))`);
-        }
-      }
-    }
-    if (screenshots) {
-      fs.mkdirSync(screenshots, { recursive: true });
-      window.setContentSize(1000, 500);
-      for (const resting of [false, true]) {
-        await window.webContents.executeJavaScript(`window.renderComposerPreview(${resting})`);
-        const bounds = await window.webContents.executeJavaScript("(() => { const r = document.querySelector('.composer').getBoundingClientRect(); return {x: Math.floor(r.x), y: Math.floor(r.y), width: Math.ceil(r.width), height: Math.ceil(r.height)}; })()");
-        const capture = await window.webContents.capturePage(bounds);
-        fs.writeFileSync(path.join(screenshots, resting ? "composer-compact.png" : "composer-expanded.png"), capture.toPNG());
-      }
-      window.setContentSize(1000, 650);
-      for (const [width, openFile, name] of [[420, false, "files-narrow-tree"], [420, true, "files-narrow-preview"], [800, false, "files-split"]]) {
-        await window.webContents.executeJavaScript(`window.renderFilesPreview(${width}, ${openFile})`);
-        const bounds = await window.webContents.executeJavaScript("(() => { const r = document.querySelector('.panel-inspector').getBoundingClientRect(); return {x: Math.floor(r.x), y: Math.floor(r.y), width: Math.ceil(r.width), height: Math.ceil(r.height)}; })()");
-        const capture = await window.webContents.capturePage(bounds);
-        fs.writeFileSync(path.join(screenshots, `${name}.png`), capture.toPNG());
-      }
-      for (const [width, theme, scrolled] of [[1000, "dark", false], [1000, "dark", true], [1000, "light", false], [380, "dark", true], [380, "light", false]]) {
-        window.setContentSize(width, 650);
-        await window.webContents.executeJavaScript(`window.renderDiffPreview(${JSON.stringify(theme)}, ${scrolled})`);
-        const bounds = await window.webContents.executeJavaScript("(() => { const r = document.querySelector('.saved-diff-preview').getBoundingClientRect(); return {x: Math.floor(r.x), y: Math.floor(r.y), width: Math.ceil(r.width), height: Math.ceil(r.height)}; })()");
-        const capture = await window.webContents.capturePage(bounds);
-        fs.writeFileSync(path.join(screenshots, `diff-${theme}-${width}${scrolled ? "-scrolled" : ""}.png`), capture.toPNG());
-      }
-      for (const [width, theme, closing] of [[1000, "dark", false], [380, "light", false], [1000, "dark", true]]) {
-        window.setContentSize(width, 650);
-        await window.webContents.executeJavaScript(`window.renderActivityPreview(${closing}, ${JSON.stringify(theme)})`);
-        fs.writeFileSync(path.join(screenshots, `activity-${theme}-${width}${closing ? "-closing" : ""}.png`), (await window.webContents.capturePage()).toPNG());
-      }
-      for (const [width, theme] of [[900, "dark"], [380, "light"]]) {
-        window.setContentSize(width, 500);
-        await window.webContents.executeJavaScript(`window.renderWorktreeStoragePreview(${JSON.stringify(theme)})`);
-        fs.writeFileSync(path.join(screenshots, `worktree-storage-${theme}-${width}.png`), (await window.webContents.capturePage()).toPNG());
-      }
-      for (const [width, theme, surface] of [[1280, "dark", "connecting"], [380, "light", "connecting"], [380, "dark", "connection-error"], [1280, "dark", "channel"], [1280, "dark", "thread"], [1280, "dark", "members"], [1280, "dark", "empty"], [1280, "dark", "settings"], [1280, "dark", "mentions"], [1280, "dark", "reactions"], [380, "light", "thread"], [380, "dark", "mentions"], [380, "light", "settings"], [1280, "dark", "harness"], [380, "light", "harness"], [1280, "dark", "route"], [380, "light", "route"]]) {
-        window.setContentSize(width, 800);
-        await window.webContents.executeJavaScript(`window.renderChannelPreview(${JSON.stringify(surface)}, ${JSON.stringify(theme)})`);
-        fs.writeFileSync(path.join(screenshots, `channels-${surface}-${theme}-${width}.png`), (await window.webContents.capturePage()).toPNG());
-        if (surface === "channel") {
-          await window.webContents.executeJavaScript(`document.querySelector('[aria-label="View Alex profile"]').click(); new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
-          await window.webContents.executeJavaScript(`(() => { const box = document.querySelector('.channel-profile-heading .channel-avatar').getBoundingClientRect(); if (Math.abs(box.width - box.height) > 1) throw new Error('Profile avatar is not square'); })()`);
-          fs.writeFileSync(path.join(screenshots, "channel-profile.png"), (await window.webContents.capturePage()).toPNG());
-          await window.webContents.executeJavaScript(`document.querySelector('[aria-label="Close profile"]').click(); document.querySelector('[aria-label="Formatting options"]').click(); new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
-          fs.writeFileSync(path.join(screenshots, "channel-formatting.png"), (await window.webContents.capturePage()).toPNG());
+          await window.webContents.executeJavaScript(`document.querySelector(${JSON.stringify(selector)}).click(); new Promise(resolve => setTimeout(resolve, 150))`);
+          await capture(`${width}-${theme}-${name}`);
+          await window.webContents.executeJavaScript(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); new Promise(resolve => setTimeout(resolve, 50))`);
         }
       }
     }

@@ -27,7 +27,9 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => c
 
 child.on("exit", (code, signal) => {
   clear();
-  process.removeAllListeners(signal ?? "SIGINT");
-  if (signal) process.kill(process.pid, signal);
+  if (signal) {
+    process.removeAllListeners(signal);
+    process.kill(process.pid, signal);
+  }
   process.exit(code ?? 1);
 });

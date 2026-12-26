@@ -644,7 +644,7 @@ reply goes back as a follow-up. It is temporary when the conversation it reads i
 
 ## Checking a change
 
-`node scripts/verify-harness-transports.mjs` runs the protocol fixtures.
+`pnpm verify:agents` runs the protocol fixtures.
 `node scripts/probe-codex-app-server.mjs` checks the installed Codex without
 sending a prompt. Neither exercises a signed-in provider, and Muse on Windows is
 not tested.

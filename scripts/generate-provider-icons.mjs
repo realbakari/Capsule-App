@@ -2,8 +2,8 @@
 /*
  * Vendors the provider marks the composer's agent picker draws.
  *
- * Capsule reaches eighteen ACP harnesses. Hand-copying path data is how a
- * logo goes stale and wrong, so the marks are generated from the MIT-licensed
+ * Capsule reaches many harnesses. Hand-copying path data is how a logo goes
+ * stale and wrong, so the marks are generated from the MIT-licensed
  * @lobehub/icons-static-svg set (Copyright (c) LobeHub) into one module. The
  * harnesses with no mark in that set keep the monogram tile — inventing a logo
  * for a product that has its own would misidentify it.
@@ -15,23 +15,23 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** Harness id → the icon file that stands for that product. */
-const MARKS = {
+/** Harness ids. Each is also the name of the icon file that stands for that product. */
+const MARKS = [
   // The burst, not the CLI's blocky tile: it is still legible at 14px.
-  claude: "claude",
-  codex: "codex",
-  grok: "grok",
-  copilot: "copilot",
-  cursor: "cursor",
-  gemini: "gemini",
-  kilocode: "kilocode",
-  kimi: "kimi",
-  kiro: "kiro",
-  opencode: "opencode",
-  qoder: "qoder",
-  qwen: "qwen",
-  trae: "trae",
-};
+  "claude",
+  "codex",
+  "grok",
+  "copilot",
+  "cursor",
+  "gemini",
+  "kilocode",
+  "kimi",
+  "kiro",
+  "opencode",
+  "qoder",
+  "qwen",
+  "trae",
+];
 
 /*
  * Brand colours, but only where the colour is part of recognising the product
@@ -50,10 +50,10 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const iconDir = path.join(path.dirname(require.resolve("@lobehub/icons-static-svg/package.json")), "icons");
 const out = path.join(root, "apps/desktop/src/renderer/src/lib/provider-marks.ts");
 
-function readMark(id, slug) {
-  const file = path.join(iconDir, `${slug}.svg`);
+function readMark(id) {
+  const file = path.join(iconDir, `${id}.svg`);
   const svg = readFileSync(file, "utf8");
-  const title = /<title>([^<]*)<\/title>/u.exec(svg)?.[1] ?? slug;
+  const title = /<title>([^<]*)<\/title>/u.exec(svg)?.[1] ?? id;
   const body = svg.replace(/<title>[^<]*<\/title>/u, "");
   /*
    * Paths only. A mark that needs gradients or a clip path would need ids
@@ -63,16 +63,16 @@ function readMark(id, slug) {
   const elements = [...body.matchAll(/<([a-zA-Z]+)/gu)].map((match) => match[1]);
   const unsupported = elements.filter((name) => name !== "svg" && name !== "path");
   if (unsupported.length > 0) {
-    throw new Error(`${slug}.svg uses ${[...new Set(unsupported)].join(", ")}; only <path> is supported.`);
+    throw new Error(`${id}.svg uses ${[...new Set(unsupported)].join(", ")}; only <path> is supported.`);
   }
   const paths = [...body.matchAll(/<path[^>]*\sd="([^"]+)"/gu)].map((match) => match[1]);
-  if (paths.length === 0) throw new Error(`${slug}.svg has no path data.`);
+  if (paths.length === 0) throw new Error(`${id}.svg has no path data.`);
   const viewBox = /viewBox="([^"]+)"/u.exec(svg)?.[1];
-  if (viewBox !== "0 0 24 24") throw new Error(`${slug}.svg is ${viewBox}, not a 24x24 viewBox.`);
+  if (viewBox !== "0 0 24 24") throw new Error(`${id}.svg is ${viewBox}, not a 24x24 viewBox.`);
   return { id, title, paths, hex: ACCENTS[id] };
 }
 
-const entries = Object.entries(MARKS).map(([id, slug]) => readMark(id, slug));
+const entries = MARKS.map(readMark);
 
 const body = entries
   .map((entry) => {
