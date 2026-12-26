@@ -44,6 +44,7 @@
 .open-in-settings-row:hover { background: var(--bg-hover); }
 .open-in-settings-row > .open-in-icon { width: 1.5rem; height: 1.5rem; }
 .open-in-settings-copy { display: grid; flex: 1; min-width: 0; font-size: var(--text-ui); }
+.open-in-settings-copy .open-in-name { font-weight: 500; }
 .open-in-settings-copy .faint { font-size: var(--text-2xs); }
 .open-in-star { color: var(--text-faint); }
 .open-in-star.active { color: var(--yellow); }

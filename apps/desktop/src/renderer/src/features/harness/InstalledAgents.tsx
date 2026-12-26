@@ -263,7 +263,7 @@ function HarnessDetail({
             <b>{harness.name}</b>
             <div className="muted">{harness.description}</div>
             {harness.binaryPath ? (
-              <div className="mono">{harness.binaryPath}</div>
+              <div className="mono" title={harness.binaryPath}>{harness.binaryPath}</div>
             ) : (
               <div className="faint">{harness.detail}</div>
             )}
@@ -328,7 +328,7 @@ function HarnessDetail({
           >
             Start a session
           </button>
-        ) : installable ? null : (
+        ) : installed || installable ? null : (
           <a className="chip" href={harness.installUrl} target="_blank" rel="noreferrer">
             How to install
           </a>

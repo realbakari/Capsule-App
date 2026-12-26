@@ -14,22 +14,29 @@ export function CapabilityDetails(props: { harness?: HarnessStatus; session?: Se
     window.addEventListener("pointerdown", close);
     return () => window.removeEventListener("pointerdown", close);
   }, [props.compact]);
+  // Features with the same answer share one row, so one reason is not read three times.
+  const rows: Array<{ label: string; state: string; detail: string }> = [];
+  for (const [name, feature] of [
+    ["Model selection", capabilities.model], ["Live options", capabilities.tuning],
+    ["Steer turn", capabilities.steer], ["Agent browser tools", capabilities.browser], ["Permissions", capabilities.permissions],
+  ] as const) {
+    const last = rows.at(-1);
+    if (last?.detail === feature.detail && last.state === feature.state) last.label += `, ${name.toLowerCase()}`;
+    else rows.push({ label: name, ...feature });
+  }
   return <details ref={root} open={props.initiallyOpen} className={`capability-details${props.compact ? " capability-details--compact" : ""}`} onKeyDown={(event) => { if (event.key === "Escape") { root.current?.removeAttribute("open"); root.current?.querySelector("summary")?.focus(); } }}>
-    <summary aria-label={label} title={label}>{props.compact ? <span aria-hidden>ⓘ</span> : "What Capsule can change on this session"}</summary>
+    <summary aria-label={props.compact ? label : undefined} title={label}>{props.compact ? <span aria-hidden>ⓘ</span> : "What Capsule can change on this session"}</summary>
     <div className="capability-details-body">
     <p className="muted">Your agent manages its tools and connected tool servers. These controls show what Capsule can configure on this session; they do not enable or disable individual tools.</p>
-    <dl>{([
-      ["Model selection", capabilities.model], ["Live options", capabilities.tuning],
-      ["Steer turn", capabilities.steer], ["Agent browser tools", capabilities.browser], ["Permissions", capabilities.permissions],
-    ] as const).map(([featureLabel, feature]) => <div key={featureLabel}>
-      <dt>{featureLabel}<span data-availability={feature.state}>{feature.state === "available" ? "Available" : feature.state === "limited" ? "Limited" : "Unavailable"}</span></dt>
-      <dd>{feature.detail}</dd>
+    <dl>{rows.map((row) => <div key={row.label}>
+      <dt>{row.label}<span data-availability={row.state}>{row.state === "available" ? "Available" : row.state === "limited" ? "Limited" : "Unavailable"}</span></dt>
+      <dd>{row.detail}</dd>
     </div>)}</dl>
     {capabilities.route === "direct" && props.session?.id && Boolean(report?.configOptions.length) &&
       <AgentConfiguration key={`${props.session.id}:${props.session.openclawSessionKey}`} sessionId={props.session.id} options={report!.configOptions} />}
     <details className="advanced">
       <summary>Reported by agent</summary>
-      {!report ? <p className="faint">Negotiated metadata is not reported on this session's route. Refresh its status in Agents.</p> : <>
+      {!report ? <p className="faint">Nothing reported yet. An agent reports its details once a conversation with it runs on this computer.</p> : <>
         <p>{report.name ?? "Agent"}{report.version ? ` · ${report.version}` : ""}</p>
         <p className="faint">Reported support does not enable a control unless Capsule can carry that operation on this route. This bounded summary may omit additional settings or choices.</p>
         <dl>{([ ["Image prompts", report.images], ["Embedded context", report.embeddedContext],

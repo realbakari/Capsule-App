@@ -69,11 +69,11 @@
 .automation-form {
   display: grid;
   gap: 0.75rem;
-  margin-top: 0.75rem;
-  padding: 0.875rem;
+  margin: 0.6rem calc(-1 * var(--settings-edge, 0px)) 0;
+  padding: 0.9rem 1rem;
   border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  background: var(--bg-elevated);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--text) 2.5%, transparent);
 }
 .automation-form label { display: grid; gap: 0.3rem; font-size: var(--text-xs); color: var(--text-muted); }
 .automation-form input[type="text"],
@@ -85,18 +85,20 @@
 .automation-form-preview { margin: 0; color: var(--text-muted); font-size: var(--text-xs); }
 .automation-form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .automation-form-gap { flex: 1; }
-.automation-form input[type="time"] {
+/* The menus and the time stand in one row, so they are one kind of field. */
+.automation-form :is(select, input[type="time"]) {
   box-sizing: border-box;
-  min-height: 1.75rem;
-  padding: 0 0.55rem;
+  min-height: var(--control-h-md);
+  padding-block: 0;
   border: 1px solid var(--border-color);
   border-radius: var(--control-radius);
-  background: color-mix(in srgb, var(--text) 3%, transparent);
+  background-color: color-mix(in srgb, var(--text) 3%, transparent);
   color: var(--text);
   font: inherit;
-  font-size: var(--text-xs);
+  font-size: var(--text-ui);
   outline: none;
 }
+.automation-form input[type="time"] { padding-inline: 0.55rem; }
 .automation-form input[type="time"]:focus {
   border-color: var(--ring);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 24%, transparent);

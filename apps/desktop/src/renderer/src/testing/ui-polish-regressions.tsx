@@ -220,6 +220,26 @@ export async function runUiPolishRegressions(host: HTMLElement) {
     await until(() => document.querySelector(".file-diff-body:not(.is-split) .diff-row"));
     assert(!document.querySelector(".diff-hunk-head"), "A hunk at the top of a file is headed for no reason");
 
+    // Whatever a fold opens on starts clear of the fold's own border, and so does its end.
+    const sheet = document.querySelector<HTMLStyleElement>("#composer-test-styles")!;
+    const media = sheet.media;
+    try {
+      sheet.media = "all";
+      root.render(<div className="settings-body" style={{ width: 480 }}>
+        <details className="advanced" open><summary>Options</summary><p>Words</p><div><label>Field</label></div></details>
+        <div className="card"><details className="advanced" open><summary>Options</summary><div>Rows</div><p>Words</p></details></div>
+      </div>);
+      await until(() => document.querySelectorAll("details.advanced").length === 2);
+      for (const fold of Array.from(document.querySelectorAll<HTMLElement>("details.advanced"))) {
+        const box = fold.getBoundingClientRect();
+        const inside = Array.from(fold.children).filter((child) => child.tagName !== "SUMMARY").map((child) => child.getBoundingClientRect());
+        for (const child of inside) assert(child.left - box.left >= 12 && box.right - child.right >= 12, `An open fold's content sits ${child.left - box.left}px and ${box.right - child.right}px from its edges`);
+        assert(box.bottom - inside.at(-1)!.bottom >= 12, `An open fold ends ${box.bottom - inside.at(-1)!.bottom}px under its content`);
+      }
+    } finally {
+      sheet.media = media;
+    }
+
     // The sidebar's list reads no reviews or checks, so it cannot call a pull request ready.
     const workspace = (window as unknown as { testWorkspace?: unknown }).testWorkspace;
     try {

@@ -25,10 +25,11 @@
   color: var(--red);
   font-size: var(--text-ui);
 }
+.settings-body .card > .commands-card-subhead + p.muted { margin-top: 0; }
 .commands-card-empty {
   margin-top: 0.5rem;
   color: var(--text-muted);
-  font-size: var(--text-ui);
+  font-size: var(--text-xs);
 }
 .commands-card-empty pre {
   margin: 0.4rem 0 0;
@@ -100,7 +101,7 @@
 }
 .commands-card-problems ul {
   margin: 0;
-  padding: 0 0.75rem 0.4rem;
+  padding: 0;
   list-style: none;
 }
 .commands-card-problems li {
@@ -111,7 +112,7 @@
   min-width: 0;
 }
 .commands-card-subhead {
-  margin: 0.9rem 0 0.2rem;
+  margin: 1.25rem 0 0.35rem;
   font-size: var(--text-ui);
   color: var(--text-muted);
   font-weight: 600;

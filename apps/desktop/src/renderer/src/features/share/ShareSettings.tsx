@@ -6,8 +6,8 @@ import { useShareLinks } from "./ShareDialog";
 import { shareLinkTiming, sinceLabel } from "./share-time";
 import "./share.css";
 
-/** Settings › General › Browser access: who is connected right now, and every working share link. */
-export function ShareSettings() {
+/** Settings › Devices & access: who is connected right now, and every working share link. With remote access off and no links there is nothing to say. */
+export function ShareSettings({ reachable }: { reachable: boolean }) {
   const { api, sessions, setProjectId, setView } = useWorkspace();
   const { links, error, setError, reload } = useShareLinks();
   const presence = useThreadPresence();
@@ -21,10 +21,11 @@ export function ShareSettings() {
   };
   const viewing = presence.flatMap((thread) => thread.viewers.map((viewer) => ({ ...viewer, sessionId: thread.sessionId })));
 
+  if (!reachable && !error && !links?.length && !viewing.length) return null;
   return (
     <div className="share-settings">
-      <div className="nav-label share-settings-label">Connected now</div>
-      {viewing.length === 0 ? <p className="faint">No device is viewing a conversation.</p> : (
+      {viewing.length ? <>
+        <div className="nav-label share-settings-label">Connected now</div>
         <ul className="share-settings-list" aria-label="Connected now">
           {viewing.map((viewer, index) => (
             <li key={`${viewer.sessionId}-${index}`}>
@@ -35,12 +36,12 @@ export function ShareSettings() {
             </li>
           ))}
         </ul>
-      )}
+      </> : null}
 
       <div className="nav-label share-settings-label">Share links</div>
       {error && <p className="settings-keybind-error">{error}</p>}
       {links === undefined ? <p className="faint">Loading…</p> : links.length === 0 ? (
-        <p className="faint">None. Share a conversation from its title menu.</p>
+        <p className="faint">None yet. Share a conversation from its title menu.</p>
       ) : (
         <ul className="share-settings-list" aria-label="Share links">
           {links.map((link) => (

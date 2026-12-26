@@ -91,7 +91,7 @@ export function ProcessMonitor() {
             {host.onBattery ? "Battery" : "Plugged in"}
           </span>
           <span>
-            <span className="usage-cell-label">Thermal</span> {host.thermalState}
+            <span className="usage-cell-label">Thermal</span> {host.thermalState.charAt(0).toUpperCase() + host.thermalState.slice(1)}
           </span>
         </div>
       )}

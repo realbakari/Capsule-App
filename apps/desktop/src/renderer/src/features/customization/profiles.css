@@ -77,7 +77,6 @@
   color: var(--text-muted);
   font-size: var(--text-xs);
 }
-.mcp-status[data-state="offered"] { color: var(--text); }
 .mcp-status[data-state="needs-env"] { color: var(--text); font-weight: 500; }
 .mcp-test {
   margin: 0.35rem 0 0;
@@ -90,8 +89,9 @@
   overflow: auto;
   white-space: pre-wrap;
 }
+/* As wide as the fold less its insets: a table keeps its margins outside its width. */
+.advanced > .mcp-reach { width: calc(100% - 2rem); }
 .mcp-reach {
-  width: 100%;
   border-collapse: collapse;
   font-size: var(--text-xs);
 }

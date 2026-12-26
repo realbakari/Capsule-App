@@ -210,7 +210,7 @@ export async function runWebAccessRegressions(host: HTMLElement) {
     assert(shareSettings?.textContent?.includes("iPhone") && shareSettings.textContent.includes("Viewing Fix the login form"), "Connected devices did not name the thread they view");
     assert(shareSettings?.textContent?.includes("never expires"), "Share links were not listed");
     Array.from(shareSettings!.querySelectorAll("button")).find((button) => button.textContent === "Revoke")!.click(); await settle(); await settle();
-    assert(revoked.join() === "share_1" && host.querySelector(".share-settings")?.textContent?.includes("None. Share a conversation"), "Revoking a share link did not take it off the list");
+    assert(revoked.join() === "share_1" && host.querySelector(".share-settings")?.textContent?.includes("None yet. Share a conversation"), "Revoking a share link did not take it off the list");
     const now = Date.now();
     status = { ...status, devices: [
       { id: "d1", label: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", transport: "browser", scopes: ["read"], createdAt: now - 3_600_000, lastSeenAt: now - 120_000, expiresAt: now + 11 * 3_600_000 },

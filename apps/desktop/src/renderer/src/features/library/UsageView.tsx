@@ -208,7 +208,6 @@ export function UsageView() {
                 <button
                   key={option.days}
                   type="button"
-                  className="chip"
                   aria-pressed={days === option.days}
                   onClick={() => setDays(option.days)}
                 >

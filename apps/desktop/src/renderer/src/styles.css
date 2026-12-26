@@ -1337,6 +1337,8 @@
 .md-task {
   display: grid;
   grid-template-columns: 0.85rem minmax(0, 1fr);
+  /* The name sits on the sentence's line; the small kind beside it is centered on the name. */
+  align-self: baseline;
   gap: 0.45rem;
   align-items: start;
   list-style: none;
@@ -1423,7 +1425,7 @@
 .message-image-preview img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
 .message-attachments { max-width: 100%; }
 .app-update-control { display: flex; flex-direction: column; align-items: center; gap: 0.6rem; min-width: 0; max-width: 100%; }
-.app-update-control p { font-size: var(--text-ui); max-width: 28rem; overflow-wrap: anywhere; margin: 0; }
+.app-update-control p { font-size: var(--text-xs); color: var(--text-muted); max-width: 28rem; overflow-wrap: anywhere; margin: 0; }
 .app-update-control p:empty { display: none; }
 .app-update-control progress { width: 100%; max-width: 18rem; }
 .app-update-release-link { color: var(--text-muted); font-size: var(--text-ui); text-underline-offset: .2em; }
@@ -1588,6 +1590,12 @@
   color: var(--text-faint);
   flex-shrink: 0;
   min-width: 4.5rem;
+/* What a fold holds starts where its own label does, wherever the fold is, and never touches the frame. */
+.advanced > :not(summary) { margin-inline: 0.75rem; }
+.advanced > :last-child:not(summary) { margin-bottom: 0.75rem; }
+.advanced > :is(p, ul) { font-size: var(--text-xs); line-height: 1.5; }
+/* The run log brings its own inset. */
+.run-event-log > :not(summary), .run-event-log > :last-child:not(summary) { margin-inline: 0; margin-bottom: 0; }
 }
 .event-text { min-width: 0; overflow-wrap: anywhere; }
 .run-event-log .event-text { white-space: pre-wrap; }
@@ -3796,6 +3804,7 @@ select:focus,
   display: flex;
   /* One line at rest beside the button; a body below the subject grows only the message. */
   align-items: flex-end;
+  position: relative;
   gap: 0.5rem;
   margin-top: 0.65rem;
 }
@@ -3804,7 +3813,6 @@ select:focus,
   flex: 1;
   min-width: 0;
   min-height: 2.25rem;
-  position: relative;
   font-size: var(--text-ui);
   line-height: 1.35;
   background: var(--surface-0);
@@ -4611,13 +4619,13 @@ select:focus,
   max-width: 22rem;
 }
 .setting.project-settings-row { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
-.project-settings-row .setting-copy p { overflow-wrap: anywhere; }
+.project-settings-row .setting-copy p { overflow-wrap: anywhere; font-family: var(--mono); font-size: var(--text-2xs); }
 .project-settings-row .setting-control { gap: 0.5rem; }
-.project-settings-name { max-width: 100%; min-height: 1.5rem; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-weight: 500; text-align: start; overflow-wrap: anywhere; }
+.project-settings-name { max-width: 100%; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-weight: 500; text-align: start; overflow-wrap: anywhere; }
 .project-settings-name:hover { text-decoration: underline; text-underline-offset: 0.2em; }
 .project-settings-name:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); border-radius: var(--radius-sm); }
 /* A button beside a field is as tall as the field. */
-:is(.project-settings-add, .keybindings-search, .keybindings-add-row, .plugins-git, .permission-add-row, .theme-import, .status-line-command) > :is(.chip, .ghost) { height: var(--control-h-md); }
+:is(.project-settings-add, .keybindings-search, .keybindings-add-row, .plugins-git, .permission-add-row, .theme-import, .status-line-command, .memory-form) > :is(.chip, .ghost) { height: var(--control-h-md); }
 .project-settings-add { display: flex; align-items: center; justify-content: flex-end; gap: 0.5rem; }
 .project-settings-add > input { flex: 1 1 9rem; min-width: 6rem; width: 9rem; }
 .project-settings-add > button { flex: none; white-space: nowrap; }
@@ -4650,7 +4658,7 @@ select:focus,
   gap: 0.4rem;
   justify-items: center;
   border: 1px solid var(--border-color);
-  background: var(--bg-hover);
+  background: transparent;
   color: var(--text-muted);
   border-radius: var(--radius-lg);
   padding: 0.55rem 0.4rem 0.5rem;
@@ -4659,7 +4667,7 @@ select:focus,
 .theme-card.active {
   border-color: var(--accent);
   color: var(--text);
-  background: var(--bg-elevated);
+  background: var(--bg-hover);
 }
 .theme-card-stage {
   display: flex;
@@ -4762,6 +4770,12 @@ label.field {
   display: grid;
   gap: 0.28rem;
   margin-top: 0.7rem;
+/* Ticks and sliders are graphite wherever they are, not the system's blue. */
+body { accent-color: var(--accent); }
+/* The browser insets these by a few pixels, which puts them off the text above and the switches beside them. */
+:where(input[type="checkbox"], input[type="radio"]) { margin-left: 0; }
+:where(input[type="range"]) { margin-inline: 0; }
+.appearance-editor-head p.muted { margin-top: 0.25rem; font-size: var(--text-xs); line-height: 1.45; }
   font-size: var(--text-xs);
   color: var(--text-faint);
 }
@@ -4793,8 +4807,9 @@ label.field input {
   width: 100%;
   height: 100%;
   border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--text) 18%, transparent);
-  border: 1px solid var(--border-color);
+  /* Off is an empty track; only a switch that is on is filled in. */
+  background: transparent;
+  border: 1px solid var(--text-faint);
   transition: background var(--motion-fast) var(--ease-in-out), border-color var(--motion-fast) var(--ease-in-out);
 }
 .switch span::after {
@@ -4805,7 +4820,7 @@ label.field input {
   width: 0.92rem;
   height: 0.92rem;
   border-radius: var(--radius-full);
-  background: var(--text);
+  background: var(--text-faint);
   transition: transform var(--motion-fast) var(--ease-in-out), background var(--motion-fast) var(--ease-in-out);
 }
 .switch input:checked + span {
@@ -5453,7 +5468,7 @@ label.field input {
   background: var(--bg-elevated);
   border: 1px solid var(--border-color);
   width: 100%;
-  border-radius: var(--radius-full);
+  border-radius: var(--control-radius);
   min-height: 2.35rem;
   padding: 0.3rem 0.65rem;
   gap: 0.625rem;
@@ -5500,7 +5515,7 @@ label.field input {
 
 .skills-search-bar:focus-within { outline: var(--focus-ring); }
 .skills-tabs { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
-.skills-tabs [role="tablist"] { display: flex; flex-wrap: wrap; border: 1px solid var(--border-color); border-radius: var(--radius-full); padding: 0.125rem; }
+.skills-tabs [role="tablist"] { display: flex; flex-wrap: wrap; border: 1px solid var(--border-color); border-radius: var(--control-radius); padding: 0.125rem; }
 
 .skills-tab-action {
   display: inline-flex;
@@ -5521,8 +5536,8 @@ label.field input {
 }
 
 .skills-tab {
-  background: transparent; border: none; color: var(--text-muted); border-radius: var(--radius-full);
-  font-size: var(--text-ui); font-weight: 500; padding: 0.4rem 0.75rem;
+  background: transparent; border: none; color: var(--text-muted); border-radius: var(--radius-sm);
+  font-size: var(--text-ui); font-weight: 500; padding: 0.3rem 0.7rem;
   display: flex; align-items: center; gap: 0.375rem;
 }
 .skills-tab:hover { color: var(--text); }
@@ -6271,7 +6286,7 @@ body:has(> #root .palette-backdrop > [role="alertdialog"]) > :is(.header-popover
    buttons and lists all start and end on it. Only a box reaches past it, by
    the width of its own padding and border. */
 .settings-body { --settings-edge: calc(1rem + 1px); --settings-field: 12rem; }
-.settings-body > :is(.settings-crumbbar, .save-to) { padding-inline: var(--settings-edge); }
+.settings-body > :is(.settings-crumbbar, .save-to, .project-page-header) { padding-inline: var(--settings-edge); }
 .settings-body .card {
   margin: 0 0 2rem;
   padding: 0 var(--settings-edge);
@@ -6299,6 +6314,7 @@ body:has(> #root .palette-backdrop > [role="alertdialog"]) > :is(.header-popover
 }
 .settings-body .card > :is(.setting, .settings-advanced):not(:is(.setting, .settings-advanced) + *) {
   border-top-width: 1px;
+.settings-body .card > .row p.muted { margin: 0.25rem 0 0; max-width: 36rem; font-size: var(--text-xs); line-height: 1.45; }
   border-top-left-radius: var(--radius-lg);
   border-top-right-radius: var(--radius-lg);
 }
@@ -6987,13 +7003,15 @@ button.shortcut-keys:disabled kbd { background: transparent; box-shadow: none; c
 button.shortcut-keys.capturing {
   border-color: var(--accent);
 }
-.shortcut-capturing {
+.shortcut-capturing, .shortcut-unbound {
   font-size: var(--text-2xs);
   color: var(--accent);
 }
 .usage-report-status, .usage-report-error {
+/* The caps, not the button around them, end where the other controls do. */
+.setting-control > button.shortcut-keys { margin-right: calc(-0.3rem - 1px); }
   margin: 0;
-  padding: 0 1rem .65rem;
+  padding: .25rem 0 .65rem;
   font-size: var(--text-xs);
   line-height: 1.45;
 }
@@ -7005,6 +7023,7 @@ button.shortcut-keys.capturing {
   font-variant-numeric: tabular-nums;
 }
 .usage-report-status:empty { display: none; }
+.shortcut-unbound { color: var(--text-faint); }
 .usage-report-status span { margin-inline-start: auto; }
 .usage-report-error { color: var(--red); }
 .settings-keybind-error {
@@ -7049,7 +7068,26 @@ button.shortcut-keys.capturing {
 }
 .usage-range {
   display: inline-flex;
-  gap: 0.25rem;
+  padding: 0.125rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--text) 3%, transparent);
+}
+.usage-range button {
+  height: calc(var(--control-h-sm) - 0.375rem);
+  padding: 0 0.6rem;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+.usage-range button:hover { color: var(--text); }
+.usage-range button[aria-pressed="true"] {
+  background: var(--surface-1);
+  color: var(--text);
+  box-shadow: 0 0 0 1px var(--border-color);
 }
 .usage-source {
   font-size: var(--text-2xs);
@@ -7065,12 +7103,14 @@ button.shortcut-keys.capturing {
   gap: 1.5rem;
   margin-top: 1rem;
 }
+.usage-range button:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
 .usage-tiles {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
   gap: 0.75rem;
 }
 .usage-tile {
+.usage-page .card > p:last-child, .usage-page .usage-body > p:last-child { margin-bottom: 0; }
   display: grid;
   align-content: start;
   gap: 0.15rem;
@@ -7400,6 +7440,7 @@ button.shortcut-keys.capturing {
 }
 /*
  * A table that is wider than its column scrolls inside itself.
+  align-content: start;
  *
  * The process table has a first column reserved at 12rem plus five more, and
  * on a narrow window it was wider than the settings page — so instead of
@@ -7668,7 +7709,8 @@ button.shortcut-keys.capturing {
   white-space: nowrap;
 }
 .harness-catalog-row b { font-size: var(--text-ui); font-weight: 550; }
-.harness-catalog-row small { color: var(--text-muted); font-size: var(--text-2xs); }
+/* The state takes a second line in a narrow window; only a name is cut. */
+.harness-catalog-row small { white-space: normal; color: var(--text-muted); font-size: var(--text-2xs); }
 .harness-catalog-indicators { display: flex; justify-content: flex-end; align-items: center; gap: .3rem; }
 .harness-catalog-row i { width: 0.375rem; height: 0.375rem; }
 .harness-show-all {
@@ -7713,7 +7755,12 @@ button.shortcut-keys.capturing {
 .harness-doctor {
   margin-top: 0.75rem;
   border: 1px solid var(--border-color);
+/* As large as a drawn mark, so every agent's name starts on the same line. */
+.harness-identity > .agent-glyph { width: 24px; height: 24px; margin-top: 0; font-size: var(--text-2xs); }
+/* Why an agent cannot run is read here in full. */
+.harness-identity > div > .faint { white-space: normal; line-height: 1.45; }
   border-radius: var(--radius-md);
+.harness-identity .mono { color: var(--text-muted); }
   padding: 0.55rem;
   background: var(--surface-0);
 }
@@ -7761,7 +7808,8 @@ button.shortcut-keys.capturing {
 .harness-session-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .harness-launch { margin-top: 0.5rem; color: var(--text-muted); font-size: var(--text-xs); }
 .harness-launch > summary { cursor: pointer; }
-.harness-launch-note { margin: 0.4rem 0 0; }
+.harness-launch-note { margin-block: 0.25rem 0.5rem; }
+.harness-launch > .setting { border-top: 1px solid var(--border-color); padding-top: 0.75rem; }
 .harness-launch :is(input, textarea) { width: 100%; min-width: 0; }
 .harness-empty {
   display: grid;
@@ -9149,7 +9197,8 @@ details[open] > summary > .pr-disclosure-caret { transform: none; }
 
 /* Secondary detail stays one disclosure away from the task. */
 .capability-details { color: var(--text-muted); font-size: var(--text-xs); margin: .55rem 0; min-width: 0; }
-.capability-details summary { cursor: pointer; padding: .35rem .25rem; }
+.capability-details > summary { cursor: pointer; padding: .35rem 0; }
+.capability-details .advanced > :is(p, dl) { margin-top: 0; }
 .capability-details dl { margin: .4rem 0; padding: .5rem .75rem; border: 1px solid var(--border-color); border-radius: var(--radius-md); }
 .capability-details dl > div + div { border-top: 1px solid var(--border-color); margin-top: .5rem; padding-top: .5rem; }
 .capability-details dt { display: flex; justify-content: space-between; gap: .75rem; color: var(--text); font-weight: 500; }
@@ -9157,7 +9206,7 @@ details[open] > summary > .pr-disclosure-caret { transform: none; }
 .capability-details dd { margin: .3rem 0 0; line-height: 1.5; }
 .menu-select-trigger[aria-disabled="true"] { color: var(--text-faint); cursor: help; }
 .run-summary-lead { flex-wrap: wrap; }
-.performance-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.performance-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 0.6rem; }
 .performance-diagnostics { overflow-x: auto; }
 .performance-diagnostics table { width: 100%; font-size: var(--text-ui); border-collapse: collapse; }
 .performance-diagnostics th, .performance-diagnostics td { text-align: right; padding: .5rem; border-bottom: 1px solid var(--border-color); white-space: nowrap; }
@@ -9967,6 +10016,8 @@ details[open] > summary > .pr-disclosure-caret { transform: none; }
   min-width: 0;
   max-width: 100%;
   height: var(--control-h-sm);
+/* They take the place of the counts, which would otherwise hold back from the edge for buttons nobody sees. */
+.change-row:is(:hover, :focus-within):has(.change-row-actions) :is(.change-row-stat, .meta) { opacity: 0; }
   padding: 0 0.4rem;
   margin-left: -0.4rem;
   border: 0;
@@ -10019,8 +10070,6 @@ details[open] > summary > .pr-disclosure-caret { transform: none; }
 /* A popover that takes focus itself (nothing focusable inside) is not a control; no ring around the whole panel. */
 .header-popover:focus,
 .header-popover:focus-visible { outline: none; }
-/* They take the place of the counts, which would otherwise hold back from the edge for buttons nobody sees. */
-.change-row:is(:hover, :focus-within):has(.change-row-actions) :is(.change-row-stat, .meta) { opacity: 0; }
 
 /* ⌘/ — every shortcut on one sheet. */
 .shortcuts-sheet { width: min(34rem, calc(100vw - 2rem)); max-height: min(40rem, calc(100vh - 6rem)); display: flex; flex-direction: column; }

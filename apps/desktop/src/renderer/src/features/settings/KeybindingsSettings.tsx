@@ -398,7 +398,7 @@ function ShortcutRow({ row, desktop, mac, notes, recording, holder, name, onReco
               </span>
             ))
           ) : (
-            <span className="shortcut-capturing">Not bound</span>
+            <span className="shortcut-unbound">Not bound</span>
           )}
         </button>
       </div>

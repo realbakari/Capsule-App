@@ -73,7 +73,7 @@
 .presence-indicator:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
 @media (max-width: 760px) { .presence-indicator > span { display: none; } }
 
-.share-settings { margin-top: 0.75rem; }
+.share-settings { margin-top: 0.75rem; font-size: var(--text-xs); }
 .share-settings-label { padding-left: 0 !important; margin-top: 0.75rem; }
 .share-settings-list { margin: 0; padding: 0; list-style: none; }
 .share-settings-list li { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-top: 6px; }

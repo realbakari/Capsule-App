@@ -212,7 +212,7 @@ export function RemoteAccessSettings({
           confirm={setConfirm}
         />
       ) : <p className="faint">Turn on remote access above to pair a device. Turning it off signs every device out.</p>}
-      <div className="remote-connections"><ShareSettings /></div>
+      <ShareSettings reachable={Boolean(status?.url)} />
     </div>
     <TerminalCommand on={settings.terminalCommand} change={(terminalCommand) => patch({ terminalCommand })} />
     </>

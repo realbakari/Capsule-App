@@ -52,13 +52,6 @@
 .plugin-details > summary {
   font-size: var(--text-xs);
 }
-.plugin-details > :not(summary) {
-  margin-left: 0.75rem;
-  margin-right: 0.75rem;
-}
-.plugin-details > :last-child {
-  margin-bottom: 0.75rem;
-}
 .commands-card-actions button.plugin-uninstall {
   color: var(--red);
 }

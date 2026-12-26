@@ -109,6 +109,13 @@ Colours, type, corners, control heights, layers and motion all come from
 - `hunk-place.ts` words a hunk's heading (**Lines 20–22**, then the function Git
   found). Git's own `@@` line is only its tooltip. A hunk at the top of a file has
   no heading unless it has controls, and a file's `+0` or `−0` is left out.
+- A switch that is off is an outline with a quiet knob. A blocked icon button
+  fades, and its tooltip gives the reason.
+- **What a fold opens on stays inside its box.** `.advanced > :not(summary)` gives every
+  child the summary's own inset and the last one a bottom margin. A log that runs edge
+  to edge opts out by name. Check a new fold open, not only closed.
+- A checkbox, radio or slider has no outer margin of its own, so it lines up with the
+  text above it. The chosen one in a group is the filled one, in both themes.
 - Row actions that wait for the pointer take the place of the row's counts. They hold
   no empty space while hidden.
 - `.file-diff` uses `overflow: clip`, because `hidden` stops its header from
@@ -755,6 +762,8 @@ Installed agents are the first section of Settings, Agents
 `openAgents()` opens that section. Installing and signing in are covered in
 [harness.md](./harness.md#installing-and-signing-in-agents).
 
+- Capabilities with the same answer for the same reason share one row in an agent's
+  Advanced section.
 - **First run needs only a folder.** A missing agent never blocks it. It appears on
   the desktop when there are no projects and `firstRunDone` is unset.
 - It saves `defaultAgentId`. Otherwise the next start could fall back to an agent that

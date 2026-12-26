@@ -336,7 +336,8 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
     "muse", "Muse Code", "Meta's coding agent.",
     ["muse"], "Install Muse Code, sign in in a terminal, and use a build that supports `muse serve`.",
     "https://dev.meta.ai/docs/muse-code", undefined,
-    { featured: true, nativeCommand: { protocol: "msp", command: "muse", args: ["serve"] } },
+    { featured: true, nativeCommand: { protocol: "msp", command: "muse", args: ["serve"] },
+      directInstallHint: "Install Muse Code, then sign in from a terminal. Capsule needs a build that has muse serve." },
   ),
   preset(
     "copilot",
