@@ -144,7 +144,9 @@ the top. **Details** shows this conversation's details: where it runs, its
 branch, what changed, how full its context is once the agent reports it, and what
 is running. A dot on it means Capsule could not read the folder's Git status; the
 reason is in the details. Press the changed-line counts there to open **Review**.
-**Keep computer awake** is in Settings.
+While an agent works, and for a minute after, Capsule keeps your computer from
+sleeping; the display can still turn off. **Keep computer awake** in Settings
+turns that off.
 
 ## Organize conversations
 

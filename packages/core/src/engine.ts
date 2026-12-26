@@ -5786,7 +5786,8 @@ export class CapsuleEngine {
         const result = migrateDatabaseSettings({
           paths: this.config.paths,
           stored: this.repos.getSetting("settings"),
-          defaults: this.config.defaults,
+          // Off was the default while these were stored, so a stored "off" is nobody's choice.
+          defaults: { ...this.config.defaults, keepAwakeWhileRunning: false },
           record: {
             read: () => this.repos.getSetting(CONFIG_MIGRATED_SETTING),
             write: (at) => this.repos.setSetting(CONFIG_MIGRATED_SETTING, at),

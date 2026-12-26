@@ -1,8 +1,8 @@
 import { EventEmitter } from "node:events";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FirstShow } from "./first-show";
 import { GatewayWake } from "./gateway-wake";
-import { agentsAtWork } from "./keep-awake";
+import { agentsAtWork, AWAKE_GRACE_MS, AwakeHold } from "./keep-awake";
 import { openLocation } from "./open-path";
 import { busyTerminals, confirmQuit, liveTurns, terminalsPrompt } from "./quit-prompt";
 import { RendererRecovery } from "./renderer-recovery";
@@ -77,6 +77,45 @@ it("keeps the computer awake for a turn or a starting agent, not a connected idl
   for (const harnessState of ["waiting", "running", "closed", undefined]) expect(agentsAtWork(done, [{ harnessState }])).toBe(false);
   expect(agentsAtWork(done, [{ harnessState: "spawning" }])).toBe(true);
   for (const status of ["running", "waiting", "approval_required"]) expect(agentsAtWork([{ status }], [])).toBe(true);
+  // What an agent left running after its reply is work too.
+  expect(agentsAtWork(done, [{ harnessState: "waiting" }], true)).toBe(true);
+});
+
+describe("holding sleep off", () => {
+  function hold() {
+    const calls: string[] = [];
+    let next = 0;
+    return { calls, awake: new AwakeHold({ start: () => { calls.push(`start ${++next}`); return next; }, stop: (id) => { calls.push(`stop ${id}`); } }) };
+  }
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("holds through a short gap between turns, and lets go a minute after the last", () => {
+    const { calls, awake } = hold();
+    awake.update(true, true);
+    awake.update(true, false);
+    vi.advanceTimersByTime(AWAKE_GRACE_MS - 1);
+    awake.update(true, true);
+    vi.advanceTimersByTime(AWAKE_GRACE_MS * 2);
+    expect(calls).toEqual(["start 1"]);
+    awake.update(true, false);
+    vi.advanceTimersByTime(AWAKE_GRACE_MS / 2);
+    awake.update(true, false);
+    vi.advanceTimersByTime(AWAKE_GRACE_MS / 2);
+    expect(calls).toEqual(["start 1", "stop 1"]);
+  });
+
+  it("lets go at once when turned off or quitting, and never starts for nothing", () => {
+    const { calls, awake } = hold();
+    awake.update(true, false);
+    awake.update(false, true);
+    awake.release();
+    expect(calls).toEqual([]);
+    awake.update(true, true);
+    awake.update(false, true);
+    vi.advanceTimersByTime(AWAKE_GRACE_MS);
+    expect(calls).toEqual(["start 1", "stop 1"]);
+  });
 });
 
 describe("waking the computer", () => {

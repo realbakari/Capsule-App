@@ -938,7 +938,8 @@ machine: Review, Browser, Simulator (a Mac desktop only), Files, Side chat (once
 the conversation has a message), Agents and
 Compare (a comparison thread only). The browser and simulator, which draw their
 own header controls, show it as an icon. Keep computer awake lives in Settings
-only. The empty panel lists only what `applies`: `Surface.inList` is either
+only, on by default; `AwakeHold` lets go a minute after the last work ends, and at
+once when turned off or quitting. The empty panel lists only what `applies`: `Surface.inList` is either
 always or a predicate over `SurfaceState`. **Review** leaves the list for a
 folder known not to be a repository. **Simulator** joins it when the folder looks
 like an app it can run (`looksLikeMobileApp` over the top-level names Files

@@ -336,7 +336,7 @@ export function DesktopCard({ settings, onPatch }: SectionProps) {
       <SettingRow label="Menu bar" setting="showMenuBarExtra" hint="Show Capsule in the menu bar, with approvals and running turns.">
         <Switch checked={settings.showMenuBarExtra} label="Menu bar" onChange={(showMenuBarExtra) => onPatch({ showMenuBarExtra })} />
       </SettingRow>
-      <SettingRow label="Keep computer awake" setting="keepAwakeWhileRunning" hint="Stop the computer from sleeping while an agent works. The display can still turn off.">
+      <SettingRow label="Keep computer awake" setting="keepAwakeWhileRunning" hint="Stop the computer from sleeping while an agent works, and for a minute after. The display can still turn off.">
         <Switch checked={settings.keepAwakeWhileRunning} label="Keep computer awake" onChange={(keepAwakeWhileRunning) => onPatch({ keepAwakeWhileRunning })} />
       </SettingRow>
       <SettingRow label="Download updates automatically" setting="autoDownloadUpdates" hint="Capsule restarts to install only when you ask, after running work finishes.">

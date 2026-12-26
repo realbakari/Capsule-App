@@ -79,7 +79,7 @@ import { APP_SCHEME, readAppLink, revealOnActivate, WindowCommands } from "./win
 import { EventFanout } from "./event-fanout";
 import { FirstShow } from "./first-show";
 import { GatewayWake } from "./gateway-wake";
-import { agentsAtWork } from "./keep-awake";
+import { agentsAtWork, AwakeHold } from "./keep-awake";
 import { openLocation } from "./open-path";
 import { busyTerminals, confirmQuit, liveTurns, terminalsPrompt } from "./quit-prompt";
 import { RendererRecovery } from "./renderer-recovery";
@@ -194,7 +194,6 @@ let analytics: ProductAnalytics | undefined;
  * cold start. They wait for it instead.
  */
 let engineStarted: Promise<void> | undefined;
-let awakeBlocker: number | undefined;
 
 /*
  * A run from the build folder has no package.json beside its entry, so
@@ -1242,14 +1241,13 @@ function desktopHasWork(): boolean {
   return engine && !shutdown.started ? agentsAtWork(engine.listActiveRuns(), engine.listSessions(), engine.hasBackgroundTasks()) : false;
 }
 
+const awake = new AwakeHold({
+  start: () => powerSaveBlocker.start("prevent-app-suspension"),
+  stop: (id) => { powerSaveBlocker.stop(id); },
+});
+
 function applyKeepAwake(settings?: CapsuleSettings): void {
-  const enabled = Boolean(settings?.keepAwakeWhileRunning && desktopHasWork());
-  if (enabled && awakeBlocker == null) {
-    awakeBlocker = powerSaveBlocker.start("prevent-app-suspension");
-  } else if (!enabled && awakeBlocker != null) {
-    powerSaveBlocker.stop(awakeBlocker);
-    awakeBlocker = undefined;
-  }
+  awake.update(Boolean(settings?.keepAwakeWhileRunning), desktopHasWork());
 }
 
 function applyMenuBar(settings?: CapsuleSettings): void {
@@ -3106,7 +3104,7 @@ const shutdown = new Shutdown(async () => {
   waitingChanged.cancel();
   installOnceQuiet.cancel();
   analytics?.stop();
-  applyKeepAwake(undefined);
+  awake.release();
   if (sampleTimer) clearInterval(sampleTimer);
   clearTimeout(updateTimer);
   stopAllTerminals();

@@ -142,7 +142,7 @@ export const DEFAULT_CAPSULE_SETTINGS: CapsuleSettings = {
   notificationSound: true,
   inAppNotifications: true,
   showMenuBarExtra: true,
-  keepAwakeWhileRunning: false,
+  keepAwakeWhileRunning: true,
   autoDownloadUpdates: true,
   autoClassifySessions: true,
   agentSimulatorAccess: true,
