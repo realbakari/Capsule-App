@@ -2,9 +2,9 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { DEFAULT_CAPSULE_SETTINGS, type SessionGoal } from "@capsule/shared";
 import { Composer } from "../features/conversation/Composer";
+import { settle } from "./control-harness";
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(`Goal: ${message}`); }
-const settle = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
 
 /** The goal over the message field: what it says in each state, and what can be done from it. */
 export async function runGoalRegressions(host: HTMLElement, base: Record<string, unknown>) {

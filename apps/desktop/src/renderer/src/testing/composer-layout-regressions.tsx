@@ -3,13 +3,10 @@ import { Composer } from "../features/conversation/Composer";
 import { appearanceCssVars, DEFAULT_DARK_PALETTE, DEFAULT_LIGHT_PALETTE, PRESET_HARNESSES } from "@capsule/shared";
 import { openComposerControl } from "../lib/composer-controls";
 import { isMac } from "../lib/keybindings";
+import { settle, until } from "./control-harness";
 
 function assert(value: unknown, message: string): asserts value {
   if (!value) throw new Error(message);
-}
-
-async function settle() {
-  await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
 }
 
 /** Exercise the actual dock, including container queries and scaled text. */
@@ -196,7 +193,7 @@ export async function runModelPickerRegressions(host: HTMLElement, base: Record<
     assert(JSON.stringify(writes[0]) === JSON.stringify(["picker-thread", "reasoning_effort", "low"]), "Effort row did not write the reported option");
     key(picker()!, isMac() ? { key: "2", metaKey: true } : { key: "2", ctrlKey: true }); await settle();
     assert(options.includes("model=model-two") && !picker(), "⌘2 did not pick the second model and close");
-    assert(document.activeElement === trigger(), "Jump key lost the trigger focus");
+    await until(() => document.activeElement === trigger(), "Jump key lost the trigger focus");
 
     /* One Permissions control, in the row under the composer, once the conversation has started as before it. */
     const permissionControls = () => Array.from(document.querySelectorAll<HTMLButtonElement>('[data-setting="Permissions"]'));
@@ -208,7 +205,7 @@ export async function runModelPickerRegressions(host: HTMLElement, base: Record<
     const segments = Array.from(pop.querySelectorAll<HTMLButtonElement>('[aria-label="Approvals"] [role="radio"]'));
     assert(segments.map((item) => item.getAttribute("aria-label")).join("|") === "Ask|Auto|Full" && segments.every((item) => item.querySelector("svg") && !item.textContent), "Approvals are not an icon-only toggle");
     const shownLabel = () => pop.querySelector(".permissions-shown [data-shown] span")?.textContent;
-    assert(document.activeElement === segments[1] && shownLabel() === "Auto", "Permissions popover does not focus and describe the current mode");
+    await until(() => document.activeElement === segments[1] && shownLabel() === "Auto", "Permissions popover does not focus and describe the current mode");
     assert(segments.every((item) => item.title === item.getAttribute("aria-label")), "Segments are not titled with their mode");
     for (const item of segments) {
       const icon = item.querySelector("svg")!.getBoundingClientRect(), box = item.getBoundingClientRect();
@@ -225,7 +222,7 @@ export async function runModelPickerRegressions(host: HTMLElement, base: Record<
     }
     assert(shownLabel() === "Auto", "Leaving the toggle did not return to the selected mode");
     key(segments[1]!, { key: "ArrowRight" }); await settle();
-    assert(document.activeElement === segments[2] && shownLabel() === "Full", "Arrow keys do not move along the toggle and preview the mode");
+    await until(() => document.activeElement === segments[2] && shownLabel() === "Full", "Arrow keys do not move along the toggle and preview the mode");
     segments[2]!.click(); await settle();
     assert(approvals[0] === "approve-all" && !document.querySelector(".permissions-pop") && document.activeElement === permissions, "Picking a mode did not save it, close the popover and keep focus");
     permissions.click(); await settle();
@@ -237,7 +234,7 @@ export async function runModelPickerRegressions(host: HTMLElement, base: Record<
     assert(!picker() && document.activeElement === trigger(), "Escape did not close the picker back to its trigger");
 
     assert(!openComposerControl("effort"), "⇧⌘E refused to open effort"); await settle(); await settle();
-    assert(document.activeElement === effort("High"), "⇧⌘E did not land on the current effort level");
+    await until(() => document.activeElement === effort("High"), "⇧⌘E did not land on the current effort level");
     key(document.activeElement!, { key: "ArrowLeft" });
     assert(document.activeElement?.closest(".agent-model-row") === picker()!.querySelector(".agent-model-row"), "Left from Reasoning did not return to the current model");
     key(picker()!, { key: "Escape" }); await settle();

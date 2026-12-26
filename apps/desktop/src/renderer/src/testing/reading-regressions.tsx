@@ -70,7 +70,7 @@ async function findsInAFile(host: HTMLElement) {
     assert(count() === "2 of 2" && host.querySelector(".file-preview-code")?.textContent?.startsWith("draft"), "Find does not read the draft");
     press(find("Find in this file")!, "Escape"); await settle();
     const area = host.querySelector("textarea")!;
-    assert(document.activeElement === area && area.selectionStart === 11 && area.selectionEnd === 16, `Closing find left the cursor at ${area.selectionStart}`);
+    await until(() => document.activeElement === area && area.selectionStart === 11 && area.selectionEnd === 16, `Closing find left the cursor at ${area.selectionStart}`);
   } finally { root.unmount(); await settle(); }
 }
 

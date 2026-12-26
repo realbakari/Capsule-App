@@ -7,16 +7,9 @@ import { SideChatWatch } from "../features/side-chat/use-side-chat";
 import { Toasts } from "../features/toasts/Toasts";
 import { sideChatsFor } from "../lib/side-chats";
 import { ToastProvider } from "../lib/toasts";
+import { settle, until } from "./control-harness";
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(`Side chat: ${message}`); }
-async function until(check: () => unknown, detail: string) {
-  const deadline = performance.now() + 4000;
-  while (!check()) {
-    if (performance.now() > deadline) throw new Error(`Side chat timed out: ${detail}\n${document.body.textContent?.slice(0, 600)}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
-const settle = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
 function fill(element: HTMLTextAreaElement, value: string) {
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(element, value);
   element.dispatchEvent(new Event("input", { bubbles: true }));

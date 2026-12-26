@@ -2,9 +2,9 @@ import { createRoot } from "react-dom/client";
 import type { KeybindingEdit } from "@capsule/shared";
 import { KeybindingsSettings } from "../features/settings/KeybindingsSettings";
 import { effectiveKeymap, shortcutLabel } from "../lib/keybindings";
+import { settle } from "./control-harness";
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function settle() { await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))); }
 
 /* Settings → Shortcuts: grouped boxes, recording asks before taking another command's keys, and refuses the menu's. */
 export async function runKeybindingsRegressions(host: HTMLElement, base: Record<string, unknown>) {

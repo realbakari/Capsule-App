@@ -3,15 +3,12 @@ import { createRoot } from "react-dom/client";
 import type { DictationOutcome } from "@capsule/shared";
 import { Composer } from "../features/conversation/Composer";
 import { TOGGLE_DICTATION_EVENT } from "../lib/dictation";
+import { settle, until } from "./control-harness";
 
 function assert(value: unknown, message: string): asserts value {
   if (!value) throw new Error(message);
 }
 
-async function until(check: () => unknown, message: string) {
-  for (let i = 0; i < 100; i++) { if (check()) return; await new Promise((resolve) => setTimeout(resolve, 10)); }
-  throw new Error(message);
-}
 
 function Fixture({ base, api }: { base: Record<string, unknown>; api: Record<string, unknown> }) {
   const [draft, setDraft] = useState("Fix the bug");
@@ -92,6 +89,7 @@ export async function runDictationRegressions(host: HTMLElement, base: Record<st
     for (const [variant, expected] of [[{ isDesktop: false }, "runs on the Mac"], [{ isDesktop: true, platform: "win32" }, "unavailable"]] as const) {
       root.render(<Fixture key={expected} base={base} api={{ ...api, ...variant, startDictation: () => { throw new Error("must not start"); } }} />);
       await until(() => host.querySelector<HTMLButtonElement>(".dictation-btn")?.title.includes(expected), `${expected}: button is unexplained`);
+      await settle();
       const button = host.querySelector<HTMLButtonElement>(".dictation-btn")!;
       assert(!button.disabled, `${expected}: button is dead`);
       button.click();

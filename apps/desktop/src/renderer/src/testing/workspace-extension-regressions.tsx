@@ -7,15 +7,9 @@ import { Composer } from "../features/conversation/Composer";
 import { Inspector } from "../features/shell/Inspector";
 import { replaceTyped } from "../lib/draft-delivery";
 import { INSERT_COMMAND_EVENT } from "../lib/keybindings";
+import { until } from "./control-harness";
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function until(check: () => unknown) {
-  const deadline = Date.now() + 3000;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error(`Extension regression did not settle: ${check}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
 function button(text: string) { return Array.from(document.querySelectorAll("button")).find((item) => item.textContent?.trim() === text)!; }
 function changeSelect(selector: string, value: string) {
   const select = document.querySelector<HTMLSelectElement>(selector)!;

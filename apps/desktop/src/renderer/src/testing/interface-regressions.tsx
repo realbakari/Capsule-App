@@ -7,16 +7,9 @@ import { Sidebar } from "../features/shell/Sidebar";
 import { ToastProvider, useToasts, type Toast } from "../lib/toasts";
 import type { UpdateCheck } from "@capsule/shared";
 import { CopyButton } from "../features/conversation/CopyButton";
+import { settle, until } from "./control-harness";
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function until(check: () => unknown) {
-  const end = performance.now() + 3000;
-  while (!check()) {
-    if (performance.now() > end) throw new Error(`Interface did not settle: ${check.toString()}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
-const settle = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
 function fill(selector: string, value: string) {
   const input = document.querySelector<HTMLInputElement>(selector)!;
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);

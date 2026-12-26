@@ -3,15 +3,9 @@ import { DEFAULT_CAPSULE_SETTINGS, type ApprovalRequest, type Run, type Session 
 import { BackgroundActivity } from "../features/triage/BackgroundActivity";
 import { Toasts } from "../features/toasts/Toasts";
 import { ToastProvider } from "../lib/toasts";
+import { until } from "./control-harness";
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function until(check: () => unknown, detail: string) {
-  const deadline = performance.now() + 3000;
-  while (!check()) {
-    if (performance.now() > deadline) throw new Error(`Notice regression timed out: ${detail}\n${document.querySelector(".toast-stack")?.textContent ?? "no toast stack"}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
 
 /** A run first seen already settled is news only if it settled after the window opened. */
 const later = () => new Date(Date.now() + 1000).toISOString();

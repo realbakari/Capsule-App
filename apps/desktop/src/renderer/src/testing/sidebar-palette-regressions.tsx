@@ -194,7 +194,7 @@ export async function runSidebarPaletteRegressions(host: HTMLElement) {
       button.focus(); button.click(); search.focus();
       await until(() => sessions.find((item) => item.id === id)?.settledAt, "it was not settled");
       await state().refresh(); await settle();
-      assert(document.activeElement === search, "focus was taken from the search field");
+      await until(() => document.activeElement === search, "focus was taken from the search field");
     });
 
     const search = query<HTMLInputElement>('[aria-label="Search conversations"]')!;

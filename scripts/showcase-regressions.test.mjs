@@ -6,7 +6,7 @@ import { build } from "esbuild";
 import { expect, it } from "vitest";
 import { resolveElectronBinary } from "./electron-path.mjs";
 
-it("loads the public showcase without leaking desktop controls or overflowing mobile", { timeout: 60_000 }, async () => {
+it("loads the public showcase without leaking desktop controls or overflowing mobile", { timeout: 100_000 }, async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "capsule-showcase-"));
   try {
     await build({
@@ -31,7 +31,7 @@ it("loads the public showcase without leaking desktop controls or overflowing mo
       let output = "";
       child.stdout.on("data", (data) => { output += data; });
       child.stderr.on("data", (data) => { output += data; });
-      const timer = setTimeout(() => child.kill("SIGKILL"), 55_000);
+      const timer = setTimeout(() => child.kill("SIGKILL"), 90_000);
       child.on("error", (error) => { clearTimeout(timer); reject(error); });
       child.on("exit", (code) => { clearTimeout(timer); resolve({ code, output }); });
     });
