@@ -10,16 +10,9 @@ import { useModalFocus } from "../lib/modal-focus";
 import { SIDEBAR_GROUPING_KEY } from "../lib/sidebar";
 import { ToastProvider, useToasts } from "../lib/toasts";
 import { WorkspaceProvider, useWorkspace } from "../lib/workspace.js";
+import { settle, until } from "./control-harness";
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-const settle = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-async function until(check: () => unknown, detail: string) {
-  const deadline = performance.now() + 4000;
-  while (!check()) {
-    if (performance.now() > deadline) throw new Error(`Shell recovery timed out: ${detail}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
 const press = (target: EventTarget, key: string) => target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
 const rows = (id: string) => Array.from(document.querySelectorAll<HTMLElement>(`[data-thread-id="${id}"]`));
 
@@ -217,7 +210,7 @@ async function sidebar(host: HTMLElement, base: Record<string, unknown>, failure
         rows("tagged")[1]!.focus(); press(rows("tagged")[1]!, "F2"); await settle();
         assert(document.querySelectorAll('input[aria-label="Conversation title"]').length === 1, "a rename opened in both tags");
         press(document.activeElement!, "Escape"); await settle(); await settle();
-        assert(document.activeElement === rows("tagged")[1], "the rename did not give focus back to its own row");
+        await until(() => document.activeElement === rows("tagged")[1], "the rename did not give focus back to its own row");
       } finally { root.unmount(); }
     }],
     ["Recent while searching", async () => {
@@ -325,7 +318,7 @@ async function layers(host: HTMLElement, failures: string[]) {
         if (!menu()) await openMenu();
         assert(menu(), "the menu closed before Escape was pressed");
         press(document.activeElement!, "Escape"); await settle();
-        assert(document.activeElement === opener, "Escape in a menu did not return focus to what opened it");
+        await until(() => document.activeElement === opener, "Escape in a menu did not return focus to what opened it");
       }],
       ["Escape in a dropdown", async () => {
         await openMenu();
@@ -338,7 +331,7 @@ async function layers(host: HTMLElement, failures: string[]) {
         assert(closes === 0 && document.getElementById("shell-dialog"), "Escape in the dropdown closed the dialog too");
         press(document.activeElement!, "Escape"); await settle();
         assert((closes as number) === 1, "a second Escape did not close the dialog");
-        assert(document.activeElement === opener, "a dialog opened from a menu did not return focus to the menu's opener");
+        await until(() => document.activeElement === opener, "a dialog opened from a menu did not return focus to the menu's opener");
       }],
     ], failures);
   } finally { root.unmount(); }

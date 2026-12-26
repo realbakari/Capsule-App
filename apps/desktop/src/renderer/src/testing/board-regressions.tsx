@@ -1,16 +1,9 @@
 import { createRoot } from "react-dom/client";
 import type { Run, Session } from "@capsule/shared";
 import { BoardView } from "../features/board/BoardView";
+import { settle, until } from "./control-harness";
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function settle() { await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))); }
-async function until(check: () => unknown) {
-  const deadline = Date.now() + 4000;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error(`Timed out: ${check.toString()}\n${document.body.textContent}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
 
 const at = "2026-11-01T00:00:00Z";
 const thread = (id: string, title: string, extra: Partial<Session> = {}): Session => ({
@@ -96,7 +89,7 @@ export async function runBoardRegressions(host: HTMLElement, base: Record<string
     assert(cardNode("a").getAttribute("role") === "group" && !host.querySelector('[role="button"] button'), "A card is a button with buttons inside it");
     opener("a").focus();
     opener("a").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); await settle();
-    assert(document.activeElement === opener("b"), "Arrow right did not move to the next column");
+    await until(() => document.activeElement === opener("b"), "Arrow right did not move to the next column");
     opener("b").click(); await settle();
     assert(views.join(" ") === "open:b chat", `The title opened ${views.join(" ")}`);
     cardNode("c").click(); await settle();
@@ -107,7 +100,7 @@ export async function runBoardRegressions(host: HTMLElement, base: Record<string
     const scopes = Array.from(host.querySelectorAll<HTMLButtonElement>('.board-scope [role="radio"]'));
     assert(scopes.map((node) => node.tabIndex).join() === "0,-1", "Which cards to show is more than one Tab stop");
     scopes[0]!.focus(); await key(scopes[0]!, "ArrowRight");
-    assert(document.activeElement === scopes[1], "Arrow keys do nothing in Which cards to show");
+    await until(() => document.activeElement === scopes[1], "Arrow keys do nothing in Which cards to show");
 
     await key(document.body, "Escape"); // The depends-on menu is still open from above.
     const tasks = host.querySelector<HTMLDetailsElement>(".board-agent-tasks")!;

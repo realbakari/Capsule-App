@@ -6,15 +6,9 @@ import { AutomationsSettings } from "../features/automations/AutomationsSettings
 import { ImportSessionsProvider, useImportSessions } from "../features/import/ImportSessions";
 import { ShelfNote } from "../features/triage/ShelfNote";
 import { ToastProvider } from "../lib/toasts";
+import { until } from "./control-harness";
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function until(check: () => unknown, detail: string) {
-  const deadline = performance.now() + 3000;
-  while (!check()) {
-    if (performance.now() > deadline) throw new Error(`Feature review regression timed out: ${detail}\n${document.body.textContent?.slice(0, 2000)}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
 /* A card ignores input for a moment after it appears, so a double click cannot answer the next one. */
 const answerable = () => new Promise<void>((resolve) => setTimeout(resolve, 700));

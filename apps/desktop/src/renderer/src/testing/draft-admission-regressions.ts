@@ -1,14 +1,8 @@
 import type { Session } from "@capsule/shared";
 import type { useWorkspace } from "../lib/workspace";
+import { until } from "./control-harness";
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function until(check: () => unknown) {
-  const deadline = Date.now() + 3000;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error(`Draft regression did not settle: ${check}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
 
 /** Exercise admission through the real provider, not a mocked composer action. */
 export async function runDraftAdmissionRegressions(get: () => ReturnType<typeof useWorkspace>, threads: Session[]) {

@@ -88,8 +88,8 @@ async function rows(root: Root) {
       assert(pinned.querySelector(".thread-unread-dot"), "news on a pinned conversation is not marked");
       const pin = pinned.querySelector<HTMLButtonElement>(".thread-pin")!;
       assert(getComputedStyle(pin).opacity === "0", "the pin covers the unread dot");
-      pin.focus(); await settle();
-      assert(document.activeElement === pin && getComputedStyle(pin).opacity === "1", "the keyboard cannot reach Unpin on an unread row");
+      pin.focus();
+      await until(() => document.activeElement === pin && getComputedStyle(pin).opacity === "1", "the keyboard cannot reach Unpin on an unread row");
       pin.blur();
       assert(pinned.getAttribute("aria-description")?.includes("Pinned"), "an unread pinned row does not say it is pinned");
       assert(pinned.draggable, "a pinned row can no longer be dragged");
@@ -430,12 +430,12 @@ async function forms(root: Root) {
       edits[0]!.focus(); edits[0]!.click();
       const dialog = await until(() => query(".project-action-dialog"), "the editor");
       await settle();
-      assert(document.activeElement === dialog.querySelector("input"), "the editor did not take the keyboard");
+      await until(() => document.activeElement === dialog.querySelector("input"), "the editor did not take the keyboard");
       assert(!dialog.textContent?.includes("top bar"), "the editor names a bar that is gone");
       const controls = Array.from(dialog.querySelectorAll<HTMLElement>("button:not(:disabled), input, textarea"));
       controls.at(-1)!.focus();
       controls.at(-1)!.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
-      assert(document.activeElement === controls[0], "Tab leaves the editor");
+      await until(() => document.activeElement === controls[0], "Tab leaves the editor");
       button(dialog, "Delete action…")!.click(); await settle();
       assert(!query(".project-action-dialog") && asked?.title === "Delete “dev”?" && !saved, "Delete did not ask first");
       asked!.onConfirm(); await settle();
@@ -495,9 +495,9 @@ async function finding(root: Root) {
       const search = query<HTMLInputElement>(".panel-tree-search")!;
       search.focus();
       search.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
-      assert(document.activeElement === item("lib"), "Down from the search field does not enter the list");
+      await until(() => document.activeElement === item("lib"), "Down from the search field does not enter the list");
       item("lib").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); await settle();
-      assert(document.activeElement === item("src") && stops().join() === "src", `the Tab stop did not follow: ${stops().join()}`);
+      await until(() => document.activeElement === item("src") && stops().join() === "src", `the Tab stop did not follow: ${stops().join()}`);
       root.render(null); await settle(); root.render(tree("z.ts")); await settle();
       assert(stops().join() === "z.ts" && item("z.ts").getAttribute("aria-selected") === "true", "the open file is not where Tab lands");
       assert(item("src/a.ts").querySelector(".panel-git-badge")?.textContent === "M", "a changed file lost its letter");

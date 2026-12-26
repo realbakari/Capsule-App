@@ -2,16 +2,10 @@ import { createRoot } from "react-dom/client";
 import { useEffect } from "react";
 import { Toasts } from "../features/toasts/Toasts";
 import { ToastProvider, useToasts, type ToastInput } from "../lib/toasts";
+import { until } from "./control-harness";
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-async function until(check: () => unknown, detail: string) {
-  const deadline = performance.now() + 3000;
-  while (!check()) {
-    if (performance.now() > deadline) throw new Error(`Toast regression timed out: ${detail}`);
-    await wait(10);
-  }
-}
 
 function Show({ toasts }: { toasts: ToastInput[] }) {
   const { show } = useToasts();

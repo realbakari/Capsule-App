@@ -4,15 +4,9 @@ import { MessageAttachments } from "../features/conversation/MessageAttachments"
 import { TurnOutcome } from "../features/conversation/TurnOutcome";
 import { AboutCard, AboutModal } from "../features/settings/AboutModal";
 import { Inspector } from "../features/shell/Inspector";
+import { until } from "./control-harness";
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function until(check: () => unknown) {
-  const deadline = performance.now() + 4000;
-  while (!check()) {
-    if (performance.now() > deadline) throw new Error(`Screenshot regression timed out: ${check.toString()}\n${document.body.textContent}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
 function click(text: string) {
   const button = Array.from(document.querySelectorAll("button")).find((item) => item.textContent?.trim() === text);
   assert(button, `Missing button: ${text}`); button.click();

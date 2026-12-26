@@ -1,9 +1,9 @@
 import { createRoot } from "react-dom/client";
 import { PRESET_HARNESSES, type AcpConfigOption, type HarnessLiveStatus, type HarnessStatus, type SessionRef } from "@capsule/shared";
 import { CapabilityDetails } from "../features/harness/CapabilityDetails";
+import { settle } from "./control-harness";
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function settle() { await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))); }
 
 export async function runMuseSettingsRegressions(host: HTMLElement, base: Record<string, unknown>) {
   const previous = window.testWorkspace;

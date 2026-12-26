@@ -6,7 +6,7 @@ import { build } from "esbuild";
 import { expect, it } from "vitest";
 import { resolveElectronBinary } from "./electron-path.mjs";
 
-it("executes browser tools against an isolated Electron page", { timeout: 30_000 }, async () => {
+it("executes browser tools against an isolated Electron page", { timeout: 70_000 }, async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "capsule-browser-regressions-"));
   try {
     const entry = path.join(directory, "test.cjs");
@@ -18,7 +18,7 @@ it("executes browser tools against an isolated Electron page", { timeout: 30_000
       let output = "";
       const collect = (chunk) => { output = (output + chunk).slice(-20_000); };
       child.stdout.on("data", collect); child.stderr.on("data", collect);
-      const timer = setTimeout(() => child.kill("SIGKILL"), 25_000);
+      const timer = setTimeout(() => child.kill("SIGKILL"), 60_000);
       child.on("error", (error) => { clearTimeout(timer); reject(error); });
       child.on("exit", (code) => { clearTimeout(timer); resolve({ code, output }); });
     });

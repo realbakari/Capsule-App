@@ -2,12 +2,21 @@ import { DEFAULT_CAPSULE_SETTINGS } from "@capsule/shared";
 
 export function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
 export const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-export const settle = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-export async function until<T>(read: () => T | null | undefined | false, message: string): Promise<T> {
-  const deadline = performance.now() + 3000;
+const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+const turn = () => new Promise<void>((resolve) => { const { port1, port2 } = new MessageChannel(); port1.onmessage = () => { port1.close(); resolve(); }; port2.postMessage(0); });
+/** The work React has queued: it draws, and runs its effects, from messages of its own. */
+const queued = async () => { for (let count = 0; count < 4; count += 1) await turn(); };
+/** Two frames and what React queued behind them. On a slow machine two frames can pass before it has drawn. */
+export const settle = async () => { await frame(); await frame(); await queued(); };
+/**
+ * Waits for what `read` returns, then for the effects of the page it was found
+ * on. A control is drawn before its effects run, and a click in between is lost.
+ */
+export async function until<T>(read: () => T | null | undefined | false, message = `Timed out: ${read}`): Promise<T> {
+  const deadline = performance.now() + 10_000;
   for (;;) {
     const value = read();
-    if (value) return value;
+    if (value) { await queued(); return value; }
     if (performance.now() > deadline) throw new Error(`${message}\n${document.body.innerText.slice(0, 1500)}`);
     await pause(10);
   }

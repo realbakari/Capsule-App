@@ -2,16 +2,9 @@ import { createRoot } from "react-dom/client";
 import type { ApplyResult, GroupComparison, HarnessId, Session } from "@capsule/shared";
 import { BestOfNProvider } from "../features/best-of-n/BestOfN";
 import { ComparePane } from "../features/best-of-n/ComparePane";
+import { settle, until } from "./control-harness";
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function settle() { await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))); }
-async function until(check: () => unknown) {
-  const deadline = Date.now() + 4000;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error(`Timed out: ${check.toString()}\n${document.body.textContent}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
 
 const at = "2026-11-01T00:00:00Z";
 const thread = (id: string, harnessId: HarnessId): Session => ({
