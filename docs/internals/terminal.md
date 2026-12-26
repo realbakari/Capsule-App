@@ -49,6 +49,9 @@ with `cli.js`, so there is no second runtime to ship or update.
 - The foot (activity, queue, message box or request) is laid out first, for the rows
   there are, and the conversation gets the rest. A short window loses the space around a
   request, then the agent's reason, and never the choices.
+- Lines use the window's whole width. A cap at 120 columns left empty space on both sides
+  of a wide window. The column beside the conversation takes its share only once there are
+  tasks or changes, and then stays until the conversation closes.
 - Only rows that changed are written.
 - Mouse reporting is on only while the conversation shows, for its wheel and for
   selecting. The terminal does both by itself in lists and readers. Copying uses

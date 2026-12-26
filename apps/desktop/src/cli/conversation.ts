@@ -12,11 +12,11 @@ import { clean, cleanLine, duration, reveal, truncate, width, wrap } from "./tex
  */
 
 export interface Layout { margin: number; width: number; inner: number }
-/** Prose wider than this is harder to read than it is worth. */
-const WIDEST = 120;
+/** All the columns there are, but for a narrow margin on each side. */
 export function layout(columns: number): Layout {
-  const size = Math.max(16, Math.min(WIDEST, columns - (columns < 60 ? 0 : 4)));
-  return { margin: Math.max(0, Math.floor((columns - size) / 2)), width: size, inner: size - 4 };
+  const margin = columns < 60 ? 0 : 1;
+  const size = Math.max(16, columns - margin * 2);
+  return { margin, width: size, inner: size - 4 };
 }
 const space = (count: number) => " ".repeat(Math.max(0, count));
 

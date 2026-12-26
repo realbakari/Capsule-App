@@ -38,7 +38,7 @@ Type a message and press **Enter**. In a folder Capsule does not know, it first 
 | **@** | Names a file |
 | **/** | Lists commands, such as `/resume`, `/diff`, `/waiting` and `/app` |
 
-Capsule fills the terminal window and follows its size. In a wide window, the agent's tasks and the files that have changed are beside the conversation.
+Capsule fills the terminal window and follows its size. The first page lists your recent conversations above the message box. Press **Up** or **Down** to choose one, then **Enter** to open it. In a wide window, the agent's tasks and the files that have changed appear beside the conversation once there are any.
 
 Drag over the conversation to copy from it. To select with the terminal itself instead, turn off mouse reporting in the terminal. In Terminal, that is **View → Allow Mouse Reporting**.
 

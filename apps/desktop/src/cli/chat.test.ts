@@ -186,6 +186,40 @@ describe("a conversation in the terminal", () => {
     await it_.type("\r");
     expect(it_.page.whole.lines[1]).toContain("Rate limit");
   });
+  it("reaches both edges of the window, on the first page and in a conversation", async () => {
+    for (const options of [{}, { session }]) for (const [columns, rows] of [[207, 64], [119, 40], [80, 24], [48, 12], [30, 8]] as const) {
+      const it_ = start({}, { ...options, columns, rows });
+      await it_.settle();
+      const { lines, cursor } = it_.page.whole;
+      expect(lines).toHaveLength(rows);
+      expect(Math.max(...lines.map(width))).toBeLessThanOrEqual(columns);
+      // The message box, between hairlines where there are no colors.
+      if (rows >= 24) expect(Math.max(...lines.filter((line) => line.includes("───")).map(width))).toBe(columns - 1);
+      expect(cursor!.row).toBeGreaterThanOrEqual(rows - 7);
+      expect(cursor!.column).toBeLessThanOrEqual(3);
+      it_.chat.key({ name: "end-of-input" });
+    }
+  });
+  it("goes up into the recent conversations from the message box, and back down to it", async () => {
+    const it_ = start({}, {});
+    await it_.settle();
+    await it_.type("\u001b[A");
+    expect(it_.page.text).toContain("enter to open");
+    expect(it_.page.whole.cursor).toBeUndefined();
+    await it_.type("\u001b[B");
+    expect(it_.page.text).not.toContain("enter to open");
+    expect(it_.page.whole.cursor).toBeDefined();
+    await it_.type("/");
+    expect(it_.page.text).not.toContain("Rate limit");
+  });
+  it("gives a wide window's whole width to the conversation until there is something to show beside it", async () => {
+    const it_ = start({}, { session, columns: 160 });
+    await it_.settle();
+    expect(it_.page.text).not.toContain("│");
+    await it_.say("run", run);
+    await it_.step("plan", { entries: [{ content: "Write the limit", status: "in_progress" }] }, "plan");
+    expect(it_.page.text).toMatch(/│ Tasks +0 of 1/u);
+  });
   it("reads the changes, names the file whose heading has scrolled away, and jumps between files", async () => {
     const patch = (name: string, count: number) => `diff --git a/${name} b/${name}\nnew file mode 100644\n--- /dev/null\n+++ b/${name}\n@@ -0,0 +1,${count} @@\n${Array.from({ length: count }, (_value, index) => `+${name} line ${index + 1}`).join("\n")}\n`;
     const it_ = start({ gitDiff: () => patch("one.ts", 50) + patch("two.ts", 50) });

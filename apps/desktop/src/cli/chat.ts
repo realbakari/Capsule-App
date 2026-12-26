@@ -40,6 +40,8 @@ const SETTLE_MS = 700;
 /** How many of a conversation's messages are read when it opens. The app has the rest. */
 const OPENED = 200;
 const WHEEL_ROWS = 3;
+/** The most conversations the first page lists. /resume has them all. */
+const RECENT = 12;
 const PERMISSION: readonly Choice[] = [{ key: "y", label: "Allow once" }, { key: "a", label: "Allow for this conversation" }, { key: "n", label: "Don't allow" }];
 const COMMANDS: ReadonlyArray<MenuItem & { busy?: boolean }> = [
   { name: "new", hint: "Start another conversation" },
@@ -70,9 +72,12 @@ export class Chat {
   /** What Git says has changed, for the column beside the conversation. */
   private changes: readonly GitChange[] = [];
   private looked = 0;
+  private beside = false;
   private recent: Session[] = [];
   /** The recent conversation the arrows have reached on the home screen, or -1 in the message box. */
   private recentAt = -1;
+  /** How many of them the window has room for. */
+  private listed = 0;
   private others = 0;
 
   private readonly editor = new Editor();
@@ -270,7 +275,11 @@ export class Chat {
 
   /** The conversation's part of the window, beside the column a wide one has room for. */
   private get at(): Layout { return layout(this.screen.columns - this.sideColumns); }
-  private get sideColumns(): number { return this.screen.rows < 16 ? 0 : sideColumns(this.screen.columns); }
+  /** Taken only once there is something to put in it, and then kept so the conversation does not move back and forth. */
+  private get sideColumns(): number {
+    this.beside ||= this.plan.length > 0 || this.changes.length > 0;
+    return !this.beside || this.screen.rows < 16 ? 0 : sideColumns(this.screen.columns);
+  }
 
   private block(make: (at: Layout) => readonly string[], kind: "text" | "steps", user?: string): void {
     this.transcript.add(make, { gap: !(kind === "steps" && this.lastBlock === "steps"), user });
@@ -300,6 +309,7 @@ export class Chat {
     const shown = OPENED;
     this.view++;
     this.transcript = new Transcript();
+    this.beside = false;
     // Opened before, its messages are to be shown again.
     this.seen.clear();
     this.lastBlock = "none";
@@ -340,7 +350,7 @@ export class Chat {
   }
   private async lookAround(): Promise<void> {
     const sessions = await this.client.call<Session[]>("listSessions", this.start.project.id).catch(() => []);
-    this.recent = sessions.filter((session) => session.state === "active" && !session.temporary).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 3);
+    this.recent = sessions.filter((session) => session.state === "active" && !session.temporary).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, RECENT);
     await Promise.all([this.refreshBranch(), this.refreshCommands(), this.countWaiting()]);
     this.draw();
   }
@@ -352,7 +362,7 @@ export class Chat {
   }
   /** While the agent works, now and then: only a wide window shows it. */
   private lookAtChanges(): void {
-    if (!this.sideColumns || Date.now() - this.looked < 2_000) return;
+    if (!sideColumns(this.screen.columns) || Date.now() - this.looked < 2_000) return;
     this.looked = Date.now();
     void this.refreshBranch();
   }
@@ -532,10 +542,11 @@ export class Chat {
         return;
       }
     }
-    if (this.home && this.editor.empty && this.recent.length) {
+    if (this.home && this.editor.empty && this.listed) {
       const chosen = this.recent[this.recentAt];
-      if (key.name === "down") { this.recentAt = Math.min(this.recentAt + 1, this.recent.length - 1); return; }
-      if (key.name === "up" && this.recentAt >= 0) { this.recentAt--; return; }
+      // The list is above the box. Up enters it at its end, unless there is a message to bring back.
+      if (key.name === "down") { this.recentAt = this.recentAt + 1 < this.listed ? this.recentAt + 1 : -1; return; }
+      if (key.name === "up" && (this.recentAt >= 0 || !this.history.length)) { this.recentAt = this.recentAt < 0 ? this.listed - 1 : this.recentAt - 1; return; }
       if (key.name === "enter" && chosen) { void this.reopen(chosen); return; }
       this.recentAt = -1;
     }
@@ -717,6 +728,7 @@ export class Chat {
     this.live = this.shown = this.status = "";
     this.sending = false;
     this.home = true;
+    this.beside = false;
     this.recentAt = -1;
     this.title();
     void this.lookAround();
@@ -926,36 +938,37 @@ export class Chat {
     return ends(this.offline ? paint.yellow("Capsule closed. Waiting for it to open again") : waiting || (placed ? "" : this.place(at.inner - width(right) - 4)), right, at);
   }
 
+  /** The first page: the message box where it stays in a conversation, what was worked on last above it, and the mark in the rest. */
   private homeFrame(elapsed: number): Frame {
     const { paint, screen } = this;
     const { columns, rows } = screen;
-    const size = Math.min(78, columns - (columns < 60 ? 2 : 8));
-    const at: Layout = { margin: Math.floor((columns - size) / 2), width: size, inner: size - 4 };
+    const at = layout(columns);
     const tight = rows < 14;
     const written = this.writing(at, tight);
-    const offered = this.offered(at, rows - written.lines.length - 1);
-    const open = offered.length > 0;
-    const under = open ? offered : [this.below(at)];
-    const recent = open || rows < 22 ? [] : this.recent.map((session, index) => {
-      const chosen = index === this.recentAt;
-      const title = truncate(cleanLine(session.title), size - 24);
-      return " ".repeat(at.margin) + paint.row(ends(`${paint.muted(index ? "      " : "Recent")}  ${chosen ? paint.bold(title) : title}`, paint.muted(chosen ? "enter to open" : ago(session.updatedAt)), { ...at, margin: 0 }), at.width, chosen);
-    });
+    const foot = [...written.lines, this.below(at), ...(rows >= 24 ? [""] : [])];
+    const box = Math.max(0, rows - foot.length);
     const kind = rows >= 30 && columns >= 40 ? "large" as const : rows >= 20 && columns >= 30 ? "small" as const : undefined;
     const drawn = kind ? mark(kind, paint, elapsed).map((line) => " ".repeat(Math.floor((columns - markSize(kind).columns) / 2)) + line) : [];
-    // The box keeps its place whatever opens under it.
-    const fixed = drawn.length + (drawn.length ? 2 : 0) + (tight ? 3 : 5 + 2 + 4);
-    const top = Math.max(0, Math.floor((rows - fixed) / 2));
-    const lines = [...Array<string>(top).fill(""), ...drawn, ...(drawn.length ? ["", ""] : [])];
+    // The heading, the list's own title and the space around them and the mark.
+    const listed = this.recent.slice(0, Math.max(0, box - drawn.length - 8));
+    this.listed = listed.length;
+    this.recentAt = Math.min(this.recentAt, listed.length - 1);
+    const recent = listed.map((session, index) => {
+      const chosen = index === this.recentAt;
+      const title = cleanLine(session.title);
+      return " ".repeat(at.margin) + paint.row(ends(chosen ? paint.bold(title) : title, paint.muted(chosen ? "enter to open" : ago(session.updatedAt)), { ...at, margin: 0 }), at.width, chosen);
+    });
+    const list = recent.length ? [ends(paint.bold("Recent"), "", at), "", ...recent, ""] : [];
+    const top = rows < 10 ? [] : ["", ends(`${paint.green("⠿")} ${paint.bold(truncate(cleanLine(this.start.project.name), Math.floor(at.inner / 2)))}`, paint.muted(`Capsule ${this.client.version}`), { ...at, margin: at.margin - 2, inner: at.inner + 2 })];
+    // Commands and files take the list's place, and the mark stays where it is.
+    const menu = this.offered(at, box);
+    const free = Math.max(0, box - top.length - list.length - drawn.length);
+    const lines = [...top, ...Array<string>(Math.floor(free / 2)).fill(""), ...drawn, ...Array<string>(Math.ceil(free / 2)).fill(""), ...(menu.length ? list.map(() => "") : list)].slice(0, box);
+    const offered = menu.length && menu.length < box ? ["", ...menu] : menu;
+    lines.splice(box - offered.length, offered.length, ...offered);
+    lines.push(...foot);
     const caret = written.cursor!;
-    const cursor = { row: lines.length + caret.row, column: caret.column };
-    lines.push(...written.lines, ...under, ...(recent.length ? ["", ...recent] : []));
-    if (!open && lines.length < rows - 1) {
-      while (lines.length < rows - 1) lines.push("");
-      const version = `Capsule ${this.client.version}`;
-      lines.push(`${" ".repeat(Math.max(0, columns - version.length - 2))}${paint.muted(version)}`);
-    }
-    return { lines, cursor: this.recentAt < 0 ? cursor : undefined };
+    return { lines: lines.slice(0, rows), cursor: this.recentAt < 0 ? { row: box + caret.row, column: caret.column } : undefined };
   }
 
   /**
