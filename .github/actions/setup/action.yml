@@ -40,3 +40,12 @@ runs:
     - name: Prepare Electron
       shell: bash
       run: node scripts/ensure-electron.mjs && node scripts/ensure-native.mjs
+
+    # Electron's sandbox on Linux starts through a helper that root must own.
+    - name: Allow Electron's sandbox
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        helper=$(echo node_modules/.pnpm/electron@*/node_modules/electron/dist/chrome-sandbox)
+        sudo chown root:root "$helper"
+        sudo chmod 4755 "$helper"
