@@ -3846,6 +3846,10 @@ select:focus,
 .review-commit-button:disabled { background: var(--surface-1); border-color: var(--border-color); color: var(--text-faint); cursor: default; }
 .review-commit-note { margin: .4rem 0 .65rem; font-size: var(--text-xs); color: var(--text-muted); }
 .review-commit-note[role="alert"] { color: var(--red); }
+.review-check { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; margin-bottom: .5rem; font-size: var(--text-xs); color: var(--text-muted); }
+.review-check > span { flex: 1; min-width: 0; }
+.review-check[data-state="failed"] > span { color: var(--red); }
+.review-check .review-commit-note { flex-basis: 100%; margin: 0; }
 .review-commit-button:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
 
 .tab-count {

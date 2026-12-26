@@ -383,6 +383,11 @@ export interface ProjectAction {
   openPreview?: boolean;
   /** The project's check command: what `@diagnostics` runs and attaches. */
   check?: boolean;
+  /**
+   * With `check`: run it when a turn has changed files, and give a failure back
+   * to the agent. Chosen on this computer; a project file cannot set it.
+   */
+  checkAfterTurn?: boolean;
 }
 
 export interface ProjectActionRun {

@@ -134,7 +134,8 @@ export function projectActionOverrides(fileActions: readonly ProjectAction[], ac
       || Boolean(file.runOnWorktreeCreate) !== Boolean(action.runOnWorktreeCreate)
       || Boolean(file.waitBeforeFirstTurn) !== Boolean(action.waitBeforeFirstTurn)
       || (file.openPreview !== false) !== (action.openPreview !== false)
-      || Boolean(file.check) !== Boolean(action.check);
+      || Boolean(file.check) !== Boolean(action.check)
+      || Boolean(action.checkAfterTurn);
   });
 }
 

@@ -53,3 +53,24 @@ it("persists a check on its owning turn, coalesces repeat clicks, and never foll
     expect(engine.getRun(run.id)?.verification?.evidence?.command).toBe("printf 'passed'");
   } finally { await engine.stop(); }
 });
+
+it("runs a check the repository's own file declares, and never lets that file ask for it after each turn", { timeout: 20_000 }, async () => {
+  const profile = mkdtempSync(path.join(tmpdir(), "capsule-check-profile-"));
+  const cwd = mkdtempSync(path.join(tmpdir(), "capsule-check-worktree-"));
+  execFileSync("git", ["init", "-q"], { cwd });
+  writeFileSync(path.join(cwd, "capsule.json"), JSON.stringify({ actions: [{ name: "Tests", command: "printf passed", check: true, checkAfterTurn: true }] }));
+  const engine = new CapsuleEngine({ databasePath: path.join(profile, "capsule.sqlite"), userDataDir: profile, autoConnect: false });
+  await engine.start();
+  try {
+    const project = engine.createProject({ name: "Declared", workingDirectory: cwd, defaultMode: "code" });
+    const declared = engine.listProjects().find((item) => item.id === project.id)!.actions![0]!;
+    expect(declared).toMatchObject({ id: "file:tests", check: true });
+    expect(declared.checkAfterTurn).toBeUndefined();
+    const session = await engine.createSession({ projectId: project.id, mode: "code", agentId: "coding" });
+    const { run } = await engine.sendMessage({ sessionId: session.id, content: "Change source", mode: "code", agentId: "coding" });
+    await expect.poll(() => engine.getRun(run.id)?.status, { timeout: 8_000 }).toBe("completed");
+    expect((await engine.verifyRun(run.id, declared.id)).status).toBe("passed");
+    engine.updateProject(project.id, { actions: [{ ...declared, checkAfterTurn: true }] });
+    expect(engine.listProjects().find((item) => item.id === project.id)!.actions).toEqual([expect.objectContaining({ id: "file:tests", checkAfterTurn: true })]);
+  } finally { await engine.stop(); }
+});

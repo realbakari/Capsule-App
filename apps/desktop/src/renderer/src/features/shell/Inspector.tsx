@@ -44,6 +44,7 @@ import "./review-panel.css";
 import { GitPullRequestDetail as PullRequestDetailView } from "./PullRequestDetail";
 import { PullRequestList } from "./PullRequestList";
 import { PullRequestCheckoutDialog } from "../worktree-base/PullRequestCheckoutDialog";
+import { ReviewCheck } from "./ReviewCheck";
 import { ReviewCommitForm } from "./ReviewCommitForm";
 import { ReviewGitActions } from "./ReviewGitActions";
 import { commitRequested, onCommitRequest } from "../../lib/commit-draft";
@@ -1292,6 +1293,7 @@ export function Inspector() {
 
             {/* Pinned to the pane's foot, so committing never waits for the end of a long diff. */}
             {!readOnlyPeer && git?.isRepo !== false && <div className="review-foot">
+              {git?.isRepo && git.files?.length ? <ReviewCheck key={`check:${session?.id ?? ""}`} /> : null}
               {git?.isRepo ? <ReviewCommitForm key={`${projectId}/${session?.id ?? ""}/${session?.workingDirectory ?? project?.workingDirectory ?? ""}`}
                 files={git.files ?? []} folder={session?.workingDirectory ?? project?.workingDirectory ?? ""} onCommit={gitCommit} failure={gitFailure} operation={Boolean(git.operation)}
                 footer={(commitAndPush, busy) => <div className="panel-review-header"><ReviewGitActions lead={commitAndPush} disabled={busy} /></div>} />
