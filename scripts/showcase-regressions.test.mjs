@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { build } from "esbuild";
 import { expect, it } from "vitest";
-import { resolveElectronBinary } from "./electron-path.mjs";
+import { resolveElectronBinary, UNATTENDED } from "./electron-path.mjs";
 
 it("loads the public showcase without leaking desktop controls or overflowing mobile", { timeout: 60_000 }, async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "capsule-showcase-"));
@@ -26,7 +26,7 @@ it("loads the public showcase without leaking desktop controls or overflowing mo
         `--user-data-dir=${path.join(directory, "profile")}`,
         // As the macOS build machines are set, so a pass here means a pass there.
         "--force-prefers-reduced-motion",
-        path.resolve("scripts/showcase-regressions.cjs"), `--showcase-root=${directory}`,
+        path.resolve("scripts/showcase-regressions.cjs"), `--showcase-root=${directory}`, ...UNATTENDED,
       ], { env, stdio: ["ignore", "pipe", "pipe"] });
       let output = "";
       child.stdout.on("data", (data) => { output += data; });

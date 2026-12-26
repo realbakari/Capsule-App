@@ -13,7 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { resolveElectronBinary } from "./electron-path.mjs";
+import { resolveElectronBinary, UNATTENDED } from "./electron-path.mjs";
 import { readPackageVersion } from "./check-release-version.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -91,7 +91,7 @@ const env = { ...process.env, OPENCLAW_GATEWAY_TOKEN: "", VERCEL_OIDC_TOKEN: "",
 // Test bundled assets, even when invoked from a development shell.
 delete env.ELECTRON_RUN_AS_NODE;
 delete env.ELECTRON_RENDERER_URL;
-const child = spawn(electron, [`--user-data-dir=${userData}`, ...(packagedExecutable ? [] : [desktop])], {
+const child = spawn(electron, [`--user-data-dir=${userData}`, ...(packagedExecutable ? [] : [desktop, ...UNATTENDED])], {
   cwd: desktop,
   stdio: ["ignore", "pipe", "pipe"],
   env,
