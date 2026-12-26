@@ -85,6 +85,10 @@
       "type": "boolean",
       "description": "Let the web app at cpcl.dev reach this computer. Its code then comes from cpcl.dev. User settings only."
     },
+    "terminalCommand": {
+      "type": "boolean",
+      "description": "Let the capsule command use this workspace from a terminal on this computer. User settings only."
+    },
     "remotePublicUrl": {
       "type": "string",
       "format": "uri",

@@ -1,5 +1,7 @@
-import type { GitStatus, ReasoningSummary, RunEvent } from "@capsule/shared";
+import { cleanActivityDetail, type GitStatus, type ReasoningSummary, type RunEvent } from "@capsule/shared";
 import { toWorkspaceRelative } from "./paths.js";
+
+export { cleanActivityDetail };
 
 /*
  * Activity is derived from what the agent actually did, not from a fixed
@@ -70,33 +72,6 @@ function workLabel(action: WorkAction, count: number): string {
     default:
       return `Used ${count} ${plural("tool", "tools")}`;
   }
-}
-
-/**
- * The readable part of a frame's text.
- *
- * Harnesses narrate their own plumbing: "Read File (pending)", "tool call
- * (completed): ```console …", a fenced block where a filename was expected.
- * Printed verbatim under a row that already says "Read 1 file", that is noise
- * at best and a contradiction at worst — a completed row is not pending.
- */
-export function cleanActivityDetail(message: string | undefined): string | undefined {
-  let text = (message ?? "").trim().split("\n")[0]?.trim() ?? "";
-  if (!text) return undefined;
-  // "tool call (completed): …", "tool call: …"
-  text = text.replace(/^tool[_\s-]?call\s*(\([a-z]+\))?\s*:\s*/iu, "");
-  // A fence, with or without a language, wherever it starts.
-  text = text.replace(/```+\s*[a-z0-9]*\s*/giu, " ");
-  // The status a frame carries about itself; the row's own glyph says this.
-  text = text.replace(/\s*\((pending|completed|running|failed|done)\)\s*/giu, " ");
-  // "Execute `cmd`" under a row that already says "Ran 3 commands": the verb repeats the row.
-  text = text.replace(/^(execute|run|bash|shell)\s+(?=`)/iu, "");
-  // Backticks are the agent's Markdown; cut to one line they are often left unbalanced.
-  text = text.replace(/`+/gu, "");
-  text = text.replace(/\s+/gu, " ").trim();
-  if (!text || text.length < 2) return undefined;
-  // 120 is the width these rows were already cut to; a row is one line.
-  return text.slice(0, 120);
 }
 
 /**

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { httpsAddress, type CapsuleSettings, type RemoteAccessStatus } from "@capsule/shared";
+import { httpsAddress, type CapsuleSettings, type RemoteAccessStatus, type TerminalCommandStatus } from "@capsule/shared";
 import { encode } from "uqr";
 
 import { deviceLabel } from "../../lib/device-label";
@@ -214,7 +214,42 @@ export function RemoteAccessSettings({
       ) : <p className="faint">Turn on remote access above to pair a device. Turning it off signs every device out.</p>}
       <div className="remote-connections"><ShareSettings /></div>
     </div>
+    <TerminalCommand on={settings.terminalCommand} change={(terminalCommand) => patch({ terminalCommand })} />
     </>
+  );
+}
+
+/** The `capsule` command: where it went, and what stands between the person and typing it. */
+function TerminalCommand({ on, change }: { on: boolean; change: (on: boolean) => Promise<void> }) {
+  const { api } = useWorkspace();
+  const [status, setStatus] = useState<TerminalCommandStatus>({});
+  useEffect(() => {
+    let current = true;
+    const load = () => void api.terminalCommandStatus().then((next) => { if (current) setStatus(next); }, () => undefined);
+    load();
+    const off = api.on("state", (event) => {
+      if (event && typeof event === "object" && "command" in event && event.command === "terminal-command") load();
+    });
+    return () => { current = false; off(); };
+  }, [api]);
+  const folder = status.path?.replace(/\/[^/]+$/u, "");
+  return (
+    <div className="card">
+      <h3>Terminal</h3>
+      <SettingRow label="Terminal command" setting="terminalCommand"
+        hint={status.unavailable ? "Not available on Windows yet."
+          : "Adds the capsule command, so you can start, follow and answer conversations from a terminal on this computer. Any program running under your account could use it too, including to answer an approval."}>
+        <Switch label="Terminal command" checked={on && !status.unavailable} disabled={status.unavailable} onChange={(next) => void change(next)} />
+      </SettingRow>
+      {on && status.error && <p className="settings-keybind-error" role="alert">{status.error}</p>}
+      {on && status.path && (
+        <p className="faint terminal-command-status" role="status">
+          {status.hiddenBy ? <>Your terminal finds another program with the same name first, at <span className="mono">{status.hiddenBy}</span>. Use Capsule’s with its full path, <span className="mono">{status.path}</span>, or put its folder first in your PATH.</>
+            : status.onPath ? <>Ready. Open a terminal in a project’s folder and type <span className="mono">capsule</span>. It is at <span className="mono">{status.path}</span>.</>
+              : <>Installed at <span className="mono">{status.path}</span>, where your terminal does not look yet. Add <span className="mono">{folder}</span> to your PATH, then open a new terminal.</>}
+        </p>
+      )}
+    </div>
   );
 }
 

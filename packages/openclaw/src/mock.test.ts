@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MockAgentRuntime } from "./mock.js";
 
 function waitFor(
@@ -64,6 +64,20 @@ describe("MockAgentRuntime", () => {
     expect(output).toContain(dir);
     expect(output).toContain("README.md");
     expect(output).not.toContain("src/index.ts");
+  });
+
+  it("keeps a task list during [work], and finishes it", async () => {
+    vi.useFakeTimers();
+    try {
+      const runtime = new MockAgentRuntime();
+      await runtime.connect();
+      const plans: string[][] = [];
+      const session = await runtime.createSession({ projectId: "proj_1" });
+      const run = await runtime.sendMessage({ sessionId: session.id, content: "Add a limit [work]" });
+      runtime.subscribeToRun(run.id, (event) => { if (event.type === "plan") plans.push((event.data!.entries as Array<{ status: string }>).map((entry) => entry.status)); });
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(plans).toEqual([["in_progress", "pending", "pending"], ["completed", "in_progress", "pending"], ["completed", "completed", "in_progress"], ["completed", "completed", "completed"]]);
+    } finally { vi.useRealTimers(); }
   });
 
   it("emits an approval request for [approval] prompts", async () => {

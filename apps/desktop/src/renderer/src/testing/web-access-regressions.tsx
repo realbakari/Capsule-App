@@ -1,5 +1,5 @@
 import { createRoot } from "react-dom/client";
-import { DEFAULT_CAPSULE_SETTINGS, type CapsuleSettings, type RemoteAccessStatus } from "@capsule/shared";
+import { DEFAULT_CAPSULE_SETTINGS, type CapsuleSettings, type RemoteAccessStatus, type TerminalCommandStatus } from "@capsule/shared";
 import { RemoteAccessSettings } from "../features/settings/RemoteAccessSettings";
 import { AnalyticsSettings } from "../features/settings/AnalyticsSettings";
 import { RemoteSessionBanner } from "../features/shell/RemoteSessionBanner";
@@ -23,6 +23,7 @@ export async function runWebAccessRegressions(host: HTMLElement) {
   const patches: Partial<CapsuleSettings>[] = [];
   let copied = "";
   let status: RemoteAccessStatus = { reach: "loopback", url: "http://127.0.0.1:5000", controlAvailable: true, devices: [] };
+  let terminal: TerminalCommandStatus = {};
   const revoked: string[] = [];
   const revokedDevices: string[] = [];
   let confirmOpen = false;
@@ -32,6 +33,7 @@ export async function runWebAccessRegressions(host: HTMLElement) {
     revokeShareLink: async (id: string) => { revoked.push(id); links = []; },
     threadPresence: async () => [{ sessionId: "s1", viewers: [{ kind: "phone", label: "iPhone", since: Date.now() }] }],
     remoteStatus: async () => status,
+    terminalCommandStatus: async () => terminal,
     remotePair: async (access: string) => { pairings.push(access); return "http://127.0.0.1:5000/#pair=test"; },
     remoteRevoke: async (id: string) => { revokedDevices.push(id); status = { ...status, devices: status.devices.filter((device) => device.id !== id) }; return true; },
     analyticsStatus: async () => ({ enabled: false, configured: true, pending: 0, host: "https://us.i.posthog.com" }),
@@ -44,6 +46,27 @@ export async function runWebAccessRegressions(host: HTMLElement) {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
     input.dispatchEvent(new Event("input", { bubbles: true })); await settle();
   };
+  /** The capsule command: off until asked for, then where it is and what is in its way. */
+  async function runTerminalSettings() {
+    const show = async (terminalCommand: boolean, next: TerminalCommandStatus) => {
+      terminal = next; root.render(null); await settle();
+      root.render(<RemoteAccessSettings settings={{ ...DEFAULT_CAPSULE_SETTINGS, terminalCommand }} patch={async (value) => { patches.push(value); }} />);
+      await settle(); await settle();
+      return host.querySelector(".terminal-command-status")?.textContent ?? "";
+    };
+    const command = "/Users/sam/.local/bin/capsule";
+    assert(!await show(false, {}) && !field("Terminal command").checked && host.textContent?.includes("including to answer an approval"), "The terminal command was on by default, or did not say what it lets a program do");
+    field("Terminal command").click(); await settle();
+    assert(patches.at(-1)?.terminalCommand === true, "Turning on the terminal command did not save");
+    assert((await show(true, { path: command, onPath: true })).startsWith("Ready."), "An installed command did not say it is ready");
+    assert((await show(true, { path: command, onPath: false })).includes("Add /Users/sam/.local/bin to your PATH"), "A folder the terminal does not search was not explained");
+    const hidden = await show(true, { path: command, onPath: true, hiddenBy: "/opt/other/bin/capsule" });
+    assert(hidden.includes("/opt/other/bin/capsule") && hidden.includes(command) && !hidden.includes("Ready"), "Another program of the same name was not mentioned");
+    await show(true, { error: "There is already another command." });
+    assert(host.querySelector('[role="alert"]')?.textContent === "There is already another command.", "A command that could not be installed gave no reason");
+    await show(true, { unavailable: true });
+    assert(field("Terminal command").disabled && !field("Terminal command").checked, "The terminal command could be turned on where it does not work");
+  }
   /** The switch for the web app, its link, and the address other devices need. */
   async function runHostedSettings() {
     const patch = async (value: Partial<CapsuleSettings>) => { patches.push(value); };
@@ -212,6 +235,7 @@ export async function runWebAccessRegressions(host: HTMLElement) {
     root.render(<RemoteAccessSettings settings={{ ...DEFAULT_CAPSULE_SETTINGS, remoteAccess: "network" }} patch={patch} />); await settle(); await settle();
     assert(host.querySelector<HTMLSelectElement>('[aria-label="Browser link permission"]')?.value === "read", "An unavailable Conversation control stayed selected");
     assert(host.querySelector<HTMLOptionElement>('option[value="control"]')?.disabled && host.textContent?.includes("HTTP is read-only"), "Plaintext network offered control");
+    await runTerminalSettings();
     await runHostedSettings();
     root.render(<AnalyticsSettings settings={DEFAULT_CAPSULE_SETTINGS} patch={patch} />); await settle();
     const consent = host.querySelector<HTMLInputElement>('[aria-label="Share usage reports"]')!;

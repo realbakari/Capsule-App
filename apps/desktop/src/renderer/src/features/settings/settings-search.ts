@@ -76,6 +76,7 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
   { title: "Allow the web app at cpcl.dev", section: "devices", key: "remoteHostedApp", keywords: ["web app", "hosted", "browser", "cpcl"] },
   { title: "HTTPS address", section: "devices", key: "remotePublicUrl", keywords: ["proxy", "tunnel", "public url"] },
   { title: "Paired devices", section: "devices", keywords: ["revoke", "sign out", "authorized", "clients", "phone", "browser"] },
+  { title: "Terminal command", section: "devices", key: "terminalCommand", keywords: ["cli", "shell", "command line", "capsule command"] },
   { title: "Menu bar", section: "general", key: "showMenuBarExtra", keywords: ["tray", "status bar", "extra"] },
   { title: "Voice", section: "general", keywords: ["dictation", "dictate", "microphone", "speech", "speech recognition", "talk", "language"] },
   { title: "Resume after usage limits", section: "general", key: "autoResumeOnLimit", keywords: ["usage limit", "rate limit", "reset", "resume", "quota", "auto-resume"] },

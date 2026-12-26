@@ -824,6 +824,9 @@ Server rules are in
 - A share link reaches only the channels on its list on the server
   (`main/share-scope.ts`), with file paths removed. It lasts 1 day by default. The
   renderer hides nothing for safety there.
+- **Terminal command** is off by default. Its card says where the command is, and
+  names what stands in the way: the `PATH`, or another program of the same name. See
+  [the terminal command](./terminal.md).
 - Usage reports are off until the person on the host agrees. Turning them off drops
   what was waiting, and the id.
 

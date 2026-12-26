@@ -30,3 +30,4 @@ export {
   phonePortFile,
   type TlsIdentity,
 } from "./tls.js";
+export { startLocalAccess, type LocalAccessHandle, type LocalAccessOptions } from "./local.js";

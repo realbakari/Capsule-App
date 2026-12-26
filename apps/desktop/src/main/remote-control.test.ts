@@ -136,3 +136,15 @@ it("commits what was named, and pushes to the default branch only when told to",
   expect(remoteControlArgs("gitCommit", ["p", "Fix it", null, null])).toEqual(["p", "Fix it", undefined, { staged: true }]);
   expect(() => remoteControlArgs("gitPush", ["p", "s", "yes"])).toThrow();
 });
+it("lets this computer's own terminal use the person's defaults, and nothing it was not given a word for", () => {
+  const caller = { transport: "terminal" as const };
+  expect(remoteControlArgs("resolveApproval", ["a", "approved_session"], caller)).toEqual(["a", "approved_session"]);
+  expect(() => remoteControlArgs("resolveApproval", ["a", "approved_always"], caller)).toThrow();
+  const input = { projectId: "p", agentId: "claude", title: "New", permissionProfile: "full", workingDirectory: "/", workspaceMode: "worktree" };
+  const [made] = remoteControlArgs("createSession", [input], caller) as [Record<string, unknown>];
+  // How much an agent may do is set in the app, so asking for more from a terminal is dropped.
+  expect(made).toMatchObject({ projectId: "p", agentId: "claude", title: "New", workspaceMode: "worktree" });
+  expect(made).not.toHaveProperty("permissionProfile");
+  expect(made).not.toHaveProperty("workingDirectory");
+  expect(remoteControlArgs("createSession", [{ ...input, workspaceMode: "elsewhere" }], caller)[0]).not.toHaveProperty("workspaceMode");
+});

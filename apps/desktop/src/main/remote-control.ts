@@ -40,7 +40,8 @@ export class RemoteUploads {
 }
 
 export interface RemoteCaller {
-  transport: "browser" | "phone";
+  /** "terminal" is the capsule command on this computer, used by the person at it. */
+  transport: "browser" | "phone" | "terminal";
   uploads?: RemoteUploads;
 }
 
@@ -50,9 +51,9 @@ export function remoteControlArgs(channel: string, args: unknown[], caller: Remo
   if (channel === "stopRun" || channel === "forceStopRun") return [id(args[0], channel, 0)];
   if (channel === "resolveApproval") {
     const decision = args[1];
-    // "For this thread" lasts only as long as the agent session, and only a
-    // phone on the pinned channel may grant it; a browser link stays once-only.
-    const allowed = transport === "phone" ? ["approved_once", "approved_session", "denied"] : ["approved_once", "denied"];
+    // "For this thread" lasts only as long as the agent session. A phone on the
+    // pinned channel and this computer's own terminal may grant it; a browser link stays once-only.
+    const allowed = transport !== "browser" ? ["approved_once", "approved_session", "denied"] : ["approved_once", "denied"];
     if (typeof decision !== "string" || !allowed.includes(decision)) throw new Error("Browser approvals are once-only or deny.");
     return [id(args[0], channel, 0), decision];
   }
@@ -118,6 +119,11 @@ export function remoteControlArgs(channel: string, args: unknown[], caller: Remo
   const common = { agentId: optStr(field("agentId"), channel, 0), mode };
   if (channel === "createSession") {
     const profileId = optStr(field("profileId"), channel, 0);
+    // The person's own defaults decide permission and workspace here, as they do in the window. It may only ask for a worktree.
+    if (transport === "terminal") {
+      return [{ ...common, projectId: id(field("projectId"), channel, 0), title: optStr(field("title"), channel, 0),
+        ...(field("workspaceMode") === "worktree" ? { workspaceMode: "worktree" } : {}), ...(profileId ? { profileId } : {}) }];
+    }
     // A profile may pick the agent and model; the paired device still cannot loosen permission or leave the checkout.
     return [{ ...common, projectId: id(field("projectId"), channel, 0),
       title: optStr(field("title"), channel, 0), workspaceMode: "local", permissionProfile: "strict", ...(profileId ? { profileId } : {}) }];

@@ -41,6 +41,7 @@
 
 - [Capsule on iPhone and iPad](./user/mobile-app.md)
 - [Using Capsule in a browser](./user/reading-from-another-device.md)
+- [Using Capsule from a terminal](./user/terminal.md)
 - [Shared channels](./user/channels.md)
 
 **Reference**
@@ -70,6 +71,7 @@ Setup is in the [root README](../README.md), agent rules are in
 - [Shared-channel adapter](./internals/channels.md)
 - [Architecture pointer](./internals/architecture.md)
 - [Browser control and analytics](./internals/web-access-and-analytics.md)
+- [The terminal command](./internals/terminal.md)
 - [Customization and settings files](./internals/config.md)
 - [Mobile app and phone pairing](./internals/mobile.md)
 - [Archiving and uploading the mobile app](./internals/mobile-release.md)

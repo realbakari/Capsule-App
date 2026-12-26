@@ -103,6 +103,13 @@ and scopes are still enforced on the host. Optional, consent-gated product measu
 also extend the former no-analytics contract; no workspace content is collected.
 See [browser control and analytics](docs/internals/web-access-and-analytics.md).
 
+The `capsule` terminal command is another client of the same process, not a second
+one. It is off by default. When it is on, main listens on a Unix socket in the profile
+folder that only this account can open, and answers the control scope plus adding a
+folder and allowing a request for the rest of a conversation. The operating
+system's file permission stands in for pairing, so any program the person runs can
+use it. See [the terminal command](docs/internals/terminal.md).
+
 Electron main owns everything privileged. The React renderer is a view.
 
 ```

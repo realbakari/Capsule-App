@@ -124,6 +124,7 @@ export const DEFAULT_CAPSULE_SETTINGS: CapsuleSettings = {
   remoteAccess: "off",
   // The page would then come from the website instead of this computer.
   remoteHostedApp: false,
+  terminalCommand: false,
   analyticsEnabled: false,
   appearanceTheme: "system",
   appearanceLight: DEFAULT_LIGHT_PALETTE,
@@ -304,6 +305,8 @@ export interface CapsuleSettings {
   remoteAccess: RemoteAccess;
   /** Whether the web app at cpcl.dev may reach this computer. */
   remoteHostedApp: boolean;
+  /** The `capsule` command may open this workspace from a terminal on this computer. */
+  terminalCommand: boolean;
   /** The origin of an HTTPS proxy on this computer. */
   remotePublicUrl?: string;
   analyticsEnabled: boolean;
@@ -596,6 +599,7 @@ export function normalizeCapsuleSettings(input: Partial<CapsuleSettings> = {}): 
     projectlessFolder: input.projectlessFolder?.trim() || undefined,
     remoteAccess: pick(input.remoteAccess, REMOTE_ACCESS, DEFAULT_CAPSULE_SETTINGS.remoteAccess),
     remoteHostedApp: input.remoteHostedApp === true,
+    terminalCommand: input.terminalCommand === true,
     remotePublicUrl: httpsAddress(input.remotePublicUrl),
     analyticsEnabled: input.analyticsEnabled === true,
     appearanceTheme: pick(input.appearanceTheme, THEMES, DEFAULT_CAPSULE_SETTINGS.appearanceTheme),

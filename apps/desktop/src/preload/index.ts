@@ -187,6 +187,7 @@ const api = {
   /** Opens the workspace again after it could not be opened. */
   retryStartup: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.retryStartup),
   remoteStatus: () => ipcRenderer.invoke(IPC_CHANNELS.remoteStatus),
+  terminalCommandStatus: (): Promise<import("@capsule/shared").TerminalCommandStatus> => ipcRenderer.invoke(IPC_CHANNELS.terminalCommandStatus),
   remoteMode: "desktop" as "desktop" | "read" | "control" | "connecting" | "share",
   remoteError: undefined as string | undefined,
   /* True in a browser opened from a share link: one thread, read only, nothing to disconnect. */

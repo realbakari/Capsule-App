@@ -4,3 +4,6 @@
 .remote-address .settings-keybind-error { flex-basis: 100%; margin: 0; }
 /* The address holds no spaces, and must not push the card wider than the page. */
 .remote-hosted-url .mono { overflow-wrap: anywhere; }
+
+/* A path has no spaces to break at. */
+.terminal-command-status { overflow-wrap: anywhere; }

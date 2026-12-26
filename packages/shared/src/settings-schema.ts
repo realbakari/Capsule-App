@@ -62,6 +62,7 @@ export const SETTINGS_SCHEMA: Record<FileSettingKey, SettingSpec> = {
   projectlessFolder: text("Folder for conversations started outside a project."),
   remoteAccess: oneOf(["off", "loopback", "network"], "Who may read this Capsule from another device."),
   remoteHostedApp: bool("Let the web app at cpcl.dev reach this computer. Its code then comes from cpcl.dev."),
+  terminalCommand: bool("Let the capsule command use this workspace from a terminal on this computer."),
   remotePublicUrl: text("HTTPS address of a proxy on this computer, without a path. Needs remoteAccess set to loopback.", "user", "live", { format: "uri", maxLength: 300 }),
   analyticsEnabled: bool("Send anonymous usage reports."),
   appearanceTheme: oneOf(["system", "dark", "light"], "Light, dark, or follow the system."),
