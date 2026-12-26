@@ -4,9 +4,10 @@ import { request as plainRequest } from "node:http";
 import { request } from "node:https";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 
+import { GRANT_TTL_MS } from "./pairing.js";
 import { startRemoteServer, type RemoteServerHandle } from "./server.js";
 import { createTlsIdentity, loadOrCreateTlsIdentity, phonePortFile, phoneSessionFile } from "./tls.js";
 
@@ -66,14 +67,15 @@ function tlsFetch(port: number, pathName: string, body: unknown, headers: Record
   });
 }
 
-function ready(port: number, token: string): Promise<unknown> {
+/** What one call answers or, with `greeting`, the first frame itself. */
+function ready(port: number, token: string, greeting = false): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(`wss://127.0.0.1:${port}/rpc`, { rejectUnauthorized: false });
     const timer = setTimeout(() => { socket.close(); reject(new Error("timed out")); }, 5_000);
     socket.on("open", () => socket.send(JSON.stringify({ token })));
     socket.on("message", (raw) => {
       const frame = JSON.parse(String(raw)) as { type?: string };
-      if (frame.type === "ready") {
+      if (frame.type === "ready" && !greeting) {
         socket.send(JSON.stringify({ id: 1, channel: "sendMessage", args: [{}] }));
         return;
       }
@@ -82,16 +84,6 @@ function ready(port: number, token: string): Promise<unknown> {
       resolve(frame);
     });
     socket.on("close", (code) => { clearTimeout(timer); resolve({ closed: code }); });
-    socket.on("error", () => {});
-  });
-}
-
-function readyFrame(port: number, token: string): Promise<Record<string, unknown>> {
-  return new Promise((resolve, reject) => {
-    const socket = new WebSocket(`wss://127.0.0.1:${port}/rpc`, { rejectUnauthorized: false });
-    const timer = setTimeout(() => { socket.close(); reject(new Error("timed out")); }, 5_000);
-    socket.on("open", () => socket.send(JSON.stringify({ token })));
-    socket.on("message", (raw) => { clearTimeout(timer); socket.close(); resolve(JSON.parse(String(raw)) as Record<string, unknown>); });
     socket.on("error", () => {});
   });
 }
@@ -116,6 +108,15 @@ describe("phone pairing", () => {
     // Control reaches the handler: the scope survives the socket.
     expect(await ready(port, String(paired.json.token))).toMatchObject({ type: "result", id: 1, result: { channel: "sendMessage" } });
     expect(handle.sessions().find((session) => session.transport === "phone")).toBeTruthy();
+  });
+
+  it("tells the phone that a code ran out, rather than that it was never made", async () => {
+    const code = phoneCode();
+    const later = Date.now() + GRANT_TTL_MS + 1;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(later);
+    try {
+      expect(await tlsFetch(Number(code.searchParams.get("port")), "/pair", { token: code.searchParams.get("token"), label: "Phone" })).toMatchObject({ status: 401, json: { error: "expired" } });
+    } finally { clock.mockRestore(); }
   });
 
   it("refuses a phone code on the plain listener", async () => {
@@ -187,8 +188,8 @@ describe("phone pairing lifetime and address", () => {
     const port = Number(code.searchParams.get("port"));
     const paired = await tlsFetch(port, "/pair", { token: code.searchParams.get("token"), label: "Phone" });
     expect(Number(paired.json.expiresAt) - Date.now()).toBeGreaterThan(29 * 24 * 60 * 60_000);
-    const ready = await readyFrame(port, String(paired.json.token));
-    expect(Number(ready.expiresAt)).toBeGreaterThanOrEqual(Number(paired.json.expiresAt));
+    const greeting = await ready(port, String(paired.json.token), true) as { expiresAt: number };
+    expect(Number(greeting.expiresAt)).toBeGreaterThanOrEqual(Number(paired.json.expiresAt));
   });
 
   it("keeps a thirty-day session connected (no timer overflow)", async () => {

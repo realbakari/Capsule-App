@@ -22,6 +22,7 @@ import {
   type ThemeImportResult,
   type ThemeState,
   isMcpServerPatch,
+  isRecord,
   parsePermissionRule,
   profileTemplate,
   SETTINGS_SCHEMA,
@@ -59,7 +60,7 @@ import { editKeybindingsText, readKeybindings } from "./keybindings.js";
 import { ConfigPaths } from "./paths.js";
 import { BackdropImages, buildThemeState, readThemeCatalog, type ThemeCatalog } from "./themes.js";
 import { listResourceFolder, listResources, type ResourceFile, type ResourceKind } from "./resources.js";
-import { isPlainObject, pruneToSchema, type SchemaIssue } from "./schema-check.js";
+import { pruneToSchema, type SchemaIssue } from "./schema-check.js";
 import type { TrustStore } from "./trust.js";
 import { ConfigWatcher, type ConfigWatcherOptions } from "./watcher.js";
 
@@ -253,7 +254,8 @@ export class ConfigService {
     problems.push(...this.profiles(root).problems, ...this.styles(root).problems);
     for (const plugin of this.enabledPlugins()) {
       sources.push({ kind: "plugin", scope: "plugin", path: plugin.reading.manifestPath, state: plugin.reading.manifest ? "ok" : "broken" });
-      problems.push(...plugin.reading.problems);
+      // Its commands, profiles and styles were read with everyone else's above.
+      problems.push(...plugin.reading.problems.filter((problem) => !problems.some((listed) => isDeepStrictEqual(listed, problem))));
     }
     const personal = this.personalInstructions();
     if (personal?.problem) problems.push({ severity: "warning", path: this.paths.userSettings, key: "personalInstructions", message: personal.problem });
@@ -277,12 +279,8 @@ export class ConfigService {
     if (!parsed.ok) throw new Error(parsed.message);
     const rule = parsed.rule.text;
     const file = this.paths.settingsFile(edit.scope, root);
-    const current = readJsonc(file);
-    if (current.state === "broken") {
-      throw new Error(`${file} has an error at line ${current.error.line}, column ${current.error.column}. Fix it before Capsule writes to it.`);
-    }
-    const value = current.state === "ok" && isPlainObject(current.value) ? current.value : {};
-    const permissions = isPlainObject(value.permissions) ? value.permissions : {};
+    const { value } = readToEdit(file);
+    const permissions = isRecord(value.permissions) ? value.permissions : {};
     const list = Array.isArray(permissions[edit.list]) ? (permissions[edit.list] as unknown[]) : [];
     const same = (entry: unknown) => {
       if (typeof entry !== "string") return false;
@@ -314,13 +312,10 @@ export class ConfigService {
       const remove = value === undefined || (scope === "user" && isDeepStrictEqual(value, this.defaultValue(key)));
       return { key, value: remove ? undefined : value };
     });
-    const current = readJsonc(file);
-    if (current.state === "broken") {
-      throw new Error(`${file} has an error at line ${current.error.line}, column ${current.error.column}. Fix it before Capsule writes to it.`);
-    }
-    const created = current.state === "missing";
+    const { text: existing } = readToEdit(file);
+    const created = existing === undefined;
     if (created && edits.every((edit) => edit.value === undefined)) return;
-    const before = created ? settingsTemplate() : current.text;
+    const before = existing ?? settingsTemplate();
     const text = editJsonc(before, edits);
     if (created || text !== before) {
       writeJsonc(file, text, scope === "user");
@@ -336,18 +331,16 @@ export class ConfigService {
       if (!existsSync(this.paths.keybindings)) writeJsonc(this.paths.keybindings, "[]");
       return this.paths.keybindings;
     }
-    if (target.kind === "resource") {
+    if (target.kind === "resource" || target.kind === "folder") {
       if (target.scope === "project" && !root) throw new Error("Open a project to use its customization folder.");
       const dir = path.join(target.scope === "user" ? this.paths.userDir : this.paths.projectDir(root!), target.folder);
+      if (target.kind === "folder") {
+        mkdirSync(dir, { recursive: true });
+        return dir;
+      }
       const file = path.resolve(dir, `${target.name.split(":").join("/")}.md`);
       if (!file.startsWith(`${dir}${path.sep}`) || !existsSync(file)) throw new Error(`There is no ${target.folder.slice(0, -1)} file named ${target.name}.`);
       return file;
-    }
-    if (target.kind === "folder") {
-      if (target.scope === "project" && !root) throw new Error("Open a project to use its customization folder.");
-      const dir = path.join(target.scope === "user" ? this.paths.userDir : this.paths.projectDir(root!), target.folder);
-      mkdirSync(dir, { recursive: true });
-      return dir;
     }
     const file = this.paths.settingsFile(target.scope, root);
     if (!existsSync(file)) {
@@ -392,8 +385,7 @@ export class ConfigService {
   personalInstructions(): { path: string; text?: string; problem?: string } | undefined {
     const written = this.resolve().merged.extended.personalInstructions?.trim();
     if (!written) return undefined;
-    const home = this.options.homeDir ?? homedir();
-    const file = written === "~" || written.startsWith("~/") ? path.join(home, written.slice(1)) : path.resolve(this.paths.userDir, written);
+    const file = this.userPath(written);
     try {
       if (statSync(file).size > MAX_PERSONAL_BYTES) return { path: file, problem: `${file} is larger than 32 KB, so it is not sent.` };
       return { path: file, text: readFileSync(file, "utf8") };
@@ -410,21 +402,15 @@ export class ConfigService {
    */
   setMcpServerEnabled(input: { name: string; enabled: boolean; scope: "user" | "local"; root?: string }): void {
     const file = this.paths.settingsFile(input.scope, input.root);
-    const read = () => {
-      const current = readJsonc(file);
-      if (current.state === "broken") throw new Error(`${file} has an error at line ${current.error.line}, column ${current.error.column}. Fix it before Capsule writes to it.`);
-      const value = current.state === "ok" && isPlainObject(current.value) ? current.value : {};
-      return isPlainObject(value.mcpServers) ? (value.mcpServers as Record<string, Record<string, unknown>>) : {};
-    };
-    const servers = read();
-    const entry = isPlainObject(servers[input.name]) ? servers[input.name] : undefined;
+    const servers = fileMcpServers(file);
+    const entry = isRecord(servers[input.name]) ? servers[input.name] : undefined;
     if (input.scope === "user") {
       if (!entry || isMcpServerPatch(entry)) throw new Error(`${input.name} is not defined in ${file}.`);
       this.setValues("user", { mcpServers: { ...servers, [input.name]: { ...entry, enabled: input.enabled } } });
       return;
     }
-    if (!input.enabled && entry && !isMcpServerPatch(entry)) {
-      this.setValues("local", { mcpServers: { ...servers, [input.name]: { ...entry, enabled: false } } }, input.root);
+    if (entry && !isMcpServerPatch(entry)) {
+      this.setValues("local", { mcpServers: { ...servers, [input.name]: { ...entry, enabled: input.enabled } } }, input.root);
       return;
     }
     const { [input.name]: _dropped, ...rest } = servers;
@@ -432,45 +418,30 @@ export class ConfigService {
       this.setValues("local", { mcpServers: { ...servers, [input.name]: { enabled: false } } }, input.root);
       return;
     }
-    if (entry && !isMcpServerPatch(entry)) {
-      this.setValues("local", { mcpServers: { ...servers, [input.name]: { ...entry, enabled: true } } }, input.root);
-      return;
-    }
     this.setValues("local", { mcpServers: Object.keys(rest).length ? rest : undefined }, input.root);
     if (this.resolve(input.root).merged.extended.mcpServers[input.name]?.value.enabled === false) {
-      this.setValues("local", { mcpServers: { ...read(), [input.name]: { enabled: true } } }, input.root);
+      this.setValues("local", { mcpServers: { ...fileMcpServers(file), [input.name]: { enabled: true } } }, input.root);
     }
-  }
-
-  /** Your user file's servers exactly as it holds them, placeholders for tokens included. */
-  private userMcpServers(): Record<string, Record<string, unknown>> {
-    const file = this.paths.settingsFile("user");
-    const current = readJsonc(file);
-    if (current.state === "broken") throw new Error(`${file} has an error at line ${current.error.line}, column ${current.error.column}. Fix it before Capsule writes to it.`);
-    const value = current.state === "ok" && isPlainObject(current.value) ? current.value : {};
-    return isPlainObject(value.mcpServers) ? (value.mcpServers as Record<string, Record<string, unknown>>) : {};
   }
 
   /** Add a server to your user file. One of that name already there is never replaced. */
   addMcpServer(name: string, server: McpServerConfig): void {
-    const servers = this.userMcpServers();
+    const servers = fileMcpServers(this.paths.settingsFile("user"));
     if (Object.hasOwn(servers, name)) throw new Error(`You already have a server named ${name}.`);
     this.setValues("user", { mcpServers: { ...servers, [name]: { ...server } } });
   }
 
   /** Take a server out of your user file. One a project or a plugin defines is theirs to remove. */
   removeMcpServer(name: string): void {
-    const { [name]: entry, ...rest } = this.userMcpServers();
-    if (!entry) throw new Error(`${name} is not defined in ${this.paths.settingsFile("user")}.`);
+    const file = this.paths.settingsFile("user");
+    const { [name]: entry, ...rest } = fileMcpServers(file);
+    if (!entry) throw new Error(`${name} is not defined in ${file}.`);
     this.setValues("user", { mcpServers: Object.keys(rest).length ? rest : undefined });
   }
 
   /** The `automations` array exactly as one file holds it, entries the schema would drop included. */
   private fileAutomations(scope: WritableScope, root?: string): Record<string, unknown>[] {
-    const file = this.paths.settingsFile(scope, root);
-    const current = readJsonc(file);
-    if (current.state === "broken") throw new Error(`${file} has an error at line ${current.error.line}, column ${current.error.column}. Fix it before Capsule writes to it.`);
-    const value = current.state === "ok" && isPlainObject(current.value) ? current.value : {};
+    const { value } = readToEdit(this.paths.settingsFile(scope, root));
     return Array.isArray(value.automations) ? (value.automations as Record<string, unknown>[]) : [];
   }
 
@@ -480,26 +451,19 @@ export class ConfigService {
    * id, so the team's file is never rewritten; resuming drops that copy.
    */
   setAutomationEnabled(input: { automation: AutomationConfig; source: Provenance; enabled: boolean; root?: string }): void {
-    if (this.safeMode) throw new Error(SAFE_MODE_WRITE_ERROR);
-    const { automation, enabled } = input;
-    const scope: WritableScope = input.source.scope === "user" ? "user" : "local";
-    const root = scope === "user" ? undefined : input.root;
-    const list = this.fileAutomations(scope, root);
-    const index = list.findIndex((entry) => isPlainObject(entry) && entry.id === automation.id);
-    if (scope === "user") {
-      if (index === -1) throw new Error(`${automation.name} is not in ${this.paths.settingsFile("user")}.`);
-      this.setValues("user", { automations: list.map((entry, at) => (at === index ? { ...entry, enabled } : entry)) });
-      return;
+    const { enabled, ...rest } = input;
+    if (enabled && input.source.scope !== "user") {
+      const isThis = (entry: Record<string, unknown>) => isRecord(entry) && entry.id === input.automation.id;
+      const list = this.fileAutomations("local", input.root);
+      const index = list.findIndex(isThis);
+      const shared = this.fileAutomations("project", input.root).find(isThis);
+      if (shared && shared.enabled !== false && (index === -1 || isDeepStrictEqual({ ...list[index], enabled: undefined }, { ...shared, enabled: undefined }))) {
+        const kept = list.filter((_, at) => at !== index);
+        this.setValues("local", { automations: kept.length ? kept : undefined }, input.root);
+        return;
+      }
     }
-    const shared = this.fileAutomations("project", root).find((entry) => isPlainObject(entry) && entry.id === automation.id);
-    const copyOfShared = (entry: Record<string, unknown>) => shared !== undefined && isDeepStrictEqual({ ...entry, enabled: undefined }, { ...shared, enabled: undefined });
-    if (enabled && shared && shared.enabled !== false && (index === -1 || copyOfShared(list[index]!))) {
-      const kept = list.filter((_, at) => at !== index);
-      this.setValues("local", { automations: kept.length ? kept : undefined }, root);
-      return;
-    }
-    const next = index === -1 ? [...list, { ...(shared ?? automation), enabled }] : list.map((entry, at) => (at === index ? { ...entry, enabled } : entry));
-    this.setValues("local", { automations: next }, root);
+    this.updateAutomation({ ...rest, change: { enabled } });
   }
 
   /**
@@ -508,25 +472,23 @@ export class ConfigService {
    * file, so the team's file is never rewritten.
    */
   updateAutomation(input: { automation: AutomationConfig; source: Provenance; change: Partial<AutomationConfig>; root?: string }): void {
-    if (this.safeMode) throw new Error(SAFE_MODE_WRITE_ERROR);
     const { automation, change } = input;
     const scope: WritableScope = input.source.scope === "user" ? "user" : "local";
     const root = scope === "user" ? undefined : input.root;
     const list = this.fileAutomations(scope, root);
-    const index = list.findIndex((entry) => isPlainObject(entry) && entry.id === automation.id);
+    const index = list.findIndex((entry) => isRecord(entry) && entry.id === automation.id);
     if (scope === "user" && index === -1) throw new Error(`${automation.name} is not in ${this.paths.settingsFile("user")}.`);
-    const shared = scope === "local" ? this.fileAutomations("project", root).find((entry) => isPlainObject(entry) && entry.id === automation.id) : undefined;
+    const shared = scope === "local" ? this.fileAutomations("project", root).find((entry) => isRecord(entry) && entry.id === automation.id) : undefined;
     const changed = Object.fromEntries(Object.entries({ ...(list[index] ?? shared ?? automation), ...change }).filter(([, value]) => value !== undefined));
     this.setValues(scope, { automations: index === -1 ? [...list, changed] : list.map((entry, at) => (at === index ? changed : entry)) }, root);
   }
 
   /** Take an automation out of your file or a project's local file. One the project shares is not yours to remove. */
   removeAutomation(input: { automation: AutomationConfig; source: Provenance; root?: string }): void {
-    if (this.safeMode) throw new Error(SAFE_MODE_WRITE_ERROR);
     const { automation, source } = input;
     if (source.scope !== "user" && source.scope !== "local") throw new Error(`${automation.name} is shared by the project. Pause it, or remove it from ${source.path ?? "the project's settings file"}.`);
     const root = source.scope === "user" ? undefined : input.root;
-    const kept = this.fileAutomations(source.scope, root).filter((entry) => !isPlainObject(entry) || entry.id !== automation.id);
+    const kept = this.fileAutomations(source.scope, root).filter((entry) => !isRecord(entry) || entry.id !== automation.id);
     this.setValues(source.scope, { automations: kept.length ? kept : undefined }, root);
   }
 
@@ -570,11 +532,7 @@ export class ConfigService {
   editKeybindings(edit: KeybindingEdit): void {
     if (this.safeMode) throw new Error(SAFE_MODE_WRITE_ERROR);
     const file = this.paths.keybindings;
-    const current = readJsonc(file);
-    if (current.state === "broken") {
-      throw new Error(`${file} has an error at line ${current.error.line}, column ${current.error.column}. Fix it before Capsule writes to it.`);
-    }
-    const before = current.state === "missing" ? "" : current.text;
+    const before = readToEdit(file).text ?? "";
     const text = editKeybindingsText(before, edit);
     if (text !== before) writeJsonc(file, text, true);
     this.keybindingsFile = readJsonc(file);
@@ -712,6 +670,9 @@ export class ConfigService {
     if (existing?.dev) throw new Error(`${name} is loaded from ${existing.root} for development. Remove it before installing a copy.`);
     mkdirSync(this.pluginsDir, { recursive: true });
     const target = path.join(this.pluginsDir, name);
+    // First, so a settings file that cannot be written installs nothing. An entry left from an
+    // earlier plugin of this name does not let this one approve requests.
+    if (!existing) this.writePluginSetting(name, { enabled: false, mayApprove: undefined });
     const incoming = path.join(this.pluginsDir, `.incoming-${name}-${process.pid}`);
     const outgoing = path.join(this.pluginsDir, `.outgoing-${name}-${process.pid}`);
     rmSync(incoming, { recursive: true, force: true });
@@ -720,8 +681,7 @@ export class ConfigService {
     if (existsSync(target)) renameSync(target, outgoing);
     renameSync(incoming, target);
     rmSync(outgoing, { recursive: true, force: true });
-    if (!existing) this.writePluginSetting(name, { enabled: false });
-    else this.readPlugins();
+    this.readPlugins();
     return this.requirePlugin(name);
   }
 
@@ -781,11 +741,13 @@ export class ConfigService {
   uninstallPlugin(name: string): void {
     if (this.safeMode) throw new Error(SAFE_MODE_WRITE_ERROR);
     const plugin = this.requirePlugin(name);
-    if (!plugin.dev) rmSync(plugin.root, { recursive: true, force: true });
-    rmSync(this.pluginDataDir(name), { recursive: true, force: true });
+    // First, so a settings file that cannot be written deletes nothing.
     const current = this.userPluginSettings();
     const { [name]: _removed, ...rest } = current;
     this.setValues("user", { plugins: Object.keys(rest).length ? rest : undefined });
+    if (!plugin.dev) rmSync(plugin.root, { recursive: true, force: true });
+    rmSync(this.pluginDataDir(name), { recursive: true, force: true });
+    this.readPlugins();
   }
 
   private enabledPlugins(): KnownPlugin[] {
@@ -806,13 +768,13 @@ export class ConfigService {
 
   private userPluginSettings(): Record<string, PluginSetting> {
     const value = this.user.raw?.plugins;
-    return isPlainObject(value) ? (value as Record<string, PluginSetting>) : {};
+    return isRecord(value) ? (value as Record<string, PluginSetting>) : {};
   }
 
   /** Merge fields into one plugin's entry in the user file; `undefined` removes a field. */
   private writePluginSetting(name: string, patch: Partial<Record<keyof PluginSetting, unknown>>): void {
     const current = this.userPluginSettings();
-    const entry: Record<string, unknown> = { ...(isPlainObject(current[name]) ? current[name] : {}) };
+    const entry: Record<string, unknown> = { ...(isRecord(current[name]) ? current[name] : {}) };
     for (const [key, value] of Object.entries(patch)) {
       if (value === undefined) delete entry[key];
       else entry[key] = value;
@@ -823,7 +785,7 @@ export class ConfigService {
   private storedPluginValues(name: string): Record<string, PluginOptionValue> {
     try {
       const value = JSON.parse(readFileSync(path.join(this.pluginDataDir(name), "config.json"), "utf8")) as unknown;
-      return isPlainObject(value) ? (value as Record<string, PluginOptionValue>) : {};
+      return isRecord(value) ? (value as Record<string, PluginOptionValue>) : {};
     } catch {
       return {};
     }
@@ -863,7 +825,7 @@ export class ConfigService {
       // No plugins folder yet.
     }
     for (const [name, setting] of Object.entries(settings)) {
-      if (isPlainObject(setting) && typeof setting.path === "string" && setting.path.trim()) found.push({ root: this.userPath(setting.path), dev: true, folder: name });
+      if (isRecord(setting) && typeof setting.path === "string" && setting.path.trim()) found.push({ root: this.userPath(setting.path), dev: true, folder: name });
     }
     const known: KnownPlugin[] = [];
     for (const { root, dev, folder } of found) {
@@ -881,7 +843,7 @@ export class ConfigService {
         reading.manifest = undefined;
       }
       if (known.some((plugin) => plugin.name === name)) continue;
-      const setting = isPlainObject(settings[name]) ? settings[name] : {};
+      const setting = isRecord(settings[name]) ? settings[name] : {};
       known.push({
         name, root, dev,
         enabled: setting.enabled === true,
@@ -923,10 +885,6 @@ export class ConfigService {
   recordRun(record: CustomizationRunRecord): void {
     this.runLog.push(record);
     if (this.runLog.length > MAX_RUNS) this.runLog.splice(0, this.runLog.length - MAX_RUNS);
-  }
-
-  runs(): CustomizationRunRecord[] {
-    return [...this.runLog];
   }
 
   close(): void {
@@ -1053,7 +1011,7 @@ export class ConfigService {
   private readSource(scope: WritableScope, file: string): SettingsSource {
     const read = readJsonc(file);
     if (read.state === "missing") return { scope, path: file, file: read, usingLastGood: false };
-    if (read.state === "ok" && isPlainObject(read.value)) {
+    if (read.state === "ok" && isRecord(read.value)) {
       this.lastGood.remember(file, read.value);
       return { scope, path: file, file: read, raw: read.value, usingLastGood: false };
     }
@@ -1061,7 +1019,7 @@ export class ConfigService {
       ? read
       : { state: "broken", text: read.text, error: { message: "A settings file must hold one JSON object.", line: 1, column: 1 } };
     const kept = this.lastGood.read(file);
-    return isPlainObject(kept)
+    return isRecord(kept)
       ? { scope, path: file, file: broken, raw: kept, usingLastGood: true }
       : { scope, path: file, file: broken, usingLastGood: false };
   }
@@ -1090,6 +1048,20 @@ export class ConfigService {
   private defaultValue(key: string): unknown {
     return key in SETTINGS_SCHEMA ? this.defaults[key as keyof CapsuleSettings] : undefined;
   }
+}
+
+/** A file about to be edited: its text, unset when there is no file, and its object. A broken one is refused. */
+function readToEdit(file: string): { text?: string; value: Record<string, unknown> } {
+  const current = readJsonc(file);
+  if (current.state === "missing") return { value: {} };
+  if (current.state === "broken") throw new Error(`${file} has an error at line ${current.error.line}, column ${current.error.column}. Fix it before Capsule writes to it.`);
+  return { text: current.text, value: isRecord(current.value) ? current.value : {} };
+}
+
+/** A settings file's servers exactly as it holds them, placeholders for tokens included. */
+function fileMcpServers(file: string): Record<string, Record<string, unknown>> {
+  const { mcpServers } = readToEdit(file).value;
+  return isRecord(mcpServers) ? (mcpServers as Record<string, Record<string, unknown>>) : {};
 }
 
 function settingsTemplate(): string {

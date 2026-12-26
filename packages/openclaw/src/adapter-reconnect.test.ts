@@ -91,7 +91,7 @@ describe("OpenClawAdapter across a Gateway reconnect", () => {
     // The earlier socket comes back by itself, and the adapter is using it.
     first.options.onHelloOk?.(hello);
     expect((await adapter.getStatus()).state).toBe("connected");
-    await adapter.listAcpSessionKeys();
+    await adapter.sessionActivity();
     expect(first.request).toHaveBeenCalledWith("sessions.list", {});
     await adapter.disconnect();
   });

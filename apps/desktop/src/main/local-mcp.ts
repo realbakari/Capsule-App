@@ -60,8 +60,6 @@ export interface LocalMcpOptions<Target> {
   call(target: Target, name: string, args: Record<string, unknown>): Promise<LocalToolResult>;
   /** Wrap each call, for example in update admission. */
   admit?: (operation: () => Promise<Record<string, unknown> | undefined>) => Promise<Record<string, unknown> | undefined>;
-  /** Spawning a browser alone is cheap; a tool family that is still useful at 128 agents is unlikely. */
-  maxClients?: number;
 }
 
 export async function handleLocalMcpRequest<Target>(options: LocalMcpOptions<Target>, target: Target, busy: Set<Target>, input: unknown): Promise<Record<string, unknown> | undefined> {
@@ -81,7 +79,7 @@ export async function handleLocalMcpRequest<Target>(options: LocalMcpOptions<Tar
     case "ping": return reply({});
     case "tools/list": return reply({ tools: options.tools });
     case "tools/call": {
-      if (busy.has(target)) return reply(toolPayload({ ok: false, detail: "An operation is already in progress on this device. Wait for it to finish; do not retry side effects blindly." }));
+      if (busy.has(target)) return reply(toolPayload({ ok: false, detail: "An operation is already in progress. Wait for it to finish; do not retry side effects blindly." }));
       busy.add(target);
       try {
         const name = typeof values.name === "string" ? values.name : "";
@@ -143,7 +141,7 @@ export function startLocalMcpServer<Target extends object>(options: LocalMcpOpti
       port = address.port;
       resolve({
         register: (target) => {
-          if (clients.size >= (options.maxClients ?? 128)) throw new Error("Too many agent sessions. Close an unused agent first.");
+          if (clients.size >= 128) throw new Error("Too many agent sessions. Close an unused agent first.");
           const auth = `Bearer ${randomBytes(24).toString("base64url")}`;
           let active = true;
           clients.set(auth, { target, check: () => { if (!active) throw new Error("This agent's credential has expired."); } });

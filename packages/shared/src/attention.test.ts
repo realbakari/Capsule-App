@@ -25,7 +25,6 @@ describe("which thread wants you first", () => {
       "ready",
       "running",
     ]);
-    expect(summary.state).toBe("needs-input");
   });
 
   it("counts a thread once, however many runs it has", () => {
@@ -88,7 +87,6 @@ describe("what is not waiting for you", () => {
       runs: [run("a", "approval_required"), run("b", "cancelled")],
     });
     expect(summary.items).toHaveLength(0);
-    expect(summary.state).toBeUndefined();
   });
 });
 

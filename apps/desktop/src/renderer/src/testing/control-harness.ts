@@ -21,7 +21,20 @@ export async function until<T>(read: () => T | null | undefined | false, message
     await pause(10);
   }
 }
+/** Checks run one by one so a run against older code lists everything that is wrong, not only the first. */
+export async function each(checks: Array<[string, () => Promise<void>]>, failures: string[]) {
+  for (const [name, check] of checks) {
+    try { await check(); }
+    catch (error) { failures.push(`${name}: ${error instanceof Error ? error.message : String(error)}`); }
+  }
+}
 export const button = (scope: ParentNode, text: string) => Array.from(scope.querySelectorAll<HTMLButtonElement>("button")).find((item) => item.textContent?.trim() === text);
+/** Clicks the button with this text or accessible name. */
+export function click(label: string) {
+  const node = Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((item) => item.textContent?.trim() === label || item.getAttribute("aria-label") === label);
+  assert(node, `No control called ${label}`);
+  node.click();
+}
 export function fill(node: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string) {
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(node), "value")!.set!.call(node, value);
   node.dispatchEvent(new Event(node instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));

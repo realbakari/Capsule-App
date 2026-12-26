@@ -39,7 +39,7 @@ function harness(options: { autoResume?: boolean } = {}) {
 const failedRun = (id: string, error: string): Run => ({
   id, sessionId: "s1", projectId: "p", agentId: "a", status: "failed", prompt: "Finish the report", error,
   createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
-} as unknown as Run);
+});
 
 describe("follow-ups kept by the engine", () => {
   it("sends a queued prompt for a conversation nobody is looking at once it is free", async () => {
@@ -235,24 +235,16 @@ describe("follow-ups kept by the engine", () => {
 
 describe("a conversation that cannot start a turn", () => {
   it("waits without sending, so no prompt or failed turn is recorded", async () => {
-    const store = new Map<string, string>();
-    const sent: string[] = [];
+    const { service, sent, host } = harness();
     let blocker: string | undefined = "Codex is installed but not signed in.";
-    const service = new FollowUpService({
-      read: (key) => store.get(key), write: (key, value) => { store.set(key, value); }, remove: (key) => { store.delete(key); },
-      keys: (prefix) => [...store.keys()].filter((key) => key.startsWith(prefix)),
-      sessionExists: () => true, isBusy: () => false,
-      send: async (_sessionId, prompt) => { sent.push(prompt.content); },
-      blocker: () => blocker,
-      emit: () => {}, autoResume: () => false, recentRuns: () => [], attachmentsFor: () => [], log: () => {},
-    }, { settleMs: 60_000, retryMs: 60_000, tickMs: 60_000 });
+    host.blocker = () => blocker;
     service.apply("s1", { type: "add", prompt: { content: "after login", attachments: [] } });
     await service.drain("s1");
     expect(sent).toEqual([]);
     expect(service.get("s1")).toMatchObject({ queue: [{ content: "after login" }], blocked: "Codex is installed but not signed in." });
     blocker = undefined;
     await service.drain("s1");
-    expect(sent).toEqual(["after login"]);
+    expect(sent.map((item) => item.prompt.content)).toEqual(["after login"]);
     expect(service.get("s1").blocked).toBeUndefined();
     service.stop();
   });

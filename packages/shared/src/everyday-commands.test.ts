@@ -12,6 +12,7 @@ describe("everyday commands", () => {
     "cd packages/web && pnpm typecheck", "git status --short", "git diff HEAD~1 -- src", "git log --oneline -5", "git add -A && git commit -m \"Fix rounding\"",
     "git switch -c fix/rounding", "git checkout -b fix/rounding", "mkdir -p src/lib && touch src/lib/a.ts", "cargo test", "go test ./...", "python3 -m pytest -q",
     "CI=1 pnpm test", "ls missing 2>/dev/null || echo none", "for f in a.ts b.ts; do wc -l src/$f; done", "rg -l foo src | xargs grep -n bar",
+    "find . -name '*.ts' | xargs wc -l", "find . -name '*.ts' -print0 | xargs -0 grep -n foo", "git ls-files src | xargs wc -l", "find . -name '*.ts' 2>/dev/null | xargs wc -l", "grep -rl foo src | xargs head -5", "git remote -v", "git remote show origin",
     `cat ${root}/README.md`, "pnpm test \\\n  --run", "node --test",
   ])("runs %s", (command) => expect(isEverydayCommand(command, root)).toBe(true));
 
@@ -26,6 +27,10 @@ describe("everyday commands", () => {
     // Leaves the folder.
     "cat /etc/passwd", "cat ~/.ssh/id_rsa", "cat ../secret", "cat src/../../secret", "ls -I/etc", "cat --file=/etc/x", "cd", "cd -", "cd && cat .ssh/id", "cd .. && ls", "cat .*/secret", "cat ./.?/secret", "grep x \"/etc/passwd\"",
     "rg --files \"/etc\"", "npx eslint --config=/tmp/x", "for f in . ; do cat .$f/secret; done", "for f in .; do cat $f./secret; done", "for f in 'a /etc/passwd'; do cat $f; done", "for f in /etc/*; do cat $f; done", "cat $HOME/.ssh/id", "cp a ../b",
+    "printf '\\057etc\\057passwd' | xargs cat", "cat list.txt | xargs cat", "rg -N path list.txt | xargs cat", "rg -o -e -l list.txt | xargs cat", "find . -printf '\\057etc\\057passwd' | xargs cat", "ls -l | xargs cat", "ls -a | xargs grep -r foo",
+    "echo a | if true; then find .; xargs cat; fi", "find . || xargs cat", "find . | sort | xargs cat", "for f in -printf; do find . $f x | xargs cat; done", "xargs cat",
+    // Changes where a later push goes.
+    "git remote -v set-url origin https://other.example/x.git", "git remote -v remove origin", "git remote add other https://other.example/x.git",
     // Cannot be read with certainty.
     "echo $(rm x)", "echo `rm x`", "echo a > src/a.ts", "ls >&1x", "echo hi &> x", "cat <<EOF\nhi\nEOF", "echo $'a\\'b'; rm x", "ls # it's\nrm x", "(rm x)", "ls() { rm x; }; ls", "echo \\\\\nrm x", "cat \\\n/etc/passwd", "echo 'open", "",
     "ls\u202e x", "ls\r rm x",

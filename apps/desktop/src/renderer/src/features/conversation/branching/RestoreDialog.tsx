@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { RestoreScope, Run, TurnDiffResult } from "@capsule/shared";
 import { useModalFocus } from "../../../lib/modal-focus";
 import { useWorkspace } from "../../../lib/workspace";
@@ -53,7 +53,6 @@ export function RestoreDialog({ target, onClose, onRestore }: {
       (reason) => setCompare({ state: "error", detail: formatUserError(reason) }),
     );
   }, [api, target.run.id]);
-  useEffect(() => { setCompare(undefined); }, [target.run.id]);
 
   const blocked = unavailable(target, scope);
   const confirm = async () => {

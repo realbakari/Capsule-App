@@ -6,6 +6,5 @@
 export const NARROW_QUERY = "(max-width: 640px)";
 
 export function isNarrow(): boolean {
-  try { return typeof matchMedia === "function" && matchMedia(NARROW_QUERY).matches; }
-  catch { return false; }
+  return typeof matchMedia === "function" && matchMedia(NARROW_QUERY).matches;
 }

@@ -505,3 +505,34 @@ it.each(["a turn", "an approval", "background work", "a queued message"])("leave
   expect(f.close).not.toHaveBeenCalled();
   expect(f.read()).toMatchObject({ state: "archived", harnessState: "waiting" });
 });
+
+it("returns an agent to the mode it had before a plan turn, chosen or not, even after another setting changed", async () => {
+  const f = await fixture();
+  const mode = { id: "work-mode", category: "mode", name: "Mode", currentValue: "ask",
+    choices: [{ value: "ask", name: "Ask" }, { value: "code", name: "Code" }, { value: "review", name: "Review" }, { value: "plan", name: "Plan" }] };
+  const effort = { id: "effort", category: "thought_level", name: "Effort", currentValue: "low", choices: [{ value: "low", name: "Low" }, { value: "high", name: "High" }] };
+  const reported = { configOptions: [mode, effort] };
+  vi.spyOn(f.internal.direct, "capabilities").mockReturnValue(reported as never);
+  vi.spyOn(f.internal.direct, "statusAcp").mockResolvedValue({ text: "state: idle", parsed: { state: "idle", reported } } as never);
+  vi.spyOn(f.internal.direct, "setConfig").mockImplementation(async (_key, id, value) => { reported.configOptions.find((item) => item.id === id)!.currentValue = String(value); });
+  const turn = async (turnMode: "plan" | "act") => {
+    await f.engine.setSessionTurnMode(f.session.id, turnMode);
+    const { run: { id } } = await f.engine.sendMessage(message(f.session.id));
+    await vi.waitFor(() => expect(f.engine.getRun(id)?.status).toBe("completed"));
+    return mode.currentValue;
+  };
+  // The mode it started in, never picked.
+  expect(await turn("plan")).toBe("plan");
+  expect(await turn("act")).toBe("ask");
+
+  f.engine.repos.updateSession({ ...f.read(), directSession: { sessionId: "native", harnessId: "grok", cwd: f.dir, launchSignature: "fixture" } });
+  await f.engine.setHarnessConfig(f.session.id, "work-mode", "review");
+  expect(await turn("plan")).toBe("plan");
+  await f.engine.setHarnessConfig(f.session.id, "effort", "high");
+  expect(f.read().directSession?.configuration).toEqual({ "work-mode": "review", effort: "high" });
+  expect(await turn("act")).toBe("review");
+
+  // Left in plan by an earlier run of Capsule, only the saved choice is known.
+  mode.currentValue = "plan";
+  expect(await turn("act")).toBe("review");
+});

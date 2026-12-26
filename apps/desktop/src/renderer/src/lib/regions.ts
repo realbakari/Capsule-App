@@ -3,13 +3,13 @@
  * side panel, in that order, skipping any that are hidden. Each region gets
  * focus on its own first control, or on itself when it has none.
  */
-export const REGIONS: Array<{ name: string; selector: string; target?: string }> = [
-  { name: "Sidebar", selector: ".sidebar:not([inert])", target: "[aria-current='page'], input, button" },
-  { name: "Conversation", selector: ".conversation" },
-  { name: "Composer", selector: ".composer-dock", target: "textarea.composer-field" },
-  { name: "Side panel", selector: ".inspector", target: "button, input, [tabindex='0']" },
+export const REGIONS: Array<{ selector: string; target?: string }> = [
+  { selector: ".sidebar:not([inert])", target: "[aria-current='page'], input, button" },
+  { selector: ".conversation" },
+  { selector: ".composer-dock", target: "textarea.composer-field" },
+  { selector: ".inspector", target: "button, input, [tabindex='0']" },
   /* Only while a notification shows. Its timer waits while it holds focus. */
-  { name: "Notifications", selector: ".toast-stack:has(.toast:not(.is-leaving))", target: ".toast:not(.is-leaving) .toast-action, .toast:not(.is-leaving) button" },
+  { selector: ".toast-stack:has(.toast:not(.is-leaving))", target: ".toast:not(.is-leaving) .toast-action, .toast:not(.is-leaving) button" },
 ];
 
 const visible = (element: Element | null): element is HTMLElement =>
@@ -20,9 +20,9 @@ export function regionOf(active: Element | null, roots: ReadonlyArray<HTMLElemen
   return roots.findIndex((root) => Boolean(root && active && root.contains(active)));
 }
 
-export function cycleRegion(step: 1 | -1, doc: Document = document): void {
-  const roots = REGIONS.map((region) => doc.querySelector(region.selector)).map((element) => (visible(element) ? element : null));
-  const current = regionOf(doc.activeElement, roots);
+export function cycleRegion(step: 1 | -1): void {
+  const roots = REGIONS.map((region) => document.querySelector(region.selector)).map((element) => (visible(element) ? element : null));
+  const current = regionOf(document.activeElement, roots);
   for (let offset = 1; offset <= REGIONS.length; offset++) {
     const index = (current + step * offset + REGIONS.length * 2) % REGIONS.length;
     const root = roots[index];

@@ -7,6 +7,7 @@ import {
 } from "./appearance.js";
 import { normalizeAgentOverrides, type AgentOverrides } from "./agent-overrides.js";
 import type { HarnessPermissionProfile } from "./harness.js";
+import { pick } from "./values.js";
 import { httpsAddress } from "./web-app.js";
 import { normalizeFavoriteModels, normalizeModeModels, type ModeModels } from "./plan-mode.js";
 import { normalizePromptTemplates, type PromptTemplate } from "./prompt-templates.js";
@@ -14,7 +15,6 @@ import type {
   Agent,
   AgentMessage,
   AgentMode,
-  ApprovalRequest,
   ChannelBinding,
   CreateSessionInput,
   Run,
@@ -22,6 +22,7 @@ import type {
   RuntimeStatus,
   Session,
   Unsubscribe,
+  WorkspaceMode,
 } from "./types.js";
 
 export type RunEventHandler = (event: RunEvent) => void;
@@ -45,7 +46,6 @@ export interface AgentRuntime {
     approvalId: string,
     decision: "approved_once" | "approved_session" | "denied",
   ): Promise<void>;
-  listApprovals?(): Promise<ApprovalRequest[]>;
   /** Answers a question approval; only runtimes whose agents ask questions implement it. */
   answerQuestion?(approvalId: string, answers: import("./agent-question.js").AgentQuestionAnswers): Promise<void>;
 }
@@ -69,10 +69,8 @@ export type ToolCallDisplay = "compact" | "expanded";
 export type FollowUpBehavior = "queue" | "steer";
 export type DiffLayout = "split" | "unified";
 export type DiffFileState = "expanded" | "collapsed";
-export type SessionClassification = "blocked" | "done";
 export type PrMergeMethod = "merge" | "squash" | "rebase";
 export type PrReviewDelivery = "current" | "new-chat";
-export type DefaultWorkspaceMode = "local" | "worktree";
 
 export const TOKEN_PRESENT_MASK = "••••";
 /** In place of a token Capsule read from its environment and did not save, so nothing offers to clear it. */
@@ -117,8 +115,6 @@ export const DEFAULT_CAPSULE_SETTINGS: CapsuleSettings = {
   defaultWorkspaceMode: "local",
   worktreesDirectory: "",
   defaultPermission: "default",
-  // Follows the Mac. A first run that ignores a light system and opens dark
-  // is the app deciding something it was never asked to decide.
   // Reading Capsule from another device is off until someone says otherwise,
   // and reaching it from the network is a second, separate choice.
   remoteAccess: "off",
@@ -126,6 +122,8 @@ export const DEFAULT_CAPSULE_SETTINGS: CapsuleSettings = {
   remoteHostedApp: false,
   terminalCommand: false,
   analyticsEnabled: false,
+  // Follows the Mac. A first run that ignores a light system and opens dark
+  // is the app deciding something it was never asked to decide.
   appearanceTheme: "system",
   appearanceLight: DEFAULT_LIGHT_PALETTE,
   appearanceDark: DEFAULT_DARK_PALETTE,
@@ -148,7 +146,6 @@ export const DEFAULT_CAPSULE_SETTINGS: CapsuleSettings = {
   showMenuBarExtra: true,
   keepAwakeWhileRunning: true,
   autoDownloadUpdates: true,
-  autoClassifySessions: true,
   agentSimulatorAccess: true,
   autoResumeOnLimit: false,
   continueAfterRestart: false,
@@ -186,7 +183,7 @@ export const DEFAULT_CAPSULE_SETTINGS: CapsuleSettings = {
  * agentOverrides holds commands and variables someone typed for one agent,
  * which has its own reset on the Agents page. Secrets (gatewayToken, skillsShToken) are held in
  * the Keychain and are never reset by this path: a reset is an undo for a
- * preference, not a way to silently sign someone out. And projects, shortcuts,
+ * preference, not a way to silently sign someone out. And skills, shortcuts,
  * diagnostics and about own no settings at all, so they get an empty list and
  * the button hides rather than offering a reset that would do nothing.
  */
@@ -209,7 +206,6 @@ export const SETTINGS_SECTION_KEYS: Record<string, ReadonlyArray<keyof CapsuleSe
     "dockBadge",
     "notificationSound",
     "inAppNotifications",
-    "autoClassifySessions",
     "agentSimulatorAccess",
     "autoResumeOnLimit",
     "continueAfterRestart",
@@ -297,7 +293,7 @@ export interface CapsuleSettings {
   composerSendKey: ComposerSendKey;
   defaultMode: AgentMode;
   /** Default isolation for conversations created inside Git projects. */
-  defaultWorkspaceMode: DefaultWorkspaceMode;
+  defaultWorkspaceMode: WorkspaceMode;
   defaultPermission: HarnessPermissionProfile;
   defaultAgentId?: string;
   /** Root folder for Inbox / tasks started without opening a project. */
@@ -345,7 +341,6 @@ export interface CapsuleSettings {
   showMenuBarExtra: boolean;
   keepAwakeWhileRunning: boolean;
   autoDownloadUpdates: boolean;
-  autoClassifySessions: boolean;
   archiveInactiveAfter: ArchiveInactiveAfter;
   /** Prefixed onto new branches created from the inspector. */
   branchPrefix?: string;
@@ -417,7 +412,7 @@ export const AGENT_MODES: AgentMode[] = [
   "browser",
   "automation",
 ];
-const WORKSPACE_MODES: DefaultWorkspaceMode[] = ["local", "worktree"];
+const WORKSPACE_MODES: WorkspaceMode[] = ["local", "worktree"];
 const SEND_KEYS: ComposerSendKey[] = ["enter", "cmd-enter"];
 const THEMES: AppearanceTheme[] = ["system", "dark", "light"];
 const REMOTE_ACCESS: RemoteAccess[] = ["off", "loopback", "network"];
@@ -436,10 +431,6 @@ const FOLLOW_UP_BEHAVIORS: FollowUpBehavior[] = ["queue", "steer"];
 const DIFF_LAYOUTS: DiffLayout[] = ["split", "unified"];
 const DIFF_FILE_STATES: DiffFileState[] = ["expanded", "collapsed"];
 const PR_REVIEW: PrReviewDelivery[] = ["current", "new-chat"];
-
-function pick<T extends string>(value: string | undefined, allowed: readonly T[], fallback: T): T {
-  return value && (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
-}
 
 /** The long-command alert thresholds Settings offers, in seconds. */
 export const LONG_COMMAND_SECONDS = [10, 30, 60, 120, 300] as const;
@@ -481,10 +472,10 @@ export function normalizeBranchPrefix(value: string | undefined): string | undef
   return cleaned || undefined;
 }
 
-export function sanitizeGuidance(value: string | undefined, max = 2000): string | undefined {
+function sanitizeGuidance(value: string | undefined): string | undefined {
   const trimmed = value?.trim() ?? "";
   if (!trimmed) return undefined;
-  return trimmed.slice(0, max);
+  return trimmed.slice(0, 2000);
 }
 
 export function pullRequestWatchEnabled(settings: CapsuleSettings): boolean {
@@ -497,17 +488,6 @@ export function applyBranchPrefix(prefix: string | undefined, name: string): str
   if (!trimmed || !pre) return trimmed;
   if (trimmed === pre || trimmed.startsWith(`${pre}/`)) return trimmed;
   return `${pre}/${trimmed}`;
-}
-
-export function classifySessionFromRun(
-  run: { status: string } | undefined,
-): SessionClassification | undefined {
-  if (!run) return undefined;
-  if (run.status === "approval_required" || run.status === "blocked" || run.status === "failed") {
-    return "blocked";
-  }
-  if (run.status === "completed") return "done";
-  return undefined;
 }
 
 export function agentInstructionHints(settings: CapsuleSettings): string[] {
@@ -641,10 +621,6 @@ export function normalizeCapsuleSettings(input: Partial<CapsuleSettings> = {}): 
     keepAwakeWhileRunning: flag(
       input.keepAwakeWhileRunning,
       DEFAULT_CAPSULE_SETTINGS.keepAwakeWhileRunning,
-    ),
-    autoClassifySessions: flag(
-      input.autoClassifySessions,
-      DEFAULT_CAPSULE_SETTINGS.autoClassifySessions,
     ),
     archiveInactiveAfter: pick(
       input.archiveInactiveAfter,

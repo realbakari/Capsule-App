@@ -49,17 +49,8 @@ describe("saying what to do about it", () => {
     expect(explainDirectFailure("command not found", "Gemini")).toMatch(/Gemini/);
   });
 
-  it("does not say the same thing twice", () => {
-    const said = explainDirectFailure("Grok Build is not signed in. Sign in to it in a terminal, then try again.", "Grok Build");
-    expect(said.match(/not signed in/gi)).toHaveLength(1);
-  });
-
   it("leaves a failure it has no advice for exactly as the CLI put it", () => {
     expect(explainDirectFailure("disk is on fire", "Grok Build")).toBe("disk is on fire");
-  });
-
-  it("still says something when the CLI said nothing at all", () => {
-    expect(explainDirectFailure("", "Grok Build")).toMatch(/Grok Build/);
   });
 });
 

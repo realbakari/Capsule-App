@@ -116,9 +116,8 @@ struct PullRequestDetailView: View {
                 .font(.footnote)
                 VStack(alignment: .leading, spacing: 4) {
                     if let checks = pr.checksSummary {
-                        let failing = pr.checkRuns?.contains { $0.state == "failure" } == true
-                        summaryLine(checks, failing ? "xmark.circle.fill" : pr.checkRuns?.contains { $0.state == "pending" } == true ? "clock" : "checkmark.circle.fill",
-                                    failing ? .failure : .textSecondary)
+                        let worst = Self.worst(pr.checkRuns ?? [])
+                        summaryLine(checks, Self.symbol(worst), Self.rank(worst) == 0 ? .failure : .textSecondary)
                     }
                     if let review = pr.reviewSummary {
                         summaryLine(review, "person.crop.circle", pr.reviewDecision == "CHANGES_REQUESTED" ? .attention : .textSecondary)
@@ -264,6 +263,11 @@ struct PullRequestDetailView: View {
 
     static func rank(_ state: String) -> Int {
         switch state { case "failure", "cancelled": 0; case "pending": 1; default: 2 }
+    }
+
+    /// The state that speaks for them all. A cancelled check didn't pass.
+    static func worst(_ checks: [PullRequestDetail.Check]) -> String {
+        ["failure", "cancelled", "pending"].first { state in checks.contains { $0.state == state } } ?? "success"
     }
 
     static func symbol(_ state: String) -> String {

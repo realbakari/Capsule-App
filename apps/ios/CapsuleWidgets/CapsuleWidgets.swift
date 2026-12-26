@@ -19,7 +19,6 @@ struct TurnActivity: Widget {
         ActivityConfiguration(for: CapsuleActivityAttributes.self) { context in
             LockScreenTurn(attributes: context.attributes, state: context.state, stale: context.isStale)
                 .padding(context.state.phase == .approval ? 12 : 16)
-                .activityBackgroundTint(nil)
                 .widgetURL(ThreadLink.url(threadID: context.attributes.threadID, hostID: context.attributes.hostID))
         } dynamicIsland: { context in
             let state = context.state, stale = context.isStale

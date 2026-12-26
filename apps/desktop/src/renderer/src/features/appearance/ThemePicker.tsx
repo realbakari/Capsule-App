@@ -13,6 +13,7 @@ import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
 import { SettingSource } from "../customization/SettingSource";
 import { FoldedSection, SettingRow } from "../settings/controls";
+import { copyText } from "../share/copy-text";
 import { chooseImportedTheme } from "./theme-import";
 import "./appearance.css";
 
@@ -93,7 +94,7 @@ export function ThemesCard({ children }: { children?: ReactNode }) {
   };
 
   const copy = (theme: ThemeSummary) => {
-    void navigator.clipboard.writeText(shareTheme(theme)).then(
+    void copyText(shareTheme(theme)).then(
       () => setMessage({ tone: "info", text: `Copied ${theme.name} as a share string.` }),
       () => setMessage({ tone: "error", text: "Could not copy to the clipboard." }),
     );

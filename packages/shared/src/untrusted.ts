@@ -18,8 +18,7 @@
 
 /*
  * Zero-width, bidi and format characters — the usual carriers for text a
- * reader cannot see but a model still reads. The tag block spells invisible
- * ASCII, which is how an instruction hides inside an innocent-looking name.
+ * reader cannot see but a model still reads.
  */
 const INVISIBLE = new RegExp(
   "[" +
@@ -44,7 +43,8 @@ const INVISIBLE = new RegExp(
  * Selectors and tag characters, kept apart from the class above because they
  * combine with the character before them: a lint rule rightly objects to
  * mixing combining marks into a plain class, and they strip the same either
- * way. The tag block spells invisible ASCII.
+ * way. The tag block spells invisible ASCII, which is how an instruction hides
+ * inside an innocent-looking name.
  */
 /* eslint-disable-next-line no-misleading-character-class --
    The rule guards against combining marks landing in a class by accident.
@@ -127,7 +127,11 @@ export function fenceUntrusted(
    * the result is the one written below.
    */
   const marker = new RegExp(`<\\s*/?\\s*${label}(?![A-Za-z0-9_-])(?:[^<>]{0,200}>)?`, "gi");
-  const text = sanitizeUntrusted(value, options).replace(marker, " ").replace(/[ \t]{2,}/g, " ").trim();
+  let text = sanitizeUntrusted(value, { ...options, maxChars: Infinity });
+  // Taking one out can join the pieces of another around it.
+  for (let before = ""; before !== text;) { before = text; text = text.replace(marker, " "); }
+  // A role word behind a marker only starts its line once the marker is gone.
+  text = sanitizeUntrusted(text, options);
   if (!text) return "";
   return [
     `<${label}>`,

@@ -8,11 +8,11 @@ export interface ProjectMemoryHost {
   save(note: ProjectNote): void;
   remove(id: string): void;
   session(id: string): Session | undefined;
-  changed(projectId: string): void;
+  changed(): void;
   now(): string;
 }
 
-type ToolResult = { ok: boolean; detail: string; data?: unknown };
+export type ToolResult = { ok: boolean; detail: string; data?: unknown };
 
 /**
  * One set of notes per project, read by every agent that works there. The
@@ -45,7 +45,7 @@ export class ProjectMemory {
         this.host.save({ ...note, state: "kept", text: op.type === "edit" ? textOf(op.text) : note.text, updatedAt: now });
       }
     }
-    this.host.changed(projectId);
+    this.host.changed();
     return this.host.list(projectId);
   }
 
@@ -67,7 +67,7 @@ export class ProjectMemory {
       id: createId("note"), projectId: session.projectId, text: read.text, state: "suggested",
       from: { sessionId, ...(session.harnessId ? { harnessId: session.harnessId } : {}) }, createdAt: now, updatedAt: now,
     });
-    this.host.changed(session.projectId);
+    this.host.changed();
     return { ok: true, detail: "Suggested. The person decides whether later conversations get it." };
   }
 

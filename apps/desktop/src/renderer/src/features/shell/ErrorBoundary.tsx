@@ -4,8 +4,6 @@ interface Props {
   children: ReactNode;
   label?: string;
   compact?: boolean;
-  /** Change this after a shell rewrite so a stuck error panel remounts. */
-  resetKey?: string | number;
 }
 
 interface State {
@@ -45,7 +43,7 @@ export class ViewErrorBoundary extends Component<Props, State> {
 
   override componentDidUpdate(prev: Props): void {
     if (!this.state.error) return;
-    if (prev.label !== this.props.label || prev.resetKey !== this.props.resetKey) {
+    if (prev.label !== this.props.label) {
       this.setState({ error: undefined });
       return;
     }

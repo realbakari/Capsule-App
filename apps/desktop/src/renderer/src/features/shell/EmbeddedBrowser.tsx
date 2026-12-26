@@ -106,7 +106,9 @@ function recentAge(isoDate: string): string {
 export function normalizedBrowserUrl(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed || trimmed.length > 2048) return "";
-  if (/^[a-z][a-z0-9+.-]*:(?!\d)/i.test(trimmed) && !/^https?:/i.test(trimmed)) return "";
+  // "error: not found" is a search; "file:///My notes.html", "C:\My notes" and a script with a space in it are not.
+  const words = /\s/.test(trimmed) && !/^(?:[a-z][a-z0-9+.-]*:[\\/]|(?:javascript|data|blob|file):\S)/i.test(trimmed);
+  if (!words && /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(trimmed) && !/^https?:/i.test(trimmed)) return "";
   const local = /^(localhost|127(?:\.\d{1,3}){3}|\[::1\]|0\.0\.0\.0)(?=[:/]|$)/i.test(trimmed);
   // Words, or one word with no dot or port, are a search; "example.com" and "devbox:3000" are addresses.
   const host = trimmed.split(/[/?#]/, 1)[0] ?? "";
@@ -170,7 +172,7 @@ export function EmbeddedBrowser({
    */
   const [tabs, setTabs] = useState<BrowserTab[]>(() => {
     const kept = memoryKey === undefined ? undefined : keptTabs.get(memoryKey);
-    if (!kept) return [{ id: newTabId(), url: initialUrl ?? "", title: "" }];
+    if (!kept) return [{ id: newTabId(), url: initialUrl, title: "" }];
     return kept.tabs.map((tab) => tab.id === kept.active && initialUrl && tab.url !== initialUrl ? { ...tab, url: initialUrl, title: "" } : tab);
   });
   const [activeTab, setActiveTab] = useState(() => (memoryKey === undefined ? undefined : keptTabs.get(memoryKey)?.active) ?? tabs[0]!.id);
@@ -334,6 +336,14 @@ export function EmbeddedBrowser({
     else { setGuestUrl(next); setCurrentUrl(next); patchTab(front.current, { url: next }); }
   }, [address, currentUrl, loadPage, patchTab]);
 
+  const changeRecents = (update: (current: BrowserRecent[]) => BrowserRecent[]) => setRecents((current) => {
+    const next = update(current);
+    try {
+      localStorage.setItem(BROWSER_RECENTS_KEY, JSON.stringify(next));
+    } catch {}
+    return next;
+  });
+
   const rememberCurrentPage = () => {
     const view = webviewRef.current;
     if (!view) return;
@@ -348,24 +358,10 @@ export function EmbeddedBrowser({
       title: title || new URL(url).hostname,
       lastUsedAt: new Date().toISOString(),
     };
-    setRecents((current) => {
-      const next = mergeBrowserRecent(current, entry);
-      try {
-        localStorage.setItem(BROWSER_RECENTS_KEY, JSON.stringify(next));
-      } catch {}
-      return next;
-    });
+    changeRecents((current) => mergeBrowserRecent(current, entry));
   };
 
-  const forgetRecent = (url: string) => {
-    setRecents((current) => {
-      const next = removeBrowserRecent(current, url);
-      try {
-        localStorage.setItem(BROWSER_RECENTS_KEY, JSON.stringify(next));
-      } catch {}
-      return next;
-    });
-  };
+  const forgetRecent = (url: string) => changeRecents((current) => removeBrowserRecent(current, url));
 
   const syncNavigation = () => {
     const view = webviewRef.current;

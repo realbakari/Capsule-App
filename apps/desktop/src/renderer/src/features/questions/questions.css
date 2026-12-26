@@ -2,8 +2,7 @@
 /* Its box is the request card's, in approval-cards.css. */
 .question-card { box-sizing: border-box; width: 100%; }
 .question-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; }
-.question-kicker { margin-right: auto; }
-.question-kicker { color: var(--text-muted); font-size: var(--text-xs); font-weight: var(--weight-medium); }
+.question-kicker { margin-right: auto; color: var(--text-muted); font-size: var(--text-xs); font-weight: var(--weight-medium); }
 .question-progress { color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .question-tag {
   align-self: flex-start;

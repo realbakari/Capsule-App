@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { agentAccent, agentInitials, providerMark, relativeLuminance } from "./agent-glyph";
+import { relativeLuminance } from "@capsule/shared";
+import { agentAccent, agentInitials, providerMark } from "./agent-glyph";
 
 describe("agentInitials", () => {
   it("takes one letter from each of the first two words", () => {

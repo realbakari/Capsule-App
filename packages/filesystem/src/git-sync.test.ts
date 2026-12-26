@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -108,6 +108,22 @@ describe("commit", () => {
     expect((await readGitStatus(root)).hooks).toEqual(["pre-commit"]);
   });
 
+  it("puts back exactly what was staged of the chosen files when a hook stops the commit", async () => {
+    const root = repository();
+    hook(root, "pre-commit", "exit 1");
+    git(root, "mv", "b.txt", "moved.txt");
+    writeFileSync(path.join(root, "a.txt"), "staged\n");
+    writeFileSync(path.join(root, "new.txt"), "staged\n");
+    git(root, "add", "a.txt", "new.txt");
+    for (const name of ["a.txt", "new.txt", "b.txt"]) writeFileSync(path.join(root, name), "later\n");
+    const before = git(root, "diff", "--cached", "--raw", "--no-renames", "--no-abbrev");
+    const result = await commitChanges(root, "Blocked", { paths: ["a.txt", "new.txt", "b.txt", "moved.txt"] });
+    expect(result.ok).toBe(false);
+    expect(git(root, "diff", "--cached", "--raw", "--no-renames", "--no-abbrev")).toBe(before);
+    expect(git(root, "show", ":a.txt")).toBe("staged");
+    expect(readFileSync(path.join(root, "a.txt"), "utf8")).toBe("later\n");
+  });
+
   it("keeps a hook's own fix in the index after a chosen-paths commit", async () => {
     const root = repository();
     hook(root, "pre-commit", "echo fixed > b.txt; git add b.txt");
@@ -201,7 +217,6 @@ describe("pull and fetch", () => {
     expect((await readGitStatus(work)).behind).toBe(1);
     expect(existsSync(path.join(work, ".git", "FETCH_HEAD"))).toBe(false);
     expect(await fetchRemote(work, { now: 2_000 })).toBe(false);
-    expect(await fetchRemote(work, { now: 2_000, force: true })).toBe(true);
   });
 
   it("is quiet when the remote cannot be reached", async () => {

@@ -1,5 +1,4 @@
-import { isInternalVerdict } from "./thread-error.js";
-import { hasTags, matchesTerms, searchTerms, threadShelf, type ApprovalRequest, type Run, type Session } from "@capsule/shared";
+import { hasTags, isInternalVerdict, matchesTerms, searchTerms, threadShelf, type ApprovalRequest, type Run, type Session } from "@capsule/shared";
 
 export type SidebarGrouping = "project" | "status" | "recent" | "tag";
 export const SIDEBAR_GROUPING_KEY = "capsule.sidebarGrouping";
@@ -307,8 +306,7 @@ export function movePinned(
   sourceId: string,
   targetId: string,
 ): string[] | undefined {
-  const order = sessions.filter((session) => session.projectId === projectId && session.pinned)
-    .sort((a, b) => (a.pinOrder ?? Number.MAX_SAFE_INTEGER) - (b.pinOrder ?? Number.MAX_SAFE_INTEGER)).map((session) => session.id);
+  const order = pinnedFirst(sessions.filter((session) => session.projectId === projectId && session.pinned)).map((session) => session.id);
   const from = order.indexOf(sourceId);
   const to = order.indexOf(targetId);
   if (from < 0 || to < 0 || from === to) return undefined;

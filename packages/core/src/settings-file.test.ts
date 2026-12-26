@@ -1,38 +1,17 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { MockAgentRuntime } from "@capsule/openclaw";
 import { DEFAULT_CAPSULE_SETTINGS } from "@capsule/shared";
-import { CapsuleEngine } from "./engine.js";
-
-const cleanups: Array<() => Promise<void> | void> = [];
-afterEach(async () => {
-  vi.restoreAllMocks();
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
-});
+import type { CapsuleEngine } from "./engine.js";
+import { profileEngine, temp, write as writeFile } from "./test-fixture.js";
 
 function fixture(options: { safeMode?: boolean } = {}) {
-  const profile = mkdtempSync(path.join(tmpdir(), "capsule-settings-file-"));
+  const profile = temp("capsule-settings-file-");
   const configDir = path.join(profile, "home", ".capsule");
   const settingsFile = path.join(configDir, "settings.json");
-  cleanups.push(() => rmSync(profile, { recursive: true, force: true }));
-  const open = async () => {
-    const engine = new CapsuleEngine({
-      databasePath: path.join(profile, "state.sqlite"),
-      userDataDir: profile,
-      configDir,
-      autoConnect: false,
-      safeMode: options.safeMode,
-    });
-    for (const method of ["get", "set", "delete"] as const) vi.spyOn(engine.keychain, method).mockResolvedValue(undefined);
-    cleanups.push(() => engine.stop());
-    return engine;
-  };
-  const write = (file: string, value: unknown) => {
-    mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, JSON.stringify(value, null, 2));
-  };
+  const open = async () => profileEngine(profile, options.safeMode);
+  const write = (file: string, value: unknown) => writeFile(file, JSON.stringify(value, null, 2));
   const project = (engine: CapsuleEngine, settings?: unknown) => {
     const root = path.join(profile, "project");
     mkdirSync(root, { recursive: true });
@@ -147,4 +126,16 @@ it("reads no file in safe mode and refuses to save preferences", async () => {
   expect(engine.getConfigSnapshot().safeMode).toBe(true);
   await expect(engine.updateSettings({ transcriptSize: "s" })).rejects.toThrow("Safe mode is on");
   expect(JSON.parse(readFileSync(settingsFile, "utf8"))).toEqual({ transcriptSize: "l" });
+});
+
+it("switches to the Plan and Act models the project's file sets", async () => {
+  const { open, project } = fixture();
+  const engine = await open();
+  await engine.start();
+  await engine.updateSettings({ modeModels: { claude: { plan: "own-plan", act: "own-act" } } });
+  const created = project(engine, { modeModels: { claude: { plan: "project-plan", act: "project-act" } } });
+  const session = await engine.createSession({ projectId: created.id, agentId: "claude" });
+  expect(session.modelOverride).toBe("project-act");
+  expect((await engine.setSessionTurnMode(session.id, "plan")).session.modelOverride).toBe("project-plan");
+  expect((await engine.setSessionTurnMode(session.id, "act")).session.modelOverride).toBe("project-act");
 });

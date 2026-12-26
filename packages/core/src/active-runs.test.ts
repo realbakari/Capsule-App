@@ -2,7 +2,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, it, vi } from "vitest";
-import type { CapsuleRepositories } from "@capsule/database";
 import { CapsuleEngine } from "./engine.js";
 
 it("looks up the turns in progress without loading thousands of finished ones", async () => {
@@ -12,7 +11,7 @@ it("looks up the turns in progress without loading thousands of finished ones", 
     await engine.start();
     const project = engine.createProject({ name: "Long history", workingDirectory: directory });
     const thread = await engine.createSession({ projectId: project.id, mode: "chat" });
-    const repos = engine.repos as CapsuleRepositories;
+    const repos = engine.repos;
     const at = new Date().toISOString();
     const row = (id: string, status: "completed" | "running") => ({ id, projectId: project.id, sessionId: thread.id, agentId: "grok", prompt: "Work", status, createdAt: at, updatedAt: at });
     repos.transaction(() => { for (let index = 0; index < 5_000; index++) repos.insertRun(row(`done-${index}`, "completed")); });

@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { isDiffScope, type DiffScope, type ReviewCommit, type Run } from "@capsule/shared";
+import { clip } from "./next-step";
+import { readStoredMap } from "./stored-map";
 
 /*
  * The Review scope each project last showed. It is a view preference on this
@@ -12,15 +14,7 @@ let version = 0;
 let cache: Record<string, DiffScope> | undefined;
 
 function load(): Record<string, DiffScope> {
-  if (cache) return cache;
-  cache = {};
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
-    if (parsed && typeof parsed === "object") {
-      for (const [project, scope] of Object.entries(parsed)) if (isDiffScope(scope)) cache[project] = scope;
-    }
-  } catch { /* Storage can be unavailable or hold an older shape. */ }
-  return cache;
+  return cache ??= readStoredMap(STORAGE_KEY, isDiffScope);
 }
 
 export function reviewScope(projectId: string | undefined): DiffScope {
@@ -41,15 +35,7 @@ const BASE_KEY = "capsule.reviewBase.v1";
 let bases: Record<string, string> | undefined;
 
 function loadBases(): Record<string, string> {
-  if (bases) return bases;
-  bases = {};
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(BASE_KEY) ?? "{}");
-    if (parsed && typeof parsed === "object") {
-      for (const [project, base] of Object.entries(parsed)) if (typeof base === "string" && base) bases[project] = base;
-    }
-  } catch { /* Storage can be unavailable or hold an older shape. */ }
-  return bases;
+  return bases ??= readStoredMap(BASE_KEY, (base): base is string => typeof base === "string" && base !== "");
 }
 
 export function reviewBase(projectId: string | undefined): string | undefined {
@@ -83,8 +69,8 @@ export function useReviewChoices(): number {
 }
 
 /** A conversation's newest turn, whatever state it is in. */
-export function latestTurn(runs: readonly Run[], sessionId: string | undefined): Run | undefined {
-  let latest: Run | undefined;
+export function latestTurn<T extends Pick<Run, "sessionId" | "createdAt">>(runs: readonly T[], sessionId: string | undefined): T | undefined {
+  let latest: T | undefined;
   for (const run of runs) {
     if (run.sessionId === sessionId && (!latest || run.createdAt > latest.createdAt)) latest = run;
   }
@@ -105,9 +91,7 @@ export interface ReviewTurn {
 const EXCERPT_CHARS = 48;
 
 export function promptExcerpt(prompt: string): string {
-  const line = prompt.replace(/\s+/g, " ").trim();
-  if (!line) return "Untitled turn";
-  return line.length > EXCERPT_CHARS ? `${line.slice(0, EXCERPT_CHARS - 1).trimEnd()}…` : line;
+  return clip(prompt, EXCERPT_CHARS) || "Untitled turn";
 }
 
 /** Turns that left a checkpoint, newest first, numbered by their place in the thread. */
@@ -119,10 +103,6 @@ export function reviewTurns(runs: readonly Run[]): ReviewTurn[] {
     .filter(({ run }) => Boolean(run.checkpointRef))
     .map(({ run, number }) => ({ runId: run.id, number, label: `Turn ${number} · ${promptExcerpt(run.prompt)}` }))
     .reverse();
-}
-
-export function scopeValue(scope: ReviewScope): string {
-  return scope.kind === "turn" ? `turn:${scope.runId}` : "uncommitted";
 }
 
 export function parseScopeValue(value: string): ReviewScope {

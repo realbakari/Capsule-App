@@ -3,7 +3,6 @@ import {
   addFolderToProject,
   conversationFolderRoots,
   folderBasename,
-  isAttachedFolder,
   makePrimaryFolder,
   projectFolderList,
   removeFolderFromProject,
@@ -59,11 +58,10 @@ describe("project folders", () => {
     });
   });
 
-  it("recognizes attached folders and names them", () => {
-    const project = { workingDirectory: "/Users/me/Open Source/Capsule" };
-    expect(isAttachedFolder(project, "/Users/me/Open Source/Capsule/")).toBe(true);
-    expect(isAttachedFolder(project, "/tmp")).toBe(false);
-    expect(folderBasename(project.workingDirectory)).toBe("Capsule");
+  it("names a folder", () => {
+    expect(folderBasename("/Users/me/Open Source/Capsule")).toBe("Capsule");
+    expect(folderBasename("/Users/me/Downloads/site/")).toBe("site");
+    expect(folderBasename(undefined)).toBeUndefined();
   });
 });
 
@@ -74,4 +72,10 @@ describe("conversationFolderRoots", () => {
     expect(conversationFolderRoots(project, "/code/app")).toEqual(["/code/app", "/code/docs"]);
     expect(conversationFolderRoots(project, "/trees/app-fix")).toEqual(["/trees/app-fix", "/code/docs"]);
   });
+});
+
+it("replaces the main folder for a worktree however its path was stored", () => {
+  expect(conversationFolderRoots({ workingDirectory: "C:\\code\\app", extraFolders: ["C:\\docs"] }, "C:\\trees\\fix")).toEqual(["C:\\trees\\fix", "C:/docs"]);
+  expect(conversationFolderRoots({ workingDirectory: "/code/app/" }, "/trees/fix")).toEqual(["/trees/fix"]);
+  expect(conversationFolderRoots({ workingDirectory: "/code/app/" }, "/code/app")).toEqual(["/code/app"]);
 });

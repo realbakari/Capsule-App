@@ -8,6 +8,7 @@ import "../conversation/commands.css";
 import "./automations.css";
 
 const DESKTOP_ONLY = "Change this on the desktop.";
+const SAFE_MODE = "Safe mode runs no automation.";
 
 const EXAMPLE = `"automations": [
   {
@@ -18,9 +19,9 @@ const EXAMPLE = `"automations": [
   }
 ]`;
 
-export function automationWhen(iso: string, now = Date.now()): string {
+function automationWhen(iso: string): string {
   const date = new Date(iso);
-  const sameDay = new Date(now).toDateString() === date.toDateString();
+  const sameDay = new Date().toDateString() === date.toDateString();
   const time = date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   return sameDay ? `today ${time}` : `${date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })} ${time}`;
 }
@@ -42,7 +43,8 @@ export function AutomationsSettings() {
   const [form, setForm] = useState<string>();
   const writing = form === "";
   const [busy, setBusy] = useState<string>();
-  const desktop = api.isDesktop === true && !config?.safeMode;
+  const unavailable = api.isDesktop !== true ? DESKTOP_ONLY : config?.safeMode ? SAFE_MODE : undefined;
+  const desktop = !unavailable;
   const automations = config?.automations ?? [];
   const here = project?.workingDirectory ? project : undefined;
   /* Trust covers the whole folder, so asking for it here names what else it lets run. */
@@ -75,7 +77,7 @@ export function AutomationsSettings() {
     <div className="card commands-card automations-card">
       <p className="muted">A prompt or command Capsule sends on a schedule while it is open. Each run is a new conversation, unread until you open it.</p>
       <SettingRow label="Schedule a prompt" hint={automations.length || pending.length ? "Runs go to the Inbox, or to the project you choose." : "No automations yet. Runs go to the Inbox, or to the project you choose."}>
-        <button type="button" className="chip" disabled={!desktop || form !== undefined} title={desktop ? undefined : DESKTOP_ONLY} onClick={() => setForm("")}>New automation</button>
+        <button type="button" className="chip" disabled={!desktop || form !== undefined} title={unavailable} onClick={() => setForm("")}>New automation</button>
       </SettingRow>
       {writing && <AutomationForm projectName={here?.name} projectId={here ? projectId : undefined} onClose={() => setForm(undefined)} />}
       {failure && <p className="commands-card-error" role="alert">{failure}</p>}
@@ -93,14 +95,14 @@ export function AutomationsSettings() {
                   {view.command && <code>/{view.command.replace(/^\//, "")}</code>}
                   <span className="automation-row-controls">
                     <label>{view.enabled ? "On" : "Paused"}
-                      <Switch label={`${view.name} on`} checked={view.enabled} disabled={!desktop || Boolean(busy)} title={desktop ? undefined : DESKTOP_ONLY}
+                      <Switch label={`${view.name} on`} checked={view.enabled} disabled={!desktop || Boolean(busy)} title={unavailable}
                         onChange={(enabled) => run(view.key, () => api.automationsSetEnabled({ key: view.key, enabled, ...scoped }))} />
                     </label>
                     {desktop && view.source.scope !== "plugin" && view.source.path && (
                       <button type="button" className="ghost" aria-label={`Edit ${view.name}`} disabled={form !== undefined || Boolean(busy)} onClick={() => setForm(view.key)}>Edit</button>
                     )}
                     <button type="button" className="chip" disabled={!desktop || view.running || Boolean(view.problem) || Boolean(busy)}
-                      title={!desktop ? DESKTOP_ONLY : view.running ? "Still running" : view.problem}
+                      title={unavailable ?? (view.running ? "Still running" : view.problem)}
                       onClick={() => run(view.key, () => api.automationsRunNow({ key: view.key, ...scoped }))}>{busy === view.key ? "Starting…" : "Run now"}</button>
                   </span>
                 </div>
@@ -133,9 +135,9 @@ export function AutomationsSettings() {
                 {view.missed && (
                   <div className="automation-missed" role="status">
                     <span>Missed while closed: {view.missed.count >= 1000 ? "1,000+" : view.missed.count}{view.missed.count === 1 ? ` (${automationWhen(view.missed.last)})` : `, last ${automationWhen(view.missed.last)}`}</span>
-                    <button type="button" className="chip" disabled={!desktop || view.running || Boolean(busy)} title={desktop ? "Runs it once now" : DESKTOP_ONLY}
+                    <button type="button" className="chip" disabled={!desktop || view.running || Boolean(busy)} title={unavailable ?? "Runs it once now"}
                       onClick={() => run(view.key, () => api.automationsRunNow({ key: view.key, ...scoped }))}>Run now</button>
-                    <button type="button" className="ghost" disabled={!desktop || Boolean(busy)} title={desktop ? undefined : DESKTOP_ONLY}
+                    <button type="button" className="ghost" disabled={!desktop || Boolean(busy)} title={unavailable}
                       onClick={() => run(view.key, () => api.automationsDismissMissed({ key: view.key, ...scoped }))}>Dismiss</button>
                   </div>
                 )}
@@ -148,7 +150,7 @@ export function AutomationsSettings() {
         <details className="advanced commands-card-problems" open>
           <summary>{pending.length} {pending.length === 1 ? "automation waits" : "automations wait"} until you trust {here?.name ?? "this project"}</summary>
           <ul>{pending.map((item, index) => <li key={`${item.path}-${index}`}><span>{item.detail}</span></li>)}</ul>
-          <button type="button" className="chip" disabled={!desktop || Boolean(busy)} title={desktop ? undefined : DESKTOP_ONLY} onClick={trust}>Trust this project</button>
+          <button type="button" className="chip" disabled={!desktop || Boolean(busy)} title={unavailable} onClick={trust}>Trust this project</button>
         </details>
       )}
       <details className="advanced">

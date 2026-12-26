@@ -91,7 +91,6 @@ export interface InspectedElement {
   url: string;
   title: string;
   selector: string;
-  tag: string;
   html: string;
   htmlTruncated: boolean;
   styles: Record<string, string>;

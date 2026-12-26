@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import type { ToolStatus } from "@capsule/shared";
 import { appleGit } from "./apple-git.js";
 
 /**
@@ -8,19 +9,6 @@ import { appleGit } from "./apple-git.js";
  * GitHub CLI for pull requests. Listing providers it has no integration for
  * would tell someone to install a tool Capsule would then ignore.
  */
-
-export interface ToolStatus {
-  id: "git" | "gh";
-  name: string;
-  command: string;
-  installed: boolean;
-  /** Parsed from the tool's own --version output. */
-  version?: string;
-  /** For tools that carry an identity of their own. */
-  account?: string;
-  /** What to do about it, when there is something to do. */
-  guidance?: string;
-}
 
 /**
  * Pull a version out of a tool's banner.
@@ -44,12 +32,12 @@ export function parseGhAccount(output: string): string | undefined {
   return match?.[1];
 }
 
-function probe(command: string, args: string[], timeout = 2_000): Promise<{ ok: boolean; text: string }> {
+function probe(command: string, args: string[]): Promise<{ ok: boolean; text: string; stopped?: boolean }> {
   return new Promise((resolve) => {
     try {
-      execFile(command, args, { encoding: "utf8", timeout }, (error, stdout, stderr) => {
+      execFile(command, args, { encoding: "utf8", timeout: 2_000 }, (error, stdout, stderr) => {
         // gh writes auth status to stderr, git writes its version to stdout.
-        resolve({ ok: !error, text: `${stdout ?? ""}\n${stderr ?? ""}` });
+        resolve({ ok: !error, text: `${stdout ?? ""}\n${stderr ?? ""}`, stopped: Boolean(error?.killed) });
       });
     } catch {
       resolve({ ok: false, text: "" });
@@ -74,6 +62,8 @@ export function detectSourceControlTools(): Promise<ToolStatus[]> {
 async function probeSourceControlTools(): Promise<ToolStatus[]> {
   const [git, gh] = await Promise.all([appleGit.missing().then((missing) => missing ? { ok: false, text: "" } : probe("git", ["--version"])), probe("gh", ["--version"])]);
   const ghAuth = gh.ok ? await probe("gh", ["auth", "status"]) : undefined;
+  // No answer in time says nothing about whether someone is signed in.
+  const unanswered = ghAuth && !ghAuth.ok && (ghAuth.stopped || /Timeout trying to log in/i.test(ghAuth.text));
   const account = ghAuth?.ok ? parseGhAccount(ghAuth.text) : undefined;
 
   return [
@@ -100,7 +90,9 @@ async function probeSourceControlTools(): Promise<ToolStatus[]> {
       ...(gh.ok
         ? account
           ? {}
-          : { guidance: "Signed out. Run gh auth login in a terminal to open pull requests from Capsule." }
+          : { guidance: unanswered
+              ? "Could not check the GitHub sign-in. Check your connection, then choose Check again."
+              : "Signed out. Run gh auth login in a terminal to open pull requests from Capsule." }
         : {
             guidance:
               "Not installed. Pull request actions stay disabled without it — `brew install gh`.",

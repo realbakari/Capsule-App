@@ -48,7 +48,6 @@ export function PermissionsMenu(props: { approval?: ApprovalChoice; agentSetting
     document.addEventListener("keydown", escape);
     return () => { document.removeEventListener("pointerdown", dismiss); document.removeEventListener("keydown", escape); };
   }, [open]);
-  if (!props.approval && !props.agentSettings) return null;
   const label = current?.label ?? "Permissions";
   return <div className="permissions-menu" ref={anchor}>
     <button ref={trigger} type="button" className="permissions-trigger" data-changed={props.changed || undefined} data-setting="Permissions" aria-label={`Permissions: ${label}`}

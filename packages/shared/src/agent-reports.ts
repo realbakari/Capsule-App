@@ -1,6 +1,7 @@
 import type { AcpConfigOption } from "./harness.js";
 import type { PermissionSubject } from "./permission-rules.js";
 import { sanitizeUntrusted } from "./untrusted.js";
+import { record as object } from "./values.js";
 
 /** Agent-reported facts. Reporting a feature never grants permission to use it. */
 export interface AgentCapabilityReport {
@@ -59,7 +60,6 @@ export interface ApprovalToolDetails {
   insists?: boolean;
 }
 
-const object = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const text = (value: unknown, limit = 128) => typeof value === "string"
   ? Array.from(value.slice(0, limit)).filter((character) => character.charCodeAt(0) >= 32 && character.charCodeAt(0) !== 127)
     .join("").replace(/[\u202a-\u202e\u2066-\u2069]/g, "") : undefined;

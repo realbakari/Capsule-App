@@ -177,7 +177,7 @@ window.runRendererRegressions = async (part) => {
   await until(() => !document.querySelector('[role="listbox"]'));
   await until(() => document.activeElement === panels && modelChanges === 0, "Closing a menu changed the value or lost focus");
   let openedFile = "";
-  root.render(<><MenuSelect ariaLabel="Unavailable model" value="" options={[{ id: "x", label: "Example" }]} unavailableReason="Direct model is fixed at startup" onChange={() => modelChanges++} /><CapabilityDetails compact /><RunSummary label="Used tools" run={{ status: "failed" } as Run} touchedFiles={[{ path: "src/example.ts", action: "modified" }]} onOpenFile={(file) => { openedFile = file; }} /></>);
+  root.render(<><MenuSelect ariaLabel="Unavailable model" value="" options={[{ id: "x", label: "Example" }]} unavailableReason="Direct model is fixed at startup" onChange={() => modelChanges++} /><CapabilityDetails /><RunSummary label="Used tools" run={{ status: "failed" } as Run} touchedFiles={[{ path: "src/example.ts", action: "modified" }]} onOpenFile={(file) => { openedFile = file; }} /></>);
   await until(() => document.querySelector('[aria-label="Unavailable model"]'));
   (document.querySelector('[aria-label="Unavailable model"]') as HTMLButtonElement).click();
   assert(!document.querySelector('[role="listbox"]') && modelChanges === 0, "Unavailable model dispatched a change");
@@ -303,15 +303,18 @@ window.runRendererRegressions = async (part) => {
   const views: string[] = [];
   let finishInstall!: (value: Skill) => void;
   window.testWorkspace = {
-    api: { isDesktop: true }, skills: [], projectId: "project", sessionId: "thread", view: "skills",
-    setSkillId: (id: string | undefined) => { attachments.push(id ?? "(none)"); window.testWorkspace.skillId = id; }, setView: (view: string) => views.push(view),
-    searchSkillCatalog: async (query: string, force: boolean) => {
-      searches += 1;
-      if (query === "unavailable") throw new Error(force ? "Unexpected cache bypass" : "Search failed");
-      if (searches === 1) throw new Error("Catalog offline");
-      return { entries: [{ ...skill, url: "https://github.com/owner/repo/tree/main/review" }], errors: [], fetchedAt: Date.now() };
+    api: {
+      isDesktop: true,
+      searchSkillCatalog: async (query: string, force: boolean) => {
+        searches += 1;
+        if (query === "unavailable") throw new Error(force ? "Unexpected cache bypass" : "Search failed");
+        if (searches === 1) throw new Error("Catalog offline");
+        return { entries: [{ ...skill, url: "https://github.com/owner/repo/tree/main/review" }], errors: [], fetchedAt: Date.now() };
+      },
+      fetchSkillDetail: async () => "# Fixture instructions",
     },
-    fetchSkillDetail: async () => "# Fixture instructions",
+    skills: [], projectId: "project", sessionId: "thread", view: "skills",
+    setSkillId: (id: string | undefined) => { attachments.push(id ?? "(none)"); window.testWorkspace.skillId = id; }, setView: (view: string) => views.push(view),
     installSkill: async (input: Skill) => {
       installs += 1;
       assert(input.content === "# Fixture instructions", "The detail install omitted its document");
@@ -883,7 +886,7 @@ window.runRendererRegressions = async (part) => {
       if (sessionId && !threads.some((thread) => thread.id === sessionId && thread.projectId === projectId)) throw new Error("Session not found");
       return [];
     }, getStatus: async () => ({ kind: "openclaw", state: "connected" }),
-    getSubsystemStatus: async () => ({}), listApprovals: async () => [], listHarnesses: async () => [],
+    listApprovals: async () => [], listHarnesses: async () => [],
     getSettings: async () => {
       if (failStartup) throw new Error("Workspace settings could not be read");
       return { ...DEFAULT_CAPSULE_SETTINGS, defaultMode: "chat", defaultAgentId: "general" };
@@ -1439,8 +1442,8 @@ window.runRendererRegressions = async (part) => {
       ["Code review", "Review changes before merging."],
       ["Test runner", "Run and interpret checks."],
     ].map(([name, description], i) => ({ name, description, id: String(i), source: "studio/skills", url: `https://example.org/${i}` }));
-    window.testWorkspace = { api: { isDesktop: true }, skills: [], view: "skills",
-      searchSkillCatalog: async () => ({ entries, errors: [], fetchedAt: 0 }) };
+    window.testWorkspace = { skills: [], view: "skills",
+      api: { isDesktop: true, searchSkillCatalog: async () => ({ entries, errors: [], fetchedAt: 0 }) } };
     const previous = host.querySelector(".skills-directory");
     previewRoot.render(<section className="panel skills-panel"><div className="panel-inner"><SkillsDirectory key={theme} /></div></section>);
     await until(() => host.querySelector(".skills-directory") && host.querySelector(".skills-directory") !== previous);

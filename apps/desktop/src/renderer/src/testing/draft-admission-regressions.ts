@@ -1,8 +1,6 @@
 import type { Session } from "@capsule/shared";
 import type { useWorkspace } from "../lib/workspace";
-import { until } from "./control-harness";
-
-function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
+import { assert, until } from "./control-harness";
 
 /** Exercise admission through the real provider, not a mocked composer action. */
 export async function runDraftAdmissionRegressions(get: () => ReturnType<typeof useWorkspace>, threads: Session[]) {

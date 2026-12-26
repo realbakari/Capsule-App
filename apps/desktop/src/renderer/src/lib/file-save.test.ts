@@ -68,25 +68,6 @@ describe("FileSaveCoordinator", () => {
     expect(peak).toBe(1);
   });
 
-  it("reports pending true on edit and false once settled", async () => {
-    const states: boolean[] = [];
-    const c = new FileSaveCoordinator({
-      debounceMs: 2, persist: async () => {}, onPendingChange: (p) => states.push(p),
-    });
-    c.change("x");
-    await tick(20);
-    expect(states[0]).toBe(true);
-    expect(states.at(-1)).toBe(false);
-  });
-
-  it("flush writes immediately without waiting for the debounce", async () => {
-    const persist = vi.fn(async () => {});
-    const c = new FileSaveCoordinator({ debounceMs: 10_000, persist });
-    c.change("now");
-    await c.flush();
-    expect(persist).toHaveBeenCalledWith("now");
-  });
-
   it("dispose does not discard unsaved text", async () => {
     const persist = vi.fn(async () => {});
     const c = new FileSaveCoordinator({ debounceMs: 10_000, persist });

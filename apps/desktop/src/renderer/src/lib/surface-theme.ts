@@ -2,8 +2,7 @@ import { useSyncExternalStore } from "react";
 
 export type SurfaceTheme = "dark" | "light";
 
-function read(): SurfaceTheme {
-  if (typeof document === "undefined") return "dark";
+export function readSurfaceTheme(): SurfaceTheme {
   return document.documentElement.dataset.surface === "light" ? "light" : "dark";
 }
 
@@ -15,5 +14,5 @@ function subscribe(onChange: () => void): () => void {
 
 /** The light or dark palette actually on screen, after "follow the system" resolves. */
 export function useSurfaceTheme(): SurfaceTheme {
-  return useSyncExternalStore(subscribe, read, () => "dark");
+  return useSyncExternalStore(subscribe, readSurfaceTheme, () => "dark");
 }

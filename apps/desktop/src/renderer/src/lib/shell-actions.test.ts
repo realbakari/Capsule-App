@@ -27,6 +27,11 @@ it("says a file Git has no copy of goes to the Trash, and that staged edits go t
   expect(discardWording("app.ts", undefined).detail).toMatch(/staged edits.*Trash/);
 });
 
+it.each(["AA", "AU"])("does not promise the Trash for a conflicted file the last commit holds (%s)", (code) => {
+  expect(discardWording("notes.md", code)).toMatchObject({ title: "Discard changes to “notes.md”?", confirmLabel: "Discard", detail: expect.stringContaining("cannot be undone") });
+  expect(discardWording("notes.md", code).detail).not.toContain("Trash");
+});
+
 it("matches a turn's path to Git's without guessing between two files", () => {
   const files = [{ path: "app/README.md" }, { path: "app/src/a.ts" }, { path: "README.md" }];
   expect(changedFiles(files, "src/a.ts")).toEqual(["app/src/a.ts"]);

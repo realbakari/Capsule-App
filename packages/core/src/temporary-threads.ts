@@ -29,16 +29,14 @@ interface Ids {
 
 type Router = (ids: Ids, args: unknown[]) => Target;
 
-const bySession = (pick: (args: unknown[]) => string | undefined, otherwise: Target = "persistent"): Router =>
+const byId = (kind: keyof Ids) => (pick: (args: unknown[]) => string | undefined, otherwise: Target = "persistent"): Router =>
   (ids, args) => {
     const id = pick(args);
-    return id === undefined ? otherwise : ids.sessions.has(id) ? "memory" : "persistent";
+    return id === undefined ? otherwise : ids[kind].has(id) ? "memory" : "persistent";
   };
-const byRun = (pick: (args: unknown[]) => string | undefined, otherwise: Target = "persistent"): Router =>
-  (ids, args) => {
-    const id = pick(args);
-    return id === undefined ? otherwise : ids.runs.has(id) ? "memory" : "persistent";
-  };
+const bySession = byId("sessions");
+const byRun = byId("runs");
+const byMessage = byId("messages");
 const first = (args: unknown[]) => args[0] as string | undefined;
 const field = (name: string) => (args: unknown[]) => (args[0] as Record<string, string | undefined> | undefined)?.[name];
 const merge: Router = () => "merge";
@@ -54,6 +52,7 @@ const ROUTES: Partial<Record<Method, Router>> = {
   insertSession: (ids, args) => ((args[0] as Session).temporary || ids.sessions.has((args[0] as Session).id) ? "memory" : "persistent"),
   updateSession: bySession(field("id")),
   updateSessionBoard: bySession(field("id")),
+  updateSessionTriage: bySession(field("id")),
   setSessionGroup: bySession(first),
   setSessionPullRequest: bySession(first),
   setSessionPaused: bySession(first),
@@ -76,7 +75,8 @@ const ROUTES: Partial<Record<Method, Router>> = {
   deleteRestorePoint: () => "both",
   hasMessagesSince: bySession(first),
   insertMessage: bySession(field("sessionId")),
-  getMessageAttachments: (ids, args) => (ids.messages.has(args[0] as string) ? "memory" : "persistent"),
+  deleteMessage: byMessage(first),
+  getMessageAttachments: byMessage(first),
   firstUserTitleSeed: bySession(first),
   listMessages: bySession(first),
   listMessagesBefore: bySession(first),
@@ -110,6 +110,9 @@ const ROUTES: Partial<Record<Method, Router>> = {
   listArtifacts: byRun(first, "merge"),
 };
 
+/** As many hits as one store returns. */
+const SEARCH_LIMIT = 30;
+
 /** Mark rows read from memory, which has no column for it. */
 const markTemporary = (value: unknown): unknown => Array.isArray(value)
   ? value.map(markTemporary)
@@ -119,6 +122,10 @@ function sortSessions(sessions: Session[]): Session[] {
   return sessions.sort((left, right) => Number(Boolean(right.pinned)) - Number(Boolean(left.pinned))
     || (left.pinOrder ?? Number.MAX_SAFE_INTEGER) - (right.pinOrder ?? Number.MAX_SAFE_INTEGER)
     || right.updatedAt.localeCompare(left.updatedAt));
+}
+
+export function messageText(database: CapsuleDatabase, messageId: string): string | undefined {
+  return (database.sqlite.prepare("SELECT content FROM messages WHERE id = ?").get(messageId) as { content: string } | undefined)?.content;
 }
 
 export class TemporaryThreads {
@@ -151,6 +158,11 @@ export class TemporaryThreads {
     return this.ids.sessions.has(sessionId);
   }
 
+  /** All of a temporary thread's message. */
+  messageText(messageId: string): string | undefined {
+    return messageText(this.database, messageId);
+  }
+
   /** Every temporary thread's id. */
   list(): string[] {
     return [...this.ids.sessions];
@@ -169,7 +181,10 @@ export class TemporaryThreads {
     const runIds = [...split.before.runIds, ...split.after.runIds];
     const rows = this.memory.parkTranscript(messageIds, runIds);
     this.persistent.insertSession(session);
+    // Kept in columns of their own, which a new row does not carry.
     if (session.tags?.length) this.persistent.setSessionTags(sessionId, session.tags);
+    if (session.goal) this.persistent.setSessionGoal(sessionId, session.goal);
+    this.persistent.updateSessionTriage(session);
     this.persistent.unparkTranscript(rows);
     for (const key of this.memory.listSettingKeys("")) {
       if (key.split(":").pop() !== sessionId) continue;
@@ -200,7 +215,7 @@ export class TemporaryThreads {
     const fromFile = invoke(this.persistent) as unknown[];
     if (!fromMemory.length) return fromFile;
     if (method === "listSessions") return sortSessions([...fromMemory, ...fromFile] as Session[]);
-    if (method === "searchMessages") return [...fromMemory, ...fromFile].slice(0, (args[1] as number | undefined) ?? 20);
+    if (method === "searchMessages") return [...fromMemory, ...fromFile].slice(0, SEARCH_LIMIT);
     return [...fromMemory, ...fromFile];
   }
 
@@ -210,7 +225,7 @@ export class TemporaryThreads {
     if (method === "insertMessage") this.ids.messages.add((args[0] as { id: string }).id);
     const result = invoke(this.memory);
     if (method === "deleteSession") this.ids.sessions.delete(args[0] as string);
-    return method === "getSession" || method === "listSessions" ? markTemporary(result) : result;
+    return method === "getSession" ? markTemporary(result) : result;
   }
 
   /** The in-memory store needs the thread's workspace and project rows for its foreign keys. */

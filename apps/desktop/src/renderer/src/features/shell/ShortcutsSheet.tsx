@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { parseChordSequence, takenByMenu } from "@capsule/shared";
 import { CONTEXT_LABELS, actionLabel, fixedShortcuts, isMac, registryRows, sequenceSymbols } from "../../lib/keybindings";
-import { useModalFocus } from "../../lib/modal-focus";
+import { topModal, useModalFocus } from "../../lib/modal-focus";
 import { SHOW_SHORTCUTS_EVENT } from "../../lib/shortcuts-event";
 import { useWorkspace } from "../../lib/workspace";
 import { XIcon } from "./icons";
@@ -17,6 +17,11 @@ export function ShortcutsSheet() {
   const card = useRef<HTMLDivElement>(null);
   const close = () => setOpen(false);
   useModalFocus(card, open, close, "[data-autofocus]");
+  /* An open modal keeps the workspace's shortcuts out; the one that opened this sheet still closes it. */
+  useEffect(() => {
+    const modal = open ? topModal() : undefined;
+    if (modal) modal.toggle = "show-shortcuts";
+  }, [open]);
   useEffect(() => {
     const show = () => { setQuery(""); setOpen((current) => !current); };
     window.addEventListener(SHOW_SHORTCUTS_EVENT, show);

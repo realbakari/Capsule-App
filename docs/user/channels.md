@@ -36,7 +36,7 @@ Use this to have your own agent answer a message and to check the answer before 
 
 The conversation starts with **Ask** permissions in the project folder. An agent on a Gateway cannot ask, so it refuses any step that needs approval. The reply is posted as you, labelled with the agent's name.
 
-If the run fails, fix the cause and choose **Retry with** the agent. If delivery is uncertain, check the thread before you post again. Capsule does not repeat it. Disconnecting or restarting Capsule ends the link between the run and the message, but keeps the conversation.
+If the run fails, fix the cause and choose **Retry with** the agent. You can also retry after you delete its conversation. If delivery is uncertain, check the thread before you post again. Capsule does not repeat it. Disconnecting or restarting Capsule ends the link between the run and the message, but keeps the conversation.
 
 ## Connect an agent to a channel
 
@@ -48,13 +48,14 @@ If the run fails, fix the cause and choose **Retry with** the agent. If delivery
 
 With **Ask Capsule** selected, your messages go to your agent, and its answer appears in that thread as you. Choose **Chat only** to talk to people. You can also start a message with `@capsule` from another client that uses the same identity. Nobody else's messages can run your agent.
 
-Each thread keeps one conversation, which starts with **Ask** permissions in the project folder. Choose **Open conversation** to change its model or permissions and to review files. **Stop** ends the current run. **Pause channel agent** stops new runs and automatic replies, but not an agent that is already running.
+Each thread keeps one conversation, which starts with **Ask** permissions in the project folder. If you delete that conversation, the thread's next message starts a new one. Choose **Open conversation** to change its model or permissions and to review files. **Stop** ends the current run. **Pause channel agent** stops new runs and automatic replies, but not an agent that is already running.
 
 Capsule must be open and connected. After a restart, open **Channels** to reconnect. It never runs an accepted message a second time or resends an uncertain reply. Turning the agent on skips messages already in the channel.
 
 The agent pauses itself when:
 
 - it fails, for example because of a sign-in or model problem. Fix the agent, then turn it on again.
+- you stop its run, or delete the conversation while it is working.
 - more than 100 messages arrive before it can read them. Review what it missed first.
 
 A channel agent takes ten waiting messages and 200 runs. After that, use a new channel. You can save 16 connections. Remove old ones under **Connection options → Saved channel agents**.

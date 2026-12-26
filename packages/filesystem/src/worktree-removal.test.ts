@@ -4,10 +4,12 @@ import files from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { GitRefName } from "@capsule/shared";
 import { discardFile } from "./git.js";
 import { restorePausedWorktree, savePausedWorktree } from "./pause-snapshot.js";
 import { readRemovalState } from "./worktree-removal.js";
-import { createWorktree, removeWorktree, restoreWorktree, setAsideWorktree } from "./worktrees.js";
+import { presentSubmodules } from "./submodules.js";
+import { createWorktree, rebaseFreshWorktree, removeWorktree, restoreWorktree, setAsideWorktree } from "./worktrees.js";
 
 let base: string;
 let root: string;
@@ -174,6 +176,37 @@ describe("submodules", () => {
     expect(fs.readFileSync(path.join(destination, "vendor/lib/lib.ts"), "utf8")).toContain("a = 1");
     expect((await removeWorktree(root, destination)).ok).toBe(true);
     expect(fs.existsSync(destination)).toBe(false);
+  });
+
+  it("counts one whose name starts with two dots", async () => {
+    git(root, "submodule", "add", "-q", library, "..vendor");
+    expect(await presentSubmodules(root)).toEqual(["vendor/lib", "..vendor"]);
+  });
+
+  it("moves them with the base of an unused worktree, and says so when one cannot be moved", async () => {
+    git(root, "branch", "older");
+    write(path.join(library, "lib.ts"), "export const a = 2\n");
+    commit(library, "newer library");
+    git(path.join(root, "vendor/lib"), "pull", "-q", "origin", "main");
+    commit(root, "newer library");
+    git(root, "branch", "newer");
+    const file = path.join(destination, "vendor/lib/lib.ts");
+    expect(await createWorktree(root, destination, "capsule/sub", { baseRef: "newer" as GitRefName })).toMatchObject({ ok: true });
+    for (const [base, text] of [["older", "a = 1"], ["newer", "a = 2"]] as const) {
+      expect(await rebaseFreshWorktree(root, destination, "capsule/sub", base as GitRefName)).toMatchObject({ ok: true, detail: `capsule/sub now starts from ${base}.` });
+      expect(fs.readFileSync(file, "utf8")).toContain(text);
+      expect(git(destination, "status", "--porcelain")).toBe("");
+    }
+    git(root, "update-index", "--cacheinfo", `160000,${"1".repeat(40)},vendor/lib`);
+    git(root, "commit", "-qm", "a commit nobody has");
+    expect(await rebaseFreshWorktree(root, destination, "capsule/sub", "main" as GitRefName)).toMatchObject({ ok: true, note: expect.stringContaining("vendor/lib") });
+  });
+
+  it("fills one that only the new base has", async () => {
+    expect(await createWorktree(root, destination, "capsule/sub", { baseRef: git(root, "rev-parse", "HEAD~1").trim() as GitRefName })).toMatchObject({ ok: true });
+    expect(fs.existsSync(path.join(destination, "vendor"))).toBe(false);
+    expect(await rebaseFreshWorktree(root, destination, "capsule/sub", "main" as GitRefName)).toMatchObject({ ok: true });
+    expect(fs.readFileSync(path.join(destination, "vendor/lib/lib.ts"), "utf8")).toContain("a = 1");
   });
 
   it("does not fetch one the project folder does not have", async () => {

@@ -3,12 +3,7 @@ import { createRoot } from "react-dom/client";
 import type { DictationOutcome } from "@capsule/shared";
 import { Composer } from "../features/conversation/Composer";
 import { TOGGLE_DICTATION_EVENT } from "../lib/dictation";
-import { settle, until } from "./control-harness";
-
-function assert(value: unknown, message: string): asserts value {
-  if (!value) throw new Error(message);
-}
-
+import { assert, settle, until } from "./control-harness";
 
 function Fixture({ base, api }: { base: Record<string, unknown>; api: Record<string, unknown> }) {
   const [draft, setDraft] = useState("Fix the bug");

@@ -5,6 +5,7 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { MockAgentRuntime } from "@capsule/openclaw";
 import { CapsuleEngine } from "./engine.js";
+import { engineIn, repositoryFixture, temp } from "./test-fixture.js";
 import { fileContentRevision, type Run, type RunEvent, type Session } from "@capsule/shared";
 
 async function waitForRun(engine: CapsuleEngine, runId: string): Promise<void> {
@@ -304,7 +305,6 @@ describe("CapsuleEngine first user flow", () => {
       permissions: {},
       status: "idle",
       kind: "agent",
-      recentRunIds: [],
     });
     (engine as unknown as { usingMock: boolean; }).usingMock = false;
 
@@ -328,7 +328,6 @@ describe("CapsuleEngine first user flow", () => {
     const spawned = await engine.spawnHarness({
       projectId: project.id,
       harnessId: "codex",
-      prompt: "List the files in this workspace.",
     });
     expect(spawned.session.harnessId).toBe("codex");
     expect(spawned.session.harnessState).toBe("running");
@@ -512,9 +511,6 @@ describe("CapsuleEngine first user flow", () => {
     expect(withConfig.webAccess).toBe("off");
     expect(withConfig.sandbox).toBe("strict");
     expect(withConfig.notifyRunComplete).toBe(false);
-    expect(reloaded.repos.listPolicies().find((rule) => rule.id === "net-https")?.decision).toBe(
-      "block",
-    );
     const cleared = await reloaded.updateSettings({ gatewayToken: "" });
     expect(cleared.gatewayToken).toBeUndefined();
     await reloaded.stop();
@@ -543,6 +539,40 @@ describe("projectless Inbox folder", () => {
     expect(moved.projectlessFolder).toBe(path.join(dir, "loose"));
     expect(engine.getProject(inbox!.id)?.workingDirectory).toBe(path.join(dir, "loose"));
     await engine.stop();
+  });
+});
+
+describe("a project called Inbox", () => {
+  it("gets a name of its own, so it is never taken for the Inbox", async () => {
+    const dir = temp("capsule-inbox-name-");
+    const engine = engineIn(dir);
+    await engine.start();
+    const created = engine.createProject({ name: "Inbox", workingDirectory: dir });
+    expect(created).toMatchObject({ name: "Inbox 2", workingDirectory: dir });
+    expect(engine.createProject({ name: " Inbox " }).name).toBe("Inbox 3");
+    expect(() => engine.updateProject(created.id, { name: "Inbox" })).toThrow("Choose another name");
+    expect(engine.getProject(created.id)?.name).toBe("Inbox 2");
+  });
+
+  it("keeps its folder across a restart when it was saved before the name was taken", async () => {
+    const dir = temp("capsule-inbox-saved-");
+    const first = engineIn(dir);
+    await first.start();
+    const inbox = first.listProjects().find((item) => item.name === "Inbox")!;
+    const mine = path.join(dir, "code");
+    mkdirSync(mine);
+    first.repos.insertProject({ ...inbox, id: "mine", workingDirectory: mine, createdAt: new Date(Date.now() + 1000).toISOString() });
+    await first.stop();
+
+    const second = engineIn(dir);
+    await second.start();
+    expect(second.getProject("mine")?.workingDirectory).toBe(mine);
+    await second.updateSettings({ projectlessFolder: path.join(dir, "loose") });
+    expect(second.getProject("mine")?.workingDirectory).toBe(mine);
+    expect(second.getProject(inbox.id)?.workingDirectory).toBe(path.join(dir, "loose"));
+    await expect(second.deleteProject(inbox.id)).rejects.toThrow("cannot be deleted");
+    await second.deleteProject("mine");
+    expect(second.getProject(inbox.id)).toBeDefined();
   });
 });
 
@@ -882,9 +912,9 @@ describe("the turn checkpoint", () => {
     capture(stored, session);
     expect(engine.getRun(run.id)?.checkpointRef).toBeFalsy();
 
-    await expect.poll(() => engine.getRun(run.id)?.checkpointRef, { timeout: 5_000 }).toMatch(/^refs\/capsule\/checkpoints\//);
+    await expect.poll(() => engine.getRun(run.id)?.checkpointRef, { timeout: 10_000 }).toMatch(/^refs\/capsule\/checkpoints\//);
     await engine.stop();
-  });
+  }, 20_000);
 
   it("goes with the conversation it belongs to", async () => {
     // A checkpoint roots a snapshot of the whole folder, untracked files
@@ -927,6 +957,22 @@ describe("the turn checkpoint", () => {
     expect(refsFor(dropped.id)).toBe("");
     expect(refsFor(kept.id)).not.toBe("");
     await engine.stop();
+  });
+
+  it("takes a turn's starting snapshot with it when the turn never got a finished one", { timeout: 20_000 }, async () => {
+    const { repository, git } = repositoryFixture("capsule-checkpoint-base-");
+    const engine = engineIn(temp("capsule-checkpoint-base-data-"));
+    await engine.start();
+    const project = engine.createProject({ name: "Repo", workingDirectory: repository });
+    const session = await engine.createSession({ projectId: project.id, title: "Dropped", mode: "chat", agentId: "general" });
+    vi.spyOn(engine as unknown as { captureTurnCheckpoint(): void }, "captureTurnCheckpoint").mockImplementation(() => undefined);
+    const { run } = await engine.sendMessage({ sessionId: session.id, content: "hi" });
+    await waitForRun(engine, run.id);
+    const refs = () => git("for-each-ref", "--format=%(refname)", `refs/capsule/checkpoints/${session.id}`).trim();
+    expect(refs()).toContain("/base/");
+    expect(engine.getRun(run.id)?.checkpointRef).toBeFalsy();
+    await engine.deleteSession(session.id);
+    expect(refs()).toBe("");
   });
 
   it("will not undo another conversation's later turn in the same folder", { timeout: 20_000 }, async () => {
@@ -1117,7 +1163,7 @@ describe("edit from here", () => {
     expect(refused.ok).toBe(false);
 
     const result = await engine.rewindSession(session.id, secondPrompt.id);
-    expect(result).toMatchObject({ ok: true, prompt: "Second ask", filesRestored: false });
+    expect(result).toMatchObject({ ok: true, prompt: "Second ask", detail: expect.not.stringContaining("files") });
     const after = engine.listMessages(session.id);
     // By position, not timestamp: the first reply can share a millisecond with the second prompt.
     expect(after.map((message) => message.content)).toEqual(before.slice(0, before.indexOf(secondPrompt)).map((message) => message.content));

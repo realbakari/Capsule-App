@@ -5,9 +5,9 @@ import {
   approvalOptionDetail,
   approvalPreset,
   directApprovalDecision,
-  isInsideFolder,
 } from "./approval-presets.js";
 import { HARNESS_PERMISSION_PROFILES, PRESET_HARNESSES } from "./harness.js";
+import { isInsideFolder } from "./paths.js";
 
 describe("approval presets", () => {
   it("labels every stored profile, in Ask, Auto, Full order", () => {

@@ -3,6 +3,7 @@ import type { ThemeAppearance } from "./theme.js";
 import { HARNESS_IDS } from "./harness.js";
 import { compareVersions as compareParsed, parseVersion } from "./version.js";
 import type { HookEvent, StatusLineItem } from "./config.js";
+import { isRecord } from "./values.js";
 
 /**
  * Declarative plugins: a folder with `capsule-plugin.json` at its root that
@@ -139,13 +140,13 @@ export interface PluginsConfigureInput {
   mayApprove?: boolean;
 }
 
-const NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
-const OPTION_KEY = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+export const PLUGIN_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
+export const PLUGIN_OPTION_KEY = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const VERSION = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
 const MANIFEST_KEYS = new Set(["$schema", "name", "version", "description", "author", "capsule", "contributes", "userConfig"]);
 const CONTRIBUTION_KEYS = new Set([...PLUGIN_FOLDER_KINDS, "hooks", "mcpServers", "statusLine", "actions"]);
 
-/** Built-in slash commands and harness ids a plugin name may not take, so a plugin cannot pass for part of Capsule. */
+/** Names of commands Capsule has or once had. A plugin may not take one, so it cannot pass for part of Capsule. */
 const BUILTIN_COMMAND_NAMES = ["new", "inspect", "open", "term", "runtimes", "approvals", "settings", "replay", "acp", "help", "side", "btw"];
 
 export function reservedPluginName(name: string): string | undefined {
@@ -153,10 +154,6 @@ export function reservedPluginName(name: string): string | undefined {
   if (BUILTIN_COMMAND_NAMES.includes(name) || (HARNESS_IDS as readonly string[]).includes(name)) return `"${name}" is the name of a built-in command.`;
   if (BUNDLED_THEMES.some((theme) => theme.id === name)) return `"${name}" is the name of a bundled theme.`;
   return undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** A path inside the plugin, written relative to its root. */
@@ -176,7 +173,7 @@ export function parsePluginManifest(raw: unknown, options: { appVersion?: string
 
   const name = typeof raw.name === "string" ? raw.name : "";
   if (!name) error("name", "name is required.");
-  else if (!NAME.test(name)) error("name", `"${name}" is not a valid plugin name. Use lowercase letters, digits and "-", at most 64.`);
+  else if (!PLUGIN_NAME.test(name)) error("name", `"${name}" is not a valid plugin name. Use lowercase letters, digits and "-", at most 64.`);
   else {
     const reserved = reservedPluginName(name);
     if (reserved) error("name", reserved);
@@ -262,7 +259,7 @@ function parsePluginOption(key: string, value: unknown, at: string, problems: Pl
     problems.push({ severity: "error", key: at, message });
     return undefined;
   };
-  if (!OPTION_KEY.test(key)) return error(`"${key}" is not a valid option name. Use letters, digits and "_".`);
+  if (!PLUGIN_OPTION_KEY.test(key)) return error(`"${key}" is not a valid option name. Use letters, digits and "_".`);
   if (!isRecord(value)) return error(`${at} must be an object.`);
   const type = PLUGIN_OPTION_TYPES.find((item) => item === value.type);
   if (!type) return error(`${at}.type must be one of ${PLUGIN_OPTION_TYPES.join(", ")}.`);
@@ -306,8 +303,6 @@ export function checkPluginOptionValue(option: PluginOption, value: unknown): { 
       return typeof value === "string" ? { ok: true, value } : { ok: false, message: "must be text." };
   }
 }
-
-/* ── Variables ── */
 
 /** What `${PLUGIN_ROOT}`, `${PLUGIN_DATA}` and `${user_config.NAME}` stand for in one plugin. */
 export interface PluginVariables {
@@ -364,8 +359,6 @@ export function substitutePluginVariables(
   });
   return { text: result, problems };
 }
-
-/* ── Versions ── */
 
 /** Semantic version order; unparseable versions compare equal. */
 export function comparePluginVersions(a: string, b: string): number {

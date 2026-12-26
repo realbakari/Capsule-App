@@ -4,11 +4,6 @@ import { threadShelf } from "./thread-state.js";
 /**
  * What is waiting for you, across every thread.
  *
- * Capsule can have a dozen threads running agents that each take minutes, and
- * nothing said which of them wanted something. The sidebar counted pending
- * approvals and the menu bar extra held a menu that never changed, so the only
- * way to find the thread that had stopped for a decision was to open them.
- *
  * The states are the ones that matter to a person who has looked away, in the
  * order they matter:
  *
@@ -17,7 +12,7 @@ import { threadShelf } from "./thread-state.js";
  *   ready        it finished while you were elsewhere
  *   running      it is working; nothing is required of you
  *
- * Pure, so the menu bar, the Dock badge and a test all read the same thing.
+ * Kept here so the menu bar, the Dock badge and the window title agree.
  */
 
 export type AttentionState = "needs-input" | "blocked" | "ready" | "running";
@@ -41,8 +36,6 @@ export interface AttentionItem {
 export interface AttentionSummary {
   /** Threads wanting something, most urgent first. */
   items: AttentionItem[];
-  /** The state to show when only one thing can be shown. */
-  state?: AttentionState;
   counts: Record<AttentionState, number>;
 }
 
@@ -81,36 +74,31 @@ export interface AttentionInput {
  */
 export function summariseAttention(input: AttentionInput): AttentionSummary {
   const { sessions, runs, activeSessionId } = input;
-  const titles = new Map(sessions.map((session) => [session.id, session.title]));
   const byId = new Map(sessions.map((session) => [session.id, session]));
   const now = Date.now();
-  const archived = new Set(
-    sessions.filter((session) => session.state === "archived").map((session) => session.id),
-  );
 
   const best = new Map<string, AttentionItem>();
   for (const run of runs) {
     const state = stateOf(run);
     if (!state) continue;
-    if (archived.has(run.sessionId)) continue;
+    const session = byId.get(run.sessionId);
+    if (session?.state === "archived") continue;
     /*
      * The thread on screen is not waiting for you — you are looking at it.
      * A finished run there is news you already have.
      */
     if (run.sessionId === activeSessionId && state !== "needs-input") continue;
     // A finish or a failure is news until it is read; once seen it is history, and the row still says Failed.
-    const session = byId.get(run.sessionId);
-    const finished = run.completedAt ?? run.updatedAt;
-    if ((state === "ready" || run.status === "failed") && session?.lastViewedAt && finished <= session.lastViewedAt) continue;
+    const at = run.completedAt ?? run.updatedAt;
+    if ((state === "ready" || run.status === "failed") && session?.lastViewedAt && at <= session.lastViewedAt) continue;
     // Settled and snoozed threads asked to stay quiet; only a decision gets through.
     if (state !== "needs-input" && state !== "running" && session && threadShelf(session, now) !== "active") continue;
 
-    const at = run.completedAt ?? run.updatedAt ?? run.createdAt;
     const existing = best.get(run.sessionId);
     if (!existing || RANK[state] < RANK[existing.state] || (RANK[state] === RANK[existing.state] && at > existing.at)) {
       best.set(run.sessionId, {
         sessionId: run.sessionId,
-        title: titles.get(run.sessionId) ?? "Untitled conversation",
+        title: session?.title ?? "Untitled conversation",
         state,
         at,
       });
@@ -128,7 +116,7 @@ export function summariseAttention(input: AttentionInput): AttentionSummary {
   };
   for (const item of items) counts[item.state] += 1;
 
-  return { items, state: items[0]?.state, counts };
+  return { items, counts };
 }
 
 /** One line for a menu bar or a tooltip, or nothing when nothing is waiting. */

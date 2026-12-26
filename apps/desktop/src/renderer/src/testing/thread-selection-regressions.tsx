@@ -11,7 +11,7 @@ export async function runThreadSelectionRegressions(host: HTMLElement) {
   const triaged: string[] = [];
   let refuse = "";
   const names = ["one", "two", "three", "four", "five"];
-  const threads = names.map((id) => thread(id, { ...(id === "two" ? { snoozedUntil: undefined } : {}), ...(id === "five" ? { workspaceMode: "worktree" as const } : {}) }));
+  const threads = names.map((id) => thread(id, id === "five" ? { workspaceMode: "worktree" } : {}));
   const row = (id: string) => host.querySelector<HTMLElement>(`[data-thread-id="${id}"]`)!;
   const picked = () => Array.from(host.querySelectorAll<HTMLElement>(".thread-row.picked"), (node) => node.dataset.threadId).join();
   const click = async (id: string, keys: MouseEventInit = {}) => { row(id).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, ...keys })); await settle(); };

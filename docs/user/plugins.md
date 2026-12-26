@@ -17,9 +17,11 @@ A plugin can be up to 5,000 files and 50 MB.
 
 The switch turns a plugin off without removing it. **Uninstall** deletes its folder, options and secrets. Safe mode loads no plugins.
 
+To remove one saved secret, type in its field, empty it and choose **Save options**.
+
 ## Let a plugin approve requests
 
-A plugin's hooks can refuse a request or ask you about it. If one tries to approve a request, Capsule asks you instead. To allow that plugin's approvals, turn on **Let this plugin approve requests** in its settings.
+A plugin's hooks can refuse a request or ask you about it. If one tries to approve a request, Capsule asks you instead. To allow that plugin's approvals, turn on **Let this plugin approve requests** in its settings. It starts off for every new install, even if you allowed a plugin of the same name before.
 
 ## Write a plugin
 

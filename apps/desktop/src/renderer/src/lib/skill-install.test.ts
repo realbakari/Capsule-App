@@ -2,7 +2,7 @@ import { expect, it, vi } from "vitest";
 import type { Skill, SkillCatalogEntry } from "@capsule/shared";
 import { installedCatalogSkill, installSkillWithContent } from "./skill-install";
 
-const skill: Skill = { id: "owner/repo/skill", name: "Review", source: "owner/repo", status: "available", description: "Review changes", requirements: [], permissions: {}, validation: "unvalidated" };
+const skill: Skill = { id: "owner/repo/skill", name: "Review", source: "owner/repo", status: "available", description: "Review changes", requirements: [], permissions: {} };
 
 it("fetches and persists instructions before the install promise resolves", async () => {
   let finish!: (skill: Skill) => void;

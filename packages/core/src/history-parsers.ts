@@ -1,7 +1,7 @@
 import { readdir, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { ImportAgentId } from "@capsule/shared";
+import { maybeRecord, type ImportAgentId } from "@capsule/shared";
 import { historyLines } from "./history-lines.js";
 import { ARCHIVED_SESSIONS, codexFiles } from "./usage/reader.js";
 
@@ -32,7 +32,6 @@ export interface ParsedHistory {
  * reads: these files belong to the agent, and Capsule never writes them.
  */
 export interface HistorySource {
-  agent: ImportAgentId;
   /** The folder that holds the agent's sessions, whether or not it exists. */
   root(env: NodeJS.ProcessEnv): string;
   /** Session files under `root` that may belong to `cwd`, newest first. */
@@ -49,17 +48,13 @@ export interface HistoryReader {
 
 type Json = Record<string, unknown>;
 
-function record(value: unknown): Json | undefined {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as Json : undefined;
-}
-
 function text(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
 function parseLine(raw: string): Json | undefined {
   if (!raw.trim()) return undefined;
-  try { return record(JSON.parse(raw)); } catch { return undefined; }
+  try { return maybeRecord(JSON.parse(raw)); } catch { return undefined; }
 }
 
 /** Text blocks of a message body, or undefined when it carries anything else (tool results). */
@@ -68,7 +63,7 @@ function textBlocks(content: unknown, kinds: readonly string[]): string | undefi
   if (!Array.isArray(content)) return undefined;
   const parts: string[] = [];
   for (const block of content) {
-    const item = record(block);
+    const item = maybeRecord(block);
     const kind = text(item?.type);
     if (!kind || !kinds.includes(kind)) {
       if (kind === "tool_result" || kind === "tool_use") return undefined;
@@ -113,15 +108,11 @@ class TurnCollector {
   }
 }
 
-async function jsonlFiles(dir: string, match: (name: string) => boolean, depth: number): Promise<string[]> {
-  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
-  const found: string[] = [];
-  for (const entry of entries) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory() && depth > 0) found.push(...(await jsonlFiles(full, match, depth - 1)));
-    else if (entry.isFile() && match(entry.name)) found.push(full);
-  }
-  return found;
+/** The `.jsonl` files directly in `dir`. */
+export async function filesIn(dir: string): Promise<string[]> {
+  return (await readdir(dir, { withFileTypes: true }).catch(() => []))
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".jsonl"))
+    .map((entry) => path.join(dir, entry.name));
 }
 
 async function newestFirst(files: string[], limit: number): Promise<string[]> {
@@ -144,10 +135,9 @@ const FILE_LIMIT = 400;
 const HEADER_LIMIT = 4_000;
 
 export const claudeHistory: HistorySource = {
-  agent: "claude",
   root: (env) => path.join(env.CLAUDE_CONFIG_DIR || path.join(env.HOME || os.homedir(), ".claude"), "projects"),
   async files(root, cwd) {
-    return newestFirst(await jsonlFiles(path.join(root, claudeProjectSlug(cwd)), (name) => name.endsWith(".jsonl"), 0), FILE_LIMIT);
+    return newestFirst(await filesIn(path.join(root, claudeProjectSlug(cwd))), FILE_LIMIT);
   },
   reader(file, brief = false) {
     const collected = new TurnCollector(brief);
@@ -166,7 +156,7 @@ export const claudeHistory: HistorySource = {
         }
         if (type !== "user" && type !== "assistant") return;
         if (line.isSidechain === true) return;
-        const message = record(line.message);
+        const message = maybeRecord(line.message);
         if (!message) { skipped++; return; }
         id ||= text(line.sessionId) ?? "";
         cwd ||= text(line.cwd) ?? "";
@@ -189,7 +179,6 @@ export const claudeHistory: HistorySource = {
 };
 
 export const codexHistory: HistorySource = {
-  agent: "codex",
   root: (env) => path.join(env.CODEX_HOME || path.join(env.HOME || os.homedir(), ".codex"), "sessions"),
   async files(root, cwd) {
     const want = path.resolve(cwd);
@@ -197,7 +186,7 @@ export const codexHistory: HistorySource = {
     const matching: string[] = [];
     for (const file of all) {
       if (matching.length === FILE_LIMIT) break;
-      const meta = record(parseLine((await firstLine(file).catch(() => undefined)) ?? "")?.payload);
+      const meta = maybeRecord(parseLine((await firstLine(file).catch(() => undefined)) ?? "")?.payload);
       if (text(meta?.cwd) === want) matching.push(file);
     }
     return matching;
@@ -212,7 +201,7 @@ export const codexHistory: HistorySource = {
       line(raw) {
         const line = raw === undefined ? undefined : parseLine(raw);
         if (!line) { if (raw === undefined || raw.trim()) skipped++; return; }
-        const payload = record(line.payload);
+        const payload = maybeRecord(line.payload);
         const at = text(line.timestamp);
         collected.stamp(at);
         items.stamp(at);

@@ -195,8 +195,7 @@ struct WelcomeView: View {
                     }
                     .multilineTextAlignment(.leading)
                     .padding(20)
-                    .background(Color.card, in: .rect(cornerRadius: 26))
-                    .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(Color.hairline, lineWidth: 0.5))
+                    .cardSurface()
                     Spacer(minLength: 36)
                     Button { showPairing = true } label: {
                         Label("Pair with your computer", systemImage: "qrcode.viewfinder")

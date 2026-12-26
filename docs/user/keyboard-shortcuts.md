@@ -1,6 +1,7 @@
 # Keyboard shortcuts
 
-Press `⌘/` in Capsule to see every shortcut, including the ones you changed.
+Press `⌘/` in Capsule to see every shortcut, including the ones you changed. Press
+it again to close the list.
 Keys here are written for a Mac. On Windows and Linux, read `⌘` as `Ctrl`, `⌥`
 as `Alt` and `⇧` as `Shift`.
 

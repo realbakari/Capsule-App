@@ -6,6 +6,7 @@ import { StringDecoder } from "node:string_decoder";
 
 import type { AcpModelCatalog, DelegationDetails, ApprovalToolDetails, AgentCapabilityReport, ReportedContextUsage, ReportedTurnUsage, AgentPromptBlock, AgentCommand, ReportedGoal, RunTask } from "@capsule/shared";
 import { readAgentCapabilities, readReportedTurnUsage, type ToolActivityDetails } from "@capsule/shared";
+import { withDeadline } from "./deadline.js";
 import { AcpRpcError, AgentTimeoutError, authRequiredOr, busyOr, readCliError } from "./errors.js";
 import { FrameReader, MAX_FRAME_BYTES, type OversizedFrame } from "./frames.js";
 import {
@@ -49,8 +50,6 @@ export interface DirectAcpEvents {
   tool: (payload: { title: string; status?: string; kind?: string; toolCallId?: string; delegation?: DelegationDetails; details?: ToolActivityDetails }) => void;
   /** A plan or todo list the agent reported for this turn. */
   plan: (payload: { entries: RunTask[] }) => void;
-  /** The turn finished, with the agent's own reason. */
-  done: (payload: { stopReason?: string }) => void;
   /** The agent wants permission and is blocked until it is answered. */
   permission: (payload: {
     title: string;
@@ -220,14 +219,7 @@ export class DirectAcpSession {
     return this.acpSessionId;
   }
 
-  /**
-   * The models this agent will run, as it named them when the session opened.
-   *
-   * `session/new` answers with them — grok replies with grok-4.6 and grok-4.5
-   * and says which is current — and this used to read the session id out of
-   * that reply and throw the rest away, so direct mode had no model list while
-   * the answer was sitting in the response.
-   */
+  /** The models this agent will run, as it named them when the session opened. */
   get models(): AcpModelCatalog | undefined {
     return this.acpModels;
   }
@@ -280,7 +272,7 @@ export class DirectAcpSession {
       this.stderr = `${this.stderr}${chunk.toString()}`.slice(-4000);
     });
     child.on("error", (error) => this.fail(error));
-    // Writable errors are emitted asynchronously, outside write()'s try/catch.
+    // write() does not throw for a broken pipe; it is reported here.
     // A live process with a broken input pipe cannot complete a prompt.
     child.stdin.on("error", (error) => {
       this.fail(new Error(`The agent input pipe failed: ${error.message}`));
@@ -292,11 +284,7 @@ export class DirectAcpSession {
       this.toolTitles.clear();
       if (this.child === child) this.child = undefined;
       this.permissions.clear();
-      for (const [, entry] of this.pending) {
-        if (entry.timer) clearTimeout(entry.timer);
-        entry.reject(new Error(this.exitReason(code)));
-      }
-      this.pending.clear();
+      this.fail(new Error(this.exitReason(code)));
       this.wake?.finish(undefined, new Error(this.exitReason(code)));
       this.emitter.emit("exit", { code, stderr: this.stderr.trim() });
     });
@@ -401,7 +389,6 @@ export class DirectAcpSession {
       const stopReason = readStopReason(result);
       const usage = readReportedTurnUsage((result as { usage?: unknown })?.usage);
       if (usage) this.emitter.emit("usage", { turn: usage });
-      this.emitter.emit("done", { stopReason });
       return { stopReason };
     } finally {
       this.endMessage();
@@ -467,17 +454,8 @@ export class DirectAcpSession {
     this.wake?.finish("cancelled");
     const turn = this.turn;
     if (!turn) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      await Promise.race([
-        turn.then(() => undefined, () => undefined),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error("The agent has not confirmed cancellation. It may still be working; close the agent to stop its process.")), DEFAULT_TIMEOUT_MS);
-        }),
-      ]);
-    } finally {
-      if (timer) clearTimeout(timer);
-    }
+    await withDeadline(turn.then(() => undefined, () => undefined), DEFAULT_TIMEOUT_MS,
+      () => new Error("The agent has not confirmed cancellation. It may still be working; close the agent to stop its process."));
   }
 
   /** End the conversation and the process with it. */
@@ -496,11 +474,7 @@ export class DirectAcpSession {
     this.closed = true;
     const child = this.child;
     if (!child) return;
-    try {
-      child.stdin.end();
-    } catch {
-      // Already gone; the kill below is what matters.
-    }
+    child.stdin.end();
     const askedAt = Date.now();
     await new Promise<void>((resolve, reject) => {
       const force = setTimeout(() => stopChild(child, "SIGKILL", true), CLOSE_GRACE_MS);
@@ -802,40 +776,24 @@ export class DirectAcpSession {
             }, timeoutMs)
           : undefined;
       this.pending.set(id, { resolve, reject, timer });
-      try {
-        child.stdin.write(encodeMessage({ jsonrpc: "2.0", id, method, params }));
-      } catch (error) {
-        this.pending.delete(id);
-        if (timer) clearTimeout(timer);
-        reject(error instanceof Error ? error : new Error(String(error)));
-      }
+      this.write({ jsonrpc: "2.0", id, method, params });
     });
   }
 
+  /** To a process already gone this does nothing; the close handler reports that. */
+  private write(message: JsonRpcMessage): void {
+    this.child?.stdin.write(encodeMessage(message));
+  }
+
   private notify(method: string, params: unknown): void {
-    try {
-      this.child?.stdin.write(encodeMessage({ jsonrpc: "2.0", method, params }));
-    } catch {
-      // A notification that cannot be written is a process already gone; the
-      // close handler is what reports that.
-    }
+    this.write({ jsonrpc: "2.0", method, params });
   }
 
   private respond(id: number | string, result: unknown): void {
-    try {
-      this.child?.stdin.write(encodeMessage({ jsonrpc: "2.0", id, result }));
-    } catch {
-      // Same as notify: the process is gone and close() will say so.
-    }
+    this.write({ jsonrpc: "2.0", id, result });
   }
 
   private respondError(id: number | string, message: string): void {
-    try {
-      this.child?.stdin.write(
-        encodeMessage({ jsonrpc: "2.0", id, error: { code: -32601, message } }),
-      );
-    } catch {
-      // Same as notify.
-    }
+    this.write({ jsonrpc: "2.0", id, error: { code: -32601, message } });
   }
 }

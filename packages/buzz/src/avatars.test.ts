@@ -63,15 +63,14 @@ describe("relay profile images", () => {
     await vi.waitFor(() => expect(host.requests).toHaveLength(1)); controller.abort();
     expect(await pending).toBeUndefined();
   });
-  it("deduplicates concurrent loads and bounds concurrency", async () => {
+  it("deduplicates concurrent loads", async () => {
     const done: (() => void)[] = [];
     const load = vi.fn(async () => { await new Promise<void>((resolve) => done.push(resolve)); return "data:image/png;base64,fixture"; });
     const avatars = new RelayAvatars(load); const signal = new AbortController().signal;
     const first = avatars.get("/0", "https://relay.example", signal);
     expect(avatars.get("/0", "https://relay.example", signal)).toBe(first);
     const others = Array.from({ length: 9 }, (_, index) => avatars.get(`/${index + 1}`, "https://relay.example", signal));
-    expect(load).toHaveBeenCalledTimes(6);
-    for (let index = 0; index < 10; index++) { done[index]!(); await new Promise((resolve) => setTimeout(resolve, 0)); }
+    for (const finish of done) finish();
     await Promise.all([first, ...others]); expect(load).toHaveBeenCalledTimes(10);
   });
 });

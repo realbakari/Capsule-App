@@ -56,21 +56,18 @@ export function summarizeToolRun(steps: readonly ToolRunStep[]): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** The kinds ACP itself names; the rest are Capsule's own readings of a title. */
+const REPORTED_KINDS = new Set(["read", "edit", "delete", "move", "switch_mode", "search", "execute", "think", "fetch"]);
+
 /** What a step did: the kind the agent reported, or one read from its title when it did not say. */
 export function toolKindFrom(kind: unknown, title: string, command: boolean): ToolKind {
   const reported = typeof kind === "string" ? kind.toLowerCase() : "";
-  if (reported === "read") return "read";
-  if (reported === "edit") return "edit";
-  if (reported === "delete") return "delete";
-  if (reported === "move") return "move";
-  if (reported === "switch_mode") return "switch_mode";
-  if (reported === "search") return "search";
-  if (reported === "execute") return "execute";
-  if (reported === "think") return "think";
-  if (reported === "fetch") return "fetch";
+  if (REPORTED_KINDS.has(reported)) return reported as ToolKind;
   if (command) return "execute";
   const text = title.toLowerCase();
-  if (text.includes("todo") || /^task(create|update|list|get)$/.test(text) || /\bplan\b/.test(text)) return "todo";
+  // A file called plan.md or todo.ts is not the agent's plan. A tool's own name comes first and can have a dot.
+  const unfiled = text.replace(/\s\S*[/\\.]\S+/g, " ");
+  if (unfiled.includes("todo") || /^task(create|update|list|get)$/.test(text) || /\bplan\b/.test(unfiled)) return "todo";
   if (/^read\b|\bread_file\b|\bfileread\b/.test(text)) return "read";
   if (/\b(edit|write|patch|strreplace|apply_patch)\b/.test(text)) return "edit";
   if (/\b(grep|glob|search|find|websearch)\b/.test(text)) return "search";

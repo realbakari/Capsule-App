@@ -12,7 +12,7 @@ export interface TrustStore {
  * A trust store kept as one JSON value, `{ [root]: trustedAt }`. The engine
  * backs it with a SQLite setting; tests back it with a variable.
  */
-export function createTrustStore(storage: { read(): string | undefined; write(value: string): void }, now: () => Date = () => new Date()): TrustStore {
+export function createTrustStore(storage: { read(): string | undefined; write(value: string): void }): TrustStore {
   const load = (): Record<string, string> => {
     try {
       const parsed: unknown = JSON.parse(storage.read() ?? "{}");
@@ -28,7 +28,7 @@ export function createTrustStore(storage: { read(): string | undefined; write(va
     trust: (root) => {
       const folders = load();
       if (Object.hasOwn(folders, key(root))) return;
-      storage.write(JSON.stringify({ ...folders, [key(root)]: now().toISOString() }));
+      storage.write(JSON.stringify({ ...folders, [key(root)]: new Date().toISOString() }));
     },
     revoke: (root) => {
       const folders = load();

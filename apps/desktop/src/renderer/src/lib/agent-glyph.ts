@@ -1,12 +1,13 @@
+import { relativeLuminance } from "@capsule/shared";
 import { PROVIDER_MARKS, type ProviderMark } from "./provider-marks";
 
 /*
  * Marks for the agents in the composer's picker.
  *
- * Capsule reaches eighteen ACP harnesses plus whatever agents OpenClaw
- * exposes. The ones with a real mark draw it; the rest draw a monogram tile,
- * because inventing a logo for a product that has its own would misidentify
- * it. See scripts/generate-provider-icons.mjs for where the marks come from.
+ * Capsule reaches many ACP harnesses plus whatever agents OpenClaw exposes.
+ * The ones with a real mark draw it; the rest draw a monogram tile, because
+ * inventing a logo for a product that has its own would misidentify it.
+ * See scripts/generate-provider-icons.mjs for where the marks come from.
  */
 
 /**
@@ -45,13 +46,6 @@ export function providerMark(id: string | undefined): ProviderMark | undefined {
  * anything darker than this takes the surrounding text colour instead.
  */
 const MIN_RELATIVE_LUMINANCE = 0.12;
-
-/** Perceived lightness of a #rrggbb colour, 0 (black) to 1 (white). */
-export function relativeLuminance(hex: string): number {
-  const value = hex.replace("#", "");
-  const channel = (offset: number) => parseInt(value.slice(offset, offset + 2), 16) / 255;
-  return 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
-}
 
 /**
  * The colour to draw an agent's mark in, or undefined to inherit — either

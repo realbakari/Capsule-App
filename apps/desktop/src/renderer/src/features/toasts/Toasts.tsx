@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useToasts, type Toast, type ToastAction } from "../../lib/toasts";
 import { AlertTriangleIcon, CheckIcon, CopyIcon, XIcon } from "../shell/icons";
+import { copyText } from "../share/copy-text";
 import { isMac } from "../../lib/keybindings";
 import "./toasts.css";
 
@@ -31,15 +32,15 @@ function useWindowActive(): boolean {
   return active;
 }
 
+/** How long a dismissed toast stays to fade out; matches --motion-fast. */
+const EXIT_MS = 140;
+
 /**
  * The stack sits under the titlebar on the right, clear of the composer and
  * every control below it; newest last. Timers pause while the pointer or
  * focus is inside, so a toast is never pulled out from under someone reaching
  * for its button, and while the window is hidden or in the background.
  */
-/** How long a dismissed toast stays to fade out; matches --motion-fast. */
-const EXIT_MS = 140;
-
 export function Toasts() {
   const { toasts, dismiss } = useToasts();
   const [engaged, setEngaged] = useState(false);
@@ -206,7 +207,7 @@ function CopyErrorButton({ toast }: { toast: Toast }) {
       aria-label={label}
       title={label}
       onClick={() => {
-        void navigator.clipboard.writeText(toast.detail ? `${toast.title}\n${toast.detail}` : toast.title).then(() => setCopied(true), () => undefined);
+        void copyText(toast.detail ? `${toast.title}\n${toast.detail}` : toast.title).then(() => setCopied(true), () => undefined);
       }}
     >
       {copied ? <CheckIcon size={12} /> : <CopyIcon size={12} />}

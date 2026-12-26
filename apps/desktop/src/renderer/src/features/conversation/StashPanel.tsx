@@ -11,7 +11,7 @@ export function StashPanel({ hasDraft, onDismiss, onRestore }: {
   onDismiss: (focusComposer: boolean) => void;
   onRestore: (entry: PromptStashEntry) => void;
 }) {
-  const { promptStashes = [], projects = [], skills = [], stashCurrentPrompt, deletePromptStash } = useWorkspace();
+  const { promptStashes, projects, skills, stashCurrentPrompt, deletePromptStash } = useWorkspace();
   const [query, setQuery] = useState("");
   const [deleting, setDeleting] = useState<string>();
   const root = useRef<HTMLDivElement>(null);

@@ -20,8 +20,8 @@ private func file(_ name: String = "a.txt", _ text: String = "words") -> Pending
 @Suite("A message nobody confirmed", .serialized)
 @MainActor
 struct UnconfirmedMessageTests {
-    private func model(_ typed: String, id: String = UUID().uuidString) -> ThreadModel {
-        let model = ThreadModel(threadID: id)
+    private func model(_ typed: String) -> ThreadModel {
+        let model = ThreadModel(threadID: UUID().uuidString)
         model.replaceMessages(page([said("Earlier", at: noon)]))
         model.draft = typed
         return model
@@ -180,16 +180,11 @@ struct KeptDraftTests {
 @MainActor
 struct DictationAwakeTests {
     @Test func theScreenStaysOnOnlyWhileListening() async {
-        let (asked, askedDone) = AsyncStream.makeStream(of: Void.self)
-        let (answer, answerDone) = AsyncStream.makeStream(of: Void.self)
         var awake: [Bool] = []
-        let dictation = Dictation(askPermission: { askedDone.finish(); for await _ in answer {}; return true }, keepAwake: { awake.append($0) })
-        let start = Task { await dictation.start() }
-        for await _ in asked {}
+        let (dictation, answer) = await askingDictation(allowed: true) { awake.append($0) }
         #expect(awake == [true])
         dictation.cancel()
-        answerDone.finish()
-        await start.value
+        await answer()
         #expect(awake == [true, false])
     }
 }
@@ -400,7 +395,7 @@ struct FilesInMessagesTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let saved = try SharedInbox.save(text: "", url: nil, images: [], files: [("../server.log", Data("line".utf8))], in: root)
         let next = try #require(SharedInbox.next(in: root))
-        #expect(next == saved || next.id == saved.id)
+        #expect(next.id == saved.id)
         let files = SharedInbox.fileData(next, in: root)
         #expect(files.map(\.name) == ["server.log"])
         #expect(files.map(\.data) == [Data("line".utf8)])

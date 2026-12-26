@@ -1,5 +1,6 @@
 import { IpcArgumentError, type ArgParser } from "@capsule/contracts";
 import type { HunkApply, PatchApplication } from "@capsule/shared";
+import { record } from "./config-args";
 
 const PATCH_BYTES = 4 * 1024 * 1024;
 const MAX_CHECKS = 200;
@@ -18,10 +19,7 @@ function part(value: unknown, channel: string, index: number): PatchApplication 
 
 /** One Review hunk action: an index part, a working-tree part, or both. */
 export const hunkApply: ArgParser<HunkApply> = (value, channel, index) => {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new IpcArgumentError(channel, index, "must be an object");
-  }
-  const raw = value as { index?: unknown; worktree?: unknown };
+  const raw = record(value, channel, index);
   const parsed = { index: part(raw.index, channel, index), worktree: part(raw.worktree, channel, index) };
   if (!parsed.index && !parsed.worktree) throw new IpcArgumentError(channel, index, "must change the index or the working tree");
   return { ...(parsed.index ? { index: parsed.index } : {}), ...(parsed.worktree ? { worktree: parsed.worktree } : {}) };

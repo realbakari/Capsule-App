@@ -8,6 +8,7 @@ import { useToasts } from "../../lib/toasts";
 import { useWorkspace } from "../../lib/workspace";
 import { useApplyToLocal } from "../apply/ApplyToLocal";
 import { useThreadShare } from "../share/ThreadShare";
+import { copyText } from "../share/copy-text";
 import { useHandoff } from "../handoff/Handoff";
 import { useThreadActions } from "../threads/ThreadActions";
 
@@ -20,8 +21,7 @@ export function requestSnooze(sessionId: string | readonly string[]): void {
 
 /**
  * One list of conversation actions and one way to run them, for the sidebar
- * row, its context menu, the titlebar menu and the palette. They had drifted:
- * the titlebar menu ran its own copy of the sidebar's switch.
+ * row, its context menu, the titlebar menu and the palette.
  *
  * Rename is returned to the caller, because each surface edits in place.
  */
@@ -65,7 +65,7 @@ export function useSessionActions() {
 
   async function copy(text: string, what: string) {
     try {
-      await navigator.clipboard.writeText(text);
+      await copyText(text);
       toasts.show({ key: "copy", tone: "success", title: `Copied ${what}` });
     } catch (error) {
       toasts.show({ key: "copy", tone: "error", title: `Could not copy ${what}`, detail: formatUserError(error) });

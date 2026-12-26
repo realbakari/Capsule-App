@@ -6,10 +6,9 @@ type Api = typeof window.capsule;
 const HISTORY_LIMIT = 200_000;
 
 export interface LoginStream {
-  terminal: AgentLoginTerminal;
   /** Replays what was already printed, then forwards new output. Returns a detach. */
   attach: (write: (data: string) => void) => () => void;
-  onExit: (listener: (event: TerminalExitEvent) => void) => () => void;
+  onExit: (listener: (event: TerminalExitEvent) => void) => void;
   input: (data: string) => void;
   resize: (cols: number, rows: number) => void;
   /** Ends the login program if it is still running and stops listening. Safe to call twice. */
@@ -34,7 +33,7 @@ export async function startLoginStream(api: Api, harnessId: string, methodId: st
   const receive = (event: TerminalDataEvent) => {
     history = (history + event.data).slice(-HISTORY_LIMIT);
     for (const write of writers) write(event.data);
-    if (event.sequence !== undefined) void api.terminalAcknowledge?.(event.id, event.sequence).catch(() => undefined);
+    if (event.sequence !== undefined) void api.terminalAcknowledge(event.id, event.sequence).catch(() => undefined);
   };
   const finish = (event: TerminalExitEvent) => {
     if (exit) return;
@@ -66,7 +65,6 @@ export async function startLoginStream(api: Api, harnessId: string, methodId: st
 
   let closed = false;
   return {
-    terminal,
     attach(write) {
       if (history) write(history);
       writers.add(write);
@@ -75,7 +73,6 @@ export async function startLoginStream(api: Api, harnessId: string, methodId: st
     onExit(listener) {
       if (exit) listener(exit);
       exitListeners.add(listener);
-      return () => { exitListeners.delete(listener); };
     },
     input(data) {
       if (!exit) void api.terminalInput(terminal.id, data).catch(() => undefined);

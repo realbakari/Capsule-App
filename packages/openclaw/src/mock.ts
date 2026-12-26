@@ -37,7 +37,6 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms * 
 
 export class MockAgentRuntime implements AgentRuntime {
   readonly kind = "mock" as const;
-  scenario: MockScenario = "successful_run";
   private connected = false;
   private readonly emitter = new EventEmitter();
   private agents: Agent[] = DEFAULT_AGENTS.map((agent) => ({ ...agent }));
@@ -52,9 +51,6 @@ export class MockAgentRuntime implements AgentRuntime {
   }
 
   async connect(): Promise<void> {
-    if (this.scenario === "disconnected_gateway") {
-      throw new Error("Mock Gateway is disconnected");
-    }
     this.connected = true;
   }
 
@@ -82,19 +78,7 @@ export class MockAgentRuntime implements AgentRuntime {
   }
 
   async listChannels(): Promise<ChannelBinding[]> {
-    if (this.scenario !== "buzz_message") return [];
-    return [
-      {
-        id: "buzz_demo",
-        channel: "buzz",
-        channelId: "buzz:demo-room",
-        displayName: "Buzz",
-        room: "engineering",
-        thread: "thread-1",
-        sender: "alice",
-        status: "connected",
-      },
-    ];
+    return [];
   }
 
   async createSession(input: CreateSessionInputRuntime): Promise<Session> {
@@ -175,10 +159,6 @@ export class MockAgentRuntime implements AgentRuntime {
     await this.finishSuccess(approval.runId, `Going with ${chosen}.`);
   }
 
-  async listApprovals(): Promise<ApprovalRequest[]> {
-    return [...this.approvals.values()];
-  }
-
   private detectScenario(content: string): MockScenario {
     if (goalCommand(content)) return "goal";
     const lower = content.toLowerCase();
@@ -192,7 +172,7 @@ export class MockAgentRuntime implements AgentRuntime {
     if (lower.includes("[work]")) return "tool_run";
     if (lower.includes("[visual]")) return "visual_reply";
     if (lower.includes("[question]")) return "agent_question";
-    return this.scenario;
+    return "successful_run";
   }
 
   private emit(runId: string, type: string, message: string, data?: Record<string, unknown>): void {
@@ -254,10 +234,9 @@ export class MockAgentRuntime implements AgentRuntime {
       if (stopped()) break;
       report({ status: "active", checks: index + 1, lastCheck });
     }
-    const checked = { checks: checks.length, lastCheck: checks.at(-1)! };
     if (stopped()) { this.cancelled.delete(run.id); return; }
     if (objective.toLowerCase().includes("[blocked]")) report({ status: "blocked", checks: checks.length, lastCheck: "The test server can't be reached from here." });
-    else report({ status: "complete", ...checked, lastCheck: "All 48 tests pass." });
+    else report({ status: "complete", checks: checks.length, lastCheck: "All 48 tests pass." });
     await this.finishSuccess(run.id, "Mock runtime. Nothing was edited; the steps and checks above are made up.");
   }
 
@@ -407,7 +386,7 @@ export class MockAgentRuntime implements AgentRuntime {
     this.emit(runId, "lifecycle", "Verification started", { step: "verify" });
     await sleep(120);
     this.emit(runId, "lifecycle", "Run completed", {
-      status: forceVerifyFail ? "completed" : "completed",
+      status: "completed",
       output,
       forceVerifyFail,
     });

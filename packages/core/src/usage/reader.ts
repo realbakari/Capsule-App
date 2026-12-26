@@ -4,13 +4,12 @@ import os from "node:os";
 import path from "node:path";
 import { pipeline } from "node:stream";
 import zlib from "node:zlib";
-import { summarise, type ProjectOfFolder, type UsageSkipped, type UsageSummary } from "./aggregate.js";
+import type { UsageProvider, UsageSkipped, UsageSummary } from "@capsule/shared";
+import { summarise, type ProjectOfFolder } from "./aggregate.js";
 import {
-  newCodexScanState,
   parseClaudeLine,
   parseCodexLine,
   type UsageRecord,
-  type UsageProvider,
   type CodexScanState,
 } from "./transcripts.js";
 import { COMPRESSED } from "../history-lines.js";
@@ -45,82 +44,16 @@ export function defaultUsageRoots(home = os.homedir(), env: NodeJS.ProcessEnv = 
   };
 }
 
-/** `.jsonl` files under `root`, skipping those untouched since `sinceMs`. */
-function transcriptFiles(root: string, sinceMs?: number, out: string[] = []): string[] {
-  let entries: fs.Dirent[];
-  try {
-    entries = fs.readdirSync(root, { withFileTypes: true });
-  } catch {
-    // A provider that was never installed has no directory. Not an error.
-    return out;
-  }
-  for (const entry of entries) {
-    const full = path.join(root, entry.name);
-    if (entry.isDirectory()) {
-      transcriptFiles(full, sinceMs, out);
-      continue;
-    }
-    if (!entry.name.endsWith(".jsonl")) continue;
-    if (sinceMs !== undefined) {
-      try {
-        // mtime is when the session last wrote, so a file older than the
-        // window holds nothing inside it.
-        if (fs.statSync(full).mtimeMs < sinceMs) continue;
-      } catch {
-        continue;
-      }
-    }
-    out.push(full);
-  }
-  return out;
-}
-
-function readRecords(file: string, parse: (line: string) => UsageRecord | undefined): UsageRecord[] {
-  let text: string;
-  try {
-    text = fs.readFileSync(file, "utf8");
-  } catch {
-    return [];
-  }
-  const records: UsageRecord[] = [];
-  for (const line of text.split("\n")) {
-    if (!line) continue;
-    const record = parse(line);
-    if (record) records.push(record);
-  }
-  return records;
-}
-
-export function collectUsageRecords(roots: UsageRoots, sinceMs?: number): UsageRecord[] {
-  const records: UsageRecord[] = [];
-  for (const file of transcriptFiles(roots.claude, sinceMs)) {
-    records.push(...readRecords(file, parseClaudeLine));
-  }
-  for (const file of transcriptFiles(roots.codex, sinceMs)) {
-    // Codex names the file after the session; the lines do not always repeat
-    // it. The scan state is per file and carries the model forward from the
-    // turn_context lines that declare it.
-    const sessionId = path.basename(file, ".jsonl");
-    const state = newCodexScanState();
-    records.push(...readRecords(file, (line) => parseCodexLine(line, sessionId, state)));
-  }
-  return records;
-}
-
-export function readUsageSummary(sinceMs?: number, roots = defaultUsageRoots()): UsageSummary {
-  return summarise(collectUsageRecords(roots, sinceMs), sinceMs);
-}
-
 /*
- * The same walk, without stopping the world.
+ * The walk, without stopping the world.
  *
- * The synchronous version above reads every transcript in the window in one
- * unbroken run of readFileSync and JSON.parse. On a machine with real history
- * that is not a pause, it is a freeze: measured here, a 30-day window took
- * 2.4s and a 90-day window 10.0s, and every one of those seconds was Electron's
- * main process refusing to redraw a window or answer any other IPC call. This
- * awaits per file, so the event loop runs between them, and remembers what it
- * parsed so a second look costs only the files that changed since the first.
+ * Reading every transcript in the window in one unbroken run of readFileSync
+ * and JSON.parse is not a pause on a machine with real history, it is a freeze:
+ * measured here, a 30-day window took 2.4s and a 90-day window 10.0s, and
+ * every one of those seconds was Electron's main process refusing to redraw a
+ * window or answer any other IPC call. This awaits per file, so the event loop
+ * runs between them, and remembers what it parsed so a second look costs only
+ * the files that changed since the first.
  */
 
 interface CachedFile {
@@ -167,11 +100,6 @@ function cacheFile(file: string, value: CachedFile): void {
     fileCache.delete(key);
     count -= item.records.length;
   }
-}
-
-/** Forgets the parsed transcripts, for a test or a Doctor run. */
-export function clearUsageCache(): void {
-  fileCache.clear();
 }
 
 async function transcriptFilesAsync(
@@ -309,7 +237,7 @@ async function recordsFor(
    */
   const from = sameFile && !file.endsWith(COMPRESSED) && stat.size > cached.size ? cached.parsed : 0;
   const previous = from > 0 && cached ? cached.records : [];
-  const state = from > 0 && cached ? { ...cached.state } : newCodexScanState();
+  const state: CodexScanState = from > 0 && cached ? { ...cached.state } : {};
   const parse = (line: string, scanState = state) => provider === "claude" ? parseClaudeLine(line)
     : parseCodexLine(line, sessionName(file), scanState);
   const { records: added, parsed, tail, oversized: passed, tailOversized, failed } = await parseFrom(file, from, parse, stat);

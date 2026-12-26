@@ -10,19 +10,10 @@ import { useModalFocus } from "../lib/modal-focus";
 import { SIDEBAR_GROUPING_KEY } from "../lib/sidebar";
 import { ToastProvider, useToasts } from "../lib/toasts";
 import { WorkspaceProvider, useWorkspace } from "../lib/workspace.js";
-import { settle, until } from "./control-harness";
+import { assert, each, settle, until } from "./control-harness";
 
-function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
 const press = (target: EventTarget, key: string) => target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
 const rows = (id: string) => Array.from(document.querySelectorAll<HTMLElement>(`[data-thread-id="${id}"]`));
-
-/** Checks run one by one so a run against older code lists everything that is wrong, not only the first. */
-async function each(checks: Array<[string, () => Promise<void>]>, failures: string[]) {
-  for (const [name, check] of checks) {
-    try { await check(); }
-    catch (error) { failures.push(`${name}: ${error instanceof Error ? error.message : String(error)}`); }
-  }
-}
 
 /** The real provider: opening folders and threads, starting and deleting, and the panel keys. */
 async function provider(host: HTMLElement, failures: string[]) {
@@ -47,7 +38,7 @@ async function provider(host: HTMLElement, failures: string[]) {
   window.capsule = {
     ...original, isDesktop: true,
     listProjects: async () => [...projects], listAgents: async () => [{ id: "general", name: "Fixture" }], listSkills: async () => [],
-    getStatus: async () => ({ kind: "openclaw", state: "connected" }), getSubsystemStatus: async () => ({}),
+    getStatus: async () => ({ kind: "openclaw", state: "connected" }),
     listApprovals: async () => [], listHarnesses: async () => [], listHarnessSessions: async () => [],
     getSettings: async () => ({ ...DEFAULT_CAPSULE_SETTINGS, defaultMode: "chat", defaultAgentId: "general" }),
     listSessions: async () => [...sessions], listRuns: async () => [], listLatestRuns: async () => [], listRunPage: async () => ({ runs: [], hasMore: false }),

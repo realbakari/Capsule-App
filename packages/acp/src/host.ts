@@ -70,8 +70,6 @@ export interface DirectSpawnInput {
   threadId?: string;
   harnessId: HarnessId;
   cwd?: string;
-  title?: string;
-  prompt?: string;
   sessionKey?: string;
   model?: string;
   resume?: DirectSessionIdentity;
@@ -115,11 +113,6 @@ export function directLaunchSignature(harnessId: string): string | undefined {
   return command ? JSON.stringify(command) : undefined;
 }
 
-/** The harnesses direct mode can drive, for a settings screen to name them. */
-export function directCapableHarnesses(): HarnessId[] {
-  return PRESET_HARNESSES.filter((preset) => supportsDirectMode(preset.id)).map((preset) => preset.id);
-}
-
 export class DirectAcpHost {
   constructor(
     private readonly nativeSession?: NativeSessionFactory,
@@ -144,8 +137,6 @@ export class DirectAcpHost {
   offerMcpServers(servers: DirectMcpOffer): void {
     this.mcpServers = servers;
   }
-
-  readonly kind = "direct" as const;
 
   private readonly emitter = new EventEmitter();
   private readonly sessions = new Map<string, DirectAgentSession>();
@@ -428,7 +419,6 @@ export class DirectAcpHost {
       throw error;
     }
 
-    if (input.prompt) void this.send(key, input.prompt);
     return {
       sessionKey: key,
       usedSlashCommand: false,
@@ -640,13 +630,8 @@ export class DirectAcpHost {
       if ("reportedSubscriptionUsage" in session) {
         this.emitter.emit("activity", { type: "subscription-usage", sessionKey: key });
       }
-      /*
-       * One sentence, and one worth reading. This used to append the whole of
-       * stderr to the thread, so a failure arrived as a usage block and a
-       * footer telling the reader to try --help. What they need is the line
-       * that says what broke and, where we know it, what to do about it.
-       */
-      const detail = readCliError(stderr ?? "");
+      // One sentence: the line that says what broke and, where known, what to do.
+      const detail = readCliError(stderr);
       const label = PRESET_HARNESSES.find((preset) => preset.id === harnessId)?.name ?? "The agent";
       this.emitter.emit("acp-reply", {
         sessionKey: key,

@@ -2,10 +2,7 @@ import { createRoot } from "react-dom/client";
 import { useEffect } from "react";
 import { Toasts } from "../features/toasts/Toasts";
 import { ToastProvider, useToasts, type ToastInput } from "../lib/toasts";
-import { until } from "./control-harness";
-
-function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+import { assert, pause, until } from "./control-harness";
 
 function Show({ toasts }: { toasts: ToastInput[] }) {
   const { show } = useToasts();
@@ -29,7 +26,7 @@ export async function runToastRegressions(host: HTMLElement) {
     render([{ key: "brief", title: "Copied", timeoutMs: 120 }]);
     await until(() => live().length === 1, "toast shown");
     window.dispatchEvent(new Event("blur"));
-    await wait(300);
+    await pause(300);
     assert(live().some((toast) => toast.textContent?.includes("Copied")), "A toast timed out while the window was in the background");
     window.dispatchEvent(new Event("focus"));
     await until(() => live().length === 0, "toast leaves once the window is back");
@@ -53,7 +50,7 @@ export async function runToastRegressions(host: HTMLElement) {
     render([{ key: "short", title: "Saved" }]);
     await until(() => live().some((node) => node.textContent?.includes("Saved")), "short toast shown");
     const short = live().find((node) => node.textContent?.includes("Saved"))!;
-    await wait(50);
+    await pause(50);
     assert(!short.querySelector(".toast-more"), "A toast whose text fits offered Show more");
     assert(!short.querySelector(".toast-copy"), "A toast that is not an error offered Copy error");
   } finally {

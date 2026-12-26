@@ -7,10 +7,9 @@ import path from "node:path";
  *
  * Capsule writes several things a person would be upset to lose: the Gateway
  * token, the device identity it authenticates with, and — through the editor —
- * their own source files. All of them went out through `writeFileSync`, which
- * truncates the target first and then fills it. Lose power, run out of disk,
- * or crash between those two steps and the file is empty or half written, with
- * no copy of what it held.
+ * their own source files. `writeFileSync` truncates the target first and then
+ * fills it. Lose power, run out of disk, or crash between those two steps and
+ * the file is empty or half written, with no copy of what it held.
  *
  * Writing beside it and renaming is atomic on the same filesystem: either the
  * old contents are there or the new ones are, never neither.

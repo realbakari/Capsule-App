@@ -4,14 +4,6 @@ import { POLICY_PAGES } from "./policies.generated";
 import { policyForPath } from "./PolicyPage";
 
 describe("public policy pages", () => {
-  it("publishes all three", () => {
-    expect(POLICY_PAGES.map((page) => page.slug).sort()).toEqual([
-      "privacy",
-      "security",
-      "terms",
-    ]);
-  });
-
   it("answers the URLs the footer links to", () => {
     // A policy nobody can link to is not published.
     expect(policyForPath("/privacy")?.slug).toBe("privacy");

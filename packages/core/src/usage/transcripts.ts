@@ -12,18 +12,7 @@
  * without materialising it. Nothing here touches the filesystem.
  */
 
-export type UsageProvider = "claude" | "codex";
-
-export interface TokenTotals {
-  /** Input tokens billed at full rate. */
-  input: number;
-  /** Input served from cache, billed at a reduced rate. */
-  cachedInput: number;
-  /** Tokens written into the cache. */
-  cacheWrite: number;
-  output: number;
-  reasoning: number;
-}
+import { maybeRecord, type TokenTotals, type UsageProvider } from "@capsule/shared";
 
 export interface UsageRecord {
   provider: UsageProvider;
@@ -89,12 +78,6 @@ function folder(value: unknown): string | undefined {
   return value;
 }
 
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
 /**
  * One line of a Claude Code transcript.
  *
@@ -110,10 +93,10 @@ export function parseClaudeLine(line: string): UsageRecord | undefined {
   } catch {
     return undefined;
   }
-  const row = asRecord(value);
+  const row = maybeRecord(value);
   if (!row) return undefined;
-  const message = asRecord(row.message);
-  const usage = message ? asRecord(message.usage) : undefined;
+  const message = maybeRecord(row.message);
+  const usage = message ? maybeRecord(message.usage) : undefined;
   if (!usage) return undefined;
 
   const model = typeof message?.model === "string" ? message.model : "";
@@ -147,6 +130,13 @@ export function parseClaudeLine(line: string): UsageRecord | undefined {
   };
 }
 
+export interface CodexScanState {
+  /** Model from the most recent turn_context line. */
+  model?: string;
+  /** Folder from the session_meta or turn_context line before it. */
+  cwd?: string;
+}
+
 /**
  * One line of a Codex rollout transcript.
  *
@@ -155,17 +145,6 @@ export function parseClaudeLine(line: string): UsageRecord | undefined {
  * summed: adding the running total on every line multiplies a session's usage
  * by roughly the number of turns in it.
  */
-export interface CodexScanState {
-  /** Model from the most recent turn_context line. */
-  model?: string;
-  /** Folder from the session_meta or turn_context line before it. */
-  cwd?: string;
-}
-
-export function newCodexScanState(): CodexScanState {
-  return {};
-}
-
 export function parseCodexLine(
   line: string,
   sessionId = "",
@@ -177,9 +156,9 @@ export function parseCodexLine(
   } catch {
     return undefined;
   }
-  const row = asRecord(value);
+  const row = maybeRecord(value);
   if (!row) return undefined;
-  const payload = asRecord(row.payload);
+  const payload = maybeRecord(row.payload);
 
   /*
    * Codex names its model on `turn_context` lines, not on the usage line, so a
@@ -193,8 +172,8 @@ export function parseCodexLine(
   const declaredFolder = folder(payload?.cwd);
   if (declaredFolder) state.cwd = declaredFolder;
 
-  const info = payload ? asRecord(payload.info) : undefined;
-  const usage = info ? asRecord(info.last_token_usage) : undefined;
+  const info = payload ? maybeRecord(payload.info) : undefined;
+  const usage = info ? maybeRecord(info.last_token_usage) : undefined;
   if (!usage) return undefined;
 
   /*
@@ -221,11 +200,10 @@ export function parseCodexLine(
 
   const model =
     (typeof info?.model === "string" && info.model) ||
-    (typeof payload?.model === "string" && payload.model) ||
     state.model ||
     "codex";
   const session = typeof row.session_id === "string" ? row.session_id : sessionId;
-  const running = asRecord(info?.total_token_usage);
+  const running = maybeRecord(info?.total_token_usage);
   const counts = [running?.input_tokens, running?.cached_input_tokens, running?.output_tokens, running?.reasoning_output_tokens].map(count);
   // A missing or zero total identifies nothing.
   const snapshot = counts.some(Boolean) ? counts.join("/") : undefined;
@@ -241,16 +219,6 @@ export function parseCodexLine(
   };
 }
 
-/**
- * Sum records, counting each billed request once.
- *
- * Keyed by provider and dedupeKey, so two providers cannot collide, and a
- * record without a key is always counted — those are inherently unique.
- */
-export function sumRecords(records: Iterable<UsageRecord>): TokenTotals {
-  return dedupe(records).reduce((totals, record) => addTotals(totals, record.totals), EMPTY_TOTALS);
-}
-
 function fullest(a: TokenTotals, b: TokenTotals): TokenTotals {
   return {
     input: Math.max(a.input, b.input),
@@ -264,7 +232,9 @@ function fullest(a: TokenTotals, b: TokenTotals): TokenTotals {
 /**
  * One record per billed request, in order of first appearance. Copies of a
  * request keep the highest count of each kind: one written while the message
- * was still streaming can hold only part of it.
+ * was still streaming can hold only part of it. Keyed by provider and
+ * dedupeKey, so two providers cannot collide; a record without a key is
+ * inherently unique and always counted.
  */
 export function dedupe(records: Iterable<UsageRecord>): UsageRecord[] {
   const seen = new Map<string, number>();

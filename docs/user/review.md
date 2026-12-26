@@ -45,6 +45,7 @@ Each block of changes says which lines it covers and has its own buttons:
 - **Keep** stages it for the next commit.
 - **Unstage** takes it out of the next commit and leaves the file alone.
 - **Reject** puts that part of the file back to the last commit, staged or not.
+  Under **Unstaged**, it undoes only what is not staged.
   A notice offers **Undo**.
 
 Rejecting a whole new file moves it to the Trash after asking. To stage or
@@ -76,8 +77,9 @@ subject, and `⌘Enter` commits.
 **Commit and push** does both. If the push fails, the commit stays on this
 computer.
 
-If a hook stops the commit, its output appears and your message is kept. Hooks
-can take up to ten minutes, and **Cancel** stops them.
+If a hook stops the commit, its output appears, your message is kept and what
+you had staged stays as it was. Hooks can take up to ten minutes, and **Cancel**
+stops them.
 
 ### Have the message written for you
 

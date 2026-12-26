@@ -9,15 +9,15 @@ function Stroke({ children }: { children: ReactNode }) {
 }
 
 /** A filled tile with its letters knocked out, so they read on any row background. */
-function LetterTile({ text, round = 2.5 }: { text: string; round?: number }) {
+function LetterTile({ text }: { text: string }) {
   const mask = useId();
   return (
     <>
       <mask id={mask}>
-        <rect x="1.5" y="1.5" width="13" height="13" rx={round} fill="white" />
+        <rect x="1.5" y="1.5" width="13" height="13" rx="2.5" fill="white" />
         <text x="14" y="13" textAnchor="end" fontSize="7.25" fontWeight="800" letterSpacing="-0.4" fill="black" style={{ fontFamily: "var(--font)" }}>{text}</text>
       </mask>
-      <rect x="1.5" y="1.5" width="13" height="13" rx={round} fill="currentColor" mask={`url(#${mask})`} />
+      <rect x="1.5" y="1.5" width="13" height="13" rx="2.5" fill="currentColor" mask={`url(#${mask})`} />
     </>
   );
 }
@@ -88,11 +88,11 @@ function Glyph({ icon }: { icon: FileIconId }) {
 }
 
 /** The tree's mark for a file: its tool's or language's glyph, in that kind's theme colour. */
-export const FileTypeIcon = memo(function FileTypeIcon({ name, size = 14 }: { name: string; size?: number }) {
+export const FileTypeIcon = memo(function FileTypeIcon({ name }: { name: string }) {
   const kind = fileKind(name.slice(name.lastIndexOf("/") + 1));
   return (
     <span className="panel-tree-icon file-type-icon" data-file-icon={kind.icon} style={{ color: `var(${kind.tone})` }} aria-hidden>
-      <svg width={size} height={size} viewBox="0 0 16 16"><Glyph icon={kind.icon} /></svg>
+      <svg width={14} height={14} viewBox="0 0 16 16"><Glyph icon={kind.icon} /></svg>
     </span>
   );
 });

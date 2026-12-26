@@ -70,3 +70,14 @@ it("shows a line that redrew itself as it ended, not every step run together", (
   expect(long.output).toBe("step 2999\nerror: it broke\n");
   expect(long.truncated).toBeUndefined();
 });
+
+it("keeps the end when no whole line has to go", () => {
+  for (const lines of [Array.from({ length: 30 }, (_, index) => `${index} `.padEnd(80, "x")), ["y".repeat(5000)]]) {
+    const details = readToolActivityDetails({ rawOutput: [...lines, "error: it broke"].join("\n") });
+    expect(details.output!.startsWith(lines[0]!.slice(0, 80))).toBe(true);
+    expect(details.output!.endsWith("\nerror: it broke")).toBe(true);
+    expect(details.output!.length).toBeLessThanOrEqual(2048);
+    expect(details.truncated).toBe(true);
+    expect(readToolActivityDetails({ details })).toEqual(details);
+  }
+});

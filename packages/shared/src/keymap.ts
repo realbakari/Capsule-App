@@ -1,3 +1,5 @@
+import { isRecord } from "./values.js";
+
 export const KEYMAP_CONTEXTS = ["global", "composer", "panel", "review", "terminal", "palette"] as const;
 
 export type KeymapContext = (typeof KEYMAP_CONTEXTS)[number];
@@ -125,7 +127,7 @@ export function chordKey(event: Pick<ChordEvent, "key" | "code" | "altKey">, mac
   return (physical?.[1] ?? physical?.[2] ?? event.key).toLowerCase();
 }
 
-/** `command:review`, `profile:fast`, `action:toggle-sidebar`, or a plain id. */
+/** `command:review`, `profile:fast`, `action:dev`, or a plain id. */
 export type KeymapAction =
   | { namespace: "command" | "profile" | "action"; name: string }
   | { namespace: undefined; name: string };
@@ -146,10 +148,6 @@ export interface KeymapProblem {
   /** Locator in the file, such as `[0].bindings["cmd+k"]`. */
   key: string;
   message: string;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export function parseKeybindingsFile(json: unknown): { entries: KeybindingEntry[]; problems: KeymapProblem[] } {
@@ -278,7 +276,7 @@ export type ChordMatch =
 
 export const SEQUENCE_TIMEOUT_MS = 1500;
 
-const MODIFIER_KEYS = new Set(["meta", "control", "shift", "alt", "os", "capslock"]);
+export const MODIFIER_KEYS = new Set(["meta", "control", "shift", "alt", "os", "capslock"]);
 
 export interface ChordMatcher {
   /** Feed one keydown. `time` is milliseconds, such as `event.timeStamp`. */
@@ -293,8 +291,7 @@ export interface ChordMatcher {
  * to 1.5 s. The most specific active context answers first, and within one
  * context a single chord wins over a sequence it starts.
  */
-export function createChordMatcher(bindings: readonly EffectiveBinding[], options: { mac: boolean; timeoutMs?: number }): ChordMatcher {
-  const { mac, timeoutMs = SEQUENCE_TIMEOUT_MS } = options;
+export function createChordMatcher(bindings: readonly EffectiveBinding[], { mac }: { mac: boolean }): ChordMatcher {
   let contexts: KeymapContext[] = ["global"];
   let pending: { chord: KeyChord; time: number } | undefined;
 
@@ -320,7 +317,7 @@ export function createChordMatcher(bindings: readonly EffectiveBinding[], option
     },
     feed(event) {
       if (MODIFIER_KEYS.has(event.key.toLowerCase())) return pending ? { kind: "pending", prefix: pending.chord } : { kind: "none" };
-      if (pending && event.time - pending.time > timeoutMs) pending = undefined;
+      if (pending && event.time - pending.time > SEQUENCE_TIMEOUT_MS) pending = undefined;
       if (pending) {
         const first = pending.chord;
         pending = undefined;

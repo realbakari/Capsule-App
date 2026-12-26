@@ -1,4 +1,5 @@
 import type { GitPullRequest } from "@capsule/shared";
+import { activityTime } from "./pull-request-activity";
 import { stackSearchText } from "./pull-request-stack";
 
 /** The pull request when it is still open. GitHub also returns a branch's merged or closed one. */
@@ -18,10 +19,7 @@ export function visiblePullRequests(
     const text = `#${item.number} ${item.title} ${item.author ?? ""} ${item.headRefName ?? ""} ${stackSearchText(item)}`.toLowerCase();
     return terms.every((term) => text.includes(term));
   }).sort((a, b) => {
-    const stamp = (item: GitPullRequest) => {
-      const time = Date.parse((sort === "created" ? item.createdAt : item.updatedAt) ?? "");
-      return Number.isFinite(time) ? time : 0;
-    };
+    const stamp = (item: GitPullRequest) => activityTime(sort === "created" ? item.createdAt : item.updatedAt);
     return stamp(b) - stamp(a) || b.number - a.number;
   });
 }

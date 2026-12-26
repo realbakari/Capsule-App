@@ -14,15 +14,6 @@ export function gatewayConnectionLabel(connected: boolean, state?: string): stri
   return "Not connected to the Gateway";
 }
 
-/*
- * Renderer-side projections of harness catalog facts.
- *
- * These read the harness list Capsule already receives over IPC rather than
- * importing the catalog from @capsule/shared. The catalog is projected to the
- * frontend, never imported into it, so there is still one source of truth in
- * the main process.
- */
-
 /**
  * The display name for a harness id. Components must not branch on the id —
  * `harnessId === "codex" ? "Codex" : "Claude Code"` silently mislabels every
@@ -35,27 +26,6 @@ export function harnessDisplayName(
 ): string {
   if (!id) return fallback;
   return harnesses.find((harness) => harness.id === id)?.name ?? fallback;
-}
-
-/** Harnesses surfaced in the main Runtimes list rather than under "Other ACP targets". */
-export function isFeaturedHarness(harness: { featured?: boolean }): boolean {
-  return harness.featured === true;
-}
-
-/**
- * What a row in the agent picker says under the name. The harness catalog's
- * own `detail` is written for the Harnesses screen — it names install paths
- * and tells you to dedicate or spawn, which is not what you are deciding
- * while picking an agent to talk to.
- */
-export function agentPickerDetail(input: {
-  harness?: HarnessStatus;
-  description?: string;
-  live?: boolean;
-}): string | undefined {
-  if (input.live) return "Running in this conversation";
-  if (!input.harness) return input.description;
-  return harnessReadinessLabel(input.harness.readiness);
 }
 
 /**
@@ -79,8 +49,6 @@ export function harnessReadinessLabel(readiness: HarnessStatus["readiness"]): st
       return "The Gateway has no acpx plugin";
     case "gateway_offline":
       return "Gateway not connected";
-    default:
-      return readiness;
   }
 }
 

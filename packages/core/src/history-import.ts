@@ -8,7 +8,6 @@ import {
   IMPORT_AGENT_IDS,
   createId,
   importContinuation,
-  isImportAgentId,
   nowIso,
   type ChatMessage,
   type ImportAgentId,
@@ -29,7 +28,7 @@ export interface HistoryImportHost {
   requireProject(id: string): Project;
   /** The route a new thread on this agent would take right now. */
   route(agent: ImportAgentId): "direct" | "gateway" | "mock";
-  permissionProfile(): Session["permissionProfile"];
+  permissionProfile(project: Project): Session["permissionProfile"];
   emit(command: "sessions-updated"): void;
   log(message: string): void;
 }
@@ -42,14 +41,14 @@ export class HistoryImport {
   /** What the list last read from each file, so opening it again reads only what changed. */
   private readonly listed = new Map<string, { mtimeMs: number; size: number; history?: ParsedHistory }>();
 
-  constructor(private readonly host: HistoryImportHost, private readonly sources: Record<ImportAgentId, HistorySource> = HISTORY_SOURCES) {}
+  constructor(private readonly host: HistoryImportHost) {}
 
   async list(projectId: string): Promise<ImportListing> {
     const cwd = this.folder(this.host.requireProject(projectId));
     const imported = this.importedIds(projectId);
     const sessions: ImportableSession[] = [];
     const sources = await Promise.all(IMPORT_AGENT_IDS.map(async (agent) => {
-      const source = this.sources[agent];
+      const source = HISTORY_SOURCES[agent];
       const root = source.root(this.host.env);
       if (!cwd || !existsSync(root)) return { agent, found: existsSync(root) };
       const { histories, unreadable } = await this.read(source, root, cwd);
@@ -77,13 +76,12 @@ export class HistoryImport {
   /** Import one session as a thread. Importing it again opens the thread made the first time. */
   async import(input: ImportSessionInput): Promise<Session> {
     this.host.assertWorkAllowed();
-    if (!isImportAgentId(input.agent)) throw new Error("Capsule cannot import sessions from that agent.");
     const project = this.host.requireProject(input.projectId);
     const cwd = this.folder(project);
     if (!cwd) throw new Error("Attach a folder to this project first. Sessions are matched to the folder they ran in.");
     const existing = this.importedIds(project.id).get(`${input.agent}:${input.nativeSessionId}`);
     if (existing) return this.host.repos.getSession(existing)!;
-    const source = this.sources[input.agent];
+    const source = HISTORY_SOURCES[input.agent];
     const parsed = (await this.read(source, source.root(this.host.env), cwd, input.nativeSessionId)).histories[0];
     if (!parsed) throw new Error("That session is no longer in the agent's history for this folder.");
 
@@ -96,7 +94,7 @@ export class HistoryImport {
       workspaceMode: "local",
     }, input.agent);
     session.harnessId = input.agent;
-    session.permissionProfile = this.host.permissionProfile();
+    session.permissionProfile = this.host.permissionProfile(project);
     const resumes = continuation === "resume" && launchSignature !== undefined;
     if (resumes) {
       session.directSession = { sessionId: parsed.nativeSessionId, harnessId: input.agent, cwd, launchSignature };

@@ -90,3 +90,46 @@ it("starts a server with a relative folder inside the project, as a conversation
   const result = await probeMcpServer({ command: process.execPath, args: ["-e", script], cwd: "tools" }, { cwd: project, env: process.env, timeoutMs: 5_000 });
   expect(result).toMatchObject({ ok: true, tools: [realpathSync(path.join(project, "tools"))] });
 });
+
+it("reads an event-stream answer from a server that keeps the stream open", async () => {
+  const url = await serve((request, response) => {
+    let body = "";
+    request.on("data", (chunk) => { body += chunk; });
+    request.on("end", () => {
+      const { id } = JSON.parse(body) as { id?: number };
+      if (id === undefined) return void response.writeHead(202).end();
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      const answer = JSON.stringify({ jsonrpc: "2.0", id, result: { tools: [{ name: "requête" }] } });
+      const bytes = Buffer.from(`: hello\r\n\r\nevent: message\r\ndata: ${answer}\r\n\r\n`);
+      const cut = bytes.indexOf(0xc3) + 1;
+      response.write(bytes.subarray(0, cut));
+      setTimeout(() => response.write(bytes.subarray(cut)), 20);
+    });
+  });
+  expect(await probeMcpServer({ url }, { cwd: process.cwd(), env: process.env, timeoutMs: 2_000 })).toMatchObject({ ok: true, tools: ["requête"] });
+});
+
+it("says so when an answer never finishes", async () => {
+  const stalled = await serve((_request, response) => { response.writeHead(200, { "content-type": "application/json" }); response.write("{"); });
+  expect(await probeMcpServer({ url: stalled }, { cwd: process.cwd(), env: process.env, timeoutMs: 300 })).toMatchObject({ ok: false, error: "No answer within 1 second." });
+});
+
+it("says so when the answer is a web page", async () => {
+  const page = await serve((_request, response) => response.writeHead(200, { "content-type": "text/html" }).end("<!doctype html>"));
+  expect(await probeMcpServer({ url: page }, { cwd: process.cwd(), env: process.env })).toMatchObject({ ok: false, error: "The server's answer could not be read." });
+});
+
+it.skipIf(process.platform === "win32")("ends a server that ignores the request to stop", async () => {
+  const script = `
+    process.on("SIGTERM", () => {});
+    require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+      const { id } = JSON.parse(line);
+      if (id) console.log(JSON.stringify({ jsonrpc: "2.0", id, result: { tools: [{ name: String(process.pid) }] } }));
+    });
+    setInterval(() => {}, 1000);`;
+  const result = await probeMcpServer({ command: process.execPath, args: ["-e", script] }, { cwd: process.cwd(), env: process.env, timeoutMs: 5_000 });
+  const pid = Number(result.ok && result.tools[0]);
+  expect(pid).toBeGreaterThan(0);
+  closers.push(() => { try { process.kill(pid, "SIGKILL"); } catch { /* Already gone. */ } });
+  await expect.poll(() => { try { process.kill(pid, 0); return "running"; } catch { return "gone"; } }, { timeout: 6_000 }).toBe("gone");
+}, 10_000);

@@ -104,7 +104,7 @@ struct AddressEditor: View {
     private var trimmed: String { address.trimmingCharacters(in: .whitespaces) }
 
     private func save() async {
-        guard let portNumber, HostAddress.settable(trimmed, pinned: host.fingerprint != nil) != nil, await workspace.updateAddress(of: host.id, host: trimmed, port: portNumber) else {
+        guard let portNumber, await workspace.updateAddress(of: host.id, host: trimmed, port: portNumber) else {
             invalid = true
             Haptics.warning()
             return

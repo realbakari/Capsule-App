@@ -1,5 +1,6 @@
 import {
   AGENT_PACKAGE_SOURCES,
+  maybeRecord,
   PRESET_HARNESSES,
   safeAgentEnv,
   sanitizeUntrusted,
@@ -77,7 +78,6 @@ export interface PlanInput {
   npmLatest: Record<string, string | undefined>;
   host: HostFacts;
   sources?: Partial<Record<HarnessId, AgentPackageSource>>;
-  presets?: HarnessPreset[];
 }
 
 export const NEEDS_NODE = "Needs Node.js. Install it from nodejs.org, then check again.";
@@ -106,23 +106,19 @@ function untrusted(value: string): string {
   return sanitizeUntrusted(value, { singleLine: true, maxChars: 80 });
 }
 
-function record(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
-}
-
 function stringEnv(value: unknown): Record<string, string> {
   const env: Record<string, string> = {};
-  for (const [key, item] of Object.entries(record(value) ?? {})) if (typeof item === "string") env[key] = item;
+  for (const [key, item] of Object.entries(maybeRecord(value) ?? {})) if (typeof item === "string") env[key] = item;
   return safeAgentEnv(env);
 }
 
 /** Registry agents by id. Anything that is not an object with a string id is dropped. */
 export function indexRegistry(registry: unknown): Map<string, Record<string, unknown>> {
-  const agents = record(registry)?.agents;
+  const agents = maybeRecord(registry)?.agents;
   const index = new Map<string, Record<string, unknown>>();
   if (!Array.isArray(agents)) return index;
   for (const agent of agents) {
-    const entry = record(agent);
+    const entry = maybeRecord(agent);
     if (entry && typeof entry.id === "string") index.set(entry.id, entry);
   }
   return index;
@@ -193,9 +189,9 @@ function parsePackageSpec(spec: unknown, fallback: string): { name: string; vers
 
 function registryOutcome(agent: Record<string, unknown>, plan: PlanBase, source: AgentPackageSource, host: HostFacts): Outcome {
   if (!isSafeVersion(agent.version)) return { reason: `The agent registry lists ${plan.name} without a usable version.` };
-  const distribution = record(agent.distribution) ?? {};
+  const distribution = maybeRecord(agent.distribution) ?? {};
   const key = platformKey(host.platform, host.arch);
-  const target = key ? record(record(distribution.binary)?.[key]) : undefined;
+  const target = key ? maybeRecord(maybeRecord(distribution.binary)?.[key]) : undefined;
 
   let binaryReason: string | undefined;
   if (target && key) {
@@ -203,13 +199,13 @@ function registryOutcome(agent: Record<string, unknown>, plan: PlanBase, source:
     if ("recipe" in outcome) return outcome;
     binaryReason = outcome.reason;
   }
-  const npx = record(distribution.npx);
+  const npx = maybeRecord(distribution.npx);
   if (npx) {
     const spec = parsePackageSpec(npx.package, agent.version);
     if (spec) return npmOutcome(spec.name, spec.version, stringEnv(npx.env), source, host);
     binaryReason ??= `The agent registry lists a malformed package for ${plan.name}.`;
   }
-  if (record(distribution.uvx)) {
+  if (maybeRecord(distribution.uvx)) {
     return { offer: { version: agent.version, kind: "uvx", source, requires: "uv" }, reason: "Installing this agent from Capsule isn't supported yet." };
   }
   return { reason: binaryReason ?? `${plan.name} has no build for this computer.` };
@@ -217,13 +213,12 @@ function registryOutcome(agent: Record<string, unknown>, plan: PlanBase, source:
 
 export function planAgentStore(input: PlanInput): AgentPlan[] {
   const sources = input.sources ?? AGENT_PACKAGE_SOURCES;
-  const presets = input.presets ?? PRESET_HARNESSES;
   const registry = input.registry === undefined ? undefined : indexRegistry(input.registry);
   const owners = new Map<string, HarnessId>();
   const plans: AgentPlan[] = [];
 
   for (const [harnessId, source] of Object.entries(sources) as [HarnessId, AgentPackageSource][]) {
-    const preset = presets.find((item) => item.id === harnessId);
+    const preset = PRESET_HARNESSES.find((item) => item.id === harnessId);
     const command = preset && launchCommand(preset);
     if (!preset || !command) continue;
     if (!owners.has(command)) owners.set(command, harnessId);

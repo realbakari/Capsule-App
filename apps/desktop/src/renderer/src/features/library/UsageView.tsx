@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { dayKey, type UsageSummary } from "@capsule/shared";
 import { AgentGlyph } from "../shell/AgentGlyph";
 import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
@@ -7,7 +8,6 @@ import {
   bucketTokens,
   compactTokens,
   dailySeries,
-  dayKey,
   niceCeiling,
   PROVIDER_LABELS,
   projectRows,
@@ -17,7 +17,6 @@ import {
   USAGE_RANGES,
   type DayPoint,
   usageGaps,
-  type UsageSummary,
 } from "./usage-model";
 
 /*
@@ -196,7 +195,7 @@ export function UsageView() {
   const range = USAGE_RANGES.find((option) => option.days === days)!;
   const todayTokens = points.at(-1)?.tokens ?? 0;
   const hiddenModels = summary ? summary.byModel.slice(MODEL_ROWS) : [];
-  const projectNames = useMemo(() => new Map((projects ?? []).map((project) => [project.id, project.name])), [projects]);
+  const projectNames = useMemo(() => new Map(projects.map((project) => [project.id, project.name])), [projects]);
 
   return (
     <section className="panel">

@@ -31,6 +31,7 @@ import { OpenInControl } from "../open-in/OpenInPicker";
 import { FileTreePane, sortTreeEntries } from "./FileTree";
 import { fileRowMention } from "./file-row-actions";
 import { useFileRowActions } from "./useFileRowActions";
+import { copyText } from "../share/copy-text";
 import { ThreadAgents } from "./ThreadAgents";
 import { SideChatPane } from "../side-chat/SideChatPane";
 import { ComparePane } from "../best-of-n/ComparePane";
@@ -76,11 +77,6 @@ import {
   UndoIcon,
   XIcon, PanelRightIcon, } from "./icons";
 
-/** Bump when the inspector shell changes so a stuck error panel remounts. */
-export const INSPECTOR_REVISION = 3;
-
-export { SURFACES } from "./surfaces";
-
 /* The panel's own bounds, and what the conversation keeps beside it. */
 const PANEL_MIN_WIDTH = 340;
 const PANEL_MAX_WIDTH = 1080;
@@ -89,10 +85,9 @@ const FILES_SPLIT_MIN_WIDTH = 480;
 /** How many folders "Expand all folders" opens before it stops, so a large tree stays responsive. */
 const EXPAND_ALL_LIMIT = 200;
 
-/** The width the panel and the conversation share. */
-/** Surfaces that put their own controls in the panel header instead of a title. */
 /** The file last open in each conversation's folder. Settings and other conversations take this panel down with them. */
 const lastFiles = new Map<string, string>();
+/** Surfaces that put their own controls in the panel header instead of a title. */
 const HEAD_SLOT_TOOLS = new Set<InspectorTool>(["simulator", "browser"]);
 
 /** Room for the conversation and the panel together: the window less the sidebar. */
@@ -114,8 +109,6 @@ export function Inspector() {
     git,
     files,
     pickProjectDirectory,
-    openTerminal,
-    setTerminalOpen,
     openPath,
     mentionFile,
     setDraft,
@@ -224,9 +217,9 @@ export function Inspector() {
   const [previewEditing, setPreviewEditing] = useState(false);
   /* The line a transcript reference pointed at; a fresh object each time, so the same line can be shown again. */
   const [previewLine, setPreviewLine] = useState<{ path: string; line: number }>();
-  const [editing, setEditing] = useState<{ projectId: string; root: string; path: string; truncated: boolean; revision: string; ending: "\r\n" | "\n" }>();
+  const [editing, setEditing] = useState<{ projectId: string; root: string; path: string; revision: string; ending: "\r\n" | "\n" }>();
   const [saveState, setSaveState] = useState<
-    "idle" | "pending" | "saving" | "saved" | "error" | "truncated" | "conflict"
+    "idle" | "pending" | "saving" | "saved" | "error" | "conflict"
   >("idle");
   const saverRef = useRef<FileSaveCoordinator | undefined>(undefined);
   const revisionRef = useRef<{ value?: string }>({});
@@ -366,11 +359,6 @@ export function Inspector() {
   useLayoutEffect(() => {
     setFileRoot(session?.workingDirectory ?? project?.workingDirectory);
   }, [project?.workingDirectory, projectId, session?.workingDirectory]);
-
-  useEffect(() => {
-    setExpanded(new Set());
-    setExpandingAll(false);
-  }, [projectId, project?.workingDirectory, session?.workingDirectory]);
 
   useEffect(() => {
     if (activeTool !== "browser") return undefined;
@@ -633,11 +621,7 @@ export function Inspector() {
     return () => window.removeEventListener("resize", refit);
   }, []);
 
-  /*
-   * A path clicked in the transcript. It used to open the file tree and stop
-   * there, which is the folder the file is in rather than the file — so the
-   * one thing the click was about still had to be found by hand.
-   */
+  /* A path clicked in the transcript. */
   useEffect(() => {
     if (!requestedFile || !projectId) return;
     if (requestedFile.projectId !== projectId || requestedFile.sessionId !== session?.id) { clearRequestedFile(); return; }
@@ -661,7 +645,6 @@ export function Inspector() {
     // A full path names one file. A relative one may be from a folder the agent worked in.
     void previewFile(relative, false, { line: line > 0 ? line : undefined, elsewhere: owner === undefined });
     // The request is the trigger; folder ownership is checked inside previewFile.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestedFile, projectId, activeRoot]);
 
   const clearFileSearch = useCallback(() => setFileSearch(""), []);
@@ -740,13 +723,12 @@ export function Inspector() {
               projectId,
               root: activeRoot,
               path: relative,
-              truncated: false,
               revision: recovered?.revision ?? doc.revision ?? "",
               ending: lineEnding(doc.contents ?? ""),
             }
           : undefined,
       );
-      setSaveState(recovered?.state ?? (doc.truncated ? "truncated" : "idle"));
+      setSaveState(recovered?.state ?? "idle");
       setReviewPath(undefined);
 
     } catch (error) {
@@ -793,9 +775,9 @@ export function Inspector() {
       const editable = next.kind === "text" && !next.truncated && next.revision;
       setPreviewDoc(next);
       setPreview(next.contents ?? "");
-      setEditing(editable ? { projectId, root: activeRoot, path: doc.path, truncated: false, revision: editable, ending: lineEnding(next.contents ?? "") } : undefined);
+      setEditing(editable ? { projectId, root: activeRoot, path: doc.path, revision: editable, ending: lineEnding(next.contents ?? "") } : undefined);
       if (!editable) setPreviewEditing(false);
-      setSaveState(next.truncated ? "truncated" : "idle");
+      setSaveState("idle");
     }, () => undefined /* Gone or unreadable: what was read stays until it is opened again. */);
   }, [api, fileRevision, projectId, activeRoot]);
 
@@ -1080,7 +1062,7 @@ export function Inspector() {
                       void previewFile(previewDoc.path);
                     }}
                     onRetry={() => void saverRef.current?.flush()}
-                    onCopy={() => void navigator.clipboard.writeText(preview).catch((error) => setNotice(formatUserError(error)))}
+                    onCopy={() => void copyText(preview).catch((error) => setNotice(formatUserError(error)))}
                     onOverwrite={() => {
                       revisionRef.current.value = undefined;
                       void saverRef.current?.flush();
@@ -1223,7 +1205,7 @@ export function Inspector() {
             {git && !git.isRepo ? <div className="panel-empty">
               <p>{git.available === false ? "Git is not installed" : "This folder does not use Git yet"}</p>
               <span>{git.available === false ? "Install Git to see what changed here." : "Start Git here to see what each turn changes, and to undo it."}</span>
-              {git.available && desktop && !readOnlyPeer ? <button type="button" className="chip" onClick={() => void initializeGit()}>Start Git in this folder</button> : null}
+              {git.available && desktop ? <button type="button" className="chip" onClick={() => void initializeGit()}>Start Git in this folder</button> : null}
             </div> : <ReviewScopeBar
               selection={diffScope}
               turns={reviewTurnList.turns}
@@ -1250,11 +1232,6 @@ export function Inspector() {
               </>
             ) : (
               <>
-            {/*
-              * The full panel stays while git status loads (it can be slow); only a
-              * definite "not a repository" collapses it. Nothing here invents a branch.
-              */}
-            {git && !git.isRepo ? null : <>
             {/* The diff lists every file under its own header, so this list stays folded until someone wants the short view. */}
             {git?.files?.length ? <details className="panel-review-files review-files-fold">
               <summary>Changed files</summary>
@@ -1272,7 +1249,6 @@ export function Inspector() {
                   </div>
               ))}
             </details> : null}
-            </>}
 
             {git?.isRepo && projectId ? (
               <ReviewDiff key={`${projectId}/${session?.id ?? ""}`} projectId={projectId} sessionId={session?.id} thread={reviewThread}
@@ -1290,7 +1266,7 @@ export function Inspector() {
                     </div>
                   ))}
                 {artifacts.every((item) => item.kind !== "patch" || !item.content) && (
-                  <p className="faint">{git ? "No diff to show." : "Reading git status…"}</p>
+                  <p className="faint">Reading git status…</p>
                 )}
               </div>
             )}

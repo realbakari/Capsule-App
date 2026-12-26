@@ -1,7 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { clearTurnAnchors, recallTurnAnchor, rememberTurnAnchor } from "./turn-anchors";
-
-afterEach(clearTurnAnchors);
+import { describe, expect, it } from "vitest";
+import { recallTurnAnchor, rememberTurnAnchor } from "./turn-anchors";
 
 describe("reading position per thread", () => {
   it("remembers, forgets on follow, and keeps only recent threads", () => {

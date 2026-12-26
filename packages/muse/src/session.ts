@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import path from "node:path";
 import { realpath } from "node:fs/promises";
 import { checkServedFingerprint, type Connection } from "@muse-code/sdk";
-import { AgentAuthRequiredError, AgentBusyError, AgentTimeoutError, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
+import { AgentAuthRequiredError, AgentBusyError, AgentTimeoutError, withDeadline, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
 import { type AgentQuestionAnswers, permissionSubject, sanitizeUntrusted, unwrapShell, type PermissionSubject, readReportedTurnUsage, readMuseSubscriptionUsage, type ProviderSubscriptionUsage, type AgentCapabilityReport, type AgentPromptBlock, type AcpModelCatalog } from "@capsule/shared";
 import { approvalChoices, identifier, label, museInput, object, readModels, type MuseModel } from "./protocol.js";
 import { openMuseTransport } from "./transport.js";
@@ -275,16 +275,11 @@ export class DirectMuseSession implements DirectAgentSession {
     return this.transport.connection;
   }
 
-  private async deadline<T>(pending: Promise<T>): Promise<T> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      return await Promise.race([pending, new Promise<never>((_, reject) => {
-        timer = setTimeout(() => {
-          reject(new AgentTimeoutError("Muse did not answer in time. Restart the session before trying again."));
-          this.requestClose();
-        }, this.options.timeoutMs ?? 30_000);
-      })]);
-    } finally { clearTimeout(timer); }
+  private deadline<T>(pending: Promise<T>): Promise<T> {
+    return withDeadline(pending, this.options.timeoutMs ?? 30_000, () => new AgentTimeoutError("Muse did not answer in time. Restart the session before trying again.")).catch((error: unknown) => {
+      if (error instanceof AgentTimeoutError) this.requestClose();
+      throw error;
+    });
   }
 
   private request(method: string, params: Record<string, unknown>) {

@@ -15,10 +15,6 @@ export interface SetupMarks {
 export type SetupItemId = "agent" | "folder";
 export interface SetupItem { id: SetupItemId; label: string; done: boolean }
 
-export function agentIsReady(harness: HarnessStatus): boolean {
-  return harnessCanStart(harness);
-}
-
 /** The person's own projects. Every profile has the Inbox, so it says nothing about setup. */
 export function ownProjects<T extends Pick<Project, "name">>(projects: readonly T[]): T[] {
   return projects.filter((project) => project.name !== "Inbox");
@@ -31,7 +27,7 @@ export function projectsWithFolder<T extends Pick<Project, "name" | "workingDire
 
 export function setupChecklist(input: { harnesses: HarnessStatus[]; projectCount: number }): SetupItem[] {
   return [
-    { id: "agent", label: "An agent is ready", done: input.harnesses.some(agentIsReady) },
+    { id: "agent", label: "An agent is ready", done: input.harnesses.some(harnessCanStart) },
     { id: "folder", label: "A folder is added", done: input.projectCount > 0 },
   ];
 }
@@ -46,8 +42,8 @@ export function setupChecklist(input: { harnesses: HarnessStatus[]; projectCount
 export function firstRunAgent(harnesses: HarnessStatus[], pickedId: string | undefined): HarnessStatus | undefined {
   const picked = harnesses.find((item) => item.id === pickedId);
   if (pickedId && !picked) return undefined;
-  if (picked && agentIsReady(picked)) return picked;
-  const ready = harnesses.filter(agentIsReady);
+  if (picked && harnessCanStart(picked)) return picked;
+  const ready = harnesses.filter(harnessCanStart);
   return ready.find((item) => item.featured) ?? ready[0];
 }
 

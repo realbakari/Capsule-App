@@ -59,15 +59,7 @@ nonisolated struct Unconfirmed: Codable, Equatable, Sendable {
 nonisolated enum DraftFiles {
     static let lifetime: TimeInterval = 30 * 24 * 3600
 
-    static var root: URL? {
-        guard var folder = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-            .appending(path: "drafts", directoryHint: .isDirectory) else { return nil }
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try? folder.setResourceValues(values)
-        return folder
-    }
+    static var root: URL? { Persistence.folder("drafts") }
 
     /// A thread's id comes from the computer, so it never names a file as it is.
     private static func folder(_ key: String, in root: URL?) -> URL? {

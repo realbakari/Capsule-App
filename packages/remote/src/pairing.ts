@@ -70,11 +70,10 @@ export function tokenMatches(token: string, hash: string): boolean {
 export function issueGrant(input: {
   scopes: IpcScope[];
   now?: number;
-  token?: string;
   transport?: RemoteTransport;
 }): { grant: PairingGrant; token: string } {
   const now = input.now ?? Date.now();
-  const token = input.token ?? createToken();
+  const token = createToken();
   return {
     token,
     grant: {

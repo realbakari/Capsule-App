@@ -268,10 +268,6 @@ final class ThreadModel {
         settleUnconfirmed()
     }
 
-    func setEvents(_ list: [RunEvent], for runID: String) {
-        log(for: runID).replace(with: list)
-    }
-
     func setEvents(_ page: RunEventPage, for runID: String) {
         let log = log(for: runID)
         interrupted.remove(runID)

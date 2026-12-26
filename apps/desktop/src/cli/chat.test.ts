@@ -260,6 +260,32 @@ describe("a conversation in the terminal", () => {
       expect(it_.sent("setSessionModel")).toEqual([[session.id, "haiku"]]);
     }
   });
+  it("makes one conversation, however often its first message has to be sent again", async () => {
+    const models = { models: { currentModelId: "opus", availableModels: [{ modelId: "opus", name: "Opus" }, { modelId: "haiku", name: "Haiku" }] } };
+    let refused = true;
+    const it_ = start({ discoverHarness: () => models, createSession: () => session, setSessionModel: () => { if (refused) throw new Error("Not that model."); return session; }, sendMessage: () => ({ run, userMessage: { id: "u1", sessionId: session.id, role: "user", content: "hello" } }) }, {});
+    await it_.settle();
+    await it_.type("/model"); await it_.type("\r"); await it_.type("\u001b[B"); await it_.type("\r");
+    await it_.type("hello"); await it_.type("\r"); await it_.type("\r");
+    expect(it_.page.text).toContain("Not that model.");
+    expect(it_.sent("sendMessage")).toEqual([]);
+    refused = false;
+    await it_.type("\r");
+    expect(it_.sent("createSession")).toHaveLength(1);
+    expect(it_.sent("setSessionModel")).toEqual(Array(3).fill([session.id, "haiku"]));
+    expect(it_.sent("sendMessage")).toEqual([[{ sessionId: session.id, content: "hello" }]]);
+  });
+  it("stops a turn that was interrupted before the app had named it", async () => {
+    let name = (_sent: unknown) => {};
+    const it_ = start({ sendMessage: () => new Promise((resolve) => { name = resolve; }) });
+    await it_.settle();
+    await it_.type("hello"); await it_.type("\r");
+    await it_.type("\u0003");
+    expect(it_.sent("stopRun")).toEqual([]);
+    name({ run, userMessage: { id: "u1", sessionId: session.id, role: "user", content: "hello" } });
+    await it_.settle();
+    expect(it_.sent("stopRun")).toEqual([[run.id]]);
+  });
   it("keeps the message when it could not be sent", async () => {
     const it_ = start({ sendMessage: () => { throw new Error("The agent is busy."); } });
     await it_.settle();
@@ -279,7 +305,7 @@ describe("a conversation in the terminal", () => {
     await it_.settle();
     for (const [columns, rows] of [[207, 64], [119, 40], [80, 24], [48, 12], [30, 8], [20, 6]] as const) {
       Object.assign(it_.page.size, { columns, rows });
-      it_.chat.resized();
+      it_.chat.redraw();
       await it_.settle();
       const { lines } = it_.page.whole;
       expect(lines).toHaveLength(rows);
@@ -296,7 +322,7 @@ describe("a conversation in the terminal", () => {
     await it_.say("approval", ask({ reason: "To start clean.", details: { command: Array.from({ length: 30 }, (_value, index) => `line ${index}`).join("\n") } }));
     for (const rows of [40, 24, 16, 12, 9]) {
       Object.assign(it_.page.size, { columns: 90, rows });
-      it_.chat.resized();
+      it_.chat.redraw();
       await it_.settle();
       expect(it_.page.whole.lines).toHaveLength(rows);
       for (const text of ["wants to run a command", "line 0", "Press v to read all of it", "Don't allow"]) expect(it_.page.text).toContain(text);
@@ -369,7 +395,7 @@ describe("a conversation in the terminal", () => {
     expect(it_.page.text).toMatch(/│ Tasks +0 of 1/u);
     expect(it_.page.text).toMatch(/│ src\/limit\.ts +\+3 −1/u);
     it_.page.size.columns = 100;
-    it_.chat.resized();
+    it_.chat.redraw();
     await it_.settle();
     expect(it_.page.text).not.toContain("│");
   });
@@ -394,5 +420,17 @@ describe("a conversation in the terminal", () => {
     await it_.settle(600);
     expect(await it_.over).toBe(1);
     expect(it_.page.left.join("\n")).toContain("Capsule was updated. Run capsule again.");
+  });
+  it("waits for Capsule to open again after it was quit", async () => {
+    const options: Parameters<typeof start>[1] = { session, gone: new CommandError("Capsule is not running. Open it, then try again.") };
+    const it_ = start({}, options);
+    await it_.settle();
+    it_.client.onClose();
+    await it_.settle(10_000);
+    expect(it_.page.left).toEqual([]);
+    expect(it_.page.text).toContain("Capsule closed. Waiting for it to open again");
+    options.gone = undefined;
+    await it_.settle(6_000);
+    expect(it_.page.text).not.toContain("Capsule closed.");
   });
 });

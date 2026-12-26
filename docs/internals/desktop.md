@@ -94,8 +94,7 @@ Colours, type, corners, control heights, layers and motion all come from
 - A translucent colour is `color-mix(in srgb, var(--text) N%, transparent)`, so
   one rule works in both themes. Fixed white or black is for areas that are always
   dark or always light, such as the simulator's screen.
-- `--border` and `--muted` hold bare HSL channels, valid only inside `hsl()`. As
-  colours, use `--border-color` and `--text-muted`.
+- `--warn` holds bare HSL channels, valid only inside `hsl()`.
 - **Never quiet text with opacity.** The three levels, `--text`, `--text-muted`
   and `--text-faint`, all reach 4.5:1 (`theme.test.ts`). Quieter than faint needs a
   lighter weight or a smaller size.
@@ -124,7 +123,7 @@ Colours, type, corners, control heights, layers and motion all come from
 `scripts/check-css-tokens.mjs` runs in `pnpm lint`. It fails on:
 
 - a font size under 0.9rem or a radius of 4px or more written as a raw number
-- a variable that nothing defines, or a channel token used as a colour
+- a variable that nothing defines
 - more raw colours than `scripts/css-colour-baseline.json` records. Run it with
   `--update` after removing some. It refuses to raise the count.
 
@@ -623,8 +622,7 @@ Compare `c` and Team `t`. Agents and Compare open from their conversation and ar
 in the launcher's list. Team is offered only to a conversation on one. One that cannot open is disabled with its reason, and one that does not
 apply is left out. The workspace's `inspectorTab` is the only record of what is open.
 
-**There is no command runner.** `execInProject` exists only on the engine, and no
-channel exposes a general shell.
+**There is no command runner.** No channel exposes a general shell.
 
 ### Files
 
@@ -863,7 +861,6 @@ Server rules are in
   good state stays and the failure is named.
 - Diagnostics keeps the 200 most recent and 20 slowest timings, with no paths or
   prompts. Resource use is sampled every 5 seconds for 15 minutes.
-- Change `INSPECTOR_REVISION` when saved panel state changes shape.
 - Icons are cached for 60 seconds, up to 128 or 16 MiB.
 
 ## Development

@@ -11,7 +11,7 @@ export type InspectorTool = "launcher" | "review" | "browser" | "simulator" | "f
 
 export interface SurfaceState {
   projectId?: string;
-  git?: { isRepo?: boolean; dirty?: boolean };
+  git?: { isRepo?: boolean };
   /** `false` in a paired viewer, which has no machine to run a simulator on. */
   desktop?: boolean;
   /** The selected conversation has begun, so there is something to ask beside. */
@@ -32,8 +32,8 @@ export interface Surface {
   label: string;
   detail: string;
   icon: typeof DiffSquareIcon;
-  /** In the empty panel's list, always or when the state calls for it; the panel's title menu names every one offered. */
-  inList: boolean | ((state: SurfaceState) => boolean);
+  /** When it is in the empty panel's list; always, if left out. The panel's title menu names every one offered. */
+  inList?: (state: SurfaceState) => boolean;
   /** A keymap command, so the shown keys follow the platform and any rebinding. */
   command?: string;
   /** One key that opens it while the panel's launcher is showing. */
@@ -59,7 +59,6 @@ export const SURFACES: Surface[] = [
     label: "Browser",
     detail: "Open a local app or URL.",
     icon: GlobeIcon,
-    inList: true,
     command: "open-browser",
     blockedBy: () => undefined,
   },
@@ -77,7 +76,6 @@ export const SURFACES: Surface[] = [
     label: "Files",
     detail: "Browse and edit workspace files.",
     icon: FolderIcon,
-    inList: true,
     blockedBy: ({ projectId }) => (projectId ? undefined : "Open a project first."),
   },
   {
@@ -89,13 +87,12 @@ export const SURFACES: Surface[] = [
     command: "open-side-chat",
     blockedBy: ({ started }) => (started ? undefined : "Send a message first."),
   },
-  { tool: "agents", key: "a", label: "Subagents", detail: "What this conversation’s agent handed to others.", icon: CpuIcon, inList: false, blockedBy: () => undefined },
+  { tool: "agents", key: "a", label: "Subagents", detail: "What this conversation’s agent handed to others.", icon: CpuIcon, blockedBy: () => undefined },
   {
     tool: "compare", key: "c",
     label: "Compare",
     detail: "One prompt's results from several agents, side by side.",
     icon: CompareIcon,
-    inList: false,
     blockedBy: ({ groupId }) => (groupId ? undefined : "Open a conversation from a comparison."),
   },
   {
@@ -103,7 +100,6 @@ export const SURFACES: Surface[] = [
     label: "Team",
     detail: "Who is on the team, and what they have told each other.",
     icon: UsersIcon,
-    inList: true,
     blockedBy: ({ team }) => (team ? undefined : "Open a conversation from a team."),
   },
 ];
@@ -130,19 +126,14 @@ export function offered(surface: Surface, state: SurfaceState): boolean {
 
 /** Worth a row in the panel's launcher: offered, and when it is listed only in some states, in one of those. */
 export function applies(surface: Surface, state: SurfaceState): boolean {
-  return offered(surface, state) && (typeof surface.inList === "function" ? surface.inList(state) : true);
+  return offered(surface, state) && (surface.inList?.(state) ?? true);
 }
 
-export function toolFromTab(tab: string): InspectorTool {
+export function toolFromTab(tab: InspectorTab): InspectorTool {
   if (tab === "changes" || tab === "diff") return "review";
-  if (tab === "agents" || tab === "run") return "agents";
-  if (tab === "browser") return "browser";
-  if (tab === "simulator") return "simulator";
-  if (tab === "compare") return "compare";
-  if (tab === "team") return "team";
-  if (tab === "side") return "side";
-  if (tab === "files" || tab === "preview") return "files";
-  return "launcher";
+  if (tab === "run") return "agents";
+  if (tab === "preview") return "files";
+  return tab;
 }
 
 /** The workspace tab that shows a surface; files show the open document when there is one. */

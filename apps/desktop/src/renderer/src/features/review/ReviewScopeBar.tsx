@@ -59,7 +59,6 @@ export function useReviewTargets(projectId: string | undefined, sessionId: strin
     );
     return () => { current = false; };
     // `key` carries the inputs that change what git answers.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, key]);
   return { ...state.value, loading: state.key !== key || state.loading };
 }
@@ -128,5 +127,4 @@ const GIT_LABEL: Record<string, string> = {
   staged: "Staged changes",
   unstaged: "Unstaged changes",
   branch: "Branch changes",
-  commit: "Commit",
 };

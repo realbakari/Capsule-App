@@ -20,8 +20,10 @@
 }
 
 /* ───────────── Dragging a project into place ───────────── */
-.project-row.project-drop-target { position: relative; }
-.project-row.project-drop-target::before {
+.project-row.project-drop-target,
+.project-block.project-drop-below { position: relative; }
+.project-row.project-drop-target::before,
+.project-block.project-drop-below::before {
   content: "";
   position: absolute;
   top: -1px;
@@ -32,4 +34,5 @@
   background: var(--accent);
   pointer-events: none;
 }
+.project-block.project-drop-below::before { top: auto; bottom: -1px; }
 .project-row[draggable="true"] { cursor: default; }

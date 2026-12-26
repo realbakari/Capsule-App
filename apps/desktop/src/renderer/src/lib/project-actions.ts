@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { ProjectAction } from "@capsule/shared";
+import { readStoredMap } from "./stored-map";
 
 /*
  * The action each project last ran, offered as the one-click button. A view
@@ -11,15 +12,7 @@ const listeners = new Set<() => void>();
 let cache: Record<string, string> | undefined;
 
 function load(): Record<string, string> {
-  if (cache) return cache;
-  cache = {};
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
-    if (parsed && typeof parsed === "object") {
-      for (const [project, action] of Object.entries(parsed)) if (typeof action === "string") cache[project] = action;
-    }
-  } catch { /* Storage can be unavailable or hold an older shape. */ }
-  return cache;
+  return cache ??= readStoredMap(STORAGE_KEY, (action): action is string => typeof action === "string");
 }
 
 export function rememberLastAction(projectId: string, actionId: string): void {

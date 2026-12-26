@@ -27,7 +27,7 @@ const WAITING_ON: ReadonlyArray<readonly [RegExp, string]> = [
   [/PullRequest|Github/, "GitHub"],
   [/Harness|^sendMessage$|^stopRun$|Approval|AgentQuestion|^listAgents$/, "the agent"],
   [/Session|Message|Run|Artifact|FollowUps|Verification/, "the conversation"],
-  [/Gateway|^getStatus$|Subsystem/, "the Gateway"],
+  [/Gateway|^getStatus$/, "the Gateway"],
   [/Browser/, "the browser"],
   [/Simulator/, "the simulator"],
   [/Channel|Relay/, "the channel"],
@@ -55,22 +55,21 @@ export function withSlowNotice<T extends object>(api: T, slow: (name: string, wa
   const pending = new Map<string, number>();
   // Keyed by the function wrapped, so a method replaced on the bridge is wrapped afresh.
   const wrapped = new WeakMap<object, unknown>();
-  const target = api;
   // An empty stand-in, so a frozen bridge's property invariants never bind the wrapper.
   return new Proxy({} as T, {
-    has: (_, property) => property in target,
-    ownKeys: () => Reflect.ownKeys(target),
+    has: (_, property) => property in api,
+    ownKeys: () => Reflect.ownKeys(api),
     getOwnPropertyDescriptor: (_, property) => {
-      const descriptor = Reflect.getOwnPropertyDescriptor(target, property);
+      const descriptor = Reflect.getOwnPropertyDescriptor(api, property);
       return descriptor ? { ...descriptor, configurable: true } : undefined;
     },
     get(_, property) {
-      const value = Reflect.get(target, property, target);
+      const value = Reflect.get(api, property, api);
       if (typeof value !== "function" || typeof property !== "string" || !watchesRequest(property)) return value;
       const cached = wrapped.get(value);
       if (cached) return cached;
       const call = (...args: unknown[]) => {
-        const result = (value as (...a: unknown[]) => unknown).apply(target, args);
+        const result = (value as (...a: unknown[]) => unknown).apply(api, args);
         if (!(result instanceof Promise)) return result;
         let shown = false;
         const timer = setTimeout(() => {

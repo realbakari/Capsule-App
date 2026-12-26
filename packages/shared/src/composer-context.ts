@@ -6,16 +6,9 @@ import { clipText } from "./text-budget.js";
  *
  * Every source ends the same way: a bounded Markdown document saved as a text
  * attachment, with a chip that names it and previews it. The registry below
- * says what each source is called, what it touches and where it is offered,
- * so the composer, the palette and the context menus read one table instead
- * of each keeping its own list.
+ * says what each source is called and which word after `@` offers it.
  */
 export type ContextKind = "thread" | "diff" | "diagnostics" | "url" | "selection" | "command" | "element";
-
-/** What resolving a source does beyond reading Capsule's own state. */
-export type ContextEffect = "read" | "network" | "command";
-
-export type ContextSurface = "mention" | "palette" | "context-menu" | "bang";
 
 export interface ContextSourceSpec {
   kind: ContextKind;
@@ -23,18 +16,16 @@ export interface ContextSourceSpec {
   keyword?: string;
   label: string;
   detail: string;
-  effect: ContextEffect;
-  surfaces: readonly ContextSurface[];
 }
 
 export const CONTEXT_SOURCES: readonly ContextSourceSpec[] = [
-  { kind: "thread", keyword: "thread", label: "Conversation", detail: "Attach another conversation's prompts and replies", effect: "read", surfaces: ["mention"] },
-  { kind: "diff", keyword: "diff", label: "Diff", detail: "Attach the branch diff or uncommitted changes", effect: "read", surfaces: ["mention"] },
-  { kind: "diagnostics", keyword: "diagnostics", label: "Diagnostics", detail: "Run the project's check command and attach what fails", effect: "command", surfaces: ["mention"] },
-  { kind: "url", keyword: "url", label: "Web page", detail: "Fetch a page and attach its readable text", effect: "network", surfaces: ["mention"] },
-  { kind: "selection", label: "Selection", detail: "Quote selected text from the terminal, a file or the browser", effect: "read", surfaces: ["palette", "context-menu"] },
-  { kind: "command", label: "Command output", detail: "Run a shell command and attach its output", effect: "command", surfaces: ["bang"] },
-  { kind: "element", label: "Page element", detail: "Pick an element in the Browser page and attach its selector, HTML, styles and a screenshot", effect: "read", surfaces: ["palette"] },
+  { kind: "thread", keyword: "thread", label: "Conversation", detail: "Attach another conversation's prompts and replies" },
+  { kind: "diff", keyword: "diff", label: "Diff", detail: "Attach the branch diff or uncommitted changes" },
+  { kind: "diagnostics", keyword: "diagnostics", label: "Diagnostics", detail: "Run the project's check command and attach what fails" },
+  { kind: "url", keyword: "url", label: "Web page", detail: "Fetch a page and attach its readable text" },
+  { kind: "selection", label: "Selection", detail: "Quote selected text from the terminal, a file or the browser" },
+  { kind: "command", label: "Command output", detail: "Run a shell command and attach its output" },
+  { kind: "element", label: "Page element", detail: "Pick an element in the Browser page and attach its selector, HTML, styles and a screenshot" },
 ];
 
 export function contextSource(kind: ContextKind): ContextSourceSpec {
@@ -44,7 +35,7 @@ export function contextSource(kind: ContextKind): ContextSourceSpec {
 /** Sources reachable from `@`, matched by the start of their keyword. */
 export function mentionSources(query: string): ContextSourceSpec[] {
   const needle = query.trim().toLowerCase();
-  return CONTEXT_SOURCES.filter((source) => source.surfaces.includes("mention") && source.keyword?.startsWith(needle));
+  return CONTEXT_SOURCES.filter((source) => source.keyword?.startsWith(needle));
 }
 
 /** Shown on the chip and in its preview. Lives on the attachment, so a restored draft keeps it. */
@@ -140,10 +131,18 @@ export function finalMessages(messages: readonly ChatMessage[]): ChatMessage[] {
     || (message.role === "assistant" && (!message.runId || lastReply.get(message.runId) === message.id))));
 }
 
+/** A fence longer than any in the text, so a code block inside it cannot close it. */
+function fenceFor(text: string): string {
+  let length = 3;
+  for (const [run] of text.matchAll(/`{3,}/g)) length = Math.max(length, run.length + 1);
+  return "`".repeat(length);
+}
+
 export function diffToMarkdown(input: { scope: "branch" | "uncommitted"; patch: string; base?: string }): string {
   const title = input.scope === "branch" ? `Branch diff${input.base ? ` against ${input.base}` : ""}` : "Uncommitted changes";
   const clipped = clipText(input.patch, CONTEXT_BYTE_LIMIT - 512, "head");
-  return `# ${title}\n\n\`\`\`diff\n${clipped.text.replace(/\n$/, "")}\n\`\`\`\n${clipped.truncated ? "\n_The diff was cut to fit; ask for the rest if you need it._\n" : ""}`;
+  const fence = fenceFor(clipped.text);
+  return `# ${title}\n\n${fence}diff\n${clipped.text.replace(/\n$/, "")}\n${fence}\n${clipped.truncated ? "\n_The diff was cut to fit; ask for the rest if you need it._\n" : ""}`;
 }
 
 export interface SharedSelection {
@@ -173,7 +172,7 @@ export function selectionToMarkdown(selection: SharedSelection): string {
     const quoted = body.split("\n").map((line) => `> ${line}`).join("\n");
     return `# Selected from ${selection.title?.trim() || "a web page"}\n\nSource: ${selection.url ?? "unknown page"}\n\n${quoted}\n`;
   }
-  const fence = body.includes("```") ? "~~~~" : "```";
+  const fence = fenceFor(body);
   const where = selection.origin === "file" ? `Selected from \`${selectionLabel(selection)}\`` : "Selected from the terminal";
   return `# ${where}\n\n${fence}${selection.origin === "file" ? selection.language ?? "" : "text"}\n${body}\n${fence}\n`;
 }
@@ -205,7 +204,8 @@ export interface CommandResult {
 }
 
 export function commandToMarkdown(result: CommandResult, heading = "Command output"): string {
-  return `# ${heading}\n\n\`\`\`sh\n$ ${result.command}\n\`\`\`\n\nExit code: ${result.exitCode}${result.truncated ? " (output cut to its last part)" : ""}\n\n\`\`\`text\n${result.output.replace(/\n$/, "") || "(no output)"}\n\`\`\`\n`;
+  const given = fenceFor(result.command), printed = fenceFor(result.output);
+  return `# ${heading}\n\n${given}sh\n$ ${result.command}\n${given}\n\nExit code: ${result.exitCode}${result.truncated ? " (output cut to its last part)" : ""}\n\n${printed}text\n${result.output.replace(/\n$/, "") || "(no output)"}\n${printed}\n`;
 }
 
 /** Combined stdout and stderr, kept to the end where failures usually are. */

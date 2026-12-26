@@ -157,7 +157,8 @@ export function mcpServerFromDraft(draft: McpServerDraft, taken: readonly string
     return { ok: true, input: { name, server: { url: target, ...(variable ? { headers: { Authorization: `Bearer \${env:${variable}}` } } : {}) } } };
   }
   const words = commandWords(target);
-  if (!words?.[0]) return { ok: false, field: "target", message: "A quote in the command is not closed." };
+  if (!words) return { ok: false, field: "target", message: "A quote in the command is not closed." };
+  if (!words[0]) return { ok: false, field: "target", message: "Enter a command or an address." };
   const [command, ...args] = words;
   return { ok: true, input: { name, server: { command: command!, ...(args.length ? { args } : {}), ...(variable ? { env: { [variable]: `\${env:${variable}}` } } : {}) } } };
 }

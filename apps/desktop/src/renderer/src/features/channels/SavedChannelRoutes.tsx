@@ -23,7 +23,6 @@ export function SavedChannelRoutes() {
     void api.listSavedChannelRoutes().then((next) => { if (active) setRoutes(next); }, (reason) => { if (active) setError(formatUserError(reason)); });
     return () => { active = false; trigger.current?.focus(); };
   }, [api, open]);
-  if (!api.isDesktop || !api.listSavedChannelRoutes) return null;
   return <><button ref={trigger} type="button" className="ghost" onClick={() => setOpen(true)}>Saved channel agents</button>
     {open && createPortal(<dialog ref={dialog} className="channel-dialog" aria-label="Saved channel agents" onCancel={(event) => { event.preventDefault(); if (!busy) setOpen(false); }}>
       <header><h2>Saved channel agents</h2><button className="icon-btn" aria-label="Close saved agents" disabled={busy} onClick={() => setOpen(false)}><XIcon size={18} /></button></header>

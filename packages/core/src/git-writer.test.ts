@@ -46,6 +46,14 @@ it("describes only what would be committed, and changes nothing", async () => {
   expect(git("status", "--porcelain=v2")).toBe(before);
 });
 
+it("describes a chosen file whose name Git quotes", async () => {
+  const { writer, place, prompt } = setup();
+  write("dossier é/café.ts", "accent\n");
+  await writer.write(place, { kind: "commit", scope: { paths: ["dossier é/café.ts"] } });
+  expect(prompt()).toContain("dossier é/café.ts +1 -0");
+  expect(prompt()).toContain("+accent");
+});
+
 it("describes a branch by its commits, never by what is not committed", async () => {
   const { writer, place, prompt } = setup({ title: "Second", body: "What it does." });
   await expect(writer.write(place, { kind: "pull-request" })).rejects.toThrow("not known here");

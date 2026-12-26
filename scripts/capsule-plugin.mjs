@@ -10,38 +10,24 @@
  *     Prints the prompt the command expands to, with ${PLUGIN_ROOT} and options
  *     filled in, as if typed in a conversation whose folder is the fixture.
  *     Shell spans are shown as [output of: …], not run, and no agent is involved.
- *
- * The plugin reader is TypeScript whose imports name `.js` files, which Node's
- * type stripping cannot resolve, so it is bundled with esbuild in memory.
  */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { build } from "esbuild";
+import { importTypeScript } from "./import-typescript.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const bundle = await build({
-  stdin: {
-    contents: [
-      'export { readPluginFolder } from "./packages/config/src/plugins.ts";',
-      'export { listResourceFolder } from "./packages/config/src/resources.ts";',
-      'export { commandNameFromPath, expandCommandTemplate, parseCommandFile, spliceShellOutputs, substitutePluginVariables } from "./packages/shared/src/index.ts";',
-    ].join("\n"),
-    resolveDir: root,
-    loader: "ts",
-  },
-  bundle: true,
-  write: false,
-  format: "esm",
-  platform: "node",
+const lib = await importTypeScript([
+  'export { readPluginFolder } from "./packages/config/src/plugins.ts";',
+  'export { listResourceFolder } from "./packages/config/src/resources.ts";',
+  'export { commandNameFromPath, expandCommandTemplate, parseCommandFile, spliceShellOutputs, substitutePluginVariables } from "./packages/shared/src/index.ts";',
+].join("\n"), root, {
   alias: {
     "@capsule/shared": path.join(root, "packages/shared/src/index.ts"),
     "@capsule/filesystem": path.join(root, "packages/filesystem/src/index.ts"),
   },
   // jsonc-parser's default entry is a UMD build that requires its own files at run time.
   mainFields: ["module", "main"],
-  logLevel: "silent",
 });
-const lib = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`);
 
 const [command, dir, ...rest] = process.argv.slice(2);
 const usage = () => {

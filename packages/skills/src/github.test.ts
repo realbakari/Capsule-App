@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { SkillsShClient } from "./client.js";
 import { SkillCatalogClient, parseSkillDoc, type SkillRepoRef } from "./github.js";
 
 /** Minimal fetch double keyed by URL substring. */
@@ -43,6 +44,11 @@ describe("parseSkillDoc", () => {
       "Stop and check this.",
     );
     expect(parseSkillDoc("---\ndescription: >-\n  Folded.\n---\n").description).toBe("Folded.");
+  });
+
+  it("reads every paragraph of a block description, and stops at the next key", () => {
+    const doc = "---\ndescription: |\n  First paragraph.\n\n  Second paragraph.\n\nlicense: MIT\n---\n";
+    expect(parseSkillDoc(doc).description).toBe("First paragraph. Second paragraph.");
   });
 
   it("keeps a description that merely starts with a greater-than word", () => {
@@ -180,7 +186,6 @@ describe("SkillCatalogClient", () => {
 
 describe("SkillsShClient token handling", () => {
   it("refuses to call without a token instead of returning a silent fallback", async () => {
-    const { SkillsShClient } = await import("./client.js");
     const client = new SkillsShClient({ token: undefined });
     client.setToken(undefined);
     expect(client.hasToken()).toBe(false);
@@ -188,7 +193,6 @@ describe("SkillsShClient token handling", () => {
   });
 
   it("explains a 401 rather than reporting an empty catalog", async () => {
-    const { SkillsShClient } = await import("./client.js");
     const client = new SkillsShClient({ token: "t" });
     const original = globalThis.fetch;
     globalThis.fetch = (async () => ({ ok: false, status: 401, json: async () => ({}) })) as unknown as typeof fetch;
@@ -202,29 +206,12 @@ describe("SkillsShClient token handling", () => {
 
 describe("request budget", () => {
   it("spends one GitHub API call per repo — the hourly budget is only 60", async () => {
-    const calls: string[] = [];
-    const fetchImpl = (async (input: string | URL | Request) => {
-      const url = String(input);
-      calls.push(url);
-      if (url.includes("/contents/skills")) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => [
-            {
-              name: "pdf",
-              path: "skills/pdf",
-              type: "dir",
-              html_url: "https://github.com/acme/skills/tree/trunk/skills/pdf",
-            },
-          ],
-          text: async () => "",
-        } as Response;
-      }
-      return { ok: true, status: 200, json: async () => ({}), text: async () => "" } as Response;
-    }) as unknown as typeof fetch;
+    const fetchImpl = stubFetch([
+      ["/contents/skills", { body: [{ name: "pdf", path: "skills/pdf", type: "dir", html_url: "https://github.com/acme/skills/tree/trunk/skills/pdf" }] }],
+    ]);
 
     const page = await new SkillCatalogClient(ONE_REPO, fetchImpl).catalog();
+    const calls = (fetchImpl as unknown as { mock: { calls: unknown[][] } }).mock.calls.map(([url]) => String(url));
     const apiCalls = calls.filter((url) => url.includes("api.github.com"));
     expect(apiCalls).toHaveLength(1);
     // The branch comes from html_url, so no metadata call is needed for it.
@@ -259,18 +246,9 @@ describe("request budget", () => {
 
   it("restores a persisted catalog so a restart does not spend the budget", async () => {
     const saved: { page?: unknown } = {};
-    const fetchImpl = (async (input: string | URL | Request) => {
-      const url = String(input);
-      if (url.includes("/contents/skills")) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => [{ name: "pdf", path: "skills/pdf", type: "dir", html_url: null }],
-          text: async () => "",
-        } as Response;
-      }
-      return { ok: true, status: 200, json: async () => ({}), text: async () => "" } as Response;
-    }) as unknown as typeof fetch;
+    const fetchImpl = stubFetch([
+      ["/contents/skills", { body: [{ name: "pdf", path: "skills/pdf", type: "dir", html_url: null }] }],
+    ]);
     const store = {
       read: () => saved.page,
       write: (page: unknown) => {
@@ -278,14 +256,14 @@ describe("request budget", () => {
       },
     };
 
-    await new SkillCatalogClient(ONE_REPO, fetchImpl, undefined, store).catalog();
+    await new SkillCatalogClient(ONE_REPO, fetchImpl, store).catalog();
     expect(saved.page).toBeDefined();
 
     // A fresh client with a dead network still has the catalog.
     const dead = (async () => {
       throw new Error("offline");
     }) as unknown as typeof fetch;
-    const restarted = new SkillCatalogClient(ONE_REPO, dead, undefined, store);
+    const restarted = new SkillCatalogClient(ONE_REPO, dead, store);
     expect((await restarted.catalog()).entries).toHaveLength(1);
   });
 
@@ -293,7 +271,7 @@ describe("request budget", () => {
     entries: [{ id: "x", name: 42, source: "owner/repo", url: "https://example.com" }],
     errors: [], fetchedAt: 0,
   }, { entries: [], errors: [42], fetchedAt: 0 }])("ignores malformed persisted catalog data: %j", async (data) => {
-    const client = new SkillCatalogClient(ONE_REPO, async () => { throw new Error("offline"); }, undefined, {
+    const client = new SkillCatalogClient(ONE_REPO, async () => { throw new Error("offline"); }, {
       read: () => data,
       write: () => {},
     });

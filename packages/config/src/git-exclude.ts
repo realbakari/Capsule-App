@@ -9,7 +9,8 @@ import path from "node:path";
 export function excludeFromGit(file: string): void {
   const repository = findRepository(path.dirname(file));
   if (!repository) return;
-  const pattern = path.relative(repository.top, file).split(path.sep).join("/");
+  // Git reads each line as a pattern, and a folder's own name can look like one.
+  const pattern = path.relative(repository.top, file).split(path.sep).join("/").replace(/[\\*?[]|^[#!]/g, "\\$&");
   const exclude = path.join(repository.commonDir, "info", "exclude");
   let text = "";
   try {

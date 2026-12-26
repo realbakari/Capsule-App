@@ -3,7 +3,7 @@ import { applyAppearance } from "./appearance";
 import { CYCLE_FAVORITE_MODEL_EVENT, useFavoriteModels, useTurnMode } from "./turn-mode";
 import { ACT_ON_PLAN_PROMPT, agentEnabled, type TurnMode } from "@capsule/shared";
 import { RequestScope } from "./request-scope";
-import { blankConversation, resolveWorkspaceSelection, selectionAfterLeaving, selectionFor } from "./workspace-selection";
+import { UNTITLED, blankConversation, resolveWorkspaceSelection, selectionAfterLeaving, selectionFor } from "./workspace-selection";
 import { requestsFor } from "./thread-waiting";
 import { discardWording } from "./discard";
 import { SingleFlight } from "./single-flight";
@@ -15,9 +15,8 @@ import { batchRunFrames, mergeMessagePage, mergeRunEvents, mergeRuns } from "./r
 import { boundTranscript, retainRunReceipts } from "./transcript-window";
 import { boundRunEvents, compactRunEvent, runEventBytes, LIVE_EVENT_LIMIT, LIVE_EVENT_BYTES, summarizeRun } from "@capsule/shared";
 import { useScopedState } from "./scoped-state";
-import { SteeringDrafts } from "./steering-drafts";
 import { DraftRecovery, type DraftSaved } from "./draft-recovery";
-import { changeDraft, replaceTyped, returnText, withFiles, type DraftPlaces } from "./draft-delivery";
+import { changeDraft, replaceTyped, returnText, sameDraft, withFiles, type DraftPlaces } from "./draft-delivery";
 import { fileMentionTarget, parentFolder } from "./file-context";
 import { activityFromEvents, type RunActivity } from "./activity";
 import { useCommandList, type CommandListState } from "./commands";
@@ -71,8 +70,6 @@ import {
   type RuntimeStatus,
   type Session,
   type Skill,
-  type SkillCatalogPage,
-  type SubsystemStatus,
   type WorkspaceMode,
   type SessionDeletion,
   type WorktreeRemoval,
@@ -98,7 +95,7 @@ import { setDisplayPrefs } from "./display-prefs";
 import { openComposerControl, type ComposerControl } from "./composer-controls";
 import { OPEN_IN_EVENT, SHOW_SHORTCUTS_EVENT } from "./shortcuts-event";
 import { formatUserError } from "./errors";
-import { loadQueue, saveQueue, type QueuedPrompt } from "./prompt-queue";
+import { loadQueue, queueKey, type QueuedPrompt } from "./prompt-queue";
 import { EMPTY_NAVIGATION, canGoBack as navigationCanGoBack, canGoForward as navigationCanGoForward, goBack as navigationBack, goForward as navigationForward, pruneNavigation, recordNavigation, type NavigationHistory } from "./navigation-history";
 import { contextUsageFromEvents, type ContextUsage } from "./context-window";
 import { harnessPreflightReason } from "./harness-preflight";
@@ -152,13 +149,19 @@ const TERMINAL_OPEN_KEY = "capsule.terminalOpen";
 const LAST_PROJECT_ID_KEY = "capsule.lastProjectId";
 const LAST_SESSION_ID_KEY = "capsule.lastSessionId";
 
-function storedFlag(key: string, fallback = false): boolean {
+function storedFlag(key: string): boolean {
   try {
-    const value = localStorage.getItem(key);
-    if (value == null) return fallback;
-    return value === "1";
+    return localStorage.getItem(key) === "1";
   } catch {
-    return fallback;
+    return false;
+  }
+}
+
+function storedId(key: string): string | undefined {
+  try {
+    return localStorage.getItem(key) || undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -169,6 +172,16 @@ function storedNumber(key: string, fallback: number): number {
   } catch {
     return fallback;
   }
+}
+
+/** Keeps one value in local storage as it changes; without a value, its key goes. */
+function usePersisted(key: string, value: string | undefined): void {
+  useEffect(() => {
+    try {
+      if (value) localStorage.setItem(key, value);
+      else localStorage.removeItem(key);
+    } catch { /* Storage unavailable. */ }
+  }, [key, value]);
 }
 
 export interface PendingResume {
@@ -216,7 +229,6 @@ export interface WorkspaceValue {
   /** Reset one settings section to its defaults. */
   resetSettingsSection: (section: string) => Promise<void>;
   status?: RuntimeStatus;
-  subsystems?: SubsystemStatus;
   projects: Project[];
   sessions: Session[];
   agents: Agent[];
@@ -257,7 +269,6 @@ export interface WorkspaceValue {
   newProjectName: string;
   notice?: string;
   setNotice: (value: string | undefined) => void;
-  steerDraft: string;
   project?: Project;
   session?: Session;
   activeRun?: Run;
@@ -301,12 +312,9 @@ export interface WorkspaceValue {
   setPalette: (open: boolean) => void;
   setPaletteQuery: (value: string) => void;
   setNewProjectName: (value: string) => void;
-  setSteerDraft: (value: string) => void;
-  steeringPending: boolean;
   refresh: () => Promise<void>;
   loadSession: (id: string) => Promise<void>;
   eventLoad?: { runId: string; state: "loading" | "loaded" | "error"; detail?: string };
-  /** Start a conversation, in the given project or the selected one. */
   /** Opens a new conversation, in another project when one is named, optionally with a prompt waiting in its composer. */
   /** Resolves false when nothing was started; either way the person is told why. */
   createTask: (projectId?: string, initialPrompt?: string, options?: CreateTaskOptions) => Promise<boolean>;
@@ -369,11 +377,7 @@ export interface WorkspaceValue {
   projectRuns: Run[];
   openPath: (target: string) => Promise<void>;
   mentionFile: (relative: string) => void;
-  spawnHarness: (
-    harnessId: string,
-    prompt?: string,
-    options?: { mode?: "persistent" | "oneshot"; },
-  ) => Promise<void>;
+  spawnHarness: (harnessId: string) => Promise<void>;
   draftHarnessConfig: { model?: string; options: Record<string, string> };
   setDraftHarnessConfig: (config: { model?: string; options: Record<string, string> }) => void;
   /** Ask, Auto or Full for the conversation this draft will start; undefined uses the Settings default. */
@@ -383,14 +387,9 @@ export interface WorkspaceValue {
   undedicateHarness: () => Promise<void>;
   doctorHarness: (harnessId: string) => Promise<void>;
   cancelHarness: (id?: string) => Promise<void>;
-  steerHarness: () => Promise<void>;
   closeHarness: (id?: string) => Promise<void>;
   refreshHarnessStatus: (id?: string) => Promise<void>;
-  setHarnessOption: (
-    key: "model" | "permissions" | "cwd" | "mode" | "timeout",
-    value: string,
-    sessionId?: string,
-  ) => Promise<void>;
+  setHarnessOption: (key: "model", value: string) => Promise<void>;
   ready: boolean;
   startupError?: string;
   sidebarCollapsed: boolean;
@@ -449,7 +448,6 @@ export interface WorkspaceValue {
   pendingResume?: PendingResume;
   scheduleResume: (runId: string, prompt: string, at: number) => void;
   cancelResume: () => void;
-  /** Send a stopped turn's prompt again now. */
   /** Re-send a stopped turn's prompt; with its run, its attachments go too. */
   retryPrompt: (prompt: string, runId?: string) => void;
   /** The find bar over the current conversation. */
@@ -500,8 +498,6 @@ export interface WorkspaceValue {
   gitRebasePullRequestStack: (action: GitPullRequestStackAction) => Promise<boolean>;
   installSkill: (skill: Skill) => Promise<Skill>;
   uninstallSkill: (skillId: string) => Promise<void>;
-  searchSkillCatalog: (query: string, refresh?: boolean) => Promise<SkillCatalogPage>;
-  fetchSkillDetail: (id: string) => Promise<string | undefined>;
   aboutOpen: boolean;
   setAboutOpen: (open: boolean) => void;
   settings?: CapsuleSettings;
@@ -551,7 +547,6 @@ const panelShowing = (view: View, open: boolean) => view === "chat" && open;
 /** How long a retry that went through still counts as the same press. */
 const RETRY_SETTLE_MS = 1_500;
 
-/** Files one message can carry. */
 /** At most one write-out this often while someone types. */
 const STORAGE_FLUSH_MS = 2_000;
 const tooManyAttachments = (over: number) => `A message can carry up to ${MAX_ATTACHMENTS} files. Remove ${over} to add these.`;
@@ -569,7 +564,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   const [settingsTab, setSettingsTab] = useState<SettingsSectionId>("general");
   const openAgents = useCallback(() => { setSettingsTab("agents"); setView("settings"); }, []);
   const [status, setStatus] = useState<RuntimeStatus>();
-  const [subsystems, setSubsystems] = useState<SubsystemStatus>();
   const [projects, setProjects] = useState<Project[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
   const cycleSession = useRef<(step: 1 | -1) => void>(() => undefined);
@@ -577,20 +571,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   const [skills, setSkills] = useState<Skill[]>([]);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
-  const [projectId, setProjectId] = useState<string | undefined>(() => {
-    try {
-      return localStorage.getItem(LAST_PROJECT_ID_KEY) || undefined;
-    } catch {
-      return undefined;
-    }
-  });
-  const [sessionId, setSessionId] = useState<string | undefined>(() => {
-    try {
-      return localStorage.getItem(LAST_SESSION_ID_KEY) || undefined;
-    } catch {
-      return undefined;
-    }
-  });
+  const [projectId, setProjectId] = useState<string | undefined>(() => storedId(LAST_PROJECT_ID_KEY));
+  const [sessionId, setSessionId] = useState<string | undefined>(() => storedId(LAST_SESSION_ID_KEY));
   /*
    * Back and Forward over visited places: a conversation and the view it was
    * shown in, so Back from Settings or the board returns to the thread under
@@ -755,18 +737,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   const restoring = useRef(new Set<string>());
   const currentSelection = useRef({ projectId, sessionId });
   currentSelection.current = { projectId, sessionId };
-  const steering = useRef(new SteeringDrafts()).current;
-  const [steeringVersion, renderSteering] = useState(0);
-  const steeringKey = JSON.stringify([projectId, sessionId]);
-  const steerDraft = steering.get(steeringKey).text;
-  const steeringPending = steering.get(steeringKey).pending;
-  const setSteerDraft = (value: string) => {
-    if (!steering.edit(steeringKey, value)) {
-      setNotice("Saved drafts are full. Send or clear a draft in another conversation before adding more text.");
-      return;
-    }
-    renderSteering((version) => version + 1);
-  };
   const [git, setGit] = useScopedState<GitStatus | undefined>(scope, undefined);
   const [gitError, setGitError] = useScopedState<string | undefined>(scope, undefined);
   const [files, setFiles] = useScopedState<FileEntry[]>(scope, []);
@@ -1085,7 +1055,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         nextAgents,
         nextSkills,
         nextStatus,
-        nextSub,
         nextApprovals,
         nextHarnesses,
         nextSettings,
@@ -1095,7 +1064,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
           api.listAgents(),
           api.listSkills(selected.projectId, selected.sessionId),
           api.getStatus(),
-          api.getSubsystemStatus(),
           api.listApprovals("pending"),
           api.listHarnesses(),
           api.getSettings(),
@@ -1108,7 +1076,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       setAgents(nextAgents);
       setSkills(nextSkills);
       setStatus(nextStatus);
-      setSubsystems(nextSub);
       setApprovals(nextApprovals);
       setHarnesses(nextHarnesses);
       setSettings(nextSettings as CapsuleSettings);
@@ -1346,8 +1313,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     if (session?.workspaceMode) setWorkspaceModeState(session.workspaceMode);
   }, [session?.id, session?.workspaceMode]);
 
-  // Restore before the new composer can receive input. A passive effect can
-  // otherwise overwrite the first keystroke after opening a project.
   /* A queued message open for editing when the person moves away: a changed one goes to Stash, since the queue still holds the old text. */
   const openEdit = useRef<{ edit?: { original: PromptDraft }; value: PromptDraft; keep: (value: PromptDraft) => boolean }>(undefined);
   useLayoutEffect(() => () => {
@@ -1355,10 +1320,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     draftRecovery.flush();
     const { edit, value, keep } = openEdit.current ?? {};
     if (edit) draftRecovery.save(localStorage, queuedEditKey(currentDraftKey), { prompt: "", attachments: [] });
-    if (!edit || !value || !keep || (value.prompt === edit.original.prompt && value.attachments.length === edit.original.attachments.length && value.skillId === edit.original.skillId)) return;
+    if (!edit || !value || !keep || sameDraft(value, edit.original)) return;
     if (keep(value)) showToast({ key: "queued-edit", tone: "info", title: "Your edit is in Stash", detail: "The queued message was not changed, because you left before saving." });
   }, [currentDraftKey, showToast]);
   useLayoutEffect(() => { openEdit.current = { edit: queuedEdit, value: { prompt: draft, attachments, skillId }, keep: keepInStash }; });
+  // Restore before the new composer can receive input. A passive effect can
+  // otherwise overwrite the first keystroke after opening a project.
   useLayoutEffect(() => {
     skipDraftSave.current = true;
     try {
@@ -1372,15 +1339,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         else saved = { ...saved, ...unsent };
         showToast({ key: `unsent:${currentDraftKey}`, tone: "info", title: "A message was not sent", detail: "Capsule closed before the agent had it. The text is still here." });
       }
-      setDraft(saved.prompt);
-      setAttachments(saved.attachments);
-      setSkillId(saved.skillId);
+      restoreDraft(saved);
       setDraftHarnessConfigs(saved.settings?.harness ?? {});
       setDraftApproval(saved.settings?.approval);
     } catch {
-      setDraft("");
-      setAttachments([]);
-      setSkillId(undefined);
+      restoreDraft({ prompt: "", attachments: [] });
     }
     setQueuedEdit(undefined);
   }, [currentDraftKey]);
@@ -1472,47 +1435,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     if (isNarrow()) setSidebarCollapsed(true);
   }, [sessionId, view]);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(INSPECTOR_OPEN_KEY, inspectorOpen ? "1" : "0");
-    } catch {
-      /* ignore quota */
-    }
-  }, [inspectorOpen]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(TERMINAL_OPEN_KEY, terminalOpen ? "1" : "0");
-    } catch {
-      /* ignore quota */
-    }
-  }, [terminalOpen]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(SIDEBAR_WIDTH_KEY, String(sidebarWidth));
-    } catch {
-      // Storage unavailable.
-    }
-  }, [sidebarWidth]);
-
-  useEffect(() => {
-    try {
-      if (projectId) localStorage.setItem(LAST_PROJECT_ID_KEY, projectId);
-      else localStorage.removeItem(LAST_PROJECT_ID_KEY);
-    } catch {
-      // Storage unavailable.
-    }
-  }, [projectId]);
-
-  useEffect(() => {
-    try {
-      if (sessionId) localStorage.setItem(LAST_SESSION_ID_KEY, sessionId);
-      else localStorage.removeItem(LAST_SESSION_ID_KEY);
-    } catch {
-      // Storage unavailable.
-    }
-  }, [sessionId]);
+  usePersisted(INSPECTOR_OPEN_KEY, inspectorOpen ? "1" : "0");
+  usePersisted(TERMINAL_OPEN_KEY, terminalOpen ? "1" : "0");
+  usePersisted(SIDEBAR_WIDTH_KEY, String(sidebarWidth));
+  usePersisted(LAST_PROJECT_ID_KEY, projectId);
+  usePersisted(LAST_SESSION_ID_KEY, sessionId);
 
   function setSidebarWidth(value: number) {
     setSidebarWidthState(clampSidebarWidth(value));
@@ -1520,15 +1447,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
 
   function applyProjectDefaults(nextProject: Project | undefined, nextHarnesses = harnesses) {
     if (!nextProject) return;
-    const dedicatedHarness = nextHarnesses.some((item) => item.id === nextProject.defaultAgentId);
-    if (dedicatedHarness && nextProject.defaultAgentId) {
-      setAgentId(nextProject.defaultAgentId);
-      setMode("code");
-      return;
-    }
-    if (nextProject.defaultAgentId && agents.some((item) => item.id === nextProject.defaultAgentId)) {
-      setAgentId(nextProject.defaultAgentId);
-    }
+    const id = nextProject.defaultAgentId;
+    if (id && [...nextHarnesses, ...agents].some((item) => item.id === id)) setAgentId(id);
     setMode("code");
   }
 
@@ -1629,7 +1549,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       mode,
       ...(draftApproval ? { permissionProfile: draftApproval } : {}),
       ...(options?.temporary ? { temporary: true, workspaceMode: "local" as const } : options?.workspaceMode ? { workspaceMode: options.workspaceMode } : {}),
-      title: options?.title ?? "New conversation",
+      title: options?.title ?? UNTITLED,
       ...(options?.branchName ? { branchName: options.branchName } : {}),
     });
     if (!requests.isCurrent(scope)) return;
@@ -1654,7 +1574,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     if (!targetProject) return;
     await flights.run(JSON.stringify(["profile", targetProject, profileId]), async () => {
       try {
-        const created = await api.createSession({ projectId: targetProject, profileId, title: "New conversation" });
+        const created = await api.createSession({ projectId: targetProject, profileId, title: UNTITLED });
         if (!requests.isCurrent(scope)) return;
         setProjectId(targetProject);
         setSessionId(created.id);
@@ -1726,7 +1646,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         for (const item of legacy) {
           state = await api.updateFollowUps(sessionId, { type: "add", prompt: { content: item.content, attachments: item.attachments, ...(item.skillId ? { skillId: item.skillId } : {}) } });
         }
-        if (legacy.length) saveQueue(localStorage, sessionId, []);
+        if (legacy.length) localStorage.removeItem(queueKey(sessionId));
         const legacyResume = localStorage.getItem(`capsule.resume:${sessionId}`);
         if (legacyResume) {
           const parsed = JSON.parse(legacyResume) as Partial<ScheduledResume>;
@@ -1830,6 +1750,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       setNotice("Attachments are still being prepared. Wait for them before sending.");
       return false;
     }
+    /* The conversation ⌘Enter moves the composer to. */
+    const createNext = (project?: string) => api.createSession({ projectId: project, agentId, mode, ...(draftApproval ? { permissionProfile: draftApproval } : {}), title: UNTITLED });
     const inTurn = Boolean(activeRun) || turnStarting;
     // The first message holds its own key until the agent has started; a follow-up to it must not wait for that.
     const submissionKey = currentDraftKey, guardKey = inTurn ? `follow-up:${submissionKey}` : submissionKey;
@@ -1862,11 +1784,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         && canSteerTurn({ harness: agent, session, status: harnessStatuses[threadId], mayControl: api.isDesktop !== false || api.remoteMode === "control" });
       // Clear first and hold the key, so a second Enter cannot send the same text twice.
       submissions.current.add(guardKey);
-      if (!command) {
-        setDraft("");
-        setAttachments([]);
-        setSkillId(undefined);
-      }
+      if (!command) restoreDraft({ prompt: "", attachments: [] });
       const clearedRevision = draftRevision.current;
       try {
         let steered = false;
@@ -1885,9 +1803,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
             if (draftScopes.isCurrent(draftScope)) setFollowUps(state);
           } catch (error) {
             if (!command && draftScopes.isCurrent(draftScope) && draftRevision.current === clearedRevision) {
-              setDraft(draft);
-              setAttachments(filesToSend);
-              setSkillId(promptSkill);
+              restoreDraft({ prompt: draft, attachments: filesToSend, skillId: promptSkill });
               setNotice(formatUserError(error));
             } else {
               // The composer has moved on, so the refused message goes where it can be found again.
@@ -1901,13 +1817,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         const targetProject = session?.projectId ?? projectId;
         if (continueToNew && targetProject && draftScopes.isCurrent(draftScope)) {
           try {
-            const next = await api.createSession({
-              projectId: targetProject,
-              agentId,
-              mode,
-              ...(draftApproval ? { permissionProfile: draftApproval } : {}),
-              title: "New conversation",
-            });
+            const next = await createNext(targetProject);
             if (draftScopes.isCurrent(draftScope)) {
               // Anything typed while the message went out moves with the composer.
               const typed = draftRevision.current !== clearedRevision ? latestDraft.current.value : { prompt: "", attachments: [] };
@@ -1944,12 +1854,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     const submitted: PromptDraft = { prompt: typedText, attachments: filesToSend, ...(promptSkill ? { skillId: promptSkill } : {}) };
     const stillHere = () => draftScopes.isCurrent(ui.draftScope);
     const recoverSubmission = (error: unknown, targetProjectId = projectId) => {
-      const recovery = recoverFailedPrompt(localStorage, latestStashes.current, {
-        prompt: typedText, attachments: filesToSend, skillId: promptSkill, projectId: targetProjectId,
-      });
-      latestStashes.current = recovery.entries;
-      setPromptStashes(recovery.entries);
-      const location = recovery.persisted ? "saved in Stash" : "kept temporarily in Stash until the app closes; local storage could not save it";
+      const persisted = fileInStash({ prompt: typedText, attachments: filesToSend, skillId: promptSkill, projectId: targetProjectId });
+      const location = persisted ? "saved in Stash" : "kept temporarily in Stash until the app closes; local storage could not save it";
       ui.setNotice(`The message was not sent and was ${location}. Your new draft is unchanged. ${formatUserError(error)}`);
     };
     /* The person opened another conversation while this one was being set up. Its composer kept the text. */
@@ -1974,11 +1880,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       if (command) return;
       if (!opened) {
         // Drawn now: a refusal can arrive at once, and has to find the composer empty to give the message back.
-        flushSync(() => {
-          setDraft("");
-          setAttachments([]);
-          setSkillId(undefined);
-        });
+        flushSync(() => restoreDraft({ prompt: "", attachments: [] }));
         clearedRevision = draftRevision.current;
       }
       cleared = true;
@@ -2002,7 +1904,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
           mode,
           ...(draftApproval ? { permissionProfile: draftApproval } : {}),
           workspaceMode: git?.isRepo ? workspaceMode : "local",
-          title: "New conversation",
+          title: UNTITLED,
           turnMode: draftTurnMode,
         });
         if (!draftScopes.isCurrent(draftScope)) { leftBeforeSending(); return false; }
@@ -2074,13 +1976,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         }
         let selectionChanged = false;
         if (stillHere()) {
-          const next = continueToNew ? await api.createSession({
-            projectId: currentProjectId,
-            agentId,
-            mode,
-            ...(draftApproval ? { permissionProfile: draftApproval } : {}),
-            title: "New conversation",
-          }) : undefined;
+          const next = continueToNew ? await createNext(currentProjectId) : undefined;
           if (stillHere()) {
             selectionChanged = Boolean(next) || shown.projectId !== currentProjectId || shown.sessionId !== currentSessionId;
             if (selectionChanged) {
@@ -2116,7 +2012,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
           ui.setNotice(`Your message was sent, but the view could not refresh: ${formatUserError(error)}`);
           return true;
         }
-        throw error;
       }
     } catch (error) {
       if ((opened || cleared) && !accepted) giveBack(error);
@@ -2137,10 +2032,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   /* What is in the composer while a queued message is edited, when it differs from that message. */
   function unsavedQueuedEdit(): PromptDraft | undefined {
     if (!queuedEdit) return undefined;
-    const { original } = queuedEdit;
-    const same = draft === original.prompt && skillId === original.skillId && attachments.length === original.attachments.length
-      && attachments.every((file, index) => file.path === original.attachments[index]!.path);
-    return same ? undefined : { prompt: draft, attachments, ...(skillId ? { skillId } : {}) };
+    return sameDraft({ prompt: draft, attachments, skillId }, queuedEdit.original) ? undefined : { prompt: draft, attachments, ...(skillId ? { skillId } : {}) };
   }
   const removedWhileEditing = useRef<string | undefined>(undefined);
   function removeQueued(id: string) {
@@ -2160,9 +2052,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     if (unsaved && keepInStash(unsaved)) showToast({ key: "queued-edit", tone: "info", title: "Your other edit is in Stash", detail: "It was not saved to its queued message." });
     const original = { prompt: item.content, attachments: item.attachments, ...(item.skillId ? { skillId: item.skillId } : {}) };
     setQueuedEdit({ id, original, saved: queuedEdit?.saved ?? { prompt: draft, attachments, ...(skillId ? { skillId } : {}) } });
-    setDraft(item.content);
-    setAttachments(item.attachments);
-    setSkillId(item.skillId);
+    restoreDraft(original);
   }
   function restoreDraft(value: PromptDraft) {
     setDraft(value.prompt);
@@ -2219,7 +2109,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     }
     keepInStash(queuedEdit.saved);
     setNotice("That queued message was sent before your edit was saved. Your edit is still in the composer as a new message.");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Only the queue and the edit decide this; the helpers are new each render.
   }, [queue, queuedEdit]);
   function steerQueued(id: string): Promise<void> {
     return flights.run(`steer:${id}`, () => steerQueuedOnce(id));
@@ -2419,7 +2309,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       }
       if (directRoute) {
         /* Say it while the file is being chosen, not when the message is sent. */
-        const fits = held().attachments;
+        const fits = [...held().attachments];
         validated = validated.filter((item) => {
           const problem = directAttachmentProblem([...fits, item]);
           if (problem) refused.push(problem); else fits.push(item);
@@ -2451,6 +2341,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     }
   }
 
+  async function attachImage(png: Uint8Array | Promise<Uint8Array>): Promise<boolean> {
+    return prepareAttachments(1, async () => [await api.saveImageAttachment(await png)]);
+  }
+
   /**
    * Attach whatever image the clipboard is holding.
    *
@@ -2459,10 +2353,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
    * Returns false when the clipboard held no image, so the composer can let an
    * ordinary text paste through untouched.
    */
-  async function attachImage(png: Uint8Array | Promise<Uint8Array>): Promise<boolean> {
-    return prepareAttachments(1, async () => [await api.saveImageAttachment(await png)]);
-  }
-
   async function attachClipboardImage(): Promise<boolean> {
     return prepareAttachments(1, async () => {
       const saved = (await api.saveClipboardImage()) as string | undefined;
@@ -2473,10 +2363,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   async function attachPastedText(text: string): Promise<boolean> {
     const accepted = await prepareAttachments(1, async () => [await api.saveTextAttachment(text)]);
     if (!accepted) {
-      const recovery = recoverFailedPrompt(localStorage, latestStashes.current, { prompt: text, attachments: [], projectId });
-      latestStashes.current = recovery.entries;
-      setPromptStashes(recovery.entries);
-      const message = `Pasted text could not be attached. It is ${recovery.persisted ? "saved" : "kept temporarily until the app closes"} in Stash; your draft is unchanged.`;
+      const persisted = fileInStash({ prompt: text, attachments: [], projectId });
+      const message = `Pasted text could not be attached. It is ${persisted ? "saved" : "kept temporarily until the app closes"} in Stash; your draft is unchanged.`;
       if (latestDraft.current.key === currentDraftKey) latest.current.setNotice(message);
       else showToast({ key: "pasted-text", tone: "error", title: "Pasted text is in Stash", detail: message });
     }
@@ -2498,19 +2386,22 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     setAttachments((current) => current.filter((item) => item.path !== filePath));
   }
 
+  /* False when storage refused it, so it is kept only until the app closes. */
+  function fileInStash(value: Parameters<typeof recoverFailedPrompt>[2]): boolean {
+    const recovery = recoverFailedPrompt(localStorage, latestStashes.current, value);
+    latestStashes.current = recovery.entries;
+    setPromptStashes(recovery.entries);
+    return recovery.persisted;
+  }
   /* Keeps a draft in Stash when something else is about to take the composer. */
   function keepInStash(value: PromptDraft) {
     if (!value.prompt.trim() && !value.attachments.length && !value.skillId) return false;
-    const recovery = recoverFailedPrompt(localStorage, latestStashes.current, { ...value, projectId });
-    latestStashes.current = recovery.entries;
-    setPromptStashes(recovery.entries);
+    fileInStash({ ...value, projectId });
     return true;
   }
   function setAsideDraft() {
     if (!keepInStash(latestDraft.current.value)) return false;
-    setDraft("");
-    setAttachments([]);
-    setSkillId(undefined);
+    restoreDraft({ prompt: "", attachments: [] });
     return true;
   }
 
@@ -2533,9 +2424,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         return;
       }
       setPromptStashes(next);
-      setDraft("");
-      setAttachments([]);
-      setSkillId(undefined);
+      restoreDraft({ prompt: "", attachments: [] });
       toasts.show({ key: "stash", tone: "success", title: "Prompt stashed", detail: "Press ⌘S with an empty composer to open the stash." });
     } catch {
       setNotice("Could not save the prompt stash.");
@@ -2552,9 +2441,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       // Keep the in-memory restore useful even if persistence is unavailable.
     }
     setPromptStashes(next);
-    setDraft(entry.prompt);
-    setAttachments(entry.attachments);
-    setSkillId(entry.skillId);
+    restoreDraft(entry);
     setNotice(undefined);
   }
 
@@ -2891,11 +2778,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     setMode((current) => (current === "chat" ? "code" : current));
   }
 
-  async function spawnHarness(
-    harnessId: string,
-    prompt?: string,
-    options?: { mode?: "persistent" | "oneshot"; },
-  ) {
+  async function spawnHarness(harnessId: string) {
     if (!projectId) return;
     setBusy(true);
     setNotice(undefined);
@@ -2903,9 +2786,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       const result = await api.spawnHarness({
         projectId,
         harnessId,
-        prompt,
         cwd: session?.workingDirectory ?? project?.workingDirectory,
-        mode: options?.mode ?? "persistent",
+        mode: "persistent",
         permissionProfile:
           session?.permissionProfile === "strict" ||
           session?.permissionProfile === "approve-all" ||
@@ -2968,25 +2850,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     } catch (error) { setNotice(formatUserError(error)); }
   }
 
-  async function steerHarness() {
-    if (!sessionId) return;
-    const submission = steering.begin(steeringKey);
-    if (!submission) return;
-    renderSteering((version) => version + 1);
-    let accepted = false;
-    try {
-      await api.steerHarness(sessionId, submission.text);
-      accepted = true;
-      await refresh();
-      await loadSession(sessionId);
-    } catch (error) {
-      setNotice(accepted ? `Steering was sent, but the view could not refresh: ${formatUserError(error)}` : formatUserError(error));
-    } finally {
-      submission.finish(accepted);
-      renderSteering((version) => version + 1);
-    }
-  }
-
   async function closeHarness(id?: string) {
     const target = id ?? sessionId;
     if (!target) return;
@@ -3031,18 +2894,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     await refresh();
   }
 
-  async function setHarnessOption(
-    key: "model" | "permissions" | "cwd" | "mode" | "timeout",
-    value: string,
-    targetSessionId?: string,
-  ) {
-    const target = targetSessionId ?? sessionId;
-    if (!target) return;
+  async function setHarnessOption(key: "model", value: string) {
+    if (!sessionId) return;
     try {
-      if (api.isDesktop === false && key === "model") await api.setSessionModel(target, value);
-      else await api.setHarnessOption({ sessionId: target, key, value });
-      if (harnessStatuses[target]) {
-        await refreshHarnessStatus(target);
+      if (api.isDesktop === false) await api.setSessionModel(sessionId, value);
+      else await api.setHarnessOption({ sessionId, key, value });
+      if (harnessStatuses[sessionId]) {
+        await refreshHarnessStatus(sessionId);
       } else {
         await refresh();
       }
@@ -3262,13 +3120,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
 
   async function gitMergePullRequestStack(action: GitPullRequestStackAction) {
     return projectId
-      ? performGit(() => api.gitMergePullRequestStack(projectId, action, sessionId) as Promise<GitStatus>)
+      ? performGit(() => api.gitMergePullRequestStack(projectId, action, sessionId))
       : false;
   }
 
   async function gitRebasePullRequestStack(action: GitPullRequestStackAction) {
     return projectId
-      ? performGit(() => api.gitRebasePullRequestStack(projectId, action, sessionId) as Promise<GitStatus>)
+      ? performGit(() => api.gitRebasePullRequestStack(projectId, action, sessionId))
       : false;
   }
 
@@ -3297,21 +3155,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     [api, refresh],
   );
 
-  const searchSkillCatalog = useCallback(
-    async (query: string, refresh?: boolean) => {
-      return await api.searchSkillCatalog(query, refresh) as SkillCatalogPage;
-    },
-    [api],
-  );
-
-  const fetchSkillDetail = useCallback(
-    async (id: string) => {
-      return await api.fetchSkillDetail(id) as string | undefined;
-    },
-    [api],
-  );
-
-  // The harness reports this as activity text; nothing else parses it.
   const contextUsage = useMemo(
     () => contextUsageFromEvents(events),
     [events],
@@ -3321,7 +3164,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     reasoning: projectSettings?.reasoningSummary,
   }), [events, activeRun?.status, projectSettings?.reasoningSummary]);
 
-  /* ⌃Tab reads the latest list and selection, not the ones its key handler closed over. */
   /* ⌃Tab and ⌘1–9 follow the sidebar as drawn, so they reach what the person can see. */
   const openSidebarThread = (id: string | undefined) => {
     const next = sessions.find((item) => item.id === id && item.state === "active");
@@ -3335,6 +3177,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     else showToast({ key: "nothing-waiting", tone: "info", title: "Nothing is waiting on you" });
   };
   shellCommands.current = { createTask, openThread, openWaitingThread, openFolder, createProjectFromFolder, pickFilesToMention, openInspector };
+  /* ⌃Tab reads the latest list and selection, not the ones its key handler closed over. */
   cycleSession.current = (step) => {
     const next = adjacentSession(sidebarOrder(), sessionId, step);
     if (next !== sessionId) openSidebarThread(next);
@@ -3497,360 +3340,254 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   const shownHarnesses = useMemo(() => harnesses.filter((item) => agentEnabled(agentOverrides, item.id)), [harnesses, agentOverrides]);
   const shownAgents = useMemo(() => agents.filter((item) => agentEnabled(agentOverrides, item.id)), [agents, agentOverrides]);
 
-  const value = useMemo<WorkspaceValue>(
-    () => ({
-      api,
-      commands,
-      keyBindings,
-      keyChordPending,
-      view,
-      setView,
-      settingsTab,
-      setSettingsTab,
-      openAgents,
-      resetSettingsSection,
-      status,
-      subsystems,
-      projects,
-      sessions,
-      agents: shownAgents,
-      skills,
-      installSkill,
-      uninstallSkill,
-      searchSkillCatalog,
-      fetchSkillDetail,
-      aboutOpen,
-      setAboutOpen,
-      messages,
-      historyLoad,
-      hasOlderMessages: hasOlderMessages || transcript.olderEvicted,
-      hasNewerMessages: transcript.hasNewer,
-      returnToLatest,
-      reloadThread,
-      loadingOlder,
-      loadOlderMessages,
-      runs,
-      events,
-      eventLoad,
-      artifacts,
-      approvals,
-      harnesses: shownHarnesses,
-      allHarnesses: harnesses,
-      harnessSessions,
-      doctors,
-      harnessStatuses,
-      loadHarnessStatus,
-      projectId,
-      sessionId,
-      agentId,
-      mode,
-      draft,
-      attachments,
-      preparingAttachments,
-      attachPastedText,
-      giveBackText,
-      takeBackPrompt,
-      replaceDraftText,
-      promptStashes,
-      busy,
-      sendBlockReason,
-      palette,
-      paletteQuery,
-      newProjectName,
-      notice,
-      setNotice,
-      steerDraft,
-      project,
-      session,
-      activeRun,
-      pendingApproval,
-      pendingApprovals,
-      connected,
-      steps,
-      contextUsage,
-      git,
-      gitError,
-      files,
-      confirm,
-      setConfirm,
-      setProjectId: selectProject,
-      setSessionId,
-      canGoBack: navigationCanGoBack(navigation),
-      canGoForward: navigationCanGoForward(navigation),
-      goBack,
-      goForward,
-      setAgentId,
-      setMode,
-      setDraft,
-      pickAttachments,
-      attachClipboardImage,
-      attachImage,
-      attachFiles,
-      attachContext,
-      sendPrompt: (text: string) => send(false, text),
-      removeAttachment,
-      stashCurrentPrompt,
-      setAsideDraft,
-      turnStarting,
-      restorePromptStash,
-      deletePromptStash,
-      setPalette,
-      setPaletteQuery,
-      setNewProjectName,
-      setSteerDraft,
-      steeringPending,
-      refresh,
-      loadSession,
-      createTask,
-      startWithProfile,
-      send,
-      sendFollowUp: (how: "steer" | "queue") => send(false, undefined, how),
-      createProject,
-      pickProjectDirectory,
-      openFolder,
-      pickFilesToMention,
-      createProjectFromFolder,
-      cloneRepository,
-      addProjectFolder,
-      removeProjectFolder,
-      makePrimaryFolder,
-      renameProject,
-      deleteProject,
-      renameSession,
-      deleteSession,
-      forgetDrafts,
-      archiveSession: (id: string) => archiveSession(id),
-      restoreSession,
-      openTerminal,
-      initializeGit,
-      saveProjectActions,
-      runProjectAction,
-      workspaceMode,
-      setWorkspaceMode,
-      setWorktreeBase,
-      startPullRequestThread,
-      browserUrl,
-      setBrowserUrl,
-      projectRuns,
-      openPath,
-      mentionFile,
-      spawnHarness,
-      draftHarnessConfig,
-      setDraftHarnessConfig,
-      dedicateHarness,
-      undedicateHarness,
-      doctorHarness,
-      cancelHarness,
-      steerHarness,
-      closeHarness,
-      refreshHarnessStatus,
-      setHarnessOption,
-      ready,
-      startupError,
-      sidebarCollapsed,
-      inspectorOpen,
-      terminalOpen,
-      setTerminalOpen,
-      sidebarWidth,
-      setSidebarCollapsed,
-      setInspectorOpen,
-      setSidebarWidth,
-      toggleSidebar: () => setSidebarCollapsed((value) => !value),
-      toggleInspector: () => setInspectorOpen((value) => !value),
-      stopRun,
-      forceStopRun,
-      stoppingRunIds,
-      skillId,
-      setSkillId,
-      filePicker,
-      setFilePicker,
-      pinSession,
-      movePinnedSession,
-      setPermissionProfile,
-      draftApproval,
-      setDraftApproval,
-      sendAndContinue,
-      resumeGoal: () => send(false, "/goal resume"),
-      runAgentCommand: async (name, input = "") => {
-        if (api.isDesktop === false) { setNotice("Agent commands can only be sent from the desktop app."); return false; }
-        const commands = sessionId ? harnessStatuses[sessionId]?.parsed?.availableCommands : undefined;
-        const agentName = harnessDisplayName(harnesses, session?.harnessId, "This agent");
-        if (!session?.openclawSessionKey?.startsWith("direct:acp:")) {
-          setNotice(`${agentName} runs through the Gateway here, which doesn't share the agent's commands with Capsule, so /${name} can't run from this menu.`); return false;
-        }
-        if (!commands?.some((command) => command.name === name)) {
-          setNotice(`${agentName} doesn't offer /${name}. Type / to see the commands it does.`); return false;
-        }
-        if (input.length > 4000 || /[\r\n\0]/.test(input)) { setNotice("Command input must be one line of at most 4,000 characters."); return false; }
-        return send(false, `/${name}${input.trim() ? ` ${input.trim()}` : ""}`);
-      },
-      checkoutBranch,
-      inspectorTab,
-      setInspectorTab,
-      openFile: (path: string, root?: string) => {
-        setRequestedFile({ path, root: root ?? session?.workingDirectory ?? project?.workingDirectory, projectId, sessionId });
-        openInspector("files");
-      },
-      requestedFile,
-      clearRequestedFile: () => setRequestedFile(undefined),
-      openInspector,
-      contentSearch,
-      setContentSearch,
-      queue,
-      followUpsBlocked: followUps.blocked,
-      followUpsHeld: followUps.held,
-      releaseQueued: (id?: string) => { void changeFollowUps(id ? { type: "release", id } : { type: "release" }); },
-      queuedEdit: queuedEdit ? { id: queuedEdit.id } : undefined,
-      cancelQueuedEdit,
-      saveQueuedEdit,
-      removeQueued,
-      moveQueued,
-      editQueued,
-      steerQueued,
-      threadFind,
-      setThreadFind,
-      threadFindQuery,
-      threadFindMessage,
-      findInThread,
-      promptJump,
-      setPromptJump,
-      showMessage,
-      shownMessage,
-      pendingResume,
-      scheduleResume,
-      cancelResume,
-      retryPrompt,
-      gitCommit,
-      gitStage,
-      gitUnstage,
-      gitDiscard,
-      gitApplyHunk,
-      gitCreateBranch,
-      gitPush,
-      gitPull,
-      gitCancel,
-      gitOperation,
-      gitFetch,
-      reloadGit,
-      fileRevision,
-      gitFailure,
-      gitCreatePullRequest,
-      pullRequestForm,
-      setPullRequestForm,
-      gitMergePullRequest,
-      gitMergePullRequestStack,
-      gitRebasePullRequestStack,
-      settings,
-      updateSettings,
-      turnMode,
-      setTurnMode,
-      actOnPlan,
-      keepPlanning,
-      favoriteModels,
-      toggleFavoriteModel,
-      config,
-      configDiagnostics,
-      projectSettings,
-      setConfigValue,
-    }),
-    [
-      turnMode,
-      favoriteModels,
-      api,
-      commands,
-      view,
-      stoppingRunIds,
-      status,
-      subsystems,
-      projects,
-      sessions,
-      shownAgents,
-      skills,
-      messages,
-      historyLoad,
-      transcript,
-      hasOlderMessages,
-      loadingOlder,
-      returnToLatest,
-      reloadThread,
-      runs,
-      events,
-      eventLoad,
-      artifacts,
-      approvals,
-      shownHarnesses,
-      harnesses,
-      harnessSessions,
-      doctors,
-      harnessStatuses,
-      loadHarnessStatus,
-      projectId,
-      sessionId,
-      agentId,
-      mode,
-      draft,
-      attachments,
-      promptStashes,
-      preparingAttachments,
-      requestedFile,
-      busy,
-      sendBlockReason,
-      palette,
-      paletteQuery,
-      newProjectName,
-      notice,
-      setNotice,
-      steerDraft,
-      steeringPending,
-      steeringVersion,
-      project,
-      session,
-      activeRun,
-      pendingApproval,
-      pendingApprovals,
-      connected,
-      steps,
-      git,
-      gitError,
-      files,
-      confirm,
-      ready,
-      startupError,
-      sidebarCollapsed,
-      inspectorOpen,
-      terminalOpen,
-      settingsTab,
-      aboutOpen,
-      draftHarnessConfig,
-      turnStarting,
-      sidebarWidth,
-      skillId,
-      filePicker,
-      contentSearch,
-      queue,
-      followUps.blocked,
-      followUps.held,
-      queuedEdit,
-      threadFind,
-      threadFindQuery,
-      threadFindMessage,
-      promptJump,
-      pendingResume,
-      navigation,
-      inspectorTab,
-      projectRuns,
-      settings,
-      configView,
-      projectSettings,
-      workspaceMode,
-      browserUrl,
-      refresh,
-      loadSession,
-      draftApproval,
-      keyBindings,
-      keyChordPending,
-    ],
-  );
+  const value: WorkspaceValue = {
+    api,
+    commands,
+    keyBindings,
+    keyChordPending,
+    view,
+    setView,
+    settingsTab,
+    setSettingsTab,
+    openAgents,
+    resetSettingsSection,
+    status,
+    projects,
+    sessions,
+    agents: shownAgents,
+    skills,
+    installSkill,
+    uninstallSkill,
+    aboutOpen,
+    setAboutOpen,
+    messages,
+    historyLoad,
+    hasOlderMessages: hasOlderMessages || transcript.olderEvicted,
+    hasNewerMessages: transcript.hasNewer,
+    returnToLatest,
+    reloadThread,
+    loadingOlder,
+    loadOlderMessages,
+    runs,
+    events,
+    eventLoad,
+    artifacts,
+    approvals,
+    harnesses: shownHarnesses,
+    allHarnesses: harnesses,
+    harnessSessions,
+    doctors,
+    harnessStatuses,
+    loadHarnessStatus,
+    projectId,
+    sessionId,
+    agentId,
+    mode,
+    draft,
+    attachments,
+    preparingAttachments,
+    attachPastedText,
+    giveBackText,
+    takeBackPrompt,
+    replaceDraftText,
+    promptStashes,
+    busy,
+    sendBlockReason,
+    palette,
+    paletteQuery,
+    newProjectName,
+    notice,
+    setNotice,
+    project,
+    session,
+    activeRun,
+    pendingApproval,
+    pendingApprovals,
+    connected,
+    steps,
+    contextUsage,
+    git,
+    gitError,
+    files,
+    confirm,
+    setConfirm,
+    setProjectId: selectProject,
+    setSessionId,
+    canGoBack: navigationCanGoBack(navigation),
+    canGoForward: navigationCanGoForward(navigation),
+    goBack,
+    goForward,
+    setAgentId,
+    setMode,
+    setDraft,
+    pickAttachments,
+    attachClipboardImage,
+    attachImage,
+    attachFiles,
+    attachContext,
+    sendPrompt: (text: string) => send(false, text),
+    removeAttachment,
+    stashCurrentPrompt,
+    setAsideDraft,
+    turnStarting,
+    restorePromptStash,
+    deletePromptStash,
+    setPalette,
+    setPaletteQuery,
+    setNewProjectName,
+    refresh,
+    loadSession,
+    createTask,
+    startWithProfile,
+    send,
+    sendFollowUp: (how: "steer" | "queue") => send(false, undefined, how),
+    createProject,
+    pickProjectDirectory,
+    openFolder,
+    pickFilesToMention,
+    createProjectFromFolder,
+    cloneRepository,
+    addProjectFolder,
+    removeProjectFolder,
+    makePrimaryFolder,
+    renameProject,
+    deleteProject,
+    renameSession,
+    deleteSession,
+    forgetDrafts,
+    archiveSession: (id: string) => archiveSession(id),
+    restoreSession,
+    openTerminal,
+    initializeGit,
+    saveProjectActions,
+    runProjectAction,
+    workspaceMode,
+    setWorkspaceMode,
+    setWorktreeBase,
+    startPullRequestThread,
+    browserUrl,
+    setBrowserUrl,
+    projectRuns,
+    openPath,
+    mentionFile,
+    spawnHarness,
+    draftHarnessConfig,
+    setDraftHarnessConfig,
+    dedicateHarness,
+    undedicateHarness,
+    doctorHarness,
+    cancelHarness,
+    closeHarness,
+    refreshHarnessStatus,
+    setHarnessOption,
+    ready,
+    startupError,
+    sidebarCollapsed,
+    inspectorOpen,
+    terminalOpen,
+    setTerminalOpen,
+    sidebarWidth,
+    setSidebarCollapsed,
+    setInspectorOpen,
+    setSidebarWidth,
+    toggleSidebar: () => setSidebarCollapsed((value) => !value),
+    toggleInspector: () => setInspectorOpen((value) => !value),
+    stopRun,
+    forceStopRun,
+    stoppingRunIds,
+    skillId,
+    setSkillId,
+    filePicker,
+    setFilePicker,
+    pinSession,
+    movePinnedSession,
+    setPermissionProfile,
+    draftApproval,
+    setDraftApproval,
+    sendAndContinue,
+    resumeGoal: () => send(false, "/goal resume"),
+    runAgentCommand: async (name, input = "") => {
+      if (api.isDesktop === false) { setNotice("Agent commands can only be sent from the desktop app."); return false; }
+      const commands = sessionId ? harnessStatuses[sessionId]?.parsed?.availableCommands : undefined;
+      const agentName = harnessDisplayName(harnesses, session?.harnessId, "This agent");
+      if (!session?.openclawSessionKey?.startsWith("direct:acp:")) {
+        setNotice(`${agentName} runs through the Gateway here, which doesn't share the agent's commands with Capsule, so /${name} can't run from this menu.`); return false;
+      }
+      if (!commands?.some((command) => command.name === name)) {
+        setNotice(`${agentName} doesn't offer /${name}. Type / to see the commands it does.`); return false;
+      }
+      if (input.length > 4000 || /[\r\n\0]/.test(input)) { setNotice("Command input must be one line of at most 4,000 characters."); return false; }
+      return send(false, `/${name}${input.trim() ? ` ${input.trim()}` : ""}`);
+    },
+    checkoutBranch,
+    inspectorTab,
+    setInspectorTab,
+    openFile: (path: string, root?: string) => {
+      setRequestedFile({ path, root: root ?? session?.workingDirectory ?? project?.workingDirectory, projectId, sessionId });
+      openInspector("files");
+    },
+    requestedFile,
+    clearRequestedFile: () => setRequestedFile(undefined),
+    openInspector,
+    contentSearch,
+    setContentSearch,
+    queue,
+    followUpsBlocked: followUps.blocked,
+    followUpsHeld: followUps.held,
+    releaseQueued: (id?: string) => { void changeFollowUps(id ? { type: "release", id } : { type: "release" }); },
+    queuedEdit: queuedEdit ? { id: queuedEdit.id } : undefined,
+    cancelQueuedEdit,
+    saveQueuedEdit,
+    removeQueued,
+    moveQueued,
+    editQueued,
+    steerQueued,
+    threadFind,
+    setThreadFind,
+    threadFindQuery,
+    threadFindMessage,
+    findInThread,
+    promptJump,
+    setPromptJump,
+    showMessage,
+    shownMessage,
+    pendingResume,
+    scheduleResume,
+    cancelResume,
+    retryPrompt,
+    gitCommit,
+    gitStage,
+    gitUnstage,
+    gitDiscard,
+    gitApplyHunk,
+    gitCreateBranch,
+    gitPush,
+    gitPull,
+    gitCancel,
+    gitOperation,
+    gitFetch,
+    reloadGit,
+    fileRevision,
+    gitFailure,
+    gitCreatePullRequest,
+    pullRequestForm,
+    setPullRequestForm,
+    gitMergePullRequest,
+    gitMergePullRequestStack,
+    gitRebasePullRequestStack,
+    settings,
+    updateSettings,
+    turnMode,
+    setTurnMode,
+    actOnPlan,
+    keepPlanning,
+    favoriteModels,
+    toggleFavoriteModel,
+    config,
+    configDiagnostics,
+    projectSettings,
+    setConfigValue,
+  };
 
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
 }

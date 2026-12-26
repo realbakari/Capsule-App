@@ -40,6 +40,15 @@ describe("mergePath", () => {
     expect(mergePath()).toBe("");
   });
 
+  it("keeps Windows entries whole, drive letters included", () => {
+    const separator = path.delimiter;
+    Object.assign(path, { delimiter: ";" });
+    try {
+      expect(mergePath(undefined, "C:\\Windows;C:\\tools", "C:\\Users\\me\\.local\\bin")).toBe("C:\\Windows;C:\\tools;C:\\Users\\me\\.local\\bin");
+      expect(mergePath("C:\\a;D:\\b;C:\\a;D:\\c")).toBe("C:\\a;D:\\b;D:\\c");
+    } finally { Object.assign(path, { delimiter: separator }); }
+  });
+
   it("ignores stray separators", () => {
     expect(mergePath("/a::/b:")).toBe("/a:/b");
   });

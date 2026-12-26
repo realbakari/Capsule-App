@@ -4,11 +4,7 @@ import { DEFAULT_CAPSULE_SETTINGS, type Session } from "@capsule/shared";
 import { WorkspaceProvider, useWorkspace } from "../lib/workspace.js";
 import { VirtualTurns } from "../features/conversation/VirtualTurns";
 import type { Turn } from "../lib/turns";
-import { until } from "./control-harness";
-
-function assert(value: unknown, message: string): asserts value {
-  if (!value) throw new Error(message);
-}
+import { assert, until } from "./control-harness";
 
 /** Real provider state, including the async boundary before the first send. */
 async function firstSend(host: HTMLElement, fail: boolean | "creation") {
@@ -28,7 +24,7 @@ async function firstSend(host: HTMLElement, fail: boolean | "creation") {
     ...original,
     listProjects: async () => [{ id: "ownership-project", name: "Fixture" }],
     listAgents: async () => [{ id: "general", name: "Fixture" }], listSkills: async () => [],
-    getStatus: async () => ({ kind: "openclaw", state: "connected" }), getSubsystemStatus: async () => ({}),
+    getStatus: async () => ({ kind: "openclaw", state: "connected" }),
     listApprovals: async () => [], listHarnesses: async () => [], listHarnessSessions: async () => [],
     getSettings: async () => ({ ...DEFAULT_CAPSULE_SETTINGS, defaultMode: "chat", defaultAgentId: "general" }),
     listSessions: async () => sessions, listLatestRuns: async () => [], listRunPage: async () => ({ runs: [], hasMore: false }),

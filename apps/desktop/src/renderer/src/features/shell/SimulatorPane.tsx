@@ -1,12 +1,13 @@
 import { useToasts } from "../../lib/toasts";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import type { Simulator, SimulatorAction, SimulatorApp, SimulatorFrame, SimulatorInventory, SimulatorOrientation } from "@capsule/shared";
 import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
+import { copyText } from "../share/copy-text";
 import { SimulatorAttach, simulatorStateLabel } from "./SimulatorAttach";
 import { SimulatorTools } from "./SimulatorTools";
-import { SimulatorAnnotator } from "./SimulatorAnnotator";
+import { renderAnnotated, SimulatorAnnotator } from "./SimulatorAnnotator";
 import { InspectorHeadSlot } from "./inspector-slot";
 import { SimulatorSetup } from "./SimulatorSetup";
 import { agentSimulatorActivity } from "../../lib/simulator-activity";
@@ -51,6 +52,25 @@ type Tool = "none" | "url" | "apps" | "type" | "tools";
 
 function remembered(key: string): string | undefined {
   try { return localStorage.getItem(key) ?? undefined; } catch { return undefined; }
+}
+
+/** Closes an open menu on a press outside it and its trigger, or on Escape, which gives focus back to the trigger. */
+function useDismiss(open: boolean, menu: RefObject<HTMLElement | null>, close: () => void, trigger?: () => HTMLElement | null | undefined) {
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: PointerEvent) => {
+      if (!menu.current?.contains(event.target as Node) && !trigger?.()?.contains(event.target as Node)) close();
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      close();
+      trigger?.()?.focus();
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", escape); };
+  }, [open]);
 }
 
 /** Whether this conversation has a simulator attached, for the icon bar. */
@@ -140,33 +160,8 @@ export function SimulatorPane() {
       available: devices.filter((item) => item.state !== "Booted" && item.state !== "Booting").sort(byRuntime),
     };
   }, [inventory]);
-  useEffect(() => {
-    if (!attachMenu) return;
-    const trigger = stageRef.current?.querySelector<HTMLButtonElement>(".simulator-attach-more");
-    const outside = (event: PointerEvent) => {
-      if (!attachMenuRef.current?.contains(event.target as Node) && !trigger?.contains(event.target as Node)) setAttachMenu(false);
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      setAttachMenu(false);
-      trigger?.focus();
-    };
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("keydown", escape);
-    return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", escape); };
-  }, [attachMenu]);
-  useEffect(() => {
-    if (!pickerOpen) return;
-    const outside = (event: PointerEvent) => { if (!pickerRef.current?.contains(event.target as Node)) setPickerOpen(false); };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      setPickerOpen(false);
-      pickerRef.current?.querySelector<HTMLButtonElement>(".simulator-picker-trigger")?.focus();
-    };
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("keydown", escape);
-    return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", escape); };
-  }, [pickerOpen]);
+  useDismiss(attachMenu, attachMenuRef, () => setAttachMenu(false), () => stageRef.current?.querySelector<HTMLElement>(".simulator-attach-more"));
+  useDismiss(pickerOpen, pickerRef, () => setPickerOpen(false), () => pickerRef.current?.querySelector<HTMLElement>(".simulator-picker-trigger"));
   const booted = device?.state === "Booted";
   const touch = device?.touch;
   const canTouch = touch?.state === "ready";
@@ -226,6 +221,11 @@ export function SimulatorPane() {
     setConnectError(undefined);
   }, [udid]);
 
+  /* Marking up belongs to the frame's own device, and ends when its screen goes, even if the frame arrives late. */
+  useEffect(() => {
+    if (annotating && (!showScreen || annotating.udid !== udid)) setAnnotating(undefined);
+  }, [annotating, showScreen, udid]);
+
   /* The screen: request a frame, wait a beat after it lands, request the next. */
   useEffect(() => {
     if (!udid || !booted || !live || !isAttached) return;
@@ -243,14 +243,15 @@ export function SimulatorPane() {
     return () => { disposed = true; clearTimeout(timer); };
   }, [api, udid, booted, live, isAttached]);
 
+  /** Runs an action, showing why when it fails. Resolves to false then, so what was typed can be kept. */
   const act = useCallback(async (action: SimulatorAction, label?: string): Promise<unknown> => {
-    if (!udid) return undefined;
+    if (!udid) return false;
     if (label) setBusy(label);
     try {
       return await api.simulatorAction(udid, action);
     } catch (error) {
       setNotice(formatUserError(error));
-      return undefined;
+      return false;
     } finally {
       if (mounted.current && label) setBusy(undefined);
     }
@@ -348,14 +349,7 @@ export function SimulatorPane() {
       .catch(() => undefined);
   };
 
-  useEffect(() => {
-    if (!menu) return;
-    const outside = (event: PointerEvent) => { if (!menuRef.current?.contains(event.target as Node)) setMenu(undefined); };
-    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") setMenu(undefined); };
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("keydown", escape);
-    return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", escape); };
-  }, [menu]);
+  useDismiss(Boolean(menu), menuRef, () => setMenu(undefined));
 
   /** Map a pointer position on the drawn screen back to device points. */
   const toPoints = (clientX: number, clientY: number) => {
@@ -399,6 +393,8 @@ export function SimulatorPane() {
   };
   useEffect(() => () => window.clearTimeout(typeTimer.current), []);
   const onScreenKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    // The attach card and the mark-up toolbar sit on the screen too, and their keys are their own.
+    if (!showScreen || annotating) return;
     /* Device keys while the screen has focus: ⌘⇧H Home, ⌘→ rotate, ⌘S screenshot into the message. */
     if (event.metaKey && !event.altKey && !event.ctrlKey) {
       const key = event.key.toLowerCase();
@@ -416,18 +412,6 @@ export function SimulatorPane() {
     typeTimer.current = window.setTimeout(flushTyped, TYPE_FLUSH_MS);
   };
 
-  const framePng = async (source: SimulatorFrame): Promise<Uint8Array> => {
-    const image = new Image();
-    image.src = source.dataUrl;
-    await image.decode();
-    const canvas = document.createElement("canvas");
-    canvas.width = image.naturalWidth;
-    canvas.height = image.naturalHeight;
-    canvas.getContext("2d")?.drawImage(image, 0, 0);
-    const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((out) => (out ? resolve(out) : reject(new Error("The screenshot could not be encoded."))), "image/png"));
-    return new Uint8Array(await blob.arrayBuffer());
-  };
-
   const copyPng = async (png: Uint8Array) => {
     await navigator.clipboard.write([new ClipboardItem({ "image/png": new Blob([new Uint8Array(png)], { type: "image/png" }) })]);
     showToast({ key: "simulator", tone: "success", title: "Screenshot copied" });
@@ -441,7 +425,7 @@ export function SimulatorPane() {
     if (!udid) return;
     setBusy("screenshot");
     try {
-      await send(await framePng(await api.simulatorScreen(udid)));
+      await send(await renderAnnotated(await api.simulatorScreen(udid), []));
     } catch (error) {
       setNotice(formatUserError(error));
     } finally {
@@ -468,9 +452,9 @@ export function SimulatorPane() {
   };
 
   async function stopRecording() {
-    const result = (await act({ type: "record", mode: "stop" }, "record")) as { file?: string } | undefined;
+    const result = (await act({ type: "record", mode: "stop" }, "record")) as { file?: string } | false | undefined;
     refreshInventory.current();
-    if (result?.file) {
+    if (result && result.file) {
       const file = result.file;
       showToast({ key: "simulator", tone: "success", title: "Recording saved", detail: file, action: { label: "Open", run: () => openPath(file) } });
     }
@@ -493,9 +477,11 @@ export function SimulatorPane() {
     setTool(tool === next ? "none" : next);
   };
 
+  const copyCommand = (text: string) => void copyText(text).then(() => setNotice("Command copied."), () => setNotice("Could not copy the command."));
+
   /* On a Mac the missing piece is Xcode, which the setup steps walk through and tick off. */
   if (inventory && !inventory.supported && /Mac/.test(navigator.userAgent) && !/needs macOS/.test(inventory.reason ?? "")) {
-    return <SimulatorSetup inventory={inventory} onCopy={(text) => void navigator.clipboard.writeText(text).then(() => setNotice("Command copied."), () => setNotice("Could not copy the command."))} />;
+    return <SimulatorSetup inventory={inventory} onCopy={copyCommand} />;
   }
 
   if (inventory && !inventory.supported) {
@@ -682,20 +668,15 @@ export function SimulatorPane() {
           </div>
           {attachMenu && !showScreen && (
             <div className="preview-more-menu simulator-attach-menu" role="menu" ref={attachMenuRef}>
-              {grouped.running.length > 0 && <div className="simulator-attach-menu-head">Running</div>}
-              {grouped.running.map((item) => (
-                <button key={item.udid} type="button" role="menuitem" className="preview-menu-item" onClick={() => { setAttachMenu(false); setUdid(item.udid); }}>
-                  <span className="simulator-device-name">{item.name}</span>
-                  <small className="faint">{item.runtime}</small>
-                </button>
-              ))}
-              {grouped.available.length > 0 && <div className="simulator-attach-menu-head">Available</div>}
-              {grouped.available.map((item) => (
-                <button key={item.udid} type="button" role="menuitem" className="preview-menu-item" onClick={() => { setAttachMenu(false); setUdid(item.udid); }}>
-                  <span className="simulator-device-name">{item.name}</span>
-                  <small className="faint">{item.runtime}</small>
-                </button>
-              ))}
+              {([["Running", grouped.running], ["Available", grouped.available]] as const).map(([label, items]) => items.length > 0 && <Fragment key={label}>
+                <div className="simulator-attach-menu-head">{label}</div>
+                {items.map((item) => (
+                  <button key={item.udid} type="button" role="menuitem" className="preview-menu-item" onClick={() => { setAttachMenu(false); setUdid(item.udid); }}>
+                    <span className="simulator-device-name">{item.name}</span>
+                    <small className="faint">{item.runtime}</small>
+                  </button>
+                ))}
+              </Fragment>)}
             </div>
           )}
 
@@ -735,7 +716,7 @@ export function SimulatorPane() {
                   onSubmit={(event) => {
                     event.preventDefault();
                     if (!url.trim()) return;
-                    void act({ type: "openUrl", url: url.trim() }, "url").then(() => setTool((current) => (current === "url" ? "none" : current)));
+                    void act({ type: "openUrl", url: url.trim() }, "url").then((done) => { if (done !== false) setTool((current) => (current === "url" ? "none" : current)); });
                   }}
                 >
                   <input type="text" className="preview-address-input" value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://… or myapp://…" aria-label="URL to open on the simulator" spellCheck={false} autoFocus />
@@ -749,7 +730,7 @@ export function SimulatorPane() {
                   onSubmit={(event) => {
                     event.preventDefault();
                     if (!typed) return;
-                    void act({ type: "text", text: typed }, "type").then(() => setTyped(""));
+                    void act({ type: "text", text: typed }, "type").then((done) => { if (done !== false) setTyped(""); });
                   }}
                 >
                   <input type="text" className="preview-address-input" value={typed} onChange={(event) => setTyped(event.target.value)} placeholder="Text to type into the focused field" aria-label="Text to type on the simulator" autoFocus />
@@ -764,7 +745,7 @@ export function SimulatorPane() {
                     <div className="simulator-app-list">
                       {apps.filter((app) => app.type === "User").map((app) => (
                         <div key={app.bundleId} className="preview-menu-item-row">
-                          <button type="button" className="preview-menu-item" onClick={() => void act({ type: "launch", bundleId: app.bundleId }, "launch").then(() => setTool((current) => (current === "apps" ? "none" : current)))}>
+                          <button type="button" className="preview-menu-item" onClick={() => void act({ type: "launch", bundleId: app.bundleId }, "launch").then((done) => { if (done !== false) setTool((current) => (current === "apps" ? "none" : current)); })}>
                             <span className="simulator-device-name">{app.name}</span>
                             <small className="faint mono">{app.bundleId}</small>
                           </button>
@@ -808,10 +789,7 @@ export function SimulatorPane() {
       )}
 
       {!device && devices.length === 0 && inventory && (
-        <SimulatorSetup
-          inventory={inventory}
-          onCopy={(text) => void navigator.clipboard.writeText(text).then(() => setNotice("Command copied."), () => setNotice("Could not copy the command."))}
-        />
+        <SimulatorSetup inventory={inventory} onCopy={copyCommand} />
       )}
     </div>
   );

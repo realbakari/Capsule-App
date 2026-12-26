@@ -4,7 +4,7 @@ import { createServer as createTlsServer } from "node:https";
 import { hostname, networkInterfaces } from "node:os";
 import path from "node:path";
 
-import { HOSTED_APP_URL, isChannelAllowed, type IpcScope, type RemoteViewerRecord } from "@capsule/shared";
+import { HOSTED_APP_URL, isChannelAllowed, isRecord, type IpcScope, type RemoteViewerRecord } from "@capsule/shared";
 import { WebSocketServer, type WebSocket } from "ws";
 import { MAX_OUTBOUND_BYTES, outboundFrame } from "./outbound.js";
 import { hostedControl, hostedOrigin, publicOrigin, secureControl, trustedOrigin } from "./origin.js";
@@ -145,9 +145,7 @@ export function lanAddresses(interfaces: ReturnType<typeof networkInterfaces> = 
   const unlikely: string[] = [];
   for (const [name, entries] of Object.entries(interfaces)) {
     for (const entry of entries ?? []) {
-      // Node types this as a string; older runtimes reported the number 4.
-      const family = entry.family as string | number;
-      if (entry.internal || (family !== "IPv4" && family !== 4)) continue;
+      if (entry.internal || entry.family !== "IPv4") continue;
       // Self-assigned when a network gave none: nothing else can reach it.
       if (entry.address.startsWith("169.254.")) continue;
       (VIRTUAL_INTERFACE.test(name) ? unlikely : addresses).push(entry.address);
@@ -315,8 +313,9 @@ export async function startRemoteServer(
           const eligibleGrants = transport === "phone" || mayControl(request, hosted)
             ? ownGrants : ownGrants.filter((grant) => !grant.scopes.includes("control"));
           const result = exchangeGrant({
-            grants: pruneExpired(eligibleGrants),
-            token: String(payload.token ?? ""),
+            // Expired ones included: they are refused, and the device can say why.
+            grants: eligibleGrants,
+            token: payload.token,
             label: String(payload.label ?? "Paired device"),
             hosted,
           });
@@ -378,7 +377,7 @@ export async function startRemoteServer(
      * one is a bearer credential.
      */
     const authTimer = setTimeout(() => {
-      if (!session && !shareViewers.has(socket)) socket.close(4401, "unauthenticated");
+      if (!session) socket.close(4401, "unauthenticated");
     }, 3_000);
 
     let unsubscribe: (() => void) | undefined;
@@ -433,7 +432,7 @@ export async function startRemoteServer(
 
       if (!session) {
         const candidate = typeof frame.token === "string"
-          ? resolveSession(pruneExpired(sessions), frame.token) : undefined;
+          ? resolveSession(sessions, frame.token) : undefined;
         // A session is used on the listener it was paired through, and
         // nowhere else: a phone's control token never crosses plain HTTP. The
         // same holds for the page it was paired from, in both directions.
@@ -660,8 +659,4 @@ const MAX_TIMER_MS = 2_147_483_647;
 /** The one-time secret a pairing link or code carries. */
 function linkToken(url: string): string | undefined {
   return /[#?&](?:pair|token)=([^&]+)/u.exec(url)?.[1];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }

@@ -138,7 +138,7 @@ struct QuestionCard: View {
             await upload(id, for: questionID)
             return
         }
-        guard photo.data.count <= 3 * 1024 * 1024 else { return }
+        guard photo.data.count <= SharedInbox.maxFileSize else { return }
         change(id, for: questionID) { $0.error = nil; $0.uploaded = nil }
         do {
             let stored = try await workspace.upload(photo.data, name: photo.name, mimeType: photo.mimeType, threadID: model.threadID)

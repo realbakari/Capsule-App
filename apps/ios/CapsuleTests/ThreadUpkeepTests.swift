@@ -3,8 +3,8 @@ import Testing
 import UserNotifications
 @testable import Capsule
 
-private func message(_ n: Int, role: ChatMessage.Role = .user) -> ChatMessage {
-    ChatMessage(id: "m\(n)", sessionId: "s", role: role, content: "\(n)", createdAt: String(format: "2026-01-01T10:%02d:00Z", n))
+private func message(_ n: Int) -> ChatMessage {
+    ChatMessage(id: "m\(n)", sessionId: "s", role: .user, content: "\(n)", createdAt: String(format: "2026-01-01T10:%02d:00Z", n))
 }
 private func run(_ status: RunStatus, updated: String = "2026-01-01T10:00:00Z") -> Run {
     Run(id: "r", sessionId: "s", status: status, createdAt: "2026-01-01T10:00:00Z", updatedAt: updated)
@@ -171,6 +171,14 @@ struct PullRequestSummaryTests {
         #expect(pr.checksSummary == "1 check failing, 1 of 2 passed")
         #expect(pr.reviewSummary == "Waiting on Sam")
         #expect(pr.hasConflicts)
+    }
+
+    @Test func aCancelledCheckIsNotShownAsPassed() {
+        func worst(_ states: String...) -> String { PullRequestDetailView.worst(states.map { .init(name: $0, state: $0) }) }
+        #expect(worst("success", "cancelled", "success") == "cancelled")
+        #expect(worst("pending", "cancelled", "failure") == "failure")
+        #expect(worst("success", "pending") == "pending")
+        #expect(worst("success", "skipped") == "success")
     }
 
     @Test func aListRowSaysTheWorstThingFirst() {

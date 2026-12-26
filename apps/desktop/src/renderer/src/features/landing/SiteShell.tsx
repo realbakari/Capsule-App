@@ -9,7 +9,7 @@ const NAVIGATION = [
   { href: "/updates", label: "Changelog" },
 ];
 
-function Chevron() {
+export function Chevron() {
   return <svg className="site-chevron" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 }
 
@@ -18,7 +18,7 @@ export function Arrow({ external = false }: { external?: boolean }) {
   return <svg className={`site-arrow${external ? " is-external" : ""}`} width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d={external ? "M5 11l6-6M6 5h5v5" : "M3 8h9M8.5 4.5 12 8l-3.5 3.5"} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 }
 
-export function SiteHeader({ current = "/" }: { current?: string }) {
+export function SiteHeader({ current }: { current: string }) {
   const links = NAVIGATION.map(({ href, label }) => <a key={href} href={href} aria-current={current === href ? "page" : undefined}>{label}</a>);
   return <header className="site-bar">
     <div className="site-bar-inner">
@@ -53,6 +53,6 @@ export function SiteFooter() {
   </footer>;
 }
 
-export function SiteShell({ children, current }: { children: ReactNode; current?: string }) {
+export function SiteShell({ children, current }: { children: ReactNode; current: string }) {
   return <div className="site"><a className="site-skip" href="#product">Skip to content</a><SiteHeader current={current} /><main id="product" tabIndex={-1}>{children}</main><SiteFooter /></div>;
 }

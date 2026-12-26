@@ -68,7 +68,7 @@ nonisolated struct PairingLink: Equatable, Sendable {
                 items.first { $0.name == name }?.value.flatMap { $0.isEmpty ? nil : $0 }
             }
             guard let token = value("token") else { throw .missingToken }
-            guard let host = value("host"), isPlausibleHost(host),
+            guard let host = value("host"), HostAddress.normalized(host) != nil,
                   let port = value("port").flatMap(Int.init), (1...65535).contains(port) else { throw .badHost }
             guard let fp = value("fp")?.lowercased().replacingOccurrences(of: ":", with: ""),
                   fp.count == 64, fp.allSatisfy(\.isHexDigit) else { throw .badFingerprint }
@@ -79,13 +79,9 @@ nonisolated struct PairingLink: Equatable, Sendable {
         guard let fragment = url.fragment, fragment.hasPrefix("pair=") else { throw .notAPairingLink }
         let token = String(fragment.dropFirst("pair=".count)).trimmingCharacters(in: .whitespaces)
         guard !token.isEmpty else { throw .missingToken }
-        guard let host = url.host, isPlausibleHost(host) else { throw .badHost }
+        guard let host = url.host, HostAddress.normalized(host) != nil else { throw .badHost }
         let port = url.port ?? (scheme == "https" ? 443 : 80)
         return PairingLink(host: host, port: port, token: token,
                            security: scheme == "https" ? .systemTLS : .plaintext, hostName: nil)
-    }
-
-    private static func isPlausibleHost(_ host: String) -> Bool {
-        HostAddress.normalized(host) != nil
     }
 }

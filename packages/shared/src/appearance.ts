@@ -1,3 +1,5 @@
+import { pick } from "./values.js";
+
 export type AppearanceTheme = "system" | "dark" | "light";
 export type AppearanceUiFont = "system" | "rounded" | "serif";
 export type AppearanceCodeFont = "sf-mono" | "menlo" | "jetbrains";
@@ -52,17 +54,16 @@ export function clampContrast(value: unknown, fallback = 45): number {
   return Math.max(0, Math.min(100, Math.round(n)));
 }
 
-function pick<T extends string>(value: string | undefined, allowed: readonly T[], fallback: T): T {
-  return value && (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
-}
-
 export function normalizeAppearancePalette(
   input: Partial<AppearancePalette> | undefined,
   fallback: AppearancePalette,
 ): AppearancePalette {
   const given = input ?? {};
   const retired = RETIRED_DEFAULTS.some((old) => old.background === given.background && old.foreground === given.foreground);
-  const raw = retired ? { ...given, background: fallback.background, foreground: fallback.foreground } : given;
+  return readPalette(retired ? { ...given, background: fallback.background, foreground: fallback.foreground } : given, fallback);
+}
+
+function readPalette(raw: Partial<AppearancePalette>, fallback: AppearancePalette): AppearancePalette {
   return {
     accent: normalizeHexColor(raw.accent, fallback.accent),
     background: normalizeHexColor(raw.background, fallback.background),
@@ -146,9 +147,10 @@ export const CODE_FONT_STACKS: Record<AppearanceCodeFont, string> = {
 };
 
 export function appearanceCssVars(palette: Partial<AppearancePalette> | undefined): Record<string, string> {
-  const safePalette = normalizeAppearancePalette(palette, DEFAULT_DARK_PALETTE);
+  // Drawn as given: a theme may use the colours of an earlier default on purpose.
+  const safePalette = readPalette(palette ?? {}, DEFAULT_DARK_PALETTE);
   const dark = isDarkColor(safePalette.background);
-  const contrast = clampContrast(safePalette.contrast) / 100;
+  const contrast = safePalette.contrast / 100;
   const toward = dark ? "#000000" : "#D6D2C8";
   /* A raised surface is lighter than its canvas. A canvas that is already white leaves only darker. */
   const paper = !dark && relativeLuminance(safePalette.background) < 0.95;
@@ -196,7 +198,7 @@ export function appearanceCssVars(palette: Partial<AppearancePalette> | undefine
     "--sidebar-fill": safePalette.translucentSidebar
       ? `color-mix(in srgb, ${sidebar} ${glassOpacity}, transparent)`
       : sidebar,
-    "--font": UI_FONT_STACKS[safePalette.uiFont] ?? UI_FONT_STACKS.system,
-    "--mono": CODE_FONT_STACKS[safePalette.codeFont] ?? CODE_FONT_STACKS["sf-mono"],
+    "--font": UI_FONT_STACKS[safePalette.uiFont],
+    "--mono": CODE_FONT_STACKS[safePalette.codeFont],
   };
 }

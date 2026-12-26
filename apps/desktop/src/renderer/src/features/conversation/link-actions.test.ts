@@ -14,7 +14,7 @@ describe("reply links", () => {
   it("opens the way a click would, in the system browser, or copies, as chosen", async () => {
     const open = vi.fn();
     const writeText = vi.fn(async () => {});
-    vi.stubGlobal("window", { open });
+    vi.stubGlobal("window", { open, isSecureContext: true });
     vi.stubGlobal("navigator", { clipboard: { writeText } });
     const panel = vi.fn();
 
@@ -31,6 +31,7 @@ describe("reply links", () => {
   });
 
   it("reports a copy the clipboard refused", async () => {
+    vi.stubGlobal("window", { isSecureContext: true });
     vi.stubGlobal("navigator", { clipboard: { writeText: async () => { throw new Error("denied"); } } });
     await expect(runLinkAction("copy", HREF, () => {})).rejects.toThrow("denied");
   });

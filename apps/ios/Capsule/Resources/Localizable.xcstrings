@@ -28,9 +28,6 @@
     "%@ is outside this conversation's project, so it can't be opened from your phone." : {
 
     },
-    "%@ needs your approval" : {
-
-    },
     "%@ · %lld unviewed" : {
       "localizations" : {
         "en" : {
@@ -55,12 +52,6 @@
       }
     },
     "%lld" : {
-
-    },
-    "%lld ahead" : {
-
-    },
-    "%lld behind" : {
 
     },
     "%lld changed files" : {
@@ -230,9 +221,6 @@
     "%lldm" : {
 
     },
-    "1 changed file" : {
-
-    },
     "1 check failing, %lld of %lld passed" : {
       "localizations" : {
         "en" : {
@@ -277,9 +265,6 @@
 
     },
     "A rule stopped it before it ran." : {
-
-    },
-    "A running turn stays on the Lock Screen and in the Dynamic Island, with Allow and Deny when the agent asks. Turns started while Capsule is closed don't get one." : {
 
     },
     "About" : {
@@ -376,9 +361,6 @@
     "Approval" : {
 
     },
-    "Approval closed" : {
-
-    },
     "Approval needed: %@" : {
 
     },
@@ -449,12 +431,6 @@
     "Camera viewfinder for the pairing code" : {
 
     },
-    "Can" : {
-
-    },
-    "Can send and approve" : {
-
-    },
     "Can't reach your computer." : {
 
     },
@@ -476,22 +452,13 @@
     "Capsule can take pictures and text files here." : {
 
     },
-    "Capsule can't use the camera. Allow it in iOS Settings to scan the code, or paste the link below." : {
-
-    },
     "Capsule couldn't save the pairing securely on this device (error %@)." : {
 
     },
     "Capsule finds your computer on the same network by itself. Set an address for a VPN or private network. The computer's identity is still checked." : {
 
     },
-    "Capsule on your computer" : {
-
-    },
     "Capsule switches to it from %@, which stays paired." : {
-
-    },
-    "Capsule talks only to the computers you pair. Conversations stay between this device and your computer; nothing is sent to any other server." : {
 
     },
     "Changes" : {
@@ -576,9 +543,6 @@
 
     },
     "Connected" : {
-
-    },
-    "Connecting" : {
 
     },
     "Connecting…" : {
@@ -728,9 +692,6 @@
     "Description" : {
 
     },
-    "Detached" : {
-
-    },
     "Details for %@" : {
 
     },
@@ -759,9 +720,6 @@
 
     },
     "Dismiss summary" : {
-
-    },
-    "Display" : {
 
     },
     "Don't answer" : {
@@ -806,9 +764,6 @@
     "Encrypted with the computer's HTTPS certificate." : {
 
     },
-    "Encrypted, verified by pairing code" : {
-
-    },
     "Ended" : {
 
     },
@@ -834,9 +789,6 @@
 
     },
     "Exit sample workspace" : {
-
-    },
-    "Expired" : {
 
     },
     "Explore Capsule with made-up conversations. Nothing is sent anywhere." : {
@@ -867,9 +819,6 @@
 
     },
     "Find a file" : {
-
-    },
-    "Finished" : {
 
     },
     "Finished turns" : {
@@ -924,9 +873,6 @@
 
     },
     "Hides them." : {
-
-    },
-    "Idle" : {
 
     },
     "Image" : {
@@ -984,9 +930,6 @@
 
     },
     "Last connected" : {
-
-    },
-    "Last problem" : {
 
     },
     "Later today" : {
@@ -1186,9 +1129,6 @@
     "Not a Git repository" : {
 
     },
-    "Not compared with a remote" : {
-
-    },
     "Not connected" : {
 
     },
@@ -1196,9 +1136,6 @@
 
     },
     "Not encrypted" : {
-
-    },
-    "Not encrypted — reading only" : {
 
     },
     "Not finished" : {
@@ -1214,9 +1151,6 @@
 
     },
     "Not sent to your computer yet." : {
-
-    },
-    "Not verified" : {
 
     },
     "Nothing here" : {
@@ -1250,9 +1184,6 @@
 
     },
     "On this device" : {
-
-    },
-    "On your computer, open Capsule → Settings → Devices & access, set Who can reach it to This network, then choose Pair a phone." : {
 
     },
     "On your computer: %@" : {
@@ -1372,9 +1303,6 @@
     "Pairing ended" : {
 
     },
-    "Pairing ended. Pair again to reconnect." : {
-
-    },
     "Pairing link" : {
 
     },
@@ -1448,9 +1376,6 @@
 
     },
     "Pushing…" : {
-
-    },
-    "Question" : {
 
     },
     "Question waiting" : {
@@ -1574,9 +1499,6 @@
     "Running" : {
 
     },
-    "Runs in %@'s folder with supervised permissions. Change permissions on your computer if the agent needs more." : {
-
-    },
     "Sample workspace" : {
 
     },
@@ -1587,9 +1509,6 @@
 
     },
     "Saved copy" : {
-
-    },
-    "Scan pairing code" : {
 
     },
     "Scroll to end" : {
@@ -1646,9 +1565,6 @@
     "Send the first message below." : {
 
     },
-    "Send, stop and approve" : {
-
-    },
     "Sends after the current turn finishes." : {
 
     },
@@ -1662,9 +1578,6 @@
 
     },
     "Sent %@" : {
-
-    },
-    "Sent by this device from what it sees while connected, and from occasional background checks. Notifications show conversation titles, never message contents." : {
 
     },
     "Session window" : {
@@ -1775,9 +1688,6 @@
     "Someone" : {
 
     },
-    "Start" : {
-
-    },
     "Start a conversation in Capsule on your computer and it appears here." : {
 
     },
@@ -1787,13 +1697,7 @@
     "Start one here, or in Capsule on your computer." : {
 
     },
-    "Status" : {
-
-    },
     "Steered the running turn" : {
-
-    },
-    "Stop" : {
 
     },
     "Stop the running turn" : {
@@ -2003,9 +1907,6 @@
     "Title" : {
 
     },
-    "Title (optional)" : {
-
-    },
     "To do" : {
 
     },
@@ -2088,9 +1989,6 @@
 
     },
     "Unviewed" : {
-
-    },
-    "Up to date" : {
 
     },
     "Update Capsule on your computer for everything in this app to work." : {
@@ -2180,9 +2078,6 @@
     "Working" : {
 
     },
-    "Working tree clean" : {
-
-    },
     "Wrap lines" : {
 
     },
@@ -2240,9 +2135,6 @@
     "an untitled conversation" : {
 
     },
-    "capsule://pair?…" : {
-
-    },
     "code" : {
 
     },
@@ -2296,9 +2188,6 @@
 
     },
     "renamed" : {
-
-    },
-    "since %@" : {
 
     },
     "untracked" : {

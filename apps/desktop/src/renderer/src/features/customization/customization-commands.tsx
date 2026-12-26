@@ -69,7 +69,7 @@ export function customizationCommands(input: {
       detail: automation.missed ? `Missed ${automation.missed.count >= 1000 ? "1,000+" : automation.missed.count} while closed` : automation.scheduleText,
       group,
       icon: <HistoryIcon size={15} />,
-      disabledReason: (api.isDesktop === true && !config?.safeMode ? undefined : "Available in the desktop app.") ?? (automation.running ? "It is still running." : automation.problem),
+      disabledReason: desktopOnly ?? (automation.running ? "It is still running." : automation.problem),
       onSelect: run(() => api.automationsRunNow({ key: automation.key, ...(project ? { projectId: project.projectId } : {}) })),
     })),
     { id: "plugin-install-folder", label: "Install plugin from folder", group, icon: <GridIcon size={15} />, disabledReason: writable, onSelect: () => openPlugins("folder") },

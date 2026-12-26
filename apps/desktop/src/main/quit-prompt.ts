@@ -1,11 +1,5 @@
 import type { MessageBoxSyncOptions } from "electron";
 
-const LIVE = new Set(["running", "queued", "waiting", "approval_required"]);
-
-export function liveTurns(runs: ReadonlyArray<{ status: string }>): number {
-  return runs.filter((run) => LIVE.has(run.status)).length;
-}
-
 export interface QuitPromptHost<W> {
   platform: NodeJS.Platform;
   window(): W | undefined;

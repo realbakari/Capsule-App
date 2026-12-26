@@ -38,6 +38,22 @@ export interface RestorePointRecord extends RedoPoint {
   agentBefore?: Pick<Session, "openclawSessionKey" | "directSession" | "harnessState" | "carryOver">;
 }
 
+/** A project as the named parameters its statements bind. */
+function projectParameters(project: Project) {
+  return {
+    ...project,
+    description: project.description ?? null,
+    workingDirectory: project.workingDirectory ?? null,
+    extraFolders: JSON.stringify(project.extraFolders ?? []),
+    actions: JSON.stringify(project.actions ?? []),
+    iconPath: project.iconPath ?? null,
+    defaultAgentId: project.defaultAgentId ?? null,
+    defaultWorkspaceMode: project.defaultWorkspaceMode ?? null,
+    defaultWorktreeBaseRef: project.defaultWorktreeBaseRef ?? null,
+    defaultSkillIds: JSON.stringify(project.defaultSkillIds),
+  };
+}
+
 function parseJson<T>(value: string | null | undefined, fallback: T): T {
   if (!value) return fallback;
   try {
@@ -212,18 +228,7 @@ export class CapsuleRepositories {
           @defaultSkillIds, @defaultMode, @defaultWorkspaceMode, @defaultWorktreeBaseRef, @createdAt, @updatedAt
         )`,
       )
-      .run({
-        ...project,
-        description: project.description ?? null,
-        workingDirectory: project.workingDirectory ?? null,
-        extraFolders: JSON.stringify(project.extraFolders ?? []),
-        actions: JSON.stringify(project.actions ?? []),
-        iconPath: project.iconPath ?? null,
-        defaultAgentId: project.defaultAgentId ?? null,
-        defaultWorkspaceMode: project.defaultWorkspaceMode ?? null,
-        defaultWorktreeBaseRef: project.defaultWorktreeBaseRef ?? null,
-        defaultSkillIds: JSON.stringify(project.defaultSkillIds),
-      });
+      .run(projectParameters(project));
   }
 
   listProjects(): Project[] {
@@ -278,21 +283,7 @@ export class CapsuleRepositories {
          default_worktree_base_ref = @defaultWorktreeBaseRef,
          updated_at = @updatedAt WHERE id = @id`,
       )
-      .run({
-        id: project.id,
-        name: project.name,
-        description: project.description ?? null,
-        workingDirectory: project.workingDirectory ?? null,
-        extraFolders: JSON.stringify(project.extraFolders ?? []),
-        actions: JSON.stringify(project.actions ?? []),
-        iconPath: project.iconPath ?? null,
-        defaultAgentId: project.defaultAgentId ?? null,
-        defaultWorkspaceMode: project.defaultWorkspaceMode ?? null,
-        defaultWorktreeBaseRef: project.defaultWorktreeBaseRef ?? null,
-        defaultSkillIds: JSON.stringify(project.defaultSkillIds),
-        defaultMode: project.defaultMode,
-        updatedAt: project.updatedAt,
-      });
+      .run(projectParameters(project));
   }
 
   insertSession(session: Session): void {
@@ -456,7 +447,10 @@ export class CapsuleRepositories {
     this.db.sqlite.prepare("DELETE FROM messages WHERE session_id = ?").run(id);
     this.db.sqlite.prepare("DELETE FROM artifacts WHERE session_id = ?").run(id);
     this.db.sqlite.prepare("DELETE FROM restore_points WHERE session_id = ?").run(id);
+    const { groupId } = (this.db.sqlite.prepare("SELECT group_id AS groupId FROM sessions WHERE id = ?").get(id) ?? {}) as { groupId?: string | null };
     this.db.sqlite.prepare("DELETE FROM sessions WHERE id = ?").run(id);
+    // A comparison holds the prompt, so it goes with the last of its conversations.
+    if (groupId) this.db.sqlite.prepare("DELETE FROM thread_groups WHERE id = ? AND NOT EXISTS (SELECT 1 FROM sessions WHERE group_id = thread_groups.id)").run(groupId);
   }
 
   /** Where a thread splits at a message; see splitTranscript. */
@@ -528,6 +522,7 @@ export class CapsuleRepositories {
   deleteProject(id: string): void {
     const sessions = this.listSessions(id);
     for (const session of sessions) this.deleteSession(session.id);
+    this.db.sqlite.prepare("DELETE FROM thread_groups WHERE project_id = ?").run(id);
     this.db.sqlite.prepare("DELETE FROM project_notes WHERE project_id = ?").run(id);
     this.db.sqlite.prepare("DELETE FROM team_messages WHERE team_id IN (SELECT id FROM teams WHERE project_id = ?)").run(id);
     this.db.sqlite.prepare("DELETE FROM teams WHERE project_id = ?").run(id);
@@ -692,11 +687,11 @@ export class CapsuleRepositories {
     phrase?: string;
     projectIds?: readonly string[];
     excludeSession?: (sessionId: string) => boolean;
-    perSession?: number;
-    limit?: number;
   } = {}): SearchResults["messages"] {
     if (!terms.length) return [];
-    const { phrase, projectIds = [], excludeSession, perSession = 3, limit = 30 } = options;
+    const { phrase, projectIds = [], excludeSession } = options;
+    const perSession = 3;
+    const limit = 30;
     /*
      * SQLite's lower() folds ASCII only, which is all most messages and words
      * are. The slower fold runs for a word or a message with anything else in it.
@@ -724,7 +719,7 @@ export class CapsuleRepositories {
     ).iterate(...projectIds, ...(narrowed ? [narrowed] : values)) as IterableIterator<{ number: number; id: string; sessionId: string }>;
     const room = new Map<string, number>();
     const ranked: string[] = [];
-    if (limit > 0) for (const row of newest) {
+    for (const row of newest) {
       const left = room.get(row.sessionId) ?? (excludeSession?.(row.sessionId) ? 0 : perSession);
       room.set(row.sessionId, left);
       if (left <= 0 || (narrowed && !holds.get(row.number, ...values))) continue;
@@ -758,10 +753,10 @@ export class CapsuleRepositories {
       .prepare(
         `INSERT INTO agents (
           id, name, description, runtime, model, workspace, skills, tools, permissions,
-          status, kind, recent_run_ids, updated_at
+          status, kind, updated_at
         ) VALUES (
           @id, @name, @description, @runtime, @model, @workspace, @skills, @tools, @permissions,
-          @status, @kind, @recentRunIds, @updatedAt
+          @status, @kind, @updatedAt
         ) ON CONFLICT(id) DO UPDATE SET
           name = excluded.name,
           description = excluded.description,
@@ -773,7 +768,6 @@ export class CapsuleRepositories {
           permissions = excluded.permissions,
           status = excluded.status,
           kind = excluded.kind,
-          recent_run_ids = excluded.recent_run_ids,
           updated_at = excluded.updated_at`,
       )
       .run({
@@ -783,7 +777,6 @@ export class CapsuleRepositories {
         skills: JSON.stringify(agent.skills),
         tools: JSON.stringify(agent.tools),
         permissions: JSON.stringify(agent.permissions),
-        recentRunIds: JSON.stringify(agent.recentRunIds),
         updatedAt: new Date().toISOString(),
       });
   }
@@ -792,14 +785,13 @@ export class CapsuleRepositories {
     const rows = this.db.sqlite
       .prepare(
         `SELECT id, name, description, runtime, model, workspace, skills, tools, permissions,
-                status, kind, recent_run_ids AS recentRunIds FROM agents ORDER BY name`,
+                status, kind FROM agents ORDER BY name`,
       )
       .all() as Array<
-      Omit<Agent, "skills" | "tools" | "permissions" | "recentRunIds"> & {
+      Omit<Agent, "skills" | "tools" | "permissions"> & {
         skills: string;
         tools: string;
         permissions: string;
-        recentRunIds: string;
       }
     >;
     return rows.map((row) => ({
@@ -807,7 +799,6 @@ export class CapsuleRepositories {
       skills: parseJson<string[]>(row.skills, []),
       tools: parseJson<string[]>(row.tools, []),
       permissions: parseJson(row.permissions, {}),
-      recentRunIds: parseJson<string[]>(row.recentRunIds, []),
     }));
   }
 
@@ -815,11 +806,11 @@ export class CapsuleRepositories {
     this.db.sqlite
       .prepare(
         `INSERT INTO skills (
-          id, name, version, description, source, status, requirements, permissions, validation,
-          pack_id, pack_name, content, installs, tags, author, url
+          id, name, version, description, source, status, requirements, permissions,
+          pack_name, content, installs, tags, author, url
         ) VALUES (
-          @id, @name, @version, @description, @source, @status, @requirements, @permissions, @validation,
-          @packId, @packName, @content, @installs, @tags, @author, @url
+          @id, @name, @version, @description, @source, @status, @requirements, @permissions,
+          @packName, @content, @installs, @tags, @author, @url
         ) ON CONFLICT(id) DO UPDATE SET
           name = excluded.name,
           version = excluded.version,
@@ -828,8 +819,6 @@ export class CapsuleRepositories {
           status = excluded.status,
           requirements = excluded.requirements,
           permissions = excluded.permissions,
-          validation = excluded.validation,
-          pack_id = excluded.pack_id,
           pack_name = excluded.pack_name,
           content = excluded.content,
           installs = excluded.installs,
@@ -844,8 +833,6 @@ export class CapsuleRepositories {
         version: skill.version ?? "",
         requirements: JSON.stringify(skill.requirements),
         permissions: JSON.stringify(skill.permissions),
-        validation: skill.validation ?? null,
-        packId: skill.packId ?? null,
         packName: skill.packName ?? null,
         content: skill.content ?? null,
         installs: skill.installs ?? null,
@@ -858,8 +845,8 @@ export class CapsuleRepositories {
   listSkills(): Skill[] {
     const rows = this.db.sqlite
       .prepare(
-        `SELECT id, name, version, description, source, status, requirements, permissions, validation,
-                pack_id AS packId, pack_name AS packName, content, installs, tags, author, url
+        `SELECT id, name, version, description, source, status, requirements, permissions,
+                pack_name AS packName, content, installs, tags, author, url
          FROM skills ORDER BY name`,
       )
       .all() as Array<
@@ -939,15 +926,7 @@ export class CapsuleRepositories {
   }
 
   getRun(id: string): Run | undefined {
-    const row = this.db.sqlite.prepare(
-      `SELECT id, session_id AS sessionId, project_id AS projectId, agent_id AS agentId,
-              skill_id AS skillId, contract_id AS contractId, status, prompt, result, error,
-              openclaw_run_id AS openclawRunId, checkpoint_ref AS checkpointRef, turn_mode AS turnMode,
-              working_directory AS workingDirectory, revision, verification,
-              created_at AS createdAt, updated_at AS updatedAt, completed_at AS completedAt
-       FROM runs WHERE id = ?`,
-    ).get(id) as (Omit<Run, "revision" | "verification"> & { revision: string | null; verification: string | null }) | undefined;
-    return row ? { ...row, turnMode: runTurnMode(row.turnMode), revision: row.revision ? JSON.parse(row.revision) : undefined, verification: row.verification ? JSON.parse(row.verification) : undefined } : undefined;
+    return this.selectRuns("WHERE id = ?", id)[0];
   }
 
   getRunProgress(id: string): Partial<Run> | undefined {
@@ -1176,10 +1155,6 @@ export class CapsuleRepositories {
     };
   }
 
-  insertPolicy(rule: PolicyRule): void {
-    this.upsertPolicy(rule);
-  }
-
   upsertPolicy(rule: PolicyRule): void {
     this.db.sqlite
       .prepare(
@@ -1240,16 +1215,10 @@ export class CapsuleRepositories {
   }
 
   listApprovals(status?: ApprovalRequest["status"]): ApprovalRequest[] {
-    const sql = status
-      ? `SELECT id, run_id AS runId, agent_id AS agentId, agent_name AS agentName, action, target,
+    const rows = this.db.sqlite.prepare(`SELECT id, run_id AS runId, agent_id AS agentId, agent_name AS agentName, action, target,
                 reason, status, created_at AS createdAt, resolved_at AS resolvedAt, details
-         FROM approvals WHERE status = ? ORDER BY created_at DESC`
-      : `SELECT id, run_id AS runId, agent_id AS agentId, agent_name AS agentName, action, target,
-                reason, status, created_at AS createdAt, resolved_at AS resolvedAt, details
-         FROM approvals ORDER BY created_at DESC`;
-    const rows = (status
-      ? this.db.sqlite.prepare(sql).all(status)
-      : this.db.sqlite.prepare(sql).all()) as Array<Omit<ApprovalRequest, "details"> & { details: string | null }>;
+         FROM approvals ${status ? "WHERE status = ?" : ""} ORDER BY created_at DESC`)
+      .all(...(status ? [status] : [])) as Array<Omit<ApprovalRequest, "details"> & { details: string | null }>;
     return rows.map(({ details, ...row }) => ({ ...row, ...(details ? { details: JSON.parse(details) as ApprovalRequest["details"] } : {}) }));
   }
 

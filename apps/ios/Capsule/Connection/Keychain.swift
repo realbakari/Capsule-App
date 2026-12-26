@@ -5,15 +5,18 @@ import Security
 nonisolated enum Keychain {
     private static let service = "dev.capsule.mobile.session"
 
-    static func save(_ token: String, account: String) throws {
-        let data = Data(token.utf8)
-        let query: [String: Any] = [
+    private static func entry(_ account: String) -> [String: Any] {
+        [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
         ]
-        SecItemDelete(query as CFDictionary)
-        var item = query
+    }
+
+    static func save(_ token: String, account: String) throws {
+        let data = Data(token.utf8)
+        var item = entry(account)
+        SecItemDelete(item as CFDictionary)
         item[kSecValueData as String] = data
         // Readable by a background refresh after the first unlock, and never
         // restored onto another device from a backup.
@@ -23,13 +26,9 @@ nonisolated enum Keychain {
     }
 
     static func read(account: String) -> String? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
+        var query = entry(account)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
         guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
               let data = result as? Data else { return nil }
@@ -37,12 +36,7 @@ nonisolated enum Keychain {
     }
 
     static func delete(account: String) {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-        ]
-        SecItemDelete(query as CFDictionary)
+        SecItemDelete(entry(account) as CFDictionary)
     }
 
     struct KeychainError: LocalizedError {

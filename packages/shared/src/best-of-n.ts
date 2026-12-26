@@ -1,5 +1,6 @@
-import { isHarnessId, type HarnessId, type HarnessPermissionProfile } from "./harness.js";
+import { HARNESS_PERMISSION_PROFILES, isHarnessId, type HarnessId, type HarnessPermissionProfile } from "./harness.js";
 import type { MessageAttachment, RunStatus, VerificationState } from "./types.js";
+import { boundedText as text } from "./values.js";
 
 /**
  * Best-of-N: one prompt, run on several agents at once, each in its own
@@ -129,12 +130,6 @@ export function candidateOrdinal<T extends { harnessId?: string; model?: string 
   return same.length > 1 ? same.indexOf(candidate) + 1 : undefined;
 }
 
-/* --- IPC boundary -------------------------------------------------------- */
-
-function text(value: unknown, max: number): string | undefined {
-  return typeof value === "string" && value.length <= max ? value : undefined;
-}
-
 /** Validate a start request that arrived over IPC. Attachments are checked again where the files are read. */
 export function readStartBestOfN(value: unknown): StartBestOfNInput | undefined {
   const input = value as Record<string, unknown> | null;
@@ -155,8 +150,7 @@ export function readStartBestOfN(value: unknown): StartBestOfNInput | undefined 
   const attachments = input.attachments === undefined ? [] : Array.isArray(input.attachments) ? input.attachments as MessageAttachment[] : undefined;
   if (!attachments) return undefined;
   if (!prompt.trim() && attachments.length === 0) return undefined;
-  const profile = input.permissionProfile;
-  const permissionProfile = profile === "strict" || profile === "approve-all" || profile === "default" ? profile : undefined;
-  if (profile !== undefined && !permissionProfile) return undefined;
+  const permissionProfile = HARNESS_PERMISSION_PROFILES.find((profile) => profile === input.permissionProfile);
+  if (input.permissionProfile !== undefined && !permissionProfile) return undefined;
   return { projectId, prompt, candidates, ...(attachments.length ? { attachments } : {}), ...(permissionProfile ? { permissionProfile } : {}) };
 }

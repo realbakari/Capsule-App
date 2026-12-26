@@ -1,27 +1,16 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { MockAgentRuntime } from "@capsule/openclaw";
 import { isThreadUnread, type StatusLineRender } from "@capsule/shared";
-import { CapsuleEngine } from "./engine.js";
 import { isInboxProject } from "./projectless.js";
-
-const cleanups: Array<() => Promise<void> | void> = [];
-afterEach(async () => {
-  vi.restoreAllMocks();
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
-});
+import { profileEngine, temp, write } from "./test-fixture.js";
 
 async function fixture(settings: object) {
-  const profile = mkdtempSync(path.join(tmpdir(), "capsule-automation-engine-"));
-  cleanups.push(() => rmSync(profile, { recursive: true, force: true }));
+  const profile = temp("capsule-automation-engine-");
   const configDir = path.join(profile, "home", ".capsule");
-  const write = (file: string, text: string) => { mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, text); };
   write(path.join(configDir, "settings.json"), JSON.stringify(settings));
-  const engine = new CapsuleEngine({ databasePath: path.join(profile, "state.sqlite"), userDataDir: profile, configDir, autoConnect: false });
-  for (const method of ["get", "set", "delete"] as const) vi.spyOn(engine.keychain, method).mockResolvedValue(undefined);
-  cleanups.push(() => engine.stop());
+  const engine = profileEngine(profile);
   await engine.start();
   const sent = vi.spyOn(MockAgentRuntime.prototype, "sendMessage");
   return { engine, configDir, write, sent, profile };

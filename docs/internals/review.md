@@ -89,7 +89,8 @@ request or past turn for the working tree.
   every changed file, with a folded **Files to commit** list to narrow it. A
   chosen list uses `commit --only`. `git add -A` is never run before a commit of
   staged files, because it would widen what the person chose.
-- **A failed commit keeps the message.** Messages are kept per folder in
+- **A failed commit keeps the message**, and puts back what was staged of the
+  chosen files, partly staged ones included. Messages are kept per folder in
   `capsule.commitMessages`, up to 40.
 - `commitPlan` reports unmerged files as conflicts and offers no commit.
 - Commit and remote commands each have 10 minutes, because hooks can run a whole
@@ -190,7 +191,8 @@ A worktree starts from a resolved commit. The default is `origin/HEAD`, then
   fails, the local copy is used and the interface says so.
 - `listWorktreeBases` is a read and never fetches.
 - `setSessionWorktreeBase` uses `reset --keep`. It is refused when the worktree
-  has changes or commits of its own.
+  has changes or commits of its own, or when the new base lacks the project's
+  subfolder. Submodules move to the commits the new base records.
 - Names from the renderer pass `parseGitRefName` at the IPC boundary. A branch
   checkout ends with `--`, so a name can never be read as a path.
 
@@ -327,6 +329,7 @@ desktop.
 - **Paths go over standard input**, not on the command line, which has a length
   limit.
 - Output that is parsed runs with `LC_ALL=C`. Hooks keep the person's language.
+  A clone changes only the language of messages, since its progress is parsed.
 - An error names the Git subcommand and never the full command line, which can
   hold a path or a URL.
 

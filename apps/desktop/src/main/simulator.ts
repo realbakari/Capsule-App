@@ -46,13 +46,24 @@ const FRAME_QUALITY = 72;
 const inFlight = new Map<string, Promise<SimulatorFrame>>();
 let bridge: SimulatorBridge | undefined;
 
-function touchBridge(): SimulatorBridge {
+/** One bridge: the agent tools share the panel's sessions. */
+export function touchBridge(): SimulatorBridge {
   bridge ??= new SimulatorBridge({
     projectDir: app.isPackaged ? path.join(process.resourcesPath, "simulator-bridge") : path.join(__dirname, "../../native/simulator-bridge"),
     cacheDir: path.join(app.getPath("userData"), "simulator-bridge"),
     log: (line) => console.log(line),
   });
   return bridge;
+}
+
+export async function touchReady(udid: string): Promise<{ width: number; height: number }> {
+  const touch = touchBridge();
+  const status = touch.status(udid);
+  if (status.state === "ready") return { width: status.width, height: status.height };
+  const availability = await touch.available();
+  if (!availability.available) throw new Error(availability.detail ?? "Touch input is unavailable on this Mac.");
+  touch.retry(udid);
+  return touch.ensure(udid);
 }
 
 export function stopSimulatorBridges(): void {
@@ -75,11 +86,6 @@ export function attachSimulator(threadId: unknown, udid: unknown): void {
 
 export function attachedSimulator(threadId: string): string | undefined {
   return attached.get(threadId);
-}
-
-/** The bridge, for the agent tools: they share the panel's sessions. */
-export function simulatorTouch(): SimulatorBridge {
-  return touchBridge();
 }
 
 export async function simulatorSettings(udid: unknown): Promise<SimulatorDeviceSettings> {
@@ -118,7 +124,6 @@ export async function simulatorInventory(): Promise<SimulatorInventory> {
   };
 }
 
-/** The user's own apps first: when typing, the foreground one is where the keyboard is. */
 const appCache = new Map<string, { at: number; apps: SimulatorApp[] }>();
 
 export async function simulatorApps(udid: unknown): Promise<SimulatorApp[]> {
@@ -128,11 +133,14 @@ export async function simulatorApps(udid: unknown): Promise<SimulatorApp[]> {
   return apps;
 }
 
+/** User apps, since the foreground one is where the keyboard is, then the system apps a person is likely to be typing into. */
+export const keyboardApps = (apps: readonly SimulatorApp[]): string[] =>
+  [...apps.filter((item) => item.type === "User").map((item) => item.bundleId), "com.apple.Preferences", "com.apple.mobilesafari", "com.apple.MobileSMS", "com.apple.mobilenotes"];
+
 async function typingCandidates(udid: string): Promise<string[]> {
   const cached = appCache.get(udid);
   const apps = cached && Date.now() - cached.at < 60_000 ? cached.apps : await simulatorApps(udid).catch(() => cached?.apps ?? []);
-  // User apps, then the system apps a person is likely to be typing into.
-  return [...apps.filter((item) => item.type === "User").map((item) => item.bundleId), "com.apple.Preferences", "com.apple.mobilesafari", "com.apple.MobileSMS", "com.apple.mobilenotes"].slice(0, 40);
+  return keyboardApps(apps).slice(0, 40);
 }
 
 /** Coalesce: a renderer asking twice while a capture runs gets the same frame. */
@@ -233,13 +241,7 @@ async function perform(id: string, action: SimulatorAction): Promise<SimulatorAc
     case "openUrl": return openUrl(id, action.url);
     case "launch": return launch(id, action.bundleId);
     case "terminate": return terminate(id, action.bundleId);
-    case "connect": {
-      const availability = await touch.available();
-      if (!availability.available) throw new Error(availability.detail ?? "Touch input is unavailable.");
-      touch.retry(id);
-      await touch.ensure(id);
-      return;
-    }
+    case "connect": await touchReady(id); return;
     case "tap": await touch.command(id, { type: "tap", x: point(action.x, "x"), y: point(action.y, "y") }); return;
     case "press": await touch.command(id, { type: "press", x: point(action.x, "x"), y: point(action.y, "y"), duration: seconds(action.durationMs, 800, 10_000) }); return;
     case "swipe":

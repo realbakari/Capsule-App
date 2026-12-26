@@ -5,9 +5,7 @@ import { PersistentTerminals } from "../features/terminal/TerminalDock";
 import { ProjectActionsControl } from "../features/shell/ProjectActionsControl";
 import { requestTerminalCommand } from "../lib/terminal-requests";
 import { rememberLastAction } from "../lib/project-actions";
-import { until } from "./control-harness";
-
-function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
+import { assert, until } from "./control-harness";
 
 const dev: ProjectAction = { id: "dev", name: "dev", command: "pnpm dev" };
 const test: ProjectAction = { id: "test", name: "test", command: "pnpm test" };

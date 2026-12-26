@@ -115,3 +115,8 @@ describe("detectUsageLimit", () => {
     expect(formatResetTime(new Date("2026-10-13T09:30:00"), now)).toMatch(/Tue/);
   });
 });
+
+it("does not take a limit of the work itself for the provider's allowance", () => {
+  for (const text of ["Context limit reached", "Context window limit exceeded", "Command time limit exceeded", "Memory limit exceeded", "The turn hit your context limit", "File size limit reached"]) expect(detectUsageLimit(text, now), text).toEqual({ limited: false });
+  for (const text of ["Limit reached", "5-hour limit reached", "Weekly limit exceeded", "You've reached your weekly limit", "Daily token limit exceeded"]) expect(detectUsageLimit(text, now).limited, text).toBe(true);
+});

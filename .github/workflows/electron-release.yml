@@ -49,8 +49,6 @@ jobs:
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
-        with:
-          version: 10.33.0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -59,23 +57,18 @@ jobs:
           cache: pnpm
 
       - name: Install dependencies
-        run: pnpm install
+        run: pnpm install --frozen-lockfile
 
       - name: Check for signing credentials
-        id: creds
         env:
           CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
         run: |
-          if [ -n "$CSC_LINK" ]; then
-            echo 'signed=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'signed=false' >> "$GITHUB_OUTPUT"
+          if [ -z "$CSC_LINK" ]; then
             echo '::error::MAC_CSC_LINK is required. Public update feeds must not distribute unsigned builds.'
             exit 1
           fi
 
       - name: Validate notarization credentials
-        if: steps.creds.outputs.signed == 'true'
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
@@ -95,7 +88,6 @@ jobs:
           echo 'Notarization credentials accepted by Apple.'
 
       - name: Package macOS app (signed and notarized)
-        if: steps.creds.outputs.signed == 'true'
         env:
           CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
@@ -105,7 +97,6 @@ jobs:
         run: pnpm package:mac
 
       - name: Verify signature and notarization
-        if: steps.creds.outputs.signed == 'true'
         run: |
           for APP in apps/desktop/release/mac*/*.app; do
             echo "Verifying $APP"
@@ -136,8 +127,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
-        with:
-          version: 10.33.0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -172,8 +161,6 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-
       - name: Download build artifacts
         uses: actions/download-artifact@v4
         with:
@@ -203,5 +190,3 @@ jobs:
             artifacts/**/*.blockmap
             artifacts/**/latest*.yml
             artifacts/SHA256SUMS.txt
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

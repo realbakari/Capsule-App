@@ -38,7 +38,7 @@ export function indexGitMarks(files: readonly GitChange[] = [], prefix = "") {
   for (const change of files) {
     const name = change.path;
     if (!name.startsWith(prefix)) continue;
-    const mark = change.code?.trim().charAt(0) ?? "";
+    const mark = change.code.trim().charAt(0);
     const path = name.slice(prefix.length);
     const parts = path.split("/");
     if (!file.has(path)) file.set(path, mark);
@@ -99,7 +99,7 @@ function walkTree(event: KeyboardEvent<HTMLDivElement>, onToggleFolder: (path: s
       break;
     case "ArrowLeft": {
       if (folder && open) { onToggleFolder(path); break; }
-      const parent = path.slice(0, path.lastIndexOf("/"));
+      const parent = path.slice(0, Math.max(0, path.lastIndexOf("/")));
       target = parent ? rows.find((candidate) => candidate.dataset.path === parent) : undefined;
       break;
     }

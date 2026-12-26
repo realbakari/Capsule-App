@@ -155,7 +155,7 @@ describe("placeActionMenu", () => {
       viewportHeight: 220,
       pointerX: 40,
       pointerY: 40,
-      anchor: { left: 20, top: 40, right: 44, bottom: 56, width: 24, height: 16 },
+      anchor: { left: 20, top: 40, right: 44, bottom: 56 },
     });
     expect(placed.top).toBeLessThan(56);
     expect(placed.left + 200).toBeLessThanOrEqual(1280 - 8);
@@ -186,8 +186,8 @@ describe("placeActionMenu", () => {
 it("closes for a scroll that moves its trigger, not for one elsewhere", () => {
   const transcript = { left: 264, right: 1000, top: 52, bottom: 700 };
   const anchor = { left: 200, right: 220, top: 100, bottom: 120 };
-  expect(scrollMovesAnchor(transcript, { x: 210, y: 130 }, anchor as never)).toBe(false);
-  expect(scrollMovesAnchor({ left: 0, right: 264, top: 52, bottom: 700 }, { x: 210, y: 130 }, anchor as never)).toBe(true);
+  expect(scrollMovesAnchor(transcript, { x: 210, y: 130 }, anchor)).toBe(false);
+  expect(scrollMovesAnchor({ left: 0, right: 264, top: 52, bottom: 700 }, { x: 210, y: 130 }, anchor)).toBe(true);
   expect(scrollMovesAnchor(transcript, { x: 400, y: 300 })).toBe(true);
   expect(scrollMovesAnchor(undefined, { x: 0, y: 0 })).toBe(true);
 });

@@ -6,6 +6,7 @@ import { readPreviewFile } from "./preview.js";
 import { assertPathContained, resolveProjectPath } from "./contained-path.js";
 import { readBoundedFileSync } from "./bounded-read.js";
 
+export { isPathContained } from "./contained-path.js";
 export { readBoundedFile, readBoundedFileSync, readFileStart, FileTooLargeError } from "./bounded-read.js";
 export { previewCheckpoint } from "./checkpoint-preview.js";
 export { applyHunk, checkHunks, readScopedDiff } from "./git-hunks.js";
@@ -15,7 +16,6 @@ export type { FileEntry };
 export { changeGitOperation, operationName } from "./git-operation.js";
 export { cancelGit, cancellableGit, inRepository, pastCancelling, repositoryRoot } from "./git-process.js";
 export {
-  clearFetchState,
   commitsSince,
   readRemoteBranches,
   pullRequestTemplate,
@@ -31,11 +31,9 @@ export {
   cloneRepository,
   cloneRepositoryArgs,
   repositoryNameFromUrl,
-  type CloneRepositoryResult,
 } from "./clone.js";
 export {
   attachmentPromptBlock,
-  MAX_MESSAGE_ATTACHMENT_BYTES,
   MAX_MESSAGE_ATTACHMENTS,
   validateMessageAttachments,
 } from "./attachments.js";
@@ -53,29 +51,21 @@ export {
 export {
   clearGhCache,
   createPullRequest,
-  createPullRequestArgs,
   enrichGitStatus,
-  ghAvailable,
-  parseLabels,
   setPullRequestListener,
   lastCommitSubject,
   listPullRequests,
   listIssues,
-  parseIssueList,
-  parsePullRequestDetail,
   readPullRequestDetail,
   readCommitDiff,
   mergePullRequest,
-  mergePullRequestArgs,
   changePullRequest,
   mergePullRequestStack,
   rebasePullRequestStack,
   pullRequestBody,
-  parsePullRequestList,
   pollPullRequest,
   pollPullRequestList,
   pullRequestListFailure,
-  viewPullRequest,
   submitPullRequestReview,
   fetchPullRequest,
 } from "./github.js";
@@ -85,10 +75,8 @@ export {
   deleteCheckpointRef,
   threadSnapshotRef,
   readWorktreeRevision,
-  checkpointNumstat,
   checkpointRef,
   deleteCheckpoints,
-  diffCheckpoints,
   hasCheckpoint,
   isGitRepository,
   restoreCheckpoint,
@@ -104,29 +92,15 @@ export {
   readWorktreeChangeCount,
   undoWorktreeApply,
 } from "./apply-to-local.js";
-export { detectSourceControlTools, type ToolStatus } from "./tooling.js";
-export {
-  listListeningPorts,
-  listLocalServers,
-  parseLsofPorts,
-  parsePageTitle,
-  probeLocalServer,
-  type ListeningPort,
-} from "./ports.js";
-export {
-  readAgentProcesses,
-  readProcessTable,
-  selectAgentPids,
-  type AgentProcess,
-  type ProcessRow,
-} from "./process-tree.js";
+export { detectSourceControlTools } from "./tooling.js";
+export { listLocalServers } from "./ports.js";
+export { readAgentProcesses } from "./process-tree.js";
 export { readProjectFile } from "./project-file.js";
-export { createWorktree, listWorktreeBases, rebaseFreshWorktree, removeWorktree, restoreWorktree, setAsideWorktree, type WorktreeResult } from "./worktrees.js";
+export { createWorktree, listWorktreeBases, rebaseFreshWorktree, removeWorktree, restoreWorktree, setAsideWorktree } from "./worktrees.js";
 export { readRemovalState, type MoveToTrash } from "./worktree-removal.js";
-export { restorePausedWorktree, savePausedWorktree, type PausedWorktree, type ResumeOutcome } from "./pause-snapshot.js";
+export { restorePausedWorktree, savePausedWorktree } from "./pause-snapshot.js";
 export { availableBranchName, checkoutPullRequestLocally, forkPushNote } from "./pull-request-checkout.js";
 export {
-  isSupportedProjectIcon,
   readProjectIconDataUrl,
   resolveProjectIconPath,
 } from "./project-icons.js";
@@ -223,4 +197,3 @@ export {
   type RankedFile,
 } from "./file-index.js";
 export { writeFileAtomic } from "./atomic-write.js";
-export { avatarsFor, clearAvatarCache } from "./avatars.js";

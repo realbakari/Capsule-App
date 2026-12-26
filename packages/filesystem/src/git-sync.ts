@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { GitPullMode } from "@capsule/shared";
 import { FOLDER_WRITE_TIMEOUT, WITHOUT_HOOKS, git, gitWaiting, inRepository, pastCancelling } from "./git-process.js";
+import { readGitOperation } from "./git-operation.js";
 import { remoteCommandFailure } from "./remote-errors.js";
 
 /** How the current branch relates to its remote, read from local refs and config only. */
@@ -146,7 +147,7 @@ export interface PushResult { ok: boolean; detail: string; }
 
 export async function pushCurrentBranch(
   cwd: string,
-  options: { forceWithLease: boolean; timeout?: number; },
+  options: { forceWithLease: boolean; },
 ): Promise<PushResult> {
   return inRepository(cwd, async () => {
     const { branch, tracking } = await currentTracking(cwd);
@@ -161,7 +162,7 @@ export async function pushCurrentBranch(
     const args = fork
       ? ["push", ...(options.forceWithLease && seen ? [`--force-with-lease=refs/heads/${fork.branch}:${seen}`] : []), fork.url, `HEAD:refs/heads/${fork.branch}`]
       : ["push", ...(options.forceWithLease ? ["--force-with-lease", "--force-if-includes"] : []), ...(publish ? ["-u"] : []), tracking.pushRemote, "HEAD"];
-    const result = await gitWaiting(cwd, args, { timeout: options.timeout ?? REMOTE_TIMEOUT });
+    const result = await gitWaiting(cwd, args, { timeout: REMOTE_TIMEOUT });
     if (result.cancelled) return { ok: false, detail: "Push cancelled. Your commits are still here." };
     if (result.ok && fork) {
       await git(cwd, [...WITHOUT_HOOKS, "update-ref", fork.ref, "HEAD"]);
@@ -177,7 +178,6 @@ export async function pushCurrentBranch(
 export async function pullCurrentBranch(
   cwd: string,
   mode: GitPullMode,
-  options: { timeout?: number; } = {},
 ): Promise<{ ok: boolean; detail: string; diverged?: boolean; }> {
   return inRepository(cwd, async () => {
     const { branch, tracking } = await currentTracking(cwd);
@@ -186,13 +186,14 @@ export async function pullCurrentBranch(
     const { fork } = tracking;
     const upstream = fork?.ref ?? `refs/remotes/${tracking.upstream}`;
     // Fetching waits on the remote and can be stopped. Moving the branch rewrites files, so once that starts it finishes.
-    const fetched = await gitWaiting(cwd, ["fetch", fork?.url ?? remoteOf(tracking.upstream, branch), `+refs/heads/${fork?.branch ?? branch}:${upstream}`], { timeout: options.timeout ?? REMOTE_TIMEOUT });
+    const fetched = await gitWaiting(cwd, ["fetch", fork?.url ?? remoteOf(tracking.upstream, branch), `+refs/heads/${fork?.branch ?? branch}:${upstream}`], { timeout: REMOTE_TIMEOUT });
     if (fetched.cancelled || (fetched.ok && pastCancelling())) return { ok: false, detail: "Pull cancelled. Nothing changed." };
     if (!fetched.ok) return { ok: false, detail: remoteCommandFailure(`${fetched.stderr}\n${fetched.stdout}`, "Pull failed. Check the remote branch and your Git setup.") };
     const result = await git(cwd, mode === "rebase" ? ["rebase", "--fork-point", "--no-autostash", upstream] : ["merge", "--ff-only", upstream], process.env, FOLDER_WRITE_TIMEOUT);
     if (result.ok) return { ok: true, detail: mode === "rebase" ? `Rebased onto ${tracking.upstream}.` : `Pulled from ${tracking.upstream}.` };
     const output = `${result.stderr}\n${result.stdout}`;
-    if (mode === "rebase" && await rebaseInProgress(cwd)) {
+    const stopped = mode === "rebase" ? (await readGitOperation(cwd))?.kind : undefined;
+    if (stopped === "rebase" || stopped === "am") {
       // A half-finished rebase would leave the folder in a state no button here can finish.
       await git(cwd, ["rebase", "--abort"]);
       return { ok: false, detail: `Rebasing onto ${tracking.upstream} stopped on a conflict, so nothing changed. Resolve it in the terminal with git pull --rebase.` };
@@ -206,17 +207,11 @@ export async function pullCurrentBranch(
   });
 }
 
-async function rebaseInProgress(cwd: string): Promise<boolean> {
-  const located = await git(cwd, ["rev-parse", "--git-path", "rebase-merge", "--git-path", "rebase-apply"]);
-  if (!located.ok) return false;
-  return located.stdout.split(/\r?\n/).filter(Boolean).some((entry) => fs.existsSync(path.resolve(cwd, entry.trim())));
-}
-
 const FETCH_FRESH_MS = 2 * 60_000;
 const FETCH_BACKOFF_MS = 10 * 60_000;
 const fetches = new Map<string, { at: number; ok: boolean; pending?: Promise<boolean>; }>();
 
-/** Forgets fetch history, for tests and a Doctor run. */
+/** Forgets fetch history, for tests. */
 export function clearFetchState(): void {
   fetches.clear();
 }
@@ -242,7 +237,7 @@ async function quietRemoteEnv(cwd: string): Promise<NodeJS.ProcessEnv> {
  * because it writes only remote-tracking refs, and `--no-write-fetch-head`
  * keeps it from racing a pull for FETCH_HEAD.
  */
-export async function fetchRemote(cwd: string, options: { force?: boolean; timeout?: number; now?: number; } = {}): Promise<boolean> {
+export async function fetchRemote(cwd: string, options: { now?: number; } = {}): Promise<boolean> {
   const { branch, tracking } = await currentTracking(cwd);
   const { fork } = tracking;
   const remote = fork ? fork.url : tracking.upstream && branch ? remoteOf(tracking.upstream, branch) : tracking.pushRemote;
@@ -252,9 +247,9 @@ export async function fetchRemote(cwd: string, options: { force?: boolean; timeo
   const now = options.now ?? Date.now();
   const last = fetches.get(key);
   if (last?.pending) return last.pending;
-  if (!options.force && last && now - last.at < (last.ok ? FETCH_FRESH_MS : FETCH_BACKOFF_MS)) return false;
+  if (last && now - last.at < (last.ok ? FETCH_FRESH_MS : FETCH_BACKOFF_MS)) return false;
   const pending = (async () => {
-    const result = await git(cwd, ["fetch", "--quiet", "--no-tags", "--no-auto-gc", "--no-write-fetch-head", "--", remote, ...(fork ? [`+refs/heads/${fork.branch}:${fork.ref}`] : [])], await quietRemoteEnv(cwd), options.timeout ?? FETCH_TIMEOUT);
+    const result = await git(cwd, ["fetch", "--quiet", "--no-tags", "--no-auto-gc", "--no-write-fetch-head", "--", remote, ...(fork ? [`+refs/heads/${fork.branch}:${fork.ref}`] : [])], await quietRemoteEnv(cwd), FETCH_TIMEOUT);
     fetches.set(key, { at: now, ok: result.ok });
     return result.ok;
   })();
@@ -292,7 +287,6 @@ export function hookFailure(output: string, hook: string | undefined, work: "com
   return tail ? `${who} stopped the ${work}. Its output:\n${tail}` : `${who} stopped the ${work} without printing why.`;
 }
 
-/** Subjects and bodies of the commits on HEAD that `base` lacks, oldest first. */
 /** The latest subjects on this branch, to write the next one like them. */
 export async function recentSubjects(cwd: string, count = 12): Promise<string[]> {
   const result = await git(cwd, ["log", `--max-count=${count}`, "--no-merges", "--format=%s"]);
@@ -310,6 +304,7 @@ export async function pullRequestTemplate(cwd: string): Promise<string | undefin
   return undefined;
 }
 
+/** Subjects and bodies of the commits on HEAD that `base` lacks, oldest first. */
 export async function commitsSince(cwd: string, base: string): Promise<Array<{ subject: string; body: string; }>> {
   const result = await git(cwd, ["log", "--reverse", "--format=%s%x00%b%x1e", `${base}..HEAD`, "--"]);
   if (!result.ok) return [];

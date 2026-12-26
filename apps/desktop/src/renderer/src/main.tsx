@@ -44,11 +44,6 @@ window.addEventListener("unhandledrejection", (event) => {
 });
 
 /*
- * On the web URL there is no preload bridge. Rather than showing an error or a
- * brochure, install a read-only demo bridge and render the real application
- * over it, with the landing card on top.
- */
-/*
  * Four ways in. The desktop window has a preload bridge; a browser on the
  * computer's own page gets one over a socket once paired; so does the web app,
  * after the person presses Connect; the public web URL gets the read-only
@@ -66,8 +61,6 @@ const remoteToken = !ownPage || shareToken ? undefined : await resolveRemoteToke
   return undefined;
 });
 const isShowcase = !isDesktop && !hosted && !remoteToken && !shareToken && new URLSearchParams(window.location.search).get("showcase") === "1";
-// The website is dark, like the app it shows: its ground, overscroll and first paint included.
-if (!isDesktop && !hosted && !remoteToken && !shareToken && !isShowcase && !pairingError) applyStoredTheme("dark");
 if (!isDesktop && !hosted) {
   window.capsule = shareToken ? createRemoteBridge(shareToken, { share: true })
     : remoteToken ? createRemoteBridge(remoteToken) : createDemoBridge();
@@ -97,12 +90,3 @@ createRoot(root).render(
         : isDesktop || remoteToken || shareToken ? <ViewErrorBoundary label="Workspace"><App /></ViewErrorBoundary> : <WebRoot />}
   </React.StrictMode>,
 );
-
-/*
- * The main process keeps the window hidden until the app says it is ready,
- * which App does once the first load has landed. On the web there is no
- * window to reveal.
- */
-if (!isDesktop) {
-  // Nothing to signal: the browser is already showing the page.
-}

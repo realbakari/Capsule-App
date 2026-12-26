@@ -1,11 +1,11 @@
-import { useState } from "react";
 import type { ConfigSourceReport, CustomizationRunRecord, SourceState } from "@capsule/shared";
-import { PENDING_KIND_LABELS, asSentence, shortConfigPath, sourceFileTarget, sourcesByPrecedence } from "../../lib/config-view";
-import { formatUserError } from "../../lib/errors";
+import { asSentence, shortConfigPath, sourceFileTarget, sourcesByPrecedence } from "../../lib/config-view";
 import { useWorkspace } from "../../lib/workspace";
 import { RefreshIcon } from "../shell/icons";
 import { SettingRow } from "../settings/controls";
 import { HooksList } from "./HooksList";
+import { TrustItems } from "./TrustNotice";
+import { useFailure } from "./use-failure";
 import { isUnifiedDiff } from "../../lib/run-output";
 import { DiffView } from "../shell/DiffView";
 import { MessageBody } from "../conversation/MessageBody";
@@ -40,15 +40,10 @@ const RUN_KINDS: Record<CustomizationRunRecord["kind"], string> = {
  */
 export function CustomizationDoctor() {
   const { api, config, configDiagnostics: diagnostics } = useWorkspace();
-  const [error, setError] = useState<string>();
+  const [error, run] = useFailure();
   const canWrite = api.isDesktop === true;
   const projectId = config?.project?.projectId;
   const home = window.capsule?.homeDir;
-
-  function run(action: () => Promise<unknown>) {
-    setError(undefined);
-    void action().catch((caught: unknown) => setError(formatUserError(caught)));
-  }
 
   function openSource(source: Pick<ConfigSourceReport, "kind" | "scope" | "path">) {
     const target = sourceFileTarget(source, projectId);
@@ -158,15 +153,7 @@ export function CustomizationDoctor() {
           ) : (
             <div className="doctor-trust is-pending">
               <span>This project's files want to run {trust.pending.length === 1 ? "one thing" : `${trust.pending.length} things`}. Nothing runs until you trust the folder.</span>
-              <ul className="trust-items">
-                {trust.pending.map((item, index) => (
-                  <li key={`${item.kind}:${item.detail}:${index}`}>
-                    <span className="trust-kind">{PENDING_KIND_LABELS[item.kind]}</span>
-                    <code className="trust-detail">{item.detail}</code>
-                    <span className="trust-file" title={item.path}>{shortConfigPath(item.path, home)}</span>
-                  </li>
-                ))}
-              </ul>
+              <TrustItems items={trust.pending} />
               {canWrite && <button type="button" className="chip" onClick={() => run(() => api.configTrust(projectId, true))}>Trust this project</button>}
             </div>
           )}

@@ -58,7 +58,8 @@
   color: var(--text-muted);
 }
 .first-run-hint.first-run-note { margin: 1rem 0; }
-.first-run-agents {
+.first-run-agents,
+.first-run-suggestions ul {
   display: grid;
   margin: 0;
   padding: 0;
@@ -75,7 +76,8 @@
   min-height: 3.25rem;
   padding: 0.6rem 0.75rem;
 }
-.first-run-agent + .first-run-agent { border-top: 1px solid var(--border-color); }
+.first-run-agent + .first-run-agent,
+.first-run-suggestions li + li { border-top: 1px solid var(--border-color); }
 /* An agent with no mark falls back to initials; give them the icons' 22px box so every name starts on one line. */
 .first-run-agent > .agent-glyph { width: 1.375rem; height: 1.375rem; margin-top: 0; }
 .first-run-folder {
@@ -130,11 +132,8 @@
 }
 .first-run-ready svg { color: var(--green); }
 .first-run-recheck { justify-self: start; display: inline-flex; align-items: center; gap: 0.35rem; }
-.first-run-recheck svg.spinning { animation: first-run-spin 0.9s linear infinite; }
-@keyframes first-run-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) {
-  .first-run-recheck svg.spinning { animation: none; }
-}
+.first-run-recheck svg.spinning { animation: icon-spin 0.9s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .first-run-recheck svg.spinning { animation: none; } }
 .first-run-choices {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
@@ -153,7 +152,8 @@
   cursor: pointer;
   transition: background 120ms ease, border-color 120ms ease;
 }
-.first-run-choice:hover {
+.first-run-choice:disabled { opacity: var(--disabled-opacity); cursor: default; }
+.first-run-choice:not(:disabled):hover {
   background: color-mix(in srgb, var(--text) 6%, transparent);
   border-color: var(--border-strong);
 }
@@ -266,16 +266,6 @@ select.first-run-start-in { justify-self: start; min-width: 0; max-width: 100%; 
   gap: 0.5rem;
   margin-bottom: 0.75rem;
 }
-.first-run-suggestions ul {
-  display: grid;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-}
-.first-run-suggestions li + li { border-top: 1px solid var(--border-color); }
 .first-run-suggestion {
   display: flex;
   align-items: center;

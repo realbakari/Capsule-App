@@ -56,14 +56,14 @@ export function SideChatWatch() {
   // Opening the panel answers what the note was about.
   useEffect(() => {
     if (showing) dismissKey(`side-chat:${parentId}`);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the note's own changes are not a reason to look again
+    // The note's own changes are not a reason to look again.
   }, [showing, parentId]);
 
   const waiting = requestsFor(approvals, state.runs, state.side?.id)[0]?.id;
   useEffect(() => {
     if (!waiting || showing) return;
     show({ key: `side-chat:${parentId}`, tone: "info", title: "The side chat needs an answer", timeoutMs: 0, action: { label: "Open", run: () => openInspector("side") } });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- announced once per request
+    // Announced once per request.
   }, [waiting, showing]);
 
   const working = workingRun(state)?.id;
@@ -75,7 +75,7 @@ export function SideChatWatch() {
     if (!run || showing || run.status === "cancelled") return;
     show({ key: `side-chat:${parentId}`, tone: run.status === "completed" ? "info" : "error", title: run.status === "completed" ? "Answered in the side chat" : "The side chat could not answer",
       action: { label: "Open", run: () => openInspector("side") } });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- a turn's end is one event
+    // A turn's end is one event.
   }, [working, parentId]);
   return null;
 }

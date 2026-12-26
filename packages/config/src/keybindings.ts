@@ -11,9 +11,7 @@ import {
   type KeybindingEdit,
   type KeybindingEntry,
 } from "@capsule/shared";
-import type { JsoncFile } from "./jsonc.js";
-
-const FORMAT = { insertSpaces: true, tabSize: 2, eol: "\n" } as const;
+import { FORMAT, type JsoncFile } from "./jsonc.js";
 
 /** keybindings.json's entries, and each entry that cannot do what it says. */
 export function readKeybindings(file: JsoncFile, path: string, commands?: readonly string[], profiles?: readonly string[]): { entries: KeybindingEntry[]; problems: ConfigProblem[] } {

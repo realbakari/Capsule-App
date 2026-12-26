@@ -73,12 +73,13 @@ export function ReviewFileFinder({ files, isViewed, onSelect, onClose }: {
         const { file, key } = files[index]!;
         const slash = file.path.lastIndexOf("/");
         const folder = file.path.slice(0, slash + 1);
-        const path = file.oldPath ? `${file.oldPath} → ${file.path}` : file.path;
+        const moved = file.oldPath !== file.path ? file.oldPath : undefined;
+        const path = moved ? `${moved} → ${file.path}` : file.path;
         return <button type="button" key={key} title={path} className="review-finder-item" onClick={() => onSelect(index)}>
           <FileTypeIcon name={file.path} />
           <span className="review-finder-path">
             <span className="truncate">{file.path.slice(slash + 1)}</span>
-            {folder || file.oldPath ? <span className="truncate">{file.oldPath ? `${file.oldPath} → ` : ""}{folder || "./"}</span> : null}
+            {folder || moved ? <span className="truncate">{moved ? `${moved} → ` : ""}{folder || "./"}</span> : null}
           </span>
           {isViewed(file) ? <span className="review-finder-viewed"><CheckIcon size={14} /><span className="sr-only">Viewed</span></span> : null}
           <span className="review-diff-stat">{file.binary ? "Binary" : <>

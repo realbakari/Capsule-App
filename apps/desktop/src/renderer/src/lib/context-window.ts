@@ -1,10 +1,7 @@
 /**
- * Context-window usage, read from the activity Capsule already receives.
- *
- * ACP status frames carry lines like "usage updated: 87690/200000". Those were
- * classified as activity and shown as raw text, which is both unreadable and a
- * waste: it is exactly the pair a context meter needs, and the alternative —
- * asking the harness for it — does not exist over this transport.
+ * Context-window usage, read from the activity Capsule already receives:
+ * structured `usage.context` events, or a text line in an ACP status frame
+ * like "usage updated: 87690/200000".
  */
 
 import { readReportedContextUsage, type RunEvent } from "@capsule/shared";
@@ -49,23 +46,10 @@ export function parseContextUsage(text: string | undefined): ContextUsage | unde
   return { used, limit, fraction: Math.min(1, Math.max(0, used / limit)) };
 }
 
-/**
- * The most recent reading in a list of activity lines.
- *
- * Frames arrive in order and the last one is current, so this scans backwards
- * and stops at the first hit rather than parsing every line.
- */
-export function latestContextUsage(lines: ReadonlyArray<string | undefined>): ContextUsage | undefined {
-  for (let index = lines.length - 1; index >= 0; index -= 1) {
-    const usage = parseContextUsage(lines[index]);
-    if (usage) return usage;
-  }
-  return undefined;
-}
-
 /** Compact "24k / 200k" for the meter's label. */
 export function formatTokens(value: number): string {
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
+  // From here thousands would round up to "1000k".
+  if (value >= 999_500) return `${(value / 1_000_000).toFixed(1)}M`;
   if (value >= 1_000) return `${Math.round(value / 1_000)}k`;
   return String(value);
 }

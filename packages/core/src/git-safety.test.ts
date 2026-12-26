@@ -125,7 +125,7 @@ describe("a worktree conversation in a project subfolder", () => {
     writeFileSync(path.join(session.workingDirectory!, "../../README.md"), "outside the project\n");
     const applied = await engine.applyWorktreeToLocal(session.id);
     expect(applied).toMatchObject({ applied: true });
-    expect(applied.files.map((file) => typeof file === "string" ? file : (file as { path: string }).path).sort()).toEqual(["README.md", "apps/web/index.ts"]);
+    expect([...applied.files].sort()).toEqual(["README.md", "apps/web/index.ts"]);
     expect(readFileSync(path.join(work, "apps/web/index.ts"), "utf8")).toBe("export const a = 1\n");
     const { lastApply } = await engine.worktreeApplyStatus(session.id);
     expect(await engine.undoApplyToLocal(session.id, lastApply!.undoRef)).toMatchObject({ ok: true });

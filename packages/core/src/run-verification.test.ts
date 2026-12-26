@@ -14,7 +14,7 @@ async function fixture() {
   writeFileSync(path.join(cwd, "source.txt"), "before\n");
   const revision = await readWorktreeRevision(cwd);
   const run: Run = { id: "run", sessionId: "thread", projectId: "project", agentId: "general", status: "completed", prompt: "change", workingDirectory: cwd, revision, createdAt: "2026-09-04T00:00:00Z", updatedAt: "2026-09-04T00:00:00Z" };
-  return { cwd, run, contract: buildContract({ mode: "code", prompt: "change", runId: run.id }), assertIdle: vi.fn(), started: vi.fn() };
+  return { cwd, run, contract: buildContract({ mode: "code", runId: run.id }), assertIdle: vi.fn(), started: vi.fn() };
 }
 
 describe("local verification receipts", () => {

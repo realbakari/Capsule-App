@@ -176,7 +176,7 @@ or force-push, even if another hook would allow it.
 #!/bin/sh
 # Ask before recursive deletes and force pushes. Allows nothing by itself.
 request=$(cat | tr -d '\n')
-if printf '%s' "$request" | grep -Eq '"command":"[^"]*(rm +-[A-Za-z]*(rf|fr)|git +push[^"]* (--force|-f)( |"))'; then
+if printf '%s' "$request" | grep -Eq '"command":"[^"]*(rm +(-[A-Za-z]+ +)*(-[A-Za-z]*[rR]|--recursive)|git +push[^"]* (--force|-f)( |"))'; then
   echo '{"decision": "ask", "reason": "This deletes recursively or force-pushes. Check it before it runs."}'
 fi
 exit 0

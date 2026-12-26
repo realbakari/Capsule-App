@@ -23,7 +23,7 @@ export interface JsoncEdit {
 }
 
 const MAX_BYTES = 1024 * 1024;
-const FORMAT = { insertSpaces: true, tabSize: 2, eol: "\n" } as const;
+export const FORMAT = { insertSpaces: true, tabSize: 2, eol: "\n" } as const;
 
 export function readJsonc(file: string): JsoncFile {
   let text: string;

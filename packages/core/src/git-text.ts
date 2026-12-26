@@ -1,4 +1,4 @@
-import { hideSecrets, GIT_TEXT_NOTES_LIMIT, PULL_REQUEST_BODY_LIMIT, PULL_REQUEST_TITLE_LIMIT } from "@capsule/shared";
+import { decodeGitPath, hideSecrets, GIT_TEXT_NOTES_LIMIT, PULL_REQUEST_BODY_LIMIT, PULL_REQUEST_TITLE_LIMIT } from "@capsule/shared";
 
 /*
  * What an agent is told before it writes a commit message or a pull request
@@ -21,10 +21,16 @@ function splitPatch(patch: string): FilePatch[] {
     const lines = text.split("\n");
     const hunks = lines.findIndex((line) => line.startsWith("@@"));
     const head = hunks < 0 ? lines : lines.slice(0, hunks);
-    const named = (prefix: string) => head.find((line) => line.startsWith(prefix))?.slice(prefix.length).replace(/\t$/, "");
-    const next = named("+++ b/") ?? named("rename to ");
-    const previous = named("--- a/") ?? named("rename from ");
-    const path = next ?? previous ?? lines[0]!.replace(/^diff --git a\/.* b\//, "");
+    const named = (field: string, folder = "") => {
+      const line = head.find((item) => item.startsWith(field));
+      const name = line && decodeGitPath(line.slice(field.length).replace(/\t$/, ""));
+      return name?.startsWith(folder) ? name.slice(folder.length) : undefined;
+    };
+    const next = named("+++ ", "b/") ?? named("rename to ");
+    const previous = named("--- ", "a/") ?? named("rename from ");
+    // Git quotes a name with an accent or another special character in it.
+    const quoted = / ("(?:\\.|[^"\\])*")$/.exec(lines[0]!)?.[1];
+    const path = next ?? previous ?? (quoted ? decodeGitPath(quoted).replace(/^b\//, "") : lines[0]!.replace(/^diff --git "?a\/.* b\//, ""));
     const body = hunks < 0 ? [] : lines.slice(hunks);
     return { path, ...(previous && previous !== path ? { oldPath: previous } : {}), text,
       added: body.filter((line) => line.startsWith("+")).length, removed: body.filter((line) => line.startsWith("-")).length };
@@ -43,9 +49,10 @@ export function patchFor(patch: string, paths: readonly string[]): string {
  */
 export function describePatch(patch: string, omitted: readonly string[] = [], budget = PATCH_BUDGET): string {
   const files = splitPatch(patch);
-  const list = [...files.map((file) => `${file.oldPath ? `${file.oldPath} -> ` : ""}${file.path} +${file.added} -${file.removed}${PRIVATE_FILE.test(file.path) ? " (contents left out: private)" : GENERATED_FILE.test(file.path) ? " (contents left out: generated)" : ""}`),
+  const either = (file: FilePatch, kind: RegExp) => kind.test(file.path) || kind.test(file.oldPath ?? "");
+  const list = [...files.map((file) => `${file.oldPath ? `${file.oldPath} -> ` : ""}${file.path} +${file.added} -${file.removed}${either(file, PRIVATE_FILE) ? " (contents left out: private)" : either(file, GENERATED_FILE) ? " (contents left out: generated)" : ""}`),
     ...omitted.map((name) => `${name} (contents left out: large)`)];
-  const shown = files.filter((file) => ![file.path, file.oldPath ?? ""].some((name) => PRIVATE_FILE.test(name) || GENERATED_FILE.test(name)))
+  const shown = files.filter((file) => !either(file, PRIVATE_FILE) && !either(file, GENERATED_FILE))
     .map((file) => hideSecrets(file.text));
   let left = budget;
   // Smallest first: whatever a small file does not use goes to the larger ones.

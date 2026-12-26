@@ -1,48 +1,15 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { ConfigService } from "./service.js";
-import { createTrustStore } from "./trust.js";
-
-const cleanups: Array<() => void> = [];
-afterEach(() => {
-  for (const cleanup of cleanups.splice(0)) cleanup();
-});
+import { describe, expect, it, vi } from "vitest";
+import type { ConfigService } from "./service.js";
+import { configFixture } from "./test-fixture.js";
 
 function fixture(options: { watch?: boolean; safeMode?: boolean } = {}) {
-  const home = mkdtempSync(path.join(tmpdir(), "capsule-commands-"));
-  const userDir = path.join(home, ".capsule");
-  const project = path.join(home, "project");
-  mkdirSync(project, { recursive: true });
-  let trusted: string | undefined;
-  const trust = createTrustStore({ read: () => trusted, write: (value) => { trusted = value; } });
-  cleanups.push(() => rmSync(home, { recursive: true, force: true }));
-  const write = (file: string, text: string) => {
-    mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, text);
-  };
-  const open = () => {
-    const service = new ConfigService({
-      userDir,
-      homeDir: home,
-      lastGoodDir: path.join(home, "last-good"),
-      trust,
-      safeMode: options.safeMode,
-      watch: options.watch ? { debounceMs: 40, pollMs: 25 } : false,
-    });
-    service.load();
-    cleanups.push(() => service.close());
-    return service;
-  };
+  const f = configFixture(options);
   return {
-    home,
-    project,
-    open,
-    write,
-    user: (name: string, text: string) => write(path.join(userDir, "commands", name), text),
-    projectCommand: (name: string, text: string) => write(path.join(project, ".capsule", "commands", name), text),
-    enable: (sources: Record<string, boolean>) => write(path.join(userDir, "settings.json"), JSON.stringify({ commandSources: sources })),
+    ...f,
+    user: (name: string, text: string) => f.write(path.join(f.userDir, "commands", name), text),
+    projectCommand: (name: string, text: string) => f.write(path.join(f.project, ".capsule", "commands", name), text),
+    enable: (sources: Record<string, boolean>) => f.write(f.userFile, JSON.stringify({ commandSources: sources })),
   };
 }
 

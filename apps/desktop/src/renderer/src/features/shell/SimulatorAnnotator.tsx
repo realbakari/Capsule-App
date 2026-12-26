@@ -78,6 +78,8 @@ export function SimulatorAnnotator({ frame, onAdd, onCopy, onCancel }: {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      // The canvas takes no focus, so the drawing's keys come from this pane or from nowhere. Any other control keeps its own.
+      if (event.defaultPrevented || !(event.target instanceof Element && (event.target === document.body || event.target.closest(".simulator-pane")))) return;
       if (event.key === "Escape") onCancel();
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") { event.preventDefault(); setStrokes((current) => current.slice(0, -1)); }
     };

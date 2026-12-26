@@ -1,14 +1,9 @@
 import { createRoot } from "react-dom/client";
 import { appearanceCssVars, DEFAULT_DARK_PALETTE, DEFAULT_LIGHT_PALETTE } from "@capsule/shared";
 import { MarkdownBody } from "../features/conversation/MarkdownBody";
-import { until } from "./control-harness";
+import { assert, until } from "./control-harness";
 
 export const MARKDOWN_PREVIEW = '# A readable reply\n\nReview **changes**, *details*, and `src/main.ts` without leaving the conversation.\n\n## Next steps\n\n1. Check the implementation\n   - Keep nested items aligned\n   - Preserve `<!-- examples -->`\n2. Run the tests\n\n- [x] Parsing verified\n- [ ] Ready for review\n\n```ts\n// Keep the original text and its meaning\nexport function greet(name: string) {\n  const attempts = 3;\n  return `Hello, ${name}`;\n}\n```\n\n```css\n#app { color: #b0b0aa; display: grid; }\n```\n\n> [!NOTE]\n> Code examples stay readable in quotes.\n>\n> ```html\n> <div>Example</div>\n> ```\n\n| Check | Result |\n| :--- | ---: |\n| Parser | **Passed** |\n| Theme | Readable |\n- Text after the table: alpha | beta | gamma\n\n[Documentation](https://example.test/a(b) "Documentation")';
-
-function assert(value: unknown, message: string): asserts value {
-  if (!value) throw new Error(message);
-}
-
 
 function luminance(color: string): number {
   const channels = color.match(/[\d.]+/g)?.slice(0, 3).map(Number);
@@ -92,7 +87,7 @@ export async function runMarkdownRegressions(host: HTMLElement) {
             const nested = fixture.querySelector("ol > li > ul")!;
             assert(nested.getBoundingClientRect().left > fixture.querySelector("ol")!.getBoundingClientRect().left, "Nested list did not indent");
             assert(fixture.textContent?.includes("alpha | beta | gamma"), "Following table text was lost");
-            assert(!fixture.querySelector("img, script, iframe"), "Untrusted content created an active element");
+            assert(!fixture.querySelector("img, script, iframe"), "An html code block drew itself instead of showing its source");
             assert(fixture.querySelectorAll('[aria-label="Completed"]').length === 1, "Task state is not accessible");
           }
         }

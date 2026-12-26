@@ -1,7 +1,12 @@
 import type { TouchedFile } from "../../lib/activity";
 import { FileIcon } from "../shell/icons";
 
-function splitPath(path: string): { dir: string; name: string } {
+/*
+ * A path is read basename-first: `workspace.tsx` is the answer, and the
+ * directory is context. Splitting them lets the directory dim and truncate
+ * while the filename stays legible.
+ */
+export function splitPath(path: string): { dir: string; name: string } {
   const index = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
   return index < 0
     ? { dir: "", name: path }
@@ -20,9 +25,6 @@ interface TurnFilesCardProps {
   onOpenFile?: (path: string) => void;
   onOpenDiff?: (path?: string) => void;
   onDiscardFile?: (path: string) => void;
-  onRestoreTurn?: () => void;
-  restorable?: boolean;
-  restoring?: boolean;
 }
 
 export function TurnFilesCard({
@@ -30,9 +32,6 @@ export function TurnFilesCard({
   onOpenFile,
   onOpenDiff,
   onDiscardFile,
-  onRestoreTurn,
-  restorable,
-  restoring,
 }: TurnFilesCardProps) {
   if (!files || files.length === 0) return null;
 
@@ -72,17 +71,6 @@ export function TurnFilesCard({
               Diff
             </button>
           )}
-          {restorable && onRestoreTurn && (
-            <button
-              type="button"
-              className="turn-files-restore-btn"
-              disabled={restoring}
-              onClick={onRestoreTurn}
-              title="Revert project folder back to how this turn left it"
-            >
-              {restoring ? "Restoring…" : "Restore turn"}
-            </button>
-          )}
         </div>
       </div>
 
@@ -105,8 +93,8 @@ export function TurnFilesCard({
                   {info.symbol}
                 </span>
                 <span className="turn-file-path">
-                  {dir && <span className="turn-file-dir">{dir}</span>}
-                  <span className="turn-file-name">{name}</span>
+                  {dir && <span className="change-dir">{dir}</span>}
+                  <span className="change-name">{name}</span>
                 </span>
                 {(typeof file.added === "number" || typeof file.removed === "number") && (
                   <span className="diffstat">

@@ -5,7 +5,7 @@ import { realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { query, type Query, type ModelInfo, type SDKMessage, type SDKResultMessage, type SDKUserMessage, type CanUseTool, type PermissionResult, type PermissionMode, type OnElicitation, type ElicitationResult, type ModelUsage, type SDKAPIRetryMessage, type SDKModelRefusalFallbackMessage, type SDKRateLimitInfo } from "@anthropic-ai/claude-agent-sdk";
 import { spawnCommand, stopChild } from "@capsule/process";
-import { AgentAuthRequiredError, AgentTimeoutError, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
+import { AgentAuthRequiredError, AgentTimeoutError, withDeadline, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
 import { changeBetween, changeFromHunks, formatResetTime, mcpElicitationRefusal, permissionSubject, readDelegationDetails, readMcpElicitation, readRequestReason, subagentTitle, type PermissionSubject, type ToolFileChange, readToolQuestions, toolAnswerPayload, type AgentQuestionAnswers, readClaudeSubscriptionUsage, readPlanEntries, readReportedContextUsage, readReportedTurnUsage, readToolActivityDetails, type AcpModelCatalog, type AgentCapabilityReport, type AgentCommand, type AgentPromptBlock, type ProviderSubscriptionUsage, type ReportedContextUsage } from "@capsule/shared";
 import { confirmsGoal, goalProgress, localReply, reportedGoal, savedOutcome, type ClaudeGoal } from "./goal.js";
 import { ClaudeInput } from "./input.js";
@@ -122,7 +122,7 @@ export class DirectClaudeSession implements DirectAgentSession {
   }
   private get model() { return this.modelRows.find((row) => row.value === this.selectedModel || row.resolvedModel === this.selectedModel); }
   get reportedCapabilities(): AgentCapabilityReport {
-    return { name: "Claude Code", version: this.version, images: true, embeddedContext: true, httpMcp: false, resumeSession: true,
+    return { name: "Claude Code", version: this.version, images: true, embeddedContext: true, httpMcp: true, resumeSession: true,
       configOptions: [
         ...(this.modelRows.length ? [{ id: "model", category: "model", name: "Model", currentValue: this.selectedModel,
           choices: this.modelRows.map((row) => ({ value: row.value, name: row.displayName })) }] : []),
@@ -336,10 +336,8 @@ export class DirectClaudeSession implements DirectAgentSession {
     finally { clearTimeout(force); }
     await this.reading;
   }
-  private async deadline<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try { return await Promise.race([promise, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new AgentTimeoutError(message)), ms); })]); }
-    finally { clearTimeout(timer); }
+  private deadline<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+    return withDeadline(promise, ms, () => new AgentTimeoutError(message));
   }
   private async control<T>(promise: Promise<T>, ms = 25_000): Promise<T> {
     return this.deadline(promise, this.options.timeoutMs ?? ms, "Claude did not confirm the operation in time.").catch((error: unknown) => {
@@ -360,7 +358,7 @@ export class DirectClaudeSession implements DirectAgentSession {
     if (unread.length) this.emitter.emit("unread", { texts: unread.map((steer) => steer.text) });
     turn.settle();
     if (error) turn.reject(error);
-    else { this.emitter.emit("done", { stopReason }); turn.resolve({ stopReason }); }
+    else turn.resolve({ stopReason });
   }
   private async read(connection: Query): Promise<void> {
     try {
@@ -379,7 +377,7 @@ export class DirectClaudeSession implements DirectAgentSession {
     if (this.clearing) {
       this.clearing.reply = localReply(message) ?? this.clearing.reply;
       if (message.type === "result") {
-        const echoed = message.user_message_uuids ?? (message.user_message_uuid ? [message.user_message_uuid] : []);
+        const echoed = echoedPrompts(message);
         if (!echoed.length || echoed.includes(this.clearing.uuid)) { this.clearing.reply ??= message.subtype === "success" ? message.result : undefined; this.clearing.done(); }
       }
       if (message.type === "result" || message.type === "assistant" || message.type === "stream_event" || (message.type === "system" && message.subtype === "init")) return;
@@ -587,7 +585,7 @@ export class DirectClaudeSession implements DirectAgentSession {
     if (name === "Read" && typeof input.file_path === "string" && this.turn.handed.has(input.file_path)) return Promise.resolve({ behavior: "allow", updatedInput: input });
     if (name === EXIT_PLAN && this.mode === "plan") {
       // Capsule owns the handoff: the plan is the reply, and Act is the user's next turn.
-      const plan = input && typeof input === "object" && "plan" in input && typeof input.plan === "string" ? input.plan.trim() : "";
+      const plan = typeof input.plan === "string" ? input.plan.trim() : "";
       if (plan) { this.emitter.emit("text", { text: `${this.turn.hasText ? "\n\n" : ""}${plan}`, thought: false }); this.turn.hasText = true; }
       this.turn.planned = true;
       return Promise.resolve({ behavior: "deny", message: "The user reviews this plan in Capsule and switches to Act when ready. End this turn now.", interrupt: true });

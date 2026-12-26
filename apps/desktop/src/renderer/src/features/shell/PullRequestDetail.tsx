@@ -5,6 +5,7 @@ import { displayPrefs } from "../../lib/display-prefs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   diffPlace,
+  mergeLayersThrough,
   parseUnifiedDiff,
   sanitizeUntrusted,
   type GitPullRequest,
@@ -21,12 +22,14 @@ import { sameLine, startReviewDraft, useReviewComments, useReviewDrafts } from "
 import { PullRequestReview, type ReviewConfirm } from "../pull-request/PullRequestReview";
 import { usePullRequestActions, type PullRequestActionHost } from "../pull-request/usePullRequestActions";
 import { DraftNote, SavedNote } from "../review/ReviewNotes";
-import { mergeLayersThrough, mergePrompt, rebasePrompt, stackActionFromDetail } from "../../lib/pull-request-stack";
+import { copyText } from "../share/copy-text";
+import { mergePrompt, rebasePrompt, stackActionFromDetail } from "../../lib/pull-request-stack";
 import { MessageBody } from "../conversation/MessageBody";
 import { compactRelativeTime } from "../../lib/sidebar";
 import { formatUserError } from "../../lib/errors";
 import { activityTime, reviewStateLabel } from "../../lib/pull-request-activity";
 import { DiffView } from "./DiffView";
+import { dirOf, nameOf } from "./FileDiff";
 import { PagedFileDiffs } from "./PagedFileDiffs";
 import { HeaderPopover } from "./HeaderPopover";
 import { ChecksBadge, PullRequestChecks } from "./PullRequestChecks";
@@ -55,28 +58,6 @@ const TAB_LABELS: Record<PullRequestTab, string> = {
   timeline: "Timeline",
   code: "Code",
 };
-
-function dateLabel(value?: string): string {
-  if (!value) return "";
-  const date = new Date(value);
-  return Number.isNaN(date.valueOf()) ? value : compactRelativeTime(value);
-}
-
-function exactDate(value?: string): string | undefined {
-  if (!value) return undefined;
-  const date = new Date(value);
-  return Number.isNaN(date.valueOf()) ? undefined : date.toLocaleString();
-}
-
-function dirOf(path: string): string {
-  const cut = path.lastIndexOf("/");
-  return cut < 0 ? "" : path.slice(0, cut + 1);
-}
-
-function nameOf(path: string): string {
-  const cut = path.lastIndexOf("/");
-  return cut < 0 ? path : path.slice(cut + 1);
-}
 
 /**
  * Labels in the colours the repository chose for them.
@@ -110,13 +91,12 @@ function LabelPills({ values, empty }: { values: GitPullRequestLabel[]; empty: s
 function Actor({
   login,
   avatars,
-  size = 20,
+  size,
 }: {
-  login?: string;
+  login: string;
   avatars?: Record<string, string>;
-  size?: number;
+  size: number;
 }) {
-  if (!login) return null;
   return (
     <span className="pr-actor">
       <Avatar login={login} avatars={avatars} size={size} />
@@ -245,7 +225,7 @@ export function GitPullRequestDetail({
 
   const handleCopyLink = async () => {
     try {
-      await navigator.clipboard.writeText(summary.url);
+      await copyText(summary.url);
       showToast("Link copied to clipboard");
     } catch {
       showToast("Could not copy the link. Try again.", "error");
@@ -293,14 +273,13 @@ export function GitPullRequestDetail({
   const mergeNote = !openPullRequest(detail) ? undefined
     : detail?.mergeState === "DIRTY" ? `Conflicts with ${base}.`
       : detail?.mergeState === "BEHIND" ? `Behind ${base}.` : undefined;
-  const canMergeStack = Boolean(mergeAction);
-  const canRebaseStack = Boolean(rebaseAction);
+  const updatedAt = activityTime(summary.updatedAt) ? summary.updatedAt : undefined;
 
   const preparePrompt = async (prompt: string) => {
     try {
       if (onSteerAgent) onSteerAgent(prompt);
       else {
-        await navigator.clipboard.writeText(prompt);
+        await copyText(prompt);
         showToast("Prompt copied to clipboard");
       }
     } catch {
@@ -414,19 +393,14 @@ export function GitPullRequestDetail({
               {(detail ?? summary).isDraft ? "Draft" : (detail ?? summary).state.toLowerCase().replace(/^./, (letter) => letter.toUpperCase())}
             </span>
           </div>
-          {/*
-            * The tally lives with the tabs, and only there. It was also here,
-            * a hundred pixels above the same words — the same fact twice on
-            * one screen, which reads as two facts until you compare them.
-            */}
         </div>
         <h3>{detail?.title ?? summary.title}</h3>
-        <p className="pr-byline" title={exactDate(summary.updatedAt)}>
+        <p className="pr-byline" title={updatedAt && new Date(updatedAt).toLocaleString()}>
           {summary.author ? (
             <Actor login={summary.author} avatars={detail?.avatars} size={18} />
           ) : null}
-          {summary.author && dateLabel(summary.updatedAt) ? <span aria-hidden>·</span> : null}
-          <span>{dateLabel(summary.updatedAt) || (summary.author ? "" : summary.state)}</span>
+          {summary.author && updatedAt ? <span aria-hidden>·</span> : null}
+          <span>{updatedAt ? compactRelativeTime(updatedAt) : summary.author ? "" : summary.state}</span>
         </p>
         <div className="pr-branch-line mono">
           <span title={detail?.baseRefName}>{detail?.baseRefName ?? "base"}</span>
@@ -479,9 +453,9 @@ export function GitPullRequestDetail({
             </ol>
             <p className="faint">The stack base is at the bottom. Merge includes this pull request and every open layer below it.</p>
             </details>
-            {canMergeStack || canRebaseStack ? (
+            {mergeAction || rebaseAction ? (
               <div className="pr-stack-actions">
-                {canMergeStack && mergeAction && stack ? (
+                {mergeAction ? (
                   <button
                     className="chip"
                     type="button"
@@ -492,7 +466,7 @@ export function GitPullRequestDetail({
                     {stackBusy ? "Working…" : "Merge stack"}
                   </button>
                 ) : null}
-                {canRebaseStack && rebaseAction && stack ? (
+                {rebaseAction ? (
                   <button
                     className="chip"
                     type="button"

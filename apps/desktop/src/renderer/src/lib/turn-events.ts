@@ -9,10 +9,10 @@ const MAX_TURNS = 24;
 export interface UnreadSteps { state: "unread" | "loading" | "error"; detail?: string; load: () => void }
 
 /** Sets `key` and forgets the oldest entries past the limit. */
-export function keepNewest<T>(map: Map<string, T>, key: string, value: T, limit = MAX_TURNS): void {
+export function keepNewest<T>(map: Map<string, T>, key: string, value: T): void {
   map.delete(key);
   map.set(key, value);
-  while (map.size > limit) map.delete(map.keys().next().value!);
+  while (map.size > MAX_TURNS) map.delete(map.keys().next().value!);
 }
 
 /**
@@ -32,7 +32,7 @@ export function useTurnEvents(sessionId: string | undefined, live: RunEvent[], r
     const all = new Map(kept.current);
     if (live[0]) all.set(live[0].runId, live);
     return all;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // `version` and `sessionId` stand for changes inside `kept`.
   }, [live, version, sessionId]);
   const load = (runId: string) => {
     if (reads.get(runId)?.state === "loading") return;

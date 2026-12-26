@@ -164,6 +164,6 @@ export function CloneRepositoryDialog({
     </div>
   );
 
-  return typeof document !== "undefined" ? createPortal(modal, document.body) : modal;
+  return createPortal(modal, document.body);
 }
 

@@ -1,4 +1,4 @@
-import { safeAgentEnv } from "@capsule/shared";
+import { safeAgentEnv, shellQuote } from "@capsule/shared";
 
 /*
  * A shim is a tiny launcher named after the preset's command. Binary lookup
@@ -16,15 +16,11 @@ export function shimFileName(command: string, platform: NodeJS.Platform): string
   return platform === "win32" ? `${command}.cmd` : command;
 }
 
-function shQuote(value: string): string {
-  return `'${value.replace(/'/g, `'\\''`)}'`;
-}
-
 export function posixShim(spec: ShimSpec): string {
   const lines = ["#!/bin/sh"];
-  for (const [key, value] of Object.entries(safeAgentEnv(spec.env))) lines.push(`export ${key}=${shQuote(value)}`);
-  if (spec.pathAfter) lines.push(`export PATH="$PATH":${shQuote(spec.pathAfter)}`);
-  lines.push(`exec ${shQuote(spec.target)} "$@"`, "");
+  for (const [key, value] of Object.entries(safeAgentEnv(spec.env))) lines.push(`export ${key}=${shellQuote(value)}`);
+  if (spec.pathAfter) lines.push(`export PATH="$PATH":${shellQuote(spec.pathAfter)}`);
+  lines.push(`exec ${shellQuote(spec.target)} "$@"`, "");
   return lines.join("\n");
 }
 

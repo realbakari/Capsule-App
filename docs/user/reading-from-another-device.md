@@ -91,7 +91,7 @@ open -a Capsule --args --remote
 - **The address does not load on another device.** Set **Who can reach it** to **This network**.
 - **The page says to use another address.** Use the one shown under **Address**.
 - **The page cannot reach the computer.** Wake the computer, join the same network and choose **Try again**. The link is not used up.
-- **The link is invalid.** It was used or is older than five minutes. Create another.
+- **The link is invalid.** It was used, is older than five minutes, or was made before **Who can reach it** or the HTTPS address changed. Create another.
 - **The page shows the public website.** It was opened without a pairing link. Create one.
 - **It stopped updating.** The page reconnects by itself. If it does not, Capsule has quit or access is off. Anything you were sending is not sent again, so check the conversation first.
 - **Capsule could not turn access off.** It keeps showing the error. Change the setting again.

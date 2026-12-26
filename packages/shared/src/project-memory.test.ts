@@ -63,3 +63,7 @@ describe("a second opinion", () => {
     expect(readSecondOpinion({ harnessId: "codex" })).toBeUndefined();
   });
 });
+
+it("refuses every key shape the composer warns about", () => {
+  for (const key of [`glpat-${"a1".repeat(10)}`, `npm_${"a1".repeat(18)}`, `AIza${"a1b".repeat(12).slice(0, 35)}`, `ASIA${"A1".repeat(8)}`]) expect(readNoteText(`Deploy with ${key}`), key.slice(0, 6)).toHaveProperty("error");
+});

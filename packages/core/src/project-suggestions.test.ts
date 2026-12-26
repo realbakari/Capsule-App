@@ -10,6 +10,7 @@ const NOW = Date.parse("2026-11-17T12:00:00Z");
 
 describe("suggestProjects", () => {
   const sighting = (cwd: string, daysAgo: number, agent: SessionSighting["agent"] = "claude"): SessionSighting => ({ agent, cwd, at: NOW - daysAgo * DAY });
+  const busy = (cwd: string) => [sighting(cwd, 1), sighting(cwd, 2), sighting(cwd, 3)];
   const rules = {
     known: ["/work/already"],
     excluded: ["/tmp", "/profile"],
@@ -32,7 +33,6 @@ describe("suggestProjects", () => {
   });
 
   it("never suggests a project that exists, home, a temporary folder, Capsule's own data, or a folder that is gone", () => {
-    const busy = (cwd: string) => [sighting(cwd, 1), sighting(cwd, 2), sighting(cwd, 3)];
     expect(suggestProjects([
       ...busy("/work/already"), ...busy("/work/already/sub"), ...busy("/home/dev"), ...busy("/tmp/scratch"),
       ...busy("/profile/worktrees/t1"), ...busy("/work/deleted"), ...busy("/"),
@@ -40,13 +40,11 @@ describe("suggestProjects", () => {
   });
 
   it("leaves out a tool's hidden scratch folder, but not a hidden folder that is a repository", () => {
-    const busy = (cwd: string) => [sighting(cwd, 1), sighting(cwd, 2), sighting(cwd, 3)];
     expect(suggestProjects([...busy("/home/dev/audit/run-4/.work"), ...busy("/home/dev/.tool/jobs/12"), ...busy("/home/dev/.dotfiles"), ...busy("/home/dev/app")], rules).map((item) => item.path).sort())
       .toEqual(["/home/dev/.dotfiles", "/home/dev/app"]);
   });
 
   it("allows folders under home and next to a known project", () => {
-    const busy = (cwd: string) => [sighting(cwd, 1), sighting(cwd, 2), sighting(cwd, 3)];
     expect(suggestProjects([...busy("/home/dev/code/tool"), ...busy("/work/already-two")], rules).map((item) => item.path))
       .toEqual(["/home/dev/code/tool", "/work/already-two"]);
   });
@@ -76,6 +74,15 @@ describe("reading the agents' histories", () => {
 
     const sightings = await recentSessionSightings({ HOME: home }, NOW - 30 * DAY, NOW);
     expect(sightings.map((item) => [item.agent, item.cwd]).sort()).toEqual([["claude", repo], ["claude", repo], ["codex", repo]]);
+  });
+
+  it("reads an earlier session when the newest does not say where it ran", async () => {
+    const repo = path.join(home, "code", "app");
+    const claudeDir = path.join(home, ".claude", "projects", claudeProjectSlug(repo));
+    file(path.join(claudeDir, "newest.jsonl"), `{"type":"summary"}\n`, 1);
+    for (const [name, daysAgo] of [["a", 2], ["b", 3], ["c", 4]] as const) file(path.join(claudeDir, `${name}.jsonl`), `{"cwd":${JSON.stringify(repo)}}\n`, daysAgo);
+    const sightings = await recentSessionSightings({ HOME: home }, NOW - 30 * DAY, NOW);
+    expect(sightings.map((item) => item.cwd)).toEqual([repo, repo, repo, repo]);
   });
 
   it("files a linked worktree under the repository it came from", () => {

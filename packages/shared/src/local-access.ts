@@ -17,7 +17,6 @@ export const LOCAL_SCOPES: readonly IpcScope[] = ["read", "control"];
 
 /** What the command may ask for beyond a paired device's calls. Each is handled by name, never forwarded as given. */
 export const LOCAL_EXTRA_CALLS = ["addFolder", "showInApp", "commandsExpand"] as const;
-export type LocalExtraCall = (typeof LOCAL_EXTRA_CALLS)[number];
 
 /** What Settings shows about the installed command. */
 export interface TerminalCommandStatus {
@@ -32,8 +31,6 @@ export interface TerminalCommandStatus {
   unavailable?: boolean;
 }
 
-export interface LocalReady { type: "ready"; protocol: number; version: string }
-
 /** Splits a byte stream into lines without ever holding more than one oversized line. */
 export function lineReader(onLine: (line: string) => void, onOverflow: () => void, limit = LOCAL_MAX_LINE): (chunk: string) => void {
   let rest = "";
@@ -41,12 +38,13 @@ export function lineReader(onLine: (line: string) => void, onOverflow: () => voi
   return (chunk) => {
     if (over) return;
     rest += chunk;
+    const overflow = () => { over = true; rest = ""; onOverflow(); };
     for (let end = rest.indexOf("\n"); end >= 0; end = rest.indexOf("\n")) {
       const line = rest.slice(0, end);
       rest = rest.slice(end + 1);
-      if (line.length > limit) break;
+      if (line.length > limit) return overflow();
       if (line) onLine(line);
     }
-    if (rest.length > limit) { over = true; rest = ""; onOverflow(); }
+    if (rest.length > limit) overflow();
   };
 }

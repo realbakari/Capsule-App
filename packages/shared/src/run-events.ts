@@ -24,7 +24,7 @@ export function compactRunEvent(event: RunEvent): RunEvent {
       const text = clip(value, Math.min(2048, remaining)); remaining -= text.length; return text;
     }
     if (value == null || typeof value === "boolean" || typeof value === "number") return value;
-    if (depth >= 6 || remaining <= 0) { truncated = true; return "[truncated]"; }
+    if (depth >= 6) { truncated = true; return "[truncated]"; }
     if (Array.isArray(value)) {
       if (value.length > 32) truncated = true;
       const entries: unknown[] = [];

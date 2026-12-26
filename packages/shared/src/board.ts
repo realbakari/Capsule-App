@@ -1,4 +1,5 @@
 import type { Run, Session, WorkspaceMode } from "./types.js";
+import { boundedText as text } from "./values.js";
 
 /**
  * The board is a view over threads, not a second store.
@@ -32,7 +33,7 @@ export const BOARD_COLUMNS: ReadonlyArray<{ id: BoardColumnId; label: string }> 
   { id: "done", label: "Done" },
 ];
 
-export type BoardRun = Pick<Run, "status" | "error"> & { hasResult?: boolean; result?: string };
+export type BoardRun = Pick<Run, "status" | "error">;
 
 export interface BoardBlocker {
   id: string;
@@ -191,10 +192,6 @@ export type BoardCardOp =
 
 export const BOARD_PROMPT_LIMIT = 200_000;
 export const BOARD_DEPENDENCY_LIMIT = 16;
-
-function text(value: unknown, max: number): string | undefined {
-  return typeof value === "string" && value.length <= max ? value : undefined;
-}
 
 function ids(value: unknown): string[] | undefined {
   if (!Array.isArray(value) || value.length > BOARD_DEPENDENCY_LIMIT) return undefined;

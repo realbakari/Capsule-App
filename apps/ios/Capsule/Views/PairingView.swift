@@ -110,7 +110,7 @@ struct PairingView: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .pairingCard()
+        .cardSurface()
         Text("A phone code is encrypted, and lets you send messages, answer approvals, and commit and push. A browser link over plain HTTP only lets you read.")
             .font(.footnote)
             .foregroundStyle(Color.textMuted)
@@ -176,7 +176,7 @@ struct PairingView: View {
             }
         }
         .frame(maxWidth: .infinity, minHeight: typeSize.isAccessibilitySize ? 220 : 300, maxHeight: scanning ? 300 : nil)
-        .pairingCard()
+        .cardSurface()
         .clipShape(.rect(cornerRadius: 26, style: .continuous))
     }
 
@@ -242,7 +242,7 @@ struct PairingView: View {
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .pairingCard()
+            .cardSurface()
         }
     }
 
@@ -276,7 +276,7 @@ struct PairingView: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .pairingCard()
+        .cardSurface()
     }
 
     private func note(_ symbol: String, _ text: LocalizedStringKey) -> some View {
@@ -328,13 +328,6 @@ struct PairingView: View {
             Haptics.warning()
             if case Pairing.Failure.unreachable = error { localNetworkBlocked = await Discovery.isBlocked() }
         }
-    }
-}
-
-private extension View {
-    func pairingCard() -> some View {
-        background(Color.card, in: .rect(cornerRadius: 26, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(Color.hairline, lineWidth: 0.5))
     }
 }
 

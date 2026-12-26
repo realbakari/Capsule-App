@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { DirectoryListings } from "./directory-listings";
 import { FileDraftStore } from "./file-drafts";
-import { SteeringDrafts } from "./steering-drafts";
 import { recoverFailedPrompt } from "./prompt-stash";
 
 describe("user-owned recovery", () => {
@@ -10,22 +9,6 @@ describe("user-owned recovery", () => {
     const result = recoverFailedPrompt(storage, [], { prompt: "keep this", attachments: [] });
     expect(result.persisted).toBe(false);
     expect(result.entries[0]).toMatchObject({ prompt: "keep this", temporary: true });
-  });
-
-  it("preserves newer steering and admits only one request per thread", () => {
-    const drafts = new SteeringDrafts();
-    drafts.edit("A", "first");
-    const sent = drafts.begin("A")!;
-    expect(drafts.begin("A")).toBeUndefined();
-    drafts.edit("A", "newer");
-    drafts.edit("B", "other thread");
-    sent.finish(true);
-    expect(drafts.get("A").text).toBe("newer");
-    expect(drafts.get("B").text).toBe("other thread");
-    drafts.begin("A")!.finish(false);
-    expect(drafts.get("A").text).toBe("newer");
-    drafts.begin("A")!.finish(true);
-    expect(drafts.get("A").text).toBe("");
   });
 
   it("retains conflicting drafts without evicting dirty text at its limit", () => {

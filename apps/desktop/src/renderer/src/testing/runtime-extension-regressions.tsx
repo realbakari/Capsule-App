@@ -1,11 +1,9 @@
 import { createRoot } from "react-dom/client";
-import type { BackgroundBrowserCommand, BackgroundBrowserView, HarnessLiveStatus, HarnessStatus, SessionRef } from "@capsule/shared";
-import { CapabilityDetails } from "../features/harness/CapabilityDetails";
+import type { BackgroundBrowserCommand, BackgroundBrowserView } from "@capsule/shared";
 import { AgentConfiguration } from "../features/harness/AgentConfiguration";
 import { BackgroundBrowser } from "../features/shell/BackgroundBrowser";
-import { until } from "./control-harness";
+import { assert, until } from "./control-harness";
 
-function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
 const button = (label: string) => Array.from(document.querySelectorAll("button")).find((item) => item.textContent === label)!;
 
 export async function runRuntimeExtensionRegressions(host: HTMLElement) {
@@ -26,21 +24,6 @@ export async function runRuntimeExtensionRegressions(host: HTMLElement) {
   await until(() => document.querySelector<HTMLInputElement>('input[type="checkbox"]')?.disabled);
   document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
   assert(changes === 1 && document.body.textContent?.includes("viewer is read-only"), "Paired viewer offered live agent configuration");
-  root.unmount(); root = createRoot(host);
-
-  const session = { id: "thread", harnessId: "grok", harnessState: "waiting", openclawSessionKey: "direct:acp:grok:fixture" } as SessionRef;
-  const status: HarnessLiveStatus = { session, state: "waiting", parsed: { reported: { configOptions: [{ id: "safe", type: "boolean", name: "Safe", booleanValue: false, choices: [] }] } } };
-  root.render(<div style={{ position: "absolute", left: 450, top: 450 }}>
-    <CapabilityDetails compact harness={{ id: "grok", name: "Fixture", runtimeRoute: "direct" } as HarnessStatus} session={session} status={status} />
-  </div>);
-  await until(() => document.querySelector(".capability-details--compact"));
-  const compact = document.querySelector<HTMLDetailsElement>(".capability-details--compact")!;
-  const before = compact.getBoundingClientRect().height;
-  compact.querySelector("summary")!.click();
-  await until(() => compact.open);
-  assert(compact.getBoundingClientRect().height === before, "Opening agent settings expanded the composer toolbar");
-  const body = compact.querySelector<HTMLElement>(".capability-details-body")!;
-  assert(body.getBoundingClientRect().height <= innerHeight * 0.6 + 2 && body.contains(compact.querySelector(".agent-configuration")), "Agent settings escaped the bounded capabilities popover");
   root.unmount(); root = createRoot(host);
 
   let page: BackgroundBrowserView = { exists: false };

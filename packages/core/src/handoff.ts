@@ -1,6 +1,6 @@
 import type { CapsuleRepositories } from "@capsule/database";
 import { createSessionRecord } from "@capsule/sessions";
-import { handoffSummary, isHarnessId, type HandoffInput, type Project, type Session } from "@capsule/shared";
+import { handoffSummary, type HandoffInput, type Project, type Session } from "@capsule/shared";
 import { carryOverFor } from "./branching.js";
 
 const SUMMARY_MAX = 64 * 1024;
@@ -34,8 +34,7 @@ export class Handoff {
   start(input: HandoffInput): Session {
     this.host.assertWorkAllowed();
     const source = this.requireSession(input.sessionId);
-    if (!isHarnessId(input.harnessId)) throw new Error("Choose an agent to continue with.");
-    const summary = typeof input.summary === "string" ? input.summary.trim() : "";
+    const summary = input.summary.trim();
     if (!summary) throw new Error("Write a summary for the new conversation to start from.");
     if (summary.length > SUMMARY_MAX) throw new Error("The summary is too long. Shorten it to the parts the next conversation needs.");
     const project = this.host.requireProject(source.projectId);

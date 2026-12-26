@@ -69,6 +69,6 @@ extension Workspace {
     }
 
     nonisolated static func modelArguments(_ id: String, threadID: String, agentID: String?) -> [JSONValue] {
-        [.string(threadID), .string(id)] + (agentID.map { [.string($0)] } ?? [])
+        [.string(threadID), .string(id)] + optionalArgument(agentID)
     }
 }

@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   run,
   assertBundleId,
+  assertCoordinate,
   assertOpenableUrl,
   assertUdid,
   familyFor,
   parseAppList,
   parseDeviceList,
+  pushPayload,
   runtimeLabel,
   support,
 } from "./simctl.js";
@@ -132,26 +134,17 @@ describe("support", () => {
 });
 
 describe("device settings", () => {
-  it("builds the APNs payload simctl push reads from stdin", async () => {
-    const { pushPayload } = await import("./simctl.js");
+  it("builds the APNs payload simctl push reads from stdin", () => {
     expect(JSON.parse(pushPayload("Hello", "World"))).toEqual({ aps: { alert: { title: "Hello", body: "World" }, sound: "default" } });
     expect(JSON.parse(pushPayload("", "Only a body"))).toEqual({ aps: { alert: { body: "Only a body" }, sound: "default" } });
     expect(() => pushPayload("  ", "")).toThrow(/title or a body/);
   });
 
-  it("bounds coordinates to the globe", async () => {
-    const { assertCoordinate } = await import("./simctl.js");
+  it("bounds coordinates to the globe", () => {
     expect(assertCoordinate(37.3348, "latitude")).toBe(37.3348);
     expect(assertCoordinate(-122.00902, "longitude")).toBe(-122.00902);
     expect(() => assertCoordinate(91, "latitude")).toThrow(/latitude/);
     expect(() => assertCoordinate(Number.NaN, "longitude")).toThrow(/longitude/);
-  });
-
-  it("describes the clean status bar once, as flags simctl accepts", async () => {
-    const { CLEAN_STATUS_BAR } = await import("./simctl.js");
-    expect(CLEAN_STATUS_BAR).toContain("--time");
-    expect(CLEAN_STATUS_BAR[CLEAN_STATUS_BAR.indexOf("--time") + 1]).toBe("9:41");
-    expect(CLEAN_STATUS_BAR.filter((flag) => flag.startsWith("--")).every((flag) => /^--[a-zA-Z]+$/.test(flag))).toBe(true);
   });
 });
 

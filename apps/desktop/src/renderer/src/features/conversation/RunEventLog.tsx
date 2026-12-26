@@ -64,7 +64,7 @@ export function RunEventLog({ runId }: { runId: string }) {
       {page && !visible.length && <p className="faint">{page.events.length ? "All events on this page are hidden by your reasoning settings." : "No recorded events."}</p>}
       {page && (page.hasMore || cursors.length > 1) && <div className="run-log-pages">
         <button disabled={loading || cursors.length === 1} onClick={() => setCursors((values) => values.slice(0, -1))}>Newer events</button>
-        <button disabled={loading || !page?.hasMore} onClick={() => setCursors((values) => [...values, page?.before])}>Older events</button>
+        <button disabled={loading || !page.hasMore} onClick={() => setCursors((values) => [...values, page.before])}>Older events</button>
       </div>}
     </>}
   </details>;

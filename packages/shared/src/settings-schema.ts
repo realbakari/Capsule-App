@@ -85,7 +85,6 @@ export const SETTINGS_SCHEMA: Record<FileSettingKey, SettingSpec> = {
   showMenuBarExtra: bool("Show Capsule in the menu bar."),
   keepAwakeWhileRunning: bool("Keep the Mac awake while a turn runs."),
   autoDownloadUpdates: bool("Download updates in the background."),
-  autoClassifySessions: bool("Mark conversations as blocked or done from their last turn."),
   archiveInactiveAfter: oneOf(["never", "1d", "7d", "30d"], "Archive conversations left alone this long."),
   branchPrefix: text("Prefix for branches Capsule creates.", "both"),
   worktreesDirectory: text("Folder for new worktrees. Empty uses Capsule's own."),

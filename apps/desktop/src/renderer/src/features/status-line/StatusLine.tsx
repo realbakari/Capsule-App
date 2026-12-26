@@ -44,7 +44,6 @@ function useStatusLineFacts(): StatusLineFacts {
     if (session?.harnessId) {
       facts.harness = harnessDisplayName(harnesses, session.harnessId);
       facts.route = session.directSession || session.carryOver?.route === "direct" ? "direct" : session.openclawSessionKey ? "gateway" : undefined;
-      if (!facts.route) delete facts.route;
       const model = harnessStatuses[session.id]?.parsed?.model ?? session.modelOverride;
       if (model) facts.model = model;
     }
@@ -88,7 +87,6 @@ export function StatusLine() {
   useEffect(() => {
     setRender(key ? configured?.renders.find((item) => item.key === key) : undefined);
     // Only a thread switch reseeds from the snapshot; later output arrives as events.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, command]);
 
   useEffect(() => {

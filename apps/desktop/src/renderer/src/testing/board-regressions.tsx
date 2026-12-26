@@ -1,9 +1,7 @@
 import { createRoot } from "react-dom/client";
 import type { Run, Session } from "@capsule/shared";
 import { BoardView } from "../features/board/BoardView";
-import { settle, until } from "./control-harness";
-
-function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
+import { assert, settle, until } from "./control-harness";
 
 const at = "2026-11-01T00:00:00Z";
 const thread = (id: string, title: string, extra: Partial<Session> = {}): Session => ({

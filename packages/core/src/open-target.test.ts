@@ -1,14 +1,11 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { afterEach, expect, it } from "vitest";
-import { CapsuleEngine } from "./engine.js";
+import { expect, it } from "vitest";
+import { engineIn, temp } from "./test-fixture.js";
 
-const cleanup: Array<() => Promise<void>> = [];
-afterEach(async () => { for (const dispose of cleanup.splice(0)) await dispose(); });
 
 async function fixture() {
-  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "capsule-open-target-")));
+  const dir = realpathSync(temp("capsule-open-target-"));
   const root = path.join(dir, "project");
   const outside = path.join(dir, "outside");
   mkdirSync(path.join(root, "src"), { recursive: true });
@@ -16,9 +13,8 @@ async function fixture() {
   writeFileSync(path.join(root, "src", "index.ts"), "export {};\n");
   writeFileSync(path.join(outside, "secret.txt"), "no\n");
   symlinkSync(outside, path.join(root, "escape"));
-  const engine = new CapsuleEngine({ databasePath: path.join(dir, "state.sqlite"), userDataDir: dir, autoConnect: false });
+  const engine = engineIn(dir);
   await engine.start();
-  cleanup.push(async () => { await engine.stop(); rmSync(dir, { recursive: true, force: true }); });
   const project = engine.createProject({ name: "Open target fixture", workingDirectory: root });
   const session = await engine.createSession({ projectId: project.id, mode: "chat" });
   return { engine, project, session, root, outside };

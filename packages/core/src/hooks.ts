@@ -77,8 +77,6 @@ export interface HookHost {
   mayAllow?(source: Provenance): boolean;
   /** Extra environment for a command hook from this file: a plugin's folders and options. */
   env?(source: Provenance): Record<string, string>;
-  /** Overridable for tests. */
-  fetch?: typeof fetch;
 }
 
 /** The two events whose hooks can stop something. The others only observe. */
@@ -209,7 +207,7 @@ export class HookRunner {
     const limit = timeoutMs(handler);
     if (handler.type === "http") {
       try {
-        const response = await (this.host.fetch ?? fetch)(handler.url, {
+        const response = await fetch(handler.url, {
           method: "POST",
           headers: { "content-type": "application/json", ...handler.headers },
           body,

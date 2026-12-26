@@ -1,7 +1,7 @@
 import { SkillMark } from "../library/SkillMark";
 import { contextTone } from "../../lib/context-window";
 import { formatUserError } from "../../lib/errors";
-import { agentControls, reportedAgentControls, harnessCapabilities, nextFavoriteModel, planModeSupport, withoutPlanChoice, type PlanRoute } from "@capsule/shared";
+import { agentControls, folderBasename, reportedAgentControls, harnessCapabilities, nextFavoriteModel, planModeSupport, withoutPlanChoice, type PlanRoute } from "@capsule/shared";
 import { approvalCarrier, approvalPreset, type HarnessPermissionProfile } from "@capsule/shared";
 import { TurnModeChip } from "./TurnModeChip";
 import "./plan-mode.css";
@@ -30,7 +30,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Mous
 import type { AcpConfigOption, ChatMessage, FileEntry, Skill } from "@capsule/shared";
 import { searchProjectFiles } from "../../lib/bridge";
 import { useWorkspace } from "../../lib/workspace";
-import { formatProjectRoot, projectFolderName } from "../../lib/paths";
+import { formatProjectRoot } from "../../lib/paths";
 import { WorktreeBasePicker } from "../worktree-base/WorktreeBasePicker";
 import { MenuSelect } from "../shell/MenuSelect";
 import {
@@ -198,7 +198,8 @@ export function Composer({
     setWorkspaceMode,
     events,
     attachments,
-    promptStashes = [],
+    harnesses,
+    promptStashes,
     pickAttachments,
     attachClipboardImage,
     attachFiles,
@@ -211,7 +212,6 @@ export function Composer({
     toggleFavoriteModel,
     runs,
   } = workspace;
-  const harnesses = workspace.harnesses ?? [];
   const runOn = useRunOn();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const dictation = useDictation({ api, draft, setDraft, field: textareaRef, scope: `${projectId ?? ""}:${session?.id ?? ""}` });
@@ -231,7 +231,6 @@ export function Composer({
     if (!recall) return;
     // Typing over a recalled prompt ends the walk; the draft is the person's again.
     if (draft !== recallable[recall.index]) setRecall(undefined);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft]);
   const inlinePasteUntil = useRef(0);
   const composerRef = useRef<HTMLDivElement>(null);
@@ -289,10 +288,8 @@ export function Composer({
     window.addEventListener(INSERT_COMMAND_EVENT, insert);
     return () => window.removeEventListener(INSERT_COMMAND_EVENT, insert);
   }, [projectId, session?.id, setDraft]);
-  const liveHarnessSessionId =
-    session?.harnessId && session.harnessState && session.harnessState !== "closed"
-      ? session.id
-      : undefined;
+  const harnessLive = Boolean(session?.harnessId && session.harnessState && session.harnessState !== "closed");
+  const liveHarnessSessionId = harnessLive ? session?.id : undefined;
   const cachedStatus = liveHarnessSessionId ? harnessStatuses[liveHarnessSessionId] : undefined;
   const harnessStatus = cachedStatus?.session.openclawSessionKey === session?.openclawSessionKey ? cachedStatus : undefined;
   const compactCommand = harnessStatus?.parsed?.availableCommands?.find((command) => /^(compact|context-compact)$/i.test(command.name))?.name;
@@ -314,7 +311,6 @@ export function Composer({
 
   const capabilityHarness = harnesses.find((item) => item.id === agentId);
   const capabilities = harnessCapabilities({ harness: capabilityHarness, session, status: harnessStatus });
-  const harnessLive = Boolean(session?.harnessId && session.harnessState && session.harnessState !== "closed");
   const draftConfiguration = workspace.draftHarnessConfig ?? { options: {} };
   /* A paired browser with conversation control picks the model; everything else about the agent stays on the computer. */
   const mayChooseModel = api.isDesktop === true || api.remoteMode === "control";
@@ -357,7 +353,7 @@ export function Composer({
     live: harnessLive,
   });
   const folderPath = session?.workingDirectory || project?.workingDirectory;
-  const folder = projectFolderName(folderPath);
+  const folder = folderBasename(folderPath);
   /* A conversation that has not started yet: where it runs can still change. */
   const newThread = !session || (messages.length === 0 && !activeRun);
   const word = detectTrigger(draft, caret);
@@ -421,14 +417,10 @@ export function Composer({
     const el = textareaRef.current;
     if (!el) return;
     if (resting) {
-      el.style.setProperty("height", "2.35rem", "important");
-      el.style.setProperty("min-height", "2.35rem", "important");
-      el.style.setProperty("max-height", "2.35rem", "important");
+      // The stylesheet sizes the resting field; a height left inline would beat it.
+      el.style.removeProperty("height");
       return;
     }
-    el.style.removeProperty("height");
-    el.style.removeProperty("min-height");
-    el.style.removeProperty("max-height");
     el.style.height = "auto";
     // Let the CSS text scale own the cap rather than freezing it at 176px.
     const maximumHeight = Number.parseFloat(getComputedStyle(el).maxHeight);
@@ -492,54 +484,50 @@ export function Composer({
   const agentCommands = session?.openclawSessionKey?.startsWith("direct:acp:") && !readOnlyViewer ? harnessStatus?.parsed?.availableCommands : undefined;
   const agentLabel = harnessDisplayName(harnesses, session?.harnessId, "Agent");
   /* Project commands lead the menu, then Capsule's, then the agent's own; each sits under a heading once there is more than one. */
-  const slashItems = useMemo<SuggestItem[]>(
-    () => {
-      if (trigger?.kind !== "slash") return [];
-      const own: SuggestItem[] = (commands ?? []).map((command) => ({
-        id: `command-${command.name}`,
-        label: `/${command.name}`,
-        detail: commandDetail(command),
-        badge: COMMAND_SOURCE_LABELS[command.source],
-        group: "Commands",
-        kind: "command" as const,
-        insert: `/${command.name} `,
-      }));
-      const builtIn = slashCommands({
-        skills: installedSkills,
-        searching: Boolean(trigger.query),
-        setSkillId,
-        createTask,
-        chooseModel: () => { const reason = openComposerControl("model"); if (reason) workspace.setNotice(reason); },
-        plan: readOnlyViewer ? undefined : { on: turnMode === "plan", toggle: toggleTurnMode },
-        side: canAskOnTheSide,
-        goal: canSetGoal,
-        remember: api.isDesktop === true && Boolean(projectId),
-        compact: compactCommand && !readOnlyViewer ? () => void runAgentCommand(compactCommand) : undefined,
-        init: projectId && folderPath ? () => void runInit() : undefined,
-        templates,
-        useTemplate: setTemplate,
-      });
-      // A name Capsule already answers to stays Capsule's; and the agent’s own is left out.
-      const taken = new Set([...own, ...builtIn].map((item) => item.label));
-      const fromAgent: SuggestItem[] = (agentCommands ?? []).filter((command) => !taken.has(`/${command.name}`)).map((command) => ({
-        id: `agent-${command.name}`,
-        label: `/${command.name}`,
-        detail: command.description || (command.inputHint ? `Takes ${command.inputHint}` : `${agentLabel} command`),
-        badge: agentLabel,
-        group: agentLabel,
-        kind: "command" as const,
-        // A command that takes input goes into the message to finish; one that does not runs as its own turn.
-        ...(command.inputHint === undefined && api.isDesktop === true
-          ? { run: async () => { await runAgentCommand(command.name); } }
-          : { insert: `/${command.name} ` }),
-      }));
-      const grouped = own.length || fromAgent.length || builtIn.some((item) => item.group);
-      const all = [...own, ...builtIn.map((item) => grouped ? { ...item, group: item.group ?? "Capsule" } : item), ...fromAgent];
-      return rankGrouped(all, trigger.query, (item) => item.label, (item) => item.detail);
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [templates, folderPath, projectId, commands, createTask, installedSkills, setSkillId, trigger, readOnlyViewer, turnMode, compactCommand, runAgentCommand, agentCommands, agentLabel, api.isDesktop],
-  );
+  function slashItems(): SuggestItem[] {
+    if (trigger?.kind !== "slash") return [];
+    const own: SuggestItem[] = (commands ?? []).map((command) => ({
+      id: `command-${command.name}`,
+      label: `/${command.name}`,
+      detail: commandDetail(command),
+      badge: COMMAND_SOURCE_LABELS[command.source],
+      group: "Commands",
+      kind: "command" as const,
+      insert: `/${command.name} `,
+    }));
+    const builtIn = slashCommands({
+      skills: installedSkills,
+      searching: Boolean(trigger.query),
+      setSkillId,
+      createTask,
+      chooseModel: () => { const reason = openComposerControl("model"); if (reason) workspace.setNotice(reason); },
+      plan: readOnlyViewer ? undefined : { on: turnMode === "plan", toggle: toggleTurnMode },
+      side: canAskOnTheSide,
+      goal: canSetGoal,
+      remember: api.isDesktop === true && Boolean(projectId),
+      compact: compactCommand && !readOnlyViewer ? () => void runAgentCommand(compactCommand) : undefined,
+      init: projectId && folderPath ? () => void runInit() : undefined,
+      templates,
+      useTemplate: setTemplate,
+    });
+    // A name Capsule already answers to stays Capsule's; and the agent’s own is left out.
+    const taken = new Set([...own, ...builtIn].map((item) => item.label));
+    const fromAgent: SuggestItem[] = (agentCommands ?? []).filter((command) => !taken.has(`/${command.name}`)).map((command) => ({
+      id: `agent-${command.name}`,
+      label: `/${command.name}`,
+      detail: command.description || (command.inputHint ? `Takes ${command.inputHint}` : `${agentLabel} command`),
+      badge: agentLabel,
+      group: agentLabel,
+      kind: "command" as const,
+      // A command that takes input goes into the message to finish; one that does not runs as its own turn.
+      ...(command.inputHint === undefined && api.isDesktop === true
+        ? { run: async () => { await runAgentCommand(command.name); } }
+        : { insert: `/${command.name} ` }),
+    }));
+    const grouped = own.length || fromAgent.length || builtIn.some((item) => item.group);
+    const all = [...own, ...builtIn.map((item) => grouped ? { ...item, group: item.group ?? "Capsule" } : item), ...fromAgent];
+    return rankGrouped(all, trigger.query, (item) => item.label, (item) => item.detail);
+  }
 
   const skillItems = useMemo<SuggestItem[]>(
     () =>
@@ -578,7 +566,7 @@ export function Composer({
 
   /* `@` offers the context sources first, then files. Each source reaches past this
      window (git, a command, the network), so a paired browser is not offered them. */
-  const contextItems = useMemo<SuggestItem[]>(() => !picker && trigger?.kind === "file" && api.isDesktop === true && projectId
+  const contextItems: SuggestItem[] = !picker && trigger?.kind === "file" && api.isDesktop === true && projectId
     ? mentionSources(trigger.query).map((source) => ({
       id: `context-${source.kind}`,
       label: `@${source.keyword}`,
@@ -590,12 +578,12 @@ export function Composer({
         else void resolver.attachDiagnostics();
       },
     }))
-    : [], [api.isDesktop, picker, projectId, resolver, trigger]);
+    : [];
 
   const items = !menuOpen
     ? []
     : searchKind === "slash"
-      ? slashItems
+      ? slashItems()
       : searchKind === "skill"
         ? skillItems
         : searchKind === "file"
@@ -609,11 +597,6 @@ export function Composer({
   useEffect(() => { setMenuDismissed(false); }, [picker ?? written?.kind, written?.start]);
 
   const [expanding, setExpanding] = useState(false);
-  /*
-   * A `send: review` command fills the composer with its expansion for
-   * editing. Expanding can run shell on the desktop, so a paired device sends
-   * it instead, and the desktop expands it as it would any command.
-   */
   async function clearGoal() {
     if (!session) return;
     try { await api.clearSessionGoal(session.id); }
@@ -671,6 +654,11 @@ export function Composer({
     }
     /* With two or more agents picked under Run on…, sending starts the comparison instead. */
     if (runOn.active) return runOn.start();
+    /*
+     * A `send: review` command fills the composer with its expansion for
+     * editing. Expanding can run shell on the desktop, so a paired device sends
+     * it instead, and the desktop expands it as it would any command.
+     */
     const review = api.isDesktop === true && projectId ? commandInDraft(draft, commands) : undefined;
     if (review?.send !== "review") return continueToNew ? sendAndContinue() : send();
     if (expanding) return;
@@ -703,10 +691,8 @@ export function Composer({
    * Setting a controlled value directly empties the field's undo history.
    * Where the browser refuses the edit, the draft is set as before.
    */
-  const draftRef = useRef(draft);
-  draftRef.current = draft;
   function editDraft(start: number, end: number, text: string): string {
-    const now = draftRef.current;
+    const now = draftNow.current;
     const next = now.slice(0, start) + text + now.slice(end);
     const field = textareaRef.current;
     if (field && !field.readOnly && field.value === now) {
@@ -724,7 +710,7 @@ export function Composer({
 
   /** The @ and / buttons type their key where the caret is now, which another conversation's caret is not. */
   function insertKey(key: "@" | "/") {
-    const now = draftRef.current, at = Math.min(textareaRef.current?.selectionStart ?? now.length, now.length);
+    const now = draftNow.current, at = Math.min(textareaRef.current?.selectionStart ?? now.length, now.length);
     const free = !at || (/(?:^|\s)$/.test(now.slice(0, at)) && (key === "@" || now[at - 1] === "\n"));
     const text = `${free ? "" : key === "@" ? " " : "\n"}${key}`;
     setMenuDismissed(false);
@@ -747,9 +733,9 @@ export function Composer({
       }
       const typed = !picker && trigger ? draft.slice(trigger.start, caret) : undefined;
       // Typed over while the item was being fetched: those words are the person's now.
-      if (typed !== undefined && !draftRef.current.startsWith(typed, trigger!.start)) { setPicker(undefined); return; }
+      if (typed !== undefined && !draftNow.current.startsWith(typed, trigger!.start)) { setPicker(undefined); return; }
       const position = typed !== undefined ? trigger!.start + (item.insert?.length ?? 0) : caret;
-      const nextDraft = typed !== undefined ? editDraft(trigger!.start, caret, item.insert ?? "") : draftRef.current;
+      const nextDraft = typed !== undefined ? editDraft(trigger!.start, caret, item.insert ?? "") : draftNow.current;
       // Clear /stash before moving focus to search, or the native edit dismisses the panel.
       if (trigger?.kind === "slash" && item.id === "stash") setStashOpen(true);
       if (trigger?.kind === "slash" && item.id === "skills") { openPicker("skill"); return; }
@@ -774,7 +760,7 @@ export function Composer({
       setPast({ id, messages: known, hasMore: page.hasMore });
       const shown = new Set(messages.map((message) => message.id));
       const next = recallablePrompts([...known.filter((message) => !shown.has(message.id)), ...messages])[index + 1];
-      if (next === undefined || draftRef.current !== text) return;
+      if (next === undefined || draftNow.current !== text) return;
       setRecall({ index: index + 1, original });
       editDraft(0, text.length, next);
     } catch (error) {
@@ -904,9 +890,9 @@ export function Composer({
   const hasContent = Boolean(draft.trim()) || attachments.length > 0 || Boolean(skillId);
   /* A message sent while the agent is still starting queues behind the first one. */
   const running = Boolean(activeRun) || (workspace.turnStarting && hasContent);
+  const takesSteers = canSteerTurn({ harness: harnesses.find((item) => item.id === session?.harnessId), session, status: harnessStatus, mayControl: !readOnlyViewer });
   /* Whether this draft could go into the running turn at all; the setting picks between that and the queue. */
-  const canSteerDraft = attachments.length === 0 && !skillId && !draft.trimStart().startsWith("/")
-    && canSteerTurn({ harness: harnesses.find((item) => item.id === session?.harnessId), session, status: harnessStatus, mayControl: !readOnlyViewer });
+  const canSteerDraft = attachments.length === 0 && !skillId && !draft.trimStart().startsWith("/") && takesSteers;
   const steerTurn = settings?.followUpBehavior === "steer" && canSteerDraft && Boolean(activeRun);
   const resolvingContext = resolver.pending.filter((item) => !item.error);
   const contextWait = resolvingContext.length
@@ -931,7 +917,6 @@ export function Composer({
   const primary = composerPrimaryAction({ running, stopping: Boolean(activeRun && workspace.stoppingRunIds?.includes(activeRun.id)),
     hasContent, bang: Boolean(bang), steer: steerTurn });
   const otherKeys = shortcutLabel("composer-other-action", workspace.keyBindings);
-  /* The follow-up the primary button would not send: queue instead of steer, or steer instead of queue. */
   /* Send and Stop share one place, so the second half of a double click would stop the turn the first half started. */
   const stopShown = !queuedEdit && primary.kind === "stop";
   const swap = useRef({ stopShown, at: -Infinity });
@@ -949,6 +934,7 @@ export function Composer({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [keysToComposer]);
+  /* The follow-up the primary button would not send: queue instead of steer, or steer instead of queue. */
   const keyActions = useRef<Record<string, () => void>>({});
   keyActions.current = {
     "composer-other-action": () => {
@@ -969,7 +955,7 @@ export function Composer({
       if (readOnlyViewer) { workspace.setNotice("This device can only read."); return; }
       if (!running) { workspace.releaseQueued(first.id); return; }
       if (first.attachments.length || first.skillId) { workspace.setNotice("Files and skills can't go into a running turn, so the first queued message waits for this turn to end."); return; }
-      if (!canSteerTurn({ harness: harnesses.find((item) => item.id === session?.harnessId), session, status: harnessStatus, mayControl: !readOnlyViewer })) {
+      if (!takesSteers) {
         workspace.setNotice(`${harnessDisplayName(harnesses, session?.harnessId, "This agent")} can't take messages mid-turn here.`);
         return;
       }
@@ -1074,9 +1060,6 @@ export function Composer({
         onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false); }}
         /*
          * A pasted screenshot becomes an attachment.
-         *
-         * Nothing handled paste at all, so an image on the clipboard was
-         * simply dropped on the floor — Cmd+V after a screenshot did nothing.
          * Files that carry a path (pasted from Finder) go straight to
          * attachFiles; bitmap data has no path, so the main process writes it
          * out first. Large text is folded only when the route supports resources;
@@ -1101,7 +1084,7 @@ export function Composer({
             const text = data.getData("text/plain");
             const bytes = new TextEncoder().encode(text).length;
             // Do not turn a working plain prompt into an unsupported resource.
-            const supportsText = capabilities.route !== "direct" || (harnessLive ? harnessStatus?.parsed?.reported ?? discovery.result?.reported : discovery.result?.reported)?.embeddedContext === true;
+            const supportsText = capabilities.route !== "direct" || (harnessStatus?.parsed?.reported ?? discovery.result?.reported)?.embeddedContext === true;
             const inline = Date.now() <= inlinePasteUntil.current;
             inlinePasteUntil.current = 0;
             if (bytes >= 32 * 1024 && bytes <= 2 * 1024 * 1024 && supportsText && api.isDesktop !== false && !inline && event.target === textareaRef.current) {
@@ -1474,7 +1457,6 @@ export function Composer({
                 limit={contextUsage.limit}
                 fraction={contextUsage.fraction}
                 tone={contextLevel}
-                size={22}
                 onCompact={compactCommand && !readOnlyViewer ? () => void runAgentCommand(compactCommand) : undefined}
                 onFresh={() => void createTask()}
                 onHandoff={session && !handoff.disabledReason ? () => handoff.openHandoff(session.id) : undefined}

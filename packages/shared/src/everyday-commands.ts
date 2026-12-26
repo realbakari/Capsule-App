@@ -100,7 +100,8 @@ function git(args: readonly string[]): boolean {
     case "checkout": return more.length === 2 && more[0] === "-b";
     case "fetch": return more.every((arg) => ["--all", "--prune", "-p", "--tags", "--quiet", "-q"].includes(arg) || /^[\w./-]+$/u.test(arg) && !arg.startsWith("-"));
     case "stash": case "worktree": return more[0] === "list" || (name === "stash" && more[0] === "show");
-    case "remote": return !more.length || ["-v", "show", "get-url"].includes(more[0]!);
+    // `-v` can stand before a subcommand that changes where a push goes.
+    case "remote": return !more.length || (more[0] === "-v" ? more.length === 1 : ["show", "get-url"].includes(more[0]!));
     case "tag": return !more.length || ["-l", "--list"].includes(more[0]!);
     case "config": return ["--get", "--list", "-l"].includes(more[0] ?? "");
     default: return false;
@@ -123,7 +124,31 @@ function tool(args: readonly string[]): boolean {
 /** `1,20p`, `/start/,/end/p` and plain replacements. Other scripts can write files or run commands. */
 const SED = /^\s*(?:(?:\d+|\$|\/[^/]*\/)(?:,(?:\d+|\$|\/[^/]*\/))?\s*[pd]|s(\W)(?:(?!\1).)*\1(?:(?!\1).)*\1[gpI\d]*)\s*$/u;
 
-function everyday(program: string, args: readonly string[], named: boolean): boolean {
+/**
+ * Whether a command prints only names of files it found. `xargs` reads what
+ * arrives on the pipe as paths, and text out of a file or from `printf` can name
+ * one anywhere. An option that asks for names comes first, so it cannot be another's value.
+ */
+function listsFiles(segment: string): boolean {
+  const read = words(segment.replace(/(?<=\s)2>\s*\/dev\/null(?=\s|$)/gu, " "));
+  if (!read?.length || read.some((word) => word.variables.length)) return false;
+  const [program, first = "", ...rest] = read.map((word) => word.text);
+  const only = (args: readonly string[], known: RegExp) => args.every((arg) => !arg.startsWith("-") || known.test(arg));
+  switch (program) {
+    case "rg": return /^(?:-[iwFS]*l[iwFS]*|--files)$/u.test(first) && only(rest, /^-(?:[iwFSlgt0]|-)$/u);
+    case "grep": return /^-[rRiwEFn]*l[rRiwEFn]*$/u.test(first) && only(rest, /^-(?:[rRiwEFnl]+|-include=.*)$/u);
+    case "find": return only([first, ...rest], /^-(?:i?name|i?path|type|not|and|or|a|o|maxdepth|mindepth|newer|size|mtime|prune|print0?|\d+)$/u);
+    case "fd": return only([first, ...rest], /^-(?:[HIet0]|-type|-extension)$/u);
+    // Not `-a`, which also prints the folder above.
+    case "ls": return only([first, ...rest], /^-[1Atr]+$/u);
+    case "git": return (first === "ls-files" && only(rest, /^-(?:[moz]|-modified|-others|-cached|-exclude-standard|-)$/u))
+      || (first === "diff" && rest[0] === "--name-only" && only(rest, /^-(?:z|-name-only|-cached|-staged|-)$/u));
+    default: return false;
+  }
+}
+
+/** `source` is the command whose output this one reads through a pipe. */
+function everyday(program: string, args: readonly string[], named: boolean, source: string | undefined): boolean {
   if (LOOK.has(program)) return true;
   // On its own it goes home, and `-` goes back to wherever it was.
   if (program === "cd") return args.length === 1 && !args[0]!.startsWith("-");
@@ -144,7 +169,7 @@ function everyday(program: string, args: readonly string[], named: boolean): boo
     }
     case "xargs": {
       const rest = afterOptions(args, ["-0", "-r"], ["-n", "-I", "-P"]);
-      return ["cat", "grep", "wc", "ls", "head", "tail", "stat"].includes(rest?.[0] ?? "");
+      return ["cat", "grep", "wc", "ls", "head", "tail", "stat"].includes(rest?.[0] ?? "") && source !== undefined && listsFiles(source);
     }
     case "mkdir": case "touch": case "cp": case "mv": return args.every((arg) => !arg.startsWith("-") || /^-[pvnRr]+$/u.test(arg));
     case "git": return git(args);
@@ -191,10 +216,10 @@ export function isEverydayCommand(command: string, root: string): boolean {
   if (!root.startsWith("/") || /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/u.test(command)) return false;
   // A line carried on by a backslash is one line, unless the backslash is itself escaped.
   if (/\\\\\n/u.test(command)) return false;
-  const { segments, opaque } = splitCommand(command.replace(/\\\n/gu, ""));
+  const { segments, piped, opaque } = splitCommand(command.replace(/\\\n/gu, ""));
   if (opaque || !segments.length) return false;
   const known = new Set<string>();
-  return segments.every((segment) => {
+  return segments.every((segment, index) => {
     const read = words(segment.replace(/(?<=\s|^)(?:\d*>&\d+|\d*>\s*\/dev\/null|<\s*\/dev\/null)(?=\s|$)/gu, " "));
     if (!read) return false;
     let list = read;
@@ -216,7 +241,7 @@ export function isEverydayCommand(command: string, root: string): boolean {
       ? rest.findIndex((word) => !word.text.startsWith("-")) : -1;
     if (args.some((arg, index) => !(index === script && rest[index]!.quoted) && !staysInside(arg, root))) return false;
     if (WRITES.has(program.text) && args.some((arg) => isProtectedPath(arg, root) || arg === "/dev/null")) return false;
-    return everyday(program.text, args, rest.every((word) => !word.variables.length));
+    return everyday(program.text, args, rest.every((word) => !word.variables.length), piped.has(index) ? segments[index - 1] : undefined);
   });
 }
 

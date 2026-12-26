@@ -8,29 +8,20 @@ import { hunkPlace, hunkSection } from "./hunk-place";
 import "./diff-hunk.css";
 import "./file-diff-viewed.css";
 
-/*
- * One file of a patch, rendered with split and unified diff support:
- * - The file's type icon, as in Files
- * - Monospace file path with distinct directory vs name styling
- * - +N -M diff stats
- * - Split diff with diagonal hatched background for empty side
- * - Gutter line hover '+' button for inline commenting
- */
-
-function dirOf(path: string): string {
+export function dirOf(path: string): string {
   const cut = path.lastIndexOf("/");
   return cut < 0 ? "" : path.slice(0, cut + 1);
 }
 
-function nameOf(path: string): string {
+export function nameOf(path: string): string {
   const cut = path.lastIndexOf("/");
   return cut < 0 ? path : path.slice(cut + 1);
 }
 
 // Memoize by text/path: collapsing a sibling or drafting a note should not
 // tokenize the whole patch again. The highlighter emits React text, not HTML.
-const DiffText = memo(function DiffText({ text, filePath }: { text: string; filePath?: string }) {
-  return <>{highlight(text || " ", filePath?.split(".").pop())}</>;
+const DiffText = memo(function DiffText({ text, filePath }: { text: string; filePath: string }) {
+  return <>{highlight(text || " ", filePath.split(".").pop())}</>;
 });
 
 const STATUS_LABEL: Record<DiffFile["status"], string> = {
@@ -62,6 +53,25 @@ function moveNoteButton(event: KeyboardEvent<HTMLButtonElement>) {
   event.preventDefault();
   event.stopPropagation();
   buttons[buttons.indexOf(event.currentTarget) + step]?.focus();
+}
+
+function NoteButton({ line, tabStop, onAdd }: { line: number; tabStop: boolean; onAdd: () => void }) {
+  return (
+    <button
+      type="button"
+      className="diff-gutter-add-btn"
+      tabIndex={tabStop ? 0 : -1}
+      onKeyDown={moveNoteButton}
+      aria-label={`Add review note on line ${line}`}
+      onClick={(e) => {
+        e.stopPropagation();
+        onAdd();
+      }}
+      title="Add review note"
+    >
+      +
+    </button>
+  );
 }
 
 /** A diff that starts at the top of its file needs no heading to say so; one with controls always has them somewhere to sit. */
@@ -98,7 +108,7 @@ function UnifiedHunk({
   index: number;
   slot?: HunkSlot;
   found?: DiffLine;
-  filePath?: string;
+  filePath: string;
   onAddComment?: (filePath: string, line: number, side: "left" | "right") => void;
   lineNote?: LineNote;
 }) {
@@ -116,21 +126,8 @@ function UnifiedHunk({
             </span>
             <span className="diff-gutter">
               <span className="diff-gutter-num">{line.newLine ?? ""}</span>
-              {lineNum && onAddComment && filePath ? (
-                <button
-                  type="button"
-                  className="diff-gutter-add-btn"
-                  tabIndex={index === 0 ? 0 : -1}
-                  onKeyDown={moveNoteButton}
-                  aria-label={`Add review note on line ${lineNum}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onAddComment(filePath, lineNum, line.kind === "del" ? "left" : "right");
-                  }}
-                  title="Add review note"
-                >
-                  +
-                </button>
+              {lineNum && onAddComment ? (
+                <NoteButton line={lineNum} tabStop={index === 0} onAdd={() => onAddComment(filePath, lineNum, line.kind === "del" ? "left" : "right")} />
               ) : null}
             </span>
             <code className="diff-text" data-found={line === found ? "" : undefined}>
@@ -161,7 +158,7 @@ function SplitCell({
   side: "left" | "right";
   /** Holds the hunk's one Tab stop. */
   first?: boolean;
-  filePath?: string;
+  filePath: string;
   onAddComment?: (filePath: string, line: number, side: "left" | "right") => void;
 }) {
   const tone = line ? `diff-half--${line.kind}` : "diff-half--empty";
@@ -176,21 +173,8 @@ function SplitCell({
         <span className="diff-gutter-num">
           {line ? (lineNum ?? "") : ""}
         </span>
-        {line && target.line && onAddComment && filePath ? (
-          <button
-            type="button"
-            className="diff-gutter-add-btn"
-            tabIndex={first ? 0 : -1}
-            onKeyDown={moveNoteButton}
-            aria-label={`Add review note on line ${target.line}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              onAddComment(filePath, target.line!, target.side);
-            }}
-            title="Add review note"
-          >
-            +
-          </button>
+        {line && target.line && onAddComment ? (
+          <NoteButton line={target.line} tabStop={first} onAdd={() => onAddComment(filePath, target.line!, target.side)} />
         ) : null}
       </span>
       <code className={`diff-text ${tone} ${edge}`} data-side={side} data-found={line && line === found ? "" : undefined}><DiffText text={line?.text ?? ""} filePath={filePath} /></code>
@@ -213,7 +197,7 @@ function SplitHunk({
   index: number;
   slot?: HunkSlot;
   rows: ReturnType<typeof splitRows>;
-  filePath?: string;
+  filePath: string;
   onAddComment?: (filePath: string, line: number, side: "left" | "right") => void;
   lineNote?: LineNote;
 }) {
@@ -282,7 +266,6 @@ function FileDiffBody({ file, split, wrap, hunkSlot, onAddComment, lineNote, fou
       const at = split ? rows.findIndex((row) => row.left === found.line || row.right === found.line) : hunk.lines.indexOf(found.line);
       if (at >= 0) setAsked({ split, page: Math.floor((start + at) / DIFF_PAGE_ROWS) });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [found?.step]);
   // A drag that starts in one column copies only that column.
   const holdColumn = (event: MouseEvent<HTMLDivElement>) => {
@@ -306,6 +289,7 @@ function FileDiffBody({ file, split, wrap, hunkSlot, onAddComment, lineNote, fou
   </>;
 }
 
+/** One file of a patch. */
 export function FileDiff({
   file,
   split,

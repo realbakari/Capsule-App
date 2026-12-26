@@ -1,9 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
-import { FOLDER_WRITE_TIMEOUT, WITHOUT_HOOKS, git, inRepository, repositoryRoot } from "./git-process.js";
+import { CAPSULE_IDENTITY, FOLDER_WRITE_TIMEOUT, WITHOUT_HOOKS, git, inRepository, repositoryRoot } from "./git-process.js";
 import { fillSubmodules } from "./submodules.js";
 import { checkpointGit } from "./checkpoint-retry.js";
 import { deleteCheckpointRef, hasCheckpoint, keepCheckpointSeparately, readWorktreeRevision } from "./checkpoints.js";
+import { emptyTree } from "./review-diff.js";
 
 /**
  * Pausing a worktree thread saves its work to a hidden ref instead of a commit
@@ -19,13 +20,6 @@ import { deleteCheckpointRef, hasCheckpoint, keepCheckpointSeparately, readWorkt
  *    unstaged and untracked files; ignored files are left alone), and
  *  - its second parent, whose tree is the staging area as it stood.
  */
-
-const BOOKKEEPING = {
-  GIT_AUTHOR_NAME: "Capsule",
-  GIT_AUTHOR_EMAIL: "capsule@localhost",
-  GIT_COMMITTER_NAME: "Capsule",
-  GIT_COMMITTER_EMAIL: "capsule@localhost",
-};
 
 export interface PausedWorktree {
   ref: string;
@@ -48,7 +42,7 @@ export type ResumeOutcome =
 export async function savePausedWorktree(cwd: string, ref: string): Promise<{ ok: true; paused: PausedWorktree } | { ok: false; detail: string }> {
   return inRepository(cwd, async () => {
     try {
-      const env = { ...process.env, ...BOOKKEEPING };
+      const env = { ...process.env, ...CAPSULE_IDENTITY };
       const index = await git(cwd, ["write-tree"]);
       if (!index.ok) return { ok: false, detail: index.stderr.includes("unmerged") ? "Finish or abort the merge in this worktree before pausing." : index.stderr || "Could not read the staging area." };
       const revision = await readWorktreeRevision(cwd);
@@ -107,7 +101,7 @@ export async function restorePausedWorktree(
         await deleteCheckpointRef(cwd, ref);
         return { ok: true, outcome: "unchanged", detail: "The worktree is as you left it." };
       }
-      const headTree = current.head ? await read(`${current.head}^{tree}`) : await emptyTree(cwd);
+      const headTree = current.head ? await read(`${current.head}^{tree}`) : await emptyTree(cwd).catch(() => undefined);
       if (current.head !== head || current.tree !== headTree) {
         // The next pause saves at `ref`, so this work moves to a ref nothing writes again.
         const own = await keepCheckpointSeparately(cwd, ref);
@@ -124,9 +118,4 @@ export async function restorePausedWorktree(
       return { ok: false, detail: error instanceof Error ? error.message : String(error) };
     }
   });
-}
-
-async function emptyTree(cwd: string): Promise<string | undefined> {
-  const result = await git(cwd, ["hash-object", "-t", "tree", "/dev/null"]);
-  return result.ok ? result.stdout.trim() : undefined;
 }

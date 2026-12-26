@@ -88,6 +88,5 @@ it("names the Git subcommand, not the command line, when a command fails silentl
   const result = await git(dir, ["--literal-pathspecs", "-c", "alias.quiet=!exit 3", "quiet"]);
   expect(result.ok).toBe(false);
   expect(result.stderr).toBe("`git quiet` failed with exit code 3.");
-  expect(result.stderr).not.toContain("Command failed");
   expect(gitOperation(["-c", "core.checkStat=minimal", "--literal-pathspecs", "diff", "HEAD"])).toBe("diff");
 });

@@ -6,7 +6,7 @@ export function isInsideFolder(candidate: string, folder: string): boolean {
   return target === root || target.startsWith(root === "/" ? "/" : `${root}/`);
 }
 
-function normalizePath(value: string): string {
+export function normalizePath(value: string): string {
   const parts: string[] = [];
   for (const part of value.split("/")) {
     if (!part || part === ".") continue;

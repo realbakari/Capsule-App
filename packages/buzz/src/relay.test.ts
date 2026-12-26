@@ -209,6 +209,19 @@ describe("shared relay boundary", () => {
     expect(await client.avatar("d".repeat(64))).toBeUndefined();
     client.disconnect(); expect(await client.avatar(publicKey)).toBeUndefined();
   });
+  it("loads every member's picture in a full channel, though all are asked for at once", async () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+    const bytes = vi.fn<RelayBytes>().mockResolvedValue(png);
+    const command = vi.fn<RelayCommand>().mockResolvedValue([]);
+    const client = new SharedRelayClient(command, undefined, bytes);
+    await client.connect({ url: "https://relay.example", privateKey });
+    const people = Array.from({ length: 200 }, (_, index) => index.toString(16).padStart(64, "0"));
+    command.mockResolvedValueOnce(people.map((pubkey) => ({ pubkey, role: "member" })))
+      .mockResolvedValueOnce(people.map((pubkey) => ({ pubkey, display_name: "Reviewer", picture: `https://relay.example/media/${pubkey}.jpg` })));
+    await client.members(channelId);
+    const pictures = await Promise.all(people.map((pubkey) => client.avatar(pubkey)));
+    expect(pictures.filter(Boolean)).toHaveLength(200);
+  });
   it("removes only an explicitly selected member and requires relay acceptance", async () => {
     const { client, command } = await fixture();
     command.mockResolvedValue({ accepted: true });

@@ -8,18 +8,13 @@ import Foundation
  * it leads the list just below.
  */
 nonisolated struct Brief: Equatable, Sendable {
-    nonisolated struct Item: Identifiable, Equatable, Sendable {
+    nonisolated struct Item: Equatable, Sendable {
         enum Outcome: Equatable, Sendable { case finished, failed, stopped }
         let threadID: String
-        let title: String
         let outcome: Outcome
-        /// The first sentence of the agent's reply, or of the error.
-        let line: String?
         let at: Date
-        var id: String { threadID }
     }
 
-    let since: Date
     let items: [Item]
 
     var finished: Int { items.filter { $0.outcome == .finished }.count }
@@ -95,7 +90,6 @@ extension Workspace {
         let open = Dictionary(uniqueKeysWithValues: threads.filter { !$0.isArchived }.map { ($0.id, $0) })
         for (threadID, run) in latestRuns {
             guard let thread = open[threadID] else { continue }
-            let title = thread.title.isEmpty ? String(localized: "Untitled conversation") : thread.title
             guard !run.status.isLive, run.status != .unknown, !pendingApprovals.contains(where: { $0.runId == run.id }), let at = Timestamp.date(run.completedAt ?? run.updatedAt), at > since else { continue }
             // What finished with the app open wasn't missed, and neither was what you've read since.
             if let returned, returned > since, at > returned { continue }
@@ -107,10 +101,10 @@ extension Workspace {
             case .cancelled: .stopped
             default: .failed
             }
-            items.append(.init(threadID: threadID, title: title, outcome: outcome, line: self.outcome(of: thread), at: at))
+            items.append(.init(threadID: threadID, outcome: outcome, at: at))
         }
         guard !items.isEmpty else { return nil }
         items.sort { $0.at > $1.at }
-        return Brief(since: since, items: items)
+        return Brief(items: items)
     }
 }

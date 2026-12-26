@@ -23,21 +23,6 @@ const page: BrowserTarget = {
     }) as never,
 };
 
-describe("what the agent is offered", () => {
-  it("describes each tool with a schema it can call", () => {
-    for (const tool of BROWSER_TOOLS) {
-      expect(tool.name).toMatch(/^browser_/);
-      expect(tool.description.length).toBeGreaterThan(20);
-      expect(tool.inputSchema.type).toBe("object");
-    }
-  });
-
-  it("tells the agent to prefer named elements over coordinates", () => {
-    const snapshot = BROWSER_TOOLS.find((tool) => tool.name === "browser_snapshot");
-    expect(snapshot?.description).toMatch(/coordinates/i);
-  });
-});
-
 describe("the MCP handshake", () => {
   it("answers initialize with a protocol version and its tools capability", async () => {
     const reply = await handleMcpRequest(page, { jsonrpc: "2.0", id: 1, method: "initialize" });
@@ -113,11 +98,6 @@ describe("calling a tool", () => {
     const result = await callBrowserTool(page, "browser_teleport", {});
     expect(result.ok).toBe(false);
     expect(result.detail).toContain("browser_teleport");
-  });
-
-  it("reports a closed panel as a state with a way forward", async () => {
-    const result = await callBrowserTool(noPage, "browser_snapshot", {});
-    expect(result.detail).toMatch(/browser_navigate/);
   });
 });
 

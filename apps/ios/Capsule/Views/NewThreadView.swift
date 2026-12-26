@@ -186,8 +186,7 @@ struct NewThreadView: View {
                 .buttonStyle(.plain)
             }
         }
-        .background(Color.card, in: .rect(cornerRadius: 26, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(Color.hairline, lineWidth: 0.5))
+        .cardSurface()
         .disabled(working)
     }
 
@@ -283,7 +282,19 @@ struct NewThreadView: View {
             }
             VStack(spacing: 0) {
                 if !files.isEmpty { fileStrip }
-                if planning || skill != nil { selectedOptions }
+                // One that can't go holds Start back, so it says why.
+                if let failure = files.lazy.compactMap(\.error).first {
+                    Text(verbatim: failure)
+                        .font(.footnote)
+                        .foregroundStyle(Color.failure)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12)
+                        .padding(.top, 6)
+                }
+                if planning || skill != nil {
+                    SelectedOptions(planning: planning, skill: skill, inset: 8) { planning = false } removeSkill: { skill = nil }
+                        .disabled(working)
+                }
                 let prompt = agent.map { String(localized: "What should \($0.name) do?") } ?? String(localized: "What should the agent do?")
                 TextField(prompt, text: $message, prompt: Text(prompt).foregroundStyle(Color.textTertiary), axis: .vertical)
                     .font(.body)
@@ -313,28 +324,6 @@ struct NewThreadView: View {
         .padding(.bottom, 8)
         .frame(maxWidth: 760)
         .frame(maxWidth: .infinity)
-    }
-
-    private var selectedOptions: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                if planning {
-                    Button { planning = false } label: { Chip(symbol: "list.bullet.clipboard", text: Text("Plan")) }
-                        .accessibilityValue(Text("On"))
-                        .accessibilityHint(Text("Turns off plan mode."))
-                }
-                if let skill {
-                    Button { self.skill = nil } label: { Chip(symbol: "wand.and.stars", text: Text(skill.name), skill: skill) }
-                        .accessibilityLabel(Text("Skill: \(skill.name)"))
-                        .accessibilityHint(Text("Removes the skill."))
-                }
-            }
-            .buttonStyle(ComposerButtonStyle())
-            .padding(.horizontal, 8)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .scrollIndicators(.hidden)
-        .disabled(working)
     }
 
     private var fileStrip: some View {
@@ -391,6 +380,15 @@ struct NewThreadView: View {
         }
         .frame(width: 64, height: 64)
         .clipShape(.rect(cornerRadius: 12, style: .continuous))
+        .overlay {
+            if photo.error != nil { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.failure, lineWidth: 1.5) }
+        }
+    }
+
+    /// Says why instead of dropping what there's no place for.
+    private func hasRoom() -> Bool {
+        if room <= 0 { error = String(localized: "A message can carry \(ComposerView.maxFiles) files.") }
+        return room > 0
     }
 
     private var addMenu: some View {
@@ -470,14 +468,14 @@ struct NewThreadView: View {
     }
 
     private func add(_ image: UIImage) {
-        guard room > 0 else { return }
+        guard hasRoom() else { return }
         var photo = PendingAttachment(name: "", mimeType: "image/jpeg", data: Data(), preview: nil)
         photo.fill(with: image)
         files.append(photo)
     }
 
     private func add(_ data: Data, name: String) {
-        guard room > 0 else { return }
+        guard hasRoom() else { return }
         guard data.count <= SharedInbox.maxFileSize else { error = String(localized: "That file is over 3 MB."); return }
         files.append(PendingAttachment(name: name, mimeType: PastedFiles.mimeType(name), data: data))
     }

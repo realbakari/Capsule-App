@@ -18,8 +18,6 @@ export {
   shutdown,
   support,
   terminate,
-  CLEAN_STATUS_BAR,
-  CONTENT_SIZES,
   PRIVACY_SERVICES,
   assertCoordinate,
   clearLocation,
@@ -32,10 +30,8 @@ export {
   setLocation,
   setPrivacy,
   setStatusBar,
-  type ContentSize,
-  type PrivacyService,
   type SimctlDevice,
   type SimctlSupport,
 } from "./simctl.js";
-export { SimulatorBridge, type BridgeCommand, type BridgeOptions, type BridgeStatus } from "./bridge.js";
+export { SimulatorBridge } from "./bridge.js";
 export { isRecording, startRecording, stopAllRecordings, stopRecording } from "./recording.js";

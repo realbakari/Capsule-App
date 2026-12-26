@@ -8,14 +8,15 @@
  * the same files, converted at build time, rather than a second copy in a
  * component that drifts the first time one is amended.
  *
- * The converter handles only what these documents use. Anything it does not
- * recognise is escaped and shown as text, which is the safe direction to fail.
+ * HTML in them is escaped and shown as text, which is the safe direction to fail.
  */
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const MarkdownIt = createRequire(path.join(root, "apps/desktop/package.json"))("markdown-it");
 
 const PAGES = [
   { slug: "privacy", file: "PRIVACY.md", title: "Privacy" },
@@ -23,168 +24,28 @@ const PAGES = [
   { slug: "terms", file: "TERMS.md", title: "Terms of use" },
 ];
 
-function escapeHtml(value) {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
-
-/** Inline: code spans, bold, italic, links, and bare autolinks. */
-export function inline(text) {
-  let out = escapeHtml(text);
-  out = out.replace(/`([^`]+)`/g, (_, code) => `<code>${code}</code>`);
-  out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-  out = out.replace(/(^|[\s(])\*([^*\n]+)\*/g, "$1<em>$2</em>");
-  // [text](href) — only http(s) and in-repo relative links.
-  out = out.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (whole, label, href) => {
-    if (/^https?:\/\//.test(href)) {
-      return `<a href="${href}" target="_blank" rel="noreferrer">${label}</a>`;
-    }
-    if (/^[A-Za-z0-9._/-]+$/.test(href)) {
-      return `<a href="https://github.com/realbakari/Capsule-App/blob/main/${href}">${label}</a>`;
-    }
-    return whole;
-  });
-  // <https://…> autolinks, after escaping has turned the brackets into entities.
-  out = out.replace(
-    /&lt;(https?:\/\/[^\s&]+)&gt;/g,
-    (_, href) => `<a href="${href}" target="_blank" rel="noreferrer">${href}</a>`,
-  );
-  return out;
-}
-
-function tableRow(line) {
-  return line
-    .replace(/^\||\|$/g, "")
-    .split("|")
-    .map((cell) => cell.trim());
-}
+const parser = new MarkdownIt({ html: false, xhtmlOut: true });
+parser.renderer.rules.softbreak = () => " ";
+parser.renderer.rules.fence = (tokens, index) => `<pre><code>${parser.utils.escapeHtml(tokens[index].content.trimEnd())}</code></pre>\n`;
 
 export function toHtml(markdown) {
-  const lines = markdown.split("\n");
-  const out = [];
-  let index = 0;
-  let list = null;
-
-  const closeList = () => {
-    if (list) {
-      out.push(`</${list}>`);
-      list = null;
-    }
-  };
-
-  while (index < lines.length) {
-    const line = lines[index] ?? "";
-    const trimmed = line.trim();
-
-    if (!trimmed) {
-      closeList();
-      index += 1;
-      continue;
-    }
-
-    if (/^(-{3,}|\*{3,})$/.test(trimmed)) {
-      closeList();
-      out.push("<hr />");
-      index += 1;
-      continue;
-    }
-
-    const heading = /^(#{1,6})\s+(.*)$/.exec(trimmed);
-    if (heading) {
-      closeList();
-      const level = Math.min(heading[1].length + 1, 6);
-      out.push(`<h${level}>${inline(heading[2])}</h${level}>`);
-      index += 1;
-      continue;
-    }
-
-    // A table: a header row, a divider, then rows.
-    if (trimmed.startsWith("|") && (lines[index + 1] ?? "").trim().startsWith("|-")) {
-      closeList();
-      const headers = tableRow(trimmed);
-      index += 2;
-      const rows = [];
-      while (index < lines.length && (lines[index] ?? "").trim().startsWith("|")) {
-        rows.push(tableRow(lines[index].trim()));
-        index += 1;
+  const tokens = parser.parse(markdown, {});
+  for (const token of tokens) {
+    if (token.type.startsWith("heading_")) token.tag = `h${Math.min(Number(token.tag[1]) + 1, 6)}`;
+    for (const child of token.children ?? []) {
+      if (child.type !== "link_open") continue;
+      const href = child.attrGet("href");
+      if (/^https?:\/\//.test(href)) {
+        child.attrSet("target", "_blank");
+        child.attrSet("rel", "noreferrer");
+      } else if (/^[A-Za-z0-9._/-]+$/.test(href)) {
+        child.attrSet("href", `https://github.com/realbakari/Capsule-App/blob/main/${href}`);
       }
-      out.push(
-        `<table><thead><tr>${headers.map((cell) => `<th>${inline(cell)}</th>`).join("")}</tr></thead>` +
-          `<tbody>${rows
-            .map((row) => `<tr>${row.map((cell) => `<td>${inline(cell)}</td>`).join("")}</tr>`)
-            .join("")}</tbody></table>`,
-      );
-      continue;
     }
-
-    if (trimmed.startsWith("```")) {
-      closeList();
-      index += 1;
-      const code = [];
-      while (index < lines.length && !(lines[index] ?? "").trim().startsWith("```")) {
-        code.push(escapeHtml(lines[index] ?? ""));
-        index += 1;
-      }
-      index += 1;
-      out.push(`<pre><code>${code.join("\n")}</code></pre>`);
-      continue;
-    }
-
-    const bullet = /^[-*]\s+(.*)$/.exec(trimmed);
-    const numbered = /^\d+\.\s+(.*)$/.exec(trimmed);
-    if (bullet || numbered) {
-      const kind = bullet ? "ul" : "ol";
-      if (list !== kind) {
-        closeList();
-        out.push(`<${kind}>`);
-        list = kind;
-      }
-      /*
-       * An item wraps. Markdown continues it on the following lines, and
-       * treating those as new blocks broke every wrapped bullet in half —
-       * the first line inside the list, the rest as a paragraph beneath it.
-       */
-      const item = [(bullet ?? numbered)[1]];
-      index += 1;
-      while (index < lines.length && (lines[index] ?? "").trim() && !isBlockStart(lines[index])) {
-        item.push(lines[index].trim());
-        index += 1;
-      }
-      out.push(`<li>${inline(item.join(" "))}</li>`);
-      continue;
-    }
-
-    // A paragraph runs until a blank line; Markdown's single newlines are not
-    // breaks, so they are joined with a space.
-    closeList();
-    const paragraph = [trimmed];
-    index += 1;
-    while (index < lines.length && (lines[index] ?? "").trim() && !isBlockStart(lines[index])) {
-      paragraph.push(lines[index].trim());
-      index += 1;
-    }
-    out.push(`<p>${inline(paragraph.join(" "))}</p>`);
   }
-
-  closeList();
-  return out.join("\n");
+  // Each table goes on one line.
+  return parser.renderer.render(tokens, parser.options, {}).replace(/(<(?:table|\/?(?:thead|tbody|tr)|\/t[hd])>)\n/g, "$1").trimEnd();
 }
-
-function isBlockStart(line) {
-  const trimmed = line.trim();
-  return (
-    /^#{1,6}\s/.test(trimmed) ||
-    /^[-*]\s/.test(trimmed) ||
-    /^\d+\.\s/.test(trimmed) ||
-    trimmed.startsWith("|") ||
-    trimmed.startsWith("```") ||
-    /^(-{3,}|\*{3,})$/.test(trimmed)
-  );
-}
-
 
 function build() {
   const pages = PAGES.map((page) => ({

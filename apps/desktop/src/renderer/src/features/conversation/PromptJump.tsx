@@ -62,7 +62,6 @@ export function PromptJump({ messages, open, hasOlder, loadingOlder, onLoadOlder
             if (entries.length) setActive((index) => (index + (event.key === "ArrowDown" ? 1 : -1) + entries.length) % entries.length);
           }
           if (event.key === "Enter") { event.preventDefault(); choose(entries[active]?.messageId); }
-          if (event.key === "Escape") { event.preventDefault(); onOpenChange(false); }
         }} />
       {entries.length === 0
         ? <p className="prompt-jump-empty" role="status">{query.trim() ? "No prompt matches." : "No prompts loaded yet."}</p>

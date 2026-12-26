@@ -8,15 +8,6 @@ import { ChevronRightIcon, StopIcon, TerminalIcon } from "./icons";
 const OUTPUT_LINES = 12;
 const POLL_MS = 1500;
 
-interface Task {
-  key: string;
-  label: string;
-  startedAt: string;
-  stopping: boolean;
-  output?: string;
-  stop: () => Promise<void>;
-}
-
 /**
  * Project actions running for this conversation (a dev server, a watcher). Each
  * row counts its own time, opens to show its latest output, and can be stopped
@@ -42,45 +33,37 @@ export function BackgroundTasks() {
   }, [api, project?.id, session?.id]);
 
   const names = new Map((project?.actions ?? []).map((action) => [action.id, action.name]));
-  const tasks: Task[] = [];
-  for (const run of actionRuns) {
-    if (run.status !== "running" && run.status !== "stopping") continue;
-    tasks.push({
-      key: `action:${run.actionId}`,
-      label: names.get(run.actionId) ?? "Project action",
-      startedAt: run.startedAt,
-      stopping: run.status === "stopping",
-      output: run.output,
-      stop: async () => {
-        if (!project) return;
-        const next = (await api.stopProjectAction(project.id, run.actionId, session?.id)) as ProjectActionRun;
-        setActionRuns((current) => current.map((item) => (item.actionId === next.actionId ? next : item)));
-      },
-    });
-  }
-  if (tasks.length === 0) return null;
+  const running = actionRuns.filter((run) => run.status === "running" || run.status === "stopping");
+  if (running.length === 0) return null;
+  const stop = async (actionId: string) => {
+    if (!project) return;
+    const next = (await api.stopProjectAction(project.id, actionId, session?.id)) as ProjectActionRun;
+    setActionRuns((current) => current.map((item) => (item.actionId === next.actionId ? next : item)));
+  };
   return (
     <section className="background-tasks">
       <h4>Background tasks</h4>
-      {tasks.map((task) => {
-        const expanded = open === task.key;
-        const lines = task.output?.trimEnd().split("\n").slice(-OUTPUT_LINES).join("\n");
+      {running.map((run) => {
+        const label = names.get(run.actionId) ?? "Project action";
+        const stopping = run.status === "stopping";
+        const expanded = open === run.actionId;
+        const lines = run.output?.trimEnd().split("\n").slice(-OUTPUT_LINES).join("\n");
         return (
-          <div className="background-task" key={task.key} data-open={expanded || undefined}>
+          <div className="background-task" key={run.actionId} data-open={expanded || undefined}>
             <div className="background-task-row">
-              <button type="button" className="background-task-toggle" aria-expanded={expanded} onClick={() => setOpen(expanded ? undefined : task.key)}>
+              <button type="button" className="background-task-toggle" aria-expanded={expanded} onClick={() => setOpen(expanded ? undefined : run.actionId)}>
                 <ChevronRightIcon size={12} />
                 <TerminalIcon size={14} />
-                <span className="truncate">{task.label}</span>
-                <RunElapsed startedAt={task.startedAt} className="background-task-time" />
+                <span className="truncate">{label}</span>
+                <RunElapsed startedAt={run.startedAt} className="background-task-time" />
               </button>
               <button
                 type="button"
                 className="icon-btn"
-                title={task.stopping ? "Stopping…" : `Stop ${task.label}`}
-                aria-label={`Stop ${task.label}`}
-                disabled={task.stopping}
-                onClick={() => void task.stop().catch((error) => setNotice(formatUserError(error)))}
+                title={stopping ? "Stopping…" : `Stop ${label}`}
+                aria-label={`Stop ${label}`}
+                disabled={stopping}
+                onClick={() => void stop(run.actionId).catch((error) => setNotice(formatUserError(error)))}
               >
                 <StopIcon size={12} />
               </button>

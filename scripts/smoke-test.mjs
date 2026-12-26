@@ -66,6 +66,8 @@ const electron = packagedExecutable ?? resolveElectronBinary();
 // Its own user data directory: a smoke test must not touch the database, the
 // settings or the window state of the app you actually use.
 const userData = fs.mkdtempSync(path.join(os.tmpdir(), "capsule-smoke-"));
+// On every way out, a failed seed or launch included: the folder can hold a copy of real conversations.
+process.on("exit", () => fs.rmSync(userData, { recursive: true, force: true }));
 
 // Opt in to a consistent, one-way snapshot of an open database. Never cp an
 // active SQLite file without its WAL. Only the new copy is sanitized or opened.
@@ -117,7 +119,6 @@ child.on("error", (error) => {
 
 child.on("exit", (code) => {
   clearTimeout(timer);
-  fs.rmSync(userData, { recursive: true, force: true });
 
   const failures = FATAL_PATTERNS.filter((pattern) => output.includes(pattern));
   if (!output.includes(WORKSPACE_MARKER)) failures.push("workspace never finished loading");

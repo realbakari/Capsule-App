@@ -35,16 +35,12 @@ export class SkillsShClient {
   }
 
   /**
-   * Search skills.sh. This reports failure:
-   * a 401 means the token is missing or rejected, and the caller needs to say
-   * so rather than show a shorter list with no explanation.
+   * Throws on failure: a 401 means the token is missing or rejected, and the
+   * caller needs to say so rather than show a shorter list with no explanation.
    */
-  async searchStrict(query: string, limit = 50, owner?: string): Promise<SkillsShSearchResult[]> {
+  private async request(path: string): Promise<SkillsShSearchResult[]> {
     if (!this.token) throw new Error("No skills.sh token configured");
-    const trimmed = query.trim();
-    let url = `${this.baseUrl}/skills/search?q=${encodeURIComponent(trimmed)}&limit=${limit}`;
-    if (owner) url += `&owner=${encodeURIComponent(owner)}`;
-    const res = await fetch(url, { headers: this.getHeaders(), signal: AbortSignal.timeout(8000) });
+    const res = await fetch(`${this.baseUrl}${path}`, { headers: this.getHeaders(), signal: AbortSignal.timeout(8000) });
     if (res.status === 401) {
       throw new Error(
         "skills.sh rejected the token (401). It expects a Vercel OIDC token, which expires roughly every 12 hours.",
@@ -56,24 +52,11 @@ export class SkillsShClient {
     return Array.isArray(json.data) ? json.data : [];
   }
 
-  /** Leaderboard, reporting failure the same way as searchStrict. */
-  async leaderboardStrict(
-    view: "all-time" | "trending" | "hot" = "all-time",
-    perPage = 50,
-  ): Promise<SkillsShSearchResult[]> {
-    if (!this.token) throw new Error("No skills.sh token configured");
-    const res = await fetch(`${this.baseUrl}/skills?view=${view}&page=0&per_page=${perPage}`, {
-      headers: this.getHeaders(),
-      signal: AbortSignal.timeout(8000),
-    });
-    if (res.status === 401) {
-      throw new Error(
-        "skills.sh rejected the token (401). It expects a Vercel OIDC token, which expires roughly every 12 hours.",
-      );
-    }
-    if (res.status === 429) throw new Error("skills.sh rate limit reached (429)");
-    if (!res.ok) throw new Error(`skills.sh responded ${res.status}`);
-    const json = (await res.json()) as { data?: SkillsShSearchResult[] };
-    return Array.isArray(json.data) ? json.data : [];
+  searchStrict(query: string): Promise<SkillsShSearchResult[]> {
+    return this.request(`/skills/search?q=${encodeURIComponent(query.trim())}&limit=50`);
+  }
+
+  leaderboardStrict(): Promise<SkillsShSearchResult[]> {
+    return this.request("/skills?view=all-time&page=0&per_page=50");
   }
 }

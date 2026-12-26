@@ -14,7 +14,7 @@ export function ComposerTasks({ tasks, running = false }: { tasks: readonly RunT
   /* The closed line already names the current step and the count; the list opens when asked. */
   const [expanded, setExpanded] = useState(false);
   if (tasks.length === 0) return null;
-  const complete = progress.completedSteps >= progress.totalSteps && progress.totalSteps > 0;
+  const complete = progress.completedSteps >= progress.totalSteps;
   return (
     <section className="composer-tasks">
       <button

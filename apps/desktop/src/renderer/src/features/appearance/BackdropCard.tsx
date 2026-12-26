@@ -3,16 +3,13 @@ import { BACKDROP_SCENES, backdropWithScene, SCENE_LABELS, type BackdropFit, typ
 import { previewBackdropScene } from "../../lib/appearance";
 import { formatUserError } from "../../lib/errors";
 import { moveRadioFocus } from "../../lib/radio-focus";
+import { useSurfaceTheme } from "../../lib/surface-theme";
 import { useWorkspace } from "../../lib/workspace";
 import { useThemeWriter } from "./ThemePicker";
 import "./appearance.css";
 
 type Tile = BackdropScene | "none";
 const TILES: Tile[] = ["none", ...BACKDROP_SCENES];
-
-function currentAppearance(): "light" | "dark" {
-  return typeof document !== "undefined" && document.documentElement.dataset.surface === "light" ? "light" : "dark";
-}
 
 /**
  * Settings → Appearance → Backdrop. Scenes preview on hover or focus. What
@@ -26,7 +23,7 @@ export function BackdropCard() {
   const [error, setError] = useState<string>();
   useEffect(() => () => previewBackdropScene(undefined), []);
   const state = config?.themes;
-  const appearance = currentAppearance();
+  const appearance = useSurfaceTheme();
   const view = state?.backdrop[appearance];
   const own = state?.selection.backdrop;
   const [draft, setDraft] = useState<{ opacity: number; dim: number; blur: number }>();

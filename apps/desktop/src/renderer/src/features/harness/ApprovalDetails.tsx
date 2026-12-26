@@ -1,7 +1,6 @@
 import type { RequestSummary } from "../../lib/request-summary";
-import { reportsTarget } from "../../lib/thread-waiting";
 import { useEffect, useRef, useState } from "react";
-import type { ApprovalRequest } from "@capsule/shared";
+import { reportsTarget, type ApprovalRequest } from "@capsule/shared";
 import { AlertTriangleIcon } from "../shell/icons";
 
 export const APPROVE_ONCE_UNAVAILABLE = "This agent doesn’t offer one-time approval for this request.";

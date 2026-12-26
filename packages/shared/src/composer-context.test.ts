@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   CONTEXT_SOURCES,
   commandOutput,
+  commandToMarkdown,
   contextFileName,
   detectCheckCommand,
   diffToMarkdown,
@@ -21,10 +22,8 @@ const message = (role: ChatMessage["role"], content: string, extra: Partial<Chat
 });
 
 describe("context source registry", () => {
-  it("offers each kind once and names what it touches", () => {
+  it("offers each kind once", () => {
     expect(new Set(CONTEXT_SOURCES.map((source) => source.kind)).size).toBe(CONTEXT_SOURCES.length);
-    expect(CONTEXT_SOURCES.find((source) => source.kind === "url")?.effect).toBe("network");
-    expect(CONTEXT_SOURCES.find((source) => source.kind === "diagnostics")?.effect).toBe("command");
   });
 
   it("matches @ keywords by prefix and leaves off sources @ does not offer", () => {
@@ -153,4 +152,19 @@ describe("initPrompt", () => {
     expect(initPrompt(["AGENTS.md", "CLAUDE.md"])).toContain("This project already has `AGENTS.md`, `CLAUDE.md`.");
     expect(initPrompt([])).toContain("no agent instruction file yet");
   });
+});
+
+it("fences text that has a code block of its own", () => {
+  const closes = (markdown: string, body: string) => {
+    const lines = markdown.split("\n");
+    const start = lines.indexOf(body.split("\n")[0]!);
+    const fence = /^(?:`+|~+)/.exec(lines[start - 1]!)![0];
+    return lines.findIndex((line, index) => index >= start && line.trimStart().startsWith(fence)) === start + body.split("\n").length;
+  };
+  const patch = " Intro\n ```\n+run\n ```\n end";
+  expect(closes(diffToMarkdown({ scope: "uncommitted", patch }), patch)).toBe(true);
+  const output = "# Title\n````\n```\nrun\n```\n````\nend";
+  expect(closes(commandToMarkdown({ command: "cat README.md", exitCode: 0, output, truncated: false, durationMs: 1 }), output)).toBe(true);
+  const text = "~~~~\n```\nrun\n```\n~~~~\nend";
+  expect(closes(selectionToMarkdown({ origin: "terminal", text }), text)).toBe(true);
 });

@@ -50,8 +50,7 @@
 .agent-setup-actions :is(.chip, .ghost) { height: 1.65rem; padding: 0 0.55rem; font-size: var(--text-xs); }
 .agent-setup-actions .ghost { border-color: transparent; }
 .agent-setup-actions .chip { color: var(--text); }
-.agent-setup-actions svg.spinning { animation: agent-setup-spin 0.9s linear infinite; }
-@keyframes agent-setup-spin { to { transform: rotate(360deg); } }
+.agent-setup-actions svg.spinning { animation: icon-spin 0.9s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .agent-setup-actions svg.spinning { animation: none; } }
 
 /* A narrow composer stacks the actions under the words instead of squeezing them. */

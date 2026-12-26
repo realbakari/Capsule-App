@@ -1,10 +1,8 @@
 /*
  * Sizing for the panels that share the window with the conversation.
  *
- * The inspector clamped itself between 340 and 1080 pixels and never asked
- * whether the conversation still fit. On a narrow window that let a drag —
- * or a saved width restored on a smaller screen — squeeze the transcript and
- * the composer down to nothing.
+ * On a narrow window a drag, or a saved width restored on a smaller screen,
+ * could otherwise squeeze the transcript and the composer down to nothing.
  */
 
 export interface PanelSizeInput {

@@ -1,17 +1,25 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { appleGit } from "./apple-git.js";
 import { ignoredPaths } from "./ignored.js";
 import { FilesystemAdapter } from "./index.js";
+
+const folders: string[] = [];
+const folder = (prefix: string) => { const made = mkdtempSync(path.join(tmpdir(), prefix)); folders.push(made); return made; };
+afterEach(() => {
+  vi.restoreAllMocks(); vi.unstubAllEnvs();
+  for (const made of folders.splice(0)) rmSync(made, { recursive: true, force: true });
+});
 
 const marks = (entries: { name: string; ignored?: true }[]) =>
   Object.fromEntries(entries.map((entry) => [entry.name, entry.ignored === true]));
 
 describe("FilesystemAdapter.listForTree", () => {
   it("marks what the repository ignores and keeps everything listed", async () => {
-    const root = mkdtempSync(path.join(tmpdir(), "capsule-ignored-"));
+    const root = folder("capsule-ignored-");
     spawnSync("git", ["init", "-q"], { cwd: root });
     writeFileSync(path.join(root, ".gitignore"), "dist/\nnode_modules\n.env\n");
     writeFileSync(path.join(root, ".env"), "TOKEN=x\n");
@@ -28,7 +36,7 @@ describe("FilesystemAdapter.listForTree", () => {
   });
 
   it("falls back to the well-known build folders outside a repository", async () => {
-    const root = mkdtempSync(path.join(tmpdir(), "capsule-ignored-plain-"));
+    const root = folder("capsule-ignored-plain-");
     mkdirSync(path.join(root, "node_modules"));
     mkdirSync(path.join(root, "lib"));
     writeFileSync(path.join(root, "notes.md"), "\n");
@@ -36,8 +44,18 @@ describe("FilesystemAdapter.listForTree", () => {
     expect(marks(await new FilesystemAdapter(root).listForTree())).toEqual({ lib: false, node_modules: true, "notes.md": false });
   });
 
+  it("starts no Git while the developer tools are missing", async () => {
+    const root = folder("capsule-ignored-stub-");
+    const bin = folder("capsule-ignored-bin-");
+    writeFileSync(path.join(bin, "git"), `#!/bin/sh\necho started > "${bin}/started"\nexit 128\n`, { mode: 0o755 });
+    vi.stubEnv("PATH", `${bin}${path.delimiter}${process.env.PATH}`);
+    vi.spyOn(appleGit, "missing").mockResolvedValue(true);
+    expect([...await ignoredPaths(root, ["dist", "src"])]).toEqual(["dist"]);
+    expect(existsSync(path.join(bin, "started"))).toBe(false);
+  });
+
   it("falls back quietly when Git leaves before it has read every name", async () => {
-    const root = mkdtempSync(path.join(tmpdir(), "capsule-ignored-early-"));
+    const root = folder("capsule-ignored-early-");
     const failures: unknown[] = [];
     const record = (error: unknown) => { failures.push(error); };
     process.on("uncaughtException", record);

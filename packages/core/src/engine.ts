@@ -3,10 +3,10 @@ import { homedir, tmpdir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
 import { checkRun } from "./run-verification.js";
 import { FolderActivity, foldersOverlap } from "./folder-activity.js";
-import { mcpDelivery, notesForAgent, TEAM_WAKE_OPEN, type McpAddInput, type ProjectNote, type ProjectNoteOp, type SecondOpinionInput, type StartTeamInput, type TeamOp, type TeamView, type VerificationResult } from "@capsule/shared";
-import { requestedTool, requestOperation, TARGET_NOT_REPORTED } from "@capsule/shared";
+import { mcpDelivery, notesForAgent, TEAM_WAKE_OPEN, type McpAddInput, type ProjectNote, type ProjectNoteOp, type SecondOpinionInput, type StartTeamInput, type TeamOp, type TeamView, type ToolStatus, type VerificationResult } from "@capsule/shared";
+import { ACTIVE_RUN_STATUSES, ENDED_RUN_STATUSES, requestedTool, requestOperation, TARGET_NOT_REPORTED } from "@capsule/shared";
 import { localTimings, TextBudget, OUTPUT_LIMIT_ERROR, foldText, searchSessionTitles, searchTerms } from "@capsule/shared";
-import type { FollowUpOp, FollowUps, RunStatus } from "@capsule/shared";
+import type { FollowUpOp, FollowUps } from "@capsule/shared";
 import type { ApplyResult, WorktreeApplyStatus } from "@capsule/shared";
 import { applyUndoRef, applyWorktreeChanges, checkoutBlocker, deleteApplyRecords, latestApplyRecord, readWorktreeChangeCount, undoWorktreeApply } from "@capsule/filesystem";
 import { FollowUpService } from "./follow-up-service.js";
@@ -19,16 +19,16 @@ import { Branching, carryOverFor, transcriptContext } from "./branching.js";
 import { HistoryImport } from "./history-import.js";
 import { recentSessionSightings, repositoryRoot, suggestProjects, SUGGESTION_WINDOW_DAYS } from "./project-suggestions.js";
 import { Handoff } from "./handoff.js";
-import { ProjectMemory } from "./project-memory.js";
+import { ProjectMemory, type ToolResult } from "./project-memory.js";
 import { SecondOpinion } from "./second-opinion.js";
 import { Teams } from "./teams.js";
 import { SideChats } from "./side-chats.js";
 import { ThreadPauses } from "./thread-pause.js";
 import { Goals } from "./goals.js";
-import { TemporaryThreads } from "./temporary-threads.js";
+import { messageText, TemporaryThreads } from "./temporary-threads.js";
 import { goalCommand, withResetTime, type ReportedGoal } from "@capsule/shared";
 import { handoffContext, isSideChat, type HandoffInput, type ImportListing, type ImportSessionInput, type SuggestedProject } from "@capsule/shared";
-import type { CommandResult, DiagnosticsResult } from "@capsule/shared";
+import type { CommandResult, DiagnosticsResult, UsageSummary } from "@capsule/shared";
 import { COMPOSER_COMMAND_TIMEOUT_MS, DIAGNOSTICS_TIMEOUT_MS, findCheckCommand, runContextCommand } from "./context-commands.js";
 import { ThreadTriage } from "./thread-triage.js";
 import { continuationsAfterRestart, type InterruptedTurn } from "./restart-continuation.js";
@@ -44,8 +44,6 @@ interface WorktreeStart {
 /** How long opening the workspace waits for a Gateway to answer. */
 const GATEWAY_START_WAIT_MS = 4_000;
 
-const ACTIVE_RUN_STATUSES = new Set<RunStatus>(["queued", "running", "waiting", "approval_required"]);
-const TERMINAL_RUN_STATUSES = new Set<RunStatus>(["completed", "failed", "cancelled", "blocked"]);
 import { AttachmentFiles, type AttachmentFilesOptions } from "./attachment-files.js";
 import { ReplyRecorder } from "./reply-recorder.js";
 import { ResultWriter } from "./result-writer.js";
@@ -60,7 +58,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { prepareDirectPrompt, type ShrinkPicture } from "./direct-prompt.js";
 import { droppedSettings } from "./dropped-settings.js";
-import { carryTurnMode } from "./turn-mode.js";
+import { carryTurnMode, type HeldMode } from "./turn-mode.js";
 import { isTurnMode, modeModelFor, planPrompt, type TurnMode } from "@capsule/shared";
 import { cliLoginArgv, type AgentSignInMethod, type AgentSignInOptions } from "@capsule/shared";
 import { findCommandCall, prepareCommand, readInvocation, runCommandShell, summarizeCommand, type CommandCall, type CommandShellContext } from "./commands.js";
@@ -113,7 +111,6 @@ import {
   setAgentOverrides,
   localDoctorChecks,
   noteAuthRequired,
-  PRESET_HARNESSES,
   probeLoginStateNow,
   setLoginStateListener,
   presetFor,
@@ -124,7 +121,8 @@ import {
 import { createBuzzAdapter, SharedRelayClient } from "@capsule/buzz";
 import { GitWriter, pullRequestBase, writingFolder } from "./git-writer.js";
 import { buildContract } from "@capsule/contracts";
-import { defaultUsageRoots, projectOfFolders, readUsageSummaryAsync, sinceDaysAgo, type UsageSummary } from "./usage/index.js";
+import { projectOfFolders, sinceDaysAgo } from "./usage/aggregate.js";
+import { defaultUsageRoots, readUsageSummaryAsync } from "./usage/reader.js";
 import { CapsuleDatabase, CapsuleRepositories } from "@capsule/database";
 import {
   attachmentPromptBlock,
@@ -193,7 +191,6 @@ import {
   unstageFile,
   type MoveToTrash,
   restoreCheckpoint,
-  type ToolStatus,
   searchContents,
   stageFile,
   validateMessageAttachments,
@@ -209,7 +206,7 @@ import {
   acpxModeIsNonFatal,
   defaultGatewayEndpoint,
 } from "@capsule/openclaw";
-import { decidePolicy, DEFAULT_POLICIES, policiesFromSettings, recordDecision } from "@capsule/policies";
+import { decidePolicy, DEFAULT_POLICIES, recordDecision } from "@capsule/policies";
 import { createProjectRecord } from "@capsule/projects";
 import { createRunEvent, createRunRecord } from "@capsule/runs";
 import { createSessionRecord, titleFromPrompt } from "@capsule/sessions";
@@ -239,6 +236,8 @@ import {
   applyBranchPrefix,
   ARCHIVE_INACTIVE_MS,
   DEFAULT_CAPSULE_SETTINGS,
+  HARNESS_PERMISSION_PROFILES,
+  PRESET_HARNESSES,
   normalizeCapsuleSettings,
   pullRequestWatchEnabled,
   isThreadUnread,
@@ -343,7 +342,6 @@ import {
 } from "@capsule/skills";
 import {
   openNativeTerminal,
-  runInDirectory,
   startInDirectory,
   type ManagedCommand,
 } from "@capsule/terminal";
@@ -567,13 +565,15 @@ export class CapsuleEngine {
   private wakeRuns = new Map<string, string>();
   /** Gateway sessions Capsule put in the agent's plan mode; an Act turn switches them back. */
   private gatewayPlanSessions = new Set<string>();
+  /** The mode each agent in its plan mode was in before, for its next Act turn. */
+  private readonly heldModes = new Map<string, HeldMode>();
   /* Queued follow-ups and scheduled resumes, sent whichever conversation is on screen. */
   private readonly triage = new ThreadTriage({
     getSession: (id) => this.repos.getSession(id),
     listSessions: () => this.repos.listSessions(),
     latestRun: (sessionId) => this.repos.listRuns(sessionId).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0],
     write: (session) => this.repos.updateSessionTriage(session),
-    isBusy: (sessionId) => this.admittingSessions.has(sessionId) || this.repos.listRuns(sessionId).some((run) => ACTIVE_RUN_STATUSES.has(run.status)),
+    isBusy: (sessionId) => this.sessionBusy(sessionId),
     completed: () => this.board.startReady(),
     changed: () => this.events.emit("state", { command: "sessions-updated" }),
     woke: (session) => this.events.emit("session-woke", session),
@@ -585,7 +585,7 @@ export class CapsuleEngine {
     remove: (key) => this.repos.deleteSetting(key),
     keys: (prefix) => this.repos.listSettingKeys(prefix),
     sessionExists: (sessionId) => Boolean(this.repos.getSession(sessionId)),
-    isBusy: (sessionId) => this.admittingSessions.has(sessionId) || this.repos.listRuns(sessionId).some((run) => ACTIVE_RUN_STATUSES.has(run.status)),
+    isBusy: (sessionId) => this.sessionBusy(sessionId),
     send: async (sessionId, prompt, recorded) => { await this.sendMessage({ sessionId, ...prompt }, "automatic", recorded); },
     blocker: (sessionId) => this.turnBlocker(sessionId),
     emit: (sessionId, followUps) => this.events.emit("state", { command: "follow-ups-updated", sessionId, followUps }),
@@ -600,7 +600,7 @@ export class CapsuleEngine {
     listSessions: () => this.repos.listSessions(),
     saveCard: (session) => this.repos.updateSessionBoard(session),
     latestRuns: () => new Map(this.repos.listLatestRuns().map((run) => [run.sessionId, run])),
-    isBusy: (sessionId) => this.admittingSessions.has(sessionId) || this.repos.listRuns(sessionId).some((run) => ACTIVE_RUN_STATUSES.has(run.status)),
+    isBusy: (sessionId) => this.sessionBusy(sessionId),
     createSession: (input, origin) => this.createSession(input, origin),
     send: async (sessionId, content) => { await this.sendMessage({ sessionId, content }); },
     emit: () => this.events.emit("state", { command: "sessions-updated" }),
@@ -616,7 +616,7 @@ export class CapsuleEngine {
     createCard: (input, origin) => { this.assertWorkAllowed(); return this.board.createCard(input, origin, this.delegatedPermission(origin)); },
     startCard: (id) => { this.assertWorkAllowed(); return this.board.apply(id, { type: "start" }); },
   });
-  /* Best-of-N comparisons: candidate threads made together, compared, one kept; and local ratings. */
+  /* Best-of-N comparisons: candidate threads made together, compared, one kept. */
   private readonly bestOfN: BestOfNService;
   private bestOfNHost(): import("./best-of-n.js").BestOfNHost {
     return {
@@ -630,7 +630,7 @@ export class CapsuleEngine {
     deleteSession: async (id) => { await this.deleteSession(id); },
     trash: this.options.moveToTrash,
     send: (message) => this.sendMessage(message),
-    isBusy: (sessionId) => this.admittingSessions.has(sessionId) || this.repos.listRuns(sessionId).some((run) => ACTIVE_RUN_STATUSES.has(run.status)),
+    isBusy: (sessionId) => this.sessionBusy(sessionId),
     route: (session) => session.harnessId ? this.harnessRoute(session, session.harnessId) : undefined,
     applyToLocal: (sessionId) => this.applyWorktreeToLocal(sessionId),
     closeAgent: async (sessionId) => {
@@ -774,7 +774,7 @@ export class CapsuleEngine {
     return {
     repos: this.repos,
     assertWorkAllowed: () => this.assertWorkAllowed(),
-    turnActive: (sessionId) => this.admittingSessions.has(sessionId) || this.repos.listRuns(sessionId).some((run) => ["queued", "running", "waiting", "approval_required"].includes(run.status)),
+    turnActive: (sessionId) => this.sessionBusy(sessionId),
     cwdForRun: (run) => this.runCwd(run),
     snapshotsSettled: async (cwd) => { await this.checkpointPending.get(cwd); },
     folderRefusal: (sessionId, cwd, since) => this.folderRestoreRefusal(sessionId, cwd, since),
@@ -799,7 +799,7 @@ export class CapsuleEngine {
     // requests an hour for the whole machine, so refetching on every launch
     // (and on every dev restart) is what empties the directory.
     const cachePath = path.join(options.userDataDir, "skill-catalog.json");
-    this.skillsClient = new SkillCatalogClient(undefined, undefined, undefined, {
+    this.skillsClient = new SkillCatalogClient(undefined, undefined, {
       read: () => {
         try {
           return JSON.parse(readFileSync(cachePath, "utf8"));
@@ -845,7 +845,7 @@ export class CapsuleEngine {
       assertWorkAllowed: () => this.assertWorkAllowed(),
       requireProject: (id) => this.requireProject(id),
       route: (agent) => this.usingMock ? "mock" : this.useDirectMode(agent) ? "direct" : "gateway",
-      permissionProfile: () => this.settings.defaultPermission,
+      permissionProfile: (project) => this.outsidePermission(project),
       emit: emitState,
       log: (message) => this.log(message),
     });
@@ -870,7 +870,7 @@ export class CapsuleEngine {
       refusal: (id) => this.usingMock ? undefined : this.harnessStartRefusal(undefined, id, this.useDirectMode(id)),
       agentName: (id) => (id ? presetFor(id)?.name ?? id : "Another agent"),
       isBusy: (id) => this.sessionBusy(id),
-      baseOf: async (session) => session.workspaceMode === "worktree" ? session.worktreeBaseRef ?? "the branch it started from" : undefined,
+      baseOf: (session) => session.workspaceMode === "worktree" ? session.worktreeBaseRef ?? "the branch it started from" : undefined,
       send: (sessionId, content) => this.sendMessage({ sessionId, content }),
       followUp: (sessionId, content) => { this.followUps.apply(sessionId, { type: "add", prompt: { content, attachments: [] } }); },
       deleteSession: async (id) => { await this.deleteSession(id); },
@@ -944,7 +944,6 @@ export class CapsuleEngine {
     this.bootstrapWorkspace();
     this.loadSettings();
     this.bindInboxToProjectless();
-    this.applyWorkspacePolicies();
     this.recoverInterruptedWork();
     for (const run of this.repos.listRunsBeingChecked()) {
       if (!run.verification?.inProgress) continue;
@@ -966,7 +965,7 @@ export class CapsuleEngine {
     this.channelRoutes.start();
     this.events.on("run", (run: Run) => {
       // One that could not be saved is announced again when it is; only that one counts as ended.
-      if (this.stopped || !TERMINAL_RUN_STATUSES.has(run.status) || this.unsavedEnds.has(run.id)) return;
+      if (this.stopped || !ENDED_RUN_STATUSES.has(run.status) || this.unsavedEnds.has(run.id)) return;
       this.followUps.runEnded(run);
       this.runTurnEndHooks(run);
       void this.afterTurnCheck.runEnded(run);
@@ -1149,6 +1148,13 @@ export class CapsuleEngine {
 
   createProject(input: CreateProjectInput): Project {
     const project = createProjectRecord(this.workspaceId, input);
+    const names = new Set(this.repos.listProjects().map((item) => item.name));
+    if (isInboxProject(project) && names.has(project.name)) {
+      // The Inbox is known by its name, so a second project never gets it.
+      let number = 2;
+      while (names.has(`${INBOX_PROJECT_NAME} ${number}`)) number++;
+      project.name = `${INBOX_PROJECT_NAME} ${number}`;
+    }
     if (isInboxProject(project) && !project.workingDirectory) {
       project.workingDirectory = ensureProjectlessFolder(this.projectlessRoot());
     }
@@ -1408,7 +1414,7 @@ export class CapsuleEngine {
         acpxPolicyKnown = true;
         // Fix the fatal default (approve-reads). Leave deny-all alone — that is Supervised.
         if (!acpxModeIsNonFatal(policy.permissionMode)) {
-          await this.openclaw.ensureAcpxHeadlessWrites().catch(() => undefined);
+          await this.openclaw.ensureAcpxPermissionMode("approve-all").catch(() => undefined);
           policy = await this.openclaw.readAcpxHarnessPolicy();
         }
         acpxPermissionModeValue = policy.permissionMode;
@@ -1532,9 +1538,12 @@ export class CapsuleEngine {
     const creator = origin.kind === "task" ? this.repos.getSession(origin.sessionId) : undefined;
     const project = creator && this.repos.getProject(creator.projectId);
     const standard = project ? this.projectSettings(project).defaultPermission : this.settings.defaultPermission;
-    const freedom = ["strict", "default", "approve-all"];
-    const own = (creator?.permissionProfile ?? standard) as HarnessPermissionProfile;
-    return freedom.indexOf(own) < freedom.indexOf(standard) ? own : standard;
+    return stricterPermission((creator?.permissionProfile ?? standard) as HarnessPermissionProfile, standard);
+  }
+
+  /** For work that came from elsewhere, a pull request or another app's history: a project may ask for more care than the person does, never less. */
+  private outsidePermission(project: Project): HarnessPermissionProfile {
+    return stricterPermission(this.projectSettings(project).defaultPermission, this.settings.defaultPermission);
   }
 
   /*
@@ -1565,15 +1574,11 @@ export class CapsuleEngine {
     const { projectId, harnessId } = input;
     const project = await this.dedicateHarness(projectId, harnessId);
     const preset = presetFor(harnessId)!;
-    /*
-     * Refuse before spawning rather than letting the turn die mid-flight with
-     * an opaque ACP "Authentication required". Only a definite verdict blocks:
-     * an unrunnable probe returns "unknown" and must not gate a working
-     * harness.
-     */
     const prior = input.sessionId ? this.requireSession(input.sessionId) : undefined;
     const direct = this.harnessRoute(prior, harnessId) === "direct";
     if (!this.usingMock) {
+      // Refuse before spawning rather than letting the turn die mid-flight
+      // with an opaque ACP "Authentication required".
       const refusal = this.harnessStartRefusal(prior, harnessId, direct);
       if (refusal) throw new Error(refusal);
       // Direct mode spawns the CLI here, so there is no Gateway config to
@@ -1591,15 +1596,13 @@ export class CapsuleEngine {
         }
       }
     }
-    if (input.sessionId && this.requireSession(input.sessionId).projectId !== project.id) {
+    const existing = input.sessionId ? this.requireSession(input.sessionId) : undefined;
+    if (existing && existing.projectId !== project.id) {
       throw new Error("Harness session must belong to the selected project.");
     }
-    const title = input.sessionId
-      ? this.requireSession(input.sessionId).title
-      : `${preset.name} · ${project.name}`;
-    const session = input.sessionId
-      ? this.requireSession(input.sessionId)
-      : createSessionRecord(
+    const title = existing?.title ?? `${preset.name} · ${project.name}`;
+    const session = existing
+      ?? createSessionRecord(
         project,
         {
           projectId: project.id,
@@ -1673,8 +1676,6 @@ export class CapsuleEngine {
         threadId: session.id,
         harnessId,
         cwd,
-        title,
-        prompt: input.prompt,
         sessionKey: from || !resume ? session.openclawSessionKey : undefined,
         model: input.model,
         resume: from,
@@ -1705,7 +1706,6 @@ export class CapsuleEngine {
           harnessId,
           cwd,
           title,
-          prompt: input.prompt,
           mode: input.mode ?? "persistent",
           sessionKey: session.openclawSessionKey,
           permissionProfile,
@@ -1825,7 +1825,7 @@ export class CapsuleEngine {
   private async closeHarnessSession(sessionId: string, admittingRunId?: string): Promise<HarnessControlResult> {
     const session = this.requireHarnessSession(sessionId);
     const active = this.repos.listRuns(session.id).find((run) =>
-      run.id !== admittingRunId && ["queued", "running", "waiting", "approval_required"].includes(run.status),
+      run.id !== admittingRunId && ACTIVE_RUN_STATUSES.has(run.status),
     );
     // Direct close can stop its owned child even when the agent ignores cancel.
     if (active && isDirectSessionKey(session.openclawSessionKey)) this.settleRunApprovals(active.id);
@@ -1944,9 +1944,12 @@ export class CapsuleEngine {
       const configuration = { ...current.directSession.configuration, [configId]: value };
       // Refresh saved dependent choices after a model change; never restore an
       // effort level the new model no longer supports.
+      const held = this.heldModes.get(sessionId);
       for (const key of Object.keys(configuration)) {
         const option = options.find((item) => item.id === key);
         const accepted = option?.type === "boolean" ? option.booleanValue : option?.currentValue;
+        // In plan for this turn only: the saved mode is still the one the person chose.
+        if (key !== configId && held?.optionId === key && accepted === held.planValue) continue;
         if (accepted === undefined) delete configuration[key]; else configuration[key] = accepted;
       }
       current.directSession = { ...current.directSession, configuration };
@@ -1969,6 +1972,7 @@ export class CapsuleEngine {
 
   updateProject(id: string, patch: UpdateProjectInput): Project {
     const project = this.requireProject(id);
+    if (patch.name?.trim() === INBOX_PROJECT_NAME && !isInboxProject(project)) throw new Error("The Inbox holds conversations that have no project. Choose another name.");
     if (patch.name !== undefined) project.name = patch.name.trim() || project.name;
     if (patch.description !== undefined) project.description = patch.description;
     if (patch.workingDirectory !== undefined) {
@@ -1986,7 +1990,7 @@ export class CapsuleEngine {
         .map((action) => ({
           id: action.id.trim().slice(0, 80),
           name: action.name.trim().slice(0, 60),
-          command: action.command.trim().slice(0, 2_000),
+          command: action.command.trim(),
           ...(action.previewUrl?.trim()
             ? { previewUrl: action.previewUrl.trim().slice(0, 500) }
             : {}),
@@ -1998,8 +2002,7 @@ export class CapsuleEngine {
           ...(action.check ? { check: true } : {}),
           ...(action.check && action.checkAfterTurn ? { checkAfterTurn: true } : {}),
         }))
-        .filter((action) => action.id && action.name && action.command)
-        .slice(0, 24);
+        .filter((action) => action.id && action.name && action.command);
       if (project.actions.length === 0) project.actions = undefined;
     }
     if (patch.iconPath !== undefined) {
@@ -2029,7 +2032,7 @@ export class CapsuleEngine {
 
   async deleteProject(id: string): Promise<void> {
     const project = this.requireProject(id);
-    if (isInboxProject(project) && this.repos.listProjects().filter(isInboxProject).length === 1) {
+    if (this.inbox()?.id === id) {
       throw new Error("The Inbox holds conversations and automations that have no project, so it cannot be deleted.");
     }
     if (this.deletingProjects.has(id)) throw new Error("This project is already being deleted.");
@@ -2114,14 +2117,10 @@ export class CapsuleEngine {
     }, JSON.stringify(["gitStatus", projectId, sessionId]));
   }
 
-  /** `undefined` when the host could not be asked; an array when it answered. */
   /**
-   * The open pull requests, or why there are none to show.
-   *
-   * `undefined` used to be the whole answer for every failure, and the pane
-   * turned that into one guess — that `gh` was not signed in — however wrong.
-   * A folder with no GitHub remote is the common case and the one that guess
-   * fits worst.
+   * The open pull requests, or why there are none to show. The reason is given
+   * because a folder with no GitHub remote is the common failure, and must not
+   * read as `gh` being signed out.
    */
   async listPullRequests(
     projectId: string,
@@ -2482,15 +2481,8 @@ export class CapsuleEngine {
     action: GitPullRequestStackAction,
     sessionId?: string,
   ): Promise<GitStatus> {
-    const project = this.requireProject(projectId);
-    const cwd = this.workingDirectoryFor(project, sessionId);
-    return inRepository(cwd, async () => {
-      if (!cwd) throw new Error("Project has no working directory");
-      const result = await mergeGithubPullRequestStack(cwd, this.projectPolicy(project).prMergeMethod, action);
-      if (!result.ok) throw new Error(result.detail);
-      this.log(result.detail, "Changed a pull request stack.");
-      return await this.gitStatus(projectId, sessionId);
-    });
+    return this.changePullRequestStack(projectId, sessionId, "Changed a pull request stack.",
+      (cwd, project) => mergeGithubPullRequestStack(cwd, this.projectPolicy(project).prMergeMethod, action));
   }
 
   async gitRebasePullRequestStack(
@@ -2498,13 +2490,18 @@ export class CapsuleEngine {
     action: GitPullRequestStackAction,
     sessionId?: string,
   ): Promise<GitStatus> {
+    return this.changePullRequestStack(projectId, sessionId, "Rebased a pull request stack.", (cwd) => rebaseGithubPullRequestStack(cwd, action));
+  }
+
+  private async changePullRequestStack(projectId: string, sessionId: string | undefined, note: string,
+    change: (cwd: string, project: Project) => Promise<{ ok: boolean; detail: string }>): Promise<GitStatus> {
     const project = this.requireProject(projectId);
     const cwd = this.workingDirectoryFor(project, sessionId);
     return inRepository(cwd, async () => {
       if (!cwd) throw new Error("Project has no working directory");
-      const result = await rebaseGithubPullRequestStack(cwd, action);
+      const result = await change(cwd, project);
       if (!result.ok) throw new Error(result.detail);
-      this.log(result.detail, "Rebased a pull request stack.");
+      this.log(result.detail, note);
       return await this.gitStatus(projectId, sessionId);
     });
   }
@@ -2524,9 +2521,7 @@ export class CapsuleEngine {
   }
 
   async searchContents(projectId: string, query: string, sessionId?: string, matchCase = false): Promise<ContentSearchResult> {
-    const project = this.requireProject(projectId);
-    const decision = decidePolicy(this.repos.listPolicies(), "filesystem", "read");
-    if (decision.decision === "block") throw new Error("Filesystem read is blocked by policy");
+    const project = this.readableProject(projectId);
     return searchContents(this.workingDirectoryFor(project, sessionId), query, { matchCase });
   }
 
@@ -2579,7 +2574,6 @@ export class CapsuleEngine {
       status: "installed",
       requirements: skill.requirements ?? [],
       permissions: skill.permissions ?? { filesystem: "approval" },
-      validation: "passed",
     };
     this.repos.upsertSkill(normalized);
     this.events.emit("state", { command: "skills-updated" });
@@ -2684,7 +2678,7 @@ export class CapsuleEngine {
   }
 
   /** The notes and board tools, called by an agent for the thread it runs in. Never reachable from the renderer. */
-  async callTeamTool(threadId: string, name: string, args: Record<string, unknown>): Promise<{ ok: boolean; detail: string; data?: unknown }> {
+  async callTeamTool(threadId: string, name: string, args: Record<string, unknown>): Promise<ToolResult> {
     if (name === "remember") return this.projectMemory.suggest(threadId, args.note);
     if (name === "read_notes") return this.projectMemory.read(threadId);
     return this.teams.call(threadId, name, args);
@@ -2852,7 +2846,7 @@ export class CapsuleEngine {
     session.turnMode = mode;
     session.updatedAt = nowIso();
     this.repos.updateSession(session);
-    const model = modeModelFor(this.settings.modeModels, session.harnessId ?? session.agentId, mode);
+    const model = modeModelFor(this.projectSettings(this.requireProject(session.projectId)).modeModels, session.harnessId ?? session.agentId, mode);
     const label = mode === "plan" ? "Plan" : "Act";
     let detail: string | undefined;
     if (model && model !== session.modelOverride) {
@@ -3156,7 +3150,7 @@ export class CapsuleEngine {
     const { fork } = fetched;
     const prefixed = applyBranchPrefix(this.branchPrefixFor(project), `pr-${input.number}`);
     const title = `#${input.number} ${input.title}`.trim().slice(0, 120);
-    const base = { projectId: project.id, title, mode: "code" as const, permissionProfile: this.settings.defaultPermission };
+    const base = { projectId: project.id, title, mode: "code" as const, permissionProfile: this.outsidePermission(project) };
     let detail: string;
     let session: Session;
     if (input.target === "local") {
@@ -3218,18 +3212,16 @@ export class CapsuleEngine {
 
   /** Only persisted attachments can be read through the transcript preview channel. */
   async readMessageImage(messageId: string, index: number): Promise<Buffer | undefined> {
-    if (!Number.isSafeInteger(index) || index < 0 || index >= 8) return undefined;
-    const attachment = this.repos.getMessageAttachments(messageId)[index];
-    if (!attachment?.mimeType?.startsWith("image/")) return undefined;
+    const file = this.messageImagePath(messageId, index);
+    if (file === undefined) return undefined;
     // Recheck type/size on the open descriptor: the original file may have
     // disappeared, grown or been replaced since this message was sent.
-    return readBoundedFile(attachment.path, 20 * 1024 * 1024);
+    return readBoundedFile(file, 20 * 1024 * 1024);
   }
 
   /** All of a message, for one the transcript shows only the start of. */
   messageText(messageId: string): string | undefined {
-    const row = this.db.sqlite.prepare("SELECT content FROM messages WHERE id = ?").get(messageId) as { content: string } | undefined;
-    return row?.content;
+    return this.temporary.messageText(messageId) ?? messageText(this.db, messageId);
   }
 
   /** Where a message's picture is, for one only the system can draw. */
@@ -3559,14 +3551,9 @@ export class CapsuleEngine {
     }
 
     /*
-     * Starting an agent takes seconds — a spawn, a login check, sometimes a
-     * Gateway config write — and all of it used to happen before the message
-     * was even written down. Nothing existed for the UI to attach to, so the
-     * thread sat still with a spinner and no account of itself, and a spawn
-     * that failed left no record at all: just a notice, and a message the
-     * conversation never kept.
-     *
-     * The turn is on the record first now, and the wait is one of its steps.
+     * Starting an agent takes seconds: a spawn, a login check, sometimes a
+     * Gateway config write. The turn is on the record first, so the UI has
+     * something to attach to and a spawn that fails still leaves a record.
      */
     if (harnessId) {
       const harnessName = presetFor(harnessId)?.name ?? harnessId;
@@ -3625,8 +3612,6 @@ export class CapsuleEngine {
     const settings = this.projectSettings(project);
     const contract = buildContract({
       mode,
-      prompt: runtimePrompt,
-      workingDirectory: this.cwdFor(session, project),
       runId: run.id,
       outputDetail: settings.outputDetail,
       webAccess: settings.webAccess,
@@ -3707,6 +3692,10 @@ export class CapsuleEngine {
       harnessId,
       harnessName: harnessId ? presetFor(harnessId)?.name ?? harnessId : undefined,
       switchedToPlan: this.gatewayPlanSessions.has(session.id),
+      savedActValue: (optionId) => {
+        const held = this.heldModes.get(session.id);
+        return held?.optionId === optionId ? held.value : session.directSession?.configuration?.[optionId];
+      },
       readOptions: async () => {
         if (isDirectSessionKey(session.openclawSessionKey)) {
           const options = this.direct.capabilities(session.openclawSessionKey!)?.configOptions;
@@ -3725,6 +3714,7 @@ export class CapsuleEngine {
     if (!isDirectSessionKey(session.openclawSessionKey)) {
       if (carried.inPlan) this.gatewayPlanSessions.add(session.id); else this.gatewayPlanSessions.delete(session.id);
     }
+    if (carried.heldMode) this.heldModes.set(session.id, carried.heldMode); else if (!carried.inPlan) this.heldModes.delete(session.id);
     if (carried.event) this.appendEvent(run.id, "plan-mode", carried.event.message, { step: "route", ...carried.event.data });
 
     const stoppedLate = ended();
@@ -4151,12 +4141,7 @@ export class CapsuleEngine {
       if (toolCallId && decision !== "denied") this.rememberUserApproval(toolCallId);
       if (decision === "denied") direct.deny(); else direct.allow();
       this.recordApprovalDecision(approval);
-      const run = this.requireRun(direct.runId);
-      if (!run.completedAt && !this.repos.listApprovals("pending").some((item) => item.runId === run.id)) {
-        run.status = "running";
-        this.repos.updateRun(run);
-        this.events.emit("run", run);
-      }
+      this.resumeUnlessAsked(this.requireRun(direct.runId));
     } else {
       try {
         await this.runtime.resolveApproval?.(approvalId, decision);
@@ -4177,11 +4162,9 @@ export class CapsuleEngine {
       }
       this.recordApprovalDecision(approval);
       const run = this.repos.getRun(approval.runId);
-      if (run && !run.completedAt && run.status === "approval_required" && !this.repos.listApprovals("pending").some((item) => item.runId === run.id)) {
-        run.status = "running";
+      if (run?.status === "approval_required") {
         run.updatedAt = nowIso();
-        this.repos.updateRun(run);
-        this.events.emit("run", run);
+        this.resumeUnlessAsked(run);
       }
     }
     this.events.emit("approval", approval);
@@ -4223,12 +4206,16 @@ export class CapsuleEngine {
     direct.answer(sent, Object.values(files).flat().map((file) => file.path));
     const run = this.requireRun(direct.runId);
     this.recordAnswers(run.id, questions, valid, files, approval.resolvedAt);
-    if (!run.completedAt && !this.repos.listApprovals("pending").some((item) => item.runId === run.id)) {
-      run.status = "running";
-      this.repos.updateRun(run);
-      this.events.emit("run", run);
-    }
+    this.resumeUnlessAsked(run);
     this.events.emit("approval", approval);
+  }
+
+  /** Set a run going again, unless it ended or another of its requests still waits. */
+  private resumeUnlessAsked(run: Run): void {
+    if (run.completedAt || this.repos.listApprovals("pending").some((item) => item.runId === run.id)) return;
+    run.status = "running";
+    this.repos.updateRun(run);
+    this.events.emit("run", run);
   }
 
   /** Answers stay in the turn's record, except a secret's, which is never written down. */
@@ -4239,17 +4226,20 @@ export class CapsuleEngine {
     }, at);
   }
 
-  async listFiles(projectId: string, relative = ".", root?: string): Promise<FileEntry[]> {
+  private readableProject(projectId: string): Project {
     const project = this.requireProject(projectId);
     const decision = decidePolicy(this.repos.listPolicies(), "filesystem", "read");
     if (decision.decision === "block") throw new Error("Filesystem read is blocked by policy");
+    return project;
+  }
+
+  async listFiles(projectId: string, relative = ".", root?: string): Promise<FileEntry[]> {
+    const project = this.readableProject(projectId);
     return new FilesystemAdapter(this.resolveProjectFolder(project, root)).listForTree(relative);
   }
 
   async previewFile(projectId: string, relative: string, root?: string): Promise<FilePreview> {
-    const project = this.requireProject(projectId);
-    const decision = decidePolicy(this.repos.listPolicies(), "filesystem", "read");
-    if (decision.decision === "block") throw new Error("Filesystem read is blocked by policy");
+    const project = this.readableProject(projectId);
     return new FilesystemAdapter(this.resolveProjectFolder(project, root)).preview(relative);
   }
 
@@ -4260,9 +4250,7 @@ export class CapsuleEngine {
   }
 
   readFile(projectId: string, relative: string, root?: string): string {
-    const project = this.requireProject(projectId);
-    const decision = decidePolicy(this.repos.listPolicies(), "filesystem", "read");
-    if (decision.decision === "block") throw new Error("Filesystem read is blocked by policy");
+    const project = this.readableProject(projectId);
     return new FilesystemAdapter(this.resolveProjectFolder(project, root)).read(relative);
   }
 
@@ -4357,15 +4345,6 @@ export class CapsuleEngine {
       } catch { /* Outside this root; try the next. */ }
     }
     throw new Error("That path is not inside this project's folders.");
-  }
-
-  async execInProject(projectId: string, command: string, sessionId?: string) {
-    const project = this.requireProject(projectId);
-    const cwd = this.workingDirectoryFor(project, sessionId);
-    this.assertLocalCommandsAllowed(cwd);
-    if (!cwd) throw new Error("Choose a project folder first");
-    const release = this.folderActivity.enter(cwd);
-    try { return await runInDirectory(cwd, command); } finally { release(); }
   }
 
   /** `!command` in the composer: the same guarded runner, with output kept for an attachment. */
@@ -4510,12 +4489,7 @@ export class CapsuleEngine {
     const keys = SETTINGS_SECTION_KEYS[section];
     if (!keys || keys.length === 0) return this.getSettings();
 
-    const patch: Record<string, unknown> = {};
-    for (const key of keys) {
-      const fallback = (DEFAULT_CAPSULE_SETTINGS as unknown as Record<string, unknown>)[key];
-      patch[key] = fallback;
-    }
-    return this.updateSettings(patch as Partial<CapsuleSettings>);
+    return this.updateSettings(Object.fromEntries(keys.map((key) => [key, DEFAULT_CAPSULE_SETTINGS[key]])) as Partial<CapsuleSettings>);
   }
 
   updateSettings(patch: Partial<CapsuleSettings>): Promise<CapsuleSettings> {
@@ -4547,9 +4521,6 @@ export class CapsuleEngine {
     }
     const archived = await commitWithSecrets(this.keychain, secrets, () => this.db.sqlite.transaction(() => {
       if (Object.hasOwn(patch, "projectlessFolder")) this.bindInboxToProjectless(next);
-      if (patch.webAccess !== undefined || patch.sandbox !== undefined || patch.defaultPermission !== undefined) {
-        this.applyWorkspacePolicies(next);
-      }
       const archived = patch.archiveInactiveAfter !== undefined ? this.archiveInactiveSessions(next, false) : 0;
       // Last, so a failed file write rolls back every database write above.
       if (fileKeys.length) this.config.setValues("user", Object.fromEntries(fileKeys.map((key) => [key,
@@ -4690,7 +4661,7 @@ export class CapsuleEngine {
 
   /** An automation's run: a new thread titled with its name and time, unread once it finishes until someone opens it. */
   private async startAutomationThread(entry: AutomationEntry, at: Date, created: (sessionId: string) => void): Promise<{ sessionId: string; runId: string }> {
-    const project = entry.projectId ? this.requireProject(entry.projectId) : this.repos.listProjects().find((item) => isInboxProject(item));
+    const project = entry.projectId ? this.requireProject(entry.projectId) : this.inbox();
     if (!project) throw new Error("There is no Inbox to put this automation's conversation in.");
     const when = at.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
     const session = await this.createSession({
@@ -5238,12 +5209,7 @@ export class CapsuleEngine {
       this.repos.updateApproval(pending);
       this.events.emit("approval", pending);
       const current = this.requireRun(run.id);
-      if (!current.completedAt && current.status === "approval_required"
-        && !this.repos.listApprovals("pending").some((item) => item.runId === current.id)) {
-        current.status = "running";
-        this.repos.updateRun(current);
-        this.events.emit("run", current);
-      }
+      if (current.status === "approval_required") this.resumeUnlessAsked(current);
     });
   }
 
@@ -5439,12 +5405,6 @@ export class CapsuleEngine {
     // by the Gateway adapter at the request that issued the command.
   }
 
-  /*
-   * The mock runtime is a test double, reached only by constructing the engine
-   * with autoConnect: false. It used to be what the app fell back to whenever
-   * the Gateway was unreachable, which meant an offline Capsule answered with
-   * invented replies that looked exactly like real ones.
-   */
   /**
    * The host that owns a thread's ACP session.
    *
@@ -5505,7 +5465,7 @@ export class CapsuleEngine {
       });
     }
     if (this.repos.listPolicies().length === 0) {
-      for (const rule of DEFAULT_POLICIES) this.repos.insertPolicy(rule);
+      for (const rule of DEFAULT_POLICIES) this.repos.upsertPolicy(rule);
     }
   }
 
@@ -5569,17 +5529,15 @@ export class CapsuleEngine {
       return;
     }
     // Late runtime frames must not erase receipts saved by a separate action.
-    if (storedRun) {
-      run.result = storedRun.result ?? run.result;
-      if (event.type !== "assistant") {
-        run.checkpointRef = storedRun.checkpointRef;
-        run.revision = storedRun.revision;
-        run.verification = storedRun.verification;
-      }
-      if (storedRun.completedAt) {
-        stop();
-        return;
-      }
+    run.result = storedRun.result ?? run.result;
+    if (event.type !== "assistant") {
+      run.checkpointRef = storedRun.checkpointRef;
+      run.revision = storedRun.revision;
+      run.verification = storedRun.verification;
+    }
+    if (storedRun.completedAt) {
+      stop();
+      return;
     }
     if (event.type === "goal" && this.usingMock) {
       this.goals.report(run.sessionId, event.data?.goal as ReportedGoal, run);
@@ -5675,18 +5633,7 @@ export class CapsuleEngine {
         if (this.usingMock) {
           const contract = run.contractId ? this.repos.getContract(run.contractId) : undefined;
           if (contract) run.verification = verifyContract({ contract, output: run.result ?? "", forceFail: Boolean(event.data?.forceVerifyFail) });
-          if (run.result) {
-            const assistantMessage: ChatMessage = {
-              id: createId("msg"),
-              sessionId: session.id,
-              role: "assistant",
-              content: run.result,
-              runId: run.id,
-              createdAt: nowIso(),
-            };
-            this.repos.insertMessage(assistantMessage);
-            this.events.emit("message", assistantMessage);
-          }
+          if (run.result) this.addReply(session, run, run.result);
           this.repos.updateRun(run);
           this.events.emit("run", run);
           return;
@@ -5699,10 +5646,7 @@ export class CapsuleEngine {
          * cancellation) with a generic contract verdict. The run already
          * carries its own status and error.
          */
-        const contract =
-          status === "completed" && run.contractId
-            ? this.repos.getContract(run.contractId)
-            : undefined;
+        const contract = run.contractId ? this.repos.getContract(run.contractId) : undefined;
         /*
          * A last resort for a turn whose text arrived by another route: judge
          * it on what the conversation actually gained, not on a field nothing
@@ -5716,7 +5660,6 @@ export class CapsuleEngine {
           const verification = verifyContract({
             contract,
             output: run.result ?? "",
-            forceFail: Boolean(event.data?.forceVerifyFail),
           });
           run.verification = verification;
           this.appendEvent(run.id, "verification", verification.summary, {
@@ -5736,22 +5679,19 @@ export class CapsuleEngine {
           // Persisted assistant snapshots may include commentary and a final
           // reply. Their aggregate is the result, not a third chat message.
           if (replies !== run.result && !this.repos.hasRecordedReply(session.id, run.result, run.id)) {
-            const assistantMessage: ChatMessage = {
-              id: createId("msg"),
-              sessionId: session.id,
-              role: "assistant",
-              content: run.result,
-              runId: run.id,
-              createdAt: nowIso(),
-            };
-            this.repos.insertMessage(assistantMessage);
-            this.events.emit("message", assistantMessage);
+            this.addReply(session, run, run.result);
           }
         }
       }
       this.repos.updateRun(run);
       this.events.emit("run", run);
     }
+  }
+
+  private addReply(session: Session, run: Run, content: string): void {
+    const message: ChatMessage = { id: createId("msg"), sessionId: session.id, role: "assistant", content, runId: run.id, createdAt: nowIso() };
+    this.repos.insertMessage(message);
+    this.events.emit("message", message);
   }
 
   private bufferThought(sessionKey: string, text: string): void {
@@ -5809,9 +5749,18 @@ export class CapsuleEngine {
     return session.workingDirectory || project.workingDirectory;
   }
 
+  /** The Inbox itself, where an older profile also has a project of that name: the one in the task folder, else the first made. */
+  private inbox(): Project | undefined {
+    const named = this.repos.listProjects().filter(isInboxProject);
+    const root = this.projectlessRoot();
+    const inFolder = named.filter((project) => project.workingDirectory === root);
+    return (inFolder.length ? inFolder : named)
+      .reduce<Project | undefined>((first, project) => (first && first.createdAt < project.createdAt ? first : project), undefined);
+  }
+
   private bindInboxToProjectless(settings = this.settings): void {
     const root = ensureProjectlessFolder(this.projectlessRoot(settings));
-    const inbox = this.repos.listProjects().find((project) => isInboxProject(project));
+    const inbox = this.inbox();
     if (!inbox) {
       this.createProject({
         name: INBOX_PROJECT_NAME,
@@ -5827,15 +5776,15 @@ export class CapsuleEngine {
     this.repos.updateProject(inbox);
   }
 
+  /** Turns cut off by the last quit, kept until follow-ups start so they can be sent again. */
+  private interruptedTurns: InterruptedTurn[] = [];
+
   /*
    * A run that was in flight when the app quit is cancelled, not failed. It
    * was marked failed, which painted the conversation red in the sidebar for
    * ever after — including threads whose answer had already arrived and whose
    * only problem was that Capsule was closed afterwards.
    */
-  /** Turns cut off by the last quit, kept until follow-ups start so they can be sent again. */
-  private interruptedTurns: InterruptedTurn[] = [];
-
   private recoverInterruptedWork(): void {
     const sessions = new Map(this.repos.listSessions().map((session) => [session.id, session]));
     for (const run of this.repos.listActiveRuns()) {
@@ -5940,7 +5889,7 @@ export class CapsuleEngine {
       description: "Tasks started outside a project.",
     });
     for (const agent of DEFAULT_AGENTS) this.repos.upsertAgent(agent);
-    for (const rule of DEFAULT_POLICIES) this.repos.insertPolicy(rule);
+    for (const rule of DEFAULT_POLICIES) this.repos.upsertPolicy(rule);
   }
 
   /*
@@ -6003,7 +5952,6 @@ export class CapsuleEngine {
     try {
       const archived = this.db.sqlite.transaction(() => {
         if (changed("projectlessFolder")) this.bindInboxToProjectless(next);
-        if (changed("webAccess") || changed("sandbox")) this.applyWorkspacePolicies(next);
         return changed("archiveInactiveAfter") ? this.archiveInactiveSessions(next, false) : 0;
       })();
       this.notifyArchivedSessions(archived);
@@ -6206,7 +6154,7 @@ export class CapsuleEngine {
 
   /** A merged pull request is the thread's work done: settle it, reversibly, unless asked not to. */
   private settleMerged(project: Project, sessionId: string): void {
-    if (this.projectPolicy(project).autoSettleMerged === false) return;
+    if (!this.projectPolicy(project).autoSettleMerged) return;
     try { if (!this.repos.getSession(sessionId)?.settledAt) this.triage.apply(sessionId, { kind: "settle" }); }
     catch (error) { this.log(`Could not settle the merged thread: ${String(error)}`); }
   }
@@ -6216,8 +6164,8 @@ export class CapsuleEngine {
     cwd: string,
     url: string,
     number: number,
-    summary?: string,
-    current: () => boolean = () => true,
+    summary: string | undefined,
+    current: () => boolean,
   ): Promise<boolean> {
     const project = this.requireProject(projectId);
     let sessionId = this.prWatchSessions.get(projectId);
@@ -6275,15 +6223,6 @@ export class CapsuleEngine {
       return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
     } catch {
       return {};
-    }
-  }
-
-  private applyWorkspacePolicies(settings = this.settings): void {
-    for (const rule of policiesFromSettings({
-      webAccess: settings.webAccess,
-      sandbox: settings.sandbox,
-    })) {
-      this.repos.upsertPolicy(rule);
     }
   }
 
@@ -6447,9 +6386,7 @@ export class CapsuleEngine {
       if (failed) throw new Error(`This turn's changes can't be shown because its snapshot failed: ${String(failed.data?.reason)}`);
       return { patch: "", files: [], available: false };
     }
-    const session = this.repos.getSession(run.sessionId);
-    const project = session ? this.repos.getProject(session.projectId) : undefined;
-    const cwd = run.workingDirectory ?? session?.workingDirectory ?? project?.workingDirectory;
+    const cwd = this.runCwd(run);
     if (!cwd) return { patch: "", files: [], available: false };
     const baseline = threadSnapshotRef(run.sessionId, "base", run.id);
     // Turns from before every start was saved have only the end of the turn before them.
@@ -6476,7 +6413,7 @@ export class CapsuleEngine {
   /** Why the folder cannot be rewritten for a thread right now, or undefined. */
   private folderRestoreRefusal(sessionId: string, cwd: string, since: string): string | undefined {
     const runs = this.repos.listRuns();
-    const active = runs.some((item) => item.workingDirectory && foldersOverlap(item.workingDirectory, cwd) && ["queued", "running", "waiting", "approval_required"].includes(item.status));
+    const active = runs.some((item) => item.workingDirectory && foldersOverlap(item.workingDirectory, cwd) && ACTIVE_RUN_STATUSES.has(item.status));
     const checking = [...this.verificationPending.values()].some((check) => check.cwd && foldersOverlap(check.cwd, cwd));
     if (active || checking) return "An agent or check is working in this folder. Stop it or wait before restoring.";
     /*
@@ -6537,7 +6474,7 @@ export class CapsuleEngine {
   }
 
   private applyBusyReason(sessionId: string, checkout: string): string | undefined {
-    if (this.admittingSessions.has(sessionId) || this.repos.listRuns(sessionId).some((run) => ACTIVE_RUN_STATUSES.has(run.status))) return "Wait for this conversation's turn to finish, then apply.";
+    if (this.sessionBusy(sessionId)) return "Wait for this conversation's turn to finish, then apply.";
     if (this.repos.listActiveRuns().some((run) => run.workingDirectory && foldersOverlap(run.workingDirectory, checkout))) return "An agent is working in the project folder. Wait for it to finish, then apply.";
     return undefined;
   }
@@ -6826,12 +6763,7 @@ export class CapsuleEngine {
       sessionId: current.id,
       cwd: current.workingDirectory ?? this.requireProject(current.projectId).workingDirectory,
       mode: current.acpMode ?? "persistent",
-      permissionProfile:
-        current.permissionProfile === "strict" ||
-          current.permissionProfile === "approve-all" ||
-          current.permissionProfile === "default"
-          ? current.permissionProfile
-          : undefined,
+      permissionProfile: HARNESS_PERMISSION_PROFILES.find((item) => item === current.permissionProfile),
       model: (current.harnessId ?? current.agentId) === harnessId ? current.modelOverride : undefined,
     });
     return this.requireSession(result.session.id);
@@ -6901,8 +6833,10 @@ export class CapsuleEngine {
    */
   private async dropSessionCheckpoints(session: Session, project: Project): Promise<void> {
     const folders = new Set<string>();
+    if (this.temporary.has(session.id)) return;
+    // Every folder a turn ran in: its starting snapshot is not on the run's record, and may be all it left.
     for (const run of this.repos.listRuns(session.id)) {
-      if (run.checkpointRef && run.workingDirectory) folders.add(run.workingDirectory);
+      if (run.workingDirectory) folders.add(run.workingDirectory);
     }
     if (folders.size === 0) return;
     if (project.workingDirectory) folders.add(project.workingDirectory);
@@ -7062,16 +6996,12 @@ export class CapsuleEngine {
   }
 }
 
-export function inferMode(prompt: string, current?: AgentMode): AgentMode {
-  const lower = prompt.toLowerCase();
-  if (/\b(plan|design the approach|write a plan)\b/.test(lower)) return "plan";
-  if (/\b(code|implement|refactor|test|git|typescript|python|api)\b/.test(lower)) return "code";
-  if (/\b(research|search|sources|summarize the web)\b/.test(lower)) return "research";
-  if (/\b(browser|web page|navigate|scrape)\b/.test(lower)) return "browser";
-  if (/\b(every day|schedule|cron|automat)/.test(lower)) return "automation";
-  return current ?? "chat";
-}
 import { compactRunEvent, type RunEventCursor } from "@capsule/shared";
+
+function stricterPermission(one: HarnessPermissionProfile, other: HarnessPermissionProfile): HarnessPermissionProfile {
+  const freedom = ["strict", "default", "approve-all"];
+  return freedom.indexOf(one) < freedom.indexOf(other) ? one : other;
+}
 
 /** A coding agent always runs in code mode; a profile's other mode is applied through the agent's own controls. */
 function profileMode(profile: AgentProfile | undefined): AgentMode | undefined {

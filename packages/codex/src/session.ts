@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import path from "node:path";
-import { AgentBusyError, MAX_FRAME_BYTES, type AcpMcpServer, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
+import { AgentBusyError, MAX_FRAME_BYTES, withDeadline, type AcpMcpServer, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
 import { mcpElicitationRefusal, readMcpElicitation, readRequestQuestions, requestAnswerPayload, subagentTitle, type AgentQuestionAnswers, type ReportedGoal } from "@capsule/shared";
 import type { AcpModelCatalog, AgentCapabilityReport, ApprovalToolDetails, AgentPromptBlock, ProviderSubscriptionUsage, ReportedContextUsage } from "@capsule/shared";
 import { readCodexSubscriptionUsage, readReportedTurnUsage, readRequestReason, readPlanEntries, permissionSubject, unwrapShell, type PermissionSubject } from "@capsule/shared";
@@ -137,7 +137,7 @@ export class DirectCodexSession implements DirectAgentSession {
   get reportedSubscriptionUsage() { return this.running && !this.closing ? this.subscriptionUsage : undefined; }
   get reportedCapabilities(): AgentCapabilityReport {
     const settings = this.selectedModel ? this.modelSettings.get(this.selectedModel) : undefined;
-    return { name: "Codex", images: true, embeddedContext: true, httpMcp: false, resumeSession: true,
+    return { name: "Codex", images: true, embeddedContext: true, httpMcp: true, resumeSession: true,
       configOptions: [
         ...(this.catalog.availableModels.length ? [{ id: "model", category: "model", name: "Model", currentValue: this.catalog.currentModelId,
           choices: this.catalog.availableModels.map((model) => ({ value: model.modelId, name: model.name })) }] : []),
@@ -430,12 +430,7 @@ export class DirectCodexSession implements DirectAgentSession {
         // The step ended by itself just before it was told to stop.
         if (this.turn === turn) throw error;
       });
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      try {
-        await Promise.race([turn.finished, new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error("Codex did not confirm the interrupted turn. The connection was closed before another turn could start.")), this.options.timeoutMs ?? 5000);
-        })]);
-      } finally { clearTimeout(timer); }
+      await withDeadline(turn.finished, this.options.timeoutMs ?? 5000, () => new Error("Codex did not confirm the interrupted turn. The connection was closed before another turn could start."));
     } catch (error) { await this.close(); throw error; }
   }
 
@@ -454,7 +449,7 @@ export class DirectCodexSession implements DirectAgentSession {
     if (turn.cutShort && turn.unread.size) this.emitter.emit("unread", { texts: [...turn.unread.values()] });
     turn.settle();
     if (error) turn.reject(error);
-    else { this.emitter.emit("done", { stopReason }); turn.resolve({ stopReason }); }
+    else turn.resolve({ stopReason });
   }
 
   /**
@@ -523,7 +518,12 @@ export class DirectCodexSession implements DirectAgentSession {
       this.emitter.emit("text", { text: params.delta, thought: method !== "item/agentMessage/delta" });
     } else if (method === "item/started" || method === "item/completed") {
       const item = object(params.item); const itemId = id(item.id); const completed = method === "item/completed";
-      if (item.type === "fileChange" && itemId && this.filePreviews.size < 256) {
+      if (item.type === "fileChange" && itemId) {
+        if (!this.filePreviews.has(itemId) && this.filePreviews.size >= 256) {
+          // Codex asks about a change soon after proposing it, so the oldest is the one to forget.
+          const oldest = this.filePreviews.keys().next().value!;
+          this.filePreviews.delete(oldest); this.fileChanges.delete(oldest);
+        }
         this.filePreviews.set(itemId, JSON.stringify(item.changes ?? []).slice(0, 8001));
         this.fileChanges.set(itemId, readFileChanges(item.changes));
       }
@@ -587,7 +587,12 @@ export class DirectCodexSession implements DirectAgentSession {
   private addChild(parent: string, child: string, name?: string, task?: string): void {
     if (child === this.threadId || (parent !== this.threadId && !this.children.has(parent))) return;
     const known = this.children.get(child);
-    if (!known && this.children.size >= 256) return;
+    if (!known && this.children.size >= 256) {
+      // One that finished is added again when it is next given work.
+      const finished = [...this.children].find(([id, { status, turnId }]) => id !== parent && !turnId && status !== "in_progress");
+      if (!finished) return;
+      this.children.delete(finished[0]);
+    }
     const next: Child = { ...known, name: known?.name ?? (name?.trim() ? name.trim().slice(0, 80) : undefined), task: known?.task ?? task?.trim().split("\n")[0]?.slice(0, 160) };
     this.children.set(child, next);
     if (!known) this.showChild(child, next, "in_progress");

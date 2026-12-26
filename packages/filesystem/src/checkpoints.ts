@@ -1,11 +1,9 @@
 import { existsSync } from "node:fs";
-import { inRepository } from "./git-process.js";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { FOLDER_WRITE_TIMEOUT, WITHOUT_HOOKS, git, repositoryRoot } from "./git-process.js";
+import { CAPSULE_IDENTITY, FOLDER_WRITE_TIMEOUT, WITHOUT_HOOKS, git, inRepository, repositoryRoot } from "./git-process.js";
 import { ignoredByTree } from "./ignored.js";
-import { CANONICAL_PATCH_FLAGS } from "./git-output.js";
 import { checkpointGit } from "./checkpoint-retry.js";
 import type { WorkspaceRevision } from "@capsule/shared";
 
@@ -32,16 +30,16 @@ import type { WorkspaceRevision } from "@capsule/shared";
 
 const REF_ROOT = "refs/capsule/checkpoints";
 
-
 /**
- * Ref for one turn. Session and turn are sanitised because they land in a ref
- * name: git rejects several characters outright, and a crafted title must not
- * be able to reach outside the checkpoint namespace.
+ * Sanitised because it lands in a ref name: git rejects several characters
+ * outright, and a crafted title must not be able to reach outside the namespace.
  */
+export const refSafe = (name: string, fallback: string) => name.replace(/[^A-Za-z0-9._-]/g, "-").replace(/^[.-]+/, "") || fallback;
+
+/** Ref for one turn. */
 export function checkpointRef(sessionId: string, turn: number): string {
-  const safeSession = sessionId.replace(/[^A-Za-z0-9._-]/g, "-").replace(/^[.-]+/, "") || "session";
   const safeTurn = Number.isFinite(turn) && turn >= 0 ? Math.floor(turn) : 0;
-  return `${REF_ROOT}/${safeSession}/turn/${safeTurn}`;
+  return `${REF_ROOT}/${refSafe(sessionId, "session")}/turn/${safeTurn}`;
 }
 
 /**
@@ -51,8 +49,7 @@ export function checkpointRef(sessionId: string, turn: number): string {
  * checkpoints takes them too.
  */
 export function threadSnapshotRef(sessionId: string, kind: "redo" | "compare" | "set-aside" | "paused" | "base", id = "latest"): string {
-  const safeId = id.replace(/[^A-Za-z0-9._-]/g, "-").replace(/^[.-]+/, "") || "latest";
-  return checkpointRef(sessionId, 0).replace(/\/turn\/0$/, `/${kind}/${safeId}`);
+  return checkpointRef(sessionId, 0).replace(/\/turn\/0$/, `/${kind}/${refSafe(id, "latest")}`);
 }
 
 /** Point another ref at the same saved snapshot, e.g. a forked thread's copy of a turn. */
@@ -71,11 +68,10 @@ export async function isGitRepository(cwd: string): Promise<boolean> {
 }
 
 /** The real .git directory, which is not cwd/.git inside a worktree. */
-async function gitCommonDir(cwd: string): Promise<string | undefined> {
+export async function gitCommonDir(cwd: string): Promise<string> {
   const result = await git(cwd, ["rev-parse", "--git-common-dir"]);
-  if (!result.ok) return undefined;
   const dir = result.stdout.trim();
-  if (!dir) return undefined;
+  if (!result.ok || !dir) throw new Error("Could not resolve the Git directory.");
   return path.isAbsolute(dir) ? dir : path.resolve(cwd, dir);
 }
 
@@ -89,7 +85,7 @@ export async function captureCheckpoint(cwd: string, ref: string, options: { tim
       // Nothing to save is not a snapshot that failed.
       if (!existsSync(cwd) || !(await isGitRepository(cwd))) return { ok: false, detail: "Not a Git repository.", notRepository: true };
       const revision = await readWorktreeRevision(cwd, [], options.timeout);
-      const env = { ...process.env, GIT_AUTHOR_NAME: "Capsule", GIT_AUTHOR_EMAIL: "capsule@localhost", GIT_COMMITTER_NAME: "Capsule", GIT_COMMITTER_EMAIL: "capsule@localhost" };
+      const env = { ...process.env, ...CAPSULE_IDENTITY };
       const commit = await git(cwd, ["commit-tree", revision.tree, "-m", `capsule checkpoint ${ref}`], env);
       if (!commit.ok) return { ok: false, detail: commit.stderr };
       const updated = await checkpointGit(cwd, [...WITHOUT_HOOKS, "update-ref", ref, commit.stdout.trim()]);
@@ -109,19 +105,10 @@ export async function readWorktreeRevision(cwd: string, also: readonly string[] 
   return inRepository(cwd, async () => {
     if (!(await isGitRepository(cwd))) throw new Error("Not a Git repository.");
     const commonDir = await gitCommonDir(cwd);
-    if (!commonDir) throw new Error("Could not resolve the Git directory.");
 
     const tempIndex = path.join(commonDir, `capsule-checkpoint-index-${randomUUID()}`);
     const pathspec = `${tempIndex}-paths`;
-    const env: NodeJS.ProcessEnv = {
-      ...process.env,
-      GIT_INDEX_FILE: tempIndex,
-      // A checkpoint is Capsule's bookkeeping, not the user's authorship.
-      GIT_AUTHOR_NAME: "Capsule",
-      GIT_AUTHOR_EMAIL: "capsule@localhost",
-      GIT_COMMITTER_NAME: "Capsule",
-      GIT_COMMITTER_EMAIL: "capsule@localhost",
-    };
+    const env: NodeJS.ProcessEnv = { ...process.env, GIT_INDEX_FILE: tempIndex };
 
     try {
       const headResult = await git(cwd, ["rev-parse", "--verify", "HEAD"]);
@@ -276,52 +263,6 @@ export async function hasCheckpoint(cwd: string, ref: string): Promise<boolean> 
 }
 
 /**
- * Diff two checkpoints. With only `to`, diffs that checkpoint against the
- * current worktree, which is how "what changed since this turn" is asked.
- */
-export async function diffCheckpoints(
-  cwd: string,
-  to: string,
-  from?: string,
-  options?: { ignoreWhitespace?: boolean; relative?: string; },
-): Promise<string> {
-  return inRepository(cwd, async () => {
-
-    if (!(await hasCheckpoint(cwd, to))) throw new Error("The saved checkpoint is unavailable. Refresh and try again.");
-    const args = ["--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", ...CANONICAL_PATCH_FLAGS];
-    if (options?.ignoreWhitespace) args.push("-w");
-    if (from && !(await hasCheckpoint(cwd, from))) throw new Error("The base checkpoint is unavailable. Refresh and try again.");
-    if (from) args.push(from, to);
-    else args.push(to);
-    if (options?.relative) args.push("--", options.relative);
-    const result = await git(cwd, args);
-    if (!result.ok) throw new Error(`Could not read the saved diff: ${result.stderr || "Git did not complete"}`);
-    return result.stdout;
-
-  }, JSON.stringify(["diffCheckpoints", cwd, to, from, options]));
-}
-
-/** Files touched between two checkpoints, as `git diff --numstat` rows. */
-export async function checkpointNumstat(
-  cwd: string,
-  to: string,
-  from?: string,
-): Promise<Array<{ path: string; added: number; removed: number; }>> {
-  return inRepository(cwd, async () => {
-
-    if (!(await hasCheckpoint(cwd, to))) throw new Error("The saved checkpoint is unavailable. Refresh and try again.");
-    const args = ["diff", "--numstat", "-z"];
-    if (from && !(await hasCheckpoint(cwd, from))) throw new Error("The base checkpoint is unavailable. Refresh and try again.");
-    if (from) args.push(from, to);
-    else args.push(to);
-    const result = await git(cwd, args);
-    if (!result.ok) throw new Error(`Could not read the changed files: ${result.stderr || "Git did not complete"}`);
-    return parseNumstat(result.stdout).map((entry) => ({ path: entry.path, added: entry.added ?? 0, removed: entry.removed ?? 0 }));
-
-  }, JSON.stringify(["checkpointNumstat", cwd, to, from]));
-}
-
-/**
  * Restore the worktree to a checkpoint.
  *
  * Seed a private index from the current worktree, including untracked files,
@@ -340,7 +281,7 @@ export async function restoreCheckpoint(cwd: string, ref: string): Promise<{ ok:
     if (!(await isGitRepository(cwd))) return { ok: false, detail: "Not a Git repository." };
     if (!(await hasCheckpoint(cwd, ref))) return { ok: false, detail: "That checkpoint no longer exists." };
 
-    const commonDir = await gitCommonDir(cwd);
+    const commonDir = await gitCommonDir(cwd).catch(() => undefined);
     if (!commonDir) return { ok: false, detail: "Could not resolve the Git directory." };
     const tempIndex = path.join(commonDir, `capsule-restore-index-${randomUUID()}`);
     const pathspec = path.join(commonDir, `capsule-restore-paths-${randomUUID()}`);
@@ -497,4 +438,3 @@ export async function deleteCheckpoints(cwd: string, sessionId: string): Promise
 
   });
 }
-import { parseNumstat } from "./git-output.js";

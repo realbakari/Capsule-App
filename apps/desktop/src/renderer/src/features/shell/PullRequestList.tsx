@@ -75,17 +75,8 @@ export function PullRequestList({ items, loading, error, onRefresh, onSelect, on
             <b>{item.title}</b>
             <small>{[item.author, item.headRefName].filter(Boolean).join(" · ") || "Open pull request"}</small>
           </span>
-          {/*
-            * A draft is grey, whatever its checks say. The class came from
-            * `checks` even when the label read "Draft", so a draft with a
-            * green tick rendered the word "Draft" in the colour that means
-            * ready to merge.
-            *
-            * "none" is the rollup's word for a pull request with no CI at
-            * all, and it was printed as-is — a column reading "none" down
-            * every row, which says nothing to anyone. A checks chip with no
-            * checks behind it is better left out.
-            */}
+          {/* A draft is grey whatever its checks say, so it never looks ready to
+            * merge. "none" means no CI at all, so it shows no chip. */}
           {item.stack || item.isDraft || (item.checks && item.checks !== "none") ? (
           <span className="panel-pr-meta">
             {item.stack ? (

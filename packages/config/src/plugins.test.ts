@@ -1,31 +1,13 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { pluginOptionEnvName } from "@capsule/shared";
 import { readPluginFolder } from "./plugins.js";
-import { ConfigService } from "./service.js";
-import { createTrustStore } from "./trust.js";
-
-const cleanups: Array<() => void> = [];
-afterEach(() => {
-  for (const cleanup of cleanups.splice(0)) cleanup();
-});
-
-function temp(): string {
-  const dir = mkdtempSync(path.join(tmpdir(), "capsule-plugin-"));
-  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-  return dir;
-}
-
-function put(file: string, text: string) {
-  mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, text);
-}
+import { configFixture, temp, write } from "./test-fixture.js";
 
 /** A plugin that adds one of everything. */
 function writePlugin(dir: string, overrides: Record<string, unknown> = {}) {
-  put(path.join(dir, "capsule-plugin.json"), JSON.stringify({
+  write(path.join(dir, "capsule-plugin.json"), JSON.stringify({
     name: "acme-dev",
     version: "1.0.0",
     description: "Acme's setup",
@@ -37,29 +19,17 @@ function writePlugin(dir: string, overrides: Record<string, unknown> = {}) {
     },
     ...overrides,
   }));
-  put(path.join(dir, "commands", "ship.md"), "---\ndescription: Ship it\n---\nShip to ${user_config.region} from ${PLUGIN_ROOT}.\n!`git status`\n");
-  put(path.join(dir, "commands", "leak.md"), "Token ${user_config.api_token}\n");
-  put(path.join(dir, "hooks.json"), JSON.stringify({ hooks: { PermissionRequest: [{ matcher: "execute", hooks: [{ type: "command", command: "\"${PLUGIN_ROOT}/gate.sh\" ${user_config.api_token}" }] }] } }));
-  put(path.join(dir, "mcp.json"), JSON.stringify({ mcpServers: { acme: { command: "${PLUGIN_ROOT}/server", env: { TOKEN: "${user_config.api_token}" } } } }));
-  put(path.join(dir, "themes", "acme-night.json"), JSON.stringify({ name: "Acme Night", appearance: "dark", tokens: { accent: "#88aaff" } }));
-  put(path.join(dir, "profiles", "reviewer.md"), "---\nname: Reviewer\nharness: claude\n---\nReview carefully.\n");
-  put(path.join(dir, "styles", "terse.md"), "---\nname: Terse\n---\nBe brief.\n");
-  put(path.join(dir, "skills", "deploy", "SKILL.md"), "---\nname: deploy\ndescription: Deploy the app\n---\nSteps.\n");
+  write(path.join(dir, "commands", "ship.md"), "---\ndescription: Ship it\n---\nShip to ${user_config.region} from ${PLUGIN_ROOT}.\n!`git status`\n");
+  write(path.join(dir, "commands", "leak.md"), "Token ${user_config.api_token}\n");
+  write(path.join(dir, "hooks.json"), JSON.stringify({ hooks: { PermissionRequest: [{ matcher: "execute", hooks: [{ type: "command", command: "\"${PLUGIN_ROOT}/gate.sh\" ${user_config.api_token}" }] }] } }));
+  write(path.join(dir, "mcp.json"), JSON.stringify({ mcpServers: { acme: { command: "${PLUGIN_ROOT}/server", env: { TOKEN: "${user_config.api_token}" } } } }));
+  write(path.join(dir, "themes", "acme-night.json"), JSON.stringify({ name: "Acme Night", appearance: "dark", tokens: { accent: "#88aaff" } }));
+  write(path.join(dir, "profiles", "reviewer.md"), "---\nname: Reviewer\nharness: claude\n---\nReview carefully.\n");
+  write(path.join(dir, "styles", "terse.md"), "---\nname: Terse\n---\nBe brief.\n");
+  write(path.join(dir, "skills", "deploy", "SKILL.md"), "---\nname: deploy\ndescription: Deploy the app\n---\nSteps.\n");
 }
 
-function service(userDir: string) {
-  let trusted: string | undefined;
-  const config = new ConfigService({
-    userDir,
-    lastGoodDir: path.join(userDir, "..", "last-good"),
-    trust: createTrustStore({ read: () => trusted, write: (value) => { trusted = value; } }),
-    watch: false,
-    appVersion: "0.11.0",
-  });
-  config.load();
-  cleanups.push(() => config.close());
-  return config;
-}
+const service = () => configFixture({ appVersion: "0.11.0" }).open();
 
 describe("readPluginFolder", () => {
   it("lists exactly what a plugin adds, as written, without running anything", () => {
@@ -100,8 +70,8 @@ describe("ConfigService plugins", () => {
   it("installs a plugin off, then adds its contributions with their source once it is on", () => {
     const source = temp();
     writePlugin(source);
-    const userDir = path.join(temp(), ".capsule");
-    const config = service(userDir);
+    const config = service();
+    const { userDir } = config.paths;
     const installed = config.installPlugin(source);
     expect(installed).toMatchObject({ name: "acme-dev", enabled: false, dev: false, mayApprove: false });
     expect(existsSync(path.join(userDir, "plugins", "acme-dev", "capsule-plugin.json"))).toBe(true);
@@ -137,7 +107,7 @@ describe("ConfigService plugins", () => {
   it("holds a plugin's hooks back from approving until the person lets it", () => {
     const source = temp();
     writePlugin(source);
-    const config = service(path.join(temp(), ".capsule"));
+    const config = service();
     config.installPlugin(source);
     config.setPluginEnabled("acme-dev", true);
     const hookSource = config.extended().hooks.PermissionRequest![0]!.source;
@@ -151,7 +121,7 @@ describe("ConfigService plugins", () => {
   it("replaces an older version in place and keeps its settings", () => {
     const source = temp();
     writePlugin(source);
-    const config = service(path.join(temp(), ".capsule"));
+    const config = service();
     config.installPlugin(source);
     config.setPluginEnabled("acme-dev", true);
     config.setPluginValues("acme-dev", { region: "us" });
@@ -165,7 +135,7 @@ describe("ConfigService plugins", () => {
   it("refuses an option value of the wrong type and a secret outside the Keychain", () => {
     const source = temp();
     writePlugin(source);
-    const config = service(path.join(temp(), ".capsule"));
+    const config = service();
     config.installPlugin(source);
     expect(() => config.setPluginValues("acme-dev", { region: "mars" })).toThrow("Region must be one of eu, us.");
     expect(() => config.setPluginValues("acme-dev", { api_token: "x" })).toThrow("kept in the Keychain");
@@ -174,11 +144,11 @@ describe("ConfigService plugins", () => {
   it("loads a development folder in place, picks up edits on reload, and never deletes it", () => {
     const dir = temp();
     writePlugin(dir);
-    const config = service(path.join(temp(), ".capsule"));
+    const config = service();
     const loaded = config.registerDevPlugin(dir);
     expect(loaded).toMatchObject({ name: "acme-dev", dev: true, root: dir });
     config.setPluginEnabled("acme-dev", true);
-    put(path.join(dir, "commands", "fresh.md"), "New command\n");
+    write(path.join(dir, "commands", "fresh.md"), "New command\n");
     config.reload();
     expect(config.commands().commands.some((entry) => entry.command.name === "fresh")).toBe(true);
     config.uninstallPlugin("acme-dev");
@@ -189,7 +159,7 @@ describe("ConfigService plugins", () => {
   it("uninstalls a copy with its folder, option values and settings entry", () => {
     const source = temp();
     writePlugin(source);
-    const config = service(path.join(temp(), ".capsule"));
+    const config = service();
     config.installPlugin(source);
     config.setPluginValues("acme-dev", { region: "us" });
     config.uninstallPlugin("acme-dev");
@@ -198,10 +168,61 @@ describe("ConfigService plugins", () => {
     expect(JSON.parse(readFileSync(config.paths.userSettings, "utf8")).plugins).toBeUndefined();
   });
 
+  it("asks again before a newly installed plugin may approve, whatever an old entry of its name says", () => {
+    const source = temp();
+    writePlugin(source);
+    const { open, userFile } = configFixture({ appVersion: "0.11.0" });
+    write(userFile, JSON.stringify({ plugins: { "acme-dev": { enabled: true, mayApprove: true } } }));
+    const config = open();
+    expect(config.installPlugin(source)).toMatchObject({ enabled: false, mayApprove: false });
+    config.setPluginEnabled("acme-dev", true);
+    expect(config.mayApprove(config.extended().hooks.PermissionRequest![0]!.source)).toBe(false);
+  });
+
+  it("installs and uninstalls nothing while the settings file cannot be written", () => {
+    const source = temp();
+    writePlugin(source);
+    const { open, userFile } = configFixture({ appVersion: "0.11.0" });
+    const config = open();
+    config.installPlugin(source);
+    config.setPluginEnabled("acme-dev", true);
+    config.setPluginValues("acme-dev", { region: "us" });
+    const other = temp();
+    writePlugin(other, { name: "other-tools" });
+    const good = readFileSync(userFile, "utf8");
+    write(userFile, "{ broken");
+    config.reload();
+    expect(() => config.uninstallPlugin("acme-dev")).toThrow(/has an error at line/);
+    expect(existsSync(path.join(config.pluginsDir, "acme-dev", "capsule-plugin.json"))).toBe(true);
+    expect(existsSync(config.pluginDataDir("acme-dev"))).toBe(true);
+    expect(() => config.installPlugin(other)).toThrow(/has an error at line/);
+    expect(existsSync(path.join(config.pluginsDir, "other-tools"))).toBe(false);
+    // Once the file is fixed, uninstalling works.
+    write(userFile, good);
+    config.reload();
+    config.uninstallPlugin("acme-dev");
+    expect(config.plugins()).toEqual([]);
+    expect(existsSync(path.join(config.pluginsDir, "acme-dev"))).toBe(false);
+  });
+
+  it("lists each problem in a plugin's files once", () => {
+    const source = temp();
+    writePlugin(source);
+    write(path.join(source, "commands", "later.md"), "---\nsend: later\n---\nGo\n");
+    write(path.join(source, "styles", "odd.md"), "---\nname: Odd\nsurprise: yes\n---\nBe odd.\n");
+    const config = service();
+    config.installPlugin(source);
+    config.setPluginEnabled("acme-dev", true);
+    const { problems } = config.diagnostics();
+    const lines = problems.map((problem) => `${problem.path} ${problem.message}`);
+    expect(lines.filter((line) => line.includes("send must be"))).toHaveLength(1);
+    expect(new Set(lines).size).toBe(lines.length);
+  });
+
   it("refuses to install a folder with errors", () => {
     const source = temp();
     writePlugin(source, { name: "capsule-tools" });
-    const config = service(path.join(temp(), ".capsule"));
+    const config = service();
     expect(() => config.installPlugin(source)).toThrow("reserved for Capsule");
   });
 });

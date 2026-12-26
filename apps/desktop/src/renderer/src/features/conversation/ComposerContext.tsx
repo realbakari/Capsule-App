@@ -153,7 +153,7 @@ export function ContextChip({ attachment, context, onRemove }: { attachment: Mes
           <span>{source.label}</span>
           <small title={context.detail ?? attachment.name}>{context.detail ?? attachment.name}</small>
         </div>
-        <pre>{context.excerpt}{attachment.size > context.excerpt.length ? "\n…" : ""}</pre>
+        <pre>{context.excerpt}{attachment.size > new TextEncoder().encode(context.excerpt).length ? "\n…" : ""}</pre>
         <div className="composer-context-preview-foot">{formatSize(attachment.size)} attached</div>
       </div>}
     </span>
@@ -186,7 +186,6 @@ export function ContextPicker({ kind, resolver, onClose }: { kind: ContextPicker
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const menuId = useId();
-  const input = useRef<HTMLInputElement>(null);
   useEffect(() => { setIndex(0); }, [query]);
 
   const items = useMemo<SuggestItem[]>(() => {
@@ -224,7 +223,7 @@ export function ContextPicker({ kind, resolver, onClose }: { kind: ContextPicker
         <span className="composer-context-title">{CONTEXT_ICONS[kind](13)}{title}</span>
         <button type="button" onClick={onClose} aria-label="Close context picker"><XIcon size={14} /></button>
       </div>
-      <input ref={input} autoFocus value={query} aria-label={title}
+      <input autoFocus value={query} aria-label={title}
         placeholder={kind === "thread" ? "Search conversations…" : kind === "diff" ? "Filter…" : "https://example.com/docs or localhost:3000"}
         role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls={menuId}
         aria-activedescendant={items[index] ? `${menuId}-${index}` : undefined}

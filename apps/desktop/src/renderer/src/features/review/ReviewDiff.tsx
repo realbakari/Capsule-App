@@ -8,6 +8,7 @@ import {
   OPEN_IN_DEFAULT_APP,
   parseUnifiedDiff,
   type DiffFile,
+  type DiffPlace,
   type DiffScope,
   type HunkAction,
   type OmittedDiffFile,
@@ -17,7 +18,7 @@ import {
 } from "@capsule/shared";
 import { displayPrefs } from "../../lib/display-prefs";
 import { formatUserError } from "../../lib/errors";
-import { clearReviewComments, clearReviewDrafts, reviewCommentsBlock, sameLine, startReviewDraft, useReviewComments, useReviewDrafts, type ReviewLine } from "../../lib/review-comments";
+import { clearReviewComments, clearReviewDrafts, reviewCommentsBlock, sameLine, startReviewDraft, useReviewComments, useReviewDrafts } from "../../lib/review-comments";
 import { hidesTests, isTestPath, rememberHideTests, rememberIgnoreWhitespace, useReviewChoices, type ReviewSelection } from "../../lib/review-scope";
 import { findSummary } from "../../lib/browser-find";
 import { findOffsets, findRanges, paintMatches, usePaneFind } from "../../lib/pane-find";
@@ -28,6 +29,7 @@ import { FileDiff } from "../shell/FileDiff";
 import { FindBar } from "../shell/FindBar";
 import { fileRowAbsolutePath } from "../shell/file-row-actions";
 import { ChevronsDownUpIcon, ChevronsUpDownIcon, CopyIcon, ExternalLinkIcon, RefreshIcon, SearchIcon } from "../shell/icons";
+import { copyText } from "../share/copy-text";
 import { ReviewFileFinder } from "./ReviewFileFinder";
 import { ReviewViewMenu } from "./ReviewViewMenu";
 import { DraftNote, NotesTray, OmittedFiles, SavedNote } from "./ReviewNotes";
@@ -121,7 +123,7 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
   const comments = useReviewComments(thread);
   const drafts = useReviewDrafts(thread);
   const folder = session?.workingDirectory ?? project?.workingDirectory;
-  const copyPath = (relative: string) => { navigator.clipboard.writeText(relative).catch((error: unknown) => setNotice(formatUserError(error))); };
+  const copyPath = (relative: string) => { copyText(relative).catch((error: unknown) => setNotice(formatUserError(error))); };
   const openInEditor = folder && api.isDesktop !== false ? (relative: string) => {
     api.openInApp(settings?.openInFavorite ?? OPEN_IN_DEFAULT_APP, projectId, sessionId, fileRowAbsolutePath({ root: folder, path: relative }))
       .catch((error: unknown) => setNotice(formatUserError(error)));
@@ -173,13 +175,12 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
     );
     return () => { current = false; };
     // `selection` and the rest are part of `key`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, key, reload, changes, fileRevision]);
 
   const current = reading?.key === key ? reading : undefined;
   const files = current?.value?.files;
   // While a read is under way nothing is known to have left the diff.
-  const inDiff = (note: ReviewLine) => !files || diffShows(files, note);
+  const inDiff = (note: DiffPlace) => !files || diffShows(files, note);
   const totals = useMemo(() => (files ?? []).reduce((sum, file) => ({ additions: sum.additions + file.additions, deletions: sum.deletions + file.deletions }), { additions: 0, deletions: 0 }), [files]);
   const blockKeys = useMemo(() => diffBlockKeys(files ?? []), [files]);
 
@@ -231,6 +232,7 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
         title: file.status === "added" ? `Delete “${file.path}”?` : `Reject every change to “${file.path}”?`,
         detail: file.status === "added"
           ? "This new file is removed. Git has no copy of it, but Undo brings it back while the notice is on screen."
+          : scope === "unstaged" ? "Only what is not staged is undone. Anything staged in this file stays as it is."
           : "The file goes back to how it stands in the last commit.",
         danger: true,
         confirmLabel: file.status === "added" ? "Delete file" : "Reject all",

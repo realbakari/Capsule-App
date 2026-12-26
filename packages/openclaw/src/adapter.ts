@@ -49,7 +49,6 @@ import { createGatewayHostDeps } from "./device-identity.js";
 import { gatewayAcpCwd } from "./acp-cwd.js";
 import {
   defaultGatewayEndpoint,
-  parseGatewayUrl,
   probeTcp,
   readLocalGatewayBootstrapToken,
   type GatewayEndpoint,
@@ -92,6 +91,8 @@ import {
  * short enough that a prompt sent straight afterwards is not swallowed.
  */
 const CONTROL_TAIL_MS = 1_500;
+/** What a Gateway says to a method it does not have. */
+const UNKNOWN_METHOD = /unknown method|method not found|unsupported method/i;
 
 const CAPSULE_SCOPES = [
   "operator.read",
@@ -170,7 +171,6 @@ export class OpenClawAdapter implements AgentRuntime {
   private readonly runSessions = new Map<string, string>();
   /** Last Capsule run for a Gateway session key — used when an approval has no runId. */
   private readonly sessionRuns = new Map<string, string>();
-  private readonly pendingApprovals = new Map<string, ApprovalRequest>();
   /*
    * A Gateway subscription lives only as long as the socket that made it. The
    * client reconnects on its own, so every session the adapter has watched is
@@ -334,12 +334,7 @@ export class OpenClawAdapter implements AgentRuntime {
       if (this.abandonConnect === abandon) this.abandonConnect = undefined;
     }
 
-    try {
-      await this.refreshAgentMap();
-      await this.refreshSnapshot();
-    } catch {
-      // Snapshot refresh is best-effort after a successful hello-ok.
-    }
+    await this.refreshSnapshot();
   }
 
   private stopPairing(): void {
@@ -362,13 +357,12 @@ export class OpenClawAdapter implements AgentRuntime {
   async getStatus(): Promise<RuntimeStatus> {
     // While connected, the Gateway in use; a new address applies once it answers.
     const endpoint = (this.connected ? this.connectedEndpoint : undefined) ?? defaultGatewayEndpoint(this.options.gatewayUrl);
-    const parsed = parseGatewayUrl(endpoint.url);
     return {
       state: this.connectionState,
       kind: "openclaw",
       gatewayUrl: endpoint.url,
-      gatewayHost: parsed.host,
-      gatewayPort: parsed.port,
+      gatewayHost: endpoint.host,
+      gatewayPort: endpoint.port,
       openclawVersion: asOptionalString(asRecord(this.hello?.server).version),
       protocol: this.hello?.protocol,
       methods: this.hello?.features?.methods,
@@ -376,7 +370,6 @@ export class OpenClawAdapter implements AgentRuntime {
       sessionCount: this.cachedSessionCount,
       activeRunCount: this.activeRunCount,
       error: this.lastError,
-      lastConnectedAt: this.connectionState === "connected" ? nowIso() : undefined,
     };
   }
 
@@ -400,7 +393,6 @@ export class OpenClawAdapter implements AgentRuntime {
         permissions: {},
         status: "idle",
         kind: "agent",
-        recentRunIds: [],
       });
     }
     return this.cachedAgents;
@@ -425,8 +417,7 @@ export class OpenClawAdapter implements AgentRuntime {
   }
 
   async readAcpxHarnessPolicy(): Promise<AcpxHarnessPolicy> {
-    const config = await this.request("config.get", {}).catch(() => undefined);
-    return readAcpxHarnessPolicy(config);
+    return readAcpxHarnessPolicy(await this.request("config.get", {}));
   }
 
   /** The snapshot a write has to quote back, read fresh. */
@@ -512,7 +503,8 @@ export class OpenClawAdapter implements AgentRuntime {
     try {
       policy = await this.readAcpxHarnessPolicy();
     } catch (error) {
-      return { already: false, applied: false, error: error instanceof Error ? error.message : String(error) };
+      // What is there may be a deliberate deny-all, so only the stricter mode is written over it unread.
+      if (mode !== "deny-all") return { already: false, applied: false, error: error instanceof Error ? error.message : String(error) };
     }
     if (policy.permissionMode === mode) return { already: true, applied: false };
     const pluginId = policy.pluginId ?? "acpx";
@@ -537,19 +529,10 @@ export class OpenClawAdapter implements AgentRuntime {
     return { already: false, applied: false, error: firstError };
   }
 
-  async ensureAcpxHeadlessWrites(): Promise<{
-    already: boolean;
-    applied: boolean;
-    error?: string;
-  }> {
-    return this.ensureAcpxPermissionMode("approve-all");
-  }
-
   async spawnAcpSession(input: {
     harnessId: HarnessId;
     cwd?: string;
     title?: string;
-    prompt?: string;
     mode?: "persistent" | "oneshot";
     sessionKey?: string;
     permissionProfile?: string;
@@ -591,9 +574,6 @@ export class OpenClawAdapter implements AgentRuntime {
     if (input.model) {
       await this.setAcpOption(acpKey, "model", input.model);
     }
-    if (input.prompt) {
-      await this.sendSlash(acpKey, input.prompt);
-    }
     return { sessionKey: acpKey, usedSlashCommand: true, command: spawned.command };
   }
 
@@ -609,7 +589,6 @@ export class OpenClawAdapter implements AgentRuntime {
     const command = acpSpawnCommand(input.harnessId, {
       cwd: input.cwd,
       mode: input.mode ?? "persistent",
-      bind: "off",
       label: input.title,
     });
     const spawned = await this.acpCommand(parentKey, command, { waitMs: 20_000 });
@@ -621,15 +600,13 @@ export class OpenClawAdapter implements AgentRuntime {
   async ensureOperatorSession(input: {
     sessionKey?: string;
     label?: string;
-    cwd?: string;
     requestedAgentId?: string;
   }): Promise<string> {
     if (input.sessionKey && isAcpSessionKey(input.sessionKey)) return input.sessionKey;
     if (sessionKeyIsConfigured(input.sessionKey, this.agentMap)) return input.sessionKey!;
     return this.createGatewaySession({
       label: input.label,
-      cwd: input.cwd,
-      agentId: pickGatewayAgentId(input.requestedAgentId, this.agentMap),
+      agentId: input.requestedAgentId,
     });
   }
 
@@ -693,7 +670,7 @@ export class OpenClawAdapter implements AgentRuntime {
       });
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
-      if (/unknown method|method not found|unsupported method/i.test(detail)) return;
+      if (UNKNOWN_METHOD.test(detail)) return;
       throw new Error(`Could not subscribe to Gateway replies: ${detail}`);
     }
   }
@@ -816,20 +793,6 @@ export class OpenClawAdapter implements AgentRuntime {
     if (this.controlKey) return this.controlKey;
     this.controlKey = await this.createGatewaySession({ label: "capsule-acp-control" });
     return this.controlKey;
-  }
-
-  async listAcpSessionKeys(): Promise<string[]> {
-    try {
-      const payload = await this.request<{ sessions?: unknown[] }>("sessions.list", {});
-      return (payload.sessions ?? [])
-        .map((row) => {
-          const record = asRecord(row);
-          return asString(record.key, asString(record.sessionKey, asString(record.id)));
-        })
-        .filter((key) => key.includes(":acp:") || key.includes("acp"));
-    } catch {
-      return [];
-    }
   }
 
   /**
@@ -986,26 +949,17 @@ export class OpenClawAdapter implements AgentRuntime {
         params: { requestId: approvalId, outcome: hyphen },
       },
     ];
-    let lastError: unknown;
+    const errors: Error[] = [];
     for (const attempt of attempts) {
       try {
         await this.request(attempt.method, attempt.params);
-        this.pendingApprovals.delete(approvalId);
         return;
       } catch (error) {
-        lastError = error;
+        errors.push(error instanceof Error ? error : new Error(String(error)));
       }
     }
-    throw lastError instanceof Error ? lastError : new Error(String(lastError ?? "approval resolve failed"));
-  }
-
-  async listApprovals(): Promise<ApprovalRequest[]> {
-    try {
-      const payload = await this.request<{ approvals?: unknown[] }>("exec.approval.list", {});
-      return (payload.approvals ?? []).map((row) => this.mapApproval(row));
-    } catch {
-      return [...this.pendingApprovals.values()];
-    }
+    // Most Gateways lack some of these methods. Why the one it has refused is the reason worth giving.
+    throw errors.find((error) => !UNKNOWN_METHOD.test(error.message)) ?? errors[0]!;
   }
 
   private async refreshAgentMap(): Promise<void> {
@@ -1106,19 +1060,11 @@ export class OpenClawAdapter implements AgentRuntime {
     const text = control || (isProseFrame && outcome !== "failed" && outcome !== "cancelled") ? frameText : "";
     const controlError = control && (outcome === "failed" || outcome === "cancelled")
       ? { error: explainAcpFailure(frameText) ?? "Control command did not complete." } : {};
-    if (sessionKey && text) {
-      this.emitter.emit("acp-reply", {
-        sessionKey,
-        text,
-        done: outcome !== undefined,
-        control,
-        ...controlError,
-      });
-    } else if (sessionKey && outcome !== undefined) {
+    if (sessionKey && (text || outcome !== undefined)) {
       this.emitter.emit("acp-reply", {
         sessionKey,
         text: text || undefined,
-        done: true,
+        done: outcome !== undefined,
         control,
         ...controlError,
       });
@@ -1130,8 +1076,7 @@ export class OpenClawAdapter implements AgentRuntime {
       event.event === "plugin.approval.requested" ||
       isAcpPermissionRequestEvent(event.event, payload)
     ) {
-      const approval = this.mapApproval(payload, runId, sessionKey);
-      this.pendingApprovals.set(approval.id, approval);
+      const approval = this.mapApproval(payload, runId);
       this.emit(approval.runId || runId, "approval.requested", "Approval required", {
         approval,
         status: "approval_required",
@@ -1139,19 +1084,13 @@ export class OpenClawAdapter implements AgentRuntime {
       return;
     }
     // Control replies are consumed by their request waiter, not by the parent
-    // run. A status refresh must not complete a concurrently working turn.
+    // run. A status refresh must not complete a concurrently working turn, and
+    // its dump must not become the run's result, which the thread would show as
+    // the assistant's message.
     if (control) return;
     // Run events describe what happened, so they keep the frame's own text
     // even when it is activity rather than prose.
-    const frameSummary = frameText || asString(payload.summary, asString(payload.errorMessage));
-    /*
-     * A control command's answer is not the agent's. `acp-reply` already knew
-     * that, but run events did not: a `/acp status` frame closed a Gateway run
-     * carrying the whole dump as its output, the engine stored that as the
-     * run's result, and the result is what becomes the assistant's message. So
-     * the same status blob reached the thread by a second door.
-     */
-    const agentText = frameSummary;
+    const agentText = frameText || asString(payload.summary, asString(payload.errorMessage));
     if (runId && outcome) {
       this.activeRunCount = Math.max(0, this.activeRunCount - 1);
       const detail = outcome === "failed" ? explainAcpFailure(agentText) ?? "Run failed"
@@ -1240,7 +1179,6 @@ export class OpenClawAdapter implements AgentRuntime {
       permissions: {},
       status: record.hasActiveRun ? "running" : "idle",
       kind: record.kind === "system" ? "system" : "agent",
-      recentRunIds: [],
     };
   }
 
@@ -1258,24 +1196,23 @@ export class OpenClawAdapter implements AgentRuntime {
     };
   }
 
-  private mapApproval(row: unknown, fallbackRunId = "", fallbackSessionKey?: string): ApprovalRequest {
+  private mapApproval(row: unknown, fallbackRunId = ""): ApprovalRequest {
     const record = asRecord(row);
     const fields = readAcpPermissionRequest(record);
     const subject = readAcpPermissionSubject(record);
     const tool = fields.tool ?? asString(record.tool);
+    // The Gateway names its own run. The run listening for this has Capsule's id.
     const runId =
-      fields.runId ||
-      fallbackRunId ||
-      (fields.sessionKey ? this.sessionRuns.get(fields.sessionKey) : undefined) ||
-      (fallbackSessionKey ? this.sessionRuns.get(fallbackSessionKey) : undefined) ||
-      "";
+      (fields.runId ? this.runSessions.get(fields.runId) : undefined) ??
+      (fields.sessionKey ? this.sessionRuns.get(fields.sessionKey) : undefined) ??
+      (fields.runId || fallbackRunId);
     return {
       id: fields.id ?? asString(record.id, createId("apr")),
       runId,
       agentId: fields.agentId ?? asString(record.agentId, "main"),
       agentName: asString(record.agentName, "Agent"),
       action: fields.action ?? asString(record.action, asString(record.command, tool || "Execute")),
-      target: asString(record.target, asString(record.command, fields.title ?? "")),
+      target: asString(record.target, asString(record.command, asString(asRecord(record.request).command, fields.title ?? ""))),
       reason: asString(
         record.reason,
         tool ? `ACP asked to ${tool}.` : "OpenClaw requested host execution approval.",

@@ -39,7 +39,7 @@ From strongest to weakest:
 
 Some settings combine instead. Permission rules and hooks from every file add up. MCP servers combine by name and automations by id. A project's MCP server replaces yours of the same name.
 
-A project's files change what Capsule sends from the next message, and what a new conversation starts with. Until you trust the project, they can only make permissions and the sandbox stricter than yours.
+A project's files change what Capsule sends from the next message, and what a new conversation starts with. Until you trust the project, they can only make permissions and the sandbox stricter than yours. A conversation you start from a pull request or import uses the stricter of the project's permission and yours.
 
 These settings are yours alone, and Capsule ignores them in a project's files: remote access, plugins, command folders of other tools, personal instructions, a status line command, HTTP hooks, `agentOverrides`, and MCP servers that start a local command.
 
@@ -82,13 +82,13 @@ A rule answers an agent's request before it reaches you. **Settings â†’ Agents â
 
 - `deny` wins over `ask`, and `ask` wins over `allow`.
 - An `allow` rule must match every path and every part of a command joined with `&&`, `|` or `;`. It never matches a command that writes to a file or substitutes another command.
-- One match is enough for `deny` and `ask`. On a Mac, they ignore the case of a path.
+- One match is enough for `deny` and `ask`, also for a command in brackets or after a word such as `then`. On a Mac, they ignore the case of a path.
 - Requests to leave the agent's sandbox, and requests that do not say what they change, reach you unless a `deny` rule answers them.
 - **Rules only work when the agent asks.** An agent in a mode that never asks reaches no rule.
 
 Settings warns about an allow rule that covers far more than one task, such as `execute(bash *)`, which allows every command.
 
-You can also save a rule from an approval. Open **More options** on the card and check the pattern, then choose **Always allow in this project** or **Always allow in every project**. A project rule needs a trusted project. **Allow for this conversation** saves no rule.
+You can also save a rule from an approval. Open **More options** on the card and check the pattern, then choose **Always allow in this project** or **Always allow in every project**. A project rule needs a trusted project. **Allow for this conversation** saves no rule. A command that one rule cannot cover, such as two different commands joined with `&&`, offers no rule to save.
 
 ## MCP servers
 

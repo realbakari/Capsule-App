@@ -251,3 +251,37 @@ it("does not launch a prompt when paused while conversation creation is in fligh
   await f.routes.configure({ ...f.input, enabled: false }); release(); await pending;
   expect(send).not.toHaveBeenCalled(); expect(f.sent).toEqual([]);
 });
+
+it("ends a turn whose conversation is deleted, says why, and lets the route go on or be removed", async () => {
+  const f = await fixture(); await f.routes.configure(f.input);
+  f.add("@capsule [approval]"); await f.routes.tick();
+  const stuck = (await f.routes.status(channel)).jobs[0]!;
+  expect(stuck.runId).toBeTruthy();
+  await f.engine.deleteSession(stuck.sessionId!);
+  expect((await f.routes.status(channel)).jobs[0]).toMatchObject({ status: "cancelled", error: "The conversation was deleted." });
+  await f.routes.tick();
+  const paused = await f.routes.status(channel);
+  expect(paused).toMatchObject({ configuration: { enabled: false }, error: "The conversation was deleted." });
+  expect(f.sent).toEqual([]);
+
+  await f.routes.configure(f.input);
+  f.add("@capsule Next question"); await f.finish();
+  await f.engine.deleteSession((await f.routes.status(channel)).jobs[0]!.sessionId!);
+  expect((await f.routes.status(channel)).jobs[0]).toMatchObject({ status: "completed", publication: "shared" });
+  expect(f.routes.saved()[0]?.removable).toBe(true);
+  await f.routes.remove(f.routes.saved()[0]!.id);
+  expect(f.routes.saved()).toEqual([]);
+});
+
+it("starts a new conversation for a thread whose earlier one was deleted", async () => {
+  const f = await fixture(); await f.routes.configure(f.input);
+  const root = f.add("@capsule First turn"); await f.finish();
+  const first = (await f.routes.status(channel)).jobs[0]!;
+  await f.engine.deleteSession(first.sessionId!);
+  f.add("@capsule Continue", author, root); await f.finish();
+  const state = await f.routes.status(channel);
+  expect(state.configuration?.enabled).toBe(true);
+  expect(state.jobs[0]!.sessionId).not.toBe(first.sessionId);
+  expect(f.engine.listSessions(f.input.projectId)[0]).toMatchObject({ id: state.jobs[0]!.sessionId, permissionProfile: "strict" });
+  expect(f.sent).toHaveLength(2);
+});

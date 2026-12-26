@@ -46,8 +46,7 @@ export interface RemoteCaller {
 }
 
 /** Rebuild remote mutation arguments; never pass arbitrary renderer fields through. */
-export function remoteControlArgs(channel: string, args: unknown[], caller: RemoteCaller | "browser" | "phone" = "browser"): unknown[] {
-  const { transport, uploads } = typeof caller === "string" ? { transport: caller, uploads: undefined } : caller;
+export function remoteControlArgs(channel: string, args: unknown[], { transport, uploads }: RemoteCaller = { transport: "browser" }): unknown[] {
   if (channel === "stopRun" || channel === "forceStopRun") return [id(args[0], channel, 0)];
   if (channel === "resolveApproval") {
     const decision = args[1];
@@ -179,15 +178,12 @@ function followUpArgs(args: unknown[], uploads: RemoteUploads | undefined): unkn
   const op = readFollowUpOp(args[1]);
   if (!op) throw new Error("That change to the follow-ups is not valid.");
   switch (op.type) {
-    case "add": {
-      const attachments = uploadedAttachments(op.prompt.attachments, sessionId, uploads);
-      if (!op.prompt.content.trim() && !attachments.length) throw new Error("A queued message needs text.");
-      return [sessionId, { type: "add", prompt: { content: op.prompt.content, attachments, ...(op.prompt.skillId ? { skillId: op.prompt.skillId } : {}) } }];
-    }
+    case "add":
     case "replace": {
       const attachments = uploadedAttachments(op.prompt.attachments, sessionId, uploads);
       if (!op.prompt.content.trim() && !attachments.length) throw new Error("A queued message needs text.");
-      return [sessionId, { type: "replace", id: op.id, prompt: { content: op.prompt.content, attachments, ...(op.prompt.skillId ? { skillId: op.prompt.skillId } : {}) } }];
+      const prompt = { content: op.prompt.content, attachments, ...(op.prompt.skillId ? { skillId: op.prompt.skillId } : {}) };
+      return [sessionId, op.type === "add" ? { type: "add", prompt, ...(op.before ? { before: op.before } : {}) } : { type: "replace", id: op.id, prompt }];
     }
     case "remove":
     case "move":

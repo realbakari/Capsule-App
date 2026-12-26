@@ -1,19 +1,13 @@
 import { harnessCapabilities, type HarnessLiveStatus, type HarnessStatus, type SessionRef } from "@capsule/shared";
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { AgentConfiguration } from "./AgentConfiguration";
 
-export function CapabilityDetails(props: { harness?: HarnessStatus; session?: SessionRef; status?: HarnessLiveStatus; compact?: boolean; initiallyOpen?: boolean }) {
+export function CapabilityDetails(props: { harness?: HarnessStatus; session?: SessionRef; status?: HarnessLiveStatus }) {
   const capabilities = harnessCapabilities(props);
   const report = props.status?.session.id === props.session?.id
     && props.status?.session.openclawSessionKey === props.session?.openclawSessionKey ? props.status?.parsed?.reported : undefined;
   const root = useRef<HTMLDetailsElement>(null);
   const label = `${props.harness?.name ?? "Agent"} · ${capabilities.route === "direct" ? "Direct" : capabilities.route ? "Gateway" : "No route"} · Capabilities`;
-  useEffect(() => {
-    if (!props.compact) return;
-    const close = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) root.current?.removeAttribute("open"); };
-    window.addEventListener("pointerdown", close);
-    return () => window.removeEventListener("pointerdown", close);
-  }, [props.compact]);
   // Features with the same answer share one row, so one reason is not read three times.
   const rows: Array<{ label: string; state: string; detail: string }> = [];
   for (const [name, feature] of [
@@ -24,8 +18,8 @@ export function CapabilityDetails(props: { harness?: HarnessStatus; session?: Se
     if (last?.detail === feature.detail && last.state === feature.state) last.label += `, ${name.toLowerCase()}`;
     else rows.push({ label: name, ...feature });
   }
-  return <details ref={root} open={props.initiallyOpen} className={`capability-details${props.compact ? " capability-details--compact" : ""}`} onKeyDown={(event) => { if (event.key === "Escape") { root.current?.removeAttribute("open"); root.current?.querySelector("summary")?.focus(); } }}>
-    <summary aria-label={props.compact ? label : undefined} title={label}>{props.compact ? <span aria-hidden>ⓘ</span> : "What Capsule can change on this session"}</summary>
+  return <details ref={root} className="capability-details" onKeyDown={(event) => { if (event.key === "Escape") { root.current?.removeAttribute("open"); root.current?.querySelector("summary")?.focus(); } }}>
+    <summary title={label}>What Capsule can change on this session</summary>
     <div className="capability-details-body">
     <p className="muted">Your agent manages its tools and connected tool servers. These controls show what Capsule can configure on this session; they do not enable or disable individual tools.</p>
     <dl>{rows.map((row) => <div key={row.label}>

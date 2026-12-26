@@ -1,3 +1,5 @@
+import { record } from "./values.js";
+
 /*
  * A chart an agent writes in a reply: a fenced `chart` block holding JSON.
  * Everything here is data. Nothing in a block is run, fetched or styled, so
@@ -27,8 +29,6 @@ export const CHART_LIMITS = { characters: 64 * 1024, series: 6, scatterSeries: 3
 
 const TYPES: readonly ChartType[] = ["bar", "line", "area", "scatter"];
 const DATE = /^\d{4}-\d{2}(?:-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?)?$/;
-
-const record = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 
 function words(value: unknown, limit: number): string | undefined {
   if (typeof value !== "string") return undefined;

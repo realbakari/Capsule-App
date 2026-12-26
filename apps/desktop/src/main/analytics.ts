@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { HARNESS_IDS, type Run, type Session } from "@capsule/shared";
+import { ENDED_RUN_STATUSES, HARNESS_IDS, type Run, type Session } from "@capsule/shared";
 import { ANALYTICS_CONFIG } from "./analytics-config";
 
 type Event = {
@@ -34,8 +34,7 @@ export class ProductAnalytics {
   }
 
   status() {
-    return { enabled: this.enabled, configured: true, host: ANALYTICS_CONFIG.host,
-      pending: this.queue.length, lastSentAt: this.lastSentAt, error: this.error };
+    return { enabled: this.enabled, pending: this.queue.length, lastSentAt: this.lastSentAt, error: this.error };
   }
 
   setConsent(consent: boolean): void {
@@ -88,7 +87,7 @@ export class ProductAnalytics {
 
   observeRun(run: Run, getSession: () => Session | undefined): void {
     if (!this.enabled) return;
-    const terminal = ["completed", "failed", "cancelled", "blocked"].includes(run.status);
+    const terminal = ENDED_RUN_STATUSES.has(run.status);
     const previous = this.seen.get(run.id);
     if (previous === "finished" || previous === "started" && !terminal) return;
     const session = getSession();

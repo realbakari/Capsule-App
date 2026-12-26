@@ -75,11 +75,13 @@ export function RemoteAccessSettings({
   }, [api, load]);
 
   /* The host says which link still works; this remembers one made here, to say what became of it. */
-  const [link, setLink] = useState<{ url: string; copied: boolean }>();
+  const [link, setLink] = useState<{ url: string; madeAt: number; copied: boolean }>();
   const [hostedCopied, setHostedCopied] = useState<string>();
   const [linkExpired, setLinkExpired] = useState(false);
   const pairingUrl = status?.pairingUrl;
   const pairingExpiresAt = status?.pairingExpiresAt;
+  /* A link also goes when the listener starts again, so only a device paired since counts as using it. */
+  const linkUsed = link && status?.devices.some((device) => device.transport !== "phone" && device.createdAt >= link.madeAt);
   useEffect(() => {
     if (!pairingUrl || !pairingExpiresAt) return;
     setLinkExpired(false);
@@ -165,10 +167,11 @@ export function RemoteAccessSettings({
                 disabled={creating || access === "control" && !status.controlAvailable}
                 onClick={() => {
                   setCreating(true); setError(undefined);
+                  const madeAt = Date.now();
                   void (api.remotePair(access) as Promise<string>)
                     .then(async (url) => {
                       const copied = await navigator.clipboard.writeText(url).then(() => true, () => false);
-                      setLink({ url, copied });
+                      setLink({ url, madeAt, copied });
                       load();
                     })
                     .catch((caught: unknown) =>
@@ -198,7 +201,8 @@ export function RemoteAccessSettings({
             </p>
           ) : <p className="faint">The web app cannot use this link: browsers block a secure page from plain HTTP on a network. Choose This computer, with an HTTPS address for other devices.</p>)}
           {!creating && link && (linkExpired || !pairingUrl) && (
-            <p className="faint" role="status">{linkExpired ? "That link has expired. Create another to pair a device." : "That link has been used. The device is under Paired devices below."}</p>
+            <p className="faint" role="status">{linkExpired ? "That link has expired. Create another to pair a device."
+              : linkUsed ? "That link has been used. The device is under Paired devices below." : "That link no longer works. Create another to pair a device."}</p>
           )}
         </>
       )}
@@ -299,13 +303,12 @@ function HttpsAddress({ saved, fixed, network, save }: {
 function PairedDevices({ devices, revoke, confirm }: {
   devices: PairedDevice[];
   revoke: (ids: string[]) => Promise<unknown>;
-  confirm?: ReturnType<typeof useWorkspace>["setConfirm"];
+  confirm: ReturnType<typeof useWorkspace>["setConfirm"];
 }) {
   const [busy, setBusy] = useState(false);
   const end = (ids: string[]) => { setBusy(true); void revoke(ids).finally(() => setBusy(false)); };
   const endAll = () => {
     const ids = devices.map((device) => device.id);
-    if (!confirm) { end(ids); return; }
     confirm({
       title: `Revoke all ${ids.length} devices?`,
       detail: "Each one is signed out at once and needs a new pairing link or code to come back.",

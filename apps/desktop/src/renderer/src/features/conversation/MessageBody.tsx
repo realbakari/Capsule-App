@@ -11,8 +11,6 @@ import { useFileRowActions } from "../shell/useFileRowActions";
 import { isFileRowAction, type FileRow } from "../shell/file-row-actions";
 import { splitPathAndPosition, toWorkspaceRelative } from "../../lib/paths";
 
-export { MarkdownBody } from "./MarkdownBody";
-
 /**
  * Workspace actions stay outside the pure renderer used by review and
  * previews. `threadImages` reads a reply's local images from the thread's folder.
@@ -73,7 +71,7 @@ export function MessageBody({ content, githubBaseUrl, threadImages = false, asTy
       onOpenLink={openLink}
       onLinkMenu={onLinkMenu}
       onFileMenu={onFileMenu}
-      onTypeCommand={api?.isDesktop === true ? typeCommand : undefined}
+      onTypeCommand={api.isDesktop === true ? typeCommand : undefined}
     />
     {menu && <ActionMenu items={menu.items} point={menu.point} onClose={() => setMenu(undefined)}
       onSelect={(action) => { setMenu(undefined); run(action, menu.href); }} />}

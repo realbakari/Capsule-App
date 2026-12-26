@@ -7,15 +7,7 @@ import { INSERT_COMMAND_EVENT } from "../lib/keybindings";
 import { MAX_PROMPT_STASH_ENTRIES } from "../lib/prompt-stash";
 import { ToastProvider } from "../lib/toasts";
 import { WorkspaceProvider, useWorkspace } from "../lib/workspace.js";
-import { settle, until } from "./control-harness";
-
-function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function each(checks: Array<[string, () => Promise<void>]>, failures: string[]) {
-  for (const [name, check] of checks) {
-    try { await check(); }
-    catch (error) { failures.push(`${name}: ${error instanceof Error ? error.message : String(error)}`); }
-  }
-}
+import { assert, each, fill, settle, until } from "./control-harness";
 
 /** Queue, retry, steer, first send and stash, through the real provider. */
 async function provider(host: HTMLElement, failures: string[]) {
@@ -26,7 +18,8 @@ async function provider(host: HTMLElement, failures: string[]) {
     useLayoutEffect(() => { state = workspace; });
     return null;
   }
-  const sessions = ["a", "b"].map((id) => ({ id, projectId: "p", title: id, state: "active" })) as Session[];
+  const sessions = [...["a", "b"].map((id) => ({ id, projectId: "p", title: id, state: "active" })),
+    { id: "direct", projectId: "p", title: "direct", state: "active", mode: "code", openclawSessionKey: "direct:fixture" }] as Session[];
   const queues = new Map<string, FollowUps>();
   const calls: string[] = [];
   let hold: Promise<void> | undefined, release = () => {};
@@ -38,7 +31,7 @@ async function provider(host: HTMLElement, failures: string[]) {
   window.capsule = {
     ...original, isDesktop: true,
     listProjects: async () => [{ id: "p", name: "Fixture", workingDirectory: "/tmp/p" }], listAgents: async () => [{ id: "general", name: "Fixture" }], listSkills: async () => [],
-    getStatus: async () => ({ kind: "openclaw", state: "connected" }), getSubsystemStatus: async () => ({}),
+    getStatus: async () => ({ kind: "openclaw", state: "connected" }),
     listApprovals: async () => [], listHarnesses: async () => [], listHarnessSessions: async () => [],
     getSettings: async () => ({ ...DEFAULT_CAPSULE_SETTINGS, defaultMode: "chat", defaultAgentId: "general" }),
     listSessions: async () => [...sessions], listLatestRuns: async () => [], listMessagePage: async () => ({ messages: [], hasMore: false }),
@@ -64,7 +57,7 @@ async function provider(host: HTMLElement, failures: string[]) {
     steerHarness: async (id: string, text: string) => { calls.push(`steer:${id}:${text}`); await hold; },
     sendMessage: async (input: { content: string }) => { calls.push(`send:${input.content}`); if (refuseSend) throw new Error("The agent did not start."); await new Promise<void>((resolve) => { deliver = resolve; }); },
   } as unknown as typeof original;
-  const queued = (id: string, content: string) => queues.set(id, { queue: [{ id: `queued-${id}`, content, attachments: [], createdAt: "2026-01-01T00:00:00Z" }] } as unknown as FollowUps);
+  const queued = (id: string, content: string, files: string[] = []) => queues.set(id, { queue: [{ id: `queued-${id}`, content, attachments: files.map((name) => ({ name, path: `/tmp/${name}`, size: 1 })), createdAt: "2026-01-01T00:00:00Z" }] } as unknown as FollowUps);
   const open = async (id: string) => {
     const other = id === "a" ? "b" : "a";
     state.setProjectId("p", other); await until(() => state.sessionId === other, `thread ${other}`);
@@ -266,6 +259,32 @@ async function provider(host: HTMLElement, failures: string[]) {
         for (const file of state.attachments) state.removeAttachment(file.path); await settle();
         assert(order === "first.txt,second.txt", `they are in the order ${order}`);
       }],
+      ["Files that take different times to attach for an agent with size limits", async () => {
+        queues.clear(); await open("direct");
+        block(); const slow = state.attachFiles(["/tmp/first.txt"]); await settle();
+        const finish = release; hold = undefined;
+        await state.attachFiles(["/tmp/second.txt"]); finish(); await slow; await settle();
+        const order = state.attachments.map((file) => file.name).join();
+        for (const file of state.attachments) state.removeAttachment(file.path); await settle();
+        assert(order === "first.txt,second.txt", `they are in the order ${order}`);
+      }],
+      ["Leaving a queued edit that added a file", async () => {
+        queues.clear(); queued("direct", "see the file"); await open("direct"); await until(() => state.queue.length === 1, "queue");
+        state.editQueued("queued-direct"); await until(() => state.queuedEdit, "editing");
+        await state.attachFiles(["/tmp/added.txt"]); await settle();
+        const untouched = state.queue[0]!.attachments.length === 0;
+        state.setProjectId("p", "b"); await until(() => state.sessionId === "b", "thread b"); await settle();
+        const kept = state.promptStashes.some((entry) => entry.attachments.some((file) => file.name === "added.txt"));
+        assert(untouched && kept, untouched ? "the added file was lost" : "the queued message changed before it was saved");
+      }],
+      ["Leaving a queued edit that swapped a file", async () => {
+        queues.clear(); queued("a", "see the file", ["old.txt"]); await open("a"); await until(() => state.queue.length === 1, "queue");
+        state.editQueued("queued-a"); await until(() => state.queuedEdit, "editing"); await settle();
+        state.removeAttachment("/tmp/old.txt"); await settle();
+        await state.attachFiles(["/tmp/new.txt"]); await settle();
+        state.setProjectId("p", "b"); await until(() => state.sessionId === "b", "thread b"); await settle();
+        assert(state.promptStashes.some((entry) => entry.attachments.some((file) => file.name === "new.txt")), "the swapped file was lost");
+      }],
       ["Typing on while the agent starts", async () => {
         queues.clear(); await open("b"); deliver = undefined;
         let start!: () => void;
@@ -362,7 +381,7 @@ async function composer(host: HTMLElement, base: Record<string, unknown>, failur
         await press("Comment");
         const note = document.querySelector<HTMLInputElement>(".quote-selection-note input")!;
         await until(() => document.activeElement === note, "the comment field did not take the cursor");
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(note, "Use the median"); note.dispatchEvent(new Event("input", { bubbles: true })); await settle();
+        fill(note, "Use the median"); await settle();
         await press("Add"); await settle();
         assert(field.value === "Before\n\n> weekly average\n\nUse the median\n\n", `the comment became ${JSON.stringify(field.value)}`);
         await until(() => document.activeElement === field && field.selectionStart === field.value.length, "the cursor did not return to the message after the comment");
@@ -381,7 +400,7 @@ async function composer(host: HTMLElement, base: Record<string, unknown>, failur
         get pendingApprovals() { return asked.pending; }, refresh: async () => {},
         api: { answerAgentQuestion: async (_id: string, value: unknown) => { answers.push(value); } },
       }, "Also update the");
-      const type = async (value: string) => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, value); field.dispatchEvent(new Event("input", { bubbles: true })); await settle(); };
+      const type = async (value: string) => { fill(field, value); await settle(); };
       try {
         asked.pending = [{ id: "ask", sessionId: "context-thread", details: { questions: [{ id: "q", question: "Which database?", allowOther: true, options: [] }] } }];
         await type("Also update the docs"); await enter();
@@ -490,15 +509,13 @@ async function composer(host: HTMLElement, base: Record<string, unknown>, failur
       } finally { root.unmount(); }
     }],
     ["Enter during an @ search", async () => {
-      let find!: (files: unknown[]) => void;
-      const { root, field, enter } = await mount({ api: { searchFiles: () => new Promise((resolve) => { find = resolve; }), listFiles: () => new Promise(() => {}) } }, "look at ");
+      const { root, field, enter } = await mount({ api: { searchFiles: () => new Promise(() => {}), listFiles: () => new Promise(() => {}) } }, "look at ");
       try {
         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, "look at @read");
         field.setSelectionRange(13, 13);
         field.dispatchEvent(new Event("input", { bubbles: true })); await settle();
         await enter();
         assert(!calls.includes("send"), "Enter sent the half-typed name");
-        void find;
       } finally { root.unmount(); }
     }],
     ["A file name with a space after @", async () => {
@@ -559,7 +576,7 @@ async function composer(host: HTMLElement, base: Record<string, unknown>, failur
         return { messages: [row("3", "user", "much older")], hasMore: false };
       } } }, "");
       const up = async () => { field.setSelectionRange(0, 0); field.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })); await settle(); };
-      const set = async (text: string) => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, text); field.dispatchEvent(new Event("input", { bubbles: true })); await settle(); };
+      const set = async (text: string) => { fill(field, text); await settle(); };
       try {
         await up(); assert(field.value === "newest", "the last prompt did not come back");
         await up(); await until(() => calls.join() === "5,4", "older pages were read");

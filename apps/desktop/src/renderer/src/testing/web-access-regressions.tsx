@@ -7,9 +7,7 @@ import { Troubleshooting } from "../features/settings/Troubleshooting";
 import { VoiceSettings } from "../features/settings/VoiceSettings";
 import { HostedApp, HostedInFrame } from "../features/hosted/HostedApp";
 import { forgetHostedSession, readHostedSession } from "../features/hosted/hosted-link";
-import { settle, until } from "./control-harness";
-
-function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
+import { assert, fill, settle, until } from "./control-harness";
 
 export async function runWebAccessRegressions(host: HTMLElement) {
   const previous = window.testWorkspace;
@@ -32,15 +30,14 @@ export async function runWebAccessRegressions(host: HTMLElement) {
     terminalCommandStatus: async () => terminal,
     remotePair: async (access: string) => { pairings.push(access); return "http://127.0.0.1:5000/#pair=test"; },
     remoteRevoke: async (id: string) => { revokedDevices.push(id); status = { ...status, devices: status.devices.filter((device) => device.id !== id) }; return true; },
-    analyticsStatus: async () => ({ enabled: false, configured: true, pending: 0, host: "https://us.i.posthog.com" }),
+    analyticsStatus: async () => ({ enabled: false, pending: 0 }),
     getDiagnostics: async () => ({ capsuleVersion: "9.9.9", electronVersion: "43.0.0", gatewayStatus: "disconnected", databaseStatus: "connected", connectionLogs: ["Engine started.", "Removed 2 checkpoints for a deleted conversation."] }),
   };
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (value: string) => { copied = value; } } });
   const field = (label: string) => host.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;
   const button = (name: string) => Array.from(host.querySelectorAll("button")).find((item) => item.textContent === name);
   const type = async (input: HTMLInputElement, value: string) => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
-    input.dispatchEvent(new Event("input", { bubbles: true })); await settle();
+    fill(input, value); await settle();
   };
   /** The capsule command: off until asked for, then where it is and what is in its way. */
   async function runTerminalSettings() {

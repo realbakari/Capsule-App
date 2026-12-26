@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { editDistance, fuzzyScore, nearMiss, rankFuzzy } from "./fuzzy.js";
-
-const labels = (items: Array<{ item: string }>) => items.map((entry) => entry.item);
+import { editDistance, fuzzyScore, nearMiss } from "./fuzzy.js";
 
 describe("fuzzyScore", () => {
   it("matches a subsequence in order and rejects anything else", () => {
@@ -37,27 +35,6 @@ describe("fuzzyScore", () => {
   });
 });
 
-describe("rankFuzzy", () => {
-  it("puts word-start and consecutive matches ahead of scattered ones", () => {
-    const ranked = rankFuzzy(["Toggle terminal", "Dark theme", "Open the thread menu"], "the", (item) => item);
-    expect(labels(ranked)[0]).toBe("Dark theme");
-    expect(labels(rankFuzzy(["Restart agent session", "Reveal settings", "Rename"], "rs", (item) => item))[0]).not.toBe("Rename");
-  });
-
-  it("prefers a prefix over the same letters later in the text", () => {
-    expect(labels(rankFuzzy(["Open settings", "Settings"], "set", (item) => item))).toEqual(["Settings", "Open settings"]);
-  });
-
-  it("breaks ties with the shorter text, then the input order", () => {
-    expect(labels(rankFuzzy(["Pin conversation", "Pin"], "pin", (item) => item))).toEqual(["Pin", "Pin conversation"]);
-    expect(labels(rankFuzzy(["Fix login b", "Fix login a"], "fix", (item) => item))).toEqual(["Fix login b", "Fix login a"]);
-  });
-
-  it("drops items that do not match", () => {
-    expect(labels(rankFuzzy(["Light theme", "Dark theme", "Archive"], "theme", (item) => item))).toEqual(["Dark theme", "Light theme"]);
-  });
-});
-
 describe("near misses", () => {
   it("counts a swapped, missing, extra or wrong letter, including in a half-typed word", () => {
     expect(editDistance("convresation", "conversation")).toBe(1);
@@ -75,4 +52,10 @@ describe("near misses", () => {
 it("finds a curly apostrophe by a straight one, and the other way round", () => {
   expect(fuzzyScore("don't", "Don’t ask again")?.positions).toEqual([0, 1, 2, 3, 4]);
   expect(fuzzyScore("don’t", "Don't ask again")).toBeDefined();
+});
+
+it("keeps positions on the text when a letter's small form is longer", () => {
+  expect(fuzzyScore("ist", "İstanbul")?.positions).toEqual([0, 1, 2]);
+  expect(fuzzyScore("İst", "İstanbul")?.positions).toEqual([0, 1, 2]);
+  expect(fuzzyScore("p", "İstanbul plan")?.positions).toEqual([9]);
 });

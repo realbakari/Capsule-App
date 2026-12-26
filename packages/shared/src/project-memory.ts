@@ -1,3 +1,4 @@
+import { findSecrets } from "./secrets.js";
 import { sanitizeUntrusted } from "./untrusted.js";
 import type { HarnessId } from "./harness.js";
 
@@ -53,7 +54,7 @@ export function readNoteText(value: unknown): { text: string } | { error: string
   const text = sanitizeUntrusted(value.replace(/\s+/g, " "), { singleLine: true, maxChars: Infinity });
   if (!text) return { error: "Write the note first." };
   if (text.length > NOTE_TEXT_LIMIT) return { error: `Keep a note under ${NOTE_TEXT_LIMIT} characters.` };
-  if (SECRET.some((pattern) => pattern.test(text))) return { error: "That looks like it holds a password or key. Notes go to every agent, so leave it out." };
+  if (findSecrets(text).length || SECRET.some((pattern) => pattern.test(text))) return { error: "That looks like it holds a password or key. Notes go to every agent, so leave it out." };
   return { text };
 }
 

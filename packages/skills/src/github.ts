@@ -4,12 +4,8 @@ import { readCatalogCache } from "./catalog-cache.js";
 /**
  * Live skill catalog, read from GitHub.
  *
- * Why not skills.sh: every endpoint under https://skills.sh/api/v1 answers
- * 401 `authentication_required` without a Vercel OIDC token, and that token is
- * minted per-request for code running inside a Vercel deployment. A desktop app
- * on a user's machine has no way to obtain one, so the skills.sh API can never
- * serve this view. (`SkillsShClient` is still here for a host that does have a
- * token, but it is not what the directory reads.)
+ * skills.sh needs a token a desktop app cannot mint, so it only adds to this
+ * when the person supplies one; see `SkillsShClient` in ./client.ts.
  *
  * GitHub is the source the `skills` CLI itself installs from, its REST API is
  * public, and raw.githubusercontent.com serves SKILL.md with no rate limit of
@@ -68,7 +64,8 @@ export function parseSkillDoc(markdown: string): { description?: string } {
     value = (key[1] ?? "").trim();
     for (let j = i + 1; j < lines.length; j += 1) {
       const next = lines[j] ?? "";
-      if (!/^\s+\S/.test(next)) break;
+      if (!next.trim()) continue;
+      if (!/^\s/.test(next)) break;
       value = `${value} ${next.trim()}`.trim();
     }
     break;
@@ -113,7 +110,6 @@ export class SkillCatalogClient {
   constructor(
     private readonly repos: SkillRepoRef[] = SEED_SKILL_REPOS,
     private readonly fetchImpl: typeof fetch = fetch,
-    private readonly now: () => number = () => Date.now(),
     /**
      * Optional persistence. Without it the cache dies with the process, and a
      * dev restart or app relaunch spends another slice of the hourly budget.
@@ -196,7 +192,7 @@ export class SkillCatalogClient {
 
   /** Fetch every seed repo. Partial failures are reported, not hidden. */
   async catalog(force = false): Promise<SkillCatalogPage> {
-    if (!force && this.cache && this.now() - this.cache.fetchedAt < CACHE_TTL_MS) return this.cache;
+    if (!force && this.cache && Date.now() - this.cache.fetchedAt < CACHE_TTL_MS) return this.cache;
     if (this.inFlight) return this.inFlight;
 
     this.inFlight = (async () => {
@@ -213,7 +209,7 @@ export class SkillCatalogClient {
         }
       });
       entries.sort((a, b) => a.source.localeCompare(b.source) || a.name.localeCompare(b.name));
-      const page: SkillCatalogPage = { entries, errors, fetchedAt: this.now() };
+      const page: SkillCatalogPage = { entries, errors, fetchedAt: Date.now() };
 
       if (entries.length > 0) {
         // Only cache a page that has content, so a failed load retries.
@@ -225,10 +221,7 @@ export class SkillCatalogClient {
       // Everything failed. Showing an empty directory hides a catalog we
       // already have; serve the last good one and carry the errors so the UI
       // can say why it is stale.
-      const stale = this.cache ?? readCatalogCache(this.store?.read());
-      if (stale?.entries.length) {
-        return { ...stale, errors: [...errors, ...(stale.errors ?? [])] };
-      }
+      if (this.cache) return { ...this.cache, errors: [...errors, ...this.cache.errors] };
       return page;
     })();
 

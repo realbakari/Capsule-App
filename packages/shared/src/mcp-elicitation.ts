@@ -1,5 +1,6 @@
 import type { AgentQuestion, AgentQuestionAnswers } from "./agent-question.js";
 import { sanitizeUntrusted } from "./untrusted.js";
+import { record } from "./values.js";
 
 /*
  * What an MCP server asks the person through the agent that runs it: a plain
@@ -23,7 +24,6 @@ const LEAVE_BLANK = "Leave blank";
 const OMIT = Symbol("left blank");
 const MAX_FIELDS = 8;
 const MAX_CHOICES = 11;
-const record = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const line = (value: unknown, maxChars: number) => typeof value === "string" ? sanitizeUntrusted(value, { maxChars, singleLine: true }).trim() : "";
 
 interface Field { question: AgentQuestion; read(values: readonly string[]): unknown }

@@ -1,5 +1,6 @@
 import { realpathSync } from "node:fs";
 import path from "node:path";
+import { isPathContained } from "@capsule/filesystem";
 
 export function folderKey(cwd: string): string {
   try { return realpathSync(cwd); } catch { /* Resolve the nearest existing parent below. */ }
@@ -19,11 +20,7 @@ export function folderKey(cwd: string): string {
 export function foldersOverlap(left: string, right: string): boolean {
   const a = folderKey(left);
   const b = folderKey(right);
-  const inside = (parent: string, child: string) => {
-    const relative = path.relative(parent, child);
-    return relative === "" || (!path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path.sep}`));
-  };
-  return inside(a, b) || inside(b, a);
+  return isPathContained(a, b) || isPathContained(b, a);
 }
 
 /** Synchronous admission: no await can slip a writer between check and lock. */

@@ -123,7 +123,7 @@ export function splitFrontmatter(
     return { fields, body: text.trim() };
   }
 
-  let listKey: { key: string; line: number } | undefined;
+  let listKey: string | undefined;
   for (let i = 1; i < close; i++) {
     const raw = lines[i]!;
     const lineNo = i + 1;
@@ -135,7 +135,7 @@ export function splitFrontmatter(
         problems.push(`line ${lineNo}: a list item with no key above it is ignored.`);
         continue;
       }
-      const entry = fields.get(listKey.key)!;
+      const entry = fields.get(listKey)!;
       (entry.value as string[]).push(unquote(item[1]!.trim()));
       continue;
     }
@@ -150,7 +150,7 @@ export function splitFrontmatter(
     if (fields.has(key)) problems.push(`line ${lineNo}: ${key} is set twice; the later value wins.`);
     if (!rawValue) {
       fields.set(key, { value: [], line: lineNo });
-      listKey = { key, line: lineNo };
+      listKey = key;
       continue;
     }
     listKey = undefined;

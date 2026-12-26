@@ -56,7 +56,6 @@ export function useSavedDiffPreview(patch: string | undefined, onOpenDiff?: (pat
     place();
     const observer = new ResizeObserver(place);
     observer.observe(panel.current);
-    const dismiss = () => { clearTimeout(timer.current); setActive(undefined); };
     const scroll = (event: Event) => {
       if (panel.current?.contains(event.target as Node)) return;
       // Inspector, terminal and other independent scrollers cannot move this
@@ -66,10 +65,10 @@ export function useSavedDiffPreview(patch: string | undefined, onOpenDiff?: (pat
       // Keep that keyboard preview anchored instead of immediately losing it.
       const rect = shown.anchor.getBoundingClientRect();
       if (document.activeElement === shown.anchor && rect.bottom > 0 && rect.top < window.innerHeight) place();
-      else dismiss();
+      else close();
     };
     const outside = (event: PointerEvent) => {
-      if (!panel.current?.contains(event.target as Node) && !shown.anchor.contains(event.target as Node)) dismiss();
+      if (!panel.current?.contains(event.target as Node) && !shown.anchor.contains(event.target as Node)) close();
     };
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
@@ -77,19 +76,19 @@ export function useSavedDiffPreview(patch: string | undefined, onOpenDiff?: (pat
       event.stopPropagation();
       const restoreFocus = panel.current?.contains(document.activeElement);
       suppressedFocus.current = shown.anchor;
-      dismiss();
+      close();
       if (restoreFocus) shown.anchor.focus();
     };
     document.addEventListener("keydown", escape);
     document.addEventListener("pointerdown", outside);
     window.addEventListener("scroll", scroll, true);
-    window.addEventListener("resize", dismiss);
+    window.addEventListener("resize", close);
     return () => {
       observer.disconnect();
       document.removeEventListener("keydown", escape);
       document.removeEventListener("pointerdown", outside);
       window.removeEventListener("scroll", scroll, true);
-      window.removeEventListener("resize", dismiss);
+      window.removeEventListener("resize", close);
     };
   }, [shown]);
 

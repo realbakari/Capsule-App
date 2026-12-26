@@ -7,9 +7,9 @@ import { recallTurnAnchor, rememberTurnAnchor, type TurnAnchor } from "../../lib
 const OVERSCAN = 700;
 /** Where a turn lands below the top of the view: a jump to it, or a prompt just sent. */
 const TURN_TOP = 48;
-/** A control that opens or closes part of the transcript in place. A menu button opens a popover instead. */
 /** Longer than any disclosure takes to open or close. */
 const DISCLOSURE_SETTLE_MS = 320;
+/** A control that opens or closes part of the transcript in place. A menu button opens a popover instead. */
 const DISCLOSURE = "[aria-expanded]:not([aria-haspopup]), summary";
 
 /** Only a view actually scrolled up from the latest turn is a place worth coming back to. */

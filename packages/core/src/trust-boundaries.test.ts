@@ -37,6 +37,14 @@ async function fixture(activeRun = true) {
   return { engine, internal, project, session, run, dir };
 }
 
+/** What the engine does with each event a direct agent sends. */
+function captureActivity(internal: { direct: DirectAcpHost; bindAcpReplies(): void }) {
+  let activity!: Parameters<DirectAcpHost["onActivity"]>[0];
+  vi.spyOn(internal.direct, "onActivity").mockImplementation((handler) => { activity = handler; return () => {}; });
+  internal.bindAcpReplies();
+  return activity;
+}
+
 it.each([
   { stopReason: "end_turn", status: "completed" },
   { stopReason: "refusal", status: "failed" },
@@ -127,9 +135,7 @@ it("preserves the previous agent identity when switching cannot close it", async
 
 it("settles an approval withdrawn by its direct agent without deciding it again", async () => {
   const { engine, internal, session, run } = await fixture();
-  let activity!: Parameters<DirectAcpHost["onActivity"]>[0];
-  vi.spyOn(internal.direct, "onActivity").mockImplementation((handler) => { activity = handler; return () => {}; });
-  internal.bindAcpReplies();
+  const activity = captureActivity(internal);
   let finish!: () => void;
   const settled = new Promise<void>((resolve) => { finish = resolve; });
   const allow = vi.fn(); const deny = vi.fn(); const cancel = vi.fn();
@@ -144,9 +150,7 @@ it("settles an approval withdrawn by its direct agent without deciding it again"
 
 it("persists direct permission requests, resolves once, and cancels pending requests on Stop", async () => {
   const { engine, internal, session, run } = await fixture();
-  let activity!: Parameters<DirectAcpHost["onActivity"]>[0];
-  vi.spyOn(internal.direct, "onActivity").mockImplementation((handler) => { activity = handler; return () => {}; });
-  internal.bindAcpReplies();
+  const activity = captureActivity(internal);
   const allow = vi.fn(); const deny = vi.fn(); const cancelPermission = vi.fn();
   activity({ type: "permission", sessionKey: session.openclawSessionKey!, request: { title: "Write fixture", allow, deny, cancel: cancelPermission } });
   expect(engine.getRun(run.id)?.status).toBe("approval_required");
@@ -188,9 +192,7 @@ it("does not persist unsupported direct changes or accept overlapping turns", as
 
 it.each(["stop", "close"])("clears approval decisions before %s confirmation, including a timeout", async (action) => {
   const { engine, internal, session, run } = await fixture();
-  let activity!: Parameters<DirectAcpHost["onActivity"]>[0];
-  vi.spyOn(internal.direct, "onActivity").mockImplementation((handler) => { activity = handler; return () => {}; });
-  internal.bindAcpReplies();
+  const activity = captureActivity(internal);
   const allow = vi.fn(), deny = vi.fn(), cancel = vi.fn();
   activity({ type: "permission", sessionKey: session.openclawSessionKey!, request: { title: "Pending write", allow, deny, cancel } });
   const approval = engine.listApprovals("pending")[0]!;
@@ -212,9 +214,7 @@ it.each(["stop", "close"])("clears approval decisions before %s confirmation, in
 
 it("persists cancelled approvals before closing the engine database", async () => {
   const { engine, internal, session } = await fixture();
-  let activity!: Parameters<DirectAcpHost["onActivity"]>[0];
-  vi.spyOn(internal.direct, "onActivity").mockImplementation((handler) => { activity = handler; return () => {}; });
-  internal.bindAcpReplies();
+  const activity = captureActivity(internal);
   const cancel = vi.fn(), deny = vi.fn();
   activity({ type: "permission", sessionKey: session.openclawSessionKey!, request: { title: "Pending write", allow: vi.fn(), deny, cancel } });
   const approval = engine.listApprovals("pending")[0]!;
@@ -228,9 +228,7 @@ it("persists cancelled approvals before closing the engine database", async () =
 
 it("keeps unsupported one-time approvals pending and retains the proposed operation", async () => {
   const { engine, internal, session } = await fixture();
-  let activity!: Parameters<DirectAcpHost["onActivity"]>[0];
-  vi.spyOn(internal.direct, "onActivity").mockImplementation((handler) => { activity = handler; return () => {}; });
-  internal.bindAcpReplies();
+  const activity = captureActivity(internal);
   const allow = vi.fn();
   const deny = vi.fn();
   const details = { locations: ["src/fixture.ts"], preview: "command: inspect", truncated: false, canApproveOnce: false };
@@ -246,21 +244,19 @@ it("keeps unsupported one-time approvals pending and retains the proposed operat
 
 it("records context snapshots and turn usage separately from transcript accounting", async () => {
   const { engine, internal, session, run } = await fixture();
-  let activity!: Parameters<DirectAcpHost["onActivity"]>[0];
-  vi.spyOn(internal.direct, "onActivity").mockImplementation((handler) => { activity = handler; return () => {}; });
-  internal.bindAcpReplies();
+  const activity = captureActivity(internal);
   activity({ type: "usage", sessionKey: session.openclawSessionKey!, usage: { context: { source: "agent", used: 10, size: 100 } } });
   activity({ type: "usage", sessionKey: session.openclawSessionKey!, usage: { turn: { source: "agent", inputTokens: 5 } } });
   expect(engine.listRunEvents(run.id).map((event) => event.type)).toEqual(expect.arrayContaining(["usage.context", "usage.turn"]));
 });
 
-it("uses one local-command policy and excludes restore while a shell owns the folder", async () => {
+it("refuses every way to run a local command under Strict", async () => {
   const { engine, project, dir } = await fixture();
   const release = engine.beginLocalCommand(dir);
   release(); release();
   await engine.updateSettings({ sandbox: "strict" });
   expect(() => engine.beginLocalCommand(dir)).toThrow("Strict");
   expect(() => engine.assertLocalCommandsAllowed()).toThrow("Strict");
-  await expect(engine.execInProject(project.id, "echo must-not-run")).rejects.toThrow("Strict");
+  await expect(engine.runComposerCommand(project.id, "echo must-not-run")).rejects.toThrow("Strict");
   await expect(engine.openTerminal(project.id)).rejects.toThrow("Strict");
 });

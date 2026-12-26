@@ -121,6 +121,21 @@ describe("persisted Gateway replies", () => {
     await expect(status).resolves.toMatchObject({ text: "state: running" });
   });
 
+  it.each([
+    ["at the top of the event", { runId: "remote-run", sessionKey: key, command: "ls" }],
+    ["inside its request", { request: { runId: "remote-run", sessionKey: key, command: "ls" } }],
+    ["only by its session", { request: { sessionKey: key, command: "ls" } }],
+    ["in the agent's own request", { method: "session/request_permission", params: { sessionId: key, toolCall: { kind: "execute", title: "ls", rawInput: { command: "ls" } } } }],
+  ])("shows an approval on the turn it belongs to when the Gateway names it %s", async (_where, payload) => {
+    const { adapter, internal } = fixture();
+    const run = await adapter.sendMessage({ sessionId: key, content: "Work" });
+    const events: RunEvent[] = [];
+    adapter.subscribeToRun(run.id, (event) => events.push(event));
+    internal.handleEvent({ type: "event", event: "exec.approval.requested", payload: { id: "apr-1", ...payload } });
+    expect(events).toHaveLength(1);
+    expect(events[0]?.data?.approval).toMatchObject({ id: "apr-1", runId: run.id, target: "ls" });
+  });
+
   it("preserves structured task details separately from parent lifecycle and bounded diagnostics", () => {
     const { adapter, internal } = fixture();
     const received: RunEvent[] = [];

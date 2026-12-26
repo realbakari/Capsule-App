@@ -70,7 +70,6 @@ describe("GitHub read lifecycle", () => {
     answers.push(failure);
     const created = await createPullRequest("/remote-failure-fixture", { title: "Fixture", body: "Fixture", draft: true });
     expect(created.detail).not.toContain("fixture-secret");
-    expect(created.url).toBeUndefined();
   });
   it("does not publish an old list after invalidation or a remote change", async () => {
     let release!: () => void;

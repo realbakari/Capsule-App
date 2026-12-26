@@ -19,7 +19,7 @@ export interface Act<S> {
   set(patch: Partial<S>): Promise<void>;
   wait(ms: number): Promise<void>;
   /** Write into a text field one character at a time. */
-  type(key: keyof S, text: string, interval?: number): Promise<void>;
+  type(key: keyof S, text: string, interval: number): Promise<void>;
   /** Put the cursor somewhere without travelling. */
   place(to: Aim): void;
   move(to: Aim): Promise<void>;
@@ -93,6 +93,8 @@ export function createPlayer<S extends object>({ root, layout, touch, script, in
   let phase: Phase = "idle";
   /** Held by the person, until they press Play; a hidden tab holds it separately. */
   let paused = false;
+  /** Between Replay and the scene being back at its start. */
+  let rewinding = false;
 
   const enter = (next: Phase) => { phase = next; onPhase(next); };
   const put = (x: number, y: number) => {
@@ -141,7 +143,7 @@ export function createPlayer<S extends object>({ root, layout, touch, script, in
         check();
       },
       async wait(ms) { await clock.until(clock.now() + ms, signal); },
-      async type(key, text, interval = 30) {
+      async type(key, text, interval) {
         const start = clock.now();
         for (let i = 1; i <= text.length; i += 1) {
           check();
@@ -243,12 +245,18 @@ export function createPlayer<S extends object>({ root, layout, touch, script, in
     },
     toggle() {
       if (phase === "playing") { paused = true; freeze(); enter("held"); }
-      else if (phase === "held") { paused = false; thaw(); enter("playing"); }
+      else if (phase === "held") {
+        paused = false;
+        thaw();
+        // Paused while going back to the start, so there is no run to resume.
+        if (run || rewinding) enter("playing"); else void play();
+      }
       else if (phase === "idle") void play();
       else if (phase === "done") {
         enter("playing");
         root.dataset.leaving = "";
-        window.setTimeout(() => { void reset().then(() => { delete root.dataset.leaving; if (phase === "playing" && !run) void play(); }); }, 220);
+        rewinding = true;
+        window.setTimeout(() => { void reset().then(() => { rewinding = false; delete root.dataset.leaving; if (phase === "playing" && !run) void play(); }); }, 220);
       }
     },
     dispose() {

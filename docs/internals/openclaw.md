@@ -34,7 +34,7 @@ Capsule identifies as `clientName: cli`, `mode: ui`, `displayName: Capsule`. The
 | `chat.history` | Reconnect recovery |
 | `config.get` / `health` | acpx enablement and `permissionMode`. Do not rely on `plugins.list` — some Gateway builds reject it. |
 | `channels.status` | Gateway messaging channels |
-| `exec.approval.list` / `exec.approval.resolve` | Host exec approvals |
+| `exec.approval.resolve` | Host exec approvals |
 | `artifacts.download` | Transcript-backed files |
 
 Advertise `tool-events` or live tool streaming never arrives (the handshake still succeeds).
@@ -73,6 +73,14 @@ otherwise cancelled with "its result didn't arrive". When the Gateway cannot be
 asked, or its row does not report `hasActiveRun`, the run is aborted there
 (`sessions.abort`) and settled as cancelled with a message saying Capsule could
 not confirm how it ended, rather than left running and blocking the thread.
+
+An approval names the Gateway's run, or only its session, at the top of the
+event or inside `request`. The adapter gives it the id of the Capsule run it
+belongs to before anything hears it. When no way of answering works, the reason
+kept is the first refusal that is not an unknown method.
+
+When `config.get` fails, the acpx `permissionMode` is unknown, not missing.
+Doctor says it could not read it, and `approve-all` is not written over it.
 
 Answering a Gateway approval puts the run back to `running` once no other
 request on it is pending, as the direct route does. Deleting a thread force

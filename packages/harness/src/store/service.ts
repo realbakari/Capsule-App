@@ -71,7 +71,6 @@ export interface AgentStoreOptions {
   fetch?: typeof fetch;
   run?: StoreIo["run"];
   platform?: NodeJS.Platform;
-  now?: () => number;
 }
 
 export interface AgentStore {
@@ -84,8 +83,8 @@ export interface AgentStore {
 
 type UserCopyPlan = AgentUserCopy & { argv?: string[] };
 
-async function fetchJson(fetchImpl: typeof fetch, url: string): Promise<unknown> {
-  const response = await fetchImpl(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+async function fetchJson(fetchImpl: typeof fetch, url: string, timeoutMs = FETCH_TIMEOUT_MS): Promise<unknown> {
+  const response = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs) });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const text = await response.text();
   if (text.length > MAX_JSON_BYTES) throw new Error("response too large");
@@ -100,7 +99,6 @@ function message(error: unknown, name: string): string {
 
 export function createAgentStore(options: AgentStoreOptions): AgentStore {
   const fetchImpl = options.fetch ?? fetch;
-  const now = options.now ?? Date.now;
   const io: StoreIo = {
     agentsDir: options.agentsDir,
     platform: options.platform ?? process.platform,
@@ -120,9 +118,7 @@ export function createAgentStore(options: AgentStoreOptions): AgentStore {
   const latest = new Map<string, { at: number; version?: string; pending?: Promise<string | undefined> }>();
 
   async function lookupLatest(source: NonNullable<ReturnType<typeof latestSource>>): Promise<string | undefined> {
-    const json = (url: string) => fetchImpl(url, { signal: AbortSignal.timeout(LATEST_TIMEOUT_MS) })
-      .then((response) => (response.ok ? response.text() : Promise.reject(new Error(`HTTP ${response.status}`))))
-      .then((text) => (text.length > MAX_JSON_BYTES ? undefined : JSON.parse(text)) as Record<string, unknown> | undefined);
+    const json = (url: string) => fetchJson(fetchImpl, url, LATEST_TIMEOUT_MS) as Promise<Record<string, unknown> | undefined>;
     let found: unknown;
     if ("npm" in source) {
       found = (await json(`https://registry.npmjs.org/-/package/${source.npm.replace("/", "%2f")}/dist-tags`))?.latest;
@@ -139,12 +135,12 @@ export function createAgentStore(options: AgentStoreOptions): AgentStore {
     const key = "npm" in source ? `npm:${source.npm}` : `brew:${source.cask ? "cask" : "formula"}:${source.homebrew}`;
     const cached = latest.get(key);
     if (cached?.pending) return cached.pending;
-    if (cached && now() - cached.at < (cached.version ? LATEST_TTL_MS : LATEST_RETRY_MS)) return cached.version;
+    if (cached && Date.now() - cached.at < (cached.version ? LATEST_TTL_MS : LATEST_RETRY_MS)) return cached.version;
     const pending = lookupLatest(source).catch(() => undefined);
-    latest.set(key, { at: now(), ...(cached?.version ? { version: cached.version } : {}), pending });
+    latest.set(key, { at: Date.now(), ...(cached?.version ? { version: cached.version } : {}), pending });
     const version = await pending;
     /* Offline keeps the last answer instead of forgetting that an update exists. */
-    latest.set(key, { at: now(), ...((version ?? cached?.version) ? { version: version ?? cached?.version } : {}) });
+    latest.set(key, { at: Date.now(), ...((version ?? cached?.version) ? { version: version ?? cached?.version } : {}) });
     return version ?? cached?.version;
   }
 
@@ -199,15 +195,15 @@ export function createAgentStore(options: AgentStoreOptions): AgentStore {
       registry = await readFile(registryCache, "utf8").then(JSON.parse, () => undefined);
     }
     await npm;
-    for (const [name, version] of Object.entries(npmLatest)) if (version) latest.set(`npm:${name}`, { at: now(), version });
+    for (const [name, version] of Object.entries(npmLatest)) if (version) latest.set(`npm:${name}`, { at: Date.now(), version });
     const catalog: Catalog = { registry, ...(registry === undefined ? { registryError: NO_REGISTRY } : {}), npmLatest };
     // Only a catalog read from the network is kept, so coming back online shows up on the next list.
-    if (online && Object.values(npmLatest).every(Boolean)) fresh = { at: now(), catalog };
+    if (online && Object.values(npmLatest).every(Boolean)) fresh = { at: Date.now(), catalog };
     return catalog;
   }
 
   async function catalog(refresh: boolean): Promise<Catalog> {
-    if (!refresh && fresh && now() - fresh.at < CATALOG_TTL_MS) return fresh.catalog;
+    if (!refresh && fresh && Date.now() - fresh.at < CATALOG_TTL_MS) return fresh.catalog;
     loading ??= loadCatalog().finally(() => {
       loading = undefined;
     });

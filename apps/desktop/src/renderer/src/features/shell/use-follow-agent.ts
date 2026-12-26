@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { latestAgentFile, type Run, type RunEvent } from "@capsule/shared";
-
-const LIVE = new Set<Run["status"]>(["queued", "running", "waiting", "approval_required"]);
+import { ACTIVE_RUN_STATUSES, latestAgentFile, type Run, type RunEvent } from "@capsule/shared";
 
 export type FollowStatus = "off" | "idle" | "following" | "paused";
 
@@ -18,7 +16,7 @@ export function useFollowAgent({ enabled, visible, run, events, onFollow }: {
   events: readonly RunEvent[];
   onFollow: (path: string) => void;
 }) {
-  const live = run && LIVE.has(run.status) ? run : undefined;
+  const live = run && ACTIVE_RUN_STATUSES.has(run.status) ? run : undefined;
   const [pausedRun, setPausedRun] = useState<string>();
   const file = useMemo(() => live ? latestAgentFile(events, live.id) : undefined, [events, live]);
   const paused = Boolean(live && pausedRun === live.id);

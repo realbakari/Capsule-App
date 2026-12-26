@@ -61,7 +61,7 @@ jobs:
       matrix:
         include:
           - name: interface 1
-            files: scripts/renderer-regressions.test.mjs scripts/browser-page-regressions.test.mjs
+            files: scripts/renderer-regressions.test.mjs scripts/browser-page-regressions.test.mjs scripts/feature-regressions.test.mjs scripts/shell-regressions.test.mjs
             parts: "1,4"
           - name: interface 2
             files: scripts/renderer-regressions.test.mjs scripts/browser-regressions.test.mjs

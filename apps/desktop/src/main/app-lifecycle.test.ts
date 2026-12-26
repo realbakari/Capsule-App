@@ -4,7 +4,7 @@ import { FirstShow } from "./first-show";
 import { GatewayWake } from "./gateway-wake";
 import { agentsAtWork, AWAKE_GRACE_MS, AwakeHold } from "./keep-awake";
 import { openLocation } from "./open-path";
-import { busyTerminals, confirmQuit, liveTurns, terminalsPrompt } from "./quit-prompt";
+import { busyTerminals, confirmQuit, terminalsPrompt } from "./quit-prompt";
 import { RendererRecovery } from "./renderer-recovery";
 import { flashUntilFocused } from "./window-attention";
 
@@ -65,10 +65,6 @@ describe("quitting", () => {
     const turn = host(1, true);
     confirmQuit(1, turn, 0, 1);
     expect(turn.ask).toHaveBeenCalledWith(expect.objectContaining({ message: "A turn is still running.", detail: expect.stringContaining("An agent is still working in the background. Quitting stops agents") }), "window");
-  });
-
-  it("counts turns that would be lost", () => {
-    expect(liveTurns(["running", "queued", "waiting", "approval_required", "completed", "failed"].map((status) => ({ status })))).toBe(4);
   });
 });
 

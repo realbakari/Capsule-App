@@ -181,6 +181,5 @@ export async function runApprovalRegressions(host: HTMLElement) {
     button(container, "Send answer")!.click();
     await until(() => answered.length === 2, "The answer with a file was not sent");
     assert(JSON.stringify(extra) === '{"sessionId":"thread","files":{"look":[{"name":"Pasted image.png","path":"/shots/Pasted image.png","size":3,"mimeType":"image/png"}]}}', `Wrong files: ${JSON.stringify(extra)}`);
-    console.log("Approval regressions passed");
   } finally { root.unmount(); container.remove(); }
 }

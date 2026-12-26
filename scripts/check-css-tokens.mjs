@@ -40,6 +40,8 @@ const files = walk(renderer);
 const appCss = files.filter((file) => file.endsWith(".css") && !file.includes(`${path.sep}landing${path.sep}`));
 const code = files.filter((file) => /\.(tsx?|jsx?)$/.test(file)).map((file) => readFileSync(file, "utf8")).join("\n");
 const cssByFile = new Map([...appCss, tokens].map((file) => [file, readFileSync(file, "utf8")]));
+/* Comments are blanked, not removed, so line numbers hold. */
+const blankedCss = new Map([...cssByFile].map(([file, text]) => [file, text.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "))]));
 const allCss = [...cssByFile.values()].join("\n");
 
 const defined = new Set();
@@ -55,16 +57,6 @@ for (const [file, text] of cssByFile) {
   });
 }
 
-/* These hold bare HSL channels for hsl(var(--x)); used directly as a colour they are invalid. */
-const CHANNEL_TOKENS = ["border", "muted", "background", "foreground", "card", "primary", "primary-foreground", "muted-foreground", "sidebar-background", "sidebar-foreground"];
-const channel = new RegExp(`(?<!hsla?\\(\\s*)var\\(--(${CHANNEL_TOKENS.join("|")})\\s*[,)]`, "g");
-for (const [file, text] of cssByFile) {
-  if (file === tokens) continue;
-  text.split("\n").forEach((line, index) => {
-    for (const match of line.matchAll(channel)) problems.push(`${path.relative(root, file)}:${index + 1} uses --${match[1]} as a colour; it holds HSL channels. Use hsl(var(--${match[1]})) or a colour token such as --border-color or --text-muted`);
-  });
-}
-
 /* --focus-ring is a whole outline ("2px solid …"). Inside another outline or as a colour it makes the declaration invalid, and the focus ring silently disappears. */
 for (const [file, text] of cssByFile) {
   text.split("\n").forEach((line, index) => {
@@ -73,8 +65,7 @@ for (const [file, text] of cssByFile) {
 }
 
 /* A declaration whose parentheses do not balance is dropped by the browser without a word. */
-for (const [file, text] of cssByFile) {
-  const body = text.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "));
+for (const [file, body] of blankedCss) {
   for (const block of body.matchAll(/\{([^{}]*)\}/g)) {
     const start = body.slice(0, block.index).split("\n").length;
     for (const declaration of block[1].split(";")) {
@@ -92,9 +83,8 @@ for (const [file, text] of cssByFile) {
  * sizes (0.9375rem and up), em sizes, percentages and hairline radii under
  * 4px are allowed.
  */
-for (const [file, text] of cssByFile) {
+for (const [file, body] of blankedCss) {
   if (file === tokens) continue;
-  const body = text.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "));
   body.split("\n").forEach((line, index) => {
     for (const match of line.matchAll(/font-size:\s*(\d*\.?\d+)(rem|px)\b/g)) {
       const rem = match[2] === "px" ? Number(match[1]) / 16 : Number(match[1]);

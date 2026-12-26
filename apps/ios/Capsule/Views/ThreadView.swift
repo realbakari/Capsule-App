@@ -20,7 +20,6 @@ struct ThreadView: View {
             workspace.markViewed(threadID)
             await workspace.load(model)
         }
-        .onChange(of: threadID) { old, _ in workspace.hide(old) }
         .onDisappear {
             workspace.hide(threadID)
         }
@@ -246,6 +245,7 @@ struct TranscriptView: View {
             guard !model.isLoading, let jump = workspace.pendingJump, jump.threadID == threadID else { return }
             workspace.pendingJump = nil
             jumping?.cancel()
+            highlight = nil
             jumping = Task {
             let found = await workspace.reveal(jump.messageID, in: model)
             guard !Task.isCancelled else { return }
@@ -264,11 +264,14 @@ struct TranscriptView: View {
             withAnimation(reduceMotion ? nil : .snappy) { position.scrollTo(id: target, anchor: target.hasPrefix("w-") ? .top : .center) }
             highlight = "m-\(jump.messageID)"
             try? await Task.sleep(for: .seconds(2))
+            // Cancelled: the highlight belongs to the next jump now.
+            guard !Task.isCancelled else { return }
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { highlight = nil }
             }
         }
         .onDisappear {
             jumping?.cancel()
+            highlight = nil
             // Another thread takes this one's place: the inspector goes, so its room does too.
             if horizontalSize == .regular, diffRun != nil || showProject { sidebarRoom?(false) }
         }

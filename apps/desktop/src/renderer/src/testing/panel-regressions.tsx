@@ -285,8 +285,9 @@ export async function runPanelRegressions(host: HTMLElement, base: Record<string
     root.render(null); await settle(); renderInspector(); await settle();
     assert(document.body.textContent?.includes("app.ts") && reviewWrites().length === 0, "A read-only viewer was offered Stage, Discard, Push or a pull request");
 
+    const limits = { providerUsage: async () => ({ reports: [], truncated: false }), on: () => () => {} };
     let unavailable = true;
-    window.testWorkspace = { api: { usageSummary: async () => ({ totals: {}, requests: 0, sessions: 0, byDay: [], byProvider: [], byModel: [], unavailableSources: unavailable ? ["codex"] : [] }) } };
+    window.testWorkspace = { projects: [], api: { ...limits, usageSummary: async () => ({ totals: {}, requests: 0, sessions: 0, byDay: [], byProvider: [], byModel: [], unavailableSources: unavailable ? ["codex"] : [] }) } };
     root.render(<UsageView />); await settle();
     assert(document.body.textContent?.includes("Some transcripts could not be read (Codex)"), "Usage omitted its coverage failure");
     assert(!document.body.textContent?.includes("No usage in this window"), "Unavailable usage looked like no activity");
@@ -298,7 +299,7 @@ export async function runPanelRegressions(host: HTMLElement, base: Record<string
     const today = new Date(); const day = (back: number) => { const at = new Date(today); at.setDate(at.getDate() - back);
       return `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`; };
     const totals = { input: 400, cachedInput: 9_000, cacheWrite: 0, output: 600, reasoning: 0 };
-    window.testWorkspace = { projects: [{ id: "p1", name: "Storefront" }], api: { usageSummary: async () => ({ totals, requests: 3, sessions: 1,
+    window.testWorkspace = { projects: [{ id: "p1", name: "Storefront" }], api: { ...limits, usageSummary: async () => ({ totals, requests: 3, sessions: 1,
       byDay: [{ key: day(4), totals, requests: 2 }, { key: day(0), totals: { ...totals, cachedInput: 0 }, requests: 1 }],
       byProvider: [{ key: "codex", totals, requests: 3 }], byModel: [{ key: "gpt-5", totals, requests: 3 }],
       byProject: [{ key: "p1", totals, requests: 2 }, { key: "", totals: { ...totals, cachedInput: 0 }, requests: 1 }], unavailableSources: [] }) } };

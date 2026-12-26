@@ -302,6 +302,8 @@ export async function runReviewHunkRegressions(host: HTMLElement, base: Record<s
     const finderField = () => host.querySelector<HTMLInputElement>(".review-finder input");
     await until(() => finderField() && document.activeElement === finderField());
     assert(host.querySelectorAll(".review-finder-item").length === 12, "File search did not cover every diff page");
+    const edited = host.querySelector<HTMLElement>(".review-finder-item")!;
+    assert(edited.title === "src/module-0/app.ts" && !edited.textContent?.includes("→"), `An edited file reads as renamed: ${edited.title}`);
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(finderField(), "APP module-11");
     finderField()!.dispatchEvent(new Event("input", { bubbles: true }));
     await until(() => host.querySelectorAll(".review-finder-item").length === 1);

@@ -116,7 +116,7 @@ describe("browser devices", () => {
 describe("elementToMarkdown", () => {
   it("names the selector, keeps set styles and fences the HTML", () => {
     const text = elementToMarkdown({
-      url: "http://localhost:3000/", title: "Home", selector: "#save", tag: "button",
+      url: "http://localhost:3000/", title: "Home", selector: "#save",
       html: "<button id=\"save\">Save ```</button>", htmlTruncated: true,
       styles: { display: "flex", "box-shadow": "none", color: "rgb(0, 0, 0)" },
       rect: { x: 0, y: 0, width: 80.4, height: 32 },

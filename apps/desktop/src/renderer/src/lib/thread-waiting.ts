@@ -1,5 +1,4 @@
-import type { ApprovalRequest, ChatMessage, Run } from "@capsule/shared";
-import { isInternalVerdict } from "./thread-error.js";
+import { isInternalVerdict, type ApprovalRequest, type ChatMessage, type Run } from "@capsule/shared";
 
 /**
  * The pending requests a conversation must show. A request names its
@@ -25,8 +24,6 @@ export function waitingBelow(left: ThreadEnd | undefined, now: ThreadEnd): "New 
   if (now.failed && (!left.failed || left.run !== now.run)) return "Failed";
   return now.reply && now.reply !== left.reply ? "New reply" : undefined;
 }
-
-export { reportsTarget, requestOperation } from "@capsule/shared";
 
 /** What a conversation has waited on longest, and how many more requests wait behind it. */
 export function waitingRequest(requests: readonly ApprovalRequest[]): { request: ApprovalRequest; question?: string; more: number } | undefined {

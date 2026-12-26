@@ -1,14 +1,7 @@
 import { useMemo } from "react";
 import type { GitPullRequestCheck } from "@capsule/shared";
 
-/*
- * What the checks actually say.
- *
- * The summary reduced twenty-seven checks to the word "success" — enough to
- * know nothing is wrong, useless the moment something is. These are the runs
- * by name, failures first, because a failing check is the only one anybody
- * opens this to find.
- */
+/* The checks by name, failures first: a failing check is the only one anybody opens this to find. */
 
 const ORDER: Record<GitPullRequestCheck["state"], number> = {
   failure: 0,

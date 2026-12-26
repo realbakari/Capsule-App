@@ -39,7 +39,7 @@ export async function readGhJson<T>(
     const value = result.ok ? decode(result.stdout) : undefined;
     if (value !== undefined) return { value };
     const incomplete = result.ok || isIncompleteResponse(result.stderr);
-    const transient = incomplete || /HTTP 50[234]|unexpected EOF/i.test(result.stderr);
+    const transient = incomplete || /HTTP 50[234]/i.test(result.stderr);
     if (attempt === 0 && transient && deadline - Date.now() > 500) continue;
     return {
       error: incomplete

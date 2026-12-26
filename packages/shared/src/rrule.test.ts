@@ -168,3 +168,15 @@ describe("describeRRule", () => {
     expect(describeRRule(rule("FREQ=WEEKLY"), at(1, 7, 14, 20))).toBe("Every Wednesday at 14:20");
   });
 });
+
+describe("a rule limited to some days", () => {
+  it.each([
+    ["FREQ=DAILY;BYMONTHDAY=1;BYHOUR=9", "Every month on the 1st at 9:00"],
+    ["FREQ=DAILY;INTERVAL=2;BYMONTHDAY=1,15;BYHOUR=9", "Every 2 days on the 1st and 15th at 9:00"],
+    ["FREQ=DAILY;BYMONTHDAY=13;BYDAY=FR;BYHOUR=9", "Every month on the 13th if it is a Friday at 9:00"],
+    ["FREQ=HOURLY;BYMONTHDAY=1", "Every hour on the 1st"],
+    ["FREQ=MINUTELY;INTERVAL=30;BYMONTHDAY=-1", "Every 30 minutes on the last day"],
+    ["FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR,SA,SU;BYHOUR=9", "Every day at 9:00"],
+    ["FREQ=DAILY;INTERVAL=3;BYDAY=MO,TU,WE,TH,FR,SA,SU;BYHOUR=9", "Every 3 days at 9:00"],
+  ])("describes %s", (text, words) => expect(describeRRule(rule(text), text.includes("WEEKLY") ? at(1, 7, 9) : undefined)).toBe(words));
+});

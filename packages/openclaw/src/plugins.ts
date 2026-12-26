@@ -52,7 +52,6 @@ function pluginEntriesFromConfig(payload: unknown): Record<string, unknown> | un
   for (const root of configRoots(payload)) {
     const plugins = asRecord(root.plugins);
     const entries = asRecord(plugins.entries);
-    if (Object.keys(entries).length > 0) return entries;
     if (plugins.entries && typeof plugins.entries === "object") return entries;
   }
   return undefined;
@@ -86,19 +85,14 @@ export function resolveAcpxEnabled(input: {
   config?: unknown;
   pluginsList?: unknown;
 }): boolean {
-  const loaded = input.health === undefined ? undefined : acpxFromHealth(input.health);
-  if (loaded === true) return true;
-  const listed = input.pluginsList === undefined ? undefined : acpxFromPluginsList(input.pluginsList);
-  if (listed === true) return true;
-  const configured = input.config === undefined ? undefined : acpxFromConfig(input.config);
-  if (configured === true) return true;
-  return false;
+  return acpxFromHealth(input.health) === true
+    || acpxFromPluginsList(input.pluginsList) === true
+    || acpxFromConfig(input.config) === true;
 }
 
 export interface AcpxHarnessPolicy {
   pluginId?: string;
   permissionMode?: string;
-  nonInteractivePermissions?: string;
 }
 
 export interface AcpxAgentCommand {
@@ -110,21 +104,16 @@ export interface ConfiguredAcpxAgent extends AcpxAgentCommand {
   pluginId?: string;
 }
 
-function pluginConfigRecord(entry: Record<string, unknown>): Record<string, unknown> {
-  return asRecord(entry.config);
-}
-
 /** Reads plugins.entries.acpx.config permission keys from a config.get payload. */
 export function readAcpxHarnessPolicy(payload: unknown): AcpxHarnessPolicy {
   const entries = pluginEntriesFromConfig(payload);
   if (!entries) return {};
   const match = Object.entries(entries).find(([id]) => looksLikeAcpx(id));
   if (!match) return {};
-  const config = pluginConfigRecord(asRecord(match[1]));
+  const config = asRecord(asRecord(match[1]).config);
   return {
     pluginId: match[0],
     permissionMode: asString(config.permissionMode) || undefined,
-    nonInteractivePermissions: asString(config.nonInteractivePermissions) || undefined,
   };
 }
 
@@ -137,7 +126,7 @@ export function readAcpxAgentCommand(
   if (!entries) return undefined;
   const match = Object.entries(entries).find(([id]) => looksLikeAcpx(id));
   if (!match) return undefined;
-  const agent = asRecord(asRecord(pluginConfigRecord(asRecord(match[1])).agents)[agentId]);
+  const agent = asRecord(asRecord(asRecord(asRecord(match[1]).config).agents)[agentId]);
   const command = asString(agent.command);
   if (!command) return undefined;
   const args = Array.isArray(agent.args)
@@ -188,11 +177,6 @@ export function acpxAgentPatch(
       ? { acp: { allowedAgents: [...new Set([...allowedAgents, agentId])] } }
       : {}),
   };
-}
-
-/** Standard/Full access need this; approve-reads still dies on the first write. */
-export function acpxPolicyAllowsHeadlessWrites(policy: AcpxHarnessPolicy): boolean {
-  return policy.permissionMode === "approve-all";
 }
 
 /** Both ends of acpx's scale are non-fatal. The default (approve-reads) is not. */
@@ -259,10 +243,6 @@ export function acpxPermissionPatch(
   };
 }
 
-export function acpxHeadlessWritesPatch(pluginId = "acpx"): Record<string, unknown> {
-  return acpxPermissionPatch(pluginId, "approve-all");
-}
-
 /**
  * ACP session/request_permission (and close cousins) when OpenClaw forwards
  * them to the operator socket. exec.approval.requested is handled separately.
@@ -295,6 +275,8 @@ export function readAcpPermissionRequest(payload: Record<string, unknown>): {
 } {
   const params = asRecord(payload.params);
   const toolCall = asRecord(params.toolCall ?? payload.toolCall);
+  // A host approval can carry what was asked for inside `request`.
+  const request = asRecord(payload.request);
   const id =
     asString(payload.id) ||
     asString(payload.requestId) ||
@@ -307,10 +289,11 @@ export function readAcpPermissionRequest(payload: Record<string, unknown>): {
     asString(payload.sessionKey) ||
     asString(payload.key) ||
     asString(params.sessionId) ||
-    asString(payload.sessionId);
-  const runId = asString(payload.runId, asString(params.runId));
-  const agentId = asString(payload.agentId, asString(params.agentId));
-  const action = asString(payload.action, asString(payload.command, tool || title));
+    asString(payload.sessionId) ||
+    asString(request.sessionKey);
+  const runId = asString(payload.runId, asString(params.runId, asString(request.runId)));
+  const agentId = asString(payload.agentId, asString(params.agentId, asString(request.agentId)));
+  const action = asString(payload.action, asString(payload.command, asString(request.command, tool || title)));
   return {
     id: id || undefined,
     tool: tool || undefined,

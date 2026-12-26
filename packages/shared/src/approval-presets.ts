@@ -2,8 +2,6 @@ import type { HarnessPermissionProfile } from "./harness.js";
 import { isEverydayCommand, isPlainPage, isProtectedPath } from "./everyday-commands.js";
 import { isInsideFolder } from "./paths.js";
 
-export { isInsideFolder };
-
 /**
  * Ask, Auto and Full: how much an agent may do before a person says yes.
  *

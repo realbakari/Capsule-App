@@ -80,6 +80,20 @@ const ASKS = {
   // The turn is acknowledged only after the subagent has begun, worked and asked.
   "early-child-approval": { method: "item/fileChange/requestApproval", child: "child-thread", early: true, before: () => { ASKS["called-child-approval"].before(); childSays("turn/started", { turn: { id: "child-turn", status: "inProgress" } }); } },
   "early-grandchild-approval": { method: "item/commandExecution/requestApproval", child: "grandchild", command: "ls", early: true, before: () => { ASKS["called-child-approval"].before(); spawnChild("child-thread", "grandchild", "Noether"); } },
+  "crowded-child-approval": { method: "item/commandExecution/requestApproval", child: "child-thread", command: "ls", before: () => {
+    for (let index = 0; index < 256; index += 1) {
+      const child = `done-${index}`;
+      spawnChild(threadId, child, `Helper ${index}`);
+      childSays("turn/started", { threadId: child, turn: { id: child, status: "inProgress" } });
+      childSays("turn/completed", { threadId: child, turn: { id: child, status: "completed" } });
+    }
+    spawnChild();
+  } },
+  "many-changes-approval": { method: "item/fileChange/requestApproval", before: () => {
+    const change = (id, path, type) => notify("item/started", { item: { type: "fileChange", id, status: "inProgress", changes: [{ path, kind: { type }, diff: "" }] } });
+    for (let index = 0; index < 256; index += 1) change(`change-${index}`, `src/${index}.ts`, "update");
+    change("command", "src/old.ts", "delete");
+  } },
   "stranger-approval": { method: "item/commandExecution/requestApproval", child: "stranger", command: "ls" },
 };
 createInterface({ input: process.stdin }).on("line", (line) => {
@@ -125,8 +139,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     reply(id, { cleared: Boolean(goal) }); if (goal) send({ method: "thread/goal/cleared", params: { threadId } }); goal = undefined;
   } else if (method === "thread/goal/set") {
     if (params.origin !== "user") throw new Error("A goal the user set must say so");
-    const working = goal?.working;
-    goal = { ...goal, ...(params.objective ? { objective: params.objective } : {}), status: params.status, working };
+    goal = { ...goal, ...(params.objective ? { objective: params.objective } : {}), status: params.status };
     reply(id, { goal: goalReply() }); goalChanged();
     if (goal.status === "active" && steps === 1 && scenario !== "goal-idle" && scenario !== "goal-wait") setTimeout(step, 20);
   } else if (method === "turn/start") {

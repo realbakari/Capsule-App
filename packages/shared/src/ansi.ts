@@ -1,3 +1,5 @@
+import { rgbToHex } from "./appearance.js";
+
 export const ANSI_COLOR_NAMES = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"] as const;
 
 export type AnsiNamedColor = (typeof ANSI_COLOR_NAMES)[number] | `bright-${(typeof ANSI_COLOR_NAMES)[number]}`;
@@ -32,10 +34,7 @@ function named(index: number): AnsiNamedColor {
   return index >= 8 ? `bright-${base}` : base;
 }
 
-function hex(r: number, g: number, b: number): AnsiColor {
-  const part = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0");
-  return `#${part(r)}${part(g)}${part(b)}`;
-}
+const hex = (r: number, g: number, b: number) => rgbToHex(r, g, b).toLowerCase() as `#${string}`;
 
 /** The first 16 of the 256 palette stay named, so they follow the theme like 30–37 and 90–97 do. */
 function palette256(n: number): AnsiColor | undefined {

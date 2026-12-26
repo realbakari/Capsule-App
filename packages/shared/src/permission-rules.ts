@@ -1,3 +1,5 @@
+import { normalizePath } from "./paths.js";
+
 export const PERMISSION_KINDS = [
   "read",
   "edit",
@@ -162,7 +164,7 @@ function ruleMatches(rule: PermissionRule, subject: PermissionSubject, context: 
       const pattern = commandPattern(target.pattern);
       const split = splitCommand(subject.command);
       if (mode === "all") return !split.opaque && split.segments.length > 0 && split.segments.every((s) => pattern.test(s));
-      return [collapseSpaces(subject.command), ...split.segments].some((s) => pattern.test(s));
+      return [collapseSpaces(subject.command), ...split.segments, ...split.grouped].some((s) => pattern.test(s));
     }
     case "path": {
       const pattern = pathPattern(target.pattern, context, mode === "any" && context.caseInsensitivePaths === true);
@@ -223,34 +225,62 @@ function collapseSpaces(text: string): string {
 interface SplitCommand {
   /** Simple commands, split at unquoted `;`, `&`, `|`, `&&`, `||` and newlines, with `$(…)` and backtick bodies added. */
   segments: string[];
+  /** The commands inside those segments, without the brackets or shell keywords around them, for deny and ask rules. */
+  grouped: string[];
+  /** Which segments read what the segment before them prints, through a plain `|`. */
+  piped: Set<number>;
   /** True when a segment substitutes a command or redirects to a file, which an allow rule's `*` must never cover. */
   opaque: boolean;
 }
 
-const HARMLESS_REDIRECT = /\d*>&\d+|\d*>\s*\/dev\/null|<\s*\/dev\/null/g;
+const HARMLESS_REDIRECT = /(?:\d*>&\d+|\d*>\s*\/dev\/null|<\s*\/dev\/null)(?=[\s)]|$)/g;
+const SHELL_KEYWORD = /^(?:(?:if|then|elif|else|while|until|do|time|!)\s+)+/u;
 
 export function splitCommand(command: string): SplitCommand {
   const segments: string[] = [];
+  const grouped: string[] = [];
+  const piped = new Set<number>();
   let opaque = false;
   let current = "";
-  let quote: "'" | '"' | undefined;
+  /** `current` with every quoted or escaped character replaced by `_`, so what is left is what the shell acts on. */
+  let bare = "";
+  let quote: "'" | '"' | "$'" | undefined;
+  let comment = false;
+  let joined = "";
+  const add = (text: string, plain = "_".repeat(text.length)) => { current += text; bare += plain; };
   const flush = () => {
     const segment = collapseSpaces(current);
+    if (segment) {
+      if (/[<>]/.test(bare.replace(HARMLESS_REDIRECT, ""))) opaque = true;
+      if (joined === "|") piped.add(segments.length);
+      joined = "";
+      segments.push(segment);
+      let from = 0;
+      for (const cut of [...bare.matchAll(/[()}]|(?<!\$)\{/g), { index: bare.length }]) {
+        const inner = collapseSpaces(current.slice(from, cut.index)).replace(SHELL_KEYWORD, "");
+        if (inner && inner !== segment) grouped.push(inner);
+        from = cut.index + 1;
+      }
+    }
     current = "";
-    if (!segment) return;
-    if (/[<>]/.test(unquoted(segment).replace(HARMLESS_REDIRECT, ""))) opaque = true;
-    segments.push(segment);
+    bare = "";
   };
   for (let i = 0; i < command.length; i++) {
     const ch = command[i]!;
     if (quote === "'") {
-      current += ch;
+      add(ch);
       if (ch === "'") quote = undefined;
       continue;
     }
-    if (ch === "\\" && i + 1 < command.length) {
-      current += ch + command[i + 1];
-      i++;
+    // In a comment a quote or a backslash is only text, so neither can hide the next line.
+    if (ch === "\\" && i + 1 < command.length && !comment) {
+      const next = command[++i]!;
+      add(ch + next, !quote && "<>".includes(next) ? `_${next}` : "__");
+      continue;
+    }
+    if (quote === "$'") {
+      add(ch);
+      if (ch === "'") quote = undefined;
       continue;
     }
     if (ch === "`" || (ch === "$" && command[i + 1] === "(") || ((ch === "<" || ch === ">") && command[i + 1] === "(")) {
@@ -259,29 +289,43 @@ export function splitCommand(command: string): SplitCommand {
       const inner = command.slice(start, end === -1 ? command.length : end);
       const nested = splitCommand(inner);
       segments.push(...nested.segments);
+      grouped.push(...nested.grouped);
       opaque = true;
-      current += command.slice(i, end === -1 ? command.length : end + 1);
+      add(command.slice(i, end === -1 ? command.length : end + 1));
       i = end === -1 ? command.length : end;
       continue;
     }
     if (quote === '"') {
-      current += ch;
+      add(ch);
       if (ch === '"') quote = undefined;
       continue;
     }
-    if (ch === "'" || ch === '"') {
+    if (ch === "$" && command[i + 1] === "'" && !comment) {
+      // Not every shell lets a backslash escape the closing quote here, so where it ends is a guess.
+      quote = "$'";
+      opaque = true;
+      add("$'");
+      i++;
+      continue;
+    }
+    if ((ch === "'" || ch === '"') && !comment) {
       quote = ch;
-      current += ch;
+      add(ch);
       continue;
     }
     if (ch === ";" || ch === "\n" || ch === "|" || (ch === "&" && command[i - 1] !== ">" && command[i + 1] !== ">")) {
       flush();
+      joined += ch;
+      if (ch === "\n") comment = false;
       continue;
     }
-    current += ch;
+    if (ch === "#" && /(?:^|[\s()<>])$/u.test(bare)) comment = true;
+    add(ch, ch);
   }
   flush();
-  return { segments, opaque };
+  // A quote that never closes was not read the way a shell would.
+  if (quote) opaque = true;
+  return { segments, grouped, piped, opaque };
 }
 
 function matchingParen(text: string, start: number): number {
@@ -291,10 +335,6 @@ function matchingParen(text: string, start: number): number {
     else if (text[i] === ")" && --depth === 0) return i;
   }
   return -1;
-}
-
-function unquoted(segment: string): string {
-  return segment.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, "");
 }
 
 function expandHome(path: string, home: string): string {
@@ -311,13 +351,7 @@ function resolvePath(path: string, context: PermissionContext): string {
   const expanded = expandHome(path.replace(/\\/g, "/"), context.home);
   const joined = isAbsolute(expanded) ? expanded : `${context.root}/${expanded}`;
   const drive = /^[A-Za-z]:/.exec(joined)?.[0] ?? "";
-  const parts: string[] = [];
-  for (const part of joined.slice(drive.length).split("/")) {
-    if (part === "" || part === ".") continue;
-    if (part === "..") parts.pop();
-    else parts.push(part);
-  }
-  return `${drive}/${parts.join("/")}`;
+  return drive + normalizePath(joined.slice(drive.length));
 }
 
 function pathPattern(glob: string, context: PermissionContext, ignoreCase: boolean): RegExp {
@@ -463,7 +497,10 @@ export function suggestAllowRule(subject: PermissionSubject): string | undefined
   }
   if (!rule) return undefined;
   const parsed = parsePermissionRule(rule);
-  return parsed.ok ? parsed.rule.text : undefined;
+  if (!parsed.ok) return undefined;
+  // A chain's first words do not cover the rest of it, and a rule that leaves the same request asking again says nothing.
+  if (subject.kind === "execute" && !ruleMatches(parsed.rule, subject, { root: "/", home: "/" }, "all")) return undefined;
+  return parsed.rule.text;
 }
 
 /** Whether an absolute folder matches a path glob such as `~/work/**`. Case-sensitive. */

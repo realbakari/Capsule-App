@@ -5,6 +5,7 @@ import { clearUsedReview, pullRequestNotesKey, usePullRequestReviewDraft, whileP
 import { openPullRequest } from "../../lib/pull-requests";
 import { reviewCommentsBlock, useReviewComments, useReviewDrafts } from "../../lib/review-comments";
 import { DraftNote, SavedNote } from "../review/ReviewNotes";
+import { copyText } from "../share/copy-text";
 import { MessageSquareIcon, XIcon } from "../shell/icons";
 import "./pull-request-review.css";
 
@@ -103,7 +104,7 @@ export function PullRequestReview({ url, number, detail, files, confirm, onPost,
     setOpen(false);
     onNotice("Review notes added to your message");
   };
-  const copy = () => navigator.clipboard.writeText(text()).then(() => onNotice("Review notes copied"), () => onNotice("Could not copy the notes. They are still here.", "error"));
+  const copy = () => copyText(text()).then(() => onNotice("Review notes copied"), () => onNotice("Could not copy the notes. They are still here.", "error"));
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
     const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
     if (!step || author) return;

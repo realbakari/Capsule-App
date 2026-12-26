@@ -110,7 +110,7 @@ async function untrackedIndex(cwd: string, paths: string[], omitted: OmittedDiff
 
 const emptyTrees = new Map<string, Promise<string>>();
 /** The empty tree, whose ID depends on the repository's hash. */
-function emptyTree(cwd: string): Promise<string> {
+export function emptyTree(cwd: string): Promise<string> {
   let pending = emptyTrees.get(cwd);
   if (!pending) {
     pending = git(cwd, ["hash-object", "-t", "tree", process.platform === "win32" ? "NUL" : "/dev/null"]).then((result) => {

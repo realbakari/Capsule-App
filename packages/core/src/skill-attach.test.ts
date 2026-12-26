@@ -1,38 +1,23 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { MockAgentRuntime } from "@capsule/openclaw";
 import type { Skill } from "@capsule/shared";
-import { CapsuleEngine } from "./engine.js";
-
-const cleanups: Array<() => Promise<void> | void> = [];
-afterEach(async () => {
-  vi.restoreAllMocks();
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
-});
+import { profileEngine, temp } from "./test-fixture.js";
 
 async function open(profile: string) {
-  const engine = new CapsuleEngine({ databasePath: path.join(profile, "state.sqlite"), userDataDir: profile, configDir: path.join(profile, "home", ".capsule"), autoConnect: false });
-  for (const method of ["get", "set", "delete"] as const) vi.spyOn(engine.keychain, method).mockResolvedValue(undefined);
+  const engine = profileEngine(profile);
   await engine.start();
   return engine;
 }
 
-function profileDir() {
-  const profile = mkdtempSync(path.join(tmpdir(), "capsule-skill-attach-"));
-  cleanups.push(() => rmSync(profile, { recursive: true, force: true }));
-  return profile;
-}
-
 it("sends a skill only when one is attached, with the folder its files live in", async () => {
-  const profile = profileDir();
+  const profile = temp("capsule-skill-attach-");
   const root = path.join(profile, "project");
   const folder = path.join(root, ".claude", "skills", "release-notes");
   mkdirSync(path.join(folder, "scripts"), { recursive: true });
   writeFileSync(path.join(folder, "SKILL.md"), "---\nname: release-notes\ndescription: Draft release notes\n---\nRun scripts/collect.sh first.\n");
   const engine = await open(profile);
-  cleanups.push(() => engine.stop());
   const project = engine.createProject({ name: "Skill fixture", workingDirectory: root });
   const sent = vi.spyOn(MockAgentRuntime.prototype, "sendMessage");
 
@@ -51,7 +36,7 @@ it("sends a skill only when one is attached, with the folder its files live in",
 });
 
 it("drops stored skills that cannot be attached and keeps catalog installs", async () => {
-  const profile = profileDir();
+  const profile = temp("capsule-skill-attach-");
   const base: Omit<Skill, "id" | "name"> = { description: "", source: "capsule", status: "installed", requirements: [], permissions: {} };
   const first = await open(profile);
   first.repos.upsertSkill({ ...base, id: "coding", name: "Coding", content: "# Coding Skill" });
@@ -60,6 +45,5 @@ it("drops stored skills that cannot be attached and keeps catalog installs", asy
   await first.stop();
 
   const engine = await open(profile);
-  cleanups.push(() => engine.stop());
   expect(engine.repos.listSkills().map((skill) => skill.id)).toEqual(["owner/repo/review"]);
 });

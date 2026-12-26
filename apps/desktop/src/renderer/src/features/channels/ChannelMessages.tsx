@@ -13,7 +13,6 @@ import { ChannelProfile } from "./ChannelProfile";
 import { ChannelComposerTools } from "./ChannelComposerTools";
 import { ChannelRouteControl } from "./ChannelRouteControl";
 
-export { ChannelDrafts } from "./channel-drafts";
 type Api = typeof window.capsule;
 
 const avatarBytes = new Map<string, string>();
@@ -95,20 +94,20 @@ function ChannelPostView({ message, members, reply, replies, compact, channelId 
         <time dateTime={time.toISOString()} title={time.toLocaleString()}>{stamp}</time>
       </header>}
       <MarkdownBody content={message.content} renderText={(text) => mentionedText(text, members, message.mentions ?? []).map((part, index) => part.member ? <ChannelProfile key={index} className="channel-inline-mention" member={part.member} avatar={<ChannelAvatar member={part.member} identity={part.member.pubkey} />}><ChannelAvatar member={part.member} identity={part.member.pubkey} />{part.text}</ChannelProfile> : part.text)} />
-      {reply && replies.length > 0 && <button className="channel-replies" onClick={reply} title="Replies in the loaded recent windows; not the complete history"><span className="channel-reply-avatars">{participants.map((identity) => <ChannelAvatar key={identity} identity={identity} member={members.find((item) => item.pubkey === identity)} />)}</span><strong>{replies.length} {replies.length === 1 ? "reply" : "replies"}</strong><span>Last reply {new Date(latest * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span></button>}
+      {reply && replies.length > 0 && <button className="channel-replies" onClick={reply} title="Replies in the loaded recent windows; not the complete history"><span className="channel-reply-avatars">{participants.map((identity) => <ChannelAvatar key={identity} identity={identity} member={members.find((item) => item.pubkey === identity)} />)}</span><strong>{replies.length} {replies.length === 1 ? "reply" : "replies"}</strong><span>Last reply {formatClock(latest * 1000)}</span></button>}
       <ChannelMessageActions channelId={channelId} message={message} reply={reply} author={member?.name ?? "message"} />
     </div>
   </article>;
 }
 
 /** Skip a placeholder that would only flash before a fast response. */
-export function usePendingReveal(pending: boolean, delay = 280) {
+export function usePendingReveal(pending: boolean) {
   const [visible, setVisible] = useState(false);
   useEffect(() => {
     if (!pending) { setVisible(false); return; }
-    const timer = window.setTimeout(() => setVisible(true), delay);
+    const timer = window.setTimeout(() => setVisible(true), 280);
     return () => window.clearTimeout(timer);
-  }, [pending, delay]);
+  }, [pending]);
   return pending && visible;
 }
 
@@ -250,7 +249,7 @@ export function ChannelComposer({ api, channel, members, parentId, sent, drafts,
     {channel.joined && <ChannelRouteControl key={channel.id} channelId={channel.id} useHarness={useHarness} change={setUseHarness} initialize={(enabled) => drafts.initializeDestination(draftKey, enabled)} disabled={busy || hold} />}
     {useHarness && mentions.length > 0 && <p className="channels-hint">Mentions are included as text only. Ask Capsule does not notify hosted agents.</p>}
     <label className="sr-only" htmlFor={`channel-draft-${parentId ?? "main"}`}>{parentId ? "Reply in thread" : `Message #${channel.name}`}</label>
-    <textarea ref={textarea} id={`channel-draft-${parentId ?? "main"}`} value={content} onChange={(event) => { drafts.edit(draftKey, { mentions: editMentions(content, event.target.value, mentions), content: event.target.value }); if (!event.nativeEvent.isTrusted || !(event.nativeEvent as InputEvent).isComposing) updateQuery(event.currentTarget); }} disabled={busy || hold || !channel.joined} maxLength={useHarness ? 15990 : 16000} rows={1}
+    <textarea ref={textarea} id={`channel-draft-${parentId ?? "main"}`} value={content} onChange={(event) => { drafts.edit(draftKey, { mentions: editMentions(content, event.target.value, mentions), content: event.target.value }); if (!(event.nativeEvent as InputEvent).isComposing) updateQuery(event.currentTarget); }} disabled={busy || hold || !channel.joined} maxLength={useHarness ? 15990 : 16000} rows={1}
       aria-expanded={picking && !!range} aria-controls={picking ? `mention-list-${parentId ?? "main"}` : undefined} aria-activedescendant={picking && range && candidates[selected] ? `mention-${parentId ?? "main"}-${selected}` : undefined}
       onClick={(event) => updateQuery(event.currentTarget)} onCompositionEnd={(event) => updateQuery(event.currentTarget)}
       onKeyDown={(event) => {

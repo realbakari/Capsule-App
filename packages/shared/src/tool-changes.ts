@@ -1,3 +1,5 @@
+import { isDisplayPath, record } from "./values.js";
+
 /** What one step did to one file, as the agent reported it. */
 export interface ToolFileChange {
   path: string;
@@ -19,7 +21,6 @@ const CONTEXT = 3;
 /** Beyond this the changed stretch is shown as replaced whole instead of being compared line by line. */
 const MAX_COMPARED = 160_000;
 
-const record = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const linesOf = (text: string) => text === "" ? [] : text.replace(/\n$/u, "").split("\n");
 
 /** The change between two versions of a file, for agents that send the texts rather than a patch. */
@@ -96,8 +97,7 @@ export function readToolChanges(value: unknown, clean: (text: string) => string)
   let left = PATCH_BUDGET;
   const changes = value.slice(0, MAX_FILES).flatMap((item): ToolFileChange[] => {
     const { path, added, removed, status, patch, cut } = record(item);
-    /* eslint-disable-next-line no-control-regex -- Reject paths with display controls. */
-    if (typeof path !== "string" || !path || path.length > 512 || /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(path)) return [];
+    if (!isDisplayPath(path)) return [];
     const count = (number: unknown) => typeof number === "number" && Number.isInteger(number) && number >= 0 ? number : 0;
     const whole = Array.isArray(patch) ? patch.filter((piece): piece is string => typeof piece === "string").join("") : "";
     const change: ToolFileChange = { path, added: count(added), removed: count(removed) };

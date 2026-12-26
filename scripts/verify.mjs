@@ -13,12 +13,18 @@ export function plan(scope) {
   switch (scope) {
     case "quick": return [...checks, tests("scripts/verification.test.mjs", "scripts/renderer-boundary.test.mjs", "packages/shared/src/ipc-scopes.test.ts",
       "apps/desktop/src/renderer/src/lib/thread-announcement.test.ts", "apps/desktop/src/renderer/src/lib/turn-timeline.test.ts")];
-    case "agents": return [["node", "scripts/verify-harness-transports.mjs"], tests("packages/claude", "apps/desktop/src/main/remote-control.test.ts")];
+    case "agents": return [tests("packages/codex", "packages/acp", "packages/harness", "packages/claude", "packages/muse", "packages/openclaw",
+      "packages/core/src/codex-flow.test.ts", "packages/core/src/muse-flow.test.ts", "packages/core/src/local-startup.test.ts",
+      "packages/shared/src/ipc-scopes.test.ts", "apps/desktop/src/main/remote-control.test.ts")];
+    // Focused, repeatable privacy and remote-control gate. All profiles are disposable.
+    case "web-access": return [tests("packages/remote", "packages/shared/src/ipc-scopes.test.ts",
+      "apps/desktop/src/main/remote-control.test.ts", "apps/desktop/src/main/remote-flow.test.ts", "apps/desktop/src/main/analytics.test.ts",
+      "apps/desktop/src/renderer/src/lib/remote-bridge.test.ts", "scripts/renderer-regressions.test.mjs")];
     case "desktop": return [tests(...flows), ...build];
     case "ios": return ios;
     case "e2e": return [tests(...flows), ...build, ...ios];
     case "full": return [...checks, tests(), ...build, ...ios];
-    default: throw new Error("Choose quick, desktop, ios, agents, e2e or full");
+    default: throw new Error("Choose quick, desktop, ios, agents, web-access, e2e or full");
   }
 }
 

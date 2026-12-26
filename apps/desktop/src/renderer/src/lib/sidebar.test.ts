@@ -8,7 +8,6 @@ import {
   pinnedPlace,
   threadMatcher,
   previewThreads,
-  splitProjectThreads as splitThreads,
   compactRelativeTime,
   formatWorkingDurationLabel,
   resolveSidebarThreadKind,
@@ -27,14 +26,15 @@ import {
   threadActivityAt,
 } from "./sidebar.js";
 
+const thread = (id: string, extra: Partial<Session> = {}): Session => ({
+  id, title: id, projectId: "a", state: "active", updatedAt: "2026-09-01T00:00:00Z", ...extra,
+} as Session);
+const run = (sessionId: string, status: Run["status"], extra: Partial<Run> = {}): Run => ({
+  id: `run-${sessionId}`, sessionId, status, createdAt: "2026-09-01T00:00:00Z", ...extra,
+} as Run);
+
 describe("cross-project status groups", () => {
   const projects = [{ id: "a", name: "Alpha" }, { id: "b", name: "Beta" }];
-  const thread = (id: string, extra: Partial<Session> = {}): Session => ({
-    id, title: id, projectId: "a", state: "active", updatedAt: "2026-09-01T00:00:00Z", ...extra,
-  } as Session);
-  const run = (sessionId: string, status: Run["status"], extra: Partial<Run> = {}): Run => ({
-    id: `run-${sessionId}`, sessionId, status, createdAt: "2026-09-01T00:00:00Z", ...extra,
-  } as Run);
 
   it("indexes active conversations by project without reordering pins", () => {
     const sessions = [thread("first"), thread("pin", { pinned: true }), thread("other", { projectId: "b" }), thread("old", { state: "archived" })];
@@ -178,9 +178,7 @@ describe("splitProjectThreads", () => {
 });
 
 describe("threads whose turn failed", () => {
-  // This used to expect "ready". Any text counts as an answer, so a turn that
-  // wrote one sentence and then crashed looked finished. Capsule's own verdicts,
-  // which the rule was written for, are told apart by their wording below.
+  // Text written before a crash does not count as an answer.
   it("is failed even when the turn wrote something first", () => {
     const threads = [{ id: "s", projectId: "a", title: "S", state: "active", createdAt: "2026-08-20T11:00:00.000Z" }] as unknown as Session[];
     const run = { sessionId: "s", status: "failed", hasResult: true, error: "The agent stopped.", createdAt: "2026-08-20T11:00:00.000Z" } as unknown as Run;
@@ -219,16 +217,11 @@ describe("contract verdicts in the sidebar", () => {
 describe("settled and snoozed shelves", () => {
   const projects = [{ id: "a", name: "Alpha" }];
   const later = new Date(Date.now() + 3_600_000).toISOString();
-  const thread = (id: string, extra: Partial<Session> = {}): Session => ({
-    id, title: id, projectId: "a", state: "active", updatedAt: "2026-09-01T00:00:00Z", ...extra,
-  } as Session);
-  const run = (sessionId: string, status: Run["status"]): Run => ({
-    id: `run-${sessionId}`, sessionId, status, createdAt: "2026-09-01T00:00:00Z", hasResult: true,
-  } as Run);
+  const answered = { hasResult: true };
 
   it("takes settled threads out of Ready for review and folds the shelves", () => {
     const sessions = [thread("done", { settledAt: "2026-09-02T00:00:00Z" }), thread("later", { snoozedUntil: later }), thread("fresh")];
-    const latest = latestSidebarRuns([run("done", "completed"), run("later", "completed"), run("fresh", "completed")]);
+    const latest = latestSidebarRuns([run("done", "completed", answered), run("later", "completed", answered), run("fresh", "completed", answered)]);
     const groups = groupSidebarThreads(sessions, projects, latest);
     expect(groups.map((group) => [group.id, group.threads.map((item) => item.id)])).toEqual([
       ["review", ["fresh"]], ["snoozed", ["later"]], ["settled", ["done"]],
@@ -239,7 +232,7 @@ describe("settled and snoozed shelves", () => {
 
   it("never hides a decision or running work on a shelf", () => {
     const sessions = [thread("asks", { settledAt: "2026-09-02T00:00:00Z" }), thread("busy", { snoozedUntil: later })];
-    const latest = latestSidebarRuns([run("asks", "approval_required"), run("busy", "running")]);
+    const latest = latestSidebarRuns([run("asks", "approval_required", answered), run("busy", "running", answered)]);
     expect(groupSidebarThreads(sessions, projects, latest).map((group) => group.id)).toEqual(["attention", "working"]);
     const kinds: Record<string, "approval" | "working"> = { asks: "approval", busy: "working" };
     const split = splitProjectThreads(sessions, (item) => kinds[item.id]!, (item) => item.updatedAt);
@@ -307,7 +300,7 @@ describe("movePinned", () => {
 it("keeps the open thread past the cut, and says how many the next step reveals", () => {
   const threads = Array.from({ length: 9 }, (_, index): { id: string; pinned?: boolean } => ({ id: String(index) }));
   expect(previewThreads(threads, 2, "7").map((item) => item.id)).toEqual(["0", "1", "7"]);
-  const split = splitThreads(threads, () => "ready", (thread) => String(9 - Number(thread.id)), 3, threads[4]);
+  const split = splitProjectThreads(threads, () => "ready", (thread) => String(9 - Number(thread.id)), 3, threads[4]);
   expect(split).toMatchObject({ hidden: 5, nextReveal: 2 });
 });
 

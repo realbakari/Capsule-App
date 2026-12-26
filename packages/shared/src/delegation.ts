@@ -1,8 +1,8 @@
 import type { Run, RunEvent } from "./types.js";
 import { sanitizeUntrusted } from "./untrusted.js";
+import { record } from "./values.js";
 
 export interface DelegationDetails { role?: string; title?: string; model?: string; totalTokens?: number; background?: boolean; /** What it is doing now. */ step?: string; /** Why it failed. */ error?: string; /** The agent said it ended, where a finished call may only have launched it. */ finished?: boolean }
-const record = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const firstLine = (value: unknown) => typeof value === "string" ? value.split("\n").find((line) => line.trim()) : undefined;
 const label = (value: unknown) => typeof value === "string" ? sanitizeUntrusted(value, { maxChars: 160, singleLine: true }).trim() || undefined : undefined;
 

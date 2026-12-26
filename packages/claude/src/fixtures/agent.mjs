@@ -114,7 +114,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       if (user) finish();
       open = false;
     }
-    else if (type === "stop_task") { respond(message); if (scenario !== "task-stuck") system("background_tasks_changed", { tasks: [] }); }
+    else if (type === "stop_task") { respond(message); system("background_tasks_changed", { tasks: [] }); }
     else failure(message, "Unsupported control");
   } else if (message.type === "user") {
     if (scenario === "probe") throw new Error("Discovery sent a prompt");

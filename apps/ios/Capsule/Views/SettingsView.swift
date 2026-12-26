@@ -205,7 +205,6 @@ extension SettingsView {
 
 /// Usage limits a running agent has reported. Shown only when there is something to show.
 private struct UsageSection: View {
-    @Environment(Workspace.self) private var workspace
     let snapshot: ProviderUsageSnapshot?
 
     var body: some View {

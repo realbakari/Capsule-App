@@ -21,6 +21,24 @@ describe("describePatch", () => {
     expect(describePatch(file("settings.txt", ["HOST=internal-box"], ".env"))).not.toContain("internal-box");
   });
 
+  it("says the text is missing for a file that had a private or generated name before", () => {
+    expect(describePatch(file("settings.txt", ["HOST=internal-box"], ".env"))).toContain(".env -> settings.txt +1 -0 (contents left out: private)");
+    expect(describePatch(file("old.lock.txt", ["resolution"], "yarn.lock"))).toContain("yarn.lock -> old.lock.txt +1 -0 (contents left out: generated)");
+  });
+
+  it("reads names Git quotes, so a private file with one is still left out", () => {
+    const quoted = `diff --git "a/cl\\303\\251.tfvars" "b/cl\\303\\251.tfvars"\n--- "a/cl\\303\\251.tfvars"\n+++ "b/cl\\303\\251.tfvars"\n@@ -1 +1,1 @@\n+db_password = "hunter2"\n`;
+    const text = describePatch(quoted);
+    expect(text).toContain("clé.tfvars +1 -0 (contents left out: private)");
+    expect(text).not.toContain("hunter2");
+    const binary = `diff --git "a/cl\\303\\251.key" "b/cl\\303\\251.key"\nnew file mode 100644\nindex 0000000..1111111\nBinary files /dev/null and "b/cl\\303\\251.key" differ\n`;
+    expect(describePatch(binary)).toContain("clé.key +0 -0 (contents left out: private)");
+    expect(patchFor(quoted + binary, ["clé.key"])).toBe(binary);
+    const moved = `diff --git "a/caf\\303\\251.env" b/plain.txt\nsimilarity index 100%\nrename from "caf\\303\\251.env"\nrename to plain.txt\n`;
+    expect(patchFor(moved, ["café.env"])).toBe(moved);
+    expect(patchFor(moved, ["plain.txt"])).toBe(moved);
+  });
+
   it("takes keys out before cutting, so no piece of one is left", () => {
     const text = describePatch(file("src/a.ts", [`const key = "${token}";`, "x".repeat(400)]), [], 120);
     expect(text).not.toContain("ghp_");

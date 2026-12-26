@@ -129,9 +129,8 @@
 .sc-composer-foot { display: flex; align-items: center; justify-content: flex-end; gap: 12px; height: 32px; padding: 4px 8px 0; color: var(--sc-muted); font-size: 12.5px; }
 .sc-branch, .sc-permission { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .sc-branch[data-hover] { color: var(--sc-text); }
-.sc-branch b { color: var(--sc-text); padding-left: 6px; border-left: 1px solid var(--sc-line-2); }
+.sc-branch b { overflow: hidden; max-width: 90px; padding-left: 6px; border-left: 1px solid var(--sc-line-2); color: var(--sc-text); transition: opacity 260ms ease, max-width 360ms var(--sc-land), margin-left 360ms var(--sc-land), padding 360ms var(--sc-land); }
 .sc-branch b:not([data-on]) { max-width: 0; margin-left: -6px; padding: 0; border: 0; opacity: 0; }
-.sc-branch b { overflow: hidden; max-width: 90px; transition: opacity 260ms ease, max-width 360ms var(--sc-land), margin-left 360ms var(--sc-land), padding 360ms var(--sc-land); }
 
 /* Review */
 .sc-review { position: absolute; inset: 0 0 0 auto; display: flex; flex-direction: column; width: 384px; background: var(--sc-ground); box-shadow: -1px 0 0 var(--sc-line-2); transform: translateX(101%); transition: transform 620ms var(--sc-go); }
@@ -156,7 +155,7 @@
 .sc-string { color: #a8c990; }
 .sc-keyword { color: #91b8e5; }
 .sc-number { color: #dbc18a; }
-.sc-review-foot { padding: 12px 16px 14px; border-top: 1px solid var(--sc-line); }
+.sc-review-foot { position: relative; padding: 12px 16px 14px; border-top: 1px solid var(--sc-line); }
 .sc-commit { display: grid; gap: 8px; padding-bottom: 10px; }
 .sc-field { display: flex; align-items: center; height: 34px; padding: 0 11px; border-radius: 8px; background: var(--sc-side); box-shadow: inset 0 0 0 1px var(--sc-line-2); font-size: 13.5px; }
 .sc-field[data-pressed] { transform: none; }
@@ -167,7 +166,6 @@
 .sc-chip[data-hover] { background: #383532; }
 
 .sc-chip[data-off] { background: rgb(241 238 231 / 5%); color: var(--sc-faint); }
-.sc-review-foot { position: relative; }
 /* What the app's own hint says over a Push with nothing left to send. */
 .sc-tip { position: absolute; bottom: calc(100% - 4px); left: 16px; max-width: 262px; padding: 8px 11px; border-radius: 8px; background: #383532; font-size: 12.5px; line-height: 1.45; opacity: 0; transform: translateY(4px); transition: opacity 180ms ease, transform 180ms ease; }
 .sc-tip[data-on] { opacity: 1; transform: none; transition: opacity 220ms ease 420ms, transform 300ms var(--sc-land) 420ms; }
@@ -178,7 +176,6 @@
 .hero-scene[data-layout="wide"][data-review] .sc-titlebar-tools { transform: translateX(-384px); }
 
 /* Phone design: one pane at a time, as the app's own narrow window. */
-.sc[data-layout="compact"] { font-size: 14px; }
 .sc[data-layout="compact"] .sc-column { inset-inline: 12px; width: auto; }
 .sc[data-layout="compact"] .sc-review { width: 100%; }
 .sc[data-layout="compact"] :is(.sc-review-body, .sc-review-foot, .sc-panel-head) { padding-inline: 12px; }
@@ -192,7 +189,7 @@
 
 /* Board: cards are placed by column and row, so a change of either travels. */
 .bs-bar { position: absolute; inset: 0 0 auto; display: flex; align-items: center; justify-content: space-between; height: 58px; padding: 0 14px 0 20px; font-size: 15px; font-weight: 500; }
-.bs-column { position: absolute; display: flex; align-items: center; gap: 7px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; background: var(--sc-side); box-shadow: inset 0 0 0 1px var(--sc-line); font-size: 13px; font-weight: 600; }
+.bs-column { position: absolute; display: flex; gap: 7px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; background: var(--sc-side); box-shadow: inset 0 0 0 1px var(--sc-line); font-size: 13px; font-weight: 600; }
 .bs-column small { color: var(--sc-faint); font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; animation: sc-arrive 260ms var(--sc-land); }
 .bs-column [data-warn] { color: var(--sc-warn); }
 .bs-card { position: absolute; top: 0; left: 0; display: flex; flex-direction: column; padding: 10px 11px; border-radius: 8px; background: var(--sc-raised); box-shadow: inset 0 0 0 1px var(--sc-line-2); font-size: 13.5px; transition: transform 760ms var(--sc-go); }
@@ -231,7 +228,6 @@
 .cs-actions { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; color: var(--sc-muted); font-size: 13px; opacity: 0; transition: opacity 300ms ease; }
 .cs-actions[data-on] { opacity: 1; }
 .cs-actions > span { display: inline-flex; align-items: center; gap: 6px; }
-.cs-actions .sc-button-main { color: #111; }
 .cs-after { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 2px; color: var(--sc-muted); font-size: 13px; }
 .compare-scene[data-layout="compact"] .cs-body { padding-inline: 12px; }
 .compare-scene[data-layout="compact"] .cs-cards { grid-template-columns: 1fr; gap: 10px; }
@@ -274,9 +270,8 @@
 /* Answering from an iPhone: the window runs off the left, the phone stands in front. */
 /* The phone runs off the foot of the picture and fades there, over its own empty screen. */
 .phone-scene { overflow: hidden; }
-.phone-scene > .stage-phone { mask-image: linear-gradient(#000 calc(var(--shown) - var(--fade)), transparent var(--shown)); mask-clip: no-clip; }
 .phone-scene > .sc-window { inset: 0 110px 58px 0; }
-.phone-scene > .stage-phone { --shown: 478px; --fade: 56px; position: absolute; top: 40px; right: 0; }
+.phone-scene > .stage-phone { --shown: 478px; --fade: 56px; position: absolute; top: 40px; right: 0; mask-image: linear-gradient(#000 calc(var(--shown) - var(--fade)), transparent var(--shown)); mask-clip: no-clip; }
 .phone-scene > .sc-window .sc-column { right: 220px; left: 20px; width: auto; margin: 0; }
 .phone-scene .sc-lights { margin-right: 10px; }
 .phone-scene .sc-prompt { transition: none; }

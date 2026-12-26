@@ -14,22 +14,15 @@ import { ProjectMark } from "../shell/ProjectMark";
 import { MenuSelect } from "../shell/MenuSelect";
 import { WorktreeBasePicker } from "../worktree-base/WorktreeBasePicker";
 import { SettingRow } from "../settings/controls";
-import { ProjectActionDialog } from "../shell/ProjectActionDialog";
+import { copyText } from "../share/copy-text";
+import { ProjectActionDialog, useProjectActionEdits } from "../shell/ProjectActionDialog";
 import { CopyIcon, FolderIcon, PlusIcon, TerminalIcon, TrashIcon } from "../shell/icons";
 import { fromProjectFile } from "../../lib/config-view";
 
-/**
- * Everything that belongs to one project, in one place.
- *
- * These settings existed already and were spread across five surfaces: the
- * name in a context menu, the icon in a global list of every project, the
- * folder on the Harnesses screen, the actions in a top-bar dropdown. Nothing
- * told you a project had settings at all.
- */
+/** Everything that belongs to one project, in one place. */
 export function ProjectView() {
   const {
     project,
-    projects,
     projectId,
     agents,
     harnesses,
@@ -41,17 +34,17 @@ export function ProjectView() {
     setNotice,
     renameProject,
     deleteProject,
-    saveProjectActions,
     addProjectFolder,
     removeProjectFolder,
     makePrimaryFolder,
     pickProjectDirectory,
     openPath,
-    setConfirm,
   } = useWorkspace();
   const [name, setName] = useState(project?.name ?? "");
   const projectScope = useMemo(() => ({}), [projectId]);
   const [editing, setEditing] = useScopedState<ProjectAction | undefined>(projectScope, undefined);
+  const actions = project?.actions ?? [];
+  const actionEdits = useProjectActionEdits(actions);
 
   useEffect(() => {
     setName(project?.name ?? "");
@@ -68,7 +61,6 @@ export function ProjectView() {
   }
 
   const isInbox = project.name === "Inbox";
-  const actions = project.actions ?? [];
   const extras = project.extraFolders ?? [];
   const threadCount = sessions.filter((item) => item.projectId === project.id).length;
   const agentName = agents.find((item) => item.id === project.defaultAgentId)?.name;
@@ -86,13 +78,6 @@ export function ProjectView() {
   /* The field shows the saved name again whenever the new one was empty or refused. */
   async function commitName() {
     if (name.trim() === project!.name || !(await renameProject(project!.id, name))) setName(project!.name);
-  }
-
-  async function saveAction(next: ProjectAction) {
-    const updated = actions.some((item) => item.id === next.id)
-      ? actions.map((item) => (item.id === next.id ? next : item))
-      : [...actions, next];
-    return saveProjectActions(updated);
   }
 
   return (
@@ -191,9 +176,6 @@ export function ProjectView() {
             </div>
           </SettingRow>
 
-          {/* The one setting here that had nowhere to live: it was app-wide,
-              so a repo you always want isolated and one you never do could not
-              both be right. */}
           <SettingRow
             label="Workspace"
             hint={
@@ -266,7 +248,7 @@ export function ProjectView() {
                   type="button"
                   title="Copy path"
                   aria-label="Copy path"
-                  onClick={() => void navigator.clipboard.writeText(folder!)}
+                  onClick={() => void copyText(folder!)}
                 >
                   <CopyIcon size={12} />
                 </button>
@@ -358,18 +340,7 @@ export function ProjectView() {
                         ? `Remove it from ${PROJECT_FILE_NAME} instead`
                         : undefined
                     }
-                    onClick={() =>
-                      setConfirm({
-                        title: `Delete “${action.name}”?`,
-                        detail: "The saved command is removed from this project. Files are not changed.",
-                        confirmLabel: "Delete action",
-                        danger: true,
-                        onConfirm: () => {
-                          setConfirm(undefined);
-                          void saveProjectActions(actions.filter((item) => item.id !== action.id));
-                        },
-                      })
-                    }
+                    onClick={() => actionEdits.remove(action)}
                   >
                     Delete
                   </button>
@@ -402,7 +373,7 @@ export function ProjectView() {
       {editing ? (
         <ProjectActionDialog
           action={editing}
-          onSave={saveAction}
+          onSave={actionEdits.save}
           onClose={() => setEditing((current) => current === editing ? undefined : current)}
         />
       ) : null}

@@ -36,7 +36,7 @@ export function ShareDialog({ sessionId, onClose }: { sessionId: string; onClose
   const dialog = useRef<HTMLDivElement>(null);
   const { status, links, error, setError, reload } = useShareLinks(sessionId);
   const [expiry, setExpiry] = useState<ShareLinkExpiry>("1d");
-  const [created, setCreated] = useState<{ url: string; copied: boolean }>();
+  const [created, setCreated] = useState<{ id: string; url: string; copied: boolean }>();
   const [busy, setBusy] = useState<"create" | "enable" | string>();
   useModalFocus(dialog, true, onClose, "[data-primary]");
   const title = sessions.find((item) => item.id === sessionId)?.title ?? "this conversation";
@@ -47,8 +47,9 @@ export function ShareDialog({ sessionId, onClose }: { sessionId: string; onClose
     setError(undefined);
     void api.createShareLink(sessionId, expiry)
       .then(async (link) => {
-        setCreated({ url: link.url, copied: false });
-        await copyText(link.url).then(() => setCreated({ url: link.url, copied: true }), () => undefined);
+        const shown = { id: link.grant.id, url: link.url };
+        setCreated({ ...shown, copied: false });
+        await copyText(link.url).then(() => setCreated({ ...shown, copied: true }), () => undefined);
         reload();
       })
       .catch((failure: unknown) => setError(formatUserError(failure)))
@@ -63,7 +64,10 @@ export function ShareDialog({ sessionId, onClose }: { sessionId: string; onClose
 
   const revoke = (id: string) => {
     setBusy(id);
-    void api.revokeShareLink(id).then(reload, (failure: unknown) => setError(formatUserError(failure))).finally(() => setBusy(undefined));
+    void api.revokeShareLink(id).then(() => {
+      setCreated((current) => current?.id === id ? undefined : current);
+      reload();
+    }, (failure: unknown) => setError(formatUserError(failure))).finally(() => setBusy(undefined));
   };
 
   return (

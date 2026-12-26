@@ -61,7 +61,7 @@ it("includes Inspector commands in update readiness until completion, including 
   const { engine, project, session } = await fixture();
   let reject!: (error: Error) => void;
   vi.spyOn(terminal, "runInDirectory").mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
-  const command = engine.execInProject(project.id, "fixture command", session.id);
+  const command = engine.runComposerCommand(project.id, "fixture command", session.id);
   await expect(engine.prepareForUpdate()).rejects.toThrow("Finish or stop");
   const failed = expect(command).rejects.toThrow("Command failed");
   reject(new Error("Command failed"));
@@ -74,7 +74,7 @@ it("holds execution admission through staging and releases it idempotently on fa
   const release = engine.reserveForUpdate();
   await engine.prepareForUpdate();
   await expect(engine.sendMessage({ sessionId: session.id, content: "No write", mode: "chat" })).rejects.toThrow("preparing to restart");
-  await expect(engine.execInProject(project.id, "unused")).rejects.toThrow("preparing to restart");
+  await expect(engine.runComposerCommand(project.id, "unused")).rejects.toThrow("preparing to restart");
   expect(() => engine.beginLocalCommand(directory)).toThrow("preparing to restart");
   expect(() => engine.writeFile(project.id, "unused.txt", "No write")).toThrow("preparing to restart");
   expect(engine.listMessages(session.id)).toEqual([]);

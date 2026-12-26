@@ -69,9 +69,11 @@ async function rows(root: Root) {
       const inner = row("pin").querySelector<HTMLElement>(".thread-pin")!;
       point(row("pin")); point(inner, row("pin"));
       await pause(HOVER_MS);
+      await until(() => popups().some((text) => text.includes("Unpin")), "resting on the pin shows no popup for it");
       assert(popups().length === 1 && popups()[0]!.includes("Unpin"), `resting on the pin shows ${popups().length}: ${popups().join(" | ")}`);
       point(row("pin"), inner);
       await pause(HOVER_MS);
+      await until(() => popups().some((text) => text.includes("Pinned with news")), "back on the row shows no popup for it");
       assert(popups().length === 1 && popups()[0]!.includes("Pinned with news"), `back on the row shows ${popups().length}: ${popups().join(" | ")}`);
       const age = row("open").querySelector(".thread-meta")!;
       assert(!age.querySelector("[title]"), "a fact that hides on hover still has a tooltip of its own");

@@ -54,15 +54,18 @@ nonisolated enum Persistence {
         defaults.set(trimmed, forKey: viewedKey)
     }
 
-    private static func snapshotURL(_ id: UUID) -> URL? {
+    /// A folder of the app's own, left out of backups.
+    static func folder(_ name: String) -> URL? {
         guard var dir = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true) else { return nil }
-        dir.append(path: "snapshots", directoryHint: .isDirectory)
+        dir.append(path: name, directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try? dir.setResourceValues(values)
-        return dir.appending(path: "\(id.uuidString).json")
+        return dir
     }
+
+    private static func snapshotURL(_ id: UUID) -> URL? { folder("snapshots")?.appending(path: "\(id.uuidString).json") }
 
     static func loadSnapshot(_ id: UUID) -> Snapshot? {
         guard let url = snapshotURL(id), let data = try? Data(contentsOf: url) else { return nil }

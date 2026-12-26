@@ -187,9 +187,6 @@ final class Dictation {
 
     func cancel() {
         attempt += 1
-        engine?.inputNode.removeTap(onBus: 0)
-        engine?.stop()
-        input?.finish()
         Task { [analyzer] in await analyzer?.cancelAndFinishNow() }
         teardown()
         finalText = ""; volatileText = ""

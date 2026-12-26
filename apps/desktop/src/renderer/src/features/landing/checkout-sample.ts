@@ -1,4 +1,3 @@
-/** Shared by the read-only workspace and the public review walkthrough. */
 export const RATE_LIMIT_DIFF = `diff --git a/src/middleware/rateLimit.ts b/src/middleware/rateLimit.ts
 new file mode 100644
 --- /dev/null

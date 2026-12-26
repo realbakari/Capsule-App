@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   candidatePhase,
   candidateOrdinal,
@@ -8,6 +8,7 @@ import {
   type CandidateSummary,
   type DiffFile,
   type GroupComparison,
+  type HarnessStatus,
 } from "@capsule/shared";
 import { formatTokens } from "../../lib/context-window";
 import { formatUserError } from "../../lib/errors";
@@ -90,6 +91,11 @@ export function ComparePane() {
   );
 }
 
+function candidateName(harnesses: readonly HarnessStatus[], candidates: readonly CandidateSummary[], candidate: CandidateSummary, fallback: string = candidate.harnessId ?? "Agent"): string {
+  const ordinal = candidateOrdinal(candidates, candidate);
+  return `${harnessDisplayName(harnesses, candidate.harnessId, fallback)}${ordinal ? ` ${ordinal}` : ""}`;
+}
+
 function CompareSummary({ comparison, mode, onMode }: { comparison: GroupComparison; mode: "cards" | "file"; onMode: (mode: "cards" | "file") => void }) {
   const { harnesses } = useWorkspace();
   const { writable, setAside } = useBestOfN();
@@ -104,7 +110,7 @@ function CompareSummary({ comparison, mode, onMode }: { comparison: GroupCompari
       <div className="compare-summary-row">
         <span className="compare-summary-meta">
           {candidates.length} agents{working ? ` · ${working} working` : ""}
-          {winner ? <> · <CheckIcon size={12} /> Kept {harnessDisplayName(harnesses ?? [], winner.harnessId, "one")}{candidateOrdinal(candidates, winner) ? ` ${candidateOrdinal(candidates, winner)}` : ""}</> : null}
+          {winner ? <> · <CheckIcon size={12} /> Kept {candidateName(harnesses, candidates, winner, "one")}</> : null}
         </span>
         <span className="compare-mode" role="radiogroup" aria-label="Compare by">
           <button type="button" role="radio" aria-checked={mode === "cards"} className={mode === "cards" ? "active" : ""} onClick={() => onMode("cards")}>Candidates</button>
@@ -129,8 +135,7 @@ function CandidateCard({ comparison, candidate }: { comparison: GroupComparison;
   const now = useNow(phase === "running" || phase === "starting");
   const [busy, setBusy] = useState<"keep" | "restore">();
   const kept = group.winnerSessionId === candidate.sessionId;
-  const ordinal = candidateOrdinal(comparison.candidates, candidate);
-  const name = `${harnessDisplayName(harnesses ?? [], candidate.harnessId, candidate.harnessId ?? "Agent")}${ordinal ? ` ${ordinal}` : ""}`;
+  const name = candidateName(harnesses, comparison.candidates, candidate);
   const blocker = keepBlocker(group, candidate);
   const time = elapsed(candidate, now);
   const open = () => { setProjectId(group.projectId, candidate.sessionId); setView("chat"); };
@@ -210,11 +215,17 @@ function SameFile({ comparison }: { comparison: GroupComparison }) {
   const chosen = path && files.some(([file]) => file === path) ? path : files[0]?.[0];
   const [diffs, setDiffs] = useState<{ path: string; bySession: Record<string, DiffFile | null | string> }>();
   const touched = comparison.candidates.filter((candidate) => candidate.worktree === "present");
-  const key = JSON.stringify([chosen, touched.map((candidate) => [candidate.sessionId, candidate.diff && "files" in candidate.diff ? candidate.diff.added + candidate.diff.removed : 0])]);
 
+  /*
+   * The comparison is read again several times a second while agents work, and
+   * a new reading can hold an edit its totals do not show. Every read lands
+   * unless a newer one already has, so a busy run cannot keep the diff waiting.
+   */
+  const issued = useRef(0);
+  const landed = useRef(0);
   useEffect(() => {
-    if (!chosen) return undefined;
-    let current = true;
+    if (!chosen) return;
+    const read = ++issued.current;
     void Promise.all(touched.map(async (candidate) => {
       try {
         const scoped = await api.gitScopedDiff(comparison.group.projectId, "branch", chosen, candidate.sessionId);
@@ -222,9 +233,12 @@ function SameFile({ comparison }: { comparison: GroupComparison }) {
       } catch (error) {
         return [candidate.sessionId, formatUserError(error)] as const;
       }
-    })).then((entries) => { if (current) setDiffs({ path: chosen, bySession: Object.fromEntries(entries) }); });
-    return () => { current = false; };
-  }, [api, key]); // eslint-disable-line react-hooks/exhaustive-deps
+    })).then((entries) => {
+      if (read < landed.current) return;
+      landed.current = read;
+      setDiffs({ path: chosen, bySession: Object.fromEntries(entries) });
+    });
+  }, [api, chosen, comparison]);
 
   if (!files.length) return <p className="compare-empty-inline">No candidate has changed a file yet.</p>;
   const loaded = diffs && diffs.path === chosen ? diffs.bySession : undefined;
@@ -238,8 +252,7 @@ function SameFile({ comparison }: { comparison: GroupComparison }) {
       </label>
       <div className="compare-grid same-file">
         {touched.map((candidate) => {
-          const ordinal = candidateOrdinal(comparison.candidates, candidate);
-          const name = `${harnessDisplayName(harnesses ?? [], candidate.harnessId, candidate.harnessId ?? "Agent")}${ordinal ? ` ${ordinal}` : ""}`;
+          const name = candidateName(harnesses, comparison.candidates, candidate);
           const entry = loaded?.[candidate.sessionId];
           return (
             <section key={candidate.sessionId} className="compare-file-column" aria-label={`${name}'s ${chosen}`}>

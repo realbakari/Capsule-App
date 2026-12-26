@@ -1,6 +1,6 @@
 {
   "name": "approval-gate",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Approves test and lint runs, refuses force pushes and recursive deletes, and leaves everything else to you.",
   "author": { "name": "Capsule examples" },
   "capsule": ">=0.11",
@@ -11,7 +11,7 @@
     "allowed": {
       "type": "string",
       "title": "Commands to approve",
-      "description": "A regular expression matched against the whole command line.",
+      "description": "A regular expression matched against the whole command line. A command joined with others is always left to you.",
       "default": "^(pnpm|npm|yarn) (run )?(test|lint|typecheck)( |$)"
     }
   }

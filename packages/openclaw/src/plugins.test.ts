@@ -5,10 +5,8 @@ import {
   acpxFromHealth,
   acpxFromPluginsList,
   configWriteAttempts,
-  acpxHeadlessWritesPatch,
   acpxModeIsNonFatal,
   acpxPermissionPatch,
-  acpxPolicyAllowsHeadlessWrites,
   isAcpPermissionRequestEvent,
   readAcpAllowedAgents,
   readAcpPermissionRequest,
@@ -81,7 +79,6 @@ describe("acpx harness policy", () => {
     ).toEqual({
       pluginId: "acpx",
       permissionMode: "approve-reads",
-      nonInteractivePermissions: undefined,
     });
   });
 
@@ -129,14 +126,8 @@ describe("acpx harness policy", () => {
     ).toMatchObject({ acp: { allowedAgents: ["claude", "grok"] } });
   });
 
-  it("treats only approve-all as headless-write capable", () => {
-    expect(acpxPolicyAllowsHeadlessWrites({ permissionMode: "approve-all" })).toBe(true);
-    expect(acpxPolicyAllowsHeadlessWrites({ permissionMode: "approve-reads" })).toBe(false);
-    expect(acpxPolicyAllowsHeadlessWrites({})).toBe(false);
-  });
-
   it("patches the plugin config Capsule needs for Standard/Full access", () => {
-    expect(acpxHeadlessWritesPatch("acpx")).toEqual({
+    expect(acpxPermissionPatch("acpx", "approve-all")).toEqual({
       plugins: {
         entries: {
           acpx: {

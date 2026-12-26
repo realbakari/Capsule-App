@@ -145,6 +145,8 @@ actor Connection {
         task?.cancel(with: .goingAway, reason: nil)
         generation += 1
         let current = generation
+        // The old socket's end is no longer listened to, so what was asked on it fails here.
+        failPending(RemoteError.disconnected)
         isReady = false
         handshakeExpired = false
         _ = trust.takeRefusal()
@@ -353,10 +355,14 @@ actor Connection {
 
     private func drop(error: Error, emit state: ConnectionState) {
         isReady = false
+        failPending(error)
+        continuation.yield(.state(state))
+    }
+
+    private func failPending(_ error: Error) {
         let waiting = pending
         pending.removeAll()
         for waiter in waiting.values { waiter.resume(throwing: error) }
-        continuation.yield(.state(state))
     }
 
     /// 1.5 s doubling to 30 s, with jitter so several phones don't retry in step.
@@ -392,7 +398,6 @@ actor Connection {
         nextID += 1
         struct Frame: Encodable { let id: Int; let channel: String; let args: [JSONValue] }
         let frame = try JSONEncoder().encode(Frame(id: id, channel: channel, args: args))
-        let current = generation
         // A reply that never comes must not leave a spinner forever.
         Task { [weak self] in
             try? await Task.sleep(for: timeout)
@@ -404,7 +409,7 @@ actor Connection {
                 do {
                     try await socket.send(.string(String(decoding: frame, as: UTF8.self)))
                 } catch {
-                    self.failSend(id: id, generation: current)
+                    self.expire(id: id, error: .disconnected)
                 }
             }
         }
@@ -412,10 +417,6 @@ actor Connection {
 
     private func expire(id: Int, error: RemoteError) {
         pending.removeValue(forKey: id)?.resume(throwing: error)
-    }
-
-    private func failSend(id: Int, generation current: Int) {
-        pending.removeValue(forKey: id)?.resume(throwing: RemoteError.disconnected)
     }
 
     func call<T: Decodable & Sendable>(_ channel: String, _ args: [JSONValue] = [], as type: T.Type, timeout: Duration = .seconds(30)) async throws -> T {

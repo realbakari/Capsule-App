@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { ContentHit, ContentSearchResult } from "@capsule/shared";
+import { isPathContained } from "./contained-path.js";
 import { projectFiles } from "./file-index.js";
 import { FileTooLargeError, readBoundedFile } from "./bounded-read.js";
 
@@ -23,8 +24,7 @@ export async function searchContents(projectRoot: string | undefined, query: str
     if (BINARY.test(relative)) return [];
     try {
       const full = await fs.realpath(path.resolve(root, relative));
-      const inside = path.relative(root, full);
-      if (inside === ".." || inside.startsWith(`..${path.sep}`) || path.isAbsolute(inside)) return [];
+      if (!isPathContained(root, full)) return [];
       const text = (await readBoundedFile(full, MAX_FILE_BYTES, root)).toString("utf8");
       if (text.includes("\0")) return [];
       const matches: ContentHit[] = [];

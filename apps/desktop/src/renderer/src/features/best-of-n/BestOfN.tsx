@@ -20,7 +20,7 @@ interface BestOfNValue {
   keep: (group: ThreadGroup, sessionId: string) => Promise<void>;
   setAside: (group: ThreadGroup, count: number) => void;
   /** Select a candidate (the kept one, else the first) and open Compare beside it. */
-  openCompare: (group: ThreadGroup, sessionId?: string) => void;
+  openCompare: (group: ThreadGroup) => void;
   /** Bumped by every write here, so an open comparison reads again. */
   revision: number;
 }
@@ -44,13 +44,13 @@ export function BestOfNProvider({ children }: { children: ReactNode }) {
   const sessionsKey = sessions.map((session) => `${session.id}:${session.state}:${session.updatedAt}`).join("|");
   useEffect(() => {
     let current = true;
-    void api.listThreadGroups?.().then((value) => { if (current) setGroups(value); }, () => undefined);
+    void api.listThreadGroups().then((value) => { if (current) setGroups(value); }, () => undefined);
     return () => { current = false; };
   }, [api, sessionsKey, revision]);
 
-  const openCompare = useCallback((group: ThreadGroup, sessionId?: string) => {
+  const openCompare = useCallback((group: ThreadGroup) => {
     const members = sessions.filter((session) => session.groupId === group.id);
-    const target = sessionId ?? (members.find((session) => session.id === group.winnerSessionId && session.state === "active") ?? members.find((session) => session.state === "active") ?? members[0])?.id;
+    const target = (members.find((session) => session.id === group.winnerSessionId && session.state === "active") ?? members.find((session) => session.state === "active") ?? members[0])?.id;
     if (target) setProjectId(group.projectId, target);
     setView("chat");
     openInspector("compare");

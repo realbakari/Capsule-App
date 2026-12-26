@@ -11,8 +11,6 @@ import {
 
 export function buildContract(input: {
   mode: AgentMode;
-  prompt: string;
-  workingDirectory?: string;
   runId?: string;
   outputDetail?: OutputDetail;
   webAccess?: WebAccess;
@@ -110,7 +108,6 @@ export function buildContract(input: {
     "Required:",
     ...required.map((item) => `✓ ${item.description}`),
     required.length === 0 ? "✓ Complete the requested work" : "",
-    "",
     "Forbidden:",
     ...forbidden.map((item) => `✕ ${item.description}`),
   ]

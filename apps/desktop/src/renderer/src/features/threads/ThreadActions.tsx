@@ -21,7 +21,6 @@ interface ThreadActionsValue {
   menuState: (session: Session) => ThreadMenuState;
   /** Runs a lifecycle menu action; false when the action is not one of these. */
   run: (action: string, session: Session) => boolean;
-  pause: (sessionId: string) => Promise<void>;
   resume: (sessionId: string) => Promise<void>;
   /** Every tag in use, for suggestions. */
   allTags: string[];
@@ -38,7 +37,6 @@ const ThreadActionsContext = createContext<ThreadActionsValue>({
   writable: false,
   menuState: () => ({}),
   run: () => false,
-  pause: async () => undefined,
   resume: async () => undefined,
   allTags: [],
   editTags: async () => undefined,
@@ -122,7 +120,7 @@ export function ThreadActionsProvider({ children }: { children: ReactNode }) {
     return false;
   }, [pause, resume, openTags, keep]);
 
-  const value = useMemo(() => ({ writable, menuState, run, pause, resume, allTags, editTags, openTags, keep, openIssuePicker }), [writable, menuState, run, pause, resume, allTags, editTags, openTags, keep, openIssuePicker]);
+  const value = useMemo(() => ({ writable, menuState, run, resume, allTags, editTags, openTags, keep, openIssuePicker }), [writable, menuState, run, resume, allTags, editTags, openTags, keep, openIssuePicker]);
   return (
     <ThreadActionsContext.Provider value={value}>
       {children}

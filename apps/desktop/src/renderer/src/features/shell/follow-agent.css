@@ -20,7 +20,6 @@
   height: 0.45rem;
   border-radius: 50%;
   background: var(--green);
-  animation: follow-agent-pulse 1.6s ease-in-out infinite;
+  animation: soft-pulse 1.6s ease-in-out infinite;
 }
-@keyframes follow-agent-pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .follow-agent-dot { animation: none; } }

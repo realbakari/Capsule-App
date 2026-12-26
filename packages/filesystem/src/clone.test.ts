@@ -1,9 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach } from "vitest";
 import type { CloneProgress } from "@capsule/shared";
 import { cloneRepository, cloneRepositoryArgs, otherGitHubAddress, readCloneProgress, repositoryNameFromUrl } from "./clone.js";
 
@@ -53,6 +52,15 @@ describe("cloning", () => {
   it("reads the last percentage of a redrawn line", () => {
     expect(readCloneProgress("Receiving objects:   4% (4/100)\rReceiving objects:  37% (37/100), 1.20 MiB\r")).toEqual({ step: "downloading", percent: 37 });
     expect(readCloneProgress("remote: Compressing objects: 100% (9/9), done.\n")).toBeUndefined();
+  });
+
+  it("asks for the language it reads progress in, and leaves the rest of the person's locale", async () => {
+    Object.assign(process.env, { LC_ALL: "de_DE.UTF-8", LANGUAGE: "de" });
+    const parent = folder(), seen: CloneProgress[] = [];
+    fakeGit(`[ "\${LC_ALL:-$LC_MESSAGES}$LANGUAGE" = C ] && step="Receiving objects" || step="Empfange Objekte"; echo "$step:  10% (1/10)" >&2; mkdir "$5"; echo "$LC_CTYPE" > "$5/ctype"`);
+    expect(await cloneRepository(parent, "https://example.test/octo/app.git", undefined, { onProgress: (progress) => seen.push(progress) })).toMatchObject({ ok: true });
+    expect(seen).toEqual([{ step: "downloading", percent: 10 }]);
+    expect(readFileSync(path.join(parent, "app/ctype"), "utf8")).toBe("de_DE.UTF-8\n");
   });
 
   it("stops Git and everything it started when cancelled", async () => {

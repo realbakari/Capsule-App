@@ -94,10 +94,12 @@ export function readCloneProgress(text: string): CloneProgress | undefined {
 
 function runClone(parent: string, remote: string, destination: string, { signal, onProgress }: CloneOptions): Promise<{ ok: boolean; output: string; refused: boolean }> {
   if (signal?.aborted) return Promise.resolve({ ok: false, output: "", refused: false });
+  // Progress and refusals are read in English. Only the language changes: a hook from the person's template may run, and keeps their character set.
+  const { LC_ALL: locale, ...environment } = process.env;
   return new Promise((resolve) => {
     const child = spawn("git", cloneRepositoryArgs(remote, destination), {
       // Nobody can answer a question here, so a sign-in that needs one fails at once and says so.
-      cwd: parent, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" }, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32", windowsHide: true,
+      cwd: parent, env: { ...environment, ...(locale ? { LANG: locale, LC_CTYPE: locale } : {}), LC_MESSAGES: "C", LANGUAGE: "", GIT_TERMINAL_PROMPT: "0" }, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32", windowsHide: true,
     });
     let output = "";
     let force: ReturnType<typeof setTimeout> | undefined;

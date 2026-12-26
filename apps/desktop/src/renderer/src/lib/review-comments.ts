@@ -19,11 +19,8 @@ export interface ReviewComment {
   editing?: string;
 }
 
-/** A line of a diff, as a note names it. */
-export type ReviewLine = DiffPlace;
-
 /** Whether two notes, or a note and a diff line, mean the same line. */
-export function sameLine(a: ReviewLine, b: ReviewLine): boolean {
+export function sameLine(a: DiffPlace, b: DiffPlace): boolean {
   return a.path === b.path && a.line === b.line && a.side === b.side && a.lineText === b.lineText;
 }
 
@@ -71,7 +68,7 @@ export function reviewDrafts(thread: string): readonly ReviewComment[] {
 }
 
 /** Start a note on a line, or return to the one already begun there. */
-export function startReviewDraft(thread: string, line: ReviewLine): void {
+export function startReviewDraft(thread: string, line: DiffPlace): void {
   if (reviewDrafts(thread).some((draft) => sameLine(draft, line))) return;
   sequence += 1;
   put(drafts, thread, [...reviewDrafts(thread), { ...line, text: "", id: `draft-${sequence}` }]);

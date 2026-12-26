@@ -8,7 +8,7 @@
   padding: 0.25rem 0.5rem; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); font: inherit; text-align: start;
 }
 .team-member:hover:not(:disabled) { background: var(--bg-hover); }
-.team-member[aria-current] { background: var(--bg-active, var(--bg-hover)); }
+.team-member[aria-current] { background: var(--bg-active); }
 .team-member:disabled { color: var(--text-faint); }
 .team-member:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); }
 .team-member-name { font-weight: var(--weight-medium); }
@@ -16,12 +16,11 @@
 .team-member-state { display: inline-flex; align-items: center; gap: 0.375rem; color: var(--text-muted); font-size: var(--text-xs); }
 .team-member-state i { width: 0.375rem; height: 0.375rem; border-radius: var(--radius-full); background: var(--text-faint); }
 .team-member-state[data-state="working"] { color: var(--text); }
-.team-member-state[data-state="working"] i { background: var(--text); animation: team-pulse 1.6s ease-in-out infinite; }
+.team-member-state[data-state="working"] i { background: var(--text); animation: soft-pulse 1.6s ease-in-out infinite; }
 .team-member-state[data-state="needs-you"] { color: var(--text); font-weight: var(--weight-medium); }
 .team-member-state[data-state="needs-you"] i { background: var(--yellow); }
 .team-member-state[data-state="stopped"] i { background: var(--red); }
 .team-member-state[data-state="queued"] i { border: 1px solid var(--text-muted); background: none; }
-@keyframes team-pulse { 50% { opacity: 0.35; } }
 .team-actions { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0 0.5rem; }
 .team-actions .link-btn { margin-inline-start: auto; padding: 0; border: 0; background: none; color: var(--text-muted); font: inherit; font-size: var(--text-xs); }
 .team-actions .link-btn:hover { color: var(--text); text-decoration: underline; text-underline-offset: 0.2em; }

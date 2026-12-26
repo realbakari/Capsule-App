@@ -7,14 +7,9 @@ import { Sidebar } from "../features/shell/Sidebar";
 import { ToastProvider, useToasts, type Toast } from "../lib/toasts";
 import type { UpdateCheck } from "@capsule/shared";
 import { CopyButton } from "../features/conversation/CopyButton";
-import { settle, until } from "./control-harness";
+import { assert, fill, settle, until } from "./control-harness";
 
-function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-function fill(selector: string, value: string) {
-  const input = document.querySelector<HTMLInputElement>(selector)!;
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
-  input.dispatchEvent(new Event("input", { bubbles: true }));
-}
+const combobox = () => document.querySelector<HTMLInputElement>('[role="combobox"]')!;
 function key(element: Element, value: string) {
   const event = new KeyboardEvent("keydown", { key: value, bubbles: true, cancelable: true });
   element.dispatchEvent(event);
@@ -42,7 +37,7 @@ export async function runInterfaceRegressions(host: HTMLElement, base: Record<st
     const renderSearch = (entries = items) => root.render(<SearchDialog title="Find" placeholder="Find files" query=""
       onQueryChange={() => {}} items={entries} empty="Nothing found" onClose={() => { closed++; }} />);
     renderSearch([]);
-    await until(() => document.querySelector('[role="combobox"]') === document.activeElement);
+    await until(() => combobox() === document.activeElement);
     key(document.activeElement!, "ArrowDown");
     renderSearch();
     await until(() => document.querySelectorAll('[role="option"]').length === 40);
@@ -109,18 +104,18 @@ export async function runInterfaceRegressions(host: HTMLElement, base: Record<st
     await until(() => document.querySelector('[aria-label="Search workspace"]'));
     const options = () => Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'));
     assert(!options().some((option) => option.getAttribute("aria-disabled") === "true"), "The empty palette lists rows that cannot run here");
-    fill('[role="combobox"]', "new conv");
+    fill(combobox(), "new conv");
     await until(() => options().some((option) => option.textContent?.startsWith("New conversation")));
     const creation = options().find((option) => option.textContent?.startsWith("New conversation"));
     assert(creation?.getAttribute("aria-disabled") === "true" && creation.textContent?.includes("Read only on this device."), "Viewer offers creation without explaining availability");
-    fill('[role="combobox"]', "older");
+    fill(combobox(), "older");
     await until(() => resolveOld);
-    fill('[role="combobox"]', "newer");
+    fill(combobox(), "newer");
     await until(() => document.body.textContent?.includes("Found newer"));
     resolveOld({ messages: [{ id: "old", sessionTitle: "Wrong old result" }] });
     await settle();
     assert(!document.body.textContent?.includes("Wrong old result"), "Late workspace search replaced the current query");
-    fill('[role="combobox"]', "retry");
+    fill(combobox(), "retry");
     await until(() => document.querySelector('[role="alert"]')?.textContent?.includes("Search unavailable"));
     failSearch = false;
     document.querySelector<HTMLButtonElement>('.search-dialog-feedback button')!.click();
@@ -152,7 +147,7 @@ export async function runInterfaceRegressions(host: HTMLElement, base: Record<st
     document.querySelector<HTMLButtonElement>('.search-dialog-feedback button')!.click();
     await until(() => document.querySelector('[role="option"]')?.textContent?.includes("current.ts"));
     assert(paths.join(",") === "/checkout/first,/checkout/second,/checkout/second", "File picker searched the project root instead of the worktree");
-    key(document.querySelector('[role="combobox"]')!, "Enter");
+    key(combobox(), "Enter");
     await until(() => attached === "src/current.ts");
 
     let navigations = 0;
@@ -166,7 +161,7 @@ export async function runInterfaceRegressions(host: HTMLElement, base: Record<st
     const renderSidebar = () => root.render(<><Sidebar /><div className="workspace"><button data-sidebar-control>Show sidebar</button></div></>);
     renderSidebar();
     await until(() => document.querySelector('[aria-label="Search conversations"]'));
-    fill('[aria-label="Search conversations"]', "Example");
+    fill(document.querySelector<HTMLInputElement>('[aria-label="Search conversations"]')!, "Example");
     await until(() => document.querySelector<HTMLInputElement>('[aria-label="Search conversations"]')?.value === "Example");
     assert(document.querySelector('[data-thread-item]') && !document.body.textContent?.includes("No conversations"), "Searching a project name hides all its conversations");
     const more = document.querySelector<HTMLButtonElement>('[aria-label="Conversation actions"]')!;
@@ -238,9 +233,11 @@ export async function runInterfaceRegressions(host: HTMLElement, base: Record<st
     await settle();
     assert(!updateButton(), "An idle update control took a place in the footer");
 
+    update = { state: "update-available", current: "0.13.0", latest: "0.14.0", canInstall: true };
     renderUpdates(false);
-    await until(() => document.querySelector(".sidebar-footer") && !updateButton()).catch(() => undefined);
-    assert(!updateButton(), "A paired device can drive the host's update");
+    await settle();
+    assert(document.querySelector(".sidebar-footer") && !updateButton(), "A paired device can drive the host's update");
+    update = { state: "up-to-date", current: "0.13.0" };
 
     // The palette: one header per group, recent threads first with their age,
     // a named target for New conversation, ">" for commands only, and an
@@ -257,17 +254,17 @@ export async function runInterfaceRegressions(host: HTMLElement, base: Record<st
     assert(headers[0] === "Recent conversations" && new Set(headers).size === headers.length, `Palette groups repeat or recent conversations do not lead: ${headers.join(", ")}`);
     assert(document.querySelector('[role="option"] .search-dialog-meta')?.textContent, "Recent conversation rows do not say how long ago they moved");
     assert(Array.from(document.querySelectorAll('[role="option"]')).some((option) => option.textContent?.startsWith("New conversation in Example workspace")), "New conversation does not name its project");
-    fill('[role="combobox"]', ">review");
+    fill(combobox(), ">review");
     await until(() => document.body.textContent?.includes("Review uncommitted changes"));
     assert(!document.body.textContent?.includes("Review accessibility"), "A leading > still lists conversations");
-    fill('[role="combobox"]', "update");
+    fill(combobox(), "update");
     const updateRow = () => Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find((option) => option.textContent?.startsWith("Check for updates"));
     await until(updateRow);
     toasts = [];
     updateRow()!.click();
     await until(() => toasts.some((toast) => toast.title === "You’re up to date"));
     assert(Number(checks) === 1, "The palette's Check for updates did not start a check");
-    fill('[role="combobox"]', "archived");
+    fill(combobox(), "archived");
     const archivedRow = () => Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find((option) => option.textContent?.startsWith("Archived conversations"));
     await until(archivedRow);
     archivedRow()!.click();

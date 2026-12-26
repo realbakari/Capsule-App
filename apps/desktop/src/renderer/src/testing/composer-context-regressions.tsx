@@ -2,9 +2,8 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { MessageAttachment, ResolvedContext } from "@capsule/shared";
 import { Composer } from "../features/conversation/Composer";
-import { until } from "./control-harness";
+import { assert, until } from "./control-harness";
 
-function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
 const field = () => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
 const options = () => Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).map((item) => item.querySelector(".suggest-name")?.textContent ?? "");
 

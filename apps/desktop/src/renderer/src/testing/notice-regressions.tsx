@@ -3,9 +3,7 @@ import { DEFAULT_CAPSULE_SETTINGS, type ApprovalRequest, type Run, type Session 
 import { BackgroundActivity } from "../features/triage/BackgroundActivity";
 import { Toasts } from "../features/toasts/Toasts";
 import { ToastProvider } from "../lib/toasts";
-import { until } from "./control-harness";
-
-function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
+import { assert, until } from "./control-harness";
 
 /** A run first seen already settled is news only if it settled after the window opened. */
 const later = () => new Date(Date.now() + 1000).toISOString();
@@ -52,7 +50,7 @@ export async function runNoticeRegressions(host: HTMLElement) {
     await render({ projectRuns: [{ id: "r1", sessionId: "other", status: "completed" }, { id: "r2", sessionId: "open", status: "failed", error: "Tests failed" }] as Run[] });
     await new Promise((resolve) => setTimeout(resolve, 50));
     // Counting toasts on their way out too: one shown and swept away is still a flash about the thread you are reading.
-    assert(!Array.from(container.querySelectorAll(".toast")).some((toast) => toast.textContent?.includes("Open conversation")), "The thread on screen got a toast about itself");
+    assert(!Array.from(container.querySelectorAll(".toast")).some((toast) => toast.textContent?.includes("Open thread")), "The thread on screen got a toast about itself");
 
     await render({ projectRuns: [{ id: "r3", sessionId: "other", status: "failed", completedAt: later(), error: "npm test exited with code 1\nat …" }, { id: "r2", sessionId: "open", status: "failed" }] as Run[] });
     await until(() => toastTexts(container).some((text) => text.includes("“Login fix” failed") && text.includes("npm test exited with code 1")), "failure toast with its reason");
@@ -78,7 +76,15 @@ export async function runNoticeRegressions(host: HTMLElement) {
     assert(!announced().includes("Snoozed fix"), "A snoozed thread was announced");
     await render({ sessions, projectRuns: [{ id: "r8", sessionId: "open", status: "completed", completedAt: later() }] as Run[] });
     await new Promise((resolve) => setTimeout(resolve, 50));
-    assert(!announced().includes("Open conversation"), "The background announcer spoke for the thread on screen");
+    assert(!announced().includes("Open thread"), "The background announcer spoke for the thread on screen");
+
+    // Two threads can settle in one update, as after a reconnect; both are read.
+    const pair = [...sessions, { ...sessions[1]!, id: "third", title: "Signup fix" }];
+    await render({ sessions: pair, projectRuns: [{ id: "r9", sessionId: "other", status: "completed", completedAt: later() }, { id: "r10", sessionId: "third", status: "completed", completedAt: later() }] as Run[] });
+    await until(() => announced().includes("“Login fix” finished") && announced().includes("“Signup fix” finished"), "both threads announced");
+    await render({ projectRuns: [{ id: "r11", sessionId: "third", status: "failed", completedAt: later() }] as Run[] });
+    await until(() => announced().includes("“Signup fix” failed"), "the next announcement");
+    assert(!announced().includes("finished"), `Old news was read again: ${announced()}`);
 
     // "Only in the app" turns every desktop notification off; toasts stay.
     await render({ settings: { ...DEFAULT_CAPSULE_SETTINGS, notifyRunComplete: false, notifyApprovals: false, notifyLongCommands: false }, projectRuns: [{ id: "r6", sessionId: "other", status: "completed", completedAt: later() }] as Run[] });

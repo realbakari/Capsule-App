@@ -5,9 +5,6 @@
  * project on a machine shares the same prefix, so a mid-string truncation
  * ("/Users/realbak…") throws away the basename — the only part that identifies
  * the project — and keeps the part that never varies.
- *
- * The workspace-relative formatter therefore renders a path against the
- * workspace basename rather than against its full path.
  */
 
 function normalizeSeparators(path: string): string {
@@ -52,43 +49,6 @@ export function splitPathAndPosition(value: string): {
 }
 
 /**
- * Renders `target` relative to `workspaceRoot`, prefixed with the workspace's
- * basename. `/Users/me/Downloads/site/src/app.ts` under `/Users/me/Downloads/site`
- * becomes `site/src/app.ts`. Any `:line:column` suffix is preserved.
- */
-export function formatWorkspaceRelativePath(
-  pathWithPosition: string,
-  workspaceRoot: string | undefined,
-): string {
-  const { path, line, column } = splitPathAndPosition(pathWithPosition);
-  const normalizedPath = canonicalizeWindowsDrivePath(normalizeSeparators(path));
-
-  let displayPath = normalizedPath;
-  if (workspaceRoot) {
-    const root = canonicalizeWindowsDrivePath(
-      normalizeSeparators(trimTrailingSeparators(workspaceRoot)),
-    );
-    const label = basenameOf(root);
-    const pathLower = normalizedPath.toLowerCase();
-    const rootLower = root.toLowerCase();
-
-    if (pathLower === rootLower) {
-      displayPath = label;
-    } else if (pathLower.startsWith(`${rootLower}/`)) {
-      displayPath = `${label}/${normalizedPath.slice(root.length + 1)}`;
-    } else if (!normalizedPath.startsWith("/")) {
-      const relative = stripRelativePrefixes(normalizedPath);
-      displayPath = pathLower.startsWith(`${label.toLowerCase()}/`)
-        ? normalizedPath
-        : `${label}/${relative}`;
-    }
-  }
-
-  if (!line) return displayPath;
-  return `${displayPath}:${line}${column ? `:${column}` : ""}`;
-}
-
-/**
  * Renders a project root for display, abbreviating the user's home directory
  * to `~`. Unlike a file path there is no workspace to be relative to, so the
  * goal is to keep the whole path readable rather than reduce it to a basename.
@@ -113,12 +73,6 @@ export function formatProjectRoot(
   if (normalized === home) return "~";
   // The separator keeps `/Users/me-backup` from matching `/Users/me`.
   return normalized.startsWith(`${home}/`) ? `~${normalized.slice(home.length)}` : normalized;
-}
-
-/** The project's own folder name — what a person actually calls the project. */
-export function projectFolderName(path: string | undefined): string | undefined {
-  if (!path?.trim()) return undefined;
-  return basenameOf(trimTrailingSeparators(normalizeSeparators(path.trim()))) || undefined;
 }
 
 /**

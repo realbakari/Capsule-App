@@ -59,13 +59,14 @@ export function favoriteOpenInApp(catalog: Pick<OpenInCatalog, "apps" | "favorit
  */
 export function onePerApp<T extends { id: string; bundle?: string }>(apps: ReadonlyArray<T>, keep: ReadonlyArray<string | undefined> = []): T[] {
   const installed = (app: T) => /^(\/System)?(\/Users\/[^/]+)?\/(Applications|Library\/CoreServices)\//.test(app.id);
+  // Where Xcode and projects leave what they build, and anything inside a hidden folder.
+  const leftover = (app: T) => /\/(?:DerivedData|[Bb]uild|[^/]+\.xcarchive|\.[^/]+)\//u.test(app.id);
   const chosen = new Map<string, T>();
   for (const app of apps) {
+    if (leftover(app)) continue;
     const best = app.bundle ? chosen.get(app.bundle) : undefined;
     if (app.bundle && (!best || (installed(app) && !installed(best)))) chosen.set(app.bundle, app);
   }
-  // Where Xcode leaves what it builds, and anything inside a hidden folder.
-  const leftover = (app: T) => /\/(?:DerivedData|Build\/Products|\.[^/]+)\//u.test(app.id);
   return apps.filter((app) => keep.includes(app.id) || (!leftover(app) && (!app.bundle || chosen.get(app.bundle) === app)));
 }
 

@@ -4,9 +4,7 @@ import { normalizePromptTemplates, type PromptTemplate } from "./prompt-template
 /**
  * `capsule.json` — the project's own configuration, checked in beside the code.
  *
- * Actions used to live only in one machine's database, so a command everyone
- * on a repository needs was something everyone had to add by hand. A file in
- * the repository is the same command for whoever clones it.
+ * A command kept here is the same command for whoever clones the repository.
  */
 export const PROJECT_FILE_NAME = "capsule.json";
 
@@ -93,6 +91,18 @@ export function parseProjectFile(source: string): ProjectFileState {
       ...(item.check === true ? { check: true } : {}),
     });
     if (actions.length >= MAX_ACTIONS) break;
+  }
+
+  // The first of two names that read the same keeps its id, so a saved override still finds it.
+  const named = new Set(actions.map((action) => action.id));
+  const used = new Set<string>();
+  for (const action of actions) {
+    if (used.has(action.id)) {
+      let count = 2;
+      while (named.has(`${action.id}-${count}`) || used.has(`${action.id}-${count}`)) count += 1;
+      action.id = `${action.id}-${count}`;
+    }
+    used.add(action.id);
   }
 
   if (value.prompts !== undefined && !Array.isArray(value.prompts)) {

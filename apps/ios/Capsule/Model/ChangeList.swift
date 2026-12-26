@@ -9,7 +9,6 @@ nonisolated enum ChangeStatus: Equatable, Sendable {
         switch status {
         case "added": self = .added
         case "deleted": self = .deleted
-        case "renamed": self = .renamed
         default: self = .modified
         }
     }
@@ -76,10 +75,9 @@ nonisolated struct FolderGrouping<File> {
             shared.removeLast(shared.count - count)
         }
         common = shared.joined(separator: "/")
-        let prefix = common.isEmpty ? 0 : shared.count
         var byFolder: [String: [File]] = [:]
         for (file, folder) in zip(files, folders) {
-            let relative = folder.split(separator: "/", omittingEmptySubsequences: true).dropFirst(prefix).joined(separator: "/")
+            let relative = folder.split(separator: "/", omittingEmptySubsequences: true).dropFirst(shared.count).joined(separator: "/")
             byFolder[relative, default: []].append(file)
         }
         func name(_ file: File) -> String { (path(file) as NSString).lastPathComponent }

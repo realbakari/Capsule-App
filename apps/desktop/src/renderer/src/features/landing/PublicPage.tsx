@@ -1,6 +1,6 @@
 import { AgentGlyph } from "../shell/AgentGlyph";
 import { SceneSections } from "./SceneSections";
-import { Arrow, SiteShell } from "./SiteShell";
+import { Arrow, Chevron, SiteShell } from "./SiteShell";
 import { AGENTS, guidePath, GUIDES, MAC_DOWNLOAD, PUBLIC_PAGES, RELEASE, RELEASE_DATE, RELEASE_URL, REPO, type PublicPageSlug } from "./site-content";
 
 const QUESTIONS = [
@@ -14,10 +14,6 @@ const QUESTIONS = [
   { group: "Other devices", question: "Does Capsule run on Windows?", answer: "An unsigned preview is available for Windows 10 and 11 on x64. Agent support varies. Check the installation notes before you start.", file: "windows.md" },
   { group: "Other devices", question: "Can a shared channel use my local agent?", answer: "Yes. Connect the channel through a relay, choose a local agent for it, and keep Capsule running on your computer.", file: "channels.md" },
 ] as const;
-
-function Chevron() {
-  return <svg className="site-chevron" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>;
-}
 
 function SiteQuestions() {
   const groups = ["Getting started", "Your work", "Other devices"];
@@ -81,7 +77,7 @@ function Roadmap() {
     { status: "Ongoing", title: "Agent support", text: "Which agents support model choice, permissions and other controls.", href: "/docs/compatibility", label: "Compatibility" },
   ];
   return <div className="site-roadmap">
-    <ol>{rows.map((row) => <li key={row.title}><span className={`site-status site-status-${row.status.toLowerCase().replace(/\s+/g, "-")}`}>{row.status}</span><div><h2>{row.title}</h2><p>{row.text}</p><a className="site-text-link" href={row.href}>{row.label}<Arrow external={row.href.startsWith("http")} /></a></div></li>)}</ol>
+    <ol>{rows.map((row) => <li key={row.title}><span className={`site-status site-status-${row.status.toLowerCase().replace(/\s+/g, "-")}`}>{row.status}</span><div><h2>{row.title}</h2><p>{row.text}</p><a className="site-text-link" href={row.href}>{row.label}<Arrow /></a></div></li>)}</ol>
     <div className="site-callout"><div><h2>Something missing?</h2><p>Tell us what you need.</p></div><a className="site-btn site-btn-secondary" href={`${REPO}/issues/new/choose`}>Open an issue</a></div>
   </div>;
 }

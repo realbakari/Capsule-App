@@ -88,3 +88,63 @@ it("deleting a temporary thread leaves nothing behind in memory or on disk", asy
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+async function scratch(test: (engine: CapsuleEngine, projectId: string, databasePath: string) => Promise<void>) {
+  const directory = mkdtempSync(path.join(tmpdir(), "capsule-temporary-"));
+  const databasePath = path.join(directory, "capsule.sqlite");
+  const engine = new CapsuleEngine({ databasePath, userDataDir: directory, autoConnect: false });
+  await engine.start();
+  try {
+    await test(engine, engine.createProject({ name: "Scratch", workingDirectory: directory }).id, databasePath);
+  } finally {
+    await engine.stop();
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+it("reads all of a long message in a temporary thread, and in a saved one", () => scratch(async (engine, projectId) => {
+  for (const temporary of [true, false]) {
+    const thread = await engine.createSession({ projectId, temporary });
+    const content = `${"long ".repeat(14_000)}${temporary}`;
+    engine.repos.insertMessage({ id: `msg-${temporary}`, sessionId: thread.id, role: "user", content, createdAt: "2026-11-01T00:00:00.000Z" });
+    expect(engine.repos.listMessagesBefore(thread.id, 5)[0]?.contentTruncated).toBe(true);
+    expect(engine.messageText(`msg-${temporary}`)).toBe(content);
+  }
+  expect(engine.messageText("msg-none")).toBeUndefined();
+}));
+
+it("searches saved and temporary threads together", () => scratch(async (engine, projectId) => {
+  const ids: string[] = [];
+  for (const temporary of [true, false]) {
+    const thread = await engine.createSession({ projectId, temporary });
+    ids.push(thread.id);
+    engine.repos.insertMessage({ id: `msg-${temporary}`, sessionId: thread.id, role: "user", content: "Orange marmalade", createdAt: "2026-11-01T00:00:00.000Z" });
+  }
+  expect(engine.search("marmalade").messages.map((hit) => hit.sessionId).sort()).toEqual(ids.sort());
+}));
+
+it("keeps what was settled, snoozed, read and set as a goal, before and after Keep", () => scratch(async (engine, projectId, databasePath) => {
+  const thread = await engine.createSession({ projectId, temporary: true });
+  const row = () => engine.listSessions(projectId).find((item) => item.id === thread.id)!;
+  engine.triageSession(thread.id, { kind: "settle" });
+  expect(row().settledAt).toBeTruthy();
+  const until = new Date(Date.now() + 3_600_000).toISOString();
+  engine.triageSession(thread.id, { kind: "viewed", at: "2026-11-01T00:00:00.000Z" });
+  engine.triageSession(thread.id, { kind: "snooze", until });
+  expect(row()).toMatchObject({ snoozedUntil: until, lastViewedAt: "2026-11-01T00:00:00.000Z" });
+  expect(row().settledAt).toBeUndefined();
+  const goal = { objective: "The tests pass", status: "paused" as const, setAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-01T00:00:00.000Z" };
+  engine.repos.setSessionGoal(thread.id, goal);
+  expect(rowsInFile(databasePath, thread.id)).toEqual(none);
+
+  engine.keepSession(thread.id);
+  expect(row().temporary).toBeUndefined();
+  expect(row()).toMatchObject({ goal, snoozedUntil: until, lastViewedAt: "2026-11-01T00:00:00.000Z" });
+}));
+
+it("removes a message from a temporary thread", () => scratch(async (engine, projectId) => {
+  const thread = await engine.createSession({ projectId, temporary: true });
+  engine.repos.insertMessage({ id: "msg-steer", sessionId: thread.id, role: "user", kind: "steer", content: "Also the tests", createdAt: "2026-11-01T00:00:00.000Z" });
+  engine.repos.deleteMessage("msg-steer");
+  expect(engine.listMessages(thread.id)).toEqual([]);
+}));

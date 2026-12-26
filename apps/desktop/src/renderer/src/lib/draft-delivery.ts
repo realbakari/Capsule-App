@@ -55,6 +55,12 @@ export function withFiles(draft: PromptDraft, files: PromptDraft["attachments"],
   return list.length > MAX_ATTACHMENTS ? undefined : { ...draft, attachments: list };
 }
 
+/** Whether two drafts would send the same thing: text, skill and files, in order. */
+export function sameDraft(a: PromptDraft, b: PromptDraft): boolean {
+  return a.prompt === b.prompt && a.skillId === b.skillId && a.attachments.length === b.attachments.length
+    && a.attachments.every((file, index) => file.path === b.attachments[index]!.path);
+}
+
 /** `text` in place of `typed` at `at`, if those words are still there; anything typed around them stays. */
 export function replaceTyped(prompt: string, at: number, typed: string, text: string): string | undefined {
   return prompt.startsWith(typed, at) ? prompt.slice(0, at) + text + prompt.slice(at + typed.length) : undefined;

@@ -167,8 +167,8 @@ export function SignInDialog({ harness, onClose }: { harness: HarnessStatus; onC
   const methods = options?.methods ?? [];
   const subtitle = phase.at === "signed-in"
     ? `${harness.name} is ready for a turn.`
-    : phase.at === "review" || phase.at === "starting" || phase.at === "running"
-      ? "This runs in a terminal inside Capsule. Nothing runs until you press Run."
+    : phase.at === "review" ? "This runs in a terminal inside Capsule. Nothing runs until you press Run."
+      : phase.at === "starting" || phase.at === "running" ? "This runs in a terminal inside Capsule."
       : `${harness.name} keeps its own sign-in. Choose how to sign in.`;
 
   const body = (() => {

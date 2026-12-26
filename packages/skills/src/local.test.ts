@@ -185,6 +185,8 @@ describe("skills the agent keeps to itself", () => {
     expect(withFrontmatter("user-invocable: no")).toBe(0);
     expect(withFrontmatter("user-invocable: off")).toBe(0);
     expect(withFrontmatter("user-invocable: 0")).toBe(0);
+    expect(withFrontmatter("user-invocable: false # agent only")).toBe(0);
+    expect(withFrontmatter('user-invocable: "no" # agent only')).toBe(0);
   });
 
   it("keeps everything else", () => {

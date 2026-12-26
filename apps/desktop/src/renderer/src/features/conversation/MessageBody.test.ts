@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { MarkdownBody } from "./MessageBody";
+import { MarkdownBody } from "./MarkdownBody";
 
 describe("chat markdown", () => {
   it("limits optional text decorations to prose, leaving code and link labels intact", () => {

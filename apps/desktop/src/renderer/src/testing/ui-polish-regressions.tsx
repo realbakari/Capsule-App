@@ -65,7 +65,7 @@ export async function runUiPolishRegressions(host: HTMLElement) {
         for (const width of [320, 560, 900]) {
           root.render(<div style={{ width }} data-review-fixture>
             <PullRequestList items={pullRequests} loading={false} onRefresh={() => {}} onSelect={() => {}} />
-            <ReviewCommitForm files={changed} onCommit={commit} />
+            <ReviewCommitForm folder="/polish-test" files={changed} onCommit={commit} />
           </div>);
           await until(() => document.querySelector<HTMLElement>("[data-review-fixture]")?.style.width === `${width}px`);
           const search = document.querySelector(".pr-search-field")!;
@@ -102,13 +102,13 @@ export async function runUiPolishRegressions(host: HTMLElement) {
     await until(() => document.querySelector<HTMLTextAreaElement>('[aria-label="Commit message"]')!.value === "");
 
     // Re-keying a form isolates a late response from the previous workspace.
-    root.render(<ReviewCommitForm key="first" files={changed} onCommit={commit} />);
+    root.render(<ReviewCommitForm key="first" folder="/polish-first" files={changed} onCommit={commit} />);
     await until(() => !document.querySelector("[data-review-fixture]"));
     fill('[aria-label="Commit message"]', "First workspace");
     await until(() => !document.querySelector<HTMLButtonElement>(".review-commit-button")!.disabled);
     document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     await until(() => commits === 3);
-    root.render(<ReviewCommitForm key="second" files={changed} onCommit={commit} />);
+    root.render(<ReviewCommitForm key="second" folder="/polish-second" files={changed} onCommit={commit} />);
     await until(() => document.querySelector<HTMLTextAreaElement>('[aria-label="Commit message"]')!.value === "");
     fill('[aria-label="Commit message"]', "Second workspace");
     completeCommit(true);

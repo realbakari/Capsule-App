@@ -2,15 +2,20 @@ import { describe, expect, it } from "vitest";
 import type { Run } from "@capsule/shared";
 import {
   changeStatus,
+  chooseReview,
   fileIsStaged,
   ignoreWhitespaceFor,
+  isTestPath,
   parseScopeValue,
   promptExcerpt,
   rememberIgnoreWhitespace,
   rememberScope,
   rememberedScope,
+  reviewScope,
+  reviewSelection,
   reviewTurns,
-  scopeValue,
+  selectionValue,
+  setReviewBase,
 } from "./review-scope";
 
 const run = (id: string, createdAt: string, prompt: string, checkpointRef?: string): Run =>
@@ -31,8 +36,8 @@ describe("review turns", () => {
     expect(promptExcerpt("   ")).toBe("Untitled turn");
   });
 
-  it("round-trips a scope through the select value", () => {
-    expect(parseScopeValue(scopeValue({ kind: "turn", runId: "r1" }))).toEqual({ kind: "turn", runId: "r1" });
+  it("reads a scope from the select value", () => {
+    expect(parseScopeValue("turn:r1")).toEqual({ kind: "turn", runId: "r1" });
     expect(parseScopeValue("uncommitted")).toEqual({ kind: "uncommitted" });
     expect(parseScopeValue("turn:")).toEqual({ kind: "uncommitted" });
   });
@@ -70,8 +75,7 @@ describe("changeStatus", () => {
 });
 
 describe("review targets", () => {
-  it("round-trips a commit pick and keeps it only while the commit is listed", async () => {
-    const { chooseReview, reviewSelection, selectionValue, reviewScope } = await import("./review-scope");
+  it("round-trips a commit pick and keeps it only while the commit is listed", () => {
     const commits = [{ oid: "b".repeat(40), subject: "newest", author: "a", date: "2026-01-02" }, { oid: "a".repeat(40), subject: "older", author: "a", date: "2026-01-01" }];
     chooseReview("p-commit", "t-commit", `commit:${"a".repeat(40)}`);
     expect(reviewScope("p-commit")).toBe("commit");
@@ -82,8 +86,7 @@ describe("review targets", () => {
     expect(reviewSelection("commit", "t-commit", [], false, "p-commit", { commits: [], loading: true })).toEqual({ kind: "commit", oid: "a".repeat(40) });
   });
 
-  it("remembers the Branch base per project and forgets it when cleared", async () => {
-    const { reviewSelection, setReviewBase } = await import("./review-scope");
+  it("remembers the Branch base per project and forgets it when cleared", () => {
     setReviewBase("p-base", "origin/release");
     expect(reviewSelection("branch", "t", [], false, "p-base")).toEqual({ kind: "branch", base: "origin/release" });
     expect(reviewSelection("branch", "t", [], false, "other")).toEqual({ kind: "branch", base: undefined });
@@ -91,8 +94,7 @@ describe("review targets", () => {
     expect(reviewSelection("branch", "t", [], false, "p-base")).toEqual({ kind: "branch", base: undefined });
   });
 
-  it("tells test files from source by common conventions", async () => {
-    const { isTestPath } = await import("./review-scope");
+  it("tells test files from source by common conventions", () => {
     for (const path of ["src/a.test.ts", "src/a.spec.tsx", "pkg/__tests__/x.ts", "tests/test_db.py", "db_test.go", "spec/models/user_spec.rb", "App/LoginTests.swift", "e2e/flow.ts"]) expect(isTestPath(path), path).toBe(true);
     for (const path of ["src/testing-library.ts", "src/contest.ts", "src/latest.ts", "docs/testing.md", "src/attest.ts"]) expect(isTestPath(path), path).toBe(false);
   });

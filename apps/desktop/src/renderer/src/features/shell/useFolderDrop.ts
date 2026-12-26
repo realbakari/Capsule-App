@@ -22,7 +22,7 @@ export function useFolderDrop() {
   const { api, projects, setProjectId, setView, refresh } = useWorkspace();
   const { show } = useToasts();
   const [over, setOver] = useState(false);
-  const enabled = api.isDesktop !== false && typeof api.getPathForFile === "function";
+  const enabled = api.isDesktop !== false;
 
   async function add(paths: string[], skipped: number) {
     let opened: string | undefined;

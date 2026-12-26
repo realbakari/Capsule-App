@@ -1,6 +1,7 @@
-import { spawn } from "node:child_process";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import path from "node:path";
 import { createInterface } from "node:readline";
+import { spawnCommand, stopChild } from "@capsule/process";
 import type { McpServerConfig, McpTestResult } from "@capsule/shared";
 
 const PROTOCOL_VERSION = "2025-06-18";
@@ -8,6 +9,8 @@ const CLIENT = { name: "capsule", version: "1" };
 const MAX_TOOLS = 500;
 /** After a broken pipe, how long the exit has to arrive: "exited (code 1)" says more than a closed input. */
 const EXIT_WAIT_MS = 250;
+/** How long a server has to stop when asked before it is ended. */
+const STOP_WAIT_MS = 2_000;
 
 /**
  * Start or reach one server, initialize, and list its tools. It runs the
@@ -35,20 +38,18 @@ function toolNames(result: unknown): string[] {
 
 function probeStdio(config: Extract<McpServerConfig, { command: string }>, options: { cwd: string; env: NodeJS.ProcessEnv }, timeoutMs: number, silent: string): Promise<string[]> {
   return new Promise((resolve, reject) => {
-    const child = spawn(config.command, config.args ?? [], {
+    const child = spawnCommand(config.command, config.args ?? [], {
       cwd: config.cwd ? path.resolve(options.cwd, config.cwd) : options.cwd, env: { ...options.env, ...config.env }, stdio: ["pipe", "pipe", "pipe"],
       detached: process.platform !== "win32", windowsHide: true,
-    });
+    }) as ChildProcessWithoutNullStreams;
     let stderr = "";
     let settled = false;
     const finish = (error?: Error, tools?: string[]) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      try {
-        if (child.pid && process.platform !== "win32") process.kill(-child.pid, "SIGTERM");
-        else child.kill("SIGTERM");
-      } catch { /* Already gone. */ }
+      stopChild(child, "SIGTERM", true);
+      setTimeout(() => stopChild(child, "SIGKILL", true), STOP_WAIT_MS).unref();
       if (error) reject(Object.assign(error, { stderr: stderr.trim().slice(-2048) || undefined }));
       else resolve(tools!);
     };
@@ -90,13 +91,12 @@ async function probeHttp(config: Extract<McpServerConfig, { url: string }>, time
     if (!response.ok) throw new Error(`${config.url} answered ${response.status} ${response.statusText}.`);
     session = response.headers.get("mcp-session-id") ?? session;
     if (!("id" in message)) return undefined;
-    const text = await response.text();
-    const body = response.headers.get("content-type")?.includes("text/event-stream")
-      ? text.split(/\r?\n/).filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trim()).find((data) => {
-        try { return (JSON.parse(data) as { id?: unknown }).id === (message as { id: number }).id; } catch { return false; }
-      })
-      : text;
-    const parsed = JSON.parse(body ?? "null") as { result?: unknown; error?: { message?: string } } | null;
+    const streamed = response.headers.get("content-type")?.includes("text/event-stream");
+    const body = await (streamed ? streamedAnswer(response, (message as { id: number }).id) : response.text()).catch((error: unknown) => {
+      throw new Error(signal.aborted ? silent : `Could not read the answer from ${config.url}: ${(error as Error).message}`);
+    });
+    let parsed: { result?: unknown; error?: { message?: string } } | null = null;
+    try { parsed = JSON.parse(body ?? "null"); } catch { /* Not an answer. */ }
     if (!parsed) throw new Error("The server's answer could not be read.");
     if (parsed.error) throw new Error(parsed.error.message ?? "The server returned an error.");
     return parsed.result;
@@ -104,4 +104,24 @@ async function probeHttp(config: Extract<McpServerConfig, { url: string }>, time
   await post({ id: 1, method: "initialize", params: { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: CLIENT } });
   await post({ method: "notifications/initialized" });
   return toolNames(await post({ id: 2, method: "tools/list", params: {} }));
+}
+
+/** The answer to one request in an event stream, read only as far as that: a server may keep the stream open. */
+async function streamedAnswer(response: Response, id: number): Promise<string | undefined> {
+  const answers = (line: string) => {
+    if (!line.startsWith("data:")) return false;
+    try { return (JSON.parse(line.slice(5)) as { id?: unknown } | null)?.id === id; } catch { return false; }
+  };
+  const reader = response.body?.getReader();
+  const decoder = new TextDecoder();
+  let rest = "";
+  for (let part = await reader?.read(); part?.value; part = await reader?.read()) {
+    const lines = (rest + decoder.decode(part.value, { stream: true })).split(/\r?\n/);
+    rest = lines.pop()!;
+    const found = lines.find(answers);
+    if (!found) continue;
+    void reader?.cancel().catch(() => undefined);
+    return found.slice(5);
+  }
+  return answers(rest) ? rest.slice(5) : undefined;
 }

@@ -27,7 +27,7 @@ function QuotaWindow({ label, quota, durationMins, now }: { label: string; quota
     <div className="provider-quota-window-heading"><span>{label}</span><strong>{quota.usedPercent}% used{expired ? " before the reset" : TONE_NOTE[tone]}</strong></div>
     <div className="provider-quota-track" role="progressbar" aria-label={label}
       aria-valuemin={0} aria-valuemax={100} aria-valuenow={fill} aria-valuetext={`${quota.usedPercent}% used${even ? `. ${even}` : ""}`}>
-      <span style={{ width: `${fill}%` }} data-over-limit={tone === "over"} />
+      <span style={{ width: `${fill}%` }} />
       {pace !== undefined && <i className="provider-quota-pace" style={{ left: `${pace}%` }} aria-hidden />}
     </div>
     <p>{resetText(quota.resetsAtMs, now)}</p>
@@ -55,7 +55,6 @@ export function ProviderQuotaCard({ source, now, failed = false }: { source: Pro
 /** Snapshot reads only. Signals coalesce; no polling of a CLI or provider. */
 export function ProviderQuota({ refreshNonce = 0 }: { refreshNonce?: number }) {
   const { api } = useWorkspace();
-  const available = typeof api.providerUsage === "function";
   const [snapshot, setSnapshot] = useState<ProviderUsageSnapshot>();
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(false);
@@ -71,7 +70,6 @@ export function ProviderQuota({ refreshNonce = 0 }: { refreshNonce?: number }) {
   useEffect(() => {
     setSnapshot(undefined);
     setError(undefined);
-    if (!available) return;
     let active = true;
     let reading = false;
     let invalidated = false;
@@ -102,18 +100,18 @@ export function ProviderQuota({ refreshNonce = 0 }: { refreshNonce?: number }) {
       }
     };
     requestRefresh.current = refresh;
-    const stateOff = typeof api.on === "function" ? api.on("state", (payload) => {
+    const stateOff = api.on("state", (payload) => {
       if ((payload as { command?: string })?.command === "provider-usage") refresh();
-    }) : undefined;
-    const connectionOff = typeof api.on === "function" ? api.on("connection", refresh) : undefined;
+    });
+    const connectionOff = api.on("connection", refresh);
     refresh();
     return () => {
       active = false;
       clearTimeout(timer);
-      stateOff?.(); connectionOff?.();
+      stateOff(); connectionOff();
       requestRefresh.current = () => {};
     };
-  }, [api, available]);
+  }, [api]);
 
   useEffect(() => { requestRefresh.current(); }, [refreshNonce]);
   const reports = snapshot?.reports ?? [];
@@ -124,8 +122,7 @@ export function ProviderQuota({ refreshNonce = 0 }: { refreshNonce?: number }) {
 
   return <section className="card provider-quotas" aria-label="Limits" aria-busy={loading}>
     <header className="provider-quotas-heading"><h3>Limits</h3><span className="usage-source">Reported by running agents</span></header>
-    {!available ? <p className="muted">Limit reports are unavailable in this connection. Reopen with an updated desktop app.</p>
-      : loading && !snapshot ? <p role="status" className="muted">Reading reported limits…</p>
+    {loading && !snapshot ? <p role="status" className="muted">Reading reported limits…</p>
       : !selected && !error ? <p className="muted">No limits reported yet. {harnessDisplayName("claude")}, {harnessDisplayName("codex")} and {harnessDisplayName("muse")} report their plan’s limits while one of their conversations runs on this computer. When another agent’s turn stops on a limit, its conversation says when it resets.</p> : null}
     {error && <p role="alert" className="settings-keybind-error">Could not read limit reports: {error} Use Refresh to retry. Previous values may be out of date.</p>}
     {reports.length > 1 && <label className="provider-quota-select">Reported by conversation

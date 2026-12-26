@@ -71,11 +71,10 @@ export class CapsuleDatabase {
   readonly searchBacklog: MessageSearchBacklog;
 
   constructor(filePath: string) {
-    const dir = path.dirname(filePath);
-    if (dir && dir !== "." && filePath !== ":memory:") {
-      fs.mkdirSync(dir, { recursive: true });
+    if (filePath !== ":memory:") {
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      refuseUnusable(filePath);
     }
-    if (filePath && filePath !== ":memory:") refuseUnusable(filePath);
     this.sqlite = new Database(filePath);
     try {
       refuseNewer(this.sqlite);
@@ -104,7 +103,7 @@ export class CapsuleDatabase {
         .map((row) => (row as { version: number }).version),
     );
     const pending = MIGRATIONS.filter((migration) => !applied.has(migration.version) || migration.present && !migration.present(this.sqlite));
-    if (filePath && filePath !== ":memory:") {
+    if (filePath !== ":memory:") {
       if (applied.size && pending.length) this.keepCopy(filePath);
       else if (Date.now() - (fs.statSync(copyPath(filePath), { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) > COPY_KEPT_MS) fs.rmSync(copyPath(filePath), { force: true });
     }

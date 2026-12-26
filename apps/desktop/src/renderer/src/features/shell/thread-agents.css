@@ -13,7 +13,7 @@
 /* As tall as the title's line, so the mark sits on it whatever follows below. */
 .subagent-mark { display: grid; flex: none; place-items: center; width: 1rem; height: 1.25rem; color: var(--text-muted); }
 .subagent-mark i { width: 0.5rem; height: 0.5rem; border: 1.5px solid var(--text-faint); border-radius: var(--radius-full); }
-.subagent-mark[data-look="working"] i { width: 0.75rem; height: 0.75rem; border-color: var(--border-strong, var(--border-color)); border-top-color: var(--text); animation: icon-spin 0.9s linear infinite; }
+.subagent-mark[data-look="working"] i { width: 0.75rem; height: 0.75rem; border-color: var(--border-strong); border-top-color: var(--text); animation: icon-spin 0.9s linear infinite; }
 .subagent-mark[data-look="failed"] { color: var(--red); }
 .subagent-text { flex: 1; min-width: 0; }
 .subagent-line { display: flex; align-items: baseline; gap: 0.75rem; line-height: 1.25rem; }

@@ -1,13 +1,8 @@
-import { createId, isHarnessId, type AgentMessage, type ChannelHarnessJob, type ChannelRouteInput, type ChannelRouteStatus, type CreateSessionInput, type Project, type Run, type Session, type SavedChannelRoute } from "@capsule/shared";
+import { createId, isHarnessId, type ChannelHarnessJob, type ChannelRouteInput, type ChannelRouteStatus, type Project, type SavedChannelRoute, type Session } from "@capsule/shared";
 import type { SharedRelayClient } from "@capsule/buzz";
+import { CONVERSATION_DELETED, ID, MESSAGE_ID as EVENT, type Workspace as HarnessWorkspace } from "./channel-harness.js";
 
-interface Workspace {
-  getProject(id: string): Project | undefined;
-  createSession(input: CreateSessionInput): Promise<Session>;
-  sendMessage(input: AgentMessage): Promise<{ run: Run }>;
-  listRuns(sessionId?: string): Run[];
-  getRun(id: string): Run | undefined;
-}
+interface Workspace extends HarnessWorkspace { getProject(id: string): Project | undefined; listSessions(projectId?: string): Session[] }
 interface Store { getSetting(key: string): string | undefined; setSetting(key: string, value: string): void }
 interface Turn { job: ChannelHarnessJob; root: string; prompt: string; phase: "queued" | "started" | "done" }
 interface Route {
@@ -15,8 +10,6 @@ interface Route {
   since: number; seen: string[]; turns: Turn[]; error?: string;
 }
 const KEY = "channel-harness-routes-v1";
-const ID = /^[a-zA-Z0-9_-]{1,160}$/;
-const EVENT = /^[a-f0-9]{64}$/i;
 const PREFIX = /^@capsule(?:\s+|$)/i;
 const ACTIVE = new Set(["queued", "running", "waiting", "approval_required"]);
 function record(value: unknown): value is Record<string, unknown> { return !!value && typeof value === "object" && !Array.isArray(value); }
@@ -81,6 +74,7 @@ export class ChannelRoutes {
   }
   private snapshot(turn: Turn): ChannelHarnessJob {
     const run = turn.job.runId ? this.workspace.getRun(turn.job.runId) : undefined;
+    if (turn.job.runId && !run && turn.job.status === "starting") return { ...turn.job, status: "cancelled", error: turn.job.error ?? CONVERSATION_DELETED };
     return { ...turn.job, ...(run ? { status: run.status, result: run.result, error: turn.job.error ?? run.error } : {}) };
   }
   private async identity(): Promise<{ url: string; author: string; revision: number }> {
@@ -129,9 +123,9 @@ export class ChannelRoutes {
     this.writes = write.catch(() => undefined);
     return write;
   }
-  private async configureOnce(input: ChannelRouteInput): Promise<ChannelRouteStatus> {
+  private async configureOnce(configuration: ChannelRouteInput): Promise<ChannelRouteStatus> {
     if (this.closed || this.recoveryError) throw new Error(this.recoveryError ?? "Capsule is shutting down.");
-    const configuration = config(input), identity = await this.identity();
+    const identity = await this.identity();
     const previous = this.routes.find((route) => route.url === identity.url && route.author === identity.author && route.configuration.channelId === configuration.channelId);
     if (!configuration.enabled) {
       if (previous) { previous.configuration.enabled = false; this.cancelPending(previous); this.save(); }
@@ -161,7 +155,7 @@ export class ChannelRoutes {
     if (this.closed || this.recoveryError || !this.relay.status().connected) return Promise.resolve();
     return this.flight ??= this.poll().catch((error: unknown) => {
       for (const route of this.routes) if (route.configuration.enabled) route.error = error instanceof Error ? error.message : "Channel connection unavailable.";
-      try { this.save(); } catch { this.recoveryError = "Channel routing is disabled because its state could not be saved. Check available disk space before restarting."; }
+      try { this.save(); } catch { /* save() has set recoveryError. */ }
     }).finally(() => { this.flight = undefined; });
   }
   private async poll(): Promise<void> {
@@ -213,7 +207,8 @@ export class ChannelRoutes {
     if (turn.phase === "queued") {
       turn.phase = "started"; turn.job.status = "starting"; this.save();
       try {
-        const prior = [...route.turns].reverse().find((candidate) => candidate !== turn && candidate.root === turn.root && candidate.job.sessionId);
+        const kept = new Set(this.workspace.listSessions(turn.job.projectId).map((session) => session.id));
+        const prior = [...route.turns].reverse().find((candidate) => candidate !== turn && candidate.root === turn.root && candidate.job.sessionId && kept.has(candidate.job.sessionId));
         const sessionId = prior?.job.sessionId ?? (await this.workspace.createSession({ projectId: turn.job.projectId, agentId: turn.job.harnessId,
           mode: "code", title: `Channel · ${turn.prompt.replace(/\s+/g, " ").slice(0, 60)}`, permissionProfile: "strict", workspaceMode: "local" })).id;
         turn.job.sessionId = sessionId; this.save();
@@ -228,7 +223,7 @@ export class ChannelRoutes {
     if (!valid()) return;
     const state = this.snapshot(turn);
     if (state.status === "starting" || ACTIVE.has(state.status)) return;
-    turn.phase = "done"; turn.prompt = "";
+    turn.phase = "done"; turn.prompt = ""; turn.job.status = state.status;
     if (state.status !== "completed") { this.save(); throw new Error(state.error ?? `The channel run ${state.status}. Open its conversation for details.`); }
     if (!state.result?.trim() || state.result.length > 15_800) {
       turn.job.error = "No shareable reply: open the conversation to inspect the result or shorten it before sharing.";

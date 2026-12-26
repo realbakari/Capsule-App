@@ -71,4 +71,5 @@ nonisolated struct AgentReport: Decodable, Sendable {
     }
 }
 
+/// The part of `harnessStatus` the phone reads.
 nonisolated struct HarnessStatusInfo: Decodable, Sendable { var parsed: AgentReport? }

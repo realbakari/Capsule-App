@@ -58,25 +58,30 @@ describe("mcpDelivery", () => {
 });
 
 describe("a server typed into the form", () => {
-  const made = (draft: Parameters<typeof mcpServerFromDraft>[0], taken?: string[]) => mcpServerFromDraft(draft, taken);
-
   it("reads a command line as words, and an address as an address", () => {
-    expect(made({ name: "docs", target: `npx -y docs-mcp --root "/My Files/docs" ''` })).toEqual({ ok: true, input: { name: "docs", server: { command: "npx", args: ["-y", "docs-mcp", "--root", "/My Files/docs", ""] } } });
-    expect(made({ name: "tracker", target: " https://mcp.example.com/mcp " })).toEqual({ ok: true, input: { name: "tracker", server: { url: "https://mcp.example.com/mcp" } } });
+    expect(mcpServerFromDraft({ name: "docs", target: `npx -y docs-mcp --root "/My Files/docs" ''` })).toEqual({ ok: true, input: { name: "docs", server: { command: "npx", args: ["-y", "docs-mcp", "--root", "/My Files/docs", ""] } } });
+    expect(mcpServerFromDraft({ name: "tracker", target: " https://mcp.example.com/mcp " })).toEqual({ ok: true, input: { name: "tracker", server: { url: "https://mcp.example.com/mcp" } } });
   });
 
   it("writes the name of a token's variable, never a token", () => {
-    expect(made({ name: "docs", target: "docs-mcp", tokenVariable: "DOCS_TOKEN" })).toMatchObject({ input: { server: { env: { DOCS_TOKEN: "${env:DOCS_TOKEN}" } } } });
-    expect(made({ name: "docs", target: "https://x.test", tokenVariable: "DOCS_TOKEN" })).toMatchObject({ input: { server: { headers: { Authorization: "Bearer ${env:DOCS_TOKEN}" } } } });
-    expect(made({ name: "docs", target: "docs-mcp", tokenVariable: "sk-123" })).toMatchObject({ ok: false, field: "tokenVariable" });
-    expect(made({ name: "docs", target: "https://me:secret@x.test" })).toMatchObject({ ok: false, field: "target" });
+    expect(mcpServerFromDraft({ name: "docs", target: "docs-mcp", tokenVariable: "DOCS_TOKEN" })).toMatchObject({ input: { server: { env: { DOCS_TOKEN: "${env:DOCS_TOKEN}" } } } });
+    expect(mcpServerFromDraft({ name: "docs", target: "https://x.test", tokenVariable: "DOCS_TOKEN" })).toMatchObject({ input: { server: { headers: { Authorization: "Bearer ${env:DOCS_TOKEN}" } } } });
+    expect(mcpServerFromDraft({ name: "docs", target: "docs-mcp", tokenVariable: "sk-123" })).toMatchObject({ ok: false, field: "tokenVariable" });
+    expect(mcpServerFromDraft({ name: "docs", target: "https://me:secret@x.test" })).toMatchObject({ ok: false, field: "target" });
   });
 
   it("says which field to change", () => {
-    expect(made({ name: "my docs", target: "x" })).toMatchObject({ ok: false, field: "name" });
-    expect(made({ name: "docs", target: "x" }, ["docs"])).toMatchObject({ ok: false, field: "name" });
-    expect(made({ name: "docs", target: " " })).toMatchObject({ ok: false, field: "target" });
-    expect(made({ name: "docs", target: 'run "half' })).toMatchObject({ ok: false, field: "target" });
-    expect(made({ name: "docs", target: "ftp://x.test" })).toMatchObject({ ok: false, field: "target" });
+    expect(mcpServerFromDraft({ name: "my docs", target: "x" })).toMatchObject({ ok: false, field: "name" });
+    expect(mcpServerFromDraft({ name: "docs", target: "x" }, ["docs"])).toMatchObject({ ok: false, field: "name" });
+    expect(mcpServerFromDraft({ name: "docs", target: " " })).toMatchObject({ ok: false, field: "target" });
+    expect(mcpServerFromDraft({ name: "docs", target: 'run "half' })).toMatchObject({ ok: false, field: "target" });
+    expect(mcpServerFromDraft({ name: "docs", target: "ftp://x.test" })).toMatchObject({ ok: false, field: "target" });
   });
+});
+
+it("says what is wrong with an empty first word and with an open quote", () => {
+  const message = (target: string) => { const made = mcpServerFromDraft({ name: "docs", target }); return made.ok ? undefined : made.message; };
+  expect(message("''")).toBe("Enter a command or an address.");
+  expect(message('"" --flag')).toBe("Enter a command or an address.");
+  expect(message('run "half')).toBe("A quote in the command is not closed.");
 });

@@ -35,17 +35,17 @@ it("lets a paired device queue text follow-ups but never attach a file or schedu
     .toEqual(["s", { type: "add", prompt: { content: "next", attachments: [] } }]);
   expect(remoteControlArgs("updateFollowUps", ["s", { type: "add", prompt: { content: "next" } }]))
     .toEqual(["s", { type: "add", prompt: { content: "next", attachments: [] } }]);
+  // One put back after it could not be sent keeps its place.
+  expect(remoteControlArgs("updateFollowUps", ["s", { type: "add", prompt: { content: "next" }, before: "q2" }]))
+    .toEqual(["s", { type: "add", prompt: { content: "next", attachments: [] }, before: "q2" }]);
   expect(remoteControlArgs("updateFollowUps", ["s", { type: "remove", id: "q1" }])).toEqual(["s", { type: "remove", id: "q1" }]);
   expect(() => remoteControlArgs("updateFollowUps", ["s", { type: "add", prompt: { content: "  " } }])).toThrow();
   expect(() => remoteControlArgs("updateFollowUps", ["s", { type: "explode" }])).toThrow();
 });
-it("refuses any control channel it has no argument rules for", () => {
-  expect(remoteControlArgs("listSessions", ["p"])).toEqual(["p"]);
-});
 it("lets a pinned phone allow for the thread, and keeps browsers once-only", () => {
-  expect(remoteControlArgs("resolveApproval", ["a", "approved_session"], "phone")).toEqual(["a", "approved_session"]);
-  expect(() => remoteControlArgs("resolveApproval", ["a", "approved_session"], "browser")).toThrow("once-only");
-  expect(() => remoteControlArgs("resolveApproval", ["a", "approved_always"], "phone")).toThrow();
+  expect(remoteControlArgs("resolveApproval", ["a", "approved_session"], { transport: "phone" })).toEqual(["a", "approved_session"]);
+  expect(() => remoteControlArgs("resolveApproval", ["a", "approved_session"], { transport: "browser" })).toThrow("once-only");
+  expect(() => remoteControlArgs("resolveApproval", ["a", "approved_always"], { transport: "phone" })).toThrow();
 });
 it("lets a paired device tidy threads, but not delete them", () => {
   expect(remoteControlArgs("renameSession", ["s", "  New name  "])).toEqual(["s", "New name"]);
@@ -56,10 +56,10 @@ it("lets a paired device tidy threads, but not delete them", () => {
   expect(() => remoteControlArgs("pinSession", ["s", "yes"])).toThrow();
 });
 it("accepts phone uploads within limits, and attaches only files it stored for that thread", () => {
-  expect(() => remoteControlArgs("uploadAttachment", ["s", "a.png", "image/png", "AAAA"], "browser")).toThrow("desktop");
-  expect(() => remoteControlArgs("uploadAttachment", ["s", "a.exe", "application/octet-stream", "AAAA"], "phone")).toThrow("photos");
-  expect(() => remoteControlArgs("uploadAttachment", ["s", "a.png", "image/png", "A".repeat(5_000_000)], "phone")).toThrow("3 MB");
-  expect(remoteControlArgs("uploadAttachment", ["s", "../../etc/passwd", "text/plain", "aGk="], "phone"))
+  expect(() => remoteControlArgs("uploadAttachment", ["s", "a.png", "image/png", "AAAA"], { transport: "browser" })).toThrow("desktop");
+  expect(() => remoteControlArgs("uploadAttachment", ["s", "a.exe", "application/octet-stream", "AAAA"], { transport: "phone" })).toThrow("photos");
+  expect(() => remoteControlArgs("uploadAttachment", ["s", "a.png", "image/png", "A".repeat(5_000_000)], { transport: "phone" })).toThrow("3 MB");
+  expect(remoteControlArgs("uploadAttachment", ["s", "../../etc/passwd", "text/plain", "aGk="], { transport: "phone" }))
     .toEqual(["s", ".._.._etc_passwd", "text/plain", "aGk="]);
 
   const uploads = new RemoteUploads();
@@ -91,7 +91,7 @@ it("lets a paired device switch between Plan and Act, and nothing else", () => {
 it("has argument rules for every channel a paired device may control", () => {
   for (const channel of CONTROL_CHANNELS) {
     let message = "";
-    try { remoteControlArgs(channel, [], "phone"); } catch (error) { message = (error as Error).message; }
+    try { remoteControlArgs(channel, [], { transport: "phone" }); } catch (error) { message = (error as Error).message; }
     expect(message, channel).not.toMatch(/available from a paired device/);
   }
 });

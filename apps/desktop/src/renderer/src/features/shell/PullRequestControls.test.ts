@@ -31,6 +31,15 @@ describe("pull request read controls", () => {
     const plain = renderToStaticMarkup(createElement(DiffView, { text: Array.from({ length: 20_000 }, (_, i) => `+line ${i}`).join("\n") }));
     expect(plain.match(/class="diff-line /g)).toHaveLength(DIFF_PAGE_ROWS);
   });
+  it("colours changed lines that start like a file heading, and headings as headings", () => {
+    const kinds = (text: string) => [...renderToStaticMarkup(createElement(DiffView, { text })).matchAll(/class="diff-line (\w+)"/g)].map((match) => match[1]);
+    const file = (name: string) => `diff --git a/${name} b/${name}\n--- a/${name}\n+++ b/${name}\n`;
+    const patch = `${file("a.sql")}@@ -1,3 +1,2 @@\n--- drop old rows\n-old\n+++i;\n keep\n${file("b.sql")}@@ -1 +1 @@\n-a\n+b\n\\ No newline at end of file`;
+    expect(kinds(patch)).toEqual(["ctx", "file", "file", "hunk", "del", "del", "add", "ctx", "ctx", "file", "file", "hunk", "del", "add", "ctx"]);
+    // A heading after a hunk that promised more lines than it has is still a heading.
+    expect(kinds(`@@ -1,9 +1,9 @@\n-a\n${file("c.sql")}`).slice(2, 5)).toEqual(["ctx", "file", "file"]);
+    expect(kinds("--- a/x\n+++ b/x\n@@\n-a\n+b")).toEqual(["file", "file", "hunk", "del", "add"]);
+  });
   it("honors controlled collapse and expand states for the same diff", () => {
     const file = parseUnifiedDiff("diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-old\n+new\n")[0]!;
     const render = (expanded: boolean) => renderToStaticMarkup(createElement(FileDiff, { file, split: false, expanded }));
@@ -66,108 +75,6 @@ describe("pull request read controls", () => {
     expect(html).toContain("Stack layer 3 of 16");
   });
 
-  it("renders the stack from the base up and offers merge from an open layer", () => {
-    const html = renderToStaticMarkup(createElement(GitPullRequestDetail, {
-      summary: {
-        number: 1,
-        title: "Base",
-        url: "https://github.com/example/repo/pull/1",
-        state: "OPEN",
-        isDraft: false,
-        stack: { number: 9, size: 2, position: 1, base: "main" },
-      },
-      detail: {
-        number: 1,
-        title: "Base",
-        url: "https://github.com/example/repo/pull/1",
-        state: "OPEN",
-        isDraft: false,
-        body: "",
-        additions: 1,
-        deletions: 0,
-        changedFiles: 1,
-        labels: [],
-        reviewers: [],
-        activity: [],
-        commits: [],
-        files: [],
-        checkRuns: [],
-        diff: "",
-        stack: { number: 9, size: 2, position: 1, base: "main" },
-        stackDetail: {
-          number: 9,
-          base: "main",
-          layers: [
-            { number: 1, title: "Base", headBranch: "feat/one", headSha: "a".repeat(40), state: "open" },
-            { number: 2, title: "Middle", headBranch: "feat/two", headSha: "b".repeat(40), state: "open" },
-          ],
-        },
-      },
-      loading: false,
-      onRefresh() {},
-      onLoadCommitDiff: async () => "",
-      onBack() {},
-      onOpenBrowser() {},
-      onOpenUrl() {},
-      onMergeStack() {},
-      onRebaseStack() {},
-    }));
-    expect(html).toContain("Merge stack");
-    expect(html).not.toContain("Rebase stack");
-    const layers = html.slice(html.indexOf("pr-stack-layers"));
-    expect(layers.indexOf("#2")).toBeLessThan(layers.indexOf("#1"));
-    expect(html).toContain("The stack base is at the bottom");
-  });
-
-  it("does not offer merge stack when a closed layer sits below the selection", () => {
-    const html = renderToStaticMarkup(createElement(GitPullRequestDetail, {
-      summary: {
-        number: 2,
-        title: "Top",
-        url: "https://github.com/example/repo/pull/2",
-        state: "OPEN",
-        isDraft: false,
-        stack: { number: 9, size: 2, position: 2, base: "main" },
-      },
-      detail: {
-        number: 2,
-        title: "Top",
-        url: "https://github.com/example/repo/pull/2",
-        state: "OPEN",
-        isDraft: false,
-        body: "",
-        additions: 1,
-        deletions: 0,
-        changedFiles: 1,
-        labels: [],
-        reviewers: [],
-        activity: [],
-        commits: [],
-        files: [],
-        checkRuns: [],
-        diff: "",
-        stack: { number: 9, size: 2, position: 2, base: "main" },
-        stackDetail: {
-          number: 9,
-          base: "main",
-          layers: [
-            { number: 1, title: "Base", headBranch: "feat/one", headSha: "a".repeat(40), state: "closed" },
-            { number: 2, title: "Top", headBranch: "feat/two", headSha: "b".repeat(40), state: "open" },
-          ],
-        },
-      },
-      loading: false,
-      onRefresh() {},
-      onLoadCommitDiff: async () => "",
-      onBack() {},
-      onOpenBrowser() {},
-      onOpenUrl() {},
-      onMergeStack() {},
-      onRebaseStack() {},
-    }));
-    expect(html).not.toContain("Merge stack");
-  });
-
   it("renders check rows without requiring a second nested disclosure", () => {
     const html = renderToStaticMarkup(createElement(PullRequestChecks, { checks: [{ name: "Build", state: "failure", url: "https://github.com/example/repo/actions/runs/1" }], onOpenUrl() {} }));
     expect(html).toContain("Build");
@@ -179,9 +86,29 @@ describe("pull request read controls", () => {
 
   const quiet = { number: 5, title: "Tidy", url: "https://github.com/example/repo/pull/5", state: "OPEN", isDraft: false };
   const detailHtml = (patch: Partial<PullRequestDetail>) => renderToStaticMarkup(createElement(GitPullRequestDetail, {
-    summary: quiet, loading: false, onRefresh() {}, onLoadCommitDiff: async () => "", onBack() {}, onOpenBrowser() {}, onOpenUrl() {},
+    summary: { ...quiet, number: patch.number ?? quiet.number }, loading: false, onRefresh() {}, onLoadCommitDiff: async () => "", onBack() {}, onOpenBrowser() {}, onOpenUrl() {}, onMergeStack() {}, onRebaseStack() {},
     detail: { ...quiet, baseRefName: "main", body: "", additions: 1, deletions: 0, changedFiles: 1, labels: [], reviewers: [], activity: [], commits: [], files: [], checkRuns: [], diff: "", ...patch },
   }));
+
+  it("renders the stack from the base up and offers merge from an open layer", () => {
+    const html = detailHtml({ number: 1, stack: { number: 9, size: 2, position: 1, base: "main" }, stackDetail: { number: 9, base: "main", layers: [
+      { number: 1, title: "Base", headBranch: "feat/one", headSha: "a".repeat(40), state: "open" },
+      { number: 2, title: "Middle", headBranch: "feat/two", headSha: "b".repeat(40), state: "open" },
+    ] } });
+    expect(html).toContain("Merge stack");
+    expect(html).not.toContain("Rebase stack");
+    const layers = html.slice(html.indexOf("pr-stack-layers"));
+    expect(layers.indexOf("#2")).toBeLessThan(layers.indexOf("#1"));
+    expect(html).toContain("The stack base is at the bottom");
+  });
+
+  it("does not offer merge stack when a closed layer sits below the selection", () => {
+    const html = detailHtml({ number: 2, stack: { number: 9, size: 2, position: 2, base: "main" }, stackDetail: { number: 9, base: "main", layers: [
+      { number: 1, title: "Base", headBranch: "feat/one", headSha: "a".repeat(40), state: "closed" },
+      { number: 2, title: "Top", headBranch: "feat/two", headSha: "b".repeat(40), state: "open" },
+    ] } });
+    expect(html).not.toContain("Merge stack");
+  });
 
   it("folds settled checks so a failing one stands alone", () => {
     const passed = Array.from({ length: 6 }, (_, index) => ({ name: `Suite ${index}`, state: "success" as const }));
@@ -196,7 +123,6 @@ describe("pull request read controls", () => {
   it("states each fact once and leaves out what is empty", () => {
     const html = detailHtml({});
     expect(html).not.toContain("<h4>Checks</h4>");
-    expect(html).not.toContain("Draft a comment");
     expect(html).not.toContain("<span>Comments</span>");
     expect(detailHtml({ checkRuns: [{ name: "Build", state: "pending" }] })).toContain("<h4>Checks</h4>");
   });

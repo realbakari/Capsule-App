@@ -63,15 +63,27 @@ it("applies nothing when the undo point cannot be saved", async () => {
   expect(git("status", "--porcelain").trim()).toBe("");
 });
 
-it("leaves no undo point behind when Git refuses the changes", async () => {
+it("reports a conflict with a new file of the same name", async () => {
   const { root, checkout, git } = repository();
   const worktree = path.join(root, "thread");
   git("worktree", "add", "-q", "-b", "capsule/thread", worktree);
   writeFileSync(path.join(worktree, "new.txt"), "from the thread\n");
   writeFileSync(path.join(checkout, "new.txt"), "already here\n");
   const result = await applyWorktreeChanges({ worktree, checkout, undoRef: applyUndoRef("s1", 1) });
-  if (!result.applied) expect(await latestApplyRecord(checkout, "s1")).toBeUndefined();
-  else expect(result.conflicts).toEqual(["new.txt"]);
+  expect(result).toMatchObject({ applied: true, conflicts: ["new.txt"] });
+});
+
+it("leaves no undo point behind when Git refuses the changes", async () => {
+  const { root, checkout, git } = repository();
+  const worktree = path.join(root, "thread");
+  git("worktree", "add", "-q", "-b", "capsule/thread", worktree);
+  mkdirSync(path.join(worktree, "new"));
+  writeFileSync(path.join(worktree, "new", "a.txt"), "from the thread\n");
+  // A file where the change needs a folder.
+  writeFileSync(path.join(checkout, "new"), "already here\n");
+  const result = await applyWorktreeChanges({ worktree, checkout, undoRef: applyUndoRef("s1", 1) });
+  expect(result).toMatchObject({ applied: false, files: [], conflicts: [] });
+  expect(await latestApplyRecord(checkout, "s1")).toBeUndefined();
 });
 
 it("answers instead of throwing when a command line is too long to start", async () => {

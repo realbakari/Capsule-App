@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import { CapsuleDatabase } from "./database.js";
 import { indexQuery } from "./message-search.js";
 import { CapsuleRepositories } from "./repositories.js";
-import { MIGRATIONS } from "./schema.js";
 import { parkRows, unparkRows } from "./transcript-rows.js";
 
 const open: CapsuleDatabase[] = [];
@@ -131,11 +130,5 @@ describe("message search", () => {
     agree(db, repos);
     const copy = connect(`${file}.copy`);
     agree(copy.db, copy.repos);
-  });
-
-  it("is one migration, and leaves nothing to add in a new workspace", () => {
-    const { db } = connect(newFile());
-    expect(MIGRATIONS.filter((migration) => migration.sql.includes("message_search")).map((migration) => migration.version)).toEqual([145]);
-    expect(db.sqlite.prepare("SELECT count(*) FROM message_search_backlog").pluck().get()).toBe(0);
   });
 });

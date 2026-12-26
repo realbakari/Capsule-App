@@ -14,9 +14,9 @@ export interface ParsedVersion {
   pre: string[];
 }
 
-/** Parse "v1.2.3", "1.2.3-beta.2", "1.2". Returns undefined for anything else. */
+/** Parse "v1.2.3", "1.2.3-beta.2", "1.2". Build metadata after a `+` is ignored. Returns undefined for anything else. */
 export function parseVersion(value: string): ParsedVersion | undefined {
-  const match = /^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?$/.exec(value.trim());
+  const match = /^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(value.trim());
   if (!match) return undefined;
   return {
     major: Number(match[1]),

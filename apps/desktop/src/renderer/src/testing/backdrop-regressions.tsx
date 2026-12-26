@@ -1,10 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { appearanceCssVars, DEFAULT_DARK_PALETTE, DEFAULT_LIGHT_PALETTE } from "@capsule/shared";
 import { MarkdownBody } from "../features/conversation/MarkdownBody";
-
-function assert(value: unknown, message: string): asserts value {
-  if (!value) throw new Error(message);
-}
+import { assert } from "./control-harness";
 
 function alpha(color: string): number {
   const parts = color.match(/[\d.]+/g)?.map(Number) ?? [];

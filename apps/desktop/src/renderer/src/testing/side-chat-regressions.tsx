@@ -1,19 +1,14 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { DEFAULT_CAPSULE_SETTINGS, type ApprovalRequest, type ChatMessage, type Run, type Session } from "@capsule/shared";
+import { DEFAULT_CAPSULE_SETTINGS, type ChatMessage, type Run, type Session } from "@capsule/shared";
 import { Composer } from "../features/conversation/Composer";
 import { SideChatPane } from "../features/side-chat/SideChatPane";
 import { SideChatWatch } from "../features/side-chat/use-side-chat";
 import { Toasts } from "../features/toasts/Toasts";
 import { sideChatsFor } from "../lib/side-chats";
 import { ToastProvider } from "../lib/toasts";
-import { settle, until } from "./control-harness";
+import { assert, fill, settle, until } from "./control-harness";
 
-function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(`Side chat: ${message}`); }
-function fill(element: HTMLTextAreaElement, value: string) {
-  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(element, value);
-  element.dispatchEvent(new Event("input", { bubbles: true }));
-}
 const press = (target: EventTarget, key: string) => target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
 
 /** A question asked beside a conversation: it never reaches the main one, and is never lost. */
@@ -55,7 +50,7 @@ export async function runSideChatRegressions(host: HTMLElement, base: Record<str
     const [draft, setDraft] = useState("");
     draftOf = draft;
     window.testWorkspace = {
-      ...base, api, session, sessions: [session], approvals: [] as ApprovalRequest[], settings: DEFAULT_CAPSULE_SETTINGS, stoppingRunIds: [],
+      ...base, api, session, sessions: [session], approvals: [], settings: DEFAULT_CAPSULE_SETTINGS, stoppingRunIds: [],
       messages: [{ id: "m", sessionId: "context-thread", role: "user", content: "Fix it", createdAt: "2026-12-24T09:00:00Z" }],
       activeRun: { id: "main-run", sessionId: "context-thread", status: "running" }, draft, setDraft,
       send: async () => { mainSends.push(draft); }, openInspector: () => undefined, setNotice: () => undefined,
@@ -63,7 +58,7 @@ export async function runSideChatRegressions(host: HTMLElement, base: Record<str
     };
     return <ToastProvider><Toasts /><SideChatWatch /><Composer /><SideChatPane /></ToastProvider>;
   }
-  const render = async (next: Record<string, unknown> = {}) => { patch = { ...patch, ...next }; root.render(<Fixture key={undefined} />); await settle(); };
+  const render = async (next: Record<string, unknown> = {}) => { patch = { ...patch, ...next }; root.render(<Fixture />); await settle(); };
   const field = () => container.querySelector<HTMLTextAreaElement>(".side-chat-field")!;
   const composer = () => container.querySelector<HTMLTextAreaElement>("textarea.composer-field")!;
   const pane = () => container.querySelector<HTMLElement>(".side-chat")!.textContent ?? "";

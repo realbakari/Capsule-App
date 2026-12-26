@@ -24,7 +24,7 @@ export class Editor {
   delete(): void { this.chars.splice(this.cursor, 1); }
   left(): void { this.cursor = Math.max(0, this.cursor - 1); }
   right(): void { this.cursor = Math.min(this.chars.length, this.cursor + 1); }
-  private lineStart(from = this.cursor): number { return this.chars.lastIndexOf("\n", from - 1) + 1; }
+  private lineStart(from = this.cursor): number { return from > 0 ? this.chars.lastIndexOf("\n", from - 1) + 1 : 0; }
   private lineEnd(from = this.cursor): number { const end = this.chars.indexOf("\n", from); return end < 0 ? this.chars.length : end; }
   home(): void { this.cursor = this.cursor === 0 ? 0 : this.lineStart(); }
   end(): void { this.cursor = this.lineEnd(); }

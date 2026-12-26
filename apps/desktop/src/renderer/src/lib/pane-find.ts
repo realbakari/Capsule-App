@@ -52,12 +52,15 @@ export function findRanges(host: Element, query: string): Range[] {
 }
 
 /* The DOM lib this app builds with leaves out the registry's map methods. */
-interface HighlightRegistry { set(name: string, highlight: Highlight): unknown; delete(name: string): unknown }
+export interface HighlightRegistry { set(name: string, highlight: Highlight): unknown; delete(name: string): unknown }
+export function highlightRegistry(): HighlightRegistry | undefined {
+  return typeof Highlight === "undefined" ? undefined : (CSS as unknown as { highlights?: HighlightRegistry }).highlights;
+}
 
 /** Paints matches without touching the page's own nodes, so a selection or a copy is unaffected. */
 export function paintMatches(ranges: readonly Range[], current?: Range): () => void {
-  const registry = (CSS as unknown as { highlights?: HighlightRegistry }).highlights;
-  if (!registry || typeof Highlight === "undefined") return () => undefined;
+  const registry = highlightRegistry();
+  if (!registry) return () => undefined;
   registry.set("capsule-pane-find", new Highlight(...ranges.filter((range) => range !== current)));
   registry.set("capsule-pane-find-current", current ? new Highlight(current) : new Highlight());
   return () => { registry.delete("capsule-pane-find"); registry.delete("capsule-pane-find-current"); };

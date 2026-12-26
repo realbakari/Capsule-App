@@ -18,6 +18,7 @@ import {
   type MenuAnchor,
 } from "../../lib/action-menu";
 import { showNativeContextMenu } from "../../lib/bridge";
+import { RunElapsed } from "../conversation/RunElapsed";
 import { ThreadPullRequestMark, ThreadTemporaryMark } from "../threads/ThreadMarks";
 import { NewConversationButton } from "../threads/NewConversationMenu";
 import { CHANNEL_PREFS_EVENT, loadChannelPrefs, unreadChannelCount } from "../../lib/channel-prefs";
@@ -64,6 +65,7 @@ import { modifiedKeys, pendingTrust } from "../../lib/config-view";
 import { useWorkspace, type View } from "../../lib/workspace";
 import { ActionMenu } from "./ActionMenu";
 import { useImportSessions } from "../import/ImportSessions";
+import { copyText } from "../share/copy-text";
 import { MenuSelect } from "./MenuSelect";
 import { AddProjectPicker, type ProjectSourceId } from "./AddProjectPicker";
 import { CLONE_REPOSITORY_EVENT } from "../../lib/clone-request";
@@ -96,7 +98,6 @@ import {
   ArrowRightIcon,
   FolderPlusIcon,
   GitBranchIcon,
-  HistoryIcon,
   MessageSquareIcon,
   MoreHorizontalIcon,
   PauseIcon,
@@ -107,7 +108,6 @@ import {
   SettingsIcon,
   ShieldIcon,
   AlertTriangleIcon,
-  SparkIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   CompareIcon,
@@ -117,14 +117,9 @@ import { comparisonStatus, foldComparisons, type SidebarEntry } from "../../lib/
 import { useBestOfN } from "../best-of-n/BestOfN";
 
 /*
- * The footer rail, not a full navigation. Seven unlabelled glyphs in a 264px
- * column is a puzzle rather than a menu: the eye cannot tell them apart and
- * nothing says what any of them does.
- *
- * A request waiting on the user is marked on its own conversation, above, so
- * it needs no entry here. Usage earns its place because it is read often. Harnesses, Skills and
- * History are one keystroke away in the command palette, which already lists
- * all three, so dropping them from the rail costs nothing but the clutter.
+ * The footer rail, kept short on purpose. A request waiting on the user is
+ * marked on its own conversation, above, and the other places are in the
+ * command palette. Usage earns its place because it is read often.
  */
 const LIBRARY: Array<{ id: View; label: string; icon: typeof CpuIcon }> = [
   { id: "channels", label: "Channels", icon: MessageSquareIcon },
@@ -149,20 +144,6 @@ interface EditState {
   scope: string;
 }
 const editKey = (edit: Omit<EditState, "value">) => `${edit.kind}:${edit.id}:${edit.scope}`;
-
-function WorkingDuration({ startedAt }: { startedAt: string }) {
-  const startedMs = Date.parse(startedAt);
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    if (Number.isNaN(startedMs)) return;
-    const id = window.setInterval(() => setTick((tick) => tick + 1), 1_000);
-    return () => window.clearInterval(id);
-  }, [startedMs]);
-  if (Number.isNaN(startedMs)) return null;
-  return (
-    <span className="thread-duration">{formatWorkingDurationLabel(Date.now() - startedMs)}</span>
-  );
-}
 
 /** ↑ and ↓ walk a list of buttons; ↑ from the first returns to the search field above it. */
 function moveInList(event: ReactKeyboardEvent, list: HTMLElement) {
@@ -199,6 +180,12 @@ function readOpenShelves(): Set<string> {
   } catch { return new Set(); }
 }
 
+function toggled<T>(set: ReadonlySet<T>, id: T): Set<T> {
+  const next = new Set(set);
+  if (!next.delete(id)) next.add(id);
+  return next;
+}
+
 export function Sidebar() {
   const {
     projects,
@@ -225,7 +212,6 @@ export function Sidebar() {
     renameProject,
     deleteProject,
     renameSession,
-    deleteSession,
     sidebarWidth,
     sidebarCollapsed,
     setSidebarWidth,
@@ -259,9 +245,7 @@ export function Sidebar() {
   const bulkActions = useBulkActions();
   const [openShelves, setOpenShelves] = useState<Set<string>>(readOpenShelves);
   const toggleShelf = (key: string) => setOpenShelves((current) => {
-    const next = new Set(current);
-    if (next.has(key)) next.delete(key);
-    else next.add(key);
+    const next = toggled(current, key);
     try { localStorage.setItem(SIDEBAR_SHELVES_KEY, JSON.stringify([...next])); }
     catch { /* The fold still works for this window when storage is denied. */ }
     return next;
@@ -431,9 +415,10 @@ export function Sidebar() {
    * What is snoozed or settled waits in a shelf below it. Work in flight or
    * waiting on a decision stays in the list whatever its shelf says.
    */
-  const recentThreads = useMemo(() => grouping === "recent" ? [...threadsByProject.values()].flat()
+  const threadsByActivity = useMemo(() => grouping === "recent" || grouping === "tag" ? [...threadsByProject.values()].flat()
     .filter((thread) => projectNames.has(thread.projectId) && matches(thread, projectNames.get(thread.projectId)))
     .sort((left, right) => activityOf(right).localeCompare(activityOf(left))) : [], [grouping, threadsByProject, projectNames, matches, latestRuns]);
+  const recentThreads = grouping === "recent" ? threadsByActivity : [];
   const shelfOf = (thread: Session) => ["working", "approval"].includes(kindOf(thread)) ? "active" : threadShelf(thread);
   const recentActive = pinnedFirst(recentThreads.filter((thread) => shelfOf(thread) === "active"));
   /* What waits on you comes first and in full. A comparison stays one row, wherever its candidates stand. */
@@ -445,9 +430,7 @@ export function Sidebar() {
 
   const statusGroups = useMemo(() => grouping === "status" ? groupSidebarThreads(visibleSessions, projects, latestRuns, needle) : [], [grouping, visibleSessions, projects, latestRuns, needle]);
   /* By tag is across projects, like Recent; a thread with two tags sits under both. */
-  const tagGroups = useMemo(() => grouping === "tag" ? groupThreadsByTag([...threadsByProject.values()].flat()
-    .filter((thread) => projectNames.has(thread.projectId) && matches(thread, projectNames.get(thread.projectId)))
-    .sort((left, right) => activityOf(right).localeCompare(activityOf(left)))) : [], [grouping, threadsByProject, projectNames, matches, latestRuns]);
+  const tagGroups = useMemo(() => grouping === "tag" ? groupThreadsByTag(threadsByActivity) : [], [grouping, threadsByActivity]);
   const [expandedTags, setExpandedTags] = useState<Set<string>>(new Set());
 
   function changeGrouping(value: string) {
@@ -509,7 +492,7 @@ export function Sidebar() {
         return;
       }
       if (action === "copy-path" && project?.workingDirectory) {
-        void navigator.clipboard.writeText(project.workingDirectory).catch((error: unknown) => showFailure("Could not copy the path", error));
+        void copyText(project.workingDirectory).catch((error: unknown) => showFailure("Could not copy the path", error));
         return;
       }
       if (action === "import-sessions") {
@@ -584,21 +567,10 @@ export function Sidebar() {
     setMenu({ kind, id, items, point, anchor, keyboard, scope });
   }
 
-  function toggleExpanded(id: string) {
-    setCollapsed((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
+  const unfoldProject = (id: string) => setCollapsed((current) => current.has(id) ? toggled(current, id) : current);
 
   function openProject(id: string) {
-    setCollapsed((current) => {
-      const next = new Set(current);
-      next.delete(id);
-      return next;
-    });
+    unfoldProject(id);
     setProjectId(id);
     setView("chat");
   }
@@ -629,7 +601,7 @@ export function Sidebar() {
       return;
     }
     // The second click of a double click, which starts a rename.
-    if (event.detail > 1 && session.id === sessionId && (view === undefined || view === "chat")) return;
+    if (event.detail > 1 && session.id === sessionId && view === "chat") return;
     openedLate.current = event.detail > 1;
     setPicked(NO_THREADS);
     setProjectId(session.projectId, session.id);
@@ -693,12 +665,7 @@ export function Sidebar() {
       next.delete(comparison);
       return next;
     });
-    if (owner) setCollapsed((current) => {
-      if (!current.has(owner)) return current;
-      const next = new Set(current);
-      next.delete(owner);
-      return next;
-    });
+    if (owner) unfoldProject(owner);
     const frame = requestAnimationFrame(() => {
       sidebarRef.current?.querySelector(`[data-thread-id="${CSS.escape(sessionId)}"]`)?.scrollIntoView({ block: "nearest" });
     });
@@ -827,31 +794,33 @@ export function Sidebar() {
 
   const { startResize } = usePanelResize(!sidebarCollapsed);
 
+  function renameField(edit: EditState, label: string) {
+    return (
+      <input
+        key={edit.id}
+        autoFocus
+        type="text"
+        value={edit.value}
+        aria-label={label}
+        onChange={(event) => setEditing({ ...edit, value: event.target.value })}
+        onFocus={(event) => event.currentTarget.select()}
+        onBlur={() => void commitEdit()}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && !composing(event)) void commitEdit(true);
+          if (event.key === "Escape" && !composing(event)) cancelEdit();
+        }}
+        onClick={(event) => event.stopPropagation()}
+      />
+    );
+  }
+
   function renderThread(session: Session, location: "recent" | "waiting" | "project" = "project", label?: string, scope: string = location) {
     const previewId = `${scope}-thread-preview-${session.id}`;
-    if (editing?.kind === "session" && editing.id === session.id && editing.scope === scope) {
-      return (
-        <input
-          key={session.id}
-          autoFocus
-          type="text"
-          value={editing.value}
-          aria-label="Conversation title"
-          onChange={(event) => setEditing({ ...editing, value: event.target.value })}
-          onFocus={(event) => event.currentTarget.select()}
-          onBlur={() => void commitEdit()}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !composing(event)) void commitEdit(true);
-            if (event.key === "Escape" && !composing(event)) cancelEdit();
-          }}
-          onClick={(event) => event.stopPropagation()}
-        />
-      );
-    }
+    if (editing?.kind === "session" && editing.id === session.id && editing.scope === scope) return renameField(editing, "Conversation title");
     const kind = kindOf(session);
     const activity = activityOf(session);
     /* Usage and Channels cover the conversation, so its row is not the page being shown there. */
-    const active = session.id === sessionId && (view === undefined || view === "chat");
+    const active = session.id === sessionId && view === "chat";
     const unread = !active && triage.isUnread(session);
     const shelf = threadShelf(session);
     const recede = !unread && shouldRecedeThread(kind, active);
@@ -919,7 +888,7 @@ export function Sidebar() {
           ) : kind === "working" ? (
             <span className="thread-status working">
               Working
-              {startedAt ? <WorkingDuration startedAt={startedAt} /> : null}
+              {startedAt ? <RunElapsed startedAt={startedAt} className="thread-duration" format={formatWorkingDurationLabel} /> : null}
             </span>
           ) : kind === "approval" ? (
             asking ? <span className="thread-status approval"><MessageSquareIcon size={12} />Question</span>
@@ -1122,30 +1091,19 @@ export function Sidebar() {
   const liveKind = resolveProjectThreadKind(threads.map(kindOf), threads.some(isNews));
   const renamable = !readOnlyPeer && item.name !== "Inbox";
   const conversationCount = threadsByProject.get(item.id)?.length ?? 0;
+  const dropsHere = projectDropTarget === item.id && Boolean(draggedProjectId) && draggedProjectId !== item.id;
+  /* It takes this project's place, so one dragged down lands under this project and all it lists. */
+  const dropsBelow = dropsHere && projects.findIndex((project) => project.id === draggedProjectId) < projects.findIndex((project) => project.id === item.id);
   return (
-    <div key={item.id} className="project-block">
-      {editing?.kind === "project" && editing.id === item.id ? (
-        <input
-          autoFocus
-          type="text"
-          value={editing.value}
-          aria-label="Project name"
-          onChange={(event) => setEditing({ ...editing, value: event.target.value })}
-          onFocus={(event) => event.currentTarget.select()}
-          onBlur={() => void commitEdit()}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !composing(event)) void commitEdit(true);
-            if (event.key === "Escape" && !composing(event)) cancelEdit();
-          }}
-        />
-      ) : (
+    <div key={item.id} className={`project-block${dropsBelow ? " project-drop-below" : ""}`}>
+      {editing?.kind === "project" && editing.id === item.id ? renameField(editing, "Project name") : (
         <SidebarThreadPreview id={`project-preview-${item.id}`} title={item.name}
           project={`${conversationCount} ${conversationCount === 1 ? "conversation" : "conversations"}`}
           detail={item.workingDirectory} disabled={sidebarCollapsed || Boolean(menu) || Boolean(editing)}>
         <div
           role="button"
           tabIndex={0}
-          className={`project-row ${item.id === projectId ? "active" : ""}${projectDropTarget === item.id && draggedProjectId !== item.id ? " project-drop-target" : ""}`}
+          className={`project-row ${item.id === projectId ? "active" : ""}${dropsHere && !dropsBelow ? " project-drop-target" : ""}`}
           draggable={canReorderProjects}
           onDragStart={(event) => {
             if (!canReorderProjects) return;
@@ -1200,7 +1158,7 @@ export function Sidebar() {
             onClick={(event) => {
               event.preventDefault();
               event.stopPropagation();
-              toggleFold(foldKey, isOpen, () => toggleExpanded(item.id));
+              toggleFold(foldKey, isOpen, () => setCollapsed((current) => toggled(current, item.id)));
             }}
           >
             {isOpen ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
@@ -1231,7 +1189,7 @@ export function Sidebar() {
             onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => {
               event.stopPropagation();
-              setCollapsed((current) => { const next = new Set(current); next.delete(item.id); return next; });
+              unfoldProject(item.id);
               void createTask(item.id);
             }}
           >
@@ -1451,7 +1409,7 @@ export function Sidebar() {
           <FolderPlusIcon size={16} />
         </button>}
         <NewConversationButton onNew={() => {
-          if (projectId) setCollapsed((current) => { const next = new Set(current); next.delete(projectId); return next; });
+          if (projectId) unfoldProject(projectId);
           void createTask();
         }} />
       </div>
@@ -1489,12 +1447,7 @@ export function Sidebar() {
             const expanded = isUnfolded(foldKey, expandedGroups.has(group.id));
             const visible = visibleStatusThreads(group, expanded, sessionId);
             const hidden = group.threads.length - visible.length;
-            const toggle = () => toggleFold(foldKey, expanded, () => setExpandedGroups((current) => {
-              const next = new Set(current);
-              if (next.has(group.id)) next.delete(group.id);
-              else next.add(group.id);
-              return next;
-            }));
+            const toggle = () => toggleFold(foldKey, expanded, () => setExpandedGroups((current) => toggled(current, group.id)));
             return <section className="sidebar-status-group" key={group.id} aria-label={group.label}>
               <h3 className="session-label">{group.label}<span>{group.threads.length}</span></h3>
               {visible.map((session) => renderThread(session))}
@@ -1544,12 +1497,7 @@ export function Sidebar() {
             return <section className="sidebar-status-group sidebar-tag-group" key={key || "untagged"} aria-label={group.tag ? `Tag ${group.tag}` : "No tag"}>
               <h3 className="session-label">{group.tag ? `#${group.tag}` : "No tag"}<span>{group.threads.length}</span></h3>
               {visible.map((session) => renderThread(session, "project", undefined, `tag-${key}`))}
-              {hidden > 0 || (expanded && group.threads.length > STATUS_THREAD_PREVIEW) ? <ShowMore label={hidden > 0 ? `Show ${hidden} more` : "Show fewer"} unread={unreadBeyond(group.threads, visible)} onClick={() => toggleFold(foldKey, expanded, () => setExpandedTags((current) => {
-                const next = new Set(current);
-                if (next.has(key)) next.delete(key);
-                else next.add(key);
-                return next;
-              }))} /> : null}
+              {hidden > 0 || (expanded && group.threads.length > STATUS_THREAD_PREVIEW) ? <ShowMore label={hidden > 0 ? `Show ${hidden} more` : "Show fewer"} unread={unreadBeyond(group.threads, visible)} onClick={() => toggleFold(foldKey, expanded, () => setExpandedTags((current) => toggled(current, key)))} /> : null}
             </section>;
           })}
           {ready && projects.length > 0 && tagGroups.length === 0 && !messagesMatch && (nothingFound ? <div className="sidebar-empty">{nothingFound}</div> : <NoConversations onNew={readOnlyPeer ? undefined : () => void createTask()} />)}

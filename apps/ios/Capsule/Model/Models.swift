@@ -456,9 +456,7 @@ nonisolated struct PullRequestList: Codable, Sendable {
 nonisolated struct AgentInfo: Codable, Identifiable, Hashable, Sendable {
     let id: String
     var name: String
-    var description: String?
     var kind: String?
-    var status: String?
 }
 
 // MARK: Follow-ups (messages queued behind a running turn)
@@ -512,11 +510,9 @@ nonisolated struct SearchResults: Codable, Sendable, Equatable {
 nonisolated struct AgentCommandInfo: Codable, Identifiable, Hashable, Sendable {
     var name: String
     var description: String
-    var inputHint: String?
     var id: String { name }
 }
 
-/// The part of `harnessStatus` the phone reads.
 nonisolated struct SkillInfo: Codable, Identifiable, Hashable, Sendable {
     nonisolated struct Provider: Codable, Hashable, Sendable {
         let name: String

@@ -64,7 +64,7 @@ it("lists the agent's own methods on the direct route, and only terminal ones th
   expect(options.methods.map((method) => method.id)).toEqual(["oauth", "tui"]);
   expect(options.canSignOut).toBe(true);
 
-  (direct.internal.settings as { runtimeMode: string }).runtimeMode = "openclaw";
+  direct.internal.settings.runtimeMode = "openclaw";
   const gateway = await direct.engine.agentSignInOptions("gemini");
   expect(gateway.methods.map((method) => method.id)).toEqual(["tui"]);
   expect(gateway.canSignOut).toBe(false);

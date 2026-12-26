@@ -1,5 +1,6 @@
 import { spawnCommand as spawn, spawnCommandSync as spawnSync, stopChild } from "@capsule/process";
 import { firstExecutablePath, shellReportedPath } from "./binary-path.js";
+import { launchCommand } from "./store/plan.js";
 import { accessSync, constants, existsSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -14,35 +15,6 @@ import {
   type HarnessReadiness,
   type HarnessStatus,
   isHarnessId,
-} from "@capsule/shared";
-
-export {
-  ACP_HARNESS_IDS,
-  ACP_MODES,
-  HARNESS_PERMISSION_PROFILES,
-  PRIMARY_HARNESS_IDS,
-  PRESET_HARNESSES,
-  acpCancelCommand,
-  acpCloseCommand,
-  acpCwdCommand,
-  acpDoctorCommand,
-  acpInstallCommand,
-  acpModelCommand,
-  acpOptionCommand,
-  acpPermissionsCommand,
-  acpResetOptionsCommand,
-  acpSessionsCommand,
-  acpSetCommand,
-  acpSetModeCommand,
-  acpSpawnCommand,
-  acpStatusCommand,
-  acpSteerCommand,
-  acpTimeoutCommand,
-  isAcpSessionKey,
-  isHarnessId,
-  isPrimaryHarness,
-  parseAcpStatus,
-  quoteAcpArg,
 } from "@capsule/shared";
 
 export function extraBinDirs(): string[] {
@@ -234,11 +206,6 @@ export function expandHome(value: string): string {
   return value === "~" ? os.homedir() : value.startsWith("~/") ? path.join(os.homedir(), value.slice(2)) : value;
 }
 
-/** The launch command a preset runs in direct mode, as the store and spawn both name it. */
-function presetLaunchCommand(preset: HarnessPreset): string | undefined {
-  return (preset.nativeCommand ?? preset.directCommand ?? preset.acpxCommand)?.command;
-}
-
 /** The binary path the user set for this preset, expanded, or undefined. */
 export function binaryOverride(harnessId: string): string | undefined {
   const raw = isHarnessId(harnessId) ? agentOverrides[harnessId]?.binaryPath : undefined;
@@ -257,18 +224,18 @@ export type BinaryLookup = (binaries: string[]) => string | undefined;
  */
 export function harnessBinaries(preset: HarnessPreset, direct: boolean, lookup: BinaryLookup = whichBinary): { login?: string; launch?: string; overrideMissing?: string } {
   const override = binaryOverride(preset.id);
-  const launchCommand = presetLaunchCommand(preset);
+  const command = launchCommand(preset);
   const overridden = override && existsSync(override) ? override : undefined;
   const loginFound = lookup(preset.binaries);
-  const login = overridden && launchCommand && preset.binaries.includes(launchCommand) ? overridden : loginFound;
-  const launch = direct && launchCommand ? overridden ?? (override ? undefined : lookup([launchCommand])) : login;
+  const login = overridden && command && preset.binaries.includes(command) ? overridden : loginFound;
+  const launch = direct && command ? overridden ?? (override ? undefined : lookup([command])) : login;
   return { login, launch, ...(override && !overridden ? { overrideMissing: override } : {}) };
 }
 
 /** The program direct mode runs for `command`: the user's binary path when it is this preset's launch command. */
 export function launchExecutable(command: string, harnessId?: string, lookup: BinaryLookup = whichBinary): string {
   const preset = harnessId ? presetFor(harnessId) : undefined;
-  const override = preset && presetLaunchCommand(preset) === command ? binaryOverride(preset.id) : undefined;
+  const override = preset && launchCommand(preset) === command ? binaryOverride(preset.id) : undefined;
   return override ?? lookup([command]) ?? command;
 }
 
@@ -495,9 +462,8 @@ export function describeReadiness(input: {
     }
     if (input.loginState === "logged_out") {
       /*
-       * Short, because this lands in the composer above the thread. It also no
-       * longer says "on the Gateway host": in direct mode there is no Gateway,
-       * and the CLI it means is the one on this Mac either way.
+       * Short, because this lands in the composer above the thread. It names no
+       * computer, because direct mode has no Gateway host.
        */
       return {
         readiness: "needs_login",
@@ -738,7 +704,6 @@ export function harnessAgentRecord(preset: HarnessPreset) {
     },
     status: "idle" as const,
     kind: "agent" as const,
-    recentRunIds: [],
   };
 }
 
@@ -753,7 +718,6 @@ export function isLiveHarnessState(state: string | undefined): boolean {
 
 export {
   mergePath,
-  parseShellEnvironment,
   readLoginShellEnvironment,
   SHELL_FIRST,
 } from "./shell-env.js";

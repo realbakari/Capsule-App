@@ -79,7 +79,6 @@ export function readProjectIconDataUrl(
   const resolved = resolveProjectIconPath(projectRoot, customPath);
   if (!resolved) return undefined;
   const mime = MIME_BY_EXTENSION[path.extname(resolved).toLowerCase()];
-  if (!mime) return undefined;
   try {
     const root = customPath && path.isAbsolute(customPath) ? undefined : projectRoot;
     return `data:${mime};base64,${readBoundedFileSync(fs.realpathSync(resolved), 2_000_000, root).toString("base64")}`;

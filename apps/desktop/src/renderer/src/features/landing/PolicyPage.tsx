@@ -1,5 +1,4 @@
 import { POLICY_PAGES } from "./policies.generated";
-import "./landing.css";
 import { SiteShell } from "./SiteShell";
 
 /*

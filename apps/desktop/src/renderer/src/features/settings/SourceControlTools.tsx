@@ -1,16 +1,7 @@
 import { useEffect, useState } from "react";
+import type { ToolStatus } from "@capsule/shared";
 import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
-
-interface ToolStatus {
-  id: string;
-  name: string;
-  command: string;
-  installed: boolean;
-  version?: string;
-  account?: string;
-  guidance?: string;
-}
 
 /**
  * What source-control tooling this machine has.
@@ -32,7 +23,7 @@ export function SourceControlTools() {
     setError(undefined);
     void (async () => {
       try {
-        const next = (await api.sourceControlTools()) as ToolStatus[];
+        const next = await api.sourceControlTools();
         if (!cancelled) setTools(next);
       } catch (caught) {
         if (!cancelled) setError(formatUserError(caught));

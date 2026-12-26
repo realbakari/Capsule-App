@@ -20,6 +20,10 @@ nonisolated enum SyntaxHighlighter {
         let lineComments: [String]
         let blockComment: (open: String, close: String)?
         let backtickStrings: Bool
+        /// SQL is written in either case.
+        var ignoresCase = false
+        /// In Rust a single quote can also name a lifetime: `&'a str`.
+        var lifetimes = false
     }
 
     static func language(_ name: String?) -> Language? {
@@ -29,7 +33,7 @@ nonisolated enum SyntaxHighlighter {
         case "ts", "tsx", "typescript", "js", "jsx", "javascript", "mjs", "cjs":
             return Language(keywords: js, lineComments: ["//"], blockComment: ("/*", "*/"), backtickStrings: true)
         case "py", "python": return Language(keywords: python, lineComments: ["#"], blockComment: nil, backtickStrings: false)
-        case "rs", "rust": return Language(keywords: rust, lineComments: ["//"], blockComment: ("/*", "*/"), backtickStrings: false)
+        case "rs", "rust": return Language(keywords: rust, lineComments: ["//"], blockComment: ("/*", "*/"), backtickStrings: false, lifetimes: true)
         case "go", "golang": return Language(keywords: go, lineComments: ["//"], blockComment: ("/*", "*/"), backtickStrings: true)
         case "sh", "bash", "zsh", "shell", "console":
             return Language(keywords: shell, lineComments: ["#"], blockComment: nil, backtickStrings: true)
@@ -38,7 +42,7 @@ nonisolated enum SyntaxHighlighter {
         case "c", "h", "cpp", "cc", "hpp", "m", "mm", "objc", "java", "kt", "kotlin", "cs", "csharp":
             return Language(keywords: cFamily, lineComments: ["//"], blockComment: ("/*", "*/"), backtickStrings: false)
         case "rb", "ruby": return Language(keywords: ruby, lineComments: ["#"], blockComment: nil, backtickStrings: false)
-        case "sql": return Language(keywords: sql, lineComments: ["--"], blockComment: ("/*", "*/"), backtickStrings: false)
+        case "sql": return Language(keywords: sql, lineComments: ["--"], blockComment: ("/*", "*/"), backtickStrings: false, ignoresCase: true)
         case "css", "scss": return Language(keywords: [], lineComments: [], blockComment: ("/*", "*/"), backtickStrings: false)
         default: return nil
         }
@@ -78,6 +82,12 @@ nonisolated enum SyntaxHighlighter {
                 end = min(chars.count, end + block.close.utf16.count)
                 spans.append(Span(kind: .comment, range: i..<end)); i = end; continue
             }
+            // `'a` with no quote right after it; `'a'` is a character.
+            if c == 39, language.lifetimes, i + 1 < chars.count, isIdentStart(chars[i + 1]), i + 2 >= chars.count || chars[i + 2] != 39 {
+                i += 1
+                while i < chars.count, isIdent(chars[i]) { i += 1 }
+                continue
+            }
             if c == 34 || c == 39 || (c == 96 && language.backtickStrings) {
                 var end = i + 1
                 while end < chars.count {
@@ -98,7 +108,8 @@ nonisolated enum SyntaxHighlighter {
             if isIdentStart(c) {
                 var end = i
                 while end < chars.count, isIdent(chars[end]) { end += 1 }
-                if language.keywords.contains(String(decoding: chars[i..<end], as: UTF16.self)) {
+                let word = String(decoding: chars[i..<end], as: UTF16.self)
+                if language.keywords.contains(language.ignoresCase ? word.lowercased() : word) {
                     spans.append(Span(kind: .keyword, range: i..<end))
                 }
                 i = end; continue
@@ -116,5 +127,5 @@ nonisolated enum SyntaxHighlighter {
     private static let shell: Set<String> = ["if", "then", "else", "elif", "fi", "for", "in", "do", "done", "while", "case", "esac", "function", "return", "export", "local", "echo", "cd", "sudo"]
     private static let cFamily: Set<String> = ["int", "char", "void", "float", "double", "long", "short", "unsigned", "signed", "const", "static", "struct", "enum", "union", "typedef", "return", "if", "else", "for", "while", "do", "switch", "case", "default", "break", "continue", "class", "public", "private", "protected", "new", "this", "null", "true", "false", "import", "package", "fun", "val", "var", "override", "namespace", "using", "include", "define", "bool", "auto", "nullptr", "virtual", "template", "final"]
     private static let ruby: Set<String> = ["def", "end", "class", "module", "if", "elsif", "else", "unless", "while", "do", "return", "yield", "self", "nil", "true", "false", "require", "attr_reader", "attr_accessor", "begin", "rescue", "ensure", "case", "when", "then"]
-    private static let sql: Set<String> = ["select", "from", "where", "insert", "into", "values", "update", "set", "delete", "create", "table", "index", "join", "left", "right", "inner", "outer", "on", "and", "or", "not", "null", "as", "order", "by", "group", "limit", "having", "primary", "key", "references", "SELECT", "FROM", "WHERE", "INSERT", "INTO", "VALUES", "UPDATE", "SET", "DELETE", "CREATE", "TABLE", "INDEX", "JOIN", "LEFT", "INNER", "ON", "AND", "OR", "NOT", "NULL", "AS", "ORDER", "BY", "GROUP", "LIMIT", "PRIMARY", "KEY"]
+    private static let sql: Set<String> = ["select", "from", "where", "insert", "into", "values", "update", "set", "delete", "create", "table", "index", "join", "left", "right", "inner", "outer", "on", "and", "or", "not", "null", "as", "order", "by", "group", "limit", "having", "primary", "key", "references"]
 }

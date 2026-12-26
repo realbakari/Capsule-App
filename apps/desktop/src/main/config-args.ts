@@ -1,5 +1,5 @@
 import { IpcArgumentError, type ArgParser } from "@capsule/contracts";
-import { type PluginOptionValue, type PluginsConfigureInput, type PluginsInspectInput, type PluginsInstallInput, type AutomationCreateInput, type AutomationEnabledInput, type AutomationKeyInput, AutomationUpdateInput, type StatusLineRequest, KEYMAP_CONTEXTS, MAX_THEME_FILE_BYTES, MAX_THEME_SHARE_BYTES, WRITABLE_SCOPES, type CommandExpandInput, type ConfigFileTarget, type McpAddInput, type McpEnabledInput, type McpTestInput, type ProfileCreateInput, type KeybindingEdit, type KeymapContext, type PermissionRuleEdit, type SetConfigValueInput, type ThemeImportInput, type WritableScope } from "@capsule/shared";
+import { type PluginOptionValue, type PluginsConfigureInput, type PluginsInspectInput, type PluginsInstallInput, type AutomationCreateInput, type AutomationEnabledInput, type AutomationKeyInput, AutomationUpdateInput, type StatusLineRequest, KEYMAP_CONTEXTS, MCP_SERVER_NAME, MAX_THEME_FILE_BYTES, MAX_THEME_SHARE_BYTES, PLUGIN_NAME, PLUGIN_OPTION_KEY, WRITABLE_SCOPES, type CommandExpandInput, type ConfigFileTarget, type McpAddInput, type McpEnabledInput, type McpTestInput, type ProfileCreateInput, type KeybindingEdit, type PermissionRuleEdit, type SetConfigValueInput, type ThemeImportInput, type WritableScope } from "@capsule/shared";
 
 /*
  * Shapes for the settings-file channels, checked where they cross from the
@@ -44,17 +44,15 @@ export const configFileTarget: ArgParser<ConfigFileTarget> = (value, channel, in
   }
 };
 
-const MCP_NAME = /^[A-Za-z0-9_-]{1,64}$/;
-
 export const mcpTestInput: ArgParser<McpTestInput> = (value, channel, index) => {
   const input = record(value, channel, index);
-  if (typeof input.name !== "string" || !MCP_NAME.test(input.name)) throw new IpcArgumentError(channel, index, "name must be an MCP server name");
+  if (typeof input.name !== "string" || !MCP_SERVER_NAME.test(input.name)) throw new IpcArgumentError(channel, index, "name must be an MCP server name");
   return { name: input.name, ...projectId(input.projectId, channel, index) };
 };
 
 export const mcpEnabledInput: ArgParser<McpEnabledInput> = (value, channel, index) => {
   const input = record(value, channel, index);
-  if (typeof input.name !== "string" || !MCP_NAME.test(input.name)) throw new IpcArgumentError(channel, index, "name must be an MCP server name");
+  if (typeof input.name !== "string" || !MCP_SERVER_NAME.test(input.name)) throw new IpcArgumentError(channel, index, "name must be an MCP server name");
   if (typeof input.enabled !== "boolean") throw new IpcArgumentError(channel, index, "enabled must be true or false");
   if (input.where !== "everywhere" && input.where !== "project") throw new IpcArgumentError(channel, index, "where must be everywhere or project");
   if (input.where === "project" && input.projectId === undefined) throw new IpcArgumentError(channel, index, "a project switch needs a projectId");
@@ -62,7 +60,7 @@ export const mcpEnabledInput: ArgParser<McpEnabledInput> = (value, channel, inde
 };
 
 export const mcpServerName: ArgParser<string> = (value, channel, index) => {
-  if (typeof value !== "string" || !MCP_NAME.test(value)) throw new IpcArgumentError(channel, index, "must be an MCP server name");
+  if (typeof value !== "string" || !MCP_SERVER_NAME.test(value)) throw new IpcArgumentError(channel, index, "must be an MCP server name");
   return value;
 };
 
@@ -175,7 +173,7 @@ export const appRestartInput: ArgParser<{ safeMode: boolean }> = (value, channel
 /** The sequence's own syntax is checked by the config service, which names what is wrong. */
 export const keybindingEdit: ArgParser<KeybindingEdit> = (value, channel, index) => {
   const input = record(value, channel, index);
-  const context = KEYMAP_CONTEXTS.find((item) => item === input.context) as KeymapContext | undefined;
+  const context = KEYMAP_CONTEXTS.find((item) => item === input.context);
   if (!context) throw new IpcArgumentError(channel, index, `context must be one of ${KEYMAP_CONTEXTS.join(", ")}`);
   const text = (field: "action" | "sequence") => {
     const raw = input[field];
@@ -212,7 +210,6 @@ export const themeImportInput: ArgParser<ThemeImportInput> = (value, channel, in
 };
 
 const PLUGIN_SOURCES = ["folder", "zip", "git", "dev"] as const;
-const PLUGIN_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 export const pluginsInspectInput: ArgParser<PluginsInspectInput> = (value, channel, index) => {
   const input = record(value, channel, index);
@@ -238,7 +235,7 @@ function pluginValues(value: unknown, channel: string, index: number, allowNull:
   const input = record(value, channel, index);
   const out: Record<string, PluginOptionValue | null> = {};
   for (const [key, item] of Object.entries(input)) {
-    if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(key)) throw new IpcArgumentError(channel, index, "option names are letters, digits and _");
+    if (!PLUGIN_OPTION_KEY.test(key)) throw new IpcArgumentError(channel, index, "option names are letters, digits and _");
     if (item === null && allowNull) out[key] = null;
     else if (typeof item === "string" ? item.length <= 8192 : typeof item === "number" || typeof item === "boolean") out[key] = item as PluginOptionValue;
     else throw new IpcArgumentError(channel, index, "values must be text, numbers or true/false");
@@ -265,7 +262,7 @@ export const pluginsConfigureInput: ArgParser<PluginsConfigureInput> = (value, c
   return { name: pluginName(input.name, channel, index), ...(values ? { values } : {}), ...(typeof input.mayApprove === "boolean" ? { mayApprove: input.mayApprove } : {}) };
 };
 
-function record(value: unknown, channel: string, index: number): Record<string, unknown> {
+export function record(value: unknown, channel: string, index: number): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new IpcArgumentError(channel, index, "must be an object");
   return value as Record<string, unknown>;
 }

@@ -21,7 +21,6 @@ const IMAGE_MIME: Record<string, string> = {
   gif: "image/gif",
   webp: "image/webp",
   svg: "image/svg+xml",
-  svgz: "image/svg+xml",
   bmp: "image/bmp",
   ico: "image/x-icon",
   avif: "image/avif",
@@ -81,6 +80,7 @@ const BINARY_EXT = new Set([
   "zip",
   "gz",
   "tgz",
+  "svgz",
   "bz2",
   "xz",
   "7z",
@@ -106,7 +106,6 @@ const BINARY_EXT = new Set([
   "sqlite3",
   "bin",
   "dat",
-  "ico",
 ]);
 
 export function fileExtension(path: string): string {

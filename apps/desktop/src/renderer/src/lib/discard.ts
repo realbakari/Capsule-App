@@ -10,8 +10,8 @@ export function discardWording(path: string, code: string | undefined): { title:
       confirmLabel: "Move to Trash",
     };
   }
-  // Added but never committed: there is no earlier version, staged or not.
-  if (code?.startsWith("A")) {
+  // Added but never committed: there is no earlier version, staged or not. A conflicted file (AA, AU) is in the last commit.
+  if (code?.startsWith("A") && code !== "AA" && code !== "AU") {
     return {
       title: `Delete “${path}”?`,
       detail: "This file has never been committed. Capsule moves it to the Trash and removes its staged copy.",

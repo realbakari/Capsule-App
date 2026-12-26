@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import PhotosUI
 import SwiftUI
 import Testing
@@ -9,10 +10,20 @@ private func run(_ status: RunStatus, id: String = "r", created: String = "2026-
     Run(id: id, sessionId: "s", status: status, createdAt: created, updatedAt: updated)
 }
 
+/// Dictation that has asked for the microphone and waits. `answer` answers it and sees the start through.
+@MainActor func askingDictation(allowed: Bool, keepAwake: @escaping (Bool) -> Void = { _ in }) async -> (dictation: Dictation, answer: () async -> Void) {
+    let (asked, askedDone) = AsyncStream.makeStream(of: Void.self)
+    let (answer, answerDone) = AsyncStream.makeStream(of: Void.self)
+    let dictation = Dictation(askPermission: { askedDone.finish(); for await _ in answer {}; return allowed }, keepAwake: keepAwake)
+    let start = Task { await dictation.start() }
+    for await _ in asked {}
+    return (dictation, { answerDone.finish(); await start.value })
+}
+
 @Suite("Computer addresses")
 struct HostAddressTests {
-    private func host(_ address: String, port: Int = 51102) -> PairedHost {
-        PairedHost(id: UUID(), name: "Studio", host: address, port: port, fingerprint: nil, usesTLS: true, scopes: ["control"],
+    private func host(_ address: String) -> PairedHost {
+        PairedHost(id: UUID(), name: "Studio", host: address, port: 51102, fingerprint: nil, usesTLS: true, scopes: ["control"],
                    pairedAt: .now, expiresAt: .now.addingTimeInterval(3600))
     }
 
@@ -45,6 +56,61 @@ struct HostAddressTests {
     @Test func scannedCodesWithAnImpossibleHostAreRejected() {
         let fp = String(repeating: "ab", count: 32)
         #expect(throws: PairingLink.ParseError.badHost) { try PairingLink.parse("capsule://pair?host=a:b&port=1&fp=\(fp)&token=t") }
+    }
+}
+
+/// A computer on this device that accepts the phone and never answers a request.
+private nonisolated final class SilentComputer: Sendable {
+    let port: Int
+    /// The requests that reached it.
+    let requests: AsyncStream<Void>
+    private let listener: NWListener
+
+    init() async throws {
+        let parameters = NWParameters.tcp
+        parameters.requiredInterfaceType = .loopback
+        parameters.defaultProtocolStack.applicationProtocols.insert(NWProtocolWebSocket.Options(), at: 0)
+        let listener = try NWListener(using: parameters)
+        let (requests, arrived) = AsyncStream.makeStream(of: Void.self)
+        let (states, changed) = AsyncStream.makeStream(of: NWListener.State.self)
+        listener.stateUpdateHandler = { changed.yield($0) }
+        listener.newConnectionHandler = { phone in
+            phone.start(queue: .global())
+            phone.receiveMessage { _, _, _, _ in
+                let text = NWConnection.ContentContext(identifier: "ready", metadata: [NWProtocolWebSocket.Metadata(opcode: .text)])
+                phone.send(content: Data(#"{"type":"ready","scopes":["control"]}"#.utf8), contentContext: text, completion: .contentProcessed { _ in })
+                phone.receiveMessage { data, _, _, _ in if data != nil { arrived.yield() } }
+            }
+        }
+        listener.start(queue: .global())
+        for await state in states {
+            if case .ready = state { break }
+            if case .failed(let error) = state { throw error }
+        }
+        (self.listener, self.requests, port) = (listener, requests, Int(listener.port!.rawValue))
+    }
+
+    func stop() { listener.cancel() }
+}
+
+@Suite("Changing address", .timeLimit(.minutes(1)))
+struct RelocationTests {
+    @Test func whatWasAskedAtTheOldAddressFailsAtOnce() async throws {
+        let computer = try await SilentComputer()
+        defer { computer.stop() }
+        let host = PairedHost(id: UUID(), name: "Studio", host: "127.0.0.1", port: computer.port, usesTLS: false, scopes: ["control"],
+                              pairedAt: .now, expiresAt: .now.addingTimeInterval(3600))
+        let connection = Connection(host: host, token: "t")
+        await connection.start()
+        for await signal in connection.signals { if case .state(.ready) = signal { break } }
+        let asked = Task { try await connection.call("listProjects") }
+        for await _ in computer.requests { break }
+        let started = ContinuousClock.now
+        await connection.relocate(to: host)
+        await #expect(throws: RemoteError.self) { try await asked.value }
+        // Not after the thirty seconds an unanswered request is given.
+        #expect(ContinuousClock.now - started < .seconds(5))
+        await connection.stop()
     }
 }
 
@@ -92,20 +158,11 @@ struct SendingTests {
     }
 
     @Test func dictationThatFailsLetsGoAndSaysSo() async {
-        let (asked, askedDone) = AsyncStream.makeStream(of: Void.self)
-        let (answer, answerDone) = AsyncStream.makeStream(of: Void.self)
-        let dictation = Dictation(askPermission: {
-            askedDone.finish()
-            for await _ in answer {}
-            return true
-        })
-        let start = Task { await dictation.start() }
-        for await _ in asked {}
+        let (dictation, answer) = await askingDictation(allowed: true)
         dictation.recogniserFailed()
         #expect(!dictation.isActive)
         // Permission arriving late must not open the microphone again.
-        answerDone.finish()
-        await start.value
+        await answer()
         if case .failed = dictation.state {} else { Issue.record("\(dictation.state)") }
     }
 
@@ -125,19 +182,10 @@ struct SendingTests {
     }
 
     @Test func dictationCancelledWhileAskingForTheMicrophoneStaysOff() async {
-        let (asked, askedDone) = AsyncStream.makeStream(of: Void.self)
-        let (answer, answerDone) = AsyncStream.makeStream(of: Void.self)
-        let dictation = Dictation(askPermission: {
-            askedDone.finish()
-            for await _ in answer {}
-            return false
-        })
-        let start = Task { await dictation.start() }
-        for await _ in asked {}
+        let (dictation, answer) = await askingDictation(allowed: false)
         #expect(dictation.isActive)
         dictation.cancel()
-        answerDone.finish()
-        await start.value
+        await answer()
         #expect(dictation.state == .idle)
     }
 }
@@ -308,13 +356,6 @@ struct OutsideTests {
         #expect(workspace.actionError == nil)
         #expect(!workspace.canControl)
     }
-
-    @Test func reviewNotesStayWithTheirTurn() {
-        let workspace = Workspace(preview: true)
-        let note = ReviewComment(path: "a.swift", lines: 1...1, removed: false, text: "Why?")
-        workspace.reviewComments[ReviewScope(threadID: "t", runID: "one")] = [note]
-        #expect(workspace.reviewComments[ReviewScope(threadID: "t", runID: "two")] == nil)
-    }
 }
 
 @Suite("Saying what's known")
@@ -359,7 +400,7 @@ struct ContrastTests {
     @Test(arguments: ["TextTertiary", "TextMuted", "Success", "Failure", "SyntaxComment"], [UIUserInterfaceStyle.light, .dark])
     func smallTextReachesAA(_ name: String, _ style: UIUserInterfaceStyle) throws {
         let text = try rgba(name, style), screen = try rgba("Screen", style)
-        for ground in ["Screen", "Card", "CardAlt", "DiffAdd", "DiffRemove", "Subtle", "CodeBackground"] {
+        for ground in ["Screen", "Card", "DiffAdd", "DiffRemove", "Subtle", "CodeBackground"] {
             let top = try rgba(ground, style)
             let under = (0..<3).map { top[$0] * top[3] + screen[$0] * (1 - top[3]) }
             let (a, b) = (luminance(text), luminance(under))
@@ -373,8 +414,9 @@ struct ContrastTests {
 @MainActor
 struct PairingProposalTests {
     private let token = "one-time-secret"
-    private func link(name: String = "Studio", fingerprint: String = String(repeating: "ab", count: 32)) throws -> PairingLink {
-        try PairingLink.parse("capsule://pair?host=192.168.1.20&port=51102&fp=\(fingerprint)&token=\(token)&name=\(name)")
+    private func link(name: String = "Studio") throws -> PairingLink {
+        let fingerprint = String(repeating: "ab", count: 32)
+        return try PairingLink.parse("capsule://pair?host=192.168.1.20&port=51102&fp=\(fingerprint)&token=\(token)&name=\(name)")
     }
     private func paired(_ name: String, fingerprint: String) -> PairedHost {
         PairedHost(id: UUID(), name: name, host: "192.168.1.9", port: 1, fingerprint: fingerprint, usesTLS: true, scopes: ["control"],

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { keymapConflicts, parseChordSequence, parseKeybindingsFile, resolveKeymap } from "./keymap.js";
-import { defaultBindings, jumpCommandIndex, KEY_COMMAND_GROUPS, KEY_COMMANDS, keybindingWarnings, takenByMenu } from "./keymap-defaults.js";
+import { defaultBindings, jumpCommandIndex, KEY_COMMANDS, keybindingWarnings, takenByMenu } from "./keymap-defaults.js";
 
 describe("the default keymap", () => {
   it("parses every command's keys and leaves menu-owned ones to the menu", () => {
@@ -24,10 +24,6 @@ describe("the default keymap", () => {
       const parsed = parseChordSequence(keys);
       expect(parsed.ok && takenByMenu(parsed.sequence, true) && takenByMenu(parsed.sequence, false), keys).toBe(true);
     }
-  });
-
-  it("puts every command in a known group", () => {
-    for (const command of KEY_COMMANDS) expect(KEY_COMMAND_GROUPS, command.id).toContain(command.group);
   });
 
   it("covers the moves people expect a keyboard to make", () => {

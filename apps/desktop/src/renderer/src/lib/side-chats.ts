@@ -1,11 +1,10 @@
-import { boundRunEvents, type ChatMessage, type Run, type RunEvent, type Session } from "@capsule/shared";
+import { ACTIVE_RUN_STATUSES, boundRunEvents, type ChatMessage, type Run, type RunEvent, type Session } from "@capsule/shared";
 import type { CapsuleApi } from "../../../preload/index";
 import { formatUserError } from "./errors";
 import { mergeRunEvents, mergeRuns } from "./run-updates";
 
 /** What is known of the side chat beside one conversation. */
 export interface SideChatState {
-  loaded: boolean;
   side?: Session;
   messages: ChatMessage[];
   runs: Run[];
@@ -18,11 +17,10 @@ export interface SideChatState {
   error?: string;
 }
 
-const EMPTY: SideChatState = { loaded: false, messages: [], runs: [], events: {}, draft: "" };
-const WORKING: ReadonlyArray<Run["status"]> = ["queued", "running", "waiting", "approval_required"];
+const EMPTY: SideChatState = { messages: [], runs: [], events: {}, draft: "" };
 
 export function workingRun(state: Pick<SideChatState, "runs">): Run | undefined {
-  return state.runs.find((run) => WORKING.includes(run.status));
+  return state.runs.find((run) => ACTIVE_RUN_STATUSES.has(run.status));
 }
 
 /*
@@ -34,6 +32,8 @@ export class SideChats {
   private readonly states = new Map<string, SideChatState>();
   private readonly listeners = new Set<() => void>();
   private readonly reads = new Map<string, number>();
+  /** Conversations whose shown error came from reading, which the next good read takes back. */
+  private readonly unread = new Set<string>();
 
   constructor(private readonly api: CapsuleApi) {}
 
@@ -47,6 +47,7 @@ export class SideChats {
   }
 
   private set(parentId: string, patch: Partial<SideChatState>): void {
+    if ("error" in patch) this.unread.delete(parentId);
     this.states.set(parentId, { ...this.get(parentId), ...patch });
     for (const listener of this.listeners) listener();
   }
@@ -60,21 +61,26 @@ export class SideChats {
     const current = () => this.reads.get(parentId) === read;
     try {
       const side = await this.api.getSideChat(parentId);
-      if (!side) { if (current()) this.set(parentId, { loaded: true, side: undefined, messages: [], runs: [], events: {} }); return; }
+      const recovered = () => this.unread.has(parentId) ? { error: undefined } : {};
+      if (!side) { if (current()) this.set(parentId, { side: undefined, messages: [], runs: [], events: {}, ...recovered() }); return; }
       const [messages, history] = await Promise.all([this.api.listMessages(side.id) as Promise<ChatMessage[]>, this.api.listRunPage({ sessionId: side.id })]);
       const pages = await Promise.all(history.runs.map((run) => this.api.listRunEventPage(run.id).catch(() => ({ events: [] as RunEvent[], hasMore: false }))));
       if (!current()) return;
       const known = this.get(parentId);
       const same = known.side?.id === side.id;
       this.set(parentId, {
-        loaded: true, side,
+        side,
         messages: [...messages, ...(same ? known.messages.filter((message) => !messages.some((item) => item.id === message.id)) : [])],
         runs: mergeRuns(history.runs, same ? known.runs : []),
-        events: Object.fromEntries(history.runs.map((run, index) => [run.id,
-          mergeRunEvents(boundRunEvents(pages[index]!.events, pages[index]!.hasMore), same ? known.events[run.id] ?? [] : [], run.id)])),
+        // A turn that started during the read is not in the page, but its steps are already here.
+        events: { ...(same ? known.events : {}), ...Object.fromEntries(history.runs.map((run, index) => [run.id,
+          mergeRunEvents(boundRunEvents(pages[index]!.events, pages[index]!.hasMore), same ? known.events[run.id] ?? [] : [], run.id)])) },
+        ...recovered(),
       });
     } catch (error) {
-      if (current()) this.set(parentId, { loaded: true, error: formatUserError(error) });
+      if (!current()) return;
+      this.set(parentId, { error: formatUserError(error) });
+      this.unread.add(parentId);
     }
   }
 
@@ -86,7 +92,7 @@ export class SideChats {
     this.set(parentId, { asking: text, draft: "", error: undefined });
     try {
       const side = await this.api.startSideChat(parentId);
-      this.set(parentId, { side, loaded: true });
+      this.set(parentId, { side });
       const { run, userMessage } = await this.api.sendMessage({ sessionId: side.id, content: text, agentId: side.agentId, mode: side.mode });
       const now = this.get(parentId);
       this.set(parentId, {

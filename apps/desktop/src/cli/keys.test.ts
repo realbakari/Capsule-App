@@ -64,6 +64,20 @@ describe("the message box", () => {
     editor.deleteToEnd();
     expect(editor.text).toBe("fix \nand ");
   });
+  it("knows the first line from the start of a message with several", () => {
+    const editor = new Editor();
+    for (const text of ["ab\ncd", "\ncd"]) {
+      editor.set(text);
+      editor.cursor = 0;
+      expect(editor.up()).toBe(false);
+      editor.deleteToStart();
+      expect([editor.text, editor.cursor]).toEqual([text, 0]);
+      expect(editor.down()).toBe(true);
+      expect(editor.cursor).toBe(text.indexOf("\n") + 1);
+      expect(editor.up()).toBe(true);
+      expect(editor.cursor).toBe(0);
+    }
+  });
   it("wraps, and keeps the caret where the next character goes", () => {
     const editor = new Editor();
     editor.set("abcdef");

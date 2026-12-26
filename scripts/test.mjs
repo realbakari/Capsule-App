@@ -17,7 +17,8 @@ const vitest = path.join(root, "node_modules/vitest/vitest.mjs");
 const scratch = mkdtempSync(path.join(tmpdir(), "ct-"));
 const clear = () => rmSync(scratch, { recursive: true, force: true, maxRetries: 3 });
 
-const child = spawn(electronBin, [vitest, "run", ...process.argv.slice(2)], {
+const args = process.argv.slice(2);
+const child = spawn(electronBin, [vitest, ...(args.includes("--watch") ? [] : ["run"]), ...args], {
   cwd: root,
   stdio: "inherit",
   env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", TMPDIR: scratch, TMP: scratch, TEMP: scratch },
@@ -27,7 +28,9 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => c
 
 child.on("exit", (code, signal) => {
   clear();
-  process.removeAllListeners(signal ?? "SIGINT");
-  if (signal) process.kill(process.pid, signal);
+  if (signal) {
+    process.removeAllListeners(signal);
+    process.kill(process.pid, signal);
+  }
   process.exit(code ?? 1);
 });

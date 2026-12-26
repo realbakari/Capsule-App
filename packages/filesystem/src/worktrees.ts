@@ -1,11 +1,10 @@
-import { inRepository } from "./git-process.js";
 import fs from "node:fs";
 import path from "node:path";
 import type { GitRefName, WorktreeBaseChoice, WorktreeBases } from "@capsule/shared";
-import { FOLDER_WRITE_TIMEOUT, WITHOUT_HOOKS, git, repositoryRoot } from "./git-process.js";
+import { CAPSULE_IDENTITY, FOLDER_WRITE_TIMEOUT, WITHOUT_HOOKS, git, inRepository, repositoryRoot } from "./git-process.js";
 import { captureCheckpoint, deleteCheckpointRef, hasCheckpoint, keepCheckpointSeparately, nestedRepositories, readWorktreeRevision, restoreCheckpoint } from "./checkpoints.js";
 import { remoteCommandFailure } from "./remote-errors.js";
-import { fillSubmodules, isPlainSubmodule, presentSubmodules } from "./submodules.js";
+import { fillSubmodules, moveSubmodules, isPlainSubmodule, presentSubmodules } from "./submodules.js";
 import { collectLocalFiles, diskIsFull, FULL_STATUS, localFiles, readRemovalState, trashOneByOne, type MoveToTrash } from "./worktree-removal.js";
 
 export interface WorktreeResult {
@@ -105,6 +104,13 @@ export async function resolveWorktreeBase(repository: string, requested?: GitRef
   return { ok: true, ref, commit: commit.stdout.trim(), ...(note ? { note } : {}) };
 }
 
+/** Where the project sits in its repository, and what to say when a base does not hold that folder. */
+async function projectSubfolder(repository: string, base: { ref: string; commit: string }): Promise<{ subfolder: string; missing?: string }> {
+  const subfolder = (await git(repository, ["rev-parse", "--show-prefix"])).stdout.replace(/\/?\r?\n$/, "");
+  if (!subfolder || (await git(repository, ["cat-file", "-t", `${base.commit}:${subfolder}`])).stdout.trim() === "tree") return { subfolder };
+  return { subfolder, missing: `${subfolder} is not in ${base.ref}, so a worktree would not contain this project. Commit the folder first, choose a base that has it, or work in the project folder.` };
+}
+
 export async function createWorktree(
   repository: string,
   destination: string,
@@ -124,10 +130,8 @@ export async function createWorktree(
     }
     const base = await resolveWorktreeBase(repository, options.baseRef);
     if (!base.ok) return { ok: false, detail: base.detail };
-    const subfolder = (await git(repository, ["rev-parse", "--show-prefix"])).stdout.replace(/\/?\r?\n$/, "");
-    if (subfolder && (await git(repository, ["cat-file", "-t", `${base.commit}:${subfolder}`])).stdout.trim() !== "tree") {
-      return { ok: false, detail: `${subfolder} is not in ${base.ref}, so a worktree would not contain this project. Commit the folder first, choose a base that has it, or work in the project folder.` };
-    }
+    const { subfolder, missing } = await projectSubfolder(repository, base);
+    if (missing) return { ok: false, detail: missing };
     fs.mkdirSync(path.dirname(destination), { recursive: true });
     // A commit, not the ref: Git would otherwise make the remote default
     // branch this branch's upstream, and a push would aim at main.
@@ -164,9 +168,14 @@ export async function rebaseFreshWorktree(repository: string, worktree: string, 
     }
     const base = await resolveWorktreeBase(repository, baseRef);
     if (!base.ok) return { ok: false, detail: base.detail };
+    const { missing } = await projectSubfolder(repository, base);
+    if (missing) return { ok: false, detail: missing };
     const moved = await git(worktree, ["reset", "--keep", base.commit]);
     if (!moved.ok) return { ok: false, detail: moved.stderr || "Could not move the worktree to the new base." };
-    return { ok: true, detail: base.note ?? `${branch} now starts from ${base.ref}.`, path: worktree, branch, baseRef: base.ref };
+    const unmoved = await moveSubmodules(worktree);
+    const unfilled = await fillSubmodules(await repositoryRoot(repository), worktree);
+    const notes = [base.note, unmoved, unfilled].filter(Boolean).join(" ");
+    return { ok: true, detail: notes || `${branch} now starts from ${base.ref}.`, ...(notes ? { note: notes } : {}), path: worktree, branch, baseRef: base.ref };
 
   });
 }
@@ -350,7 +359,7 @@ export async function setAsideWorktree(repository: string, destination: string, 
     }
     if (saved.revision.head) {
       const linked = await git(destination, ["commit-tree", saved.revision.tree, "-p", saved.revision.head, "-m", `capsule checkpoint ${ref}`],
-        { ...process.env, GIT_AUTHOR_NAME: "Capsule", GIT_AUTHOR_EMAIL: "capsule@localhost", GIT_COMMITTER_NAME: "Capsule", GIT_COMMITTER_EMAIL: "capsule@localhost" });
+        { ...process.env, ...CAPSULE_IDENTITY });
       if (!linked.ok || !(await git(repository, [...WITHOUT_HOOKS, "update-ref", ref, linked.stdout.trim()])).ok) return { ok: false, detail: "Could not save the worktree before removing it." };
     }
     // Something may still have been writing while the snapshot was taken.
@@ -412,7 +421,7 @@ async function onCurrentBranch(worktree: string, base: string, ref: string): Pro
   const merged = await git(worktree, ["merge-tree", "--write-tree", "--no-messages", `--merge-base=${base}`, "HEAD", ref]);
   if (!merged.ok) return undefined;
   const commit = await git(worktree, ["commit-tree", merged.stdout.trim(), "-m", "capsule worktree restore"],
-    { ...process.env, GIT_AUTHOR_NAME: "Capsule", GIT_AUTHOR_EMAIL: "capsule@localhost", GIT_COMMITTER_NAME: "Capsule", GIT_COMMITTER_EMAIL: "capsule@localhost" });
+    { ...process.env, ...CAPSULE_IDENTITY });
   const carried = `${ref}-carried`;
   return commit.ok && (await git(worktree, [...WITHOUT_HOOKS, "update-ref", carried, commit.stdout.trim()])).ok ? carried : undefined;
 }

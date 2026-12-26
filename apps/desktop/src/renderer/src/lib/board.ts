@@ -1,20 +1,12 @@
 import type { RunEvent } from "@capsule/shared";
 import { ACTIVITY_LABELS, activityFromEvents } from "./activity";
+import { heldRequest } from "./held-request";
 
 /** Asked for from the command palette before the board is on screen. */
 export const NEW_BOARD_CARD_EVENT = "capsule:new-board-card";
-let newCardRequested = false;
-
-export function requestNewBoardCard(): void {
-  newCardRequested = true;
-  window.dispatchEvent(new CustomEvent(NEW_BOARD_CARD_EVENT));
-}
-
-export function takeNewBoardCardRequest(): boolean {
-  const requested = newCardRequested;
-  newCardRequested = false;
-  return requested;
-}
+const newCard = heldRequest<true>(NEW_BOARD_CARD_EVENT);
+export const requestNewBoardCard = (): void => newCard.request(true);
+export const takeNewBoardCardRequest = (): boolean => newCard.take() ?? false;
 
 export type BoardScope = "project" | "all";
 export const BOARD_SCOPE_KEY = "capsule.boardScope";

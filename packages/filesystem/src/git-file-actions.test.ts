@@ -45,6 +45,12 @@ it("deletes only the untracked file that was named", async () => {
   expect(read("sub/notes.txt")).toBe("nested\n");
 });
 
+it("deletes an untracked file whose name starts with two dots", async () => {
+  write("..notes", "mine\n");
+  expect(await discardFile(root, "..notes")).toEqual({ ok: true, detail: "Removed ..notes." });
+  expect(existsSync(path.join(root, "..notes"))).toBe(false);
+});
+
 it("stages, commits and counts by repository path from a subfolder", async () => {
   write("README.md", "root edit\n"); write("sub/README.md", "nested edit\n"); write("new.txt", "one\ntwo\n");
   expect((await readGitStatus(project)).files.find((file) => file.path === "new.txt")?.added).toBe(2);

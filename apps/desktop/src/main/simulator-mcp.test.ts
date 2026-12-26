@@ -2,8 +2,22 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("electron", () => ({ nativeImage: { createFromBuffer: () => ({ getSize: () => ({ width: 0, height: 0 }) }) } }));
 
+const command = vi.hoisted(() => vi.fn(async () => ({})));
+vi.mock("@capsule/simulator", async (original) => ({
+  ...await original<typeof import("@capsule/simulator")>(),
+  listDevices: async () => [{ udid: "booted", name: "Phone", state: "Booted" }],
+  listApps: async () => [{ bundleId: "dev.example.app", type: "User" }, { bundleId: "com.apple.Maps", type: "System" }],
+}));
+vi.mock("./simulator", async (original) => ({
+  ...await original<typeof import("./simulator")>(),
+  attachedSimulator: (thread: string) => thread === "thread-attached" ? "booted" : undefined,
+  touchReady: async () => {},
+  touchBridge: () => ({ command }),
+}));
+
+import { localTimings } from "@capsule/shared";
 import { handleLocalMcpRequest, toolSchema, type LocalMcpOptions } from "./local-mcp";
-import { SIMULATOR_TOOLS, callSimulatorTool, type SimulatorTarget } from "./simulator-mcp";
+import { SIMULATOR_TOOLS, callSimulatorTool, startSimulatorMcpServer, type SimulatorTarget } from "./simulator-mcp";
 
 const options: LocalMcpOptions<{ id: string }> = {
   name: "test", version: "1",
@@ -39,8 +53,10 @@ describe("local MCP transport", () => {
 
   it("refuses overlapping operations on one target instead of queueing", async () => {
     const busy = new Set([target]);
-    const result = (await handleLocalMcpRequest(options, target, busy, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "echo", arguments: { text: "x" } } }))?.result as { isError: boolean };
+    const result = (await handleLocalMcpRequest(options, target, busy, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "echo", arguments: { text: "x" } } }))?.result as { isError: boolean; content: Array<{ text: string }> };
     expect(result.isError).toBe(true);
+    // Tasks, notes and teams answer through here too, and have no device.
+    expect(result.content[0]?.text).not.toContain("device");
   });
 });
 
@@ -66,9 +82,31 @@ describe("simulator tools", () => {
     expect(result).toMatchObject({ ok: false, detail: expect.stringContaining("Attach") });
   });
 
-  it("says in every mutating tool that dispatch is not proof", () => {
-    for (const tool of SIMULATOR_TOOLS) {
-      if (["simulator_tap", "simulator_launch"].includes(tool.name)) expect(tool.description).toMatch(/not proof|screenshot/i);
+  it("types into the system apps an agent can open, as well as the installed ones", async () => {
+    const attached: SimulatorTarget = { threadId: "thread-attached", allowed: () => true };
+    for (const [name, args] of [["simulator_type", { text: "hi" }], ["simulator_key", { key: "return" }]] as const) {
+      command.mockClear();
+      expect(await callSimulatorTool(attached, name, args)).toMatchObject({ ok: true });
+      expect(command).toHaveBeenCalledWith("booted", expect.objectContaining({ candidates: expect.arrayContaining(["dev.example.app", "com.apple.mobilesafari"]) }));
+    }
+  });
+
+  it("counts a refused tool as failed, and only tools", async () => {
+    const totals = () => localTimings.snapshot().totals.find((item) => item.operation === "simulator.tool");
+    const server = await startSimulatorMcpServer();
+    try {
+      const { url, headers } = server.register(thread);
+      const post = (method: string, params: unknown) => fetch(url, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+      await post("tools/list", {});
+      expect(totals()).toBeUndefined();
+      await post("tools/call", { name: "simulator_status", arguments: {} });
+      expect(totals()).toMatchObject({ count: 1, failures: 1 });
+    } finally { await server.close(); }
+  });
+
+  it("warns that a tap or a launch is not proof", () => {
+    for (const name of ["simulator_tap", "simulator_launch"]) {
+      expect(SIMULATOR_TOOLS.find((tool) => tool.name === name)?.description).toMatch(/not proof|screenshot/i);
     }
   });
 });

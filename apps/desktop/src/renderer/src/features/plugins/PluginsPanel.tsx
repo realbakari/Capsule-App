@@ -10,6 +10,7 @@ import "../conversation/commands.css";
 import "./plugins.css";
 
 const DESKTOP_ONLY = "Change this on the desktop.";
+const SAFE_MODE = "Safe mode loads no plugin.";
 
 const EXAMPLE = `{
   "name": "team-setup",
@@ -24,7 +25,8 @@ const EXAMPLE = `{
  */
 export function PluginsPanel() {
   const { api, config } = useWorkspace();
-  const desktop = api.isDesktop === true && !config?.safeMode;
+  const unavailable = api.isDesktop !== true ? DESKTOP_ONLY : config?.safeMode ? SAFE_MODE : undefined;
+  const desktop = !unavailable;
   const plugins = config?.plugins ?? [];
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState<string>();
@@ -54,13 +56,13 @@ export function PluginsPanel() {
     <div className="card commands-card plugins-card">
       <p className="muted">A plugin is a folder that brings commands, profiles, themes, skills, hooks and servers together. You see all it adds before it installs, and nothing in it runs until then.</p>
       <SettingRow label="From this computer" hint={plugins.length || config?.safeMode ? "A plugin's folder, or a zip of it." : "No plugins yet. Choose a plugin's folder, or a zip of it."}>
-        <button type="button" className="ghost" disabled={!desktop || Boolean(busy)} title={desktop ? undefined : DESKTOP_ONLY} onClick={() => inspect("folder")}>{busy === "folder" ? "Reading…" : "Folder…"}</button>
-        <button type="button" className="ghost" disabled={!desktop || Boolean(busy)} title={desktop ? undefined : DESKTOP_ONLY} onClick={() => inspect("zip")}>{busy === "zip" ? "Opening…" : "Zip…"}</button>
+        <button type="button" className="ghost" disabled={!desktop || Boolean(busy)} title={unavailable} onClick={() => inspect("folder")}>{busy === "folder" ? "Reading…" : "Folder…"}</button>
+        <button type="button" className="ghost" disabled={!desktop || Boolean(busy)} title={unavailable} onClick={() => inspect("zip")}>{busy === "zip" ? "Opening…" : "Zip…"}</button>
       </SettingRow>
       <SettingRow label="From Git" hint="Reads the repository and shows what it adds.">
         <form className="plugins-git" onSubmit={(event) => { event.preventDefault(); if (url.trim()) inspect("git"); }}>
           <input type="text" aria-label="Git repository address" placeholder="https://github.com/team/setup.git" value={url} spellCheck={false} disabled={!desktop || Boolean(busy)} onChange={(event) => setUrl(event.target.value)} />
-          <button type="submit" className="ghost" disabled={!desktop || Boolean(busy) || !url.trim()} title={desktop ? undefined : DESKTOP_ONLY}>{busy === "git" ? "Cloning…" : "Inspect"}</button>
+          <button type="submit" className="ghost" disabled={!desktop || Boolean(busy) || !url.trim()} title={unavailable}>{busy === "git" ? "Cloning…" : "Inspect"}</button>
         </form>
       </SettingRow>
       {failure && <p className="commands-card-error" role="alert">{failure}</p>}
@@ -75,8 +77,8 @@ export function PluginsPanel() {
         <p className="muted">A plugin is a folder with <code>capsule-plugin.json</code> at the top:</p>
         <pre>{EXAMPLE}</pre>
         <div className="commands-card-actions">
-          <button type="button" className="ghost" disabled={!desktop || Boolean(busy)} title={desktop ? "Reads a folder in place and reloads it when you save" : DESKTOP_ONLY} onClick={() => inspect("dev")}>Load folder for development…</button>
-          <button type="button" className="ghost" disabled={!desktop || Boolean(busy)} title={desktop ? "Runs the checks and lists what a folder adds, without installing it" : DESKTOP_ONLY} onClick={() => inspect("validate")}>Validate plugin folder…</button>
+          <button type="button" className="ghost" disabled={!desktop || Boolean(busy)} title={unavailable ?? "Reads a folder in place and reloads it when you save"} onClick={() => inspect("dev")}>Load folder for development…</button>
+          <button type="button" className="ghost" disabled={!desktop || Boolean(busy)} title={unavailable ?? "Runs the checks and lists what a folder adds, without installing it"} onClick={() => inspect("validate")}>Validate plugin folder…</button>
         </div>
       </details>
       {shown && <PluginInstallDialog inspection={shown.inspection} validate={shown.validate} onClose={() => setShown(undefined)} />}

@@ -2,18 +2,12 @@ import { createRoot } from "react-dom/client";
 import { ChannelsView } from "../features/channels/ChannelsView";
 import { ChannelAvatar, ChannelFeed } from "../features/channels/ChannelMessages";
 import type { ChannelHarnessInput, ChannelHarnessJob, ChannelPost, ChannelRouteInput, ChannelUpdate, RelayConnectionInput, SavedChannelRoute, SharedChannel } from "@capsule/shared";
-import { settle, until } from "./control-harness";
+import { assert, fill, settle, until } from "./control-harness";
 
 const first = "11111111-2222-3333-4444-555555555555";
 const second = "22222222-2222-3333-4444-555555555555";
 const human = "a".repeat(64), agent = "b".repeat(64), parent = "c".repeat(64);
 const profileImage = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9WQAAAAASUVORK5CYII=";
-function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-function fill(element: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string) {
-  const prototype = element instanceof HTMLInputElement ? HTMLInputElement.prototype : element instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLTextAreaElement.prototype;
-  Object.getOwnPropertyDescriptor(prototype, "value")!.set!.call(element, value);
-  element.dispatchEvent(new Event(element instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
-}
 function fixture() {
   const channels: SharedChannel[] = [
     { id: first, name: "engineering", description: "Plan, build, and review together.", joined: true },

@@ -456,7 +456,7 @@ nonisolated struct MarkdownBlock: Identifiable, Equatable {
             guard !table.isEmpty else { return }
             let rows = table.map(cells)
             // A table needs a header and a --- separator; otherwise it's just text with bars.
-            if rows.count >= 2, rows[1].allSatisfy({ $0.allSatisfy { "-: ".contains($0) } && $0.contains("-") }) {
+            if rows.count >= 2, isSeparator(table[1]) {
                 kinds.append(.table(header: rows[0], rows: Array(rows.dropFirst(2))))
             } else {
                 kinds.append(.paragraph(table.joined(separator: "\n")))
@@ -535,7 +535,7 @@ nonisolated struct MarkdownBlock: Identifiable, Equatable {
             // A table may leave out its outer bars; the separator under the header tells it from prose.
             let startsTable = table.isEmpty && cells(trimmed).count > 1 && number + 1 < source.count && isSeparator(source[number + 1])
             if trimmed.hasPrefix("|") || startsTable || (table.count == 1 && isSeparator(trimmed)) || (table.count >= 2 && cells(trimmed).count > 1) {
-                if !paragraph.isEmpty || !quote.isEmpty { let pending = table; table = []; flush(); table = pending }
+                if !paragraph.isEmpty || !quote.isEmpty { flush() }
                 itemOpen = false
                 table.append(trimmed)
                 continue

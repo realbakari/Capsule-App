@@ -63,7 +63,7 @@ describe("restoring a turn", () => {
     expect(compare.patch).toContain("+one");
 
     const result = await engine.restoreToTurn({ runId: first, scope: "files" });
-    expect(result).toMatchObject({ ok: true, filesRestored: true, removedMessages: 0 });
+    expect(result).toMatchObject({ ok: true });
     expect(notes()).toBe("one");
     expect(prompts()).toEqual(["one", "two", "three"]);
     expect(engine.redoPoint(session.id)).toMatchObject({ scope: "files", filesSaved: true, targetRunId: first });
@@ -80,7 +80,7 @@ describe("restoring a turn", () => {
     const second = await turn("two");
     expect((await engine.turnDiff(second)).files.map((file) => file.path)).toEqual(["notes.txt"]);
     const prompt = engine.listMessages(session.id).find((item) => item.role === "user" && item.content === "two")!;
-    expect(await engine.rewindSession(session.id, prompt.id, { restoreFiles: true })).toMatchObject({ ok: true, filesRestored: true });
+    expect(await engine.rewindSession(session.id, prompt.id, { restoreFiles: true })).toMatchObject({ ok: true });
     expect(notes()).toBe("one");
     expect(readFileSync(path.join(repo, "mine.txt"), "utf8")).toBe("typed by hand\n");
   });
@@ -143,7 +143,7 @@ describe("restoring a turn", () => {
     await turn("three");
 
     const result = await engine.restoreToTurn({ runId: first, scope: "conversation" });
-    expect(result).toMatchObject({ ok: true, filesRestored: false });
+    expect(result).toMatchObject({ ok: true });
     expect(notes()).toBe("three");
     expect(prompts()).toEqual(["one"]);
     expect(engine.getRun(second)).toBeUndefined();
@@ -213,7 +213,7 @@ describe("restoring a turn", () => {
 describe("what goes back with a prompt", () => {
   it("hands the skill and each file's origin back to the composer", async () => {
     const { engine, session, repo } = await setup();
-    engine["repos"].upsertSkill({ id: "review", name: "review", description: "Review", source: "owner/repo", content: "# Review", status: "installed", requirements: [], permissions: [], validation: "valid", tags: [], installs: 0 } as unknown as Skill);
+    engine["repos"].upsertSkill({ id: "review", name: "review", description: "Review", source: "owner/repo", content: "# Review", status: "installed", requirements: [], permissions: [], tags: [], installs: 0 } as unknown as Skill);
     const context = { kind: "diff" as const, label: "Branch", excerpt: "base\n" };
     const { run, userMessage } = await engine.sendMessage({ sessionId: session.id, content: "Review this", skillId: "review", attachments: [{ name: "Diff.md", path: path.join(repo, "notes.txt"), size: 5, context }] });
     await vi.waitFor(() => expect(engine.getRun(run.id)?.completedAt).toBeTruthy(), { timeout: 10_000 });

@@ -316,7 +316,7 @@ struct FilesRoot: View {
                         }
                         .listRowBackground(Color.card)
                         }
-                        // The computer stops at 80, folders included.
+                        // The computer stops at 80.
                         if answer?.capped == true {
                             Text("Showing the first matches. Type more to narrow them.")
                                 .font(.footnote).foregroundStyle(Color.textMuted).listRowBackground(Color.clear)
@@ -338,7 +338,7 @@ struct FilesRoot: View {
             do {
                 let found = try await workspace.searchFiles(projectID: projectID, query: asked, root: workspace.ownFolder(threadID: threadID))
                 guard !Task.isCancelled else { return }
-                answer = (asked, Array(found.filter { !$0.isDirectory }.prefix(200)), nil, found.count >= 80)
+                answer = (asked, found.filter { !$0.isDirectory }, nil, found.count >= 80)
             } catch {
                 guard !Task.isCancelled else { return }
                 answer = (asked, [], error.localizedDescription, false)

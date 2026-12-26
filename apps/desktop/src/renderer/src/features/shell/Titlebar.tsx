@@ -45,9 +45,7 @@ export function Titlebar() {
   const label = gatewayConnectionLabel(connected, status?.state);
 
   const projectName = project?.name ?? "Inbox";
-  // Whatever the thread is actually called. Substituting a nicer-sounding
-  // title here made the titlebar disagree with the sidebar, which still showed
-  // the real one.
+  // The thread's real title, so it matches the sidebar.
   const sessionTitle = session?.title ?? "";
 
   return (

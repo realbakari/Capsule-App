@@ -1,27 +1,4 @@
-import { formatResetTime } from "@capsule/shared";
-
-/** The main process's transcript summary, as the renderer receives it. */
-export interface UsageBucket {
-  key: string;
-  totals: Record<string, number>;
-  requests: number;
-}
-
-export interface UsageSummary {
-  unavailableSources?: string[];
-  /** What was left out of a source that could otherwise be read; its provider is in `unavailableSources` too. */
-  skipped?: { provider: string; reason: string; count: number }[];
-  totals: Record<string, number>;
-  requests: number;
-  sessions: number;
-  byDay: UsageBucket[];
-  byProvider: UsageBucket[];
-  byModel: UsageBucket[];
-  /** Keyed by project id; "" is work in folders outside every project. Absent from an older host. */
-  byProject?: UsageBucket[];
-  from?: number;
-  to?: number;
-}
+import { dayKey, formatResetTime, type UsageBucket, type UsageSummary } from "@capsule/shared";
 
 /**
  * The main process counts a range from local midnight `days - 1` days ago,
@@ -46,9 +23,10 @@ export const TOKEN_TYPES = [
 ] as const;
 
 export function compactTokens(value: number): string {
-  if (value >= 1_000_000_000) return `${+(value / 1_000_000_000).toFixed(2)}B`;
-  if (value >= 1_000_000) return `${+(value / 1_000_000).toFixed(1)}M`;
-  if (value >= 1_000) return `${+(value / 1_000).toFixed(1)}k`;
+  // Each unit starts where the one below would round up to 1000.
+  if (value >= 999_950_000) return `${+(value / 1_000_000_000).toFixed(2)}B`;
+  if (value >= 999_950) return `${+(value / 1_000_000).toFixed(1)}M`;
+  if (value >= 999.5) return `${+(value / 1_000).toFixed(1)}k`;
   return String(Math.round(value));
 }
 
@@ -84,12 +62,6 @@ export function share(value: number, total: number): string {
   if (percent < 0.1) return "<0.1%";
   if (percent < 1) return `${percent.toFixed(1)}%`;
   return `${Math.round(percent)}%`;
-}
-
-/** ISO day in local time, matching the main process's day keys. */
-export function dayKey(at: number): string {
-  const date = new Date(at);
-  return `${date.getFullYear()}-${`${date.getMonth() + 1}`.padStart(2, "0")}-${`${date.getDate()}`.padStart(2, "0")}`;
 }
 
 export function shortDay(key: string): string {

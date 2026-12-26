@@ -1,10 +1,5 @@
 import type { AcpMcpServer } from "@capsule/acp";
 
-/*
- * Offered servers as thread configuration overrides. One dotted key per
- * server sets that server alone, so the person's own `mcp_servers` table in
- * their Codex configuration is kept rather than replaced.
- */
 /**
  * Servers the person's own configuration already has under the same name but
  * reaches another way. Codex merges the two entries and then refuses a server
@@ -19,6 +14,11 @@ export function clashingServers(servers: readonly AcpMcpServer[], configured: un
   }).map((server) => server.name);
 }
 
+/*
+ * Offered servers as thread configuration overrides. One dotted key per
+ * server sets that server alone, so the person's own `mcp_servers` table in
+ * their Codex configuration is kept rather than replaced.
+ */
 export function codexMcpConfig(servers: readonly AcpMcpServer[]): Record<string, unknown> {
   return Object.fromEntries(servers.map((server) => [`mcp_servers.${server.name}`, "command" in server
     ? { command: server.command, args: server.args, env: Object.fromEntries(server.env.map((item) => [item.name, item.value])), ...(server.cwd ? { cwd: server.cwd } : {}) }

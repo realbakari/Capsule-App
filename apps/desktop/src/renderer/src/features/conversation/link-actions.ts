@@ -1,4 +1,5 @@
 import type { ActionMenuItem } from "../../lib/action-menu";
+import { copyText } from "../share/copy-text";
 
 /**
  * The system browser. In the desktop app the main process routes a new
@@ -21,7 +22,7 @@ export function linkMenuItems(panel: boolean): ActionMenuItem[] {
 
 /** `open` is how a plain click opens the link where this view runs; `system` always leaves for the system browser. */
 export async function runLinkAction(action: string, href: string, open: (href: string) => void): Promise<void> {
-  if (action === "copy") await navigator.clipboard.writeText(href);
+  if (action === "copy") await copyText(href);
   else if (action === "open") open(href);
   else if (action === "system") openInSystemBrowser(href);
 }

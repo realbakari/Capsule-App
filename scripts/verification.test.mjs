@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync, writeFileSync, symlinkSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -56,6 +57,11 @@ describe("project verification", () => {
     expect(hook()).toBeUndefined();
   });
 
+  it("covers every agent transport in the agents check", () => {
+    const [[, , ...filters]] = plan("agents");
+    for (const transport of ["codex", "claude", "acp", "muse", "openclaw", "harness"]) expect(filters).toContain(`packages/${transport}`);
+  });
+
   it("stops after three repair attempts even with further edits", () => {
     for (let i = 0; i < 4; i++) {
       hook("scripts/tool.mjs");
@@ -81,5 +87,23 @@ describe("project verification", () => {
     expect(() => simulator(devices, "C")).toThrow();
     expect(plan("full").map(args => args[1] ?? args[0])).toEqual(["typecheck", "lint", "scripts/test.mjs", "build", "scripts/smoke-test.mjs", "xcodebuild"]);
     expect(() => plan("deploy")).toThrow();
+  });
+});
+
+describe("tests that open an Electron window", () => {
+  const files = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "*.test.ts", "*.test.tsx", "*.test.mjs"], { encoding: "utf8" })
+    .split("\n").filter((file) => file && existsSync(file));
+
+  it("each run in a Mac job, because the Linux jobs leave them out", () => {
+    const job = /^ {2}mac-tests:\n(?:(?: {3,}.*)?\n)+/m.exec(readFileSync(".github/workflows/ci.yml", "utf8"))[0];
+    const named = [...job.matchAll(/^ +files: (.+)$/gm)].flatMap(([, list]) => list.split(" "));
+    const windows = files.filter((file) => /^scripts\/.*-regressions\.test\.mjs$/.test(file));
+    expect(windows).not.toEqual([]);
+    expect(windows.filter((file) => !named.includes(file)), "Add these to a Mac job in ci.yml").toEqual([]);
+  });
+
+  it("have the name the Linux jobs leave out", () => {
+    const opens = files.filter((file) => /from "[^"]*\/(run-regressions|electron-path)\.mjs"/.test(readFileSync(file, "utf8")));
+    expect(opens.filter((file) => !/^scripts\/.*-regressions\.test\.mjs$/.test(file)), "Move these to scripts/<name>-regressions.test.mjs").toEqual([]);
   });
 });

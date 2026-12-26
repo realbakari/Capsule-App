@@ -35,7 +35,7 @@ export class AgentTasks {
   constructor(private readonly host: AgentTaskHost) {}
 
   async create(callerId: string, args: Record<string, unknown>): Promise<AgentTaskResult> {
-    const caller = this.caller(callerId);
+    const caller = this.host.getSession(callerId);
     if (!caller) return gone;
     const request = readAgentTaskRequest(args);
     if ("error" in request) return { ok: false, detail: request.error };
@@ -60,7 +60,7 @@ export class AgentTasks {
   }
 
   async start(callerId: string, id: unknown): Promise<AgentTaskResult> {
-    const caller = this.caller(callerId);
+    const caller = this.host.getSession(callerId);
     if (!caller) return gone;
     if (typeof id !== "string" || !id) return { ok: false, detail: "Pass the id of a task from list_tasks." };
     const card = this.host.getSession(id);
@@ -74,7 +74,7 @@ export class AgentTasks {
   }
 
   list(callerId: string): AgentTaskResult {
-    const caller = this.caller(callerId);
+    const caller = this.host.getSession(callerId);
     if (!caller) return gone;
     const sessions = this.host.listSessions();
     const context: BoardContext = { sessions: new Map(sessions.map((session) => [session.id, session])), latestRuns: this.host.latestRuns() };
@@ -91,10 +91,6 @@ export class AgentTasks {
       }));
     const starts = this.host.allowsStarts(caller.projectId) ? "You may start tasks you created." : "Tasks you create stay drafts until the person starts them.";
     return { ok: true, detail: `${tasks.length} task${tasks.length === 1 ? "" : "s"} on this project's board. ${starts}`, data: tasks };
-  }
-
-  private caller(id: string): Session | undefined {
-    return this.host.getSession(id);
   }
 }
 

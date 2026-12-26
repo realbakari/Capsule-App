@@ -13,6 +13,7 @@ import {
 } from "@capsule/filesystem";
 import { createSessionRecord } from "@capsule/sessions";
 import {
+  ACTIVE_RUN_STATUSES,
   CONTEXT_EXCERPT_CHARS,
   createId,
   nowIso,
@@ -52,7 +53,6 @@ export interface BranchingHost {
   log(message: string): void;
 }
 
-const ACTIVE = new Set(["queued", "running", "waiting", "approval_required"]);
 const REPLAY_LIMIT = 48_000;
 
 /** A plan for one restore, before anything changes. */
@@ -270,8 +270,6 @@ export class Branching {
       ok: true,
       detail: `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)}.${hiding ? " The next turn starts a fresh agent session." : ""}${filesDetail.replace(/^Restored the folder\./, "")}`,
       ...(plan.edit ? { prompt: plan.edit.prompt.content, attachments: await withExcerpts(plan.edit.prompt.attachments ?? []), ...(plan.edit.skillId ? { skillId: plan.edit.skillId } : {}) } : {}),
-      removedMessages: hidden,
-      filesRestored: Boolean(filesRef),
       redo: publicPoint(point),
     };
   }
@@ -340,7 +338,7 @@ export class Branching {
     this.host.emit("harness-updated");
     this.host.emit("files-updated");
     const what = point.scope === "files" ? "the files" : point.scope === "conversation" ? "the conversation" : "the files and the conversation";
-    return { ok: true, detail: `Put back ${what} as they were before the restore.${edited ? " The files it replaced, with the edits you made since, are saved: Redo again to return to them." : ""}`, filesRestored: point.filesSaved, removedMessages: 0 };
+    return { ok: true, detail: `Put back ${what} as they were before the restore.${edited ? " The files it replaced, with the edits you made since, are saved: Redo again to return to them." : ""}` };
   }
 
   /** A new turn ends Redo: the hidden turns and the saved folder snapshot go. */
@@ -401,7 +399,7 @@ export class Branching {
     const run = await this.withSnapshot(input.runId);
     const source = this.repos.getSession(input.sessionId);
     if (!source || !run || run.sessionId !== source.id) throw new Error("That turn is no longer in this conversation.");
-    if (ACTIVE.has(run.status)) throw new Error("This turn is still running. Wait for it to finish before forking from it.");
+    if (ACTIVE_RUN_STATUSES.has(run.status)) throw new Error("This turn is still running. Wait for it to finish before forking from it.");
     if (input.workspace === "worktree" && !run.checkpointRef) throw new Error("That turn has no saved snapshot, so a worktree cannot start from its files. Fork into the same folder instead.");
     const project = this.host.requireProject(source.projectId);
     const split = this.repos.splitTranscript(source.id, this.cutAfter(source.id, run.id));

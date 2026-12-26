@@ -33,7 +33,7 @@ export function FilePreviewView({
   line?: { line: number };
   editing: boolean;
   contents: string;
-  saveState: "idle" | "pending" | "saving" | "saved" | "error" | "truncated" | "conflict";
+  saveState: "idle" | "pending" | "saving" | "saved" | "error" | "conflict";
   onChange: (value: string) => void;
   onMention: () => void;
   onOpen: () => void;
@@ -88,7 +88,7 @@ export function FilePreviewView({
     field.setSelectionRange(resume.current, resume.current + query.length);
     resume.current = undefined;
     field.focus();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Only when writing starts; a new query must not move the cursor.
   }, [writing]);
   /* New text from the disk would send the cursor to the end; it stays with the text it was in. Read here, before the field changes. */
   const shownPath = useRef(doc.path);
@@ -173,7 +173,7 @@ export function FilePreviewView({
     document.addEventListener("selectionchange", remember);
     const unregister = registerSelectionReader("file", () => readSelection() ?? lastSelection.current);
     return () => { document.removeEventListener("selectionchange", remember); unregister(); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // `readSelection` is new each render; these are what it reads.
   }, [doc.path, doc.kind, writing, rendered, text, api.isDesktop]);
 
   async function selectionMenu(event: { preventDefault(): void; clientX: number; clientY: number }) {

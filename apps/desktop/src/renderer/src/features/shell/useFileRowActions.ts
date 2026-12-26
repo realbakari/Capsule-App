@@ -3,6 +3,7 @@ import { OPEN_IN_DEFAULT_APP } from "@capsule/shared";
 import type { ActionMenuItem } from "../../lib/action-menu";
 import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
+import { copyText } from "../share/copy-text";
 import {
   fileRowAbsolutePath,
   fileRowMention,
@@ -38,8 +39,8 @@ export function useFileRowActions(onPreview: (path: string) => void): FileRowAct
       switch (action) {
         case "preview": preview(row.path); break;
         case "mention": mentionFile(fileRowMention(row, session?.workingDirectory ?? project?.workingDirectory)); break;
-        case "copy-path": navigator.clipboard.writeText(absolute).catch(fail); break;
-        case "copy-relative-path": navigator.clipboard.writeText(row.path).catch(fail); break;
+        case "copy-path": copyText(absolute).catch(fail); break;
+        case "copy-relative-path": copyText(row.path).catch(fail); break;
         // Called directly rather than through the picker's hook, which would make the default app the favorite.
         case "open-in": if (projectId) api.openInApp(settings?.openInFavorite ?? OPEN_IN_DEFAULT_APP, projectId, session?.id, absolute).catch(fail); break;
         case "reveal": if (projectId) api.revealInFolder(projectId, session?.id, absolute).catch(fail); break;

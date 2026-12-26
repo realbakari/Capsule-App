@@ -37,7 +37,7 @@ export function sideTurns(messages: readonly ChatMessage[], runs: readonly Run[]
  * is doing and answers here, so nothing is added to the work or interrupts it.
  */
 export function SideChatPane() {
-  const { api, session, sessions, approvals, harnesses, settings, setDraft, setProjectId, openFile, stoppingRunIds } = useWorkspace();
+  const { api, session, approvals, harnesses, settings, setDraft, setProjectId, openFile, stoppingRunIds } = useWorkspace();
   const threads = useThreadActions();
   const store = sideChatsFor(api);
   const parentId = session?.id;
@@ -122,7 +122,7 @@ export function SideChatPane() {
     </form>}
     {!readOnly && state.side && turns.length > 0 && <div className="side-chat-foot">
       <span>Not saved unless you keep it.</span>
-      {threads.writable && <button type="button" disabled={busy} title={busy ? "Wait for the answer first." : `Save it as a conversation of its own${sessions.length ? " in the sidebar" : ""}`} onClick={() => void keep()}>Keep</button>}
+      {threads.writable && <button type="button" disabled={busy} title={busy ? "Wait for the answer first." : "Save it as a conversation of its own in the sidebar"} onClick={() => void keep()}>Keep</button>}
       <button type="button" disabled={state.asking !== undefined} title="Close this side chat and begin a new one" onClick={() => { void store.clear(parentId); field.current?.focus(); }}>Start over</button>
     </div>}
   </div>;

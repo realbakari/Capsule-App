@@ -892,7 +892,7 @@ struct ThreadRow: View {
 /// "Run `npm test` in weather-app", with the command itself set apart.
 struct RequestSentence: View {
     let summary: RequestSummary
-    var font: Font = .headline
+    let font: Font
 
     var body: some View {
         sentence
@@ -972,6 +972,11 @@ enum AgentName {
         case "claude", "claude-code", "claudecode": return "Claude Code"
         case "grok", "grok-build": return "Grok Build"
         case "gemini": return "Gemini"
+        case "gemini-flash": return "Gemini Flash"
+        case "iflow": return "iFlow"
+        case "kilocode": return "Kilo Code"
+        case "openclaw": return "OpenClaw"
+        case "opencode": return "OpenCode"
         case "coding": return String(localized: "Coding agent")
         default: return id.prefix(1).uppercased() + id.dropFirst()
         }

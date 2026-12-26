@@ -30,12 +30,6 @@ export function PlusIcon(props: IconProps) {
   );
 }
 
-export function GripIcon(props: IconProps) {
-  return <Svg {...props}>{[5, 12, 19].flatMap((y) => [9, 15].map((x) =>
-    <circle key={`${x}-${y}`} cx={x} cy={y} r="1" fill="currentColor" stroke="none" />
-  ))}</Svg>;
-}
-
 export function BookOpenIcon(props: IconProps) {
   return <Svg {...props}><path d="M12 5v16M12 5C9 3 5 3 2 4v15c3-1 7-1 10 2 3-3 7-3 10-2V4c-3-1-7-1-10 1Z" /></Svg>;
 }
@@ -83,9 +77,7 @@ export function PanelRightIcon(props: IconProps) {
 export function SettingsIcon(props: IconProps) {
   return (
     <Svg {...props}>
-      {/* Settings: sliders. A gear at 15px turns to mush once its teeth are
-          smaller than the stroke, and the ring-and-rays gear this replaced was
-          the same shape as the skills sparkle. */}
+      {/* Sliders: a gear at 15px turns to mush once its teeth are smaller than the stroke. */}
       <path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h9M17 17h3" />
       <circle cx="15" cy="7" r="2" />
       <circle cx="9" cy="12" r="2" />
@@ -150,9 +142,6 @@ export function CpuIcon(props: IconProps) {
 export function SparkIcon(props: IconProps) {
   return (
     <Svg {...props}>
-      {/* Skills: a sparkle. It used to be a ring with eight rays, which is
-          the same drawing as the settings icon two places along in the same
-          rail — at 15px they were indistinguishable. */}
       <path d="M12 3l1.8 4.9L18.7 9.7l-4.9 1.8L12 16.4l-1.8-4.9L5.3 9.7l4.9-1.8z" />
       <path d="M18.5 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" />
     </Svg>

@@ -388,6 +388,17 @@ it("puts a subagent's request to the person by name, and never answers it by its
   expect([stranger.request, stranger.heard, stranger.notices]).toEqual([undefined, { decision: "decline" }, ["Something outside this conversation asked Codex for approval, so it was declined."]]);
 });
 
+it("still knows a new subagent after hundreds have finished", async () => {
+  const late = await asked("crowded-child-approval");
+  expect([late.request?.title, late.heard, late.notices]).toEqual(["Allow this command for the subagent Euler?", { decision: "accept" }, []]);
+});
+
+it("names the files of a change asked about after hundreds of others in the turn", async () => {
+  const { request } = await asked("many-changes-approval");
+  expect(request?.details).toMatchObject({ kind: "delete", locations: ["src/old.ts"], insists: false });
+  expect(request?.details?.preview).toContain("src/old.ts");
+});
+
 it("ends the answer a message cut off before the next one starts", async () => {
   const session = create("steer-mid-answer"); await session.start();
   const said: string[] = [""];
@@ -440,6 +451,8 @@ it("leaves out a server the person's own configuration has under the same name b
   session.on("text", ({ text }) => output.push(text)); session.on("notice", ({ text }) => notices.push(text));
   await session.start(); await session.prompt("Work"); await session.prompt("Again");
   expect(JSON.parse(output[0]!)).toEqual(["mcp_servers.docs", "mcp_servers.maps"]);
+  // It carried a server over HTTP, so it must not say it cannot.
+  expect(session.reportedCapabilities.httpMcp).toBe(true);
   expect(notices).toEqual(["Codex already has its own MCP server named tracker, set up differently, so it uses that one. Rename one of them to use both."]);
 });
 

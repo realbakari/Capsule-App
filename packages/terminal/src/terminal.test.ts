@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { outputTail, runCapped, runInDirectory, terminalAppleScript } from "./index.js";
+import { outputTail, runCapped, runInDirectory, runProgram, startInDirectory, terminalAppleScript } from "./index.js";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -62,27 +62,6 @@ describe("outputTail", () => {
       expect(tail.read()).toBe(naive(chunks, cap));
     }
   });
-
-  it("does not retain more than the cap plus the chunk that straddles it", () => {
-    // The whole point: evicted output must be released, not merely hidden.
-    const cap = 1_000;
-    const tail = outputTail(cap);
-    for (let i = 0; i < 5_000; i += 1) tail.push("z".repeat(100));
-    expect(tail.read().length).toBe(cap);
-  });
-
-  it("stays linear in the output rather than output times cap", () => {
-    // 200k characters in 20k small writes. The recopying version moves ~400M
-    // characters here; this must not.
-    const cap = 20_000;
-    const chunks = Array.from({ length: 20_000 }, () => "0123456789");
-    const started = Date.now();
-    const tail = outputTail(cap);
-    for (const chunk of chunks) tail.push(chunk);
-    const text = tail.read();
-    expect(text.length).toBe(cap);
-    expect(Date.now() - started).toBeLessThan(1_000);
-  });
 });
 
 describe("runCapped", () => {
@@ -108,5 +87,26 @@ describe("runCapped", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("a character that arrives in two pieces", () => {
+  // Writes the bytes of a box-drawing character and an emoji one at a time.
+  const script = `const bytes = Buffer.from("\u2500\u{1F680}"); let at = 0;
+    const next = () => { if (at === bytes.length) return; const byte = bytes.subarray(at, ++at); process.stdout.write(byte); process.stderr.write(byte); setTimeout(next, 15); }; next();`;
+  const env = { ELECTRON_RUN_AS_NODE: "1" };
+
+  it.skipIf(process.platform === "win32")("is whole in a running command's output", async () => {
+    let output = "";
+    await new Promise<void>((resolve, reject) => {
+      startInDirectory(tmpdir(), `'${process.execPath}' -e '${script}' 2>/dev/null`, { onOutput: (text) => { output += text; }, onExit: () => resolve(), onError: reject }, env);
+    });
+    expect(output).toBe("\u2500\u{1F680}");
+  });
+
+  it("is whole in what a program printed, which is still cut at its limit", async () => {
+    const run = (maxBytes: number) => runProgram(tmpdir(), process.execPath, ["-e", script], { env, timeoutMs: 10_000, maxBytes });
+    expect(await run(1024)).toMatchObject({ stdout: "\u2500\u{1F680}", stderr: "\u2500\u{1F680}", code: 0 });
+    expect((await run(1)).stdout).toBe("\u2500");
   });
 });

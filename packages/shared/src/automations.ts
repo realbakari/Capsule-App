@@ -57,8 +57,7 @@ export function readAutomation(automation: AutomationConfig): { ok: true; rule: 
   const hasPrompt = Boolean(automation.prompt?.trim());
   const hasCommand = Boolean(automation.command?.trim());
   if (hasPrompt === hasCommand) return { ok: false, message: "Give exactly one of prompt or command." };
-  const parsed = parseRRule(automation.schedule);
-  return parsed.ok ? parsed : { ok: false, message: parsed.message };
+  return parseRRule(automation.schedule);
 }
 
 /** What a run sends: the prompt, or the command as the person would type it. */

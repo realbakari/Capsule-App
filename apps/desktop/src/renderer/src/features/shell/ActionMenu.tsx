@@ -211,8 +211,6 @@ export function ActionMenu({
     }
   }
 
-  if (typeof document === "undefined") return null;
-
   return createPortal(
     <div className="action-menu-layer" role="presentation">
       <div className="action-menu-scrim" onPointerDown={() => onCloseRef.current()} />

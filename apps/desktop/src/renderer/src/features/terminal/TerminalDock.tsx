@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { TerminalDataEvent, TerminalExitEvent, TerminalHandle } from "@capsule/shared";
-import { conversationFolderRoots, DEFAULT_CAPSULE_SETTINGS, localTimings } from "@capsule/shared";
+import { conversationFolderRoots, DEFAULT_CAPSULE_SETTINGS, folderBasename, localTimings } from "@capsule/shared";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 
 import { ChevronDownIcon, PlusIcon, TerminalIcon, XIcon } from "../shell/icons";
 import { formatUserError } from "../../lib/errors";
-import { projectFolderName } from "../../lib/paths";
 import { useWorkspace } from "../../lib/workspace";
-import { withShortcut } from "../../lib/keybindings";
+import { isMac, withShortcut } from "../../lib/keybindings";
 import { CLOSE_TERMINAL_TAB_EVENT } from "../triage/useCloseTab";
 import { showNativeContextMenu } from "../../lib/bridge";
 import { registerSelectionReader, selectionContext, touchSelectionSurface } from "../../lib/selection-share";
@@ -71,7 +70,7 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
   const fontSize = settings?.terminalFontSize ?? DEFAULT_TERMINAL_FONT_SIZE;
   const fontSizeRef = useRef(fontSize);
   fontSizeRef.current = fontSize;
-  const mac = (api.platform ?? (navigator.platform.startsWith("Mac") ? "darwin" : "")) === "darwin";
+  const mac = isMac();
   /*
    * xterm keeps one link provider for a pane's life, so it reads the current
    * conversation through a ref: switching to another thread in the same folder
@@ -170,7 +169,6 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
     });
     return { id: handle.id, number: 0, label: "", terminal, fit };
     // Everything else it reads is a ref; `mac` follows a platform that never changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, cwd]);
 
   const visibleRef = useRef(visible);
@@ -298,14 +296,6 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
       return true;
     });
   }, [visible, deliver]);
-
-  useEffect(() => {
-    if (!visible) return;
-    const frame = requestAnimationFrame(() => {
-      try { panesRef.current.find((pane) => pane.id === activeId)?.fit.fit(); } catch { /* Layout may still be hidden. */ }
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [visible, activeId]);
 
   useEffect(() => {
     const offData = api.on("terminalData", (payload) => {
@@ -551,7 +541,7 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
     const index = panesRef.current.findIndex((item) => item.id === paneId);
     const pane = panesRef.current[index];
     if (!pane) return;
-    const folder = projectFolderName(cwd) ?? "the project";
+    const folder = folderBasename(cwd) ?? "the project";
     const label = panesRef.current.length > 1 ? `${folder} (${pane.label})` : folder;
     const snippet = terminalSnippet(pane.terminal.getSelection(), label);
     if (!snippet) return;
@@ -829,7 +819,7 @@ export function terminalTheme(): Record<string, string> {
 }
 
 /** The code font, which Appearance's custom code font also sets. */
-function terminalFont(): string {
+export function terminalFont(): string {
   return getComputedStyle(document.documentElement).getPropertyValue("--mono").trim()
     || "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 }

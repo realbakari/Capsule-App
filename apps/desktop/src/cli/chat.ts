@@ -7,9 +7,9 @@ import { CommandError, type Client } from "./client.js";
 import { composer, ends, keys, menu, type MenuItem } from "./composer.js";
 import { choices, diffText, finishedPart, layout, lineCount, notice, panel, part, permission, permissionText, question, reply, shortPath, stepText, steps, turnEnd, unseen, userMessage, type Choice, type Layout, type Reading } from "./conversation.js";
 import { Editor } from "./editor.js";
-import { isReady, isWorking, shortId, tilde, type AgentChoice } from "./folder.js";
+import { isWorking, shortId, tilde, type AgentChoice } from "./folder.js";
 import type { Key } from "./keys.js";
-import { flow, FLOW_MS, mark, MARK_MS, markSize } from "./mark.js";
+import { flow, FLOW_MS, mark, MARK_MS, markColumns } from "./mark.js";
 import type { Paint } from "./palette.js";
 import { Picker, Reader, type Item, type Overlay } from "./picker.js";
 import type { Frame, Screen } from "./screen.js";
@@ -63,6 +63,8 @@ const COMMANDS: ReadonlyArray<MenuItem & { busy?: boolean }> = [
 export class Chat {
   private client: Client;
   private session?: Session;
+  /** Made for a first message that has not been sent yet, so trying again does not make another. */
+  private made?: Session;
   private run?: Run;
   private agent: AgentChoice;
   private model?: string;
@@ -157,7 +159,8 @@ export class Chat {
     for (let wait = 500; ; wait = Math.min(wait * 1.5, 5_000)) {
       await new Promise((resolve) => { setTimeout(resolve, wait); });
       try { this.client = await this.options.reconnect(); break; }
-      catch (error) { if (error instanceof CommandError && /again|older/u.test(error.message)) { this.leave(error.message); return; } }
+      // Only a version that no longer matches is worth leaving for. Anything else may pass.
+      catch (error) { if (error instanceof CommandError && /updated|older/u.test(error.message)) { this.leave(error.message); return; } }
     }
     this.offline = false;
     this.listen();
@@ -253,7 +256,11 @@ export class Chat {
 
   private follow(run: Run): void {
     if (this.ended.has(run.id)) return;
-    if (this.run?.id !== run.id) { this.turnSteps = []; this.plan = []; this.stopping = false; this.status = ""; }
+    if (this.run?.id !== run.id) {
+      this.turnSteps = []; this.plan = []; this.status = "";
+      // Pressed while the message was on its way, Stop is meant for this turn.
+      if (!this.sending) this.stopping = false;
+    }
     this.run = run;
     if (isWorking(run.status) && !run.completedAt) {
       if (this.stopping) void this.call(() => this.client.call("stopRun", run.id));
@@ -307,33 +314,38 @@ export class Chat {
   private commitLive(): void { this.commitText(); this.commitSteps(); }
   private get root(): string | undefined { return this.session?.workingDirectory ?? this.start.project.workingDirectory; }
 
-  /** Opens a conversation: its name, its latest messages, then whatever it is doing now. */
-  private async show(session: Session): Promise<void> {
-    const shown = OPENED;
+  /** Lets go of the conversation shown, for another or for none. */
+  private reset(session?: Session): void {
     this.view++;
     this.transcript = new Transcript();
     this.beside = false;
-    // Opened before, its messages are to be shown again.
-    this.seen.clear();
     this.lastBlock = "none";
     this.sending = false;
     this.session = session;
+    this.made = undefined;
     this.run = undefined;
     this.asks = [];
     this.group = [];
     this.turnSteps = [];
     this.plan = [];
     this.live = this.shown = this.status = "";
+  }
+
+  /** Opens a conversation: its name, its latest messages, then whatever it is doing now. */
+  private async show(session: Session): Promise<void> {
+    this.reset(session);
+    // Opened before, its messages are to be shown again.
+    this.seen.clear();
     this.agent = this.start.agents.find((agent) => agent.id === (session.harnessId ?? session.agentId)) ?? this.agent;
     this.model = session.modelOverride;
     this.turnMode = session.turnMode ?? "act";
     const [messages, runs] = await Promise.all([this.client.call<ChatMessage[]>("listMessages", session.id), this.client.call<Run[]>("listRuns", session.id)]);
     this.history = messages.filter((message) => message.role === "user").map((message) => message.content);
     const last = [...runs].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1);
-    const earlier = messages.length - shown;
+    const earlier = messages.length - OPENED;
     if (earlier > 0) this.say(`${earlier} earlier ${earlier === 1 ? "message is" : "messages are"} in the Capsule app: /app`);
     for (const message of messages.slice(0, Math.max(0, earlier))) this.seen.add(message.id);
-    for (const message of messages.slice(-shown)) this.message(message);
+    for (const message of messages.slice(-OPENED)) this.message(message);
     if (last && isWorking(last.status)) {
       const events = await this.client.call<RunEvent[]>("listRunEvents", last.id);
       this.follow(last);
@@ -653,7 +665,8 @@ export class Chat {
     let { session } = this;
     const sent = await this.call(async () => {
       if (!session) {
-        session = await this.client.call<Session>("createSession", { projectId: this.start.project.id, agentId: this.agent.id, title: "New conversation", ...(this.worktree ? { workspaceMode: "worktree" } : {}) });
+        session = this.made ?? await this.client.call<Session>("createSession", { projectId: this.start.project.id, agentId: this.agent.id, title: "New conversation", ...(this.worktree ? { workspaceMode: "worktree" } : {}) });
+        if (here === this.view) this.made = session;
         if (this.model) session = await this.client.call<Session>("setSessionModel", session.id, this.model);
         if (this.turnMode === "plan") await this.client.call("setSessionTurnMode", session.id, "plan");
         else this.turnMode = session.turnMode ?? "act";
@@ -718,20 +731,9 @@ export class Chat {
 
   private fresh(): void {
     const working = this.busy;
-    this.view++;
-    this.transcript = new Transcript();
-    this.lastBlock = "none";
-    this.group = [];
-    this.turnSteps = [];
-    this.plan = [];
-    this.session = undefined;
-    this.run = undefined;
+    this.reset();
     this.queue = { queue: [] };
-    this.asks = [];
-    this.live = this.shown = this.status = "";
-    this.sending = false;
     this.home = true;
-    this.beside = false;
     this.recentAt = -1;
     this.title();
     void this.lookAround();
@@ -805,12 +807,13 @@ export class Chat {
   }
 
   private async chooseAgent(): Promise<void> {
-    const items = [...this.start.agents].sort((a, b) => Number(isReady(b)) - Number(isReady(a)))
-      .map((agent): Item<AgentChoice> => ({ value: agent, label: agent.name, disabled: !isReady(agent), note: agent.why && !agent.ready ? agent.why : "", search: agent.id }));
+    const items = [...this.start.agents].sort((a, b) => Number(b.ready) - Number(a.ready))
+      .map((agent): Item<AgentChoice> => ({ value: agent, label: agent.name, disabled: !agent.ready, note: agent.why && !agent.ready ? agent.why : "", search: agent.id }));
     const agent = await this.pick("Choose an agent", items, "No agents yet. Add one in the Capsule app.", this.agent);
     if (agent && agent.id !== this.agent.id) {
       if (this.session) this.fresh();
       this.agent = agent;
+      this.made = undefined;
       this.model = undefined;
     }
     this.draw();
@@ -897,9 +900,6 @@ export class Chat {
     this.screen.title(`${this.asks.length ? "● " : this.busy ? "⠿ " : ""}${name.slice(0, 80)}`);
   }
 
-  /** Back from the shell, with the terminal given to someone else in between. */
-  returned(): void { this.screen.redraw(); this.draw(); }
-
   draw(): void {
     if (this.drawing) return;
     this.drawing = true;
@@ -916,8 +916,8 @@ export class Chat {
     if (moving) this.timer = setTimeout(() => this.now(), this.home ? 33 : this.options.still ? 1_000 : FLOW_MS);
   }
 
-  /** The window's size changed: everything is laid out again for the new one. */
-  resized(): void { this.screen.redraw(); this.draw(); }
+  /** Everything is laid out again: the window has a new size, or the terminal was given to someone else in between. */
+  redraw(): void { this.screen.redraw(); this.draw(); }
 
   private writing(at: Layout, tight = false): Frame {
     return composer(this.editor, {
@@ -955,7 +955,7 @@ export class Chat {
     const foot = [...written.lines, this.below(at), ...(rows >= 24 ? [""] : [])];
     const box = Math.max(0, rows - foot.length);
     const kind = rows >= 30 && columns >= 40 ? "large" as const : rows >= 20 && columns >= 30 ? "small" as const : undefined;
-    const drawn = kind ? mark(kind, paint, elapsed).map((line) => " ".repeat(Math.floor((columns - markSize(kind).columns) / 2)) + line) : [];
+    const drawn = kind ? mark(kind, paint, elapsed).map((line) => " ".repeat(Math.floor((columns - markColumns(kind)) / 2)) + line) : [];
     // The heading, the list's own title and the space around them and the mark.
     const listed = this.recent.slice(0, Math.max(0, box - drawn.length - 8));
     this.listed = listed.length;

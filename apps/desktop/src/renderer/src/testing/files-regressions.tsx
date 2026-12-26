@@ -2,9 +2,9 @@ import { createRoot } from "react-dom/client";
 import type { FileEntry } from "@capsule/shared";
 import { Inspector } from "../features/shell/Inspector";
 import { FILES_FIND_EVENT } from "../lib/browser-find";
-import { until } from "./control-harness";
+import { fileReference } from "../lib/terminal-links";
+import { assert, fill, until } from "./control-harness";
 
-function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
 function click(selector: string) {
   const target = document.querySelector<HTMLButtonElement>(selector);
   assert(target, `Missing Files control: ${selector}`);
@@ -12,11 +12,6 @@ function click(selector: string) {
 }
 const entry = (name: string): FileEntry => ({ name, path: name, type: "file" });
 const preview = (name: string) => ({ path: name, kind: "text" as const, contents: `Contents of ${name}`, revision: "fixture", size: 20, truncated: false });
-
-function fill(input: HTMLInputElement, value: string) {
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
-  input.dispatchEvent(new Event("input", { bubbles: true }));
-}
 const row = (path: string) => document.querySelector<HTMLButtonElement>(`.panel-tree-item[data-path="${path}"]`);
 const press = (target: Element, key: string) => target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
 const folder = (name: string, path = name, ignored?: true): FileEntry => ({ name, path, type: "directory", ...(ignored ? { ignored } : {}) });
@@ -154,7 +149,7 @@ async function runLineRevealRegressions(host: HTMLElement, fixture: Record<strin
 
 /** A relative link from an agent that worked in a subfolder opens the one file it can mean, and otherwise says what was looked for. */
 async function runElsewhereRegressions(host: HTMLElement, fixture: Record<string, unknown>, remount: () => ReturnType<typeof createRoot>) {
-  const real = ["web/src/app.ts", "web/src/page.ts", "site/src/page.ts", "web/other-src/app.ts"];
+  const real = ["log:12", "web/src/app.ts", "web/src/page.ts", "site/src/page.ts", "web/other-src/app.ts"];
   const read: string[] = [];
   host.style.width = "800px";
   const request = (path: string) => ({ path, projectId: "files-fixture", sessionId: "files-thread" });
@@ -177,6 +172,10 @@ async function runElsewhereRegressions(host: HTMLElement, fixture: Record<string
   const search = () => document.querySelector<HTMLInputElement>(".panel-tree-search")!.value;
 
   const ask = (path: string) => { read.length = 0; window.testWorkspace.requestedFile = request(path); root.render(<Inspector />); };
+  ask(fileReference({ kind: "file", root: "/fixture/main", path: "log:12" }));
+  await until(() => read.length > 0 && document.querySelector(".code-line"));
+  assert(read.join() === "log:12" && !document.querySelector(".code-line[data-target]"), `A file named log:12 opened ${read.join()}`);
+
   ask("src/page.ts");
   await until(() => said().includes("ENOENT: no such file. Several files here end in src/page.ts. Choose one in the file search."));
   assert(read.join() === "src/page.ts", "A link two files could mean opened one of them");
@@ -360,16 +359,6 @@ export async function runFilesRegressions(host: HTMLElement, base: Record<string
     completePreview(preview("slow.ts"));
     await new Promise((resolve) => setTimeout(resolve, 20));
     assert(opened === beforeClose, "Late preview reopened a closed panel");
-
-    root.unmount(); root = createRoot(host);
-    window.testWorkspace = fresh("late");
-    root.render(<Inspector />);
-    await until(() => document.querySelector('.panel-tree-item[title="slow.ts"]'));
-    click('.panel-tree-item[title="slow.ts"]');
-    root.unmount(); root = createRoot(host);
-    completePreview(preview("slow.ts"));
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    assert(opened === beforeClose, "Late preview reopened an unmounted inspector");
 
     // Maximize must use actual geometry rather than the saved narrow width.
     window.testWorkspace = fresh("maximize");

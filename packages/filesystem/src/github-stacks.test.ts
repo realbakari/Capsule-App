@@ -1,23 +1,21 @@
 import { describe, expect, it } from "vitest";
 import {
   enrichPullRequestsWithStacks,
-  expectedHeadsFromLayers,
   githubRepoFromPullRequestUrl,
   githubRepoFromRemote,
   headsMatch,
   isTopStackLayer,
-  mergeLayersThrough,
   mergePullRequestStack,
   mergeStackArgs,
   mergeStackPollArgs,
   parsePullRequestStacksJson,
   parseStackMembershipsJson,
+  rebasePullRequestStack,
   sameGithubRepo,
-  stackLayerLabel,
   stackMembershipQuery,
 } from "./github-stacks.js";
 import type { ReadCommand } from "./github-read.js";
-import type { GitPullRequestStack } from "@capsule/shared";
+import { mergeLayersThrough, type GitPullRequestStack } from "@capsule/shared";
 
 const stack: GitPullRequestStack = {
   number: 9,
@@ -109,14 +107,11 @@ describe("GitHub stack actions", () => {
     }, 2)).toBeUndefined();
     expect(isTopStackLayer(stack, 3)).toBe(true);
     expect(isTopStackLayer(stack, 1)).toBe(false);
-    expect(stackLayerLabel({ number: 9, size: 16, position: 3, base: "main" })).toBe("3/16");
   });
 
   it("requires the shown head revisions before merging", () => {
     const open = stack.layers.filter((layer) => layer.number === 1);
-    const heads = expectedHeadsFromLayers(open);
-    expect(heads).toEqual([{ number: 1, headSha: "a".repeat(40) }]);
-    expect(headsMatch(heads!, open)).toBe(true);
+    expect(headsMatch([{ number: 1, headSha: "a".repeat(40) }], open)).toBe(true);
     expect(headsMatch([{ number: 1, headSha: "d".repeat(40) }], open)).toBe(false);
   });
 
@@ -152,6 +147,33 @@ describe("GitHub stack actions", () => {
     }];
     const run: ReadCommand = async () => ({ ok: false, stdout: "", stderr: "HTTP 502" });
     expect(await enrichPullRequestsWithStacks("/repo", items, run)).toEqual(items);
+  });
+
+  it("says what a stopped rebase already changed on GitHub, and nothing it did not", async () => {
+    const heads = ["a", "b", "c"].map((letter, index) => ({ number: index + 7, headSha: letter.repeat(40) }));
+    const payload = { number: 3, base: { ref: "main" }, pull_requests: heads.map((head) => ({ number: head.number, title: "Layer", draft: false, head: { ref: `feat/${head.number}`, sha: head.headSha }, state: "open" })) };
+    /** `behind` is each layer's distance from its base; a layer not named cannot be read. `refused` is the update GitHub turns down. */
+    const rebase = (behind: Record<number, number>, refused?: number) => rebasePullRequestStack("/repo", { number: 9, url: "https://github.com/acme/web/pull/9", stackNumber: 3, heads }, async (command, args) => {
+      const ok = (value: unknown) => ({ ok: true, stdout: typeof value === "string" ? value : JSON.stringify(value), stderr: "" });
+      const failed = { ok: false, stdout: "", stderr: "HTTP 502" };
+      if (command === "git") return ok("origin https://github.com/acme/web.git (fetch)\n");
+      const query = args.find((arg) => arg.startsWith("query=")) ?? "";
+      if (query.includes("updatePullRequestBranch")) return args.includes(`id=PR_${refused}`) ? failed : ok({ data: {} });
+      if (query.includes("behindBy")) {
+        const number = Number(args.find((arg) => arg.startsWith("number="))!.slice(7));
+        const head = heads.find((item) => item.number === number)!;
+        return number in behind ? ok({ data: { repository: { pullRequest: { id: `PR_${number}`, headRefOid: head.headSha, baseRef: { compare: { behindBy: behind[number] } } } } } }) : failed;
+      }
+      if (args.some((arg) => arg.includes("stacks"))) return ok(payload);
+      return ok({ data: { repository: Object.fromEntries(heads.map((head) => [`pr${head.number}`, { maintainerCanModify: true }])) } });
+    });
+    const unread = await rebase({});
+    expect(unread.ok).toBe(false);
+    expect(await rebase({ 7: 0 })).toEqual(unread);
+    expect(await rebase({ 7: 1 }, 7)).toEqual({ ok: false, detail: "Stack rebase stopped at PR #7. No other branch was updated. Resolve that layer before retrying." });
+    expect(await rebase({ 7: 0, 8: 1, 9: 1 }, 9)).toEqual({ ok: false, detail: "Stack rebase stopped at PR #9 after updating 1 layer. Earlier updates remain on GitHub; resolve that layer before retrying." });
+    expect((await rebase({ 7: 1, 8: 1 })).detail).toBe("Stack rebase stopped at PR #9 after updating 2 layers. Earlier updates remain on GitHub.");
+    expect(await rebase({ 7: 0, 8: 1, 9: 1 })).toMatchObject({ ok: true });
   });
 
   it("targets the selected upstream explicitly even when the first remote is a fork", async () => {

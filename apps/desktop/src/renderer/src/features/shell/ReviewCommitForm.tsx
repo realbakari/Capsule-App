@@ -1,5 +1,5 @@
 import { keysText } from "../../lib/keybindings";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { GitChange, GitCommitScope } from "@capsule/shared";
 import { formatUserError } from "../../lib/errors";
 import { commitMessageUsed, onCommitRequest, setCommitMessage, takeCommitRequest, useCommitMessage } from "../../lib/commit-draft";
@@ -22,7 +22,7 @@ export function ReviewCommitForm({ files, folder, onCommit, failure, operation, 
   files: readonly GitChange[];
   onCommit: (message: string, scope: GitCommitScope) => Promise<boolean>;
   /** Whose message this is. */
-  folder?: string;
+  folder: string;
   /** Why the last git action failed, read after this form's own commit fails. */
   failure?: () => string | undefined;
   /** Git is part-way through something here, which has to end before a commit. */
@@ -32,10 +32,8 @@ export function ReviewCommitForm({ files, folder, onCommit, failure, operation, 
 }) {
   const { git } = useWorkspace();
   const actions = useGitActions();
-  const own = useId();
-  const draft = folder ?? own;
-  const message = useCommitMessage(draft);
-  const setMessage = (value: string) => setCommitMessage(draft, value);
+  const message = useCommitMessage(folder);
+  const setMessage = (value: string) => setCommitMessage(folder, value);
   const [excluded, setExcluded] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState<"commit" | "push">();
   const [error, setError] = useState<string>();
@@ -45,7 +43,7 @@ export function ReviewCommitForm({ files, folder, onCommit, failure, operation, 
   const plan = commitPlan(files);
   const chosen = plan.kind === "choose" ? files.map((file) => file.path).filter((path) => !excluded.has(path)) : [];
   const scope: GitCommitScope | undefined = plan.kind === "staged" ? { staged: true } : chosen.length ? { paths: chosen } : undefined;
-  const writer = useCommitWriter(draft, scope);
+  const writer = useCommitWriter(folder, scope);
   const reason = plan.kind === "conflicts" ? conflictsReason(plan.count) : !scope ? "Choose at least one file to commit." : !message.trim() ? "Write a commit message first." : undefined;
   const label = plan.kind === "staged" ? `Commit ${plan.count} staged` : plan.kind !== "choose" ? "Commit"
     : chosen.length === files.length ? `Commit all ${files.length}` : `Commit ${chosen.length} of ${files.length}`;
@@ -103,7 +101,7 @@ export function ReviewCommitForm({ files, folder, onCommit, failure, operation, 
     if (!scope || !message.trim() || writer.busy) return;
     void run("commit", async () => {
       if (!await onCommit(message.trim(), scope)) return false;
-      commitMessageUsed(draft, message);
+      commitMessageUsed(folder, message);
       return true;
     }, () => false);
   }
@@ -113,7 +111,7 @@ export function ReviewCommitForm({ files, folder, onCommit, failure, operation, 
     let committed = false;
     void actions.commitAndPush(message.trim(), scope, (work) => run("push", work, () => committed), () => {
       committed = true;
-      commitMessageUsed(draft, message);
+      commitMessageUsed(folder, message);
     });
   }
 

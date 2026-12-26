@@ -1,9 +1,6 @@
 import { NOTE_TEXT_LIMIT, TEAM_MESSAGE_LIMIT } from "@capsule/shared";
-import { startLocalMcpServer, toolSchema, type LocalMcpServer, type LocalToolResult } from "./local-mcp";
-import type { TaskTarget } from "./tasks-mcp";
-
-type Call = (threadId: string, name: string, args: Record<string, unknown>) => Promise<LocalToolResult>;
-type Admit = (operation: () => Promise<Record<string, unknown> | undefined>) => Promise<Record<string, unknown> | undefined>;
+import { toolSchema } from "./local-mcp";
+import { startThreadMcpServer } from "./tasks-mcp";
 
 /** `capsule-notes`: what this project's agents should know, shared by all of them. Offered to every conversation. */
 export const NOTE_TOOLS = [
@@ -38,8 +35,5 @@ export const TEAM_TOOLS = [
   },
 ] as const;
 
-const start = (name: string, tools: typeof NOTE_TOOLS | typeof TEAM_TOOLS, call: Call, admit?: Admit): Promise<LocalMcpServer<TaskTarget>> =>
-  startLocalMcpServer<TaskTarget>({ name, version: "1", tools, call: (target, tool, args) => call(target.threadId, tool, args), ...(admit ? { admit } : {}) });
-
-export const startNotesMcpServer = (call: Call, admit?: Admit) => start("capsule-notes", NOTE_TOOLS, call, admit);
-export const startTeamMcpServer = (call: Call, admit?: Admit) => start("capsule-team", TEAM_TOOLS, call, admit);
+export const startNotesMcpServer = startThreadMcpServer("capsule-notes", NOTE_TOOLS);
+export const startTeamMcpServer = startThreadMcpServer("capsule-team", TEAM_TOOLS);

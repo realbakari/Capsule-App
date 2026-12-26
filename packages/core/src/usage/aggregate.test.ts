@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { dayKey, projectOfFolders, sinceDaysAgo, summarise } from "./aggregate.js";
+import { dayKey } from "@capsule/shared";
+import { projectOfFolders, sinceDaysAgo, summarise } from "./aggregate.js";
 import { EMPTY_TOTALS, type UsageRecord } from "./transcripts.js";
 
 const at = (iso: string) => Date.parse(iso);

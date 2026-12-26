@@ -74,7 +74,6 @@
   gap: 0.25rem 0.6rem;
   margin: 0.75rem 0 0.4rem;
 }
-.review-diff-bar h4:not(.sr-only) { margin: 0; }
 .review-diff-stat { color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .review-diff-add { color: var(--green); }
 .review-diff-del { color: var(--red); }

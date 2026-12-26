@@ -1,53 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { lstatSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import path from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_CAPSULE_SETTINGS, EXTENDED_SCHEMA, type ExtendedConfigKey } from "@capsule/shared";
-import { ConfigService, SAFE_MODE_WRITE_ERROR } from "./service.js";
-import { createTrustStore } from "./trust.js";
+import { SAFE_MODE_WRITE_ERROR } from "./service.js";
 import { hasTrustGate } from "./project-policy.js";
-
-const cleanups: Array<() => void> = [];
-afterEach(() => {
-  for (const cleanup of cleanups.splice(0)) cleanup();
-});
-
-function fixture(options: { safeMode?: boolean; watch?: boolean } = {}) {
-  const home = mkdtempSync(path.join(tmpdir(), "capsule-config-"));
-  const userDir = path.join(home, ".capsule");
-  const project = path.join(home, "project");
-  mkdirSync(project, { recursive: true });
-  let trusted: string | undefined;
-  const trust = createTrustStore({ read: () => trusted, write: (value) => { trusted = value; } });
-  const open = () => {
-    const service = new ConfigService({
-      userDir,
-      lastGoodDir: path.join(home, "last-good"),
-      trust,
-      safeMode: options.safeMode,
-      watch: options.watch ? { debounceMs: 40, pollMs: 25 } : false,
-    });
-    service.load();
-    cleanups.push(() => service.close());
-    return service;
-  };
-  cleanups.push(() => rmSync(home, { recursive: true, force: true }));
-  const write = (file: string, text: string) => {
-    mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, text);
-  };
-  return {
-    home,
-    userDir,
-    project,
-    open,
-    write,
-    userFile: path.join(userDir, "settings.json"),
-    projectFile: path.join(project, ".capsule", "settings.json"),
-    localFile: path.join(project, ".capsule", "settings.local.json"),
-  };
-}
+import { configFixture as fixture } from "./test-fixture.js";
 
 describe("settings files", () => {
   it("keeps comments and formatting when Capsule writes a value", () => {
@@ -279,6 +237,19 @@ describe("settings files", () => {
     const exclude = readFileSync(path.join(project, ".git", "info", "exclude"), "utf8");
     expect(exclude.split("\n").filter((line) => line === ".capsule/settings.local.json")).toHaveLength(1);
     expect(execFileSync("git", ["status", "--porcelain", "--untracked-files=all"], { cwd: project, encoding: "utf8" })).toBe("");
+  });
+
+  it("keeps the personal file out of Git in a folder whose name Git would read as a pattern", () => {
+    const { home, open } = fixture();
+    execFileSync("git", ["init", "-q"], { cwd: home });
+    const service = open();
+    const web = path.join(home, "apps", "[web]");
+    mkdirSync(web, { recursive: true });
+    service.setValue({ key: "diffLayout", value: "unified", scope: "local", root: web });
+    service.setValue({ key: "outputDetail", value: "verbose", scope: "local", root: web });
+    expect(execFileSync("git", ["status", "--porcelain", "--untracked-files=all", "--", "apps"], { cwd: home, encoding: "utf8" })).toBe("");
+    const exclude = readFileSync(path.join(home, ".git", "info", "exclude"), "utf8");
+    expect(exclude.split("\n").filter((line) => line.includes("settings.local.json"))).toHaveLength(1);
   });
 
   it("reads nothing and refuses every write in safe mode", () => {

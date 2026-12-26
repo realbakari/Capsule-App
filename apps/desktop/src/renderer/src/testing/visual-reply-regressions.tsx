@@ -1,11 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { MarkdownBody } from "../features/conversation/MarkdownBody";
-import { until } from "./control-harness";
-
-function assert(value: unknown, message: string): asserts value {
-  if (!value) throw new Error(message);
-}
-
+import { assert, until } from "./control-harness";
 
 const fence = (info: string, body: string) => `\`\`\`${info}\n${body}\n\`\`\``;
 const bars = { type: "bar", title: "Tests by day", x: { values: ["Mon", "Tue", "Wed"] }, series: [{ name: "Passed", values: [4, 6, null] }, { name: "Failed", values: [1, 0, 2] }] };

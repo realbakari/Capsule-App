@@ -7,6 +7,7 @@ import {
   emptyPluginContents,
   EXTENDED_SCHEMA,
   HOOK_EVENTS,
+  isRecord,
   mcpTransport,
   parseCommandFile,
   parsePluginManifest,
@@ -35,7 +36,6 @@ import { listResourceFolder, type ResourceFile } from "./resources.js";
 import { pruneToSchema, type SchemaIssue } from "./schema-check.js";
 import type { ThemeEntry } from "./themes.js";
 
-/** One plugin folder read: its manifest, what it adds, and its contributions as settings values. */
 /** Fill a plugin command file's variables the way the reading did; secrets are left out of prompt text. */
 export function pluginTextFiller(reading: PluginReading, variables: Omit<PluginVariables, "root">): ((text: string) => string) | undefined {
   const name = reading.manifest?.name;
@@ -44,6 +44,7 @@ export function pluginTextFiller(reading: PluginReading, variables: Omit<PluginV
   return (text) => substitutePluginVariables(text, name, all, "text").text;
 }
 
+/** One plugin folder read: its manifest, what it adds, and its contributions as settings values. */
 export interface PluginReading {
   root: string;
   manifestPath: string;
@@ -225,10 +226,6 @@ export function readPluginFolder(rootDir: string, options: ReadPluginOptions = {
   }
 
   return { root, manifestPath, manifest, problems, contents, folders, values, themes };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function mapValues(map: Record<string, string>, fn: (value: string) => string): Record<string, string> {

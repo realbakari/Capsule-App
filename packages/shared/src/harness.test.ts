@@ -67,6 +67,5 @@ describe("Gemini Flash", () => {
 
   it("is locked to Google, like the harness it wraps", () => {
     expect(gemini?.providerLocked).toBe(true);
-    expect(gemini?.underlyingCli).toBe("gemini");
   });
 });

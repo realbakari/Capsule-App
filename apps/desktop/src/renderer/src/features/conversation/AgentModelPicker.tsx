@@ -8,6 +8,7 @@ import { useAnchoredPopover } from "../../lib/anchored-popover";
 import { agentReadinessReason } from "../../lib/harness-preflight";
 import { isMac, keysText } from "../../lib/keybindings";
 import { matchesEveryWord, railAgents, shownModels } from "../../lib/model-picker";
+import { needsSignIn } from "./sign-in-failure";
 
 /* ⌘1 to ⌘9 pick the first visible models while the picker is open. */
 const JUMP_KEYS = 9;
@@ -57,7 +58,7 @@ export function AgentModelPicker(props: {
   const agent = agents.find((item) => item.id === props.agentId) ?? props.agents.find((item) => item.id === props.agentId);
   const harness = props.harnesses.find((item) => item.id === props.agentId);
   /* A model list that failed for want of a login is a dead end without the way to sign in. */
-  const needsSignIn = harness?.readiness === "needs_login" || /auth|sign.?in|log.?in/i.test(props.error ?? "");
+  const signedOut = harness?.readiness === "needs_login" || needsSignIn(props.error ?? "");
   const rail = railAgents<Agent | HarnessStatus>(agents, props.agentId, props.recentAgents);
   const knownModel = props.models?.availableModels.find((item) => item.modelId === props.currentModel);
   const modelName = knownModel?.name ?? (props.currentModel || agent?.name);
@@ -205,12 +206,12 @@ export function AgentModelPicker(props: {
           {models.some((model) => model.isLegacy) && !needle && <button type="button" className="agent-model-more" aria-expanded={showLegacy} onClick={() => setShowLegacy((value) => !value)}>{showLegacy ? "Show less" : "Show more"}</button>}
           </>}
           </div>
-          {!choosingHarness && ((needsSignIn && !filtered.length) || (props.error && props.onRetry) || (!models.length && harness?.readiness === "missing_cli" && props.onManage)) ? <div className="agent-model-footnote">
+          {!choosingHarness && ((signedOut && !filtered.length) || (props.error && props.onRetry) || (!models.length && harness?.readiness === "missing_cli" && props.onManage)) ? <div className="agent-model-footnote">
             {/* The list already says the agent is signed out; the foot adds only the agent's own login command. */}
-            {!filtered.length && needsSignIn && harness?.loginHint ? <p>{harness.loginHint}</p> : null}
+            {!filtered.length && signedOut && harness?.loginHint ? <p>{harness.loginHint}</p> : null}
             <div className="agent-model-actions">
               {props.error && props.onRetry ? <button type="button" className="chip" onClick={props.onRetry}>Retry</button> : null}
-              {props.error && needsSignIn && props.onManage ? <button type="button" className="chip" onClick={() => { close(); props.onManage?.(); }}>Open Agents</button> : null}
+              {props.error && signedOut && props.onManage ? <button type="button" className="chip" onClick={() => { close(); props.onManage?.(); }}>Open Agents</button> : null}
               {!models.length && harness?.readiness === "missing_cli" && props.onManage ? <button type="button" className="chip" onClick={() => { close(); props.onManage?.(); }}>Set up harness</button> : null}
             </div>
           </div> : null}
@@ -227,7 +228,7 @@ export function AgentModelPicker(props: {
           const chosen = props.modeModels?.[mode] === props.currentModel;
           return <button type="button" key={mode} className="chip" aria-pressed={chosen}
             title={chosen ? `Used for ${MODE_LABELS[mode]} mode. Click to stop.` : `Switch to this model in ${MODE_LABELS[mode]} mode`}
-            onClick={() => props.onModeModel?.(mode, props.currentModel!)}>{MODE_LABELS[mode]}</button>;
+            onClick={() => props.onModeModel?.(mode, props.currentModel)}>{MODE_LABELS[mode]}</button>;
         })}
       </div> : null}
     </div>, document.body)}

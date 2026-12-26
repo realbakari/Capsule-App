@@ -1,3 +1,5 @@
+import type { MonitoredProcess } from "@capsule/shared";
+
 /**
  * Presentation helpers for the process table in Diagnostics.
  *
@@ -8,23 +10,7 @@
  * so they are absent rather than estimated.
  */
 
-export interface ProcessMetric {
-  pid: number;
-  /** Electron's process type: "Browser", "Tab", "GPU", "Utility"… */
-  type?: string;
-  /** Percent of one core, as Electron reports it. */
-  cpuPercent: number;
-  /** Resident set, in bytes. */
-  memoryBytes: number;
-  /** Milliseconds since the process started, when known. */
-  uptimeMs?: number;
-  name?: string;
-  /**
-   * When an agent process started. A pid is not an identity on its own — the
-   * OS reuses them — so a row is keyed on both.
-   */
-  startTimeMs?: number;
-}
+export type ProcessMetric = Omit<MonitoredProcess, "name"> & { name?: string };
 
 /**
  * Electron's type names are internal ("Browser" is the main process, "Tab" is
@@ -33,10 +19,6 @@ export interface ProcessMetric {
 const TYPE_LABELS: Record<string, string> = {
   Browser: "Main",
   Tab: "Renderer",
-  GPU: "GPU",
-  Utility: "Utility",
-  Zygote: "Zygote",
-  "Sandbox helper": "Sandbox helper",
   "Pepper Plugin": "Plugin",
 };
 
@@ -116,29 +98,6 @@ export function hostConcern(state: HostState): "none" | "notice" | "warn" {
   return "none";
 }
 
-export function idleLabel(state: HostState): string {
-  if (state.idleState === "locked") return "Locked";
-  if (state.idleState === "unknown") return "Unknown";
-  if (state.idleState === "idle") return `Idle · ${formatUptime(state.idleSeconds * 1000)}`;
-  return "Active";
-}
-
-export interface ResourceSample {
-  sampledAt: number;
-  app: ProcessMetric[];
-  agents: ProcessMetric[];
-  inaccessibleCount: number;
-}
-
-export interface ResourceHistoryPoint {
-  sampledAt: number;
-  appCpuPercent: number;
-  appMemoryBytes: number;
-  agentCpuPercent: number;
-  agentMemoryBytes: number;
-  agentCount: number;
-}
-
 /**
  * A CPU total in percent-of-one-core can exceed 100 on any machine with more
  * than one, which reads as a bug unless the scale is named. This says how much
@@ -149,10 +108,7 @@ export function coreShare(percent: number, cores: number): string {
   return `${Math.min(100, Math.round((percent / cores) * 100) / 100)}% of ${cores} cores`;
 }
 
-/**
- * Points to draw, oldest first, padded to a fixed count so a short history
- * does not stretch across the whole chart as if it covered the window.
- */
+/** Points to draw, oldest first. */
 export function sparklinePath(
   values: readonly number[],
   width: number,

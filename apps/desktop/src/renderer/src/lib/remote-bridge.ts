@@ -26,11 +26,13 @@ const PROBE_MS = 3_000;
 /** Longer than any answer should take. Past it, the page stops waiting; the computer may still finish. */
 const CALL_MS = 120_000;
 
+function readToken(hash: string, prefix: string): string | undefined {
+  return hash.startsWith(prefix) ? hash.slice(prefix.length).trim() || undefined : undefined;
+}
+
 /** The one-time token from a pairing link, if this page was opened with one. */
 export function readPairingToken(hash: string): string | undefined {
-  if (!hash.startsWith(PAIR_PREFIX)) return undefined;
-  const token = hash.slice(PAIR_PREFIX.length).trim();
-  return token || undefined;
+  return readToken(hash, PAIR_PREFIX);
 }
 
 /** The computer did not answer, so the link may still be good. Carries it for another try. */
@@ -76,9 +78,7 @@ const SHARE_PREFIX = "#share=";
  * reads the thread until the link is revoked or expires.
  */
 export function readShareToken(hash: string): string | undefined {
-  if (!hash.startsWith(SHARE_PREFIX)) return undefined;
-  const token = hash.slice(SHARE_PREFIX.length).trim();
-  return token || undefined;
+  return readToken(hash, SHARE_PREFIX);
 }
 
 /** Whether this page is a paired browser rather than the desktop window. */
@@ -89,15 +89,12 @@ export async function resolveRemoteToken(): Promise<string | undefined> {
     // never reached the computer is kept in memory for another try.
     history.replaceState(null, "", window.location.pathname);
     const token = await exchangePairing(pairing);
-    if (token) {
-      try {
-        sessionStorage.setItem(TOKEN_KEY, token);
-      } catch {
-        // Session-only storage is a convenience; the socket still works.
-      }
-      return token;
+    try {
+      sessionStorage.setItem(TOKEN_KEY, token);
+    } catch {
+      // Session-only storage is a convenience; the socket still works.
     }
-    return undefined;
+    return token;
   }
   try {
     return sessionStorage.getItem(TOKEN_KEY) ?? undefined;
@@ -283,11 +280,9 @@ export function createRemoteBridge(token: string, options: RemoteBridgeOptions =
     // Any answer will do, a refusal included, so it has no one waiting for it.
     sendFrame(connection, JSON.stringify({ id: nextId++, channel: "hostState", args: [] }));
   }
-  if (typeof window.addEventListener === "function") {
-    window.addEventListener("online", wake);
-    window.addEventListener("pageshow", wake);
-    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") wake(); });
-  }
+  window.addEventListener("online", wake);
+  window.addEventListener("pageshow", wake);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") wake(); });
 
   function call(channel: string, args: unknown[]): Promise<unknown> {
     if (authError) return Promise.reject(new Error(authError));

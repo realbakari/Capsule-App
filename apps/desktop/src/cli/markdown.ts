@@ -1,5 +1,5 @@
 import type { Paint } from "./palette.js";
-import { clean, pad, truncate, width, wrap } from "./text.js";
+import { clean, pad, width, wrap } from "./text.js";
 
 /** `code`, **bold**, *italic*, and links with their address, on one line. Anything else is left as written. */
 export function inline(text: string, paint: Paint): string {
@@ -87,5 +87,3 @@ export function markdown(source: string, columns: number, paint: Paint): string[
   while (out.at(-1) === "") out.pop();
   return out;
 }
-
-export const oneLine = (text: string, columns: number): string => truncate(clean(text).replace(/\s+/gu, " ").trim(), columns);

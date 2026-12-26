@@ -240,7 +240,7 @@ export async function runSettingsRegressions(host: HTMLElement) {
   await check("the agent store looks again after being offline", async (scope, render) => {
     const entry = { harnessId: "claude", offer: { version: "2.0.0", kind: "npm", source: { kind: "npm", packageName: "x" } } };
     let online = false;
-    const api = { agentStoreList: async (refresh?: boolean) => [online && refresh ? entry : { ...entry, unavailable: "Check your connection, then refresh." }], doctorHarness: async () => ({}) };
+    const api = { agentStoreList: async (refresh?: boolean) => [online && refresh ? entry : { ...entry, unavailable: "Check your connection, then refresh." }], doctorHarness: async () => ({}), suggestProjects: async () => [] };
     resetAgentStore();
     await render(<FirstRunHost />, { harnesses: [claude], refresh: async () => {}, updateSettings: async () => {}, setAgentId: () => {} }, api);
     const dialog = await until(() => document.querySelector<HTMLElement>(".first-run"), "First run did not open");
@@ -366,7 +366,7 @@ export async function runSettingsRegressions(host: HTMLElement) {
 
   await check("the skill dialog holds the keyboard", async (scope, render) => {
     const skill = { id: "s", name: "Tidy", description: "Tidies", source: "local", status: "installed", content: "# Tidy" };
-    await render(<SkillsDirectory />, { skills: [skill], view: "skills", fetchSkillDetail: async () => "# Tidy", searchSkillCatalog: async () => ({ entries: [], errors: [] }), refresh: async () => {} });
+    await render(<SkillsDirectory />, { skills: [skill], view: "skills", refresh: async () => {} }, { fetchSkillDetail: async () => "# Tidy", searchSkillCatalog: async () => ({ entries: [], errors: [] }) });
     const row = await until(() => scope.querySelector<HTMLButtonElement>("[data-skill-row]"), "No skill row");
     row.focus(); row.click();
     const dialog = await until(() => document.querySelector<HTMLElement>(".skill-inspect-modal"), "The skill did not open");
@@ -459,6 +459,8 @@ export async function runSettingsRegressions(host: HTMLElement) {
     (await until(() => button(dialog, "Add 2 projects"), "No suggestions")).click();
     await until(() => dialog.textContent?.includes("Adding 1 of 2"), "No progress");
     assert(button(dialog, "Set up later")!.disabled, "Set up later can hide a failure");
+    const choices = Array.from(dialog.querySelectorAll<HTMLButtonElement>(".first-run-choice"));
+    assert(choices.length === 2 && choices.every((choice) => choice.disabled), "A folder can be opened or cloned while projects are being added");
     dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); await settle();
     assert(document.querySelector(".first-run"), "Escape closed first run while adding");
     release(); await until(() => dialog.textContent?.includes("Adding 2 of 2"), "Progress stopped"); release();
@@ -477,7 +479,7 @@ export async function runSettingsRegressions(host: HTMLElement) {
   await check("usage never shows one range under another's name", async (scope, render) => {
     localStorage.setItem("capsule.usageWindowDays", "7");
     const usage = (tokens: number) => ({ totals: { input: tokens }, requests: 1, sessions: 1, byDay: [], byProvider: [], byModel: [] });
-    await render(<UsageView />, {}, { usageSummary: async (days: number) => { if (days !== 7) throw new Error("Disk busy"); return usage(7_000_000); } });
+    await render(<UsageView />, {}, { providerUsage: async () => ({ reports: [], truncated: false }), usageSummary: async (days: number) => { if (days !== 7) throw new Error("Disk busy"); return usage(7_000_000); } });
     await until(() => scope.querySelector(".usage-tiles")?.textContent?.includes("7M"), "No figures");
     button(scope, "30 days")!.click();
     await alert(scope, "Disk busy");
@@ -507,7 +509,7 @@ export async function runSettingsRegressions(host: HTMLElement) {
     window.setInterval = ((run: TimerHandler, ms?: number) => every(run, ms === 2000 ? 100 : ms)) as typeof window.setInterval;
     Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
     try {
-      await render(<ProcessMonitor />, {}, { processMetrics: async () => { reads += 1; return { sampledAt: Date.now(), app: [], agents: [], inaccessibleCount: 0 }; }, processHistory: async () => [], hostState: async () => ({ onBattery: false, thermalState: "nominal", idleState: "active", idleSeconds: 0 }) });
+      await render(<ProcessMonitor />, {}, { processMetrics: async () => { reads += 1; return { sampledAt: Date.now(), app: [], agents: [] }; }, processHistory: async () => [], hostState: async () => ({ onBattery: false, thermalState: "nominal", idleState: "active", idleSeconds: 0 }) });
       await until(() => scope.querySelector(".usage-totals"), "No sample");
       assert(!scope.textContent?.includes("Session") && !scope.textContent?.includes("Sampled"), "Session or Sampled still shows");
       hidden = true; document.dispatchEvent(new Event("visibilitychange"));
@@ -523,8 +525,8 @@ export async function runSettingsRegressions(host: HTMLElement) {
     const Capture = () => { toasts = useToasts().toasts; return null; };
     const skill = { id: "s", name: "Tidy", description: "Tidies", source: "local", status: "installed", content: "# Tidy" };
     let confirm: Confirm;
-    await render(<ToastProvider><Capture /><SkillsDirectory /></ToastProvider>, { skills: [skill], view: "skills", fetchSkillDetail: async () => "# Tidy", searchSkillCatalog: async () => ({ entries: [], errors: [] }), refresh: async () => {},
-      setConfirm: (value: Confirm) => { confirm = value; }, uninstallSkill: async () => {} }, { uninstallSkill: async () => {} });
+    await render(<ToastProvider><Capture /><SkillsDirectory /></ToastProvider>, { skills: [skill], view: "skills", refresh: async () => {},
+      setConfirm: (value: Confirm) => { confirm = value; }, uninstallSkill: async () => {} }, { fetchSkillDetail: async () => "# Tidy", searchSkillCatalog: async () => ({ entries: [], errors: [] }), uninstallSkill: async () => {} });
     (await until(() => scope.querySelector<HTMLButtonElement>("[data-skill-row]"), "No skill row")).click();
     const tabs = await until(() => document.querySelector<HTMLElement>('.skill-inspect-modal [role="tablist"]'), "No tabs");
     const all = () => Array.from(tabs.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
