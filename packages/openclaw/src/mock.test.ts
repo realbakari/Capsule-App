@@ -66,6 +66,16 @@ describe("MockAgentRuntime", () => {
     expect(output).not.toContain("src/index.ts");
   });
 
+  it("still answers when the project folder went away during the turn", async () => {
+    const runtime = new MockAgentRuntime();
+    runtime.setWorkspace(path.join(tmpdir(), "capsule-mock-gone"));
+    await runtime.connect();
+    const session = await runtime.createSession({ projectId: "proj_1" });
+    const run = await runtime.sendMessage({ sessionId: session.id, content: "Review this repo." });
+    const completed = await waitFor(runtime, run.id, "lifecycle");
+    expect(String(completed.data?.output)).toContain("empty or unreadable");
+  });
+
   it("keeps a task list during [work], and finishes it", async () => {
     vi.useFakeTimers();
     try {

@@ -31,7 +31,9 @@ const MOCK_PLAN_STEPS = [
   "Run the checks and report what changed",
 ];
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** The pauses make a sample turn read like a real one. Tests shorten them: vitest.config.ts sets the pace. */
+const PACE = Number(process.env.CAPSULE_MOCK_PACE ?? 1);
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms * PACE));
 
 export class MockAgentRuntime implements AgentRuntime {
   readonly kind = "mock" as const;
@@ -385,7 +387,8 @@ export class MockAgentRuntime implements AgentRuntime {
     if (!this.workspace) {
       return "No project folder is open, so Capsule is not reading any files.";
     }
-    const entries = await new FilesystemAdapter(this.workspace).search("", 20);
+    // The folder can be moved or deleted while a turn runs, which must not end the run without an answer.
+    const entries = await new FilesystemAdapter(this.workspace).search("", 20).catch(() => []);
     if (entries.length === 0) {
       return `Project folder: ${this.workspace}\nThe folder is empty or unreadable from Capsule.`;
     }
