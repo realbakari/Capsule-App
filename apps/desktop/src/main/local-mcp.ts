@@ -79,7 +79,7 @@ export async function handleLocalMcpRequest<Target>(options: LocalMcpOptions<Tar
     case "ping": return reply({});
     case "tools/list": return reply({ tools: options.tools });
     case "tools/call": {
-      if (busy.has(target)) return reply(toolPayload({ ok: false, detail: "An operation is already in progress on this device. Wait for it to finish; do not retry side effects blindly." }));
+      if (busy.has(target)) return reply(toolPayload({ ok: false, detail: "An operation is already in progress. Wait for it to finish; do not retry side effects blindly." }));
       busy.add(target);
       try {
         const name = typeof values.name === "string" ? values.name : "";

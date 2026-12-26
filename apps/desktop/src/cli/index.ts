@@ -108,7 +108,7 @@ async function chat(command: Extract<Command, { kind: "chat" }>): Promise<number
     const connected = client;
     const place = await where(connected, command, (folder) => askToAdd(connected, folder, screen, paint, (next) => { press = next; }));
     const conversation = new Chat({ client, project: place.project, folder: place.folder, agents: place.agents, agent: place.agent, note: place.note, model: command.model, worktree: command.worktree, session: place.session, prompt: command.prompt },
-      screen, paint, { still, reconnect: () => reach(profile, { events: true }) });
+      screen, paint, { still, reconnect: () => reach(profile, { events: true, reconnect: true }) });
     stdout.on("resize", () => conversation.redraw());
     const over = conversation.open();
     // Ctrl+Z gives the terminal back to the shell, and fg draws it again.

@@ -28,23 +28,26 @@ const RENDERER_EXEMPT = new Set<string>([
   "uploadAttachment",
 ]);
 
+/** The whole name, since some channels' names begin with another's. */
+const names = (text: string, name: string) => new RegExp(`\\b${name.replace(".", "\\.")}\\b`, "u").test(text);
+
 describe("ipc contract", () => {
   it("exposes every channel to the renderer", () => {
     const missing = Object.keys(IPC_CHANNELS).filter(
-      (name) => !RENDERER_EXEMPT.has(name) && !preload.includes(`IPC_CHANNELS.${name}`),
+      (name) => !RENDERER_EXEMPT.has(name) && !names(preload, `IPC_CHANNELS.${name}`),
     );
     expect(missing).toEqual([]);
   });
 
   it("has a main-process handler for every channel", () => {
-    const missing = Object.keys(IPC_CHANNELS).filter((name) => !main.includes(`IPC_CHANNELS.${name}`));
+    const missing = Object.keys(IPC_CHANNELS).filter((name) => !names(main, `IPC_CHANNELS.${name}`));
     expect(missing).toEqual([]);
   });
 
   it("forwards every event the main process sends", () => {
     // The preload subscribes by key rather than by name, so the guarantee here
     // is the other direction: an event nothing sends is dead weight.
-    const unsent = Object.keys(IPC_EVENTS).filter((name) => !main.includes(`IPC_EVENTS.${name}`));
+    const unsent = Object.keys(IPC_EVENTS).filter((name) => !names(main, `IPC_EVENTS.${name}`));
     expect(unsent).toEqual([]);
   });
 });

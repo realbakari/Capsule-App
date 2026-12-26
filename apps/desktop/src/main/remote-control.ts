@@ -183,7 +183,7 @@ function followUpArgs(args: unknown[], uploads: RemoteUploads | undefined): unkn
       const attachments = uploadedAttachments(op.prompt.attachments, sessionId, uploads);
       if (!op.prompt.content.trim() && !attachments.length) throw new Error("A queued message needs text.");
       const prompt = { content: op.prompt.content, attachments, ...(op.prompt.skillId ? { skillId: op.prompt.skillId } : {}) };
-      return [sessionId, op.type === "add" ? { type: "add", prompt } : { type: "replace", id: op.id, prompt }];
+      return [sessionId, op.type === "add" ? { type: "add", prompt, ...(op.before ? { before: op.before } : {}) } : { type: "replace", id: op.id, prompt }];
     }
     case "remove":
     case "move":

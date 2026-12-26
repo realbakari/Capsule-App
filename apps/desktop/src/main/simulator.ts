@@ -133,11 +133,14 @@ export async function simulatorApps(udid: unknown): Promise<SimulatorApp[]> {
   return apps;
 }
 
+/** User apps, since the foreground one is where the keyboard is, then the system apps a person is likely to be typing into. */
+export const keyboardApps = (apps: readonly SimulatorApp[]): string[] =>
+  [...apps.filter((item) => item.type === "User").map((item) => item.bundleId), "com.apple.Preferences", "com.apple.mobilesafari", "com.apple.MobileSMS", "com.apple.mobilenotes"];
+
 async function typingCandidates(udid: string): Promise<string[]> {
   const cached = appCache.get(udid);
   const apps = cached && Date.now() - cached.at < 60_000 ? cached.apps : await simulatorApps(udid).catch(() => cached?.apps ?? []);
-  // User apps, since the foreground one is where the keyboard is, then the system apps a person is likely to be typing into.
-  return [...apps.filter((item) => item.type === "User").map((item) => item.bundleId), "com.apple.Preferences", "com.apple.mobilesafari", "com.apple.MobileSMS", "com.apple.mobilenotes"].slice(0, 40);
+  return keyboardApps(apps).slice(0, 40);
 }
 
 /** Coalesce: a renderer asking twice while a capture runs gets the same frame. */

@@ -91,8 +91,8 @@ const later = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolv
 /** The installed app around this program, which macOS can open. A development copy has none. */
 export const appBundle = (executable: string) => /^(.*?\/Capsule[^/]*\.app)\//u.exec(executable)?.[1];
 
-/** Connects, opening Capsule in the background first when it is not running. */
-export async function reach(profile: string, options: { events: boolean; onOpening?: () => void }): Promise<Client> {
+/** Connects, opening Capsule in the background first when it is not running. A `reconnect` leaves it closed, since a person may have quit it. */
+export async function reach(profile: string, options: { events: boolean; reconnect?: boolean; onOpening?: () => void }): Promise<Client> {
   const socketPath = path.join(profile, LOCAL_SOCKET_NAME);
   const attempt = () => Client.open(socketPath, options.events).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT" || error.code === "ECONNREFUSED") return undefined;
@@ -106,7 +106,7 @@ export async function reach(profile: string, options: { events: boolean; onOpeni
     for (let tries = 0; tries < 8; tries++) { await later(250); const client = await attempt(); if (client) return client; }
     throw new CommandError(off);
   }
-  const bundle = process.platform === "darwin" ? appBundle(process.execPath) : undefined;
+  const bundle = process.platform === "darwin" && !options.reconnect ? appBundle(process.execPath) : undefined;
   if (!bundle) throw new CommandError("Capsule is not running. Open it, then try again.");
   options.onOpening?.();
   await new Promise<void>((resolve, reject) => execFile("/usr/bin/open", ["-g", "-a", bundle], (error) => error ? reject(new CommandError(`Capsule could not be opened at ${bundle}.`)) : resolve()));

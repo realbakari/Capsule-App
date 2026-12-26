@@ -63,6 +63,8 @@ const COMMANDS: ReadonlyArray<MenuItem & { busy?: boolean }> = [
 export class Chat {
   private client: Client;
   private session?: Session;
+  /** Made for a first message that has not been sent yet, so trying again does not make another. */
+  private made?: Session;
   private run?: Run;
   private agent: AgentChoice;
   private model?: string;
@@ -157,7 +159,8 @@ export class Chat {
     for (let wait = 500; ; wait = Math.min(wait * 1.5, 5_000)) {
       await new Promise((resolve) => { setTimeout(resolve, wait); });
       try { this.client = await this.options.reconnect(); break; }
-      catch (error) { if (error instanceof CommandError && /again|older/u.test(error.message)) { this.leave(error.message); return; } }
+      // Only a version that no longer matches is worth leaving for. Anything else may pass.
+      catch (error) { if (error instanceof CommandError && /updated|older/u.test(error.message)) { this.leave(error.message); return; } }
     }
     this.offline = false;
     this.listen();
@@ -253,7 +256,11 @@ export class Chat {
 
   private follow(run: Run): void {
     if (this.ended.has(run.id)) return;
-    if (this.run?.id !== run.id) { this.turnSteps = []; this.plan = []; this.stopping = false; this.status = ""; }
+    if (this.run?.id !== run.id) {
+      this.turnSteps = []; this.plan = []; this.status = "";
+      // Pressed while the message was on its way, Stop is meant for this turn.
+      if (!this.sending) this.stopping = false;
+    }
     this.run = run;
     if (isWorking(run.status) && !run.completedAt) {
       if (this.stopping) void this.call(() => this.client.call("stopRun", run.id));
@@ -315,6 +322,7 @@ export class Chat {
     this.lastBlock = "none";
     this.sending = false;
     this.session = session;
+    this.made = undefined;
     this.run = undefined;
     this.asks = [];
     this.group = [];
@@ -657,7 +665,8 @@ export class Chat {
     let { session } = this;
     const sent = await this.call(async () => {
       if (!session) {
-        session = await this.client.call<Session>("createSession", { projectId: this.start.project.id, agentId: this.agent.id, title: "New conversation", ...(this.worktree ? { workspaceMode: "worktree" } : {}) });
+        session = this.made ?? await this.client.call<Session>("createSession", { projectId: this.start.project.id, agentId: this.agent.id, title: "New conversation", ...(this.worktree ? { workspaceMode: "worktree" } : {}) });
+        if (here === this.view) this.made = session;
         if (this.model) session = await this.client.call<Session>("setSessionModel", session.id, this.model);
         if (this.turnMode === "plan") await this.client.call("setSessionTurnMode", session.id, "plan");
         else this.turnMode = session.turnMode ?? "act";
@@ -804,6 +813,7 @@ export class Chat {
     if (agent && agent.id !== this.agent.id) {
       if (this.session) this.fresh();
       this.agent = agent;
+      this.made = undefined;
       this.model = undefined;
     }
     this.draw();

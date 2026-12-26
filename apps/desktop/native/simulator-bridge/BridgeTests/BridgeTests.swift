@@ -257,7 +257,7 @@ struct HTTPRequest {
       guard let colon = line.firstIndex(of: ":") else { continue }
       headers[line[..<colon].lowercased()] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
     }
-    let length = Int(headers["content-length"] ?? "0") ?? 0
+    let length = max(0, Int(headers["content-length"] ?? "0") ?? 0)
     let bodyStart = headerEnd.upperBound
     guard data.count - bodyStart >= length else { return nil }
     return HTTPRequest(method: String(request[0]), path: String(request[1]), headers: headers, body: data[bodyStart..<(bodyStart + length)])

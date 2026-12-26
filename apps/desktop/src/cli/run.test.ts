@@ -18,9 +18,9 @@ function app(over: Record<string, (...args: unknown[]) => unknown> = {}) {
   const client = { onEvent: () => {}, onClose: () => {}, call: async (channel: string, ...args: unknown[]) => { calls.push([channel, ...args]); return replies[channel]?.(...args); } } as unknown as Client;
   return { client, calls, say: (event: string, payload: unknown) => client.onEvent(`capsule:event:${event}`, payload) };
 }
-async function run(host: ReturnType<typeof app>, options: { json?: boolean; wait?: boolean } = {}) {
+async function run(host: ReturnType<typeof app>, options: { json?: boolean; wait?: boolean; model?: string } = {}) {
   let out = ""; let err = ""; let stop = () => {};
-  const over = runOnce({ client: host.client, project: { id: "p" } as Project, agent: { id: "claude", name: "Claude", ready: true }, worktree: false, prompt: "hi", json: options.json ?? false, wait: options.wait ?? true },
+  const over = runOnce({ client: host.client, project: { id: "p" } as Project, agent: { id: "claude", name: "Claude", ready: true }, model: options.model, worktree: false, prompt: "hi", json: options.json ?? false, wait: options.wait ?? true },
     { answer: (text) => { out += text; }, note: (text) => { err += text; } }, (next) => { stop = next; });
   await new Promise((resolve) => { setTimeout(resolve, 5); });
   return { over, stop: () => stop(), out: () => out, err: () => err };
@@ -56,6 +56,40 @@ describe("capsule run", () => {
     expect(host.calls).toContainEqual(["stopRun", "run_1"]);
     host.say("run", { ...started, status: "cancelled" });
     expect(await turn.over).toBe(EXIT.interrupted);
+  });
+  it("sends nothing when it is interrupted while the conversation is being made", async () => {
+    for (const slow of ["createSession", "setSessionModel"]) {
+      const host = app({ [slow]: () => new Promise(() => {}) });
+      const turn = await run(host, { model: "m" });
+      turn.stop();
+      expect(await turn.over).toBe(EXIT.interrupted);
+      expect(host.calls.map(([channel]) => channel)).not.toContain("sendMessage");
+    }
+  });
+  it("stops the turn when it was interrupted before the app had named it", async () => {
+    let name = (_sent: unknown) => {};
+    const host = app({ sendMessage: () => new Promise((resolve) => { name = resolve; }), listMessages: () => [] });
+    const turn = await run(host);
+    turn.stop();
+    expect(turn.err()).toBe("Stopping.\n");
+    name({ run: started });
+    await new Promise((resolve) => { setTimeout(resolve, 5); });
+    expect(host.calls).toContainEqual(["stopRun", "run_1"]);
+    host.say("run", { ...started, status: "cancelled" });
+    expect(await turn.over).toBe(EXIT.interrupted);
+  });
+  it("leaves at the second interrupt, even while the message is being sent", async () => {
+    const turn = await run(app({ sendMessage: () => new Promise(() => {}) }));
+    turn.stop(); turn.stop();
+    expect(await turn.over).toBe(EXIT.interrupted);
+    expect(turn.err()).toBe("Stopping.\nThe agent may still start. Stop it in Capsule.\n");
+  });
+  it("writes the result as the answer when the message cannot be read back, as JSON too", async () => {
+    const host = app({ listMessages: () => { throw new Error("No."); } });
+    const turn = await run(host, { json: true });
+    host.say("run", { ...started, status: "completed", result: "Done." });
+    await turn.over;
+    expect(turn.out().trim().split("\n").map((line) => JSON.parse(line) as unknown).slice(1)).toEqual([{ type: "answer", text: "Done." }, { type: "end", status: "completed", session: session.id }]);
   });
   it("writes one JSON object a line when asked", async () => {
     const host = app();

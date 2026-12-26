@@ -14,7 +14,7 @@
     "dev": "pnpm --filter @capsule/desktop dev",
     "build": "pnpm --filter @capsule/desktop build",
     "test": "node scripts/test.mjs",
-    "test:watch": "vitest",
+    "test:watch": "node scripts/test.mjs --watch",
     "lint": "eslint . && node scripts/check-css-tokens.mjs && node scripts/gen-settings-schema.mjs --check && node scripts/gen-theme-tokens.mjs --check",
     "typecheck": "tsc -b --pretty false && pnpm --filter @capsule/desktop typecheck",
     "package:mac": "node scripts/package-mac.mjs",

@@ -50,12 +50,18 @@ importers:
       '@anthropic-ai/claude-agent-sdk':
         specifier: 0.3.299
         version: 0.3.299(@anthropic-ai/sdk@0.133.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.1(zod@4.6.7))(zod@4.6.7)
+      '@capsule/acp':
+        specifier: workspace:*
+        version: link:../../packages/acp
       '@capsule/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
       '@capsule/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@capsule/database':
+        specifier: workspace:*
+        version: link:../../packages/database
       '@capsule/filesystem':
         specifier: workspace:*
         version: link:../../packages/filesystem
@@ -102,6 +108,9 @@ importers:
       '@types/react-dom':
         specifier: ^19.1.9
         version: 19.2.5(@types/react@19.2.18)
+      '@types/ws':
+        specifier: ^8.18.1
+        version: 8.18.1
       '@vitejs/plugin-react':
         specifier: ^5.0.2
         version: 5.2.0(vite@7.3.6(@types/node@24.13.3)(jiti@2.7.0))
@@ -147,6 +156,9 @@ importers:
       vite:
         specifier: ^7.1.3
         version: 7.3.6(@types/node@24.13.3)(jiti@2.7.0)
+      ws:
+        specifier: ^8.18.0
+        version: 8.21.1
 
   packages/acp:
     dependencies:
@@ -255,6 +267,9 @@ importers:
       '@capsule/policies':
         specifier: workspace:*
         version: link:../policies
+      '@capsule/process':
+        specifier: workspace:*
+        version: link:../process
       '@capsule/projects':
         specifier: workspace:*
         version: link:../projects

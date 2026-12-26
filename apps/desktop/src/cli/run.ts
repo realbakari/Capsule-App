@@ -22,6 +22,7 @@ export async function runOnce(options: RunOptions, output: Output, interrupted: 
   let session = options.session;
   let run: Run | undefined = undefined;
   let closed = false;
+  let sending = false;
   let stopped = false;
   let answers = 0;
   const told = new Set<string>();
@@ -45,7 +46,10 @@ export async function runOnce(options: RunOptions, output: Output, interrupted: 
     closed = true;
     // The reply is saved a moment before or after the turn closes; reading it back settles which.
     void client.call<ChatMessage[]>("listMessages", next.sessionId).then((messages) => { for (const message of messages) wrote(message); }, () => undefined).then(() => {
-      if (!answers && next.result?.trim() && !json) output.answer(`${clean(next.result).trim()}\n`);
+      if (!answers && next.result?.trim()) {
+        if (json) line({ type: "answer", text: next.result });
+        else output.answer(`${clean(next.result).trim()}\n`);
+      }
       const ok = next.status === "completed";
       line({ type: "end", status: next.status, session: next.sessionId, ...(next.error ? { error: next.error } : {}) });
       if (!ok) note(next.status === "cancelled" ? "Stopped." : cleanLine(next.error ?? "") || "The turn did not finish.");
@@ -81,20 +85,32 @@ export async function runOnce(options: RunOptions, output: Output, interrupted: 
   };
   client.onEvent = (event, payload) => heard(event.replace("capsule:event:", ""), payload);
   client.onClose = () => { note("Capsule closed before the turn finished."); line({ type: "error", error: "Capsule closed before the turn finished." }); settle(EXIT.failed); };
+  const stop = (id: string) => { void client.call("stopRun", id).catch(() => settle(EXIT.interrupted)); };
   interrupted(() => {
-    if (stopped || !run) { settle(EXIT.interrupted); return; }
+    const leave = stopped || !sending;
     stopped = true;
+    if (leave) {
+      if (sending && !run) note("The agent may still start. Stop it in Capsule.");
+      settle(EXIT.interrupted);
+      return;
+    }
     note("Stopping.");
-    void client.call("stopRun", run.id).catch(() => settle(EXIT.interrupted));
+    // A message on its way has no turn to stop yet. It is stopped once the app names it.
+    if (run) stop(run.id);
   });
+  /** The app's answer, or nothing once this command has ended. */
+  const reply = <T>(work: Promise<T>): Promise<T | undefined> => Promise.race([work, over.then(() => undefined)]);
 
-  if (!session) {
-    session = await client.call<Session>("createSession", { projectId: options.project.id, agentId: options.agent.id, title: "New conversation", ...(options.worktree ? { workspaceMode: "worktree" } : {}) });
-  }
-  if (options.model) await client.call("setSessionModel", session.id, options.model);
+  session ??= await reply(client.call<Session>("createSession", { projectId: options.project.id, agentId: options.agent.id, title: "New conversation", ...(options.worktree ? { workspaceMode: "worktree" } : {}) }));
+  if (!session) return over;
+  if (options.model) await reply(client.call("setSessionModel", session.id, options.model));
+  if (stopped) return over;
   line({ type: "start", session: session.id, project: options.project.name, agent: options.agent.id });
-  const sent = await client.call<{ run: Run }>("sendMessage", { sessionId: session.id, content: options.prompt });
+  sending = true;
+  const sent = await reply(client.call<{ run: Run }>("sendMessage", { sessionId: session.id, content: options.prompt }));
+  if (!sent) return over;
   run = sent.run;
+  if (stopped) stop(run.id);
   for (const [event, payload] of early.splice(0)) heard(event, payload);
   for (const approval of await client.call<ApprovalRequest[]>("listApprovals", "pending")) asked(approval);
   // It may have ended while those were read.

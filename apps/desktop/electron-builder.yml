@@ -45,6 +45,11 @@ mac:
     - from: native/simulator-bridge
       to: simulator-bridge
       filter: ["!**/xcuserdata", "!**/*.log"]
+    # The menu bar icon, read from Resources while the app runs.
+    - from: build/trayTemplate.png
+      to: trayTemplate.png
+    - from: build/trayTemplate@2x.png
+      to: trayTemplate@2x.png
   binaries:
     - Contents/Resources/capsule-voice
   extendInfo:
@@ -60,6 +65,10 @@ win:
     - target: nsis
       arch: [x64]
   artifactName: Capsule-${version}-${arch}-setup.${ext}
+  # The taskbar and window icon, read from Resources while the app runs.
+  extraResources:
+    - from: build/icon.png
+      to: icon.png
 nsis:
   oneClick: false
   perMachine: false

@@ -2,7 +2,7 @@ import { nativeImage } from "electron";
 import { assertBundleId, assertOpenableUrl, launch, listApps, listDevices, openUrl, screenshot } from "@capsule/simulator";
 import { localTimings } from "@capsule/shared";
 import { startLocalMcpServer, toolSchema, type LocalMcpServer, type LocalToolResult } from "./local-mcp";
-import { attachedSimulator, touchBridge, touchReady } from "./simulator";
+import { attachedSimulator, keyboardApps, touchBridge, touchReady } from "./simulator";
 
 /**
  * Simulator tools for agents Capsule spawns itself. An agent reaches exactly
@@ -83,14 +83,14 @@ export async function callSimulatorTool(target: SimulatorTarget, name: string, a
       await touchReady(device.udid);
       if (typeof args.text !== "string" || !args.text || args.text.length > 2_000) return { ok: false, detail: "text must be 1 to 2000 characters." };
       const apps = await listApps(device.udid).catch(() => []);
-      await bridge.command(device.udid, { type: "text", text: args.text, candidates: apps.filter((app) => app.type === "User").map((app) => app.bundleId) });
+      await bridge.command(device.udid, { type: "text", text: args.text, candidates: keyboardApps(apps) });
       return { ok: true, detail: after };
     }
     case "simulator_key": {
       await touchReady(device.udid);
       if (args.key !== "return" && args.key !== "delete") return { ok: false, detail: "key must be return or delete." };
       const apps = await listApps(device.udid).catch(() => []);
-      await bridge.command(device.udid, { type: "key", key: args.key, candidates: apps.filter((app) => app.type === "User").map((app) => app.bundleId) });
+      await bridge.command(device.udid, { type: "key", key: args.key, candidates: keyboardApps(apps) });
       return { ok: true, detail: after };
     }
     case "simulator_home": {
@@ -121,10 +121,14 @@ export function startSimulatorMcpServer(admit?: (operation: () => Promise<Record
     name: "capsule-simulator",
     version: "1",
     tools: SIMULATOR_TOOLS,
-    admit: async (operation) => {
+    ...(admit ? { admit } : {}),
+    call: async (target, name, args) => {
       const finish = localTimings.start("simulator.tool");
-      try { return await (admit ? admit(operation) : operation()); } finally { finish(false); }
+      try {
+        const result = await callSimulatorTool(target, name, args);
+        finish(!result.ok);
+        return result;
+      } finally { finish(true); }
     },
-    call: callSimulatorTool,
   });
 }

@@ -35,6 +35,9 @@ it("lets a paired device queue text follow-ups but never attach a file or schedu
     .toEqual(["s", { type: "add", prompt: { content: "next", attachments: [] } }]);
   expect(remoteControlArgs("updateFollowUps", ["s", { type: "add", prompt: { content: "next" } }]))
     .toEqual(["s", { type: "add", prompt: { content: "next", attachments: [] } }]);
+  // One put back after it could not be sent keeps its place.
+  expect(remoteControlArgs("updateFollowUps", ["s", { type: "add", prompt: { content: "next" }, before: "q2" }]))
+    .toEqual(["s", { type: "add", prompt: { content: "next", attachments: [] }, before: "q2" }]);
   expect(remoteControlArgs("updateFollowUps", ["s", { type: "remove", id: "q1" }])).toEqual(["s", { type: "remove", id: "q1" }]);
   expect(() => remoteControlArgs("updateFollowUps", ["s", { type: "add", prompt: { content: "  " } }])).toThrow();
   expect(() => remoteControlArgs("updateFollowUps", ["s", { type: "explode" }])).toThrow();
