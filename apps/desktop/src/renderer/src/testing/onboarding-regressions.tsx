@@ -8,13 +8,9 @@ import { SetupChecklist } from "../features/onboarding/SetupChecklist";
 import { requestFirstRun, updateSetupMarks } from "../features/onboarding/setup-progress";
 import { EmptyThreadFolder } from "../features/conversation/EmptyThreadFolder";
 import { FOLDER_REQUIRED } from "../lib/harness-preflight";
+import { settle, until } from "./control-harness";
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function settle() { await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))); }
-async function until<T>(read: () => T | null | undefined | false, message: string): Promise<T> {
-  for (let tries = 0; tries < 200; tries += 1) { const value = read(); if (value) return value; await settle(); }
-  throw new Error(message);
-}
 const button = (scope: ParentNode, text: string) => Array.from(scope.querySelectorAll<HTMLButtonElement>("button")).find((item) => item.textContent?.trim() === text);
 
 const claude = { ...PRESET_HARNESSES.find((item) => item.id === "claude")!, runtimeRoute: "direct", readiness: "needs_login", loginState: "logged_out", acpxEnabled: false, dedicatedProjectIds: [], liveSessionIds: [], detail: "" } as HarnessStatus;

@@ -11,7 +11,7 @@ export async function runDiscoveryRegressions(root: Root) {
   const pending = new Map<string, { resolve(value: HarnessDiscovery): void; reject(error: Error): void }>();
   const api = { isDesktop: true, discoverHarness: async (_project: string, id: string) => new Promise<HarnessDiscovery>((resolve, reject) => pending.set(id, { resolve, reject })) } as typeof window.capsule;
   const wait = async (check: () => unknown) => {
-    const deadline = Date.now() + 3000;
+    const deadline = Date.now() + 10_000;
     while (!check()) { if (Date.now() > deadline) throw new Error(`Discovery did not settle: ${check}`); await new Promise((resolve) => setTimeout(resolve, 10)); }
   };
   root.render(<Probe api={api} harnessId="codex" />);

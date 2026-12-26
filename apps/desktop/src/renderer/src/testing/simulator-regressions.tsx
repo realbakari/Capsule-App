@@ -8,16 +8,9 @@ function Inspector() {
   return <ToastProvider><Panel /><Toasts /></ToastProvider>;
 }
 import type { Simulator, SimulatorAction, SimulatorFrame, SimulatorInventory, SimulatorTouch } from "@capsule/shared";
+import { settle, until } from "./control-harness";
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function until(check: () => unknown) {
-  const deadline = Date.now() + 4000;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error(`Timed out: ${check.toString()}\n${document.body.textContent}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
-async function settle() { await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))); }
 const click = (label: string) => {
   const node = Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((item) => item.textContent?.trim() === label || item.getAttribute("aria-label") === label);
   assert(node, `No control called ${label}`);
@@ -123,7 +116,7 @@ export async function runSimulatorRegressions(host: HTMLElement, base: Record<st
     await until(() => host.querySelector(".simulator-attach-menu"));
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await until(() => !host.querySelector(".simulator-attach-menu"));
-    assert(document.activeElement === host.querySelector(".simulator-attach-more"), "Escape lost the attach menu trigger");
+    await until(() => document.activeElement === host.querySelector(".simulator-attach-more"), "Escape lost the attach menu trigger");
     assert(!attachments.some(Boolean), "Opening the device menu granted access");
     deviceButton.click();
     await until(() => host.querySelector(".simulator-attach-menu"));

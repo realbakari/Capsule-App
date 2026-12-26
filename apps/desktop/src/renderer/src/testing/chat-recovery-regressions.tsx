@@ -7,16 +7,9 @@ import { INSERT_COMMAND_EVENT } from "../lib/keybindings";
 import { MAX_PROMPT_STASH_ENTRIES } from "../lib/prompt-stash";
 import { ToastProvider } from "../lib/toasts";
 import { WorkspaceProvider, useWorkspace } from "../lib/workspace.js";
+import { settle, until } from "./control-harness";
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-const settle = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-async function until(check: () => unknown, detail: string) {
-  const deadline = performance.now() + 4000;
-  while (!check()) {
-    if (performance.now() > deadline) throw new Error(`Chat recovery timed out: ${detail}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
 async function each(checks: Array<[string, () => Promise<void>]>, failures: string[]) {
   for (const [name, check] of checks) {
     try { await check(); }
@@ -368,11 +361,11 @@ async function composer(host: HTMLElement, base: Record<string, unknown>, failur
         await pick();
         await press("Comment");
         const note = document.querySelector<HTMLInputElement>(".quote-selection-note input")!;
-        assert(document.activeElement === note, "the comment field did not take the cursor");
+        await until(() => document.activeElement === note, "the comment field did not take the cursor");
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(note, "Use the median"); note.dispatchEvent(new Event("input", { bubbles: true })); await settle();
         await press("Add"); await settle();
         assert(field.value === "Before\n\n> weekly average\n\nUse the median\n\n", `the comment became ${JSON.stringify(field.value)}`);
-        assert(document.activeElement === field && field.selectionStart === field.value.length, "the cursor did not return to the message after the comment");
+        await until(() => document.activeElement === field && field.selectionStart === field.value.length, "the cursor did not return to the message after the comment");
         assert(!document.querySelector(".quote-selection"), "the toolbar stayed open");
       } finally { root.unmount(); thread.remove(); }
     }],

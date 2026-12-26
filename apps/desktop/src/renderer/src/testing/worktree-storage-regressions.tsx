@@ -1,9 +1,9 @@
 import { createRoot } from "react-dom/client";
 import { DEFAULT_CAPSULE_SETTINGS, type CapsuleSettings } from "@capsule/shared";
 import { WorktreeStorage } from "../features/settings/WorktreeStorage";
+import { settle } from "./control-harness";
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function settle() { await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))); }
 
 export async function runWorktreeStorageRegressions(host: HTMLElement) {
   const root = createRoot(host);

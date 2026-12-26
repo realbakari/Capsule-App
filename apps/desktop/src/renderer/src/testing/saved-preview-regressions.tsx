@@ -3,6 +3,7 @@ import { parseUnifiedDiff } from "@capsule/shared";
 import { ChangedFilesCard } from "../features/conversation/ChangedFilesCard";
 import { FileDiff } from "../features/shell/FileDiff";
 import { DiffView } from "../features/shell/DiffView";
+import { until } from "./control-harness";
 
 const PREVIEW_FILES = ["src/conversation/activity.tsx", "src/conversation/activity.test.ts"];
 const longImport = `import { ${Array.from({ length: 20 }, (_, i) => `Activity${i}`).join(", ")} } from "./activity";`;
@@ -29,13 +30,6 @@ export async function focusSavedPreview(host: HTMLElement, index = 0) {
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
 const pause = (duration: number) => new Promise((resolve) => setTimeout(resolve, duration));
-async function until(check: () => unknown) {
-  const deadline = Date.now() + 3000;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error(`Saved preview did not settle: ${check}`);
-    await pause(10);
-  }
-}
 function pointer(element: Element, type: "pointerover" | "pointerout", relatedTarget: Element | null = null) {
   element.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: "mouse", relatedTarget }));
 }
