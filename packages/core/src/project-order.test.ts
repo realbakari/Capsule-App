@@ -19,6 +19,12 @@ describe("project order", () => {
       expect(names()).toEqual(["B", "A", "C"]);
       engine.createProject({ name: "D" });
       expect(names()).toEqual(["D", "B", "A", "C"]);
+      // A new project nobody has dragged yet stays put when an older one is edited.
+      engine.createProject({ name: "E" });
+      const undragged = () => engine.listProjects().map((project) => project.name).filter((name) => ["D", "E"].includes(name));
+      expect(undragged()).toEqual(["E", "D"]);
+      engine.updateProject(engine.listProjects().find((project) => project.name === "D")!.id, { description: "Changed" });
+      expect(undragged()).toEqual(["E", "D"]);
       expect(() => engine.reorderProjects([a.id, a.id])).toThrow(/out of date/);
       expect(() => engine.reorderProjects(["missing"])).toThrow(/out of date/);
     } finally {

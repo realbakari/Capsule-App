@@ -5,7 +5,7 @@ import { checkRun } from "./run-verification.js";
 import { FolderActivity, foldersOverlap } from "./folder-activity.js";
 import type { VerificationResult } from "@capsule/shared";
 import { requestedTool, requestOperation, TARGET_NOT_REPORTED } from "@capsule/shared";
-import { localTimings, TextBudget, OUTPUT_LIMIT_ERROR, searchSessionTitles } from "@capsule/shared";
+import { localTimings, TextBudget, OUTPUT_LIMIT_ERROR, foldText, searchSessionTitles, searchTerms } from "@capsule/shared";
 import type { FollowUpOp, FollowUps, RunStatus } from "@capsule/shared";
 import type { ApplyResult, WorktreeApplyStatus } from "@capsule/shared";
 import { applyUndoRef, applyWorktreeChanges, checkoutBlocker, deleteApplyRecords, latestApplyRecord, readWorktreeChangeCount, undoWorktreeApply } from "@capsule/filesystem";
@@ -23,7 +23,7 @@ import { SideChats } from "./side-chats.js";
 import { ThreadPauses } from "./thread-pause.js";
 import { Goals } from "./goals.js";
 import { TemporaryThreads } from "./temporary-threads.js";
-import { goalCommand, type ReportedGoal } from "@capsule/shared";
+import { goalCommand, withResetTime, type ReportedGoal } from "@capsule/shared";
 import { handoffContext, isSideChat, type HandoffInput, type ImportListing, type ImportSessionInput, type SuggestedProject } from "@capsule/shared";
 import type { CommandResult, DiagnosticsResult } from "@capsule/shared";
 import { COMPOSER_COMMAND_TIMEOUT_MS, DIAGNOSTICS_TIMEOUT_MS, findCheckCommand, runContextCommand } from "./context-commands.js";
@@ -38,6 +38,9 @@ interface WorktreeStart {
   upstream?: string;
 }
 
+/** How long opening the workspace waits for a Gateway to answer. */
+const GATEWAY_START_WAIT_MS = 4_000;
+
 const ACTIVE_RUN_STATUSES = new Set<RunStatus>(["queued", "running", "waiting", "approval_required"]);
 const TERMINAL_RUN_STATUSES = new Set<RunStatus>(["completed", "failed", "cancelled", "blocked"]);
 import { AttachmentFiles, type AttachmentFilesOptions } from "./attachment-files.js";
@@ -45,12 +48,15 @@ import { ReplyRecorder } from "./reply-recorder.js";
 import { ResultWriter } from "./result-writer.js";
 import { isStorageError, storageMessage } from "./storage-errors.js";
 import { ProjectIconCache } from "./project-icon-cache.js";
-import { worktreesDirectory } from "./worktree-location.js";
+import { worktreesDirectory, worktreeTop } from "./worktree-location.js";
+import { checkoutBusyMessage, checkoutUser, type FolderUser } from "./checkout-use.js";
+import { SetupWaits } from "./setup-wait.js";
 import { ChannelHarness } from "./channel-harness.js";
 import { ChannelRoutes } from "./channel-routes.js";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { prepareDirectPrompt } from "./direct-prompt.js";
+import { prepareDirectPrompt, type ShrinkPicture } from "./direct-prompt.js";
+import { droppedSettings } from "./dropped-settings.js";
 import { carryTurnMode } from "./turn-mode.js";
 import { isTurnMode, modeModelFor, planPrompt, type TurnMode } from "@capsule/shared";
 import { cliLoginArgv, type AgentSignInMethod, type AgentSignInOptions } from "@capsule/shared";
@@ -62,8 +68,8 @@ import { probeMcpServer } from "./mcp-probe.js";
 import { AutomationScheduler, type AutomationEntry } from "./automations.js";
 import { StatusLineRunner } from "./status-line.js";
 import { PluginManager, type PluginSource } from "./plugins.js";
-import { automationFromDraft, automationKey, automationMessage, parseStatusLineFacts, statusLineKey, statusLineStdin, type AutomationCreateInput, type AutomationView } from "@capsule/shared";
-import { AgentBusyError, AgentTimeoutError, type AcpMcpServer, type DirectSpawnInput } from "@capsule/acp";
+import { automationFromDraft, automationKey, automationMessage, parseStatusLineFacts, statusLineKey, statusLineStdin, type AutomationCreateInput, type AutomationKeyInput, type AutomationUpdateInput, type AutomationView } from "@capsule/shared";
+import { AcpRpcError, AgentBusyError, AgentTimeoutError, type AcpMcpServer, type DirectSpawnInput } from "@capsule/acp";
 import type { ProfileEntry } from "@capsule/config";
 import {
   expandMcpSecrets,
@@ -119,7 +125,11 @@ import { CapsuleDatabase, CapsuleRepositories } from "@capsule/database";
 import {
   attachmentPromptBlock,
   writeFileAtomic,
+  cancelGit,
+  cancellableGit,
+  changeGitOperation,
   inRepository,
+  pastCancelling,
   captureCheckpoint,
   checkoutBranch as checkoutGitBranch,
   checkpointRef,
@@ -131,6 +141,8 @@ import {
   listWorktreeBases as listGitWorktreeBases,
   rebaseFreshWorktree,
   fetchPullRequest,
+  forkPushNote,
+  trackForkBranch,
   availableBranchName,
   checkoutPullRequestLocally,
   createBranch as createGitBranch,
@@ -159,6 +171,7 @@ import {
   readCommitDiff,
   mergePullRequest as mergeGithubPullRequest,
   mergePullRequestStack as mergeGithubPullRequestStack,
+  changePullRequest,
   submitPullRequestReview,
   rebasePullRequestStack as rebaseGithubPullRequestStack,
   pushCurrentBranch,
@@ -172,6 +185,9 @@ import {
   previewFromBytes,
   resolveProjectIconPath,
   removeWorktree,
+  readRemovalState,
+  unstageFile,
+  type MoveToTrash,
   restoreCheckpoint,
   type ToolStatus,
   searchContents,
@@ -221,6 +237,7 @@ import {
   DEFAULT_CAPSULE_SETTINGS,
   normalizeCapsuleSettings,
   pullRequestWatchEnabled,
+  isThreadUnread,
   shouldArchiveInactiveSession,
   SETTINGS_SECTION_KEYS,
   TOKEN_FROM_ENVIRONMENT_MASK,
@@ -230,7 +247,7 @@ import {
   type CreateProjectInput,
   type CreateSessionInput,
   type DiagnosticsSnapshot,
-  type ContentHit,
+  type ContentSearchResult,
   type FileEntry,
   type GitStatus,
   type GitPullRequest,
@@ -241,6 +258,7 @@ import {
   type GitTextRequest,
   type NewPullRequestInput,
   type PullRequestStart,
+  type PullRequestAction,
   type PullRequestReviewInput,
   type PullRequestReviewReceipt,
   type HarnessControlResult,
@@ -286,6 +304,8 @@ import {
   type SkillCatalogPage,
   type SubsystemStatus,
   type WorkspaceMode,
+  type SessionDeletion,
+  type WorktreeRemoval,
   FENCE_LABELS,
   fenceUntrusted,
   sanitizeUntrusted,
@@ -371,6 +391,14 @@ export interface CapsuleEngineOptions {
   safeMode?: boolean;
   /** Lets deleting a conversation remove the attachment files Capsule saved for it. Without it they stay. */
   attachments?: AttachmentFilesOptions;
+  /** Makes a large picture small enough for a direct agent. Without it, one over the limit is refused. */
+  shrinkPicture?: ShrinkPicture;
+  /** How long opening waits for a Gateway that has not answered. Tests shorten it. */
+  gatewayWaitMs?: number;
+  /** Moves a file or folder to the system Trash. Without it, a worktree with local files is kept. */
+  moveToTrash?: MoveToTrash;
+  /** Called when a conversation's worktree is about to leave the disk, so whatever runs in it can be stopped. */
+  onWorktreeRemoving?: (folder: string) => void;
   /** Receives each line of the engine's log as it is written, for a file that outlives a crash. */
   onLog?: (message: string) => void;
 }
@@ -389,6 +417,8 @@ const FORCE_STOP_NOTES = {
 
 /** A turn being got ready. Both are set once it is on the record. */
 interface PreparingTurn {
+  /** The direct route took the prompt and lets go of the run once it is out. */
+  handedOver?: boolean;
   run?: Run;
   userMessage?: ChatMessage;
 }
@@ -511,8 +541,14 @@ export class CapsuleEngine {
   private userApprovedTools = new Set<string>();
   /** Why a thread's saved agent session could not be resumed, for its next turn to say so. */
   private readonly resumeFallbacks = new Map<string, string>();
-  private directApprovals = new Map<string, { runId: string; canApproveOnce?: boolean; allow: () => void; deny: () => void; cancel: () => void; answer?: (answers: AgentQuestionAnswers, files?: readonly string[]) => void }>();
+  /** What the next turn says about settings the agent did not take back. */
+  private settingNotices = new Map<string, string>();
+  /** Turns whose agent last said it is waiting on its provider. */
+  private readonly waitingRuns = new Set<string>();
+  private directApprovals = new Map<string, { runId: string; canApproveOnce?: boolean; allow: () => void; deny: () => void; cancel: () => void; carry?: () => void; answer?: (answers: AgentQuestionAnswers, files?: readonly string[]) => void }>();
   private admittingSessions = new Set<string>();
+  /** The run of the turn each direct agent started itself, while it lasts. What the agent says belongs to it. */
+  private wakeRuns = new Map<string, string>();
   /** Gateway sessions Capsule put in the agent's plan mode; an Act turn switches them back. */
   private gatewayPlanSessions = new Set<string>();
   /* Queued follow-ups and scheduled resumes, sent whichever conversation is on screen. */
@@ -573,7 +609,8 @@ export class CapsuleEngine {
     startRefusal: (harnessId) => this.usingMock ? undefined : this.harnessStartRefusal(undefined, harnessId, this.useDirectMode(harnessId)),
     validateAttachments: (attachments) => validateMessageAttachments(attachments),
     createSession: (input) => this.createSession(input),
-    deleteSession: (id) => this.deleteSession(id),
+    deleteSession: async (id) => { await this.deleteSession(id); },
+    trash: this.options.moveToTrash,
     send: (message) => this.sendMessage(message),
     isBusy: (sessionId) => this.admittingSessions.has(sessionId) || this.repos.listRuns(sessionId).some((run) => ACTIVE_RUN_STATUSES.has(run.status)),
     route: (session) => session.harnessId ? this.harnessRoute(session, session.harnessId) : undefined,
@@ -583,6 +620,7 @@ export class CapsuleEngine {
       if (!session?.harnessId || !isLiveHarnessState(session.harnessState)) return;
       await this.closeHarnessSession(sessionId).catch((error) => this.log(`Could not close the agent before setting its worktree aside: ${String(error)}`));
     },
+    endWorkIn: (session, folder) => this.endWorkIn(session, folder),
     scopedDiff: (folder) => readScopedDiff(folder, "branch"),
     emit: () => this.events.emit("state", { command: "sessions-updated" }),
     log: (message) => this.log(message),
@@ -621,6 +659,26 @@ export class CapsuleEngine {
   private readonly hookedOnce = new Set<string>();
   /** Turns on the record whose prompt has not been handed to an agent yet. Stop cancels these here. */
   private startingHarnessRuns = new Set<string>();
+  /** Setup actions a new worktree's first message waits for. */
+  private readonly setupWaits = new SetupWaits({
+    actionRun: (session, actionId) => this.actionRuns.get(this.projectActionKey(session.projectId, actionId, session.id)),
+    start: (session, actionId) => { this.runProjectAction(session.projectId, actionId, session.id); },
+    onChange: (listener) => {
+      this.events.on("state", listener);
+      this.events.on("run", listener);
+      return () => { this.events.off("state", listener); this.events.off("run", listener); };
+    },
+    ended: (runId) => this.stopped || Boolean(this.repos.getRun(runId)?.completedAt ?? !this.repos.getRun(runId)),
+    waiting: (runId, text) => { if (text) this.recordNotice(runId, { text, waiting: true }); else this.endWaiting(runId); },
+    note: (runId, text) => this.recordNotice(runId, { text }),
+    ask: (run, question, title) => new Promise((resolve) => {
+      const quiet = () => resolve(undefined);
+      this.openDirectApproval(this.repos.getSession(run.sessionId), run, {
+        title, details: { locations: [], truncated: false, canApproveOnce: false, questions: [question] },
+        canApproveOnce: false, allow: quiet, deny: quiet, cancel: quiet, answer: (answers) => resolve(answers[question.id]?.[0]),
+      }, "Your message waits for this.");
+    }),
+  });
   /** Turns whose start has been noted, so later frames of the same turn are not another start. */
   private readonly startedRuns = new Set<string>();
   /** Direct turns whose agent is being told to stop right now. */
@@ -657,6 +715,7 @@ export class CapsuleEngine {
   /** Turns that ended while nothing could be written: shown as they are here until the real ending is saved. */
   private readonly unsavedEnds = new Map<string, Run>();
   private acpUnsub?: () => void;
+  private inactiveTimer?: ReturnType<typeof setInterval>;
   private prWatchers = new Map<string, { timer: ReturnType<typeof setInterval>; busy: boolean; cwd: string; ownerSessionId?: string }>();
   private prFixFingerprints = new Map<string, string>();
   /** What auto-merge last did per project, so each outcome is logged once and a merge asked for once. */
@@ -693,6 +752,7 @@ export class CapsuleEngine {
       try { await this.closeHarnessSession(session.id); } catch { /* The identity is dropped by the caller either way. */ }
     },
     attachWorktree: (session, project) => this.attachSessionWorktree(session, project),
+    turnsRemoved: (sessionId, runIds) => this.followUps.turnsRemoved(sessionId, runIds),
     requireProject: (id) => this.requireProject(id),
     emit: (command) => this.events.emit("state", { command }),
     log: (message) => this.log(message),
@@ -760,7 +820,7 @@ export class CapsuleEngine {
     this.handoff = new Handoff({ repos: this.repos, assertWorkAllowed: () => this.assertWorkAllowed(), requireProject: (id) => this.requireProject(id), emit: emitState, log: (message) => this.log(message) });
     this.sideChats = new SideChats({
       repos: this.repos, assertWorkAllowed: () => this.assertWorkAllowed(), requireProject: (id) => this.requireProject(id),
-      deleteSession: (id) => this.deleteSession(id), emit: emitState, log: (message) => this.log(message),
+      deleteSession: async (id) => { await this.deleteSession(id); }, emit: emitState, log: (message) => this.log(message),
     });
     this.goals = new Goals({
       repos: this.repos,
@@ -838,6 +898,11 @@ export class CapsuleEngine {
       this.repos.updateRun(run);
     }
     this.archiveInactiveSessions();
+    // An app left open for weeks would otherwise tidy nothing until it is restarted.
+    this.inactiveTimer = setInterval(() => {
+      try { this.archiveInactiveSessions(); } catch (error) { this.log(`Could not archive inactive conversations: ${String(error)}`); }
+    }, 60 * 60_000);
+    this.inactiveTimer.unref();
     await this.hydrateSecrets();
     await this.pluginManager.loadSecrets();
     this.openclaw = this.createOpenClawAdapter();
@@ -884,6 +949,17 @@ export class CapsuleEngine {
     if (this.updateReserved) throw new Error("Capsule is preparing to restart for an update. Wait for it to finish before starting work.");
   }
 
+  /** Agents still busy with something no turn shows, such as a build left running or a delegated task. */
+  backgroundAgents(): number {
+    const turns = new Set(this.listActiveRuns().map((run) => run.sessionId));
+    return this.repos.listSessions().filter((session) => !turns.has(session.id) && isDirectSessionKey(session.openclawSessionKey) && this.direct.working(session.openclawSessionKey!)).length;
+  }
+
+  /** Whether an agent says it still runs something. Unlike `backgroundAgents`, never a guess, so it may hold things up. */
+  hasBackgroundTasks(): boolean {
+    return this.repos.listSessions().some((session) => isDirectSessionKey(session.openclawSessionKey) && this.direct.backgroundTasks(session.openclawSessionKey!) > 0);
+  }
+
   /** No destructive cancellation during an update: finish work first. */
   async prepareForUpdate(): Promise<void> {
     const assertIdle = () => {
@@ -892,6 +968,7 @@ export class CapsuleEngine {
         || this.admittingSessions.size > 0 || this.folderActivity.busy) {
         throw new Error("Finish or stop active turns and checks before restarting to install.");
       }
+      if (this.hasBackgroundTasks()) throw new Error("An agent is still running something in the background. Let it finish or stop it in its conversation before restarting to install.");
     };
     assertIdle();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -911,6 +988,7 @@ export class CapsuleEngine {
   }
 
   private async stopOnce(): Promise<void> {
+    for (const clone of this.clones.values()) clone.abort();
     this.sharedChannels.disconnect();
     // What a direct agent has said so far lives only in memory until its turn
     // ends, and this turn will not: keep it as the reply it was.
@@ -926,6 +1004,7 @@ export class CapsuleEngine {
     // than throwing "The database connection is not open" from a detached
     // promise, which surfaces as an unhandled rejection with no run to blame.
     this.stopped = true;
+    clearInterval(this.inactiveTimer);
     this.followUps.stop();
     this.board.stop();
     this.triage.stop();
@@ -1022,11 +1101,30 @@ export class CapsuleEngine {
     return project;
   }
 
+  private readonly clones = new Map<string, AbortController>();
+
   async cloneRepository(input: CloneRepositoryInput): Promise<Project> {
-    const result = await cloneGitRepository(input.parentDirectory, input.url, input.name);
+    const stop = new AbortController();
+    if (input.id) this.clones.set(input.id, stop);
+    let told = "";
+    const result = await cloneGitRepository(input.parentDirectory, input.url, input.name, {
+      signal: stop.signal,
+      onProgress: (progress) => {
+        const now = `${progress.step} ${progress.percent}`;
+        if (input.id && now !== told) this.events.emit("state", { command: "clone-progress", id: input.id, ...progress });
+        told = now;
+      },
+    }).finally(() => { if (input.id) this.clones.delete(input.id); });
     if (!result.ok || !result.path || !result.name) throw new Error(result.detail);
     const project = this.createProject({ name: result.name, workingDirectory: result.path });
     return this.withProjectIcon(project);
+  }
+
+  /** Ends a clone that is still running. */
+  cancelClone(id: string): boolean {
+    const clone = this.clones.get(id);
+    clone?.abort();
+    return Boolean(clone);
   }
 
   getProject(id: string): Project | undefined {
@@ -1561,6 +1659,10 @@ export class CapsuleEngine {
         await (direct ? this.direct : this.openclaw).closeAcp(spawned.sessionKey).catch(() => undefined);
         throw new Error("This conversation was deleted while its agent was starting.");
       }
+      // The last agent this conversation reached, when another one now takes over with a session that has none of it.
+      const lastAgent = input.sessionId ? this.repos.listRuns(session.id).find((run) => run.contractId)?.agentId : undefined;
+      const switched = Boolean(lastAgent && lastAgent !== harnessId && !resume);
+      const switchedFrom = switched ? session.directSession : undefined;
       session.openclawSessionKey = spawned.sessionKey;
       if (direct && "directSession" in spawned && spawned.directSession) session.directSession = spawned.directSession as Session["directSession"];
       else if (!direct) session.directSession = undefined;
@@ -1571,10 +1673,12 @@ export class CapsuleEngine {
       if (direct && configuration && session.directSession) {
         session.directSession = { ...session.directSession, configuration: await this.direct.reapplyConfiguration(spawned.sessionKey, configuration) };
       }
+      const dropped = direct ? droppedSettings(preset.name, configuration ?? resume?.configuration, session.directSession?.configuration, this.direct.capabilities(spawned.sessionKey)?.configOptions) : undefined;
+      if (dropped) this.settingNotices.set(session.id, dropped); else this.settingNotices.delete(session.id);
       // What the next prompt carries stays until a turn carries it; the route and settings are spent.
-      const replayTranscript = Boolean(session.carryOver?.replayTranscript || resumeFailure);
+      const replayTranscript = Boolean(session.carryOver?.replayTranscript || resumeFailure || switched);
       const brief = session.carryOver?.brief;
-      const replayAfter = resumeFailure ? resume?.clearedAt ?? session.carryOver?.replayAfter : session.carryOver?.replayAfter;
+      const replayAfter = (resumeFailure ? resume?.clearedAt : switchedFrom?.clearedAt) ?? session.carryOver?.replayAfter;
       session.carryOver = replayTranscript || brief ? { ...(replayTranscript ? { replayTranscript, ...(replayAfter ? { replayAfter } : {}) } : {}), ...(brief ? { brief } : {}) } : undefined;
       if (resumeFailure) this.resumeFallbacks.set(session.id, resumeFailure);
       this.resumeRetries.delete(session.id);
@@ -1831,6 +1935,7 @@ export class CapsuleEngine {
             ? { previewUrl: action.previewUrl.trim().slice(0, 500) }
             : {}),
           ...(action.runOnWorktreeCreate ? { runOnWorktreeCreate: true } : {}),
+          ...(action.runOnWorktreeCreate && action.waitBeforeFirstTurn ? { waitBeforeFirstTurn: true } : {}),
           // Stored only when it is off: an action with a preview URL opened it
           // before this was a choice, and that stays the default.
           ...(action.openPreview === false ? { openPreview: false } : {}),
@@ -2014,11 +2119,26 @@ export class CapsuleEngine {
     return readCommitDiff(cwd, oid);
   }
 
+  /** An agent or an action would carry on over files from another branch, so it has to stop first. */
+  private async assertCheckoutFree(cwd: string, change: string): Promise<void> {
+    this.folderActivity.assertAvailable(cwd);
+    const agents = this.listActiveRuns().flatMap((run): FolderUser[] => run.workingDirectory
+      ? [{ cwd: run.workingDirectory, kind: "agent", name: this.repos.getSession(run.sessionId)?.title ?? "A conversation" }] : []);
+    const actions = [...this.actionRuns.values()].flatMap((run): FolderUser[] => {
+      const project = run.status === "running" || run.status === "stopping" ? this.repos.getProject(run.projectId) : undefined;
+      const folder = project && this.workingDirectoryFor(project, run.sessionId);
+      return folder ? [{ cwd: folder, kind: "action", name: this.withProjectIcon(project).actions?.find((action) => action.id === run.actionId)?.name ?? run.actionId }] : [];
+    });
+    const user = await checkoutUser(cwd, [...agents, ...actions]);
+    if (user) throw new Error(checkoutBusyMessage(user, change));
+  }
+
   async checkoutBranch(projectId: string, branch: string, sessionId?: string): Promise<GitStatus> {
     const project = this.requireProject(projectId);
     const cwd = this.workingDirectoryFor(project, sessionId);
     return inRepository(cwd, async () => {
       if (!cwd) throw new Error("Project has no working directory");
+      await this.assertCheckoutFree(cwd, "switch branches");
       const result = await checkoutGitBranch(cwd, branch);
       if (!result.ok) throw new Error(result.detail);
       return await readGitStatus(cwd);
@@ -2029,12 +2149,33 @@ export class CapsuleEngine {
   async gitCommit(projectId: string, message: string, sessionId?: string, scope: import("@capsule/shared").GitCommitScope = { staged: true }): Promise<GitStatus> {
     const project = this.requireProject(projectId);
     const cwd = this.workingDirectoryFor(project, sessionId);
-    return inRepository(cwd, async () => {
+    return cancellableGit(cwd, () => inRepository(cwd, async () => {
       if (!cwd) throw new Error("Project has no working directory");
       const result = await commitChanges(cwd, message, scope);
       if (!result.ok) throw new Error(result.detail);
       return await this.gitStatus(projectId, sessionId);
 
+    }));
+  }
+
+  /** Ends the commit, push or pull Capsule is running in this folder. False when there is none, or it is too late. */
+  async gitCancel(projectId: string, sessionId?: string): Promise<boolean> {
+    const cwd = this.workingDirectoryFor(this.requireProject(projectId), sessionId);
+    return Boolean(cwd && cancelGit(cwd));
+  }
+
+  /** Continues or aborts a merge, rebase, cherry-pick or revert Git left part-way. */
+  async gitOperation(projectId: string, action: "continue" | "abort", sessionId?: string): Promise<GitStatus> {
+    const cwd = this.workingDirectoryFor(this.requireProject(projectId), sessionId);
+    return inRepository(cwd, async () => {
+      if (!cwd) throw new Error("Project has no working directory");
+      await this.assertCheckoutFree(cwd, action === "abort" ? "abort this" : "continue this");
+      const result = await changeGitOperation(cwd, action);
+      if (!result.ok && !result.stopped) throw new Error(result.detail);
+      this.log(result.detail, "Changed a Git operation in progress.");
+      clearFileIndex(cwd);
+      this.events.emit("state", { command: "files-updated" });
+      return await this.gitStatus(projectId, sessionId);
     });
   }
 
@@ -2050,12 +2191,23 @@ export class CapsuleEngine {
     });
   }
 
+  async gitUnstage(projectId: string, relative: string, sessionId?: string): Promise<GitStatus> {
+    const cwd = this.workingDirectoryFor(this.requireProject(projectId), sessionId);
+    return inRepository(cwd, async () => {
+      if (!cwd) throw new Error("Project has no working directory");
+      const result = await unstageFile(cwd, relative);
+      if (!result.ok) throw new Error(result.detail);
+      return await readGitStatus(cwd);
+    });
+  }
+
   async gitDiscard(projectId: string, relative: string, sessionId?: string): Promise<GitStatus> {
     const project = this.requireProject(projectId);
     const cwd = this.workingDirectoryFor(project, sessionId);
     return inRepository(cwd, async () => {
       if (!cwd) throw new Error("Project has no working directory");
-      const result = await discardFile(cwd, relative);
+      this.folderActivity.assertAvailable(cwd);
+      const result = await discardFile(cwd, relative, { trash: this.options.moveToTrash });
       if (!result.ok) throw new Error(result.detail);
       return await readGitStatus(cwd);
 
@@ -2085,6 +2237,7 @@ export class CapsuleEngine {
   async gitApplyHunk(projectId: string, apply: import("@capsule/shared").HunkApply, sessionId?: string): Promise<GitStatus> {
     const cwd = this.workingDirectoryFor(this.requireProject(projectId), sessionId);
     if (!cwd) throw new Error("Project has no working directory");
+    if (apply.worktree) this.folderActivity.assertAvailable(cwd);
     const result = await applyHunk(cwd, apply);
     if (!result.ok) throw new Error(result.detail);
     if (apply.worktree) { clearFileIndex(cwd); this.events.emit("state", { command: "files-updated" }); }
@@ -2096,6 +2249,7 @@ export class CapsuleEngine {
     const cwd = this.workingDirectoryFor(project, sessionId);
     return inRepository(cwd, async () => {
       if (!cwd) throw new Error("Project has no working directory");
+      this.folderActivity.assertAvailable(cwd);
       const result = await createGitBranch(
         cwd,
         applyBranchPrefix(this.projectSettings(project).branchPrefix, branch),
@@ -2113,7 +2267,7 @@ export class CapsuleEngine {
   async gitPush(projectId: string, sessionId?: string, options: { toDefaultBranch?: boolean; } = {}): Promise<GitStatus> {
     const project = this.requireProject(projectId);
     const cwd = this.workingDirectoryFor(project, sessionId);
-    return inRepository(cwd, async () => {
+    return cancellableGit(cwd, () => inRepository(cwd, async () => {
       if (!cwd) throw new Error("Project has no working directory");
       const status = await readGitStatus(cwd);
       if (!options.toDefaultBranch && status.branch && status.branch === status.defaultBranch) {
@@ -2124,14 +2278,15 @@ export class CapsuleEngine {
       this.log(result.detail, "Pushed a branch.");
       return await this.gitStatus(projectId, sessionId);
 
-    });
+    }));
   }
 
   async gitPull(projectId: string, sessionId?: string, mode: import("@capsule/shared").GitPullMode = "ff-only"): Promise<GitStatus> {
     const project = this.requireProject(projectId);
     const cwd = this.workingDirectoryFor(project, sessionId);
-    return inRepository(cwd, async () => {
+    return cancellableGit(cwd, () => inRepository(cwd, async () => {
       if (!cwd) throw new Error("Project has no working directory");
+      await this.assertCheckoutFree(cwd, "pull");
       const result = await pullCurrentBranch(cwd, mode);
       if (!result.ok) throw new Error(result.detail);
       this.log(result.detail, "Pulled a branch.");
@@ -2139,7 +2294,7 @@ export class CapsuleEngine {
       this.events.emit("state", { command: "files-updated" });
       return await this.gitStatus(projectId, sessionId);
 
-    });
+    }));
   }
 
   /**
@@ -2153,11 +2308,17 @@ export class CapsuleEngine {
   }
 
   /** What a pull request from here would hold, before anything is pushed or written. */
-  async pullRequestStart(projectId: string, sessionId?: string): Promise<PullRequestStart> {
+  async pullRequestStart(projectId: string, sessionId?: string, base?: string): Promise<PullRequestStart> {
     const project = this.requireProject(projectId);
     const cwd = this.workingDirectoryFor(project, sessionId);
     if (!cwd) throw new Error("Project has no working directory");
-    return this.gitWriter.start(cwd, this.projectPolicy(project).prDraft);
+    return this.gitWriter.start(cwd, this.projectPolicy(project).prDraft, base, this.startedFrom(sessionId));
+  }
+
+  /** The branch a conversation's own worktree was started from. */
+  private startedFrom(sessionId?: string): string | undefined {
+    const session = sessionId ? this.requireSession(sessionId) : undefined;
+    return session?.workspaceMode === "worktree" ? session.worktreeBaseRef : undefined;
   }
 
   /** Have an agent write a commit message or a pull request. Nothing is committed, pushed or opened. */
@@ -2167,7 +2328,7 @@ export class CapsuleEngine {
     if (!cwd) throw new Error("Project has no working directory");
     const settings = this.projectSettings(project);
     const thread = sessionId ? this.requireSession(sessionId) : undefined;
-    return this.gitWriter.write({ cwd, settings, preferred: [thread?.harnessId, project.defaultAgentId, settings.defaultAgentId] }, request);
+    return this.gitWriter.write({ cwd, settings, preferred: [thread?.harnessId, project.defaultAgentId, settings.defaultAgentId], from: this.startedFrom(sessionId) }, request);
   }
 
   async cancelGitText(projectId: string, kind: GitTextKind, sessionId?: string): Promise<void> {
@@ -2181,13 +2342,15 @@ export class CapsuleEngine {
   ): Promise<GitStatus> {
     const project = this.requireProject(projectId);
     const cwd = this.workingDirectoryFor(project, input?.sessionId);
-    return inRepository(cwd, async () => {
+    return cancellableGit(cwd, () => inRepository(cwd, async () => {
       if (!cwd) throw new Error("Project has no working directory");
       const status = await readGitStatus(cwd);
       // A pull request from the default branch into itself cannot exist; pushing first would only land the commits there.
       if (status.branch && status.branch === status.defaultBranch) {
         throw new Error(`${status.branch} is the default branch. Move these commits to a new branch, then open the pull request from it.`);
       }
+      // Read before pushing: a base that is gone must not leave the branch pushed for nothing.
+      const base = await pullRequestBase(cwd, status, input?.base, this.startedFrom(input?.sessionId));
       const pushed = await pushCurrentBranch(cwd, { forceWithLease: this.settings.gitForceWithLease });
       if (!pushed.ok) throw new Error(pushed.detail);
       const branch = status.branch ?? "HEAD";
@@ -2197,13 +2360,15 @@ export class CapsuleEngine {
         subject?.trim() ||
         (await lastCommitSubject(cwd)) ||
         branch.replace(/^.*\//, "").replace(/[-_]/g, " ");
-      const base = pullRequestBase(status);
-      const commits = base && !input?.exact ? await commitsSince(cwd, base) : [];
+      const commits = base && !input?.exact ? await commitsSince(cwd, base.ref) : [];
       const body = input?.exact ? input.body ?? "" : pullRequestBody(commits, [rest.join("\n"), input?.body]) || title;
+      if (pastCancelling()) throw new Error("Cancelled. The branch was pushed, but no pull request was opened.");
       const opened = await openPullRequest(cwd, {
         title,
         body,
         draft: input?.draft ?? this.projectPolicy(project).prDraft,
+        // The default branch is GitHub's own answer, and on a fork it is the parent's.
+        ...(base && base.name !== status.defaultBranch ? { base: base.name } : {}),
       });
       if (!opened.ok) throw new Error(opened.detail);
       this.log(opened.detail, "Opened a pull request.");
@@ -2212,7 +2377,7 @@ export class CapsuleEngine {
       if (pullRequestWatchEnabled(this.projectPolicy(project))) this.schedulePrWatch(projectId, input?.sessionId, true);
       return await this.gitStatus(projectId, input?.sessionId);
 
-    });
+    }));
   }
 
   async gitMergePullRequest(projectId: string, sessionId?: string, target?: string, headCommit?: string): Promise<GitStatus> {
@@ -2242,6 +2407,17 @@ export class CapsuleEngine {
     const receipt = await submitPullRequestReview(cwd, review);
     this.log(receipt.detail, "Posted a pull request review.");
     return receipt;
+  }
+
+  /** Merge, close, mark ready or re-run checks on GitHub. Only ever at a person's own word; nothing an agent does reaches it. */
+  async gitPullRequestAction(projectId: string, action: PullRequestAction, sessionId?: string): Promise<string> {
+    const project = this.requireProject(projectId);
+    const cwd = this.workingDirectoryFor(project, sessionId);
+    if (!cwd) throw new Error("Project has no working directory");
+    const policy = this.projectPolicy(project);
+    const detail = await changePullRequest(cwd, action, { method: policy.prMergeMethod, auto: policy.prAutoMerge });
+    this.log(detail, "Changed a pull request on GitHub.");
+    return detail;
   }
 
   async gitMergePullRequestStack(
@@ -2290,11 +2466,11 @@ export class CapsuleEngine {
     return discoverLocalServers();
   }
 
-  async searchContents(projectId: string, query: string, sessionId?: string): Promise<ContentHit[]> {
+  async searchContents(projectId: string, query: string, sessionId?: string, matchCase = false): Promise<ContentSearchResult> {
     const project = this.requireProject(projectId);
     const decision = decidePolicy(this.repos.listPolicies(), "filesystem", "read");
     if (decision.decision === "block") throw new Error("Filesystem read is blocked by policy");
-    return searchContents(this.workingDirectoryFor(project, sessionId), query);
+    return searchContents(this.workingDirectoryFor(project, sessionId), query, { matchCase });
   }
 
   /**
@@ -2534,6 +2710,37 @@ export class CapsuleEngine {
     return { session: this.requireSession(id), ...(detail ? { detail } : {}) };
   }
 
+  /**
+   * The model a conversation's next turn runs on. A live agent takes it now and
+   * has to accept it; one that is not started gets it when it starts. `agent`
+   * names whose model it is, for a conversation about to go to another agent.
+   */
+  async setSessionModel(id: string, model: string, agent?: string): Promise<Session> {
+    this.assertWorkAllowed();
+    const value = model.trim();
+    if (!value || value.length > 4096) throw new Error("Choose one of the models this agent offers.");
+    const session = this.requireSession(id);
+    const current = session.harnessId ?? session.agentId;
+    const agentId = agent || current;
+    if (!isHarnessId(agentId)) throw new Error("This conversation's agent doesn't offer a choice of model.");
+    if (this.admittingSessions.has(id) || this.repos.findReplyRun(id)) throw new Error("The model can change once this turn finishes.");
+    if (session.harnessId && isLiveHarnessState(session.harnessState)) {
+      if (agentId !== session.harnessId) throw new Error("Start a new conversation to use another agent.");
+      await this.setHarnessOption({ sessionId: id, key: "model", value });
+      return this.requireSession(id);
+    }
+    const saved = session.directSession?.harnessId === agentId ? session.directSession : undefined;
+    // A saved agent session starts again with the settings it had, so the choice goes there too.
+    const held = Object.entries(saved?.configuration ?? {}).find(([key, was]) => key === "model" || was === session.modelOverride)?.[0] ?? "model";
+    const next = this.patchSession(session, {
+      modelOverride: value,
+      ...(agentId !== current ? { agentId, ...(session.harnessId ? { harnessId: agentId } : {}) } : {}),
+      ...(saved ? { directSession: { ...saved, configuration: { ...saved.configuration, [held]: value } } } : {}),
+    });
+    this.events.emit("state", { command: "harness-updated" });
+    return next;
+  }
+
   renameSession(id: string, title: string): Session {
     const session = this.requireSession(id);
     session.title = title.trim() || session.title;
@@ -2586,7 +2793,7 @@ export class CapsuleEngine {
     return restored;
   }
 
-  async deleteSession(id: string): Promise<void> {
+  async deleteSession(id: string): Promise<SessionDeletion> {
     const session = this.requireSession(id);
     const project = this.requireProject(session.projectId);
     if (this.prWatchSessions.get(project.id) === id || this.prWatchers.get(project.id)?.ownerSessionId === id) {
@@ -2603,13 +2810,15 @@ export class CapsuleEngine {
     if (cwd) await this.checkpointPending.get(cwd);
     await this.dropSessionCheckpoints(session, project);
     await this.dropApplyRecords(session, project);
-    await this.cleanupSessionWorktree(session, project);
+    const outcome = await this.cleanupSessionWorktree(session, project);
     this.followUps.forget(id);
     this.replies.forget(id);
     const files = this.attachmentFiles.usedBy([id]);
     this.repos.deleteSession(id);
     this.board.forget(id);
+    this.setupWaits.forget(id);
     await this.attachmentFiles.removeUnused(files);
+    return outcome;
   }
 
   /*
@@ -2657,7 +2866,7 @@ export class CapsuleEngine {
       await this.attachSessionWorktree(session, project);
     } else {
       const cleanup = await this.cleanupSessionWorktree(session, project);
-      if (!cleanup) throw new Error("The worktree has changes and cannot be switched to Local.");
+      if (cleanup.kept) throw new Error(`This conversation cannot be switched to Local while its worktree is in use. ${cleanup.kept.reason}`);
       session.workspaceMode = "local";
       session.workingDirectory = undefined;
       session.worktreeBranch = undefined;
@@ -2760,7 +2969,7 @@ export class CapsuleEngine {
     if (this.repos.listMessages(id).length > 0 || this.repos.listRuns(id).length > 0 || isLiveHarnessState(session.harnessState)) {
       throw new Error("The base branch can only change before the conversation starts.");
     }
-    const result = await rebaseFreshWorktree(project.workingDirectory, session.workingDirectory, session.worktreeBranch, baseRef);
+    const result = await rebaseFreshWorktree(project.workingDirectory, worktreeTop(session.workingDirectory, project.id), session.worktreeBranch, baseRef);
     if (!result.ok) throw new Error(result.detail);
     const saved = this.patchSession(session, { worktreeBaseRef: result.baseRef });
     this.log(result.detail, `Changed the base of the worktree of ${session.id}`);
@@ -2779,8 +2988,10 @@ export class CapsuleEngine {
       throw new Error("Attach the project's Git folder before working on a pull request.");
     }
     const head = input.headRefName ? parseGitRefName(input.headRefName) : undefined;
-    const fetched = await fetchPullRequest(project.workingDirectory, input.number, head);
+    if (input.target === "local") await this.assertCheckoutFree(project.workingDirectory, "check this out");
+    const fetched = await fetchPullRequest(project.workingDirectory, input.number, head, input.url);
     if (!fetched.ok) throw new Error(fetched.detail);
+    const { fork } = fetched;
     const prefixed = applyBranchPrefix(this.branchPrefixFor(project), `pr-${input.number}`);
     const title = `#${input.number} ${input.title}`.trim().slice(0, 120);
     const base = { projectId: project.id, title, mode: "code" as const, permissionProfile: this.settings.defaultPermission };
@@ -2790,7 +3001,8 @@ export class CapsuleEngine {
       const branch = fetched.upstream && head ? head : prefixed;
       const checkout = await checkoutPullRequestLocally(project.workingDirectory, fetched, branch);
       if (!checkout.ok) throw new Error(checkout.detail);
-      detail = checkout.detail;
+      if (fork?.url) await trackForkBranch(project.workingDirectory, checkout.branch ?? branch, { url: fork.url, branch: fork.branch, commit: fetched.commit });
+      detail = `${checkout.detail}${forkPushNote(fork)}`;
       session = await this.createSession({ ...base, workspaceMode: "local" });
     } else {
       // The head branch's own name, when it is free, so a push updates the
@@ -2803,7 +3015,8 @@ export class CapsuleEngine {
         ...(own ? { upstream: fetched.upstream } : {}),
       });
       if (session.workspaceMode !== "worktree") throw new Error("Could not create a worktree for this pull request.");
-      detail = `Checked out #${input.number} into ${branch}${own ? `, tracking ${fetched.upstream}` : ""}.`;
+      if (fork?.url) await trackForkBranch(project.workingDirectory, branch, { url: fork.url, branch: fork.branch, commit: fetched.commit });
+      detail = `Checked out #${input.number} into ${branch}${own ? `, tracking ${fetched.upstream}` : ""}.${forkPushNote(fork)}`;
     }
     this.events.emit("state", { command: "sessions-updated" });
     return { session, draft: pullRequestDraft(input), detail };
@@ -2849,6 +3062,18 @@ export class CapsuleEngine {
     // Recheck type/size on the open descriptor: the original file may have
     // disappeared, grown or been replaced since this message was sent.
     return readBoundedFile(attachment.path, 20 * 1024 * 1024);
+  }
+
+  /** All of a message, for one the transcript shows only the start of. */
+  messageText(messageId: string): string | undefined {
+    const row = this.db.sqlite.prepare("SELECT content FROM messages WHERE id = ?").get(messageId) as { content: string } | undefined;
+    return row?.content;
+  }
+
+  /** Where a message's picture is, for one only the system can draw. */
+  messageImagePath(messageId: string, index: number): string | undefined {
+    const attachment = Number.isSafeInteger(index) ? this.repos.getMessageAttachments(messageId)[index] : undefined;
+    return attachment?.mimeType?.startsWith("image/") ? attachment.path : undefined;
   }
 
   validateAttachments(
@@ -2991,7 +3216,7 @@ export class CapsuleEngine {
       if (run.completedAt) return { session, run, userMessage: turn.userMessage };
       throw this.failUndispatchedRun(run, error);
     } finally {
-      if (turn.run) this.startingHarnessRuns.delete(turn.run.id);
+      if (turn.run && !turn.handedOver) this.startingHarnessRuns.delete(turn.run.id);
     }
   }
 
@@ -3140,11 +3365,16 @@ export class CapsuleEngine {
       Object.assign(run, current);
       return undefined;
     };
-    // Taken while the agent starts, and awaited before the prompt goes out.
-    const baseline = this.captureTurnBaseline(run, session);
-
     this.events.emit("run", run);
     this.appendEvent(run.id, "request", "Request received", { step: "understand" });
+
+    // Before the snapshot, so what a setup action writes is not taken for the turn's work.
+    await this.setupWaits.hold(session, run);
+    const stoppedInSetup = ended();
+    if (stoppedInSetup) return stoppedInSetup;
+
+    // Taken while the agent starts, and awaited before the prompt goes out.
+    const baseline = this.captureTurnBaseline(run, session);
 
     if (command) {
       const shell = await runCommandShell(command, this.commandShellContext(project, startingCwd));
@@ -3186,6 +3416,8 @@ export class CapsuleEngine {
         });
       }
       session = await this.ensureHarnessSession(session, harnessId, run.id);
+      // An agent that began a report of its own meanwhile finishes it first.
+      if (isDirectSessionKey(session.openclawSessionKey)) await this.direct.whenIdle(session.openclawSessionKey!);
       const halted = ended();
       if (halted) return halted;
       run.workingDirectory = this.cwdFor(session, project);
@@ -3216,7 +3448,9 @@ export class CapsuleEngine {
     }
 
     if (goal && !goalAlone) runtimePrompt = `Work toward this goal until it is met. It is already set for this conversation, so do not set it again.\n\n${goal.objective}`;
-    if (!instructedBefore) {
+    // A fresh agent session in an older conversation has had none of it either.
+    const fresh = Boolean(this.requireSession(session.id).carryOver?.replayTranscript);
+    if (!instructedBefore || fresh) {
       // The profile's mode and effort are settings, so they apply from the first turn whatever it says.
       const problems = reached.length ? [] : await this.applyProfileControls(session, project);
       const standing = await this.firstTurnStanding(session, project, run.id, problems, goalAlone || agentCommand(prompt));
@@ -3269,6 +3503,11 @@ export class CapsuleEngine {
     const carry = this.requireSession(session.id).carryOver;
     const replay = carry?.replayTranscript
       ? this.repos.listMessages(session.id).filter((message) => message.runId !== run.id && message.createdAt > (carry.replayAfter ?? "")) : undefined;
+    const dropped = this.settingNotices.get(session.id);
+    if (dropped) {
+      this.settingNotices.delete(session.id);
+      this.recordNotice(run.id, { text: dropped });
+    }
     const resumeFailure = this.resumeFallbacks.get(session.id);
     if (resumeFailure) {
       this.resumeFallbacks.delete(session.id);
@@ -3371,13 +3610,20 @@ export class CapsuleEngine {
      * Gateway route would have produced — so verification, the checkpoint and
      * the harness state all follow the one path.
      */
-    this.startingHarnessRuns.delete(run.id);
-    if (isDirectSessionKey(session.openclawSessionKey)) {
+    if (!isDirectSessionKey(session.openclawSessionKey)) this.startingHarnessRuns.delete(run.id);
+    else {
       const key = session.openclawSessionKey!;
-      void prepareDirectPrompt(runtimeMessage.content, attachments, this.direct.capabilities(key))
-        .then((blocks) => {
-          const currentRun = this.repos.getRun(run.id);
-          if (!currentRun || !["running", "waiting", "approval_required"].includes(currentRun.status)) throw new Error("The turn stopped before its attachments were sent.");
+      turn.handedOver = true;
+      void prepareDirectPrompt(runtimeMessage.content, attachments, this.direct.capabilities(key), this.options.shrinkPicture)
+        .then(async (blocks) => {
+          // Until then Stop ends this turn alone, not the agent's own.
+          await this.direct.whenIdle(key);
+          this.startingHarnessRuns.delete(run.id);
+          const currentRun = this.stopped ? undefined : this.repos.getRun(run.id);
+          if (!currentRun || !["running", "waiting", "approval_required"].includes(currentRun.status)) {
+            if (currentRun) this.settlePrepared(currentRun);
+            throw new Error("The turn stopped before it was sent.");
+          }
           return this.direct.send(key, attachments.length ? blocks : runtimeMessage.content, goal);
         })
         .then((result) => {
@@ -3405,7 +3651,7 @@ export class CapsuleEngine {
           );
         })
         .catch((error: unknown) => {
-          const detail = error instanceof Error ? error.message : String(error);
+          const detail = withResetTime(error instanceof Error ? error.message : String(error), (error instanceof AcpRpcError ? error.resetsAtMs : undefined) ?? this.direct.limitResetsAt(key));
           // The agent went down while being told to stop: the turn was stopped, it did not fail.
           const stopping = this.stoppingRuns.has(run.id);
           if (error instanceof AgentAuthRequiredError && harnessId) noteAuthRequired(harnessId, true);
@@ -3425,7 +3671,7 @@ export class CapsuleEngine {
             },
           );
         })
-        .finally(() => this.stoppingRuns.delete(run.id));
+        .finally(() => { this.startingHarnessRuns.delete(run.id); this.stoppingRuns.delete(run.id); });
       this.events.emit("run", run);
       return { session, run, userMessage };
     }
@@ -3585,11 +3831,14 @@ export class CapsuleEngine {
   /** Record a turn as stopped, keeping whatever reply arrived before it. */
   private settleStopped(run: Run, session: Session, message: string, data?: Record<string, unknown>): Run {
     run.result = this.resultWriter.finish(run.id) ?? run.result;
-    if (session.openclawSessionKey) {
-      const reply = this.replies.take(session.openclawSessionKey);
-      if (reply) run.result = reply;
+    // What a turn of the agent's own has said so far is not this turn's reply.
+    if ((this.wakeRuns.get(session.id) ?? run.id) === run.id) {
+      if (session.openclawSessionKey) {
+        const reply = this.replies.take(session.openclawSessionKey);
+        if (reply) run.result = reply;
+      }
+      this.replies.forget(session.id);
     }
-    this.replies.forget(session.id);
     run.status = "cancelled";
     run.updatedAt = nowIso();
     run.completedAt = nowIso();
@@ -3799,7 +4048,7 @@ export class CapsuleEngine {
       this.repos.updateApproval(approval);
       this.events.emit("approval", approval);
       await this.runtime.answerQuestion(approvalId, sent);
-      this.recordAnswers(approval.runId, questions, valid, files);
+      this.recordAnswers(approval.runId, questions, valid, files, approval.resolvedAt);
       return;
     }
     if (!direct.answer) throw new Error("This request is not a question.");
@@ -3809,7 +4058,7 @@ export class CapsuleEngine {
     this.directApprovals.delete(approvalId);
     direct.answer(sent, Object.values(files).flat().map((file) => file.path));
     const run = this.requireRun(direct.runId);
-    this.recordAnswers(run.id, questions, valid, files);
+    this.recordAnswers(run.id, questions, valid, files, approval.resolvedAt);
     if (!run.completedAt && !this.repos.listApprovals("pending").some((item) => item.runId === run.id)) {
       run.status = "running";
       this.repos.updateRun(run);
@@ -3819,11 +4068,11 @@ export class CapsuleEngine {
   }
 
   /** Answers stay in the turn's record, except a secret's, which is never written down. */
-  private recordAnswers(runId: string, questions: readonly AgentQuestion[], valid: AgentQuestionAnswers, files: AgentQuestionFiles): void {
+  private recordAnswers(runId: string, questions: readonly AgentQuestion[], valid: AgentQuestionAnswers, files: AgentQuestionFiles, at?: string): void {
     this.appendEvent(runId, "question.answered", `Answered ${questions.length === 1 ? "a question" : `${questions.length} questions`}`, {
       questions: questions.map((question) => ({ question: question.question, answer: question.secret ? "(hidden)" : valid[question.id]?.join(", ") ?? "",
         ...(files[question.id]?.length ? { files: files[question.id] } : {}) })),
-    });
+    }, at);
   }
 
   async listFiles(projectId: string, relative = ".", root?: string): Promise<FileEntry[]> {
@@ -4027,7 +4276,7 @@ export class CapsuleEngine {
           if (this.actionRuns.get(key) === run) this.actionProcesses.delete(key);
           this.events.emit("state", { command: "project-actions-updated" });
         },
-      });
+      }, this.actionFolders(project, sessionId));
       run.pid = process.pid;
       this.actionProcesses.set(key, process);
       this.log(`Started project action ${action.name} in ${cwd}`);
@@ -4040,6 +4289,15 @@ export class CapsuleEngine {
       this.events.emit("state", { command: "project-actions-updated" });
       throw error;
     }
+  }
+
+  /** Where an action can find the project's own files, such as an .env a fresh worktree does not have. */
+  private actionFolders(project: Project, sessionId?: string): NodeJS.ProcessEnv {
+    const session = sessionId ? this.repos.getSession(sessionId) : undefined;
+    return {
+      ...(project.workingDirectory ? { CAPSULE_PROJECT_DIR: project.workingDirectory } : {}),
+      ...(session?.workspaceMode === "worktree" && session.workingDirectory ? { CAPSULE_WORKTREE_DIR: session.workingDirectory } : {}),
+    };
   }
 
   stopProjectAction(projectId: string, actionId: string, sessionId?: string): ProjectActionRun {
@@ -4317,6 +4575,37 @@ export class CapsuleEngine {
     return this.getConfigSnapshot(input.projectId);
   }
 
+  /** Change what the form shows of an automation. Its id, profile and history stay. */
+  updateAutomation(input: AutomationUpdateInput): void {
+    const { entry, root } = this.automationFile(input);
+    const read = automationFromDraft(input.draft);
+    if (!read.ok) throw new Error(read.message);
+    const { name, schedule, prompt, workspace } = read.automation;
+    this.config.updateAutomation({ automation: entry.automation, source: entry.source, root, change: {
+      name,
+      schedule,
+      // A command left as it was stays a command.
+      ...(prompt === automationMessage(entry.automation) ? {} : { prompt, command: undefined }),
+      ...(entry.projectId ? { workspace } : {}),
+    } });
+    this.applyConfigChange();
+    this.automations.tick();
+  }
+
+  removeAutomation(input: AutomationKeyInput): void {
+    const { entry, root } = this.automationFile(input);
+    this.config.removeAutomation({ automation: entry.automation, source: entry.source, root });
+    this.automations.forget(entry.key);
+    this.applyConfigChange();
+  }
+
+  private automationFile(input: AutomationKeyInput): { entry: AutomationEntry; root?: string } {
+    const view = this.requireAutomation(input.key, input.projectId);
+    const entry = this.automationEntries().find((item) => item.key === view.key)!;
+    if (entry.source.scope === "plugin") throw new Error(`${entry.automation.name} comes from a plugin. Pause it, or turn the plugin off.`);
+    return { entry, root: entry.projectId ? this.requireProject(entry.projectId).workingDirectory : undefined };
+  }
+
   /** Add an automation written in Settings, on, and return the file it went to. */
   createAutomation(input: AutomationCreateInput): string {
     const draft = input.scope === "user" ? { ...input.draft, workspace: undefined } : input.draft;
@@ -4444,6 +4733,21 @@ export class CapsuleEngine {
     return { cwd, trusted: root ? this.config.isTrusted(root) : true, record: (record) => this.config.recordRun(record) };
   }
 
+  /** Whether an automation is due to run by itself while Capsule stays open. */
+  hasScheduledWork(): boolean {
+    return this.automations.views(() => true).some((view) => view.enabled && Boolean(view.nextRunAt));
+  }
+
+  storageUse(): { database: number; reclaimable: number } {
+    return this.db.storageUse();
+  }
+
+  compactStorage(): void {
+    // The whole app waits while the file is rewritten, so not under a turn that is writing to it.
+    if (this.listActiveRuns().length) throw new Error("Wait for running agents to finish, then try again.");
+    this.db.compact();
+  }
+
   getDiagnostics(): DiagnosticsSnapshot {
     return {
       performance: localTimings.snapshot(),
@@ -4459,14 +4763,17 @@ export class CapsuleEngine {
     };
   }
 
-  search(query: string): SearchResults {
+  /** Every message search is over the whole history, so it names the projects to stay in rather than filtering after. */
+  search(query: string, projectIds: readonly string[] = []): SearchResults {
     const needle = query.trim().toLowerCase();
     if (!needle) return { projects: [], sessions: [], runs: [], messages: [] };
     return {
       projects: this.listProjects().filter((project) => project.name.toLowerCase().includes(needle)),
       sessions: searchSessionTitles(this.listSessions(), needle),
-      runs: this.listRuns().filter((run) => run.prompt.toLowerCase().includes(needle) && !this.beside(run.sessionId)),
-      messages: this.repos.searchMessages(needle).filter((message) => !this.beside(message.sessionId)),
+      runs: [],
+      messages: this.repos.searchMessages(searchTerms(query), {
+        phrase: foldText(needle).replace(/\s+/g, " "), projectIds, excludeSession: (sessionId) => this.beside(sessionId),
+      }),
     };
   }
 
@@ -4513,13 +4820,21 @@ export class CapsuleEngine {
         return;
       }
       if (payload.type === "goal") {
-        if (session) this.goals.report(session.id, payload.goal, this.repos.findReplyRun(session.id));
+        if (session) this.goals.report(session.id, payload.goal, this.speakingRun(session.id));
         return;
       }
       if (payload.type === "wake") { this.recordWake(session, payload.wake); return; }
       if (payload.type === "unread") { if (session) this.returnUnread(session.id, payload.texts); return; }
-      const run = session && this.repos.findReplyRun(session.id);
+      const run = session && this.speakingRun(session.id);
+      if (!run && session && payload.type === "notice" && !payload.notice.waiting) {
+        // Something left going after a reply was declined or changed: that reply's turn says so.
+        const last = this.repos.listRuns(session.id).find((item) => item.contractId);
+        if (last) this.recordNotice(last.id, payload.notice);
+        return;
+      }
       if (!run) { if (payload.type === "permission") payload.request.cancel(); return; }
+      if (payload.type === "notice") { this.recordNotice(run.id, payload.notice); return; }
+      if (payload.type !== "usage") this.endWaiting(run.id);
       if (payload.type === "usage") {
         if (payload.usage.context) this.appendEvent(run.id, "usage.context", "Agent-reported context usage", { context: payload.usage.context });
         if (payload.usage.turn) this.appendEvent(run.id, "usage.turn", "Agent-reported turn usage", { usage: payload.usage.turn });
@@ -4555,7 +4870,8 @@ export class CapsuleEngine {
         else {
           // A hook took time; the turn may have ended while it ran.
           const current = this.repos.getRun(run.id);
-          if (!current || current.completedAt) request.cancel();
+          if (current?.status === "completed" && request.carry) request.carry();
+          else if (!current || current.completedAt) request.cancel();
           else this.openDirectApproval(session, current, request, note);
         }
       };
@@ -4614,11 +4930,11 @@ export class CapsuleEngine {
    * A turn the agent started itself: its report on background work that
    * outlived the user's turn. It is a run of its own, so the report reaches
    * the thread, its approvals can be answered, Stop reaches it, and the thread
-   * shows as working until it ends. An open turn already collects whatever
-   * the agent says, so a wake during one adds nothing.
+   * shows as working until it ends. It can begin while a message is being
+   * prepared; that turn waits for it, and what is said meanwhile is not its reply.
    */
   private recordWake(session: Session | undefined, wake: Extract<DirectActivity, { type: "wake" }>["wake"]): void {
-    if (!session || this.admittingSessions.has(session.id) || this.repos.findReplyRun(session.id)) {
+    if (!session) {
       wake.finished.catch(() => undefined);
       return;
     }
@@ -4628,19 +4944,30 @@ export class CapsuleEngine {
     run.turnMode = session.turnMode ?? "act";
     run.workingDirectory = project ? this.cwdFor(session, project) : undefined;
     this.repos.insertRun(run);
+    this.wakeRuns.set(session.id, run.id);
     this.events.emit("run", run);
     const name = presetFor(session.harnessId ?? "")?.name ?? "The agent";
     this.appendEvent(run.id, "lifecycle", wake.detail ? `${name} continued on its own to report: ${wake.detail}` : `${name} continued on its own.`, {
       step: "harness", streamKind: "lifecycle", wake: true,
     });
-    const settle = (status: string, error?: string) => this.handleRuntimeEvent(session, run, {
-      id: createId("evt"), runId: run.id, timestamp: nowIso(), type: "lifecycle", message: error ?? "",
-      data: { status, ...(error ? { error } : {}) },
-    }, () => undefined);
+    const settle = (status: string, error?: string) => {
+      if (this.wakeRuns.get(session.id) === run.id) this.wakeRuns.delete(session.id);
+      return this.endDirectTurn(session, run, {
+        id: createId("evt"), runId: run.id, timestamp: nowIso(), type: "lifecycle", message: error ?? "",
+        data: { status, ...(error ? { error } : {}) },
+      });
+    };
     void wake.finished.then(
       (result) => { const outcome = turnOutcome(result?.stopReason); return settle(outcome.status, outcome.error); },
       (error: unknown) => settle("failed", error instanceof Error ? error.message : String(error)),
     ).catch((error: unknown) => this.log(`Could not record the agent's own turn: ${String(error)}`));
+  }
+
+  /** The turn a direct agent is in: one it started itself, or the one it was sent. */
+  private speakingRun(sessionId: string): Run | undefined {
+    const own = this.wakeRuns.get(sessionId);
+    const run = own ? this.repos.getRun(own) : undefined;
+    return run && !run.completedAt ? run : this.repos.findReplyRun(sessionId);
   }
 
   /** Sent into a turn that was stopped before the agent read them: back to the queue, and out of the conversation they never reached. */
@@ -4653,6 +4980,21 @@ export class CapsuleEngine {
     });
     for (const id of removed) this.repos.deleteMessage(id);
     this.events.emit("state", { command: "messages-removed", sessionId, messageIds: removed });
+  }
+
+  /**
+   * One line about the turn: what was declined for the person, or why nothing
+   * is happening right now. A turn says each thing it keeps once.
+   */
+  private recordNotice(runId: string, { text, waiting }: { text: string; waiting?: boolean }): void {
+    if (waiting) this.waitingRuns.add(runId);
+    else if (this.repos.listRunEvents(runId).some((event) => event.type === "notice" && event.message === text)) return;
+    this.appendEvent(runId, "notice", text, waiting ? { waiting } : {});
+  }
+
+  /** The agent is getting on with it, so the line that said why it waited goes. */
+  private endWaiting(runId: string): void {
+    if (this.waitingRuns.delete(runId)) this.appendEvent(runId, "notice", "", { waiting: false });
   }
 
   private rememberUserApproval(toolCallId: string): void {
@@ -4856,8 +5198,18 @@ export class CapsuleEngine {
     return true;
   }
 
+  /** Lets go of the requests that go on after this run, for the caller to ask again. Their cards close with the run. */
+  private outlivingApprovals(runId: string): Array<() => void> {
+    return [...this.directApprovals].flatMap(([id, pending]) => {
+      if (pending.runId !== runId || !pending.carry) return [];
+      this.directApprovals.delete(id);
+      return [pending.carry];
+    });
+  }
+
   /** Cancels every request still waiting on this run, whichever route asked it. */
   private settleRunApprovals(runId: string): void {
+    this.waitingRuns.delete(runId);
     this.longCommands.finishRun(runId);
     for (const [id, pending] of this.directApprovals) {
       if (pending.runId !== runId) continue;
@@ -4885,6 +5237,10 @@ export class CapsuleEngine {
     if (this.ignoredReplySessions.has(payload.sessionKey)) return;
     // On the direct route "control" marks a thought. It is not the reply, but it is the turn's record.
     if (isDirectSessionKey(payload.sessionKey)) {
+      if (payload.text && this.waitingRuns.size) {
+        const run = this.speakingRun(this.sessionForKey(payload.sessionKey)?.id ?? "");
+        if (run) this.endWaiting(run.id);
+      }
       if (payload.control) { if (payload.text) this.bufferThought(payload.sessionKey, payload.text); return; }
       this.flushThought(payload.sessionKey);
     }
@@ -4895,7 +5251,7 @@ export class CapsuleEngine {
     const session = this.sessionForKey(payload.sessionKey);
     if (!session) return;
     const timestamp = Number.isFinite(payload.timestamp) ? payload.timestamp! : Date.now();
-    const replyRun = () => this.repos.findReplyRun(session.id, payload.snapshot ? new Date(timestamp).toISOString() : undefined);
+    const replyRun = () => isDirectSessionKey(payload.sessionKey) ? this.speakingRun(session.id) : this.repos.findReplyRun(session.id, payload.snapshot ? new Date(timestamp).toISOString() : undefined);
     const bufferKey = `acp:${payload.sessionKey}`;
     try {
       if (payload.text && isDirectSessionKey(payload.sessionKey)) this.replies.append(payload.sessionKey, payload.text);
@@ -4962,13 +5318,14 @@ export class CapsuleEngine {
     // A local workspace must not wait for or contact an optional Gateway.
     // Explicit Connect still works, including for existing Gateway threads.
     if (this.settings.runtimeMode === "direct") return;
-    try {
-      await this.connectGateway();
-    } catch (error) {
-      // Offline is a state, not a failure to start: the app opens, says so,
-      // and offers to connect.
-      this.log(`Gateway unavailable, staying offline: ${String(error)}`);
-    }
+    // Offline is a state, not a failure to start: the app opens, says so,
+    // and offers to connect.
+    const connecting = this.connectGateway().catch((error: unknown) => this.log(`Gateway unavailable, staying offline: ${String(error)}`));
+    // One that accepts the connection and then says nothing must not keep the
+    // conversations on this computer closed. It carries on in the background.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([connecting, new Promise<void>((resolve) => { timer = setTimeout(resolve, this.options.gatewayWaitMs ?? GATEWAY_START_WAIT_MS); })]);
+    clearTimeout(timer);
   }
 
   private async syncRuntimeCatalog(): Promise<void> {
@@ -5023,8 +5380,12 @@ export class CapsuleEngine {
     session: Session, run: Run, event: RunEvent, stop: () => void,
   ): Promise<void> {
     const end = localTimings.start("events.main");
+    const { status } = event.data ?? {};
+    // A background subagent's request outlives the reply. It is asked again as the agent's own turn once this one is recorded.
+    const carried = event.type === "lifecycle" && status === "completed" ? this.outlivingApprovals(run.id) : [];
     try { await this.processRuntimeEvent(session, run, event, stop); end(); }
     catch (error) { end(true); throw error; }
+    finally { for (const carry of carried) carry(); }
   }
 
   private async processRuntimeEvent(
@@ -5240,7 +5601,7 @@ export class CapsuleEngine {
     this.directThoughts.delete(sessionKey);
     if (!text) return;
     const session = this.sessionForKey(sessionKey);
-    const run = session && this.repos.findReplyRun(session.id);
+    const run = session && this.speakingRun(session.id);
     // A whole stretch, not a streamed piece: the log puts a paragraph break after it.
     if (run && !run.completedAt) this.appendEvent(run.id, "thinking", text, { streamKind: "thinking", segment: true });
   }
@@ -5258,7 +5619,8 @@ export class CapsuleEngine {
       // The tool it allowed, so the transcript shows the answer there and not as a row of its own.
       ...(approval.details?.toolCallId ? { toolCallId: approval.details.toolCallId } : {}),
       ...(asked ? { question: true } : target ? { target } : {}),
-    });
+      // When the person answered. The agent may have carried on before the runtime confirmed it.
+    }, approval.resolvedAt);
   }
 
   private appendEvent(
@@ -5266,8 +5628,9 @@ export class CapsuleEngine {
     type: string,
     message: string,
     data?: Record<string, unknown>,
+    at?: string,
   ): void {
-    const event = compactRunEvent(createRunEvent(runId, type, message, data));
+    const event = compactRunEvent({ ...createRunEvent(runId, type, message, data), ...(at ? { timestamp: at } : {}) });
     this.repos.insertRunEvent(event);
     this.events.emit("run-event", { ...event, sessionId: this.repos.getRun(runId)?.sessionId });
   }
@@ -5527,7 +5890,7 @@ export class CapsuleEngine {
       const relative = path.relative(root, folder);
       return relative === "" || !relative.startsWith("..") && !path.isAbsolute(relative);
     };
-    const owner = this.repos.listSessions().find((session) => session.workspaceMode === "worktree" && inside(session.workingDirectory));
+    const owner = this.repos.listSessions().find((session) => session.workspaceMode === "worktree" && session.workingDirectory && inside(worktreeTop(session.workingDirectory, session.projectId)));
     if (owner) return this.repos.getProject(owner.projectId);
     return this.repos.listProjects().filter((project) => inside(project.workingDirectory))
       .sort((a, b) => b.workingDirectory!.length - a.workingDirectory!.length)[0];
@@ -5766,15 +6129,18 @@ export class CapsuleEngine {
         .filter((run) => ["running", "waiting", "approval_required"].includes(run.status))
         .map((run) => run.sessionId),
     );
+    const latestRuns = new Map(this.repos.listLatestRuns().map((run) => [run.sessionId, run]));
     let archived = 0;
     for (const session of this.repos.listSessions()) {
       if (
         !shouldArchiveInactiveSession({
           state: session.state,
           // A draft card is waiting on purpose, however long it has been quiet.
-          // So is one with something still to send, or put off to a later day.
-          pinned: session.pinned || Boolean(session.pendingStart) || Boolean(session.snoozedUntil) || this.followUps.pending(session.id),
-          updatedAt: session.updatedAt,
+          // So is one with something still to send, or put off to a later day,
+          // or whose last turn ended without anyone reading how.
+          pinned: session.pinned || isThreadUnread(session, latestRuns.get(session.id)) || Boolean(session.pendingStart) || Boolean(session.snoozedUntil) || this.followUps.pending(session.id),
+          // Coming back to read it is using it.
+          updatedAt: session.lastViewedAt && session.lastViewedAt > session.updatedAt ? session.lastViewedAt : session.updatedAt,
           liveHarness: isLiveHarnessState(session.harnessState),
           hasActiveRun: activeRunIds.has(session.id),
           cutoffMs,
@@ -5863,13 +6229,14 @@ export class CapsuleEngine {
   }
 
   /*
-   * A turn's diff runs from the checkpoint before it, and every ending now
-   * records one. The first turn in a folder has nothing before it, so it
-   * snapshots the folder as it starts, before the agent can touch it.
+   * A turn's diff runs from the folder as the turn found it. The end of the
+   * turn before is not that: files edited by hand in between, or by another
+   * conversation, are not this agent's work, and undoing its turn must not
+   * take them along.
    */
   private async captureTurnBaseline(run: Run, session: Session): Promise<void> {
     const cwd = run.workingDirectory;
-    if (!cwd || this.stopped || session.temporary || this.temporary.has(session.id) || this.repos.previousCheckpoint(run.id)) return;
+    if (!cwd || this.stopped || session.temporary || this.temporary.has(session.id)) return;
     const saved = await captureCheckpoint(cwd, threadSnapshotRef(session.id, "base", run.id)).catch((error: unknown) => ({ ok: false, detail: String(error), notRepository: false }));
     if (!saved.ok && !saved.notRepository) this.log(`Could not save the folder before turn ${run.id}: ${saved.detail}`);
   }
@@ -5890,12 +6257,12 @@ export class CapsuleEngine {
   /** Read cached native observations only; no provider requests or process starts. */
   providerUsage(): ProviderUsageSnapshot {
     const sessions = new Map(this.repos.listSessions()
-      .filter((session) => session.state === "active" && session.harnessId === "muse")
+      .filter((session) => session.state === "active")
       .map((session) => [session.openclawSessionKey, session]));
     const reports: ProviderUsageSource[] = [];
     for (const { sessionKey, report } of this.direct.subscriptionUsage()) {
       const session = sessions.get(sessionKey);
-      if (!session || !sessionKey.startsWith("direct:msp:muse:") || report.providerId !== "muse") continue;
+      if (!session || !isDirectSessionKey(sessionKey) || report.providerId !== session.harnessId) continue;
       reports.push({ sessionId: session.id,
         title: sanitizeUntrusted(session.title.slice(0, 512), { singleLine: true, maxChars: 160 }) || "Untitled conversation",
         report });
@@ -5904,7 +6271,7 @@ export class CapsuleEngine {
     return { reports: reports.slice(0, MAX_PROVIDER_USAGE_SOURCES), truncated: reports.length > MAX_PROVIDER_USAGE_SOURCES };
   }
 
-  /** The patch a single turn produced, from its checkpoint back to the previous one. */
+  /** The patch a single turn produced, from the folder it found to the one it left. */
   async turnDiff(runId: string, options?: import("@capsule/shared").TurnDiffOptions): Promise<import("@capsule/shared").TurnDiffResult> {
     const run = this.repos.getRun(runId);
     if (!run?.checkpointRef) {
@@ -5917,7 +6284,8 @@ export class CapsuleEngine {
     const cwd = run.workingDirectory ?? session?.workingDirectory ?? project?.workingDirectory;
     if (!cwd) return { patch: "", files: [], available: false };
     const baseline = threadSnapshotRef(run.sessionId, "base", run.id);
-    const previous = this.repos.previousCheckpoint(run.id) ?? (await hasCheckpoint(cwd, baseline) ? baseline : undefined);
+    // Turns from before every start was saved have only the end of the turn before them.
+    const previous = await hasCheckpoint(cwd, baseline) ? baseline : this.repos.previousCheckpoint(run.id);
     // With no base, the low-level helper compares to the current worktree.
     // That is "since this turn", not "by this turn", and changes as the user
     // works. Older first checkpoints have no recorded before-state: be honest
@@ -5945,7 +6313,8 @@ export class CapsuleEngine {
     if (active || checking) return "An agent or check is working in this folder. Stop it or wait before restoring.";
     /*
      * A restore rewrites the whole folder. When another conversation shares
-     * it and finished a turn since, that turn's work would silently go too.
+     * it and finished a turn since, that turn's work would silently go too,
+     * however long before it began.
      * A fork's copied turns are older than the fork itself and are the
      * original's work, which the original's own runs already account for.
      */
@@ -5955,7 +6324,7 @@ export class CapsuleEngine {
       item.checkpointRef &&
       item.workingDirectory &&
       foldersOverlap(item.workingDirectory, cwd) &&
-      item.createdAt > since &&
+      (item.completedAt ?? item.updatedAt) > since &&
       item.createdAt >= (sessions.get(item.sessionId)?.createdAt ?? ""));
     if (!overtaken) return undefined;
     const title = sessions.get(overtaken.sessionId)?.title;
@@ -5996,7 +6365,7 @@ export class CapsuleEngine {
     if (!checkout) return { reason: "This project has no folder to apply to." };
     if (!existsSync(session.workingDirectory)) return { reason: "The worktree folder no longer exists." };
     if (!existsSync(checkout)) return { reason: "The project folder is missing." };
-    return { worktree: session.workingDirectory, checkout };
+    return { worktree: worktreeTop(session.workingDirectory, session.projectId), checkout };
   }
 
   private applyBusyReason(sessionId: string, checkout: string): string | undefined {
@@ -6030,7 +6399,7 @@ export class CapsuleEngine {
     if (busy) return { applied: false, files: [], conflicts: [], detail: busy };
     const release = this.folderActivity.restore(target.checkout);
     try {
-      await this.checkpointPending.get(target.worktree);
+      await this.checkpointPending.get(session.workingDirectory!);
       const result = await applyWorktreeChanges({ ...target, undoRef: applyUndoRef(session.id, Date.now()), branch: session.worktreeBranch });
       if (result.applied) {
         clearFileIndex(target.checkout);
@@ -6116,6 +6485,7 @@ export class CapsuleEngine {
       home,
       rootOf: (cwd) => repositoryRoot(cwd, home),
       exists: (folder) => existsSync(folder),
+      isRepository: (folder) => existsSync(path.join(folder, ".git")),
     });
   }
 
@@ -6321,7 +6691,8 @@ export class CapsuleEngine {
     // A second thread for the same issue: same name, so it gets the thread's suffix.
     if (!result.ok && named && !start.branch) result = await createWorktree(project.workingDirectory, destination, applyBranchPrefix(prefix, `${named}-${suffix}`), options);
     if (!result.ok || !result.path || !result.branch) throw new Error(result.detail);
-    session.workingDirectory = result.path;
+    if (result.note) this.log(result.note);
+    session.workingDirectory = result.folder ?? result.path;
     session.worktreeBranch = result.branch;
     session.worktreeBaseRef = result.baseRef;
     session.workspaceMode = "worktree";
@@ -6338,10 +6709,12 @@ export class CapsuleEngine {
     for (const action of setup) {
       try {
         this.runProjectAction(project.id, action.id, session.id);
+        if (action.waitBeforeFirstTurn) this.setupWaits.add(session.id, action);
         this.log(`Started setup action ${action.name} in the worktree of ${session.id}`);
       } catch (error) {
         // A setup action that will not start must not take the worktree with
         // it: the conversation is usable, it just has more to do first.
+        if (action.waitBeforeFirstTurn) this.setupWaits.add(session.id, action, error instanceof Error ? error.message : String(error));
         this.log(
           `Setup action ${action.name} did not start: ${error instanceof Error ? error.message : String(error)
           }`,
@@ -6375,19 +6748,50 @@ export class CapsuleEngine {
     }
   }
 
-  private async cleanupSessionWorktree(session: Session, project: Project): Promise<boolean> {
-    if (session.workspaceMode !== "worktree" || !session.workingDirectory) return true;
-    if (this.repos.listSessions(project.id).some((other) => other.id !== session.id && other.workingDirectory === session.workingDirectory)) {
-      this.log(`Kept worktree ${session.workingDirectory}; another conversation uses it.`);
-      return false;
+  /** Why a conversation's worktree cannot be removed at all, whatever it holds. */
+  private worktreeStays(session: Session, project: Project, folder: string): string | undefined {
+    const other = this.repos.listSessions(project.id).find((item) => item.id !== session.id && item.workingDirectory && worktreeTop(item.workingDirectory, project.id) === folder);
+    if (other) return `“${other.title}” uses it too.`;
+    return project.workingDirectory && existsSync(project.workingDirectory) ? undefined : "The project folder is unavailable.";
+  }
+
+  /** What deleting a conversation does to its worktree, for the question that comes first. Changes nothing. */
+  async inspectSessionRemoval(id: string): Promise<WorktreeRemoval | undefined> {
+    const session = this.requireSession(id);
+    if (session.workspaceMode !== "worktree" || !session.workingDirectory) return undefined;
+    const project = this.requireProject(session.projectId);
+    const folder = worktreeTop(session.workingDirectory, project.id);
+    if (!existsSync(folder)) return undefined;
+    const keeps = this.worktreeStays(session, project, folder);
+    if (keeps) return { path: folder, keeps, uncommitted: [], uncommittedCount: 0, localFiles: [], localCount: 0, rebuilt: [] };
+    const { local: _local, ...removal } = await readRemovalState(project.workingDirectory!, folder);
+    return removal;
+  }
+
+  /** Ends the actions and terminals of a worktree about to go and waits for them. Returns why the folder stays when one will not end. */
+  private async endWorkIn(session: Session, folder: string): Promise<string | undefined> {
+    for (const run of this.listProjectActionRuns(session.projectId, session.id)) {
+      if (run.status === "running") this.stopProjectAction(session.projectId, run.actionId, session.id);
     }
-    if (!project.workingDirectory) {
-      this.log(`Kept worktree ${session.workingDirectory}; project folder is unavailable.`);
-      return false;
+    this.options.onWorktreeRemoving?.(folder);
+    return await this.folderActivity.quiet(folder) ? undefined : "A program started in it is still running. Stop it, then try again.";
+  }
+
+  private async cleanupSessionWorktree(session: Session, project: Project): Promise<SessionDeletion> {
+    if (session.workspaceMode !== "worktree" || !session.workingDirectory) return {};
+    const folder = worktreeTop(session.workingDirectory, project.id);
+    const stays = this.worktreeStays(session, project, folder);
+    if (stays) {
+      this.log(`Kept worktree ${folder}. ${stays}`);
+      return existsSync(folder) ? { kept: { path: folder, reason: stays } } : {};
     }
-    const result = await removeWorktree(project.workingDirectory, session.workingDirectory);
+    const result = await removeWorktree(project.workingDirectory!, folder, {
+      trash: this.options.moveToTrash,
+      beforeRemove: () => this.endWorkIn(session, folder),
+    });
     this.log(result.detail);
-    return result.ok;
+    if (!result.ok) return { kept: { path: folder, reason: result.reason ?? result.detail } };
+    return result.localFiles ? { localFiles: result.localFiles } : {};
   }
 
   private requireHarnessSession(id: string): Session {

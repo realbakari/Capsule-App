@@ -18,3 +18,15 @@ export function worktreesDirectory(setting: string, userDataDir: string): string
   if (path.dirname(canonical) === canonical) throw new Error("Choose a worktree folder, not the root of a drive.");
   return canonical;
 }
+
+/**
+ * The top of a conversation's worktree. Its working folder is deeper when the
+ * project is a subfolder of its repository; Capsule makes every worktree at
+ * `<worktrees>/<project>/<conversation>`, so the path itself says where it
+ * starts, also after the folder is gone. Any other folder is its own top.
+ */
+export function worktreeTop(workingDirectory: string, projectId: string): string {
+  const parts = workingDirectory.split(path.sep);
+  const at = parts.lastIndexOf(projectId);
+  return at > 0 && parts[at + 1] ? parts.slice(0, at + 2).join(path.sep) : workingDirectory;
+}

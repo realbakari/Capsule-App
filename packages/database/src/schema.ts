@@ -540,4 +540,16 @@ export const MIGRATIONS: Migration[] = [
     sql: "",
     run: (db) => addColumnIfMissing(db, "sessions", "goal", "TEXT"),
   },
+  {
+    // A page of messages is read newest first. Without this every page sorted
+    // the whole conversation. The old index is its prefix. The others are read
+    // and deleted by run, which scanned each table once for every turn.
+    version: 143,
+    sql: `CREATE INDEX IF NOT EXISTS idx_messages_page ON messages(session_id, created_at);
+      DROP INDEX IF EXISTS idx_messages_session;
+      CREATE INDEX IF NOT EXISTS idx_artifacts_run ON artifacts(run_id);
+      CREATE INDEX IF NOT EXISTS idx_approvals_run ON approvals(run_id);
+      CREATE INDEX IF NOT EXISTS idx_policy_decisions_run ON policy_decisions(run_id);
+      CREATE INDEX IF NOT EXISTS idx_contracts_run ON contracts(run_id);`,
+  },
 ];

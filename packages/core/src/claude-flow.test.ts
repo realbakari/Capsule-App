@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { expect, it, vi } from "vitest";
 import * as harness from "@capsule/harness";
 import { PRESET_HARNESSES } from "@capsule/shared";
+import { DirectClaudeSession } from "@capsule/claude";
 import { CapsuleEngine } from "./engine.js";
 
 it.each(["normal", "approval"])("carries %s native Claude turns and configured settings through a database reopen", async (scenario) => {
@@ -53,6 +54,39 @@ it.each(["normal", "approval"])("carries %s native Claude turns and configured s
   }
 });
 
+it("records what was declined for the person once, and asks them about a tool and a subagent by name", async () => {
+  const directory = realpathSync(mkdtempSync(path.join(tmpdir(), "capsule-asks-flow-")));
+  const preset = PRESET_HARNESSES.find((item) => item.id === "codex")!;
+  const original = preset.nativeCommand;
+  vi.stubEnv("ELECTRON_RUN_AS_NODE", "1");
+  vi.spyOn(harness, "probeLoginStateNow").mockReturnValue("unknown");
+  vi.spyOn(harness, "whichBinary").mockReturnValue(process.execPath);
+  const engine = new CapsuleEngine({ databasePath: path.join(directory, "state.sqlite"), userDataDir: directory });
+  try {
+    await engine.start();
+    const project = engine.createProject({ name: "Requests fixture", workingDirectory: directory });
+    const ask = async (scenario: string) => {
+      preset.nativeCommand = { protocol: "codex", command: process.execPath, args: [fileURLToPath(new URL("../../codex/src/fixtures/agent.mjs", import.meta.url)), scenario] };
+      const { session } = await engine.spawnHarness({ projectId: project.id, harnessId: "codex" });
+      const { run } = await engine.sendMessage({ sessionId: session.id, content: "Work", agentId: "codex", mode: "chat" });
+      await vi.waitFor(() => expect(engine.getRun(run.id)?.completedAt ?? engine.listApprovals("pending")[0]).toBeTruthy());
+      const asked = engine.listApprovals("pending").map((item) => item.action);
+      for (const item of engine.listApprovals("pending")) await engine.resolveApproval(item.id, "approved_once");
+      await vi.waitFor(() => expect(engine.getRun(run.id)?.status).toBe("completed"));
+      return { asked, notices: engine.listRunEvents(run.id).filter((event) => event.type === "notice").map((event) => event.message) };
+    };
+    // Auto answers everyday commands by itself. Another server's tool is not one.
+    expect(await ask("mcp-tool")).toEqual({ asked: ["Allow create_issue from tracker?"], notices: [] });
+    expect(await ask("permissions")).toEqual({ asked: ["Allow more access?"], notices: [] });
+    expect(await ask("mcp-url")).toEqual({ asked: [], notices: ["tracker asked you to open a page (example.com). Capsule can't do that yet, so it was declined."] });
+    await engine.updateSettings({ defaultPermission: "strict" });
+    expect(await ask("child-approval")).toEqual({ asked: ["Allow this command for the subagent Euler?"], notices: [] });
+  } finally {
+    await engine.stop(); preset.nativeCommand = original;
+    vi.restoreAllMocks(); vi.unstubAllEnvs(); rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 async function claudeFixture(scenario: string) {
   const directory = realpathSync(mkdtempSync(path.join(tmpdir(), "capsule-claude-flow-")));
   const fixture = fileURLToPath(new URL("../../claude/src/fixtures/agent.mjs", import.meta.url));
@@ -93,6 +127,116 @@ it("records the turn Claude starts by itself about finished background work, wit
     await engine.resolveApproval(engine.listApprovals("pending")[0]!.id, "approved_once");
     await vi.waitFor(() => expect(engine.getRun(wake.id)?.status).toBe("completed"));
     expect(engine.listMessages(f.session.id).find((message) => message.runId === wake.id)?.content).toBe("The build finished; checking its log.");
+  } finally { await f.cleanup(); }
+});
+
+it("keeps a background subagent's request answerable after the reply ends", async () => {
+  const f = await claudeFixture("helper-asks");
+  try {
+    const { engine } = f.state;
+    await engine.setPermissionProfile(f.session.id, "strict");
+    const first = await engine.sendMessage({ sessionId: f.session.id, content: "Review it", agentId: "claude", mode: "chat" });
+    await vi.waitFor(() => expect(engine.getRun(first.run.id)?.status).toBe("completed"));
+    await vi.waitFor(() => expect(engine.listApprovals("pending")).toHaveLength(1));
+    const waiting = engine.listApprovals("pending")[0]!;
+    expect([waiting.action, waiting.runId === first.run.id]).toEqual(["Allow Bash for the subagent reviewer?", false]);
+    expect(engine.getRun(waiting.runId)?.status).toBe("approval_required");
+    await engine.resolveApproval(waiting.id, "approved_once");
+    await vi.waitFor(() => expect(engine.getRun(waiting.runId)?.status).toBe("completed"));
+    // Shown once at a time, and the first card was closed rather than answered.
+    expect(engine.listApprovals().map((item) => item.status).sort()).toEqual(["approved_once", "cancelled"]);
+  } finally { await f.cleanup(); }
+});
+
+it("lets Claude finish a report it began as a message was being sent, then sends the message", async () => {
+  const f = await claudeFixture("late-wake");
+  try {
+    const { engine } = f.state;
+    const flag = path.join(f.directory, "wake"); vi.stubEnv("CAPSULE_CLAUDE_TEST_WAKE", flag);
+    // Started again so the agent sees where the flag is.
+    await engine.closeHarness(f.session.id);
+    const send = (content: string) => engine.sendMessage({ sessionId: f.session.id, content, agentId: "claude", mode: "chat" });
+    const first = await send("Build it");
+    await vi.waitFor(() => expect(engine.getRun(first.run.id)?.status).toBe("completed"));
+    const preparing = engine as unknown as { captureTurnBaseline(...args: unknown[]): Promise<void> };
+    vi.spyOn(preparing, "captureTurnBaseline").mockImplementation(async () => { writeFileSync(flag, ""); await new Promise((resolve) => setTimeout(resolve, 80)); });
+    const second = await send("What next?");
+    await vi.waitFor(() => expect(engine.getRun(second.run.id)?.completedAt).toBeTruthy());
+    expect(engine.getRun(second.run.id)).toMatchObject({ status: "completed" });
+    const report = engine.listRuns(f.session.id).find((run) => ![first.run.id, second.run.id].includes(run.id))!;
+    expect(report.status).toBe("completed");
+    const said = (id: string) => engine.listMessages(f.session.id).filter((message) => message.runId === id && message.role === "assistant").map((message) => message.content);
+    expect(said(report.id)).toEqual(["The build finished."]);
+    expect(said(second.run.id)).toHaveLength(1);
+    expect(said(second.run.id)[0]).toContain('"model"');
+  } finally { await f.cleanup(); }
+});
+
+it("says in the turn when Claude no longer takes the model a conversation was using", async () => {
+  const f = await claudeFixture("normal");
+  try {
+    await f.state.engine.setHarnessConfig(f.session.id, "model", "two");
+    const send = (content: string) => f.state.engine.sendMessage({ sessionId: f.session.id, content, agentId: "claude", mode: "chat" });
+    const first = await send("One");
+    await vi.waitFor(() => expect(f.state.engine.getRun(first.run.id)?.status).toBe("completed"));
+    PRESET_HARNESSES.find((item) => item.id === "claude")!.nativeCommand = { protocol: "claude", command: process.execPath, args: [fileURLToPath(new URL("../../claude/src/fixtures/agent.mjs", import.meta.url)), "reject"] };
+    await f.reopen();
+    const second = await send("Two");
+    await vi.waitFor(() => expect(f.state.engine.getRun(second.run.id)?.completedAt).toBeTruthy());
+    const notices = (id: string) => f.state.engine.listRunEvents(id).filter((event) => event.type === "notice").map((event) => event.message);
+    expect(notices(first.run.id)).toEqual([]);
+    expect(notices(second.run.id)).toEqual([expect.stringMatching(/^Claude Code didn't accept Two\. Using .+ instead\.$/u)]);
+  } finally { await f.cleanup(); }
+});
+
+it("holds an update for what Claude still runs in the background, and stops it when asked", async () => {
+  const f = await claudeFixture("task");
+  try {
+    const { engine } = f.state;
+    const first = await engine.sendMessage({ sessionId: f.session.id, content: "Build it", agentId: "claude", mode: "chat" });
+    await vi.waitFor(() => expect(engine.getRun(first.run.id)?.status).toBe("completed"));
+    expect([engine.backgroundAgents(), engine.hasBackgroundTasks()]).toEqual([1, true]);
+    expect((await engine.harnessStatus(f.session.id)).parsed?.background).toEqual(["Watch the build"]);
+    await expect(engine.prepareForUpdate()).rejects.toThrow("background");
+    await engine.cancelHarness(f.session.id);
+    await vi.waitFor(async () => expect((await engine.harnessStatus(f.session.id)).parsed?.background).toBeUndefined());
+    expect([engine.backgroundAgents(), engine.hasBackgroundTasks()]).toEqual([0, false]);
+    await engine.prepareForUpdate();
+  } finally { await f.cleanup(); }
+});
+
+it("lists Claude's reported limits, and gives a turn that hit one its reset time", async () => {
+  const f = await claudeFixture("limit-hit");
+  try {
+    const { engine } = f.state;
+    const sent = await engine.sendMessage({ sessionId: f.session.id, content: "Build it", agentId: "claude", mode: "chat" });
+    await vi.waitFor(() => expect(engine.getRun(sent.run.id)?.status).toBe("failed"));
+    expect(engine.providerUsage().reports).toEqual([expect.objectContaining({ sessionId: f.session.id, report: expect.objectContaining({ providerId: "claude", weekly: expect.objectContaining({ usedPercent: 100 }) }) })]);
+    expect(engine.getRun(sent.run.id)?.error).toMatch(/^You've hit your limit\. Resets on .+\.$/u);
+  } finally { await f.cleanup(); }
+});
+
+it("stops only the message that waits for Claude's own report", async () => {
+  const f = await claudeFixture("late-wake");
+  try {
+    const { engine } = f.state;
+    const flag = path.join(f.directory, "wake"); vi.stubEnv("CAPSULE_CLAUDE_TEST_WAKE", flag);
+    await engine.closeHarness(f.session.id);
+    const send = (content: string) => engine.sendMessage({ sessionId: f.session.id, content, agentId: "claude", mode: "chat" });
+    const first = await send("Build it");
+    await vi.waitFor(() => expect(engine.getRun(first.run.id)?.status).toBe("completed"));
+    const preparing = engine as unknown as { captureTurnBaseline(...args: unknown[]): Promise<void> };
+    let report: { id: string } | undefined;
+    vi.spyOn(preparing, "captureTurnBaseline").mockImplementation(async () => {
+      writeFileSync(flag, "");
+      await vi.waitFor(() => { report = engine.listRuns(f.session.id).find((run) => run.id !== first.run.id && !run.prompt); expect(report).toBeTruthy(); });
+      await engine.stopRun(engine.listRuns(f.session.id).find((run) => run.prompt === "What next?")!.id);
+    });
+    const second = await send("What next?");
+    expect(engine.getRun(second.run.id)?.status).toBe("cancelled");
+    await vi.waitFor(() => expect(engine.getRun(report!.id)?.status).toBe("completed"));
+    expect(engine.listMessages(f.session.id).find((message) => message.runId === report!.id)?.content).toBe("The build finished.");
+    expect(engine.listMessages(f.session.id).some((message) => message.runId === second.run.id && message.role === "assistant")).toBe(false);
   } finally { await f.cleanup(); }
 });
 
@@ -165,5 +309,81 @@ it("starts a fresh Claude session with the transcript when the saved one cannot 
     const sent = readFileSync(path.join(projects, folder!, `${thread.directSession!.sessionId}.jsonl`), "utf8");
     expect(sent).toContain("conversation-so-far");
     expect(sent).toContain("marmalade");
+    // The fresh session never had what the first message carried.
+    expect(engine.listRunEvents(next.run.id).filter((event) => event.type === "standing.instructions")).toHaveLength(1);
+  } finally { await f.cleanup(); }
+});
+
+it("takes the conversation and the standing instructions to another agent picked after a restart", async () => {
+  const directory = realpathSync(mkdtempSync(path.join(tmpdir(), "capsule-switch-flow-")));
+  const presets = (["claude", "codex"] as const).map((id) => {
+    const preset = PRESET_HARNESSES.find((item) => item.id === id)!;
+    const original = preset.nativeCommand;
+    preset.nativeCommand = { protocol: id, command: process.execPath, args: [fileURLToPath(new URL(`../../${id}/src/fixtures/agent.mjs`, import.meta.url)), "normal"] };
+    return () => { preset.nativeCommand = original; };
+  });
+  vi.stubEnv("ELECTRON_RUN_AS_NODE", "1");
+  vi.stubEnv("CLAUDE_CONFIG_DIR", path.join(directory, "cli-state"));
+  vi.spyOn(harness, "probeLoginStateNow").mockReturnValue("unknown");
+  vi.spyOn(harness, "whichBinary").mockReturnValue(process.execPath);
+  const configDir = path.join(directory, "home", ".capsule");
+  mkdirSync(configDir, { recursive: true });
+  writeFileSync(path.join(configDir, "me.md"), "Prefer tabs to spaces.");
+  writeFileSync(path.join(configDir, "settings.json"), JSON.stringify({ personalInstructions: "me.md" }));
+  const options = { databasePath: path.join(directory, "state.sqlite"), userDataDir: directory, configDir };
+  let engine = new CapsuleEngine(options);
+  try {
+    await engine.start();
+    const project = engine.createProject({ name: "Switch fixture", workingDirectory: directory });
+    const { session } = await engine.spawnHarness({ projectId: project.id, harnessId: "codex" });
+    const turn = async (content: string, agentId: string) => {
+      const { run } = await engine.sendMessage({ sessionId: session.id, content, agentId, mode: "chat" });
+      await vi.waitFor(() => expect(engine.getRun(run.id)?.status).toBe("completed"));
+      const native = engine.listSessions().find((item) => item.id === session.id)!.directSession!;
+      const [folder] = agentId === "claude" ? readdirSync(path.join(directory, "cli-state", "projects")) : [];
+      return { events: engine.listRunEvents(run.id), sent: folder ? readFileSync(path.join(directory, "cli-state", "projects", folder, `${native.sessionId}.jsonl`), "utf8") : "" };
+    };
+    await turn("Remember the word marmalade", "codex");
+    await engine.stop(); engine = new CapsuleEngine(options); await engine.start();
+    const switched = await turn("Which word?", "claude");
+    expect(switched.sent).toContain("marmalade");
+    expect(switched.sent).toContain("Prefer tabs to spaces.");
+    expect(switched.events.filter((event) => event.message.startsWith("Carried the earlier conversation"))).toHaveLength(1);
+    // Once: the same agent's next turn already has both.
+    const next = await turn("And now?", "claude");
+    expect(next.events.some((event) => event.type === "standing.instructions" || event.message.startsWith("Carried the earlier"))).toBe(false);
+    // Back again: the first agent has missed everything since.
+    const back = await turn("What did I miss?", "codex");
+    expect(back.events.some((event) => event.message.startsWith("Carried the earlier"))).toBe(true);
+  } finally {
+    await engine.stop(); for (const restore of presets) restore();
+    vi.restoreAllMocks(); vi.unstubAllEnvs(); rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it("keeps the saved Claude session when it is slow to reopen, and resumes the same one on the next send", async () => {
+  const f = await claudeFixture("normal");
+  try {
+    const first = await f.state.engine.sendMessage({ sessionId: f.session.id, content: "First", agentId: "claude", mode: "chat" });
+    await vi.waitFor(() => expect(f.state.engine.getRun(first.run.id)?.status).toBe("completed"));
+    const saved = () => f.state.engine.listSessions().find((item) => item.id === f.session.id)?.directSession?.sessionId;
+    const identity = saved();
+    await f.reopen();
+    // The real wait, shortened.
+    const target = DirectClaudeSession.prototype as unknown as { deadline(promise: Promise<unknown>, ms: number, message: string): Promise<unknown> };
+    const deadline = target.deadline;
+    const waits: number[] = [];
+    vi.spyOn(target, "deadline").mockImplementation(function (this: unknown, promise, ms, message) { waits.push(ms); return deadline.call(this, promise, Math.min(ms, 300), message); });
+    vi.stubEnv("CAPSULE_CLAUDE_TEST_HANG", "1");
+    const send = () => f.state.engine.sendMessage({ sessionId: f.session.id, content: "Continue", agentId: "claude", mode: "chat" });
+    await expect(send()).rejects.toThrow("Your saved agent session is kept");
+    // Long enough for slow MCP servers and a long conversation, not only for a setting.
+    expect(waits[0]).toBeGreaterThanOrEqual(120_000);
+    expect(saved()).toBe(identity);
+    vi.stubEnv("CAPSULE_CLAUDE_TEST_HANG", "");
+    vi.mocked(target.deadline).mockRestore();
+    const next = await send();
+    expect(saved()).toBe(identity);
+    await vi.waitFor(() => expect(f.state.engine.getRun(next.run.id)?.status).toBe("completed"));
   } finally { await f.cleanup(); }
 });

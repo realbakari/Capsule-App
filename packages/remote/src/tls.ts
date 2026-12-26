@@ -1,5 +1,5 @@
 import { createHash, generateKeyPairSync, randomBytes, sign, X509Certificate } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 /*
@@ -101,6 +101,13 @@ export function createTlsIdentity(commonName = "Capsule", now = new Date()): Tls
   };
 }
 
+/** Whole or not at all: a write cut short would sign every phone out. */
+function replaceFile(file: string, text: string, mode: number): void {
+  const part = `${file}.part`;
+  writeFileSync(part, text, { mode, flush: true });
+  renameSync(part, file);
+}
+
 /** Phone pairings on disk: hashes and metadata only, never a usable token. */
 export function phoneSessionFile(dir: string) {
   const file = path.join(dir, "remote-phone-sessions.json");
@@ -117,10 +124,10 @@ export function phoneSessionFile(dir: string) {
     },
     save(sessions: import("./pairing.js").RemoteSession[]): void {
       mkdirSync(dir, { recursive: true });
-      writeFileSync(file, JSON.stringify(sessions), { mode: 0o600 });
+      replaceFile(file, JSON.stringify(sessions), 0o600);
     },
     clear(): void {
-      try { writeFileSync(file, "[]", { mode: 0o600 }); } catch { /* Nothing to forget. */ }
+      try { replaceFile(file, "[]", 0o600); } catch { /* Nothing to forget. */ }
     },
   };
 }
@@ -139,7 +146,7 @@ export function phonePortFile(dir: string) {
     },
     save(port: number): void {
       mkdirSync(dir, { recursive: true });
-      writeFileSync(file, String(port), { mode: 0o600 });
+      replaceFile(file, String(port), 0o600);
     },
   };
 }
@@ -170,8 +177,7 @@ export function loadOrCreateTlsIdentity(dir: string, commonName?: string): TlsId
   }
   mkdirSync(dir, { recursive: true });
   const identity = createTlsIdentity(commonName);
-  writeFileSync(keyPath, identity.key, { mode: 0o600 });
-  chmodSync(keyPath, 0o600);
-  writeFileSync(certPath, identity.cert, { mode: 0o644 });
+  replaceFile(keyPath, identity.key, 0o600);
+  replaceFile(certPath, identity.cert, 0o644);
   return identity;
 }

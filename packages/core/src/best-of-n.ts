@@ -23,7 +23,8 @@ import {
   type ThreadGroup,
 } from "@capsule/shared";
 import type { CapsuleRepositories } from "@capsule/database";
-import { hasCheckpoint, restoreWorktree, setAsideWorktree, threadSnapshotRef } from "@capsule/filesystem";
+import { hasCheckpoint, restoreWorktree, setAsideWorktree, threadSnapshotRef, type MoveToTrash } from "@capsule/filesystem";
+import { worktreeTop } from "./worktree-location.js";
 import { presetFor } from "@capsule/harness";
 import { titleFromPrompt } from "@capsule/sessions";
 
@@ -58,7 +59,11 @@ export interface BestOfNHost {
   applyToLocal(sessionId: string): Promise<ApplyResult>;
   /** Ends a live agent session before its folder goes. Never throws. */
   closeAgent(sessionId: string): Promise<void>;
+  /** Stops the thread's terminals and actions in its folder and waits. Returns why the folder stays, if it does. */
+  endWorkIn(session: Session, folder: string): Promise<string | undefined>;
   scopedDiff(folder: string): Promise<ScopedDiff>;
+  /** Where a set-aside worktree's local files go. */
+  trash?: MoveToTrash;
   emit(): void;
   log(message: string): void;
   now(): string;
@@ -222,13 +227,19 @@ export class BestOfNService {
     for (const session of losers) {
       if (checkout && session.workspaceMode === "worktree" && session.workingDirectory && existsSync(session.workingDirectory)) {
         // A fork or handoff can work in a candidate's folder without being part of the comparison.
-        const sharing = this.host.repos.listSessions(group.projectId).find((other) => other.id !== session.id && other.workingDirectory === session.workingDirectory);
+        const sharing = this.host.repos.listSessions(group.projectId).find((other) => other.id !== session.id && other.workingDirectory && worktreeTop(other.workingDirectory, group.projectId) === worktreeTop(session.workingDirectory!, group.projectId));
         if (sharing) {
           failed.push({ sessionId: session.id, reason: `“${sharing.title}” uses the same folder, so it was kept.` });
           continue;
         }
         await this.host.closeAgent(session.id);
-        const result = await setAsideWorktree(checkout, session.workingDirectory, threadSnapshotRef(session.id, "set-aside"));
+        const folder = worktreeTop(session.workingDirectory, group.projectId);
+        const running = await this.host.endWorkIn(session, folder);
+        if (running) {
+          failed.push({ sessionId: session.id, reason: running });
+          continue;
+        }
+        const result = await setAsideWorktree(checkout, folder, threadSnapshotRef(session.id, "set-aside"), { trash: this.host.trash });
         if (!result.ok) {
           failed.push({ sessionId: session.id, reason: result.detail });
           continue;
@@ -249,7 +260,7 @@ export class BestOfNService {
     const checkout = this.host.repos.getProject(session.projectId)?.workingDirectory;
     const ref = threadSnapshotRef(session.id, "set-aside");
     if (!checkout || !(await hasCheckpoint(checkout, ref))) return;
-    const result = await restoreWorktree(checkout, session.workingDirectory, session.worktreeBranch, ref);
+    const result = await restoreWorktree(checkout, worktreeTop(session.workingDirectory, session.projectId), session.worktreeBranch, ref);
     // With the folder present the thread still opens; the saved copy stays where the message says.
     if (!result.ok && !existsSync(session.workingDirectory)) throw new Error(result.detail);
     this.host.log(result.detail);

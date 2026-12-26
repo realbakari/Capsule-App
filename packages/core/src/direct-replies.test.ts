@@ -51,7 +51,8 @@ async function fixture() {
   host.sessions.set(key, session);
   let resolve!: (result: { stopReason?: string }) => void;
   let reject!: (error: Error) => void;
-  vi.spyOn(session, "prompt").mockImplementation(() => new Promise((yes, no) => { resolve = yes; reject = no; }));
+  // The agent's answer to the prompt, not the prompt itself: the session only hears an agent whose turn it began.
+  vi.spyOn(session as unknown as { request(): Promise<{ stopReason?: string }> }, "request").mockImplementation(() => new Promise((yes, no) => { resolve = yes; reject = no; }));
   const sending = internal.direct.send(key, "Review files");
   // Keep same-tick fixture messages ordered when reloading a keyset history page.
   let timestamp = Date.now();

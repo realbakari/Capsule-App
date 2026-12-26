@@ -478,6 +478,34 @@ export class ConfigService {
     this.setValues("local", { automations: next }, root);
   }
 
+  /**
+   * Change an automation where it is defined, keeping what the change does not
+   * name. One from a project's shared file is changed in a copy in your local
+   * file, so the team's file is never rewritten.
+   */
+  updateAutomation(input: { automation: AutomationConfig; source: Provenance; change: Partial<AutomationConfig>; root?: string }): void {
+    if (this.safeMode) throw new Error(SAFE_MODE_WRITE_ERROR);
+    const { automation, change } = input;
+    const scope: WritableScope = input.source.scope === "user" ? "user" : "local";
+    const root = scope === "user" ? undefined : input.root;
+    const list = this.fileAutomations(scope, root);
+    const index = list.findIndex((entry) => isPlainObject(entry) && entry.id === automation.id);
+    if (scope === "user" && index === -1) throw new Error(`${automation.name} is not in ${this.paths.settingsFile("user")}.`);
+    const shared = scope === "local" ? this.fileAutomations("project", root).find((entry) => isPlainObject(entry) && entry.id === automation.id) : undefined;
+    const changed = Object.fromEntries(Object.entries({ ...(list[index] ?? shared ?? automation), ...change }).filter(([, value]) => value !== undefined));
+    this.setValues(scope, { automations: index === -1 ? [...list, changed] : list.map((entry, at) => (at === index ? changed : entry)) }, root);
+  }
+
+  /** Take an automation out of your file or a project's local file. One the project shares is not yours to remove. */
+  removeAutomation(input: { automation: AutomationConfig; source: Provenance; root?: string }): void {
+    if (this.safeMode) throw new Error(SAFE_MODE_WRITE_ERROR);
+    const { automation, source } = input;
+    if (source.scope !== "user" && source.scope !== "local") throw new Error(`${automation.name} is shared by the project. Pause it, or remove it from ${source.path ?? "the project's settings file"}.`);
+    const root = source.scope === "user" ? undefined : input.root;
+    const kept = this.fileAutomations(source.scope, root).filter((entry) => !isPlainObject(entry) || entry.id !== automation.id);
+    this.setValues(source.scope, { automations: kept.length ? kept : undefined }, root);
+  }
+
   /** Append an automation to your file or a project's local file, with an id no other entry there uses. */
   addAutomation(input: { automation: AutomationConfig; scope: "user" | "local"; root?: string }): AutomationConfig {
     if (this.safeMode) throw new Error(SAFE_MODE_WRITE_ERROR);

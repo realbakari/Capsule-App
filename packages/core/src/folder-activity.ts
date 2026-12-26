@@ -30,6 +30,7 @@ export function foldersOverlap(left: string, right: string): boolean {
 export class FolderActivity {
   private readers = new Map<string, number>();
   private restoring = new Set<string>();
+  private readonly waiting = new Set<() => void>();
 
   /** Includes command-runner leases and restores, not just tracked agent runs. */
   get busy(): boolean { return this.readers.size > 0 || this.restoring.size > 0; }
@@ -51,7 +52,21 @@ export class FolderActivity {
       released = true;
       const remaining = (this.readers.get(key) ?? 1) - 1;
       if (remaining) this.readers.set(key, remaining); else this.readers.delete(key);
+      for (const look of [...this.waiting]) look();
     };
+  }
+
+  /** Resolves once nothing works in the folder or below it, or false when something still does after `timeoutMs`. */
+  quiet(cwd: string, timeoutMs = 5_000): Promise<boolean> {
+    const root = folderKey(cwd);
+    const still = () => [...this.readers.keys()].some((key) => key === root || key.startsWith(root + path.sep));
+    if (!still()) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const done = (quiet: boolean) => { clearTimeout(timer); this.waiting.delete(look); resolve(quiet); };
+      const look = () => { if (!still()) done(true); };
+      const timer = setTimeout(() => done(false), timeoutMs);
+      this.waiting.add(look);
+    });
   }
 
   restore(cwd: string): () => void {

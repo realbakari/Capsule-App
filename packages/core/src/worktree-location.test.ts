@@ -4,7 +4,14 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { expect, it } from "vitest";
 import { CapsuleEngine } from "./engine.js";
-import { worktreesDirectory } from "./worktree-location.js";
+import { worktreesDirectory, worktreeTop } from "./worktree-location.js";
+
+it("finds the top of a worktree from the folder a conversation works in", () => {
+  const at = (...parts: string[]) => path.join(path.sep, "worktrees", "proj_1", ...parts);
+  expect(worktreeTop(at("sess_1", "apps", "web"), "proj_1")).toBe(at("sess_1"));
+  expect(worktreeTop(at("sess_1"), "proj_1")).toBe(at("sess_1"));
+  expect(worktreeTop(path.join(path.sep, "elsewhere", "app"), "proj_1")).toBe(path.join(path.sep, "elsewhere", "app"));
+});
 
 it("validates host paths, including symlinks, without creating folders", () => {
   const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "capsule-worktree-path-")));

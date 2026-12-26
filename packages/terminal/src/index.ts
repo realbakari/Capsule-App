@@ -339,6 +339,7 @@ export function startInDirectory(
     onExit: (code: number | null, signal: NodeJS.Signals | null) => void;
     onError: (error: Error) => void;
   },
+  env: NodeJS.ProcessEnv = {},
 ): ManagedCommand {
   const text = command.trim();
   if (!text) throw new Error("Command is empty");
@@ -346,7 +347,7 @@ export function startInDirectory(
   const shell = commandShell(text);
   const child = spawn(shell.file, shell.args, {
     cwd,
-    env: process.env,
+    env: { ...process.env, ...env },
     detached: process.platform !== "win32",
     windowsHide: true,
     stdio: ["ignore", "pipe", "pipe"],
@@ -415,6 +416,21 @@ export function preferredShell(env: NodeJS.ProcessEnv = process.env): string {
   return shell && existsSync(shell) ? shell : process.platform === "darwin" ? "/bin/zsh" : "/bin/sh";
 }
 
+/** The app's own environment, plus what programs read to learn what this terminal can do. */
+export function terminalEnvironment(inherited: NodeJS.ProcessEnv, added: Record<string, string> = {}, platform: NodeJS.Platform = process.platform): Record<string, string> {
+  const env: NodeJS.ProcessEnv = { ...inherited, ...added, TERM: "xterm-256color", TERM_PROGRAM: "Capsule", COLORTERM: "truecolor" };
+  // These describe the terminal Capsule itself was started from.
+  delete env.TERM_PROGRAM_VERSION;
+  delete env.TERM_SESSION_ID;
+  /*
+   * An app opened from the Dock has no locale, and macOS then treats text as
+   * plain ASCII. Only the character set is named: LANG would also translate
+   * Git's messages, which people search for as written.
+   */
+  if (platform === "darwin" && !env.LC_ALL && !env.LC_CTYPE && !env.LANG) env.LC_CTYPE = "en_US.UTF-8";
+  return env as Record<string, string>;
+}
+
 export function startPty(
   input: {
     cwd: string; cols?: number; rows?: number; shell?: string;
@@ -434,7 +450,7 @@ export function startPty(
     cols: Math.max(2, input.cols ?? 80),
     rows: Math.max(1, input.rows ?? 24),
     cwd: input.cwd,
-    env: { ...process.env, ...input.env, TERM: "xterm-256color" } as Record<string, string>,
+    env: terminalEnvironment(process.env, input.env),
   });
   child.onData(handlers.onData);
   child.onExit(({ exitCode, signal }) => handlers.onExit(exitCode, signal));

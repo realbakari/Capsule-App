@@ -102,9 +102,17 @@ export class FollowUpService {
    */
   releaseForPerson(sessionId: string): string | undefined {
     const state = this.get(sessionId);
-    if (!state.held) return undefined;
+    if (!state.held || state.orphaned) return undefined;
     this.save(sessionId, { ...state, held: undefined });
     return state.held;
+  }
+
+  /** The person took these turns out of the conversation. */
+  turnsRemoved(sessionId: string, runIds: readonly string[]): void {
+    const state = this.get(sessionId);
+    const resume = state.resume && runIds.includes(state.resume.runId) ? undefined : state.resume;
+    if (state.queue.length === 0 && resume === state.resume) return;
+    this.save(sessionId, { ...state, resume, ...(state.queue.length ? { held: "Paused because the turn before it was removed.", orphaned: true } : {}) });
   }
 
   hold(sessionId: string, reason: string): void {
@@ -233,7 +241,7 @@ export class FollowUpService {
         try {
           const added = applyFollowUpOp(applyFollowUpOp(state, { type: "cancel-resume" }), {
             type: "add",
-            prompt: { content: resume.prompt, attachments: resume.attachments ?? [] },
+            prompt: { content: resume.prompt, attachments: resume.attachments ?? [], ...(resume.skillId ? { skillId: resume.skillId } : {}) },
           }, new Date(this.now));
           // The stopped turn goes again before anything queued behind it, held queue or not.
           const resumed = { ...added.queue.at(-1)!, resumeOf: resume.runId };
@@ -385,7 +393,7 @@ export class FollowUpService {
     }
     this.save(run.sessionId, applyFollowUpOp(state, {
       type: "schedule",
-      resume: { runId: run.id, prompt: run.prompt, attachments: this.host.attachmentsFor(run.id), at: Math.max(limit.resetsAt.getTime(), this.now + AUTO_RESUME_MIN_WAIT_MS) },
+      resume: { runId: run.id, prompt: run.prompt, attachments: this.host.attachmentsFor(run.id), ...(run.skillId ? { skillId: run.skillId } : {}), at: Math.max(limit.resetsAt.getTime(), this.now + AUTO_RESUME_MIN_WAIT_MS) },
     }));
   }
 }

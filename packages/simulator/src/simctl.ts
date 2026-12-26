@@ -250,6 +250,11 @@ export async function screenshot(udid: string): Promise<Buffer> {
   }
 }
 
+/** Throws when there are none. Asked first: without them, starting `xcrun` or `xcodebuild` opens Apple's install dialog, and the panel asks every few seconds. */
+export async function developerTools(): Promise<void> {
+  await run("/usr/bin/xcode-select", ["-p"], 5_000);
+}
+
 export interface SimctlSupport {
   supported: boolean;
   reason?: string;
@@ -259,6 +264,7 @@ export interface SimctlSupport {
 export async function support(platform: NodeJS.Platform = process.platform): Promise<SimctlSupport> {
   if (platform !== "darwin") return { supported: false, reason: "The iOS Simulator needs macOS with Xcode installed." };
   try {
+    await developerTools();
     await simctl(["help"], 10_000);
     return { supported: true };
   } catch {

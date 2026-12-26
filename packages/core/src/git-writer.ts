@@ -1,5 +1,5 @@
 import path from "node:path";
-import { commitsSince, inRepository, lastCommitSubject, pullRequestBody, pullRequestTemplate, readBranchPatch, readGitStatus, readScopedDiff, recentSubjects } from "@capsule/filesystem";
+import { commitsSince, inRepository, lastCommitSubject, pullRequestBody, pullRequestTemplate, readBranchPatch, readGitStatus, readRemoteBranches, readScopedDiff, recentSubjects } from "@capsule/filesystem";
 import { gitWriter, type CapsuleSettings, type GitStatus, type GitTextDraft, type GitTextKind, type GitTextRequest, type HarnessId, type HarnessStatus, type PullRequestStart } from "@capsule/shared";
 import type { OneShotRequest } from "@capsule/acp";
 import { COMMIT_SCHEMA, commitQuestion, describePatch, patchFor, PULL_REQUEST_SCHEMA, pullRequestQuestion, readGitText } from "./git-text.js";
@@ -12,11 +12,32 @@ interface Dependencies {
   ask(harnessId: HarnessId, request: OneShotRequest): Promise<unknown>;
 }
 
-interface Place { cwd: string; settings: CapsuleSettings; preferred: Array<string | undefined>; }
+interface Place {
+  cwd: string; settings: CapsuleSettings; preferred: Array<string | undefined>;
+  /** What the work was started from, when a worktree recorded it. */
+  from?: string;
+}
 
-/** Where a pull request from here would go, when the remote says. */
-export function pullRequestBase(status: GitStatus): string | undefined {
-  return status.pushRemote && status.defaultBranch ? `refs/remotes/${status.pushRemote}/${status.defaultBranch}` : undefined;
+/** Where a pull request from here would go: the branch's name on the remote, and the ref to count commits from. */
+export interface PullRequestBase { name: string; ref: string; all: string[] }
+
+/**
+ * The chosen branch, else the one the work was started from, else the
+ * default. `from` is a worktree's saved base, such as `origin/develop`; it
+ * counts only while the remote still has that branch.
+ */
+export async function pullRequestBase(cwd: string, status: GitStatus, chosen?: string, from?: string): Promise<PullRequestBase | undefined> {
+  const remote = status.pushRemote;
+  if (!remote) {
+    if (chosen) throw new Error("This repository has no remote to open a pull request on.");
+    return undefined;
+  }
+  const own = status.upstream?.startsWith(`${remote}/`) ? status.upstream.slice(remote.length + 1) : undefined;
+  const all = (await readRemoteBranches(cwd, remote)).filter((name) => name === status.defaultBranch || name !== status.branch && name !== own).sort();
+  if (chosen && chosen !== status.defaultBranch && !all.includes(chosen)) throw new Error(`${chosen} is not on ${remote}. Fetch, then choose another branch.`);
+  const started = from?.startsWith(`${remote}/`) ? from.slice(remote.length + 1) : undefined;
+  const name = chosen ?? (started && all.includes(started) ? started : status.defaultBranch);
+  return name ? { name, ref: `refs/remotes/${remote}/${name}`, all } : undefined;
 }
 
 /** Writes commit messages and pull request descriptions when a person asks, one of each at a time per folder. */
@@ -26,17 +47,17 @@ export class GitWriter {
   constructor(private readonly deps: Dependencies) {}
 
   /** What a pull request from here would say without anyone writing it: its own commits. */
-  async start(cwd: string, draft: boolean): Promise<PullRequestStart> {
+  async start(cwd: string, draft: boolean, chosen?: string, from?: string): Promise<PullRequestStart> {
     return inRepository(cwd, async () => {
       const status = await readGitStatus(cwd);
-      const base = pullRequestBase(status);
-      const commits = base ? await commitsSince(cwd, base) : undefined;
+      const base = await pullRequestBase(cwd, status, chosen, from);
+      const commits = base ? await commitsSince(cwd, base.ref) : undefined;
       const branch = status.branch?.replace(/^.*\//, "").replace(/[-_]/g, " ") ?? "";
       const title = commits?.length === 1 ? commits[0]!.subject
         : commits?.length === 0 ? "" : status.branch === status.defaultBranch || !branch ? await lastCommitSubject(cwd) : branch.replace(/^./, (letter) => letter.toUpperCase());
       return {
         title, body: pullRequestBody(commits ?? [], []), draft,
-        ...(status.branch ? { head: status.branch } : {}), ...(status.defaultBranch ? { base: status.defaultBranch } : {}),
+        ...(status.branch ? { head: status.branch } : {}), ...(base ? { base: base.name, ...(base.all.length ? { bases: base.all } : {}) } : {}),
         ...(commits ? { commits: commits.length } : {}),
       };
     });
@@ -52,7 +73,7 @@ export class GitWriter {
     const stop = new AbortController();
     this.writing.set(key, stop);
     try {
-      const { prompt, schema } = request.kind === "commit" ? await this.commit(place, request) : await this.pullRequest(place, request.notes);
+      const { prompt, schema } = request.kind === "commit" ? await this.commit(place, request) : await this.pullRequest(place, request);
       if (this.deps.mock) return await sample(request.kind, stop.signal);
       const writer = gitWriter(await this.deps.harnesses(), place.preferred, place.settings.agentOverrides);
       if (!writer) throw new Error("Install and sign in to Claude Code or Codex to have this written for you.");
@@ -75,15 +96,15 @@ export class GitWriter {
     return { prompt, schema: COMMIT_SCHEMA };
   }
 
-  private async pullRequest({ cwd, settings }: Place, notes?: string) {
+  private async pullRequest({ cwd, settings, from }: Place, { notes, base: chosen }: Extract<GitTextRequest, { kind: "pull-request" }>) {
     const status = await readGitStatus(cwd);
-    const base = pullRequestBase(status);
+    const base = await pullRequestBase(cwd, status, chosen, from);
     if (!base) throw new Error("The branch this would merge into is not known here. Fetch from the remote, then try again.");
-    const commits = await commitsSince(cwd, base);
-    if (!commits.length) throw new Error(`There is nothing here that ${status.defaultBranch} does not have. Commit first.`);
-    const read = await readBranchPatch(cwd, base);
+    const commits = await commitsSince(cwd, base.ref);
+    if (!commits.length) throw new Error(`There is nothing here that ${base.name} does not have. Commit first.`);
+    const read = await readBranchPatch(cwd, base.ref);
     const prompt = pullRequestQuestion({
-      head: status.branch, base: status.defaultBranch, commits, template: await pullRequestTemplate(cwd),
+      head: status.branch, base: base.name, commits, template: await pullRequestTemplate(cwd),
       changes: describePatch(read.patch, read.omitted.map((file) => file.path)), instructions: settings.prInstructions, notes,
     });
     return { prompt, schema: PULL_REQUEST_SCHEMA };

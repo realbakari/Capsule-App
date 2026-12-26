@@ -14,6 +14,7 @@ import {
   type RRule,
   type RunStatus,
 } from "@capsule/shared";
+import { refreshTimeZone } from "./time-zone.js";
 
 /*
  * Runs automations on their schedules while Capsule is open. An occurrence
@@ -90,6 +91,7 @@ export class AutomationScheduler {
   /** Account for every occurrence up to now: run the one due, count the late ones as missed. */
   tick(): void {
     if (this.stopped) return;
+    refreshTimeZone();
     const now = new Date(this.now);
     const grace = this.options.graceMs ?? AUTOMATION_GRACE_MS;
     const entries = this.host.entries();
@@ -171,6 +173,12 @@ export class AutomationScheduler {
     if (!state?.missed) return;
     this.save(key, { ...state, missed: undefined });
     this.host.emit();
+  }
+
+  /** Its entry was removed: one added later under the same name starts with no history. */
+  forget(key: string): void {
+    const now = new Date(this.now).toISOString();
+    if (this.load(key)) this.save(key, { firstSeenAt: now, checkedAt: now });
   }
 
   views(include: (entry: AutomationEntry) => boolean = () => true): AutomationView[] {

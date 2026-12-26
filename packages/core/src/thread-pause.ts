@@ -1,6 +1,7 @@
 import { restorePausedWorktree, savePausedWorktree, threadSnapshotRef } from "@capsule/filesystem";
 import type { CapsuleRepositories } from "@capsule/database";
 import type { Project, ProjectActionRun, Session } from "@capsule/shared";
+import { worktreeTop } from "./worktree-location.js";
 
 /*
  * Pause and resume for a worktree thread.
@@ -33,7 +34,7 @@ export class ThreadPauses {
     if (session.paused) return session;
     if (session.workspaceMode !== "worktree" || !session.workingDirectory) throw new Error("Only a conversation in its own worktree can be paused.");
     if (this.host.repos.findReplyRun(id)) throw new Error("Stop the running turn before pausing this conversation.");
-    const saved = await savePausedWorktree(session.workingDirectory, threadSnapshotRef(id, "paused"));
+    const saved = await savePausedWorktree(worktreeTop(session.workingDirectory, session.projectId), threadSnapshotRef(id, "paused"));
     if (!saved.ok) throw new Error(`Could not save the worktree: ${saved.detail}`);
     const stoppedActions: string[] = [];
     for (const run of this.host.listProjectActionRuns(session.projectId, id)) {
@@ -59,7 +60,7 @@ export class ThreadPauses {
     const recreate = project.workingDirectory && session.worktreeBranch
       ? { repository: project.workingDirectory, branch: session.worktreeBranch }
       : undefined;
-    const result = await restorePausedWorktree(session.workingDirectory, session.paused.ref, recreate);
+    const result = await restorePausedWorktree(worktreeTop(session.workingDirectory, session.projectId), session.paused.ref, recreate);
     if (!result.ok) throw new Error(`Could not resume: ${result.detail}`);
     this.host.repos.setSessionPaused(id, undefined);
     this.host.emit();

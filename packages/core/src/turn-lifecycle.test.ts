@@ -280,6 +280,27 @@ it("does not archive a quiet thread that still has something to send", async () 
   expect(f.read().state).toBe("active");
 });
 
+it.each(["completed", "failed"] as const)("does not archive a quiet thread whose %s turn nobody has seen", async (status) => {
+  const f = await fixture();
+  if (status === "failed") f.send.mockRejectedValueOnce(new Error("The folder is gone."));
+  const { run } = await f.engine.sendMessage(message(f.session.id));
+  await vi.waitFor(() => expect(f.engine.getRun(run.id)?.status).toBe(status));
+  const quiet = () => f.engine.repos.updateSession({ ...f.read(), harnessState: "closed", updatedAt: "2020-01-01T00:00:00.000Z" });
+  const archive = () => (f.engine as unknown as { archiveInactiveSessions(): number }).archiveInactiveSessions();
+  await f.engine.updateSettings({ archiveInactiveAfter: "7d" as never });
+  quiet();
+  archive();
+  expect(f.read().state).toBe("active");
+  f.engine.triageSession(f.session.id, { kind: "viewed" });
+  quiet();
+  // Reading it counts as using it, so it goes a week after that.
+  archive();
+  expect(f.read().state).toBe("active");
+  const later = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 8 * 24 * 60 * 60_000);
+  try { archive(); } finally { later.mockRestore(); }
+  expect(f.read().state).toBe("archived");
+});
+
 it("keeps the earlier conversation for the next prompt when the agent refused this one", async () => {
   const f = await fixture();
   f.engine.repos.updateSession({ ...f.read(), carryOver: { brief: "The parser rejects trailing commas." } });
