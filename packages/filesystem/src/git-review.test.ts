@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, it } from "vitest";
@@ -138,5 +138,19 @@ it.skipIf(process.platform !== "darwin")("says a diff failed because the reposit
     rmSync(index); writeFileSync(index, ""); truncateSync(index, 4096);
     await expect(readGitDiff(root)).rejects.toThrow(OFFLOADED_DATABASE);
     await expect(readScopedDiff(root, "staged")).rejects.toThrow(OFFLOADED_DATABASE);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+it("reads a moved submodule the same way whatever Git's own settings say", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "capsule-submodule-diff-"));
+  try {
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Capsule", "-c", "user.email=capsule@localhost", ...args], { cwd: root, encoding: "utf8", stdio: "pipe" });
+    const point = (commit: string) => { git("update-index", "--add", "--cacheinfo", `160000,${commit.repeat(40)},lib`); git("commit", "-qm", `lib at ${commit}`); };
+    git("init", "-q", "-b", "main"); mkdirSync(path.join(root, "lib")); point("a");
+    git("switch", "-qc", "work"); point("b");
+    git("config", "diff.submodule", "log");
+    const { patch } = await readScopedDiff(root, "branch");
+    expect(patch).toContain("diff --git a/lib b/lib");
+    expect(patch).toContain(`+Subproject commit ${"b".repeat(40)}`);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

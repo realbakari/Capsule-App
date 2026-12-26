@@ -1,12 +1,14 @@
-import { inRepository, WITHOUT_HOOKS } from "./git-process.js";
+import { gitWaiting, inRepository, FOLDER_WRITE_TIMEOUT, WITHOUT_HOOKS, PATHS_FROM_INPUT } from "./git-process.js";
 import fs from "node:fs";
 import { lstat, unlink, realpath, readdir } from "node:fs/promises";
 import path from "node:path";
 import type { GitChange, GitCommitScope, GitStatus } from "@capsule/shared";
 import { git, repositoryRoot } from "./git-process.js";
 import { hookFailure, readClientHooks, readTracking } from "./git-sync.js";
+import { operationName, readGitOperation } from "./git-operation.js";
 import { parsePorcelain, parseNumstat } from "./git-output.js";
 import { readBoundedFile } from "./bounded-read.js";
+import type { MoveToTrash } from "./worktree-removal.js";
 
 export async function readGitStatus(workingDirectory?: string): Promise<GitStatus> {
   return inRepository(workingDirectory, async () => {
@@ -48,9 +50,10 @@ export async function readGitStatus(workingDirectory?: string): Promise<GitStatu
     const added = sumStat(files, "added");
     const removed = sumStat(files, "removed");
     // for-each-ref reads only refs and config; ahead and behind walk one branch.
-    const [{ branches, remoteBranches, checkedOutElsewhere, ...tracking }, hooks] = await Promise.all([
+    const [{ branches, remoteBranches, checkedOutElsewhere, fork: _fork, ...tracking }, hooks, operation] = await Promise.all([
       readTracking(workingDirectory, branch === "HEAD" ? undefined : branch, insideLine === "true" ? toplevel : undefined),
       readClientHooks(workingDirectory),
+      readGitOperation(workingDirectory),
     ]);
     return {
       available: true,
@@ -66,6 +69,7 @@ export async function readGitStatus(workingDirectory?: string): Promise<GitStatu
       ...(remoteBranches.length ? { remoteBranches } : {}),
       ...(Object.keys(checkedOutElsewhere).length ? { checkedOutElsewhere } : {}),
       ...(hooks.length ? { hooks } : {}),
+      ...(operation ? { operation } : {}),
       ...(added === undefined ? {} : { added }),
       ...(removed === undefined ? {} : { removed }),
     };
@@ -232,12 +236,32 @@ export async function stageFile(workingDirectory: string, relative: string): Pro
   });
 }
 
+/** Takes one file out of the next commit. What is on disk stays as it is. */
+export async function unstageFile(workingDirectory: string, relative: string): Promise<{ ok: boolean; detail: string; }> {
+  return inRepository(workingDirectory, async () => {
+
+    const root = await repositoryRoot(workingDirectory);
+    const hasHead = (await git(root, ["rev-parse", "--verify", "--quiet", "HEAD"])).ok;
+    const original = hasHead ? await renamedFrom(root, relative) : undefined;
+    const result = await git(root, ["--literal-pathspecs", ...(hasHead ? ["reset", "-q", "HEAD"] : ["rm", "-r", "-q", "--cached"]), "--", relative, ...(original ? [original] : [])]);
+    return result.ok ? { ok: true, detail: `Unstaged ${relative}.` } : { ok: false, detail: result.stderr || "Unstage failed." };
+
+  });
+}
+
 /** Puts one file back to the last commit, staged edits included, or deletes it when it is new. */
-export async function discardFile(workingDirectory: string, relative: string): Promise<{ ok: boolean; detail: string; }> {
+export async function discardFile(workingDirectory: string, relative: string, options: { trash?: MoveToTrash } = {}): Promise<{ ok: boolean; detail: string; }> {
   return inRepository(workingDirectory, async () => {
 
     const root = await repositoryRoot(workingDirectory);
     const run = (...args: string[]) => git(root, [...WITHOUT_HOOKS, "--literal-pathspecs", ...args]);
+    const name = relative.replace(/\/$/, "");
+    if ((await run("ls-files", "-s", "--", name)).stdout.startsWith("160000 ") || (await run("ls-tree", "HEAD", "--", name)).stdout.startsWith("160000 ")) {
+      return { ok: false, detail: `${name} is a submodule, a separate Git repository. Discard its changes inside that folder, or run “git submodule update ${name}” in a terminal to return it to the recorded commit.` };
+    }
+    if (await lstat(path.join(root, name, ".git")).then(() => true, () => false)) {
+      return { ok: false, detail: `${name} is a separate Git repository, so Capsule does not delete it. Remove the folder yourself if you no longer need it.` };
+    }
     const untracked = await run("ls-files", "--others", "--exclude-standard", "-z", "--", relative);
     // `git rm --cached` leaves a committed file looking new: it is restored, not deleted.
     const committed = (await run("cat-file", "-e", `HEAD:${relative}`)).ok;
@@ -246,8 +270,8 @@ export async function discardFile(workingDirectory: string, relative: string): P
       const parent = await realpath(path.dirname(target));
       const within = path.relative(await realpath(root), path.join(parent, path.basename(target)));
       if (!within || within.startsWith("..") || path.isAbsolute(within)) return { ok: false, detail: "Discard failed." };
-      await unlink(target);
-      return { ok: true, detail: `Removed ${relative}.` };
+      if (!options.trash) { await unlink(target); return { ok: true, detail: `Removed ${relative}.` }; }
+      return await toTrash(target, options.trash) ? { ok: true, detail: `Moved ${relative} to the Trash.` } : { ok: false, detail: `${relative} could not be moved to the Trash, so it was left in place.` };
     }
     if (!(await run("rev-parse", "--verify", "--quiet", "HEAD")).ok) {
       // Nothing is committed yet, so a staged file has no earlier version to return to.
@@ -258,6 +282,11 @@ export async function discardFile(workingDirectory: string, relative: string): P
       return { ok: false, detail: `${relative} is a folder now. Move or delete the folder first, then discard.` };
     }
     const original = await renamedFrom(root, relative);
+    // Staged but never committed: restoring deletes it, so its only copy goes to the Trash first.
+    const onlyCopy = !committed && options.trash && await lstat(path.join(root, relative)).then((stat) => !stat.isDirectory(), () => false);
+    if (onlyCopy && !(await toTrash(path.join(root, relative), options.trash!))) {
+      return { ok: false, detail: `${relative} could not be moved to the Trash, so it was left in place.` };
+    }
     if (original) {
       // A file written again under the old name is newer work: put back only its index entry.
       const recreated = await lstat(path.join(root, original)).then(() => true, () => false);
@@ -270,6 +299,8 @@ export async function discardFile(workingDirectory: string, relative: string): P
 
   });
 }
+
+const toTrash = (file: string, trash: MoveToTrash) => trash(file).then(() => true, () => false);
 
 /** The committed name of a file whose rename is staged. */
 async function renamedFrom(root: string, relative: string): Promise<string | undefined> {
@@ -305,29 +336,45 @@ export async function commitChanges(
       const staged = await git(workingDirectory, ["diff", "--cached", "--quiet"]);
       if (staged.ok) return { ok: false, detail: "Nothing is staged. Choose the files to commit." };
       if (staged.exitCode !== 1) return { ok: false, detail: staged.stderr || "Could not read what is staged." };
-      const result = await git(workingDirectory, ["commit", "-m", text], process.env, timeout);
+      const head = await headCommit(workingDirectory);
+      const result = await gitWaiting(workingDirectory, ["commit", "-m", text], { timeout });
+      if (result.cancelled) return cancelledCommit(head !== await headCommit(workingDirectory));
       if (result.ok) return { ok: true, detail: result.stdout.trim() || "Committed." };
       return { ok: false, detail: commitFailure(result, hook) };
     }
     const paths = [...new Set(scope.paths.filter((item) => item.trim()))];
     if (paths.length === 0) return { ok: false, detail: "Choose at least one file to commit." };
+    const operation = await readGitOperation(workingDirectory);
+    if (operation) return { ok: false, detail: `A ${operationName(operation)} is in progress. Continue or abort it before you commit.` };
     const root = await repositoryRoot(workingDirectory);
-    const before = await git(root, ["--literal-pathspecs", "diff", "--cached", "--name-only", "-z", "--", ...paths]);
+    const before = await git(root, ["diff", "--cached", "--name-only", "-z"]);
     const alreadyStaged = new Set(before.stdout.split("\0").filter(Boolean));
-    const added = await git(root, ["--literal-pathspecs", "add", "-A", "--", ...paths]);
+    const named = (command: string[], names: string[]) => git(root, ["--literal-pathspecs", ...command, ...PATHS_FROM_INPUT], process.env, FOLDER_WRITE_TIMEOUT, names.join("\0"));
+    const added = await named(["add", "-A"], paths);
     if (!added.ok) return { ok: false, detail: added.stderr || "Stage failed; nothing committed." };
-    const result = await git(root, ["--literal-pathspecs", "commit", "--only", "-m", text, "--", ...paths], process.env, timeout);
-    if (result.ok) {
+    const head = await headCommit(root);
+    const result = await gitWaiting(root, ["--literal-pathspecs", "commit", "--only", "-m", text, ...PATHS_FROM_INPUT], { timeout, input: paths.join("\0") });
+    const landed = result.cancelled && head !== await headCommit(root);
+    if (result.ok || landed) {
       // --only runs hooks on a temporary index; a hook's own `git add` reached the commit but not the real index.
-      await git(root, ["--literal-pathspecs", "reset", "-q", "HEAD", "--", ...paths]);
-      return { ok: true, detail: result.stdout.trim() || "Committed." };
+      await named(["reset", "-q", "HEAD"], paths);
+      return landed ? cancelledCommit(true) : { ok: true, detail: result.stdout.trim() || "Committed." };
     }
     // Leave the index as it was, so a retry after fixing what a hook flagged takes the fix too.
     const unstage = paths.filter((item) => !alreadyStaged.has(item));
-    if (unstage.length) await git(root, ["--literal-pathspecs", "reset", "-q", "--", ...unstage]);
+    if (unstage.length) await named(["reset", "-q"], unstage);
+    if (result.cancelled) return cancelledCommit(false);
     return { ok: false, detail: commitFailure(result, hook) };
 
   });
+}
+
+const headCommit = async (cwd: string) => (await git(cwd, ["rev-parse", "--verify", "--quiet", "HEAD"])).stdout.trim();
+
+/** A hook after the commit can be what was stopped, and then the commit is there. */
+function cancelledCommit(landed: boolean): { ok: boolean; detail: string } {
+  return landed ? { ok: true, detail: "Committed. The hook that runs after a commit was stopped." }
+    : { ok: false, detail: "Commit cancelled. Nothing was committed, and your changes are still here." };
 }
 
 function commitFailure(result: { stdout: string; stderr: string; }, hook: string | undefined): string {

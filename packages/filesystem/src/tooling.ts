@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { appleGit } from "./apple-git.js";
 
 /**
  * What source-control tooling is present on this machine.
@@ -71,7 +72,7 @@ export function detectSourceControlTools(): Promise<ToolStatus[]> {
 }
 
 async function probeSourceControlTools(): Promise<ToolStatus[]> {
-  const [git, gh] = await Promise.all([probe("git", ["--version"]), probe("gh", ["--version"])]);
+  const [git, gh] = await Promise.all([appleGit.missing().then((missing) => missing ? { ok: false, text: "" } : probe("git", ["--version"])), probe("gh", ["--version"])]);
   const ghAuth = gh.ok ? await probe("gh", ["auth", "status"]) : undefined;
   const account = ghAuth?.ok ? parseGhAccount(ghAuth.text) : undefined;
 

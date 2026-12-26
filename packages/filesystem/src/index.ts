@@ -3,19 +3,21 @@ import path from "node:path";
 
 import type { FileEntry } from "@capsule/shared";
 import { readPreviewFile } from "./preview.js";
-import { resolveProjectPath } from "./contained-path.js";
+import { assertPathContained, resolveProjectPath } from "./contained-path.js";
 import { readBoundedFileSync } from "./bounded-read.js";
 
-export { readBoundedFile, readBoundedFileSync, FileTooLargeError } from "./bounded-read.js";
+export { readBoundedFile, readBoundedFileSync, readFileStart, FileTooLargeError } from "./bounded-read.js";
 export { previewCheckpoint } from "./checkpoint-preview.js";
 export { applyHunk, checkHunks, readScopedDiff } from "./git-hunks.js";
 export { readBranchPatch, readGitDiff, readReviewTargets } from "./review-diff.js";
 
 export type { FileEntry };
-export { inRepository } from "./git-process.js";
+export { changeGitOperation, operationName } from "./git-operation.js";
+export { cancelGit, cancellableGit, inRepository, pastCancelling, repositoryRoot } from "./git-process.js";
 export {
   clearFetchState,
   commitsSince,
+  readRemoteBranches,
   pullRequestTemplate,
   recentSubjects,
   fetchRemote,
@@ -23,6 +25,7 @@ export {
   pushCurrentBranch,
   readTracking,
   REMOTE_TIMEOUT,
+  trackForkBranch,
 } from "./git-sync.js";
 export {
   cloneRepository,
@@ -45,6 +48,7 @@ export {
   discardFile,
   readGitStatus,
   stageFile,
+  unstageFile,
 } from "./git.js";
 export {
   clearGhCache,
@@ -63,6 +67,7 @@ export {
   readCommitDiff,
   mergePullRequest,
   mergePullRequestArgs,
+  changePullRequest,
   mergePullRequestStack,
   rebasePullRequestStack,
   pullRequestBody,
@@ -72,6 +77,7 @@ export {
   pullRequestListFailure,
   viewPullRequest,
   submitPullRequestReview,
+  fetchPullRequest,
 } from "./github.js";
 export {
   captureCheckpoint,
@@ -116,8 +122,9 @@ export {
 } from "./process-tree.js";
 export { readProjectFile } from "./project-file.js";
 export { createWorktree, listWorktreeBases, rebaseFreshWorktree, removeWorktree, restoreWorktree, setAsideWorktree, type WorktreeResult } from "./worktrees.js";
+export { readRemovalState, type MoveToTrash } from "./worktree-removal.js";
 export { restorePausedWorktree, savePausedWorktree, type PausedWorktree, type ResumeOutcome } from "./pause-snapshot.js";
-export { availableBranchName, checkoutPullRequestLocally, fetchPullRequest } from "./pull-request-checkout.js";
+export { availableBranchName, checkoutPullRequestLocally, forkPushNote } from "./pull-request-checkout.js";
 export {
   isSupportedProjectIcon,
   readProjectIconDataUrl,
@@ -142,11 +149,21 @@ export class FilesystemAdapter {
   list(relative = "."): FileEntry[] {
     const dir = this.resolve(relative);
     // Missing or inaccessible folders are failed reads, not empty listings.
-    return fs.readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory() || entry.isFile()).map((entry) => ({
+    return fs.readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory() || entry.isFile() || entry.isSymbolicLink()).map((entry) => ({
       name: entry.name,
       path: path.posix.join(relative === "." ? "" : relative.replaceAll("\\", "/"), entry.name).replace(/^\//, ""),
-      type: entry.isDirectory() ? "directory" : "file",
+      ...(entry.isSymbolicLink() ? this.linkKind(path.join(dir, entry.name)) : { type: entry.isDirectory() ? "directory" as const : "file" as const }),
     }));
+  }
+
+  /** A link is listed as what it points to. One that leaves the project, or leads nowhere, is named but never opened. */
+  private linkKind(link: string): Pick<FileEntry, "type" | "link"> {
+    let target: fs.Stats;
+    try { target = fs.statSync(link); } catch { return { type: "file", link: "broken" }; }
+    const type = target.isDirectory() ? "directory" : "file";
+    // Both sides as they really are: the project itself may be reached through a link.
+    try { assertPathContained(fs.realpathSync(this.projectRoot!), fs.realpathSync(link)); } catch { return { type, link: "outside" }; }
+    return { type, link: "inside" };
   }
 
   /** A listing for the Files tree: the same entries, with the ones the project ignores marked. */

@@ -25,16 +25,21 @@ it("honours Git ignores, handles spaces, bounds hits, and refuses links outside 
   await writeFile(path.join(root, "b.txt"), "needle\n");
   await writeFile(path.join(root, "large.txt"), "needle".repeat(100_000));
   await writeFile(path.join(root, "binary.txt"), "needle\0");
-  const hits = await searchContents(root, "needle");
+  const { hits, more, tooLarge, cut } = await searchContents(root, "needle");
   expect(hits.map((hit) => hit.path)).toEqual(["a file.txt", "a file.txt", "a file.txt", "b.txt"]);
   expect(hits.map((hit) => hit.line)).toEqual([1, 2, 3, 1]);
-  expect(await searchContents(root, "needle", 2)).toHaveLength(2);
+  // What is left out is counted, not hidden.
+  expect(more).toEqual({ "a file.txt": 1 });
+  expect(tooLarge).toBe(1);
+  expect(cut).toBe(false);
+  expect(await searchContents(root, "needle", { limit: 2 })).toMatchObject({ hits: { length: 2 }, cut: true });
+  expect((await searchContents(root, "NEEDLE", { matchCase: true })).hits.map((hit) => `${hit.path}:${hit.line}`)).toEqual(["a file.txt:1"]);
 });
 
 it("keeps late matches visible in bounded previews", async () => {
   const root = await fixture();
   await writeFile(path.join(root, "long.txt"), "prefix\n" + "x".repeat(250) + "Needle" + "y".repeat(200));
-  const [hit] = await searchContents(root, "needle");
+  const { hits: [hit] } = await searchContents(root, "needle");
   expect(hit?.line).toBe(2);
   expect(hit?.text).toContain("Needle");
   expect(hit?.text.length).toBeLessThanOrEqual(160);
@@ -47,7 +52,7 @@ it("shares a cold index and keeps the event loop available through a no-match se
   expect(second).toBe(first);
   let ticks = 0;
   const ticker = setInterval(() => { ticks++; }, 1);
-  try { expect(await searchContents(root, "no match in this tree")).toEqual([]); }
+  try { expect((await searchContents(root, "no match in this tree")).hits).toEqual([]); }
   finally { clearInterval(ticker); }
   expect(ticks).toBeGreaterThan(0);
 });

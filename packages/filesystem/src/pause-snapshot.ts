@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import { FOLDER_WRITE_TIMEOUT, git, inRepository } from "./git-process.js";
+import { FOLDER_WRITE_TIMEOUT, WITHOUT_HOOKS, git, inRepository, repositoryRoot } from "./git-process.js";
+import { fillSubmodules } from "./submodules.js";
 import { checkpointGit } from "./checkpoint-retry.js";
 import { deleteCheckpointRef, hasCheckpoint, keepCheckpointSeparately, readWorktreeRevision } from "./checkpoints.js";
 
@@ -56,7 +57,7 @@ export async function savePausedWorktree(cwd: string, ref: string): Promise<{ ok
       if (!indexCommit.ok) return { ok: false, detail: indexCommit.stderr };
       const snapshot = await git(cwd, ["commit-tree", revision.tree, ...parent, "-p", indexCommit.stdout.trim(), "-m", "capsule paused thread"], env);
       if (!snapshot.ok) return { ok: false, detail: snapshot.stderr };
-      const saved = await checkpointGit(cwd, ["update-ref", ref, snapshot.stdout.trim()]);
+      const saved = await checkpointGit(cwd, [...WITHOUT_HOOKS, "update-ref", ref, snapshot.stdout.trim()]);
       if (!saved.ok) return { ok: false, detail: saved.stderr };
       return { ok: true, paused: { ref, head: revision.head, tree: revision.tree, index: index.stdout.trim() } };
     } catch (error) {
@@ -84,7 +85,9 @@ export async function restorePausedWorktree(
     const back = await inRepository(recreate.repository, async () => {
       await git(recreate.repository, ["worktree", "prune"]);
       fs.mkdirSync(path.dirname(cwd), { recursive: true });
-      return git(recreate.repository, ["worktree", "add", cwd, recreate.branch], process.env, FOLDER_WRITE_TIMEOUT);
+      const added = await git(recreate.repository, ["worktree", "add", cwd, recreate.branch], process.env, FOLDER_WRITE_TIMEOUT);
+      if (added.ok) await fillSubmodules(await repositoryRoot(recreate.repository), cwd);
+      return added;
     });
     if (!back.ok) return { ok: false, detail: back.stderr || "Could not recreate the worktree." };
   }

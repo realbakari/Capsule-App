@@ -150,3 +150,15 @@ describe("probing a local server", () => {
     }
   });
 });
+
+describe("a server that listens on one loopback only", () => {
+  it.each(["127.0.0.1", "::1"])("is found on %s", async (host) => {
+    const server = http.createServer((_request, response) => { response.setHeader("content-type", "text/html"); response.end("<title>Local</title>"); });
+    const listening = await new Promise<boolean>((resolve) => { server.once("error", () => resolve(false)); server.listen(0, host, () => resolve(true)); });
+    if (!listening) return; // This machine has no such address.
+    try {
+      const { port } = server.address() as AddressInfo;
+      expect(await probeLocalServer({ port, command: "node", pid: 1 }, 2_000)).toMatchObject({ port, url: `http://localhost:${port}`, title: "Local" });
+    } finally { await new Promise((resolve) => server.close(resolve)); }
+  });
+});

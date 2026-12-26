@@ -59,3 +59,14 @@ export async function readBoundedFile(file: string, limit: number, projectRoot?:
     await handle.close();
   }
 }
+
+/** The first `chars` characters of a text file, whatever its size. */
+export async function readFileStart(filePath: string, chars: number): Promise<string> {
+  const handle = await open(filePath, READ_FLAGS);
+  try {
+    if (!(await handle.stat()).isFile()) throw new Error("Only regular files can be read.");
+    // Four bytes hold any character. One cut in half at the end is past what is kept, or dropped.
+    const { bytesRead, buffer } = await handle.read(Buffer.alloc(chars * 4), 0, chars * 4, 0);
+    return new TextDecoder("utf-8").decode(buffer.subarray(0, bytesRead), { stream: true }).slice(0, chars);
+  } finally { await handle.close(); }
+}

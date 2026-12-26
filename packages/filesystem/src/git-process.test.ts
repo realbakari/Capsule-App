@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { RepositoryQueue, git, gitExcerpt, gitOperation, inRepository } from "./git-process.js";
-import { mkdtempSync, realpathSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { tmpdir } from "node:os";
 
@@ -36,6 +36,18 @@ it("says a display read was stopped at its time limit instead of repeating the c
   expect((await git(dir, ["init", "-q"])).ok).toBe(true);
   await expect(gitExcerpt(dir, ["-c", "alias.wait=!sleep 3", "wait"], 1024, 1_000))
     .rejects.toThrow("`git wait` took longer than 1 second and was stopped.");
+});
+
+it("asks for English only where the output is read, never where the user's hooks run", async () => {
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "capsule-language-")));
+  expect((await git(dir, ["init", "-q"])).ok).toBe(true);
+  const own = { ...process.env, LC_ALL: "de_DE.UTF-8" };
+  expect((await git(dir, ["-c", "alias.say=!echo $LC_ALL", "say"], own)).stdout.trim()).toBe("C");
+  expect((await gitExcerpt(dir, ["-c", "alias.say=!echo $LC_ALL", "say"], 1024, 5_000, own)).stdout.trim()).toBe("C");
+  writeFileSync(path.join(dir, ".git/hooks/pre-commit"), "#!/bin/sh\necho $LC_ALL > .git/language\n", { mode: 0o755 });
+  const committed = await git(dir, ["-c", "user.name=Capsule", "-c", "user.email=capsule@localhost", "commit", "--allow-empty", "-m", "base"], own);
+  expect(committed.ok).toBe(true);
+  expect(readFileSync(path.join(dir, ".git/language"), "utf8").trim()).toBe("de_DE.UTF-8");
 });
 
 function deferred() { let resolve!: () => void; const promise = new Promise<void>((done) => { resolve = done; }); return { promise, resolve }; }

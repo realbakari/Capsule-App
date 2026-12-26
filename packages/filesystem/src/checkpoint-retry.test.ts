@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { checkpointGit } from "./checkpoint-retry.js";
-import { git } from "./git-process.js";
-vi.mock("./git-process.js", () => ({ git: vi.fn() }));
+import { git, WITHOUT_HOOKS } from "./git-process.js";
+vi.mock("./git-process.js", async (original) => ({ ...await original<typeof import("./git-process.js")>(), git: vi.fn() }));
 afterEach(() => { vi.resetAllMocks(); vi.useRealTimers(); });
 
 const locked = { ok: false, stdout: "", stderr: "fatal: Unable to create '/repo/.git/index.lock': File exists", exitCode: 128 };
@@ -11,6 +11,15 @@ it("bounds transient snapshot lock retries", async () => {
   const pending = checkpointGit("/repo", ["update-ref", "refs/capsule/checkpoints/fixture", "oid"]);
   await vi.runAllTimersAsync();
   expect(await pending).toEqual(locked);
+  expect(git).toHaveBeenCalledTimes(3);
+});
+
+it("still retries behind global options", async () => {
+  vi.useFakeTimers();
+  vi.mocked(git).mockResolvedValue(locked);
+  const pending = checkpointGit("/repo", [...WITHOUT_HOOKS, "update-ref", "refs/capsule/checkpoints/fixture", "oid"]);
+  await vi.runAllTimersAsync();
+  await pending;
   expect(git).toHaveBeenCalledTimes(3);
 });
 

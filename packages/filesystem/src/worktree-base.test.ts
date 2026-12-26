@@ -5,7 +5,10 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseGitRefName, type GitRefName } from "@capsule/shared";
 import { createWorktree, defaultWorktreeBase, fetchBranchArgs, listWorktreeBases, rebaseFreshWorktree, splitRemoteRef } from "./worktrees.js";
-import { checkoutPullRequestLocally, fetchPullRequest, fetchPullRequestArgs, pullRequestFetchFailure } from "./pull-request-checkout.js";
+import { readGitStatus } from "./git.js";
+import { fetchRemote, pullCurrentBranch, pushCurrentBranch, trackForkBranch } from "./git-sync.js";
+import { checkoutGithubRepos } from "./github-stacks.js";
+import { checkoutPullRequestLocally, fetchPullRequest, fetchPullRequestArgs, forkPushNote, pullRequestFetchFailure } from "./pull-request-checkout.js";
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true }); });
@@ -172,5 +175,105 @@ describe("pull request checkout", { timeout: 30_000 }, () => {
     expect(done.ok).toBe(true);
     expect(git(clone, "branch", "--show-current")).toBe("capsule/pr-1");
     expect(git(clone, "rev-parse", "HEAD")).toBe(head);
+  });
+});
+
+describe("a pull request from a fork", { timeout: 30_000 }, () => {
+  /** `origin` is the person's own fork of acme/app; the pull request is on `upstream`, from octo/app. */
+  function forked(more: object = {}) {
+    const top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "capsule-fork-")));
+    roots.push(top);
+    for (const owner of ["acme", "octo", "me"]) { fs.mkdirSync(path.join(top, owner)); git(top, "init", "-q", "--bare", "-b", "main", path.join(top, owner, "app.git")); }
+    const clone = path.join(top, "clone");
+    git(top, "init", "-q", "-b", "main", clone);
+    git(clone, "config", "user.email", "fixture@example.test"); git(clone, "config", "user.name", "Capsule Test");
+    git(clone, "remote", "add", "origin", path.join(top, "me", "app.git")); git(clone, "remote", "add", "upstream", path.join(top, "acme", "app.git"));
+    commit(clone, "README.md", "base\n");
+    git(clone, "push", "-q", "origin", "main"); git(clone, "push", "-q", "upstream", "main");
+    git(clone, "switch", "-qc", "theirs");
+    const head = commit(clone, "fix.txt", "one\n");
+    git(clone, "push", "-q", "upstream", "HEAD:refs/pull/7/head"); git(clone, "push", "-q", path.join(top, "octo", "app.git"), "HEAD:refs/heads/fix");
+    git(clone, "switch", "-q", "main"); git(clone, "branch", "-qD", "theirs");
+    const asked: string[] = [];
+    const run = async (command: string, args: string[]) => {
+      asked.push([command, ...args].join(" "));
+      if (command === "git") return { ok: true, stderr: "", stdout: "origin\thttps://github.com/me/app.git (fetch)\nupstream\tgit@github.com:acme/app.git (fetch)\n" };
+      return { ok: true, stderr: "", stdout: JSON.stringify({ isCrossRepository: true, maintainerCanModify: true, headRefName: "fix", headRepository: { name: "app" }, headRepositoryOwner: { login: "octo" }, ...more }) };
+    };
+    const url = "https://github.com/acme/app/pull/7";
+    return { top, clone, head, asked, fetch: () => fetchPullRequest(clone, 7, ref("fix"), { url, run }), fork: (branch: string) => git(path.join(top, "octo", "app.git"), "rev-parse", branch) };
+  }
+
+  it("is read from the remote it was opened on, and pushed back to the fork", async () => {
+    const { top, clone, head, fetch, fork } = forked();
+    const fetched = await fetch();
+    expect(fetched).toMatchObject({ ok: true, remote: "upstream", commit: head, fork: { repository: "octo/app", branch: "fix", url: path.join(top, "octo", "app.git") } });
+    if (!fetched.ok) return;
+    expect(forkPushNote(fetched.fork)).toBe(" Pushing updates octo/app:fix.");
+    expect((await checkoutPullRequestLocally(clone, fetched, "capsule/pr-7")).ok).toBe(true);
+    await trackForkBranch(clone, "capsule/pr-7", { url: fetched.fork!.url!, branch: "fix", commit: head });
+    expect(await readGitStatus(clone)).toMatchObject({ upstream: "octo/app:fix", pushRemote: "octo/app", ahead: 0, behind: 0 });
+    const mine = commit(clone, "fix.txt", "two\n");
+    expect(await readGitStatus(clone)).toMatchObject({ ahead: 1, behind: 0 });
+    expect(await pushCurrentBranch(clone, { forceWithLease: false })).toEqual({ ok: true, detail: "Pushed to octo/app:fix." });
+    expect([fork("fix"), git(clone, "ls-remote", "--heads", "origin")]).toEqual([mine, expect.not.stringContaining("pr-7")]);
+    expect(await readGitStatus(clone)).toMatchObject({ ahead: 0, behind: 0 });
+  });
+
+  it("pulls what its author pushed since, and never overwrites it", async () => {
+    const { top, clone, head, fetch } = forked();
+    const fetched = await fetch();
+    if (!fetched.ok) throw new Error(fetched.detail);
+    await checkoutPullRequestLocally(clone, fetched, "capsule/pr-7");
+    await trackForkBranch(clone, "capsule/pr-7", { url: fetched.fork!.url!, branch: "fix", commit: head });
+    const theirs = path.join(top, "theirs");
+    git(top, "clone", "-q", "-b", "fix", path.join(top, "octo", "app.git"), theirs);
+    git(theirs, "config", "user.email", "o@example.test"); git(theirs, "config", "user.name", "O");
+    const newer = commit(theirs, "more.txt", "more\n"); git(theirs, "push", "-q");
+    commit(clone, "mine.txt", "mine\n");
+    for (const forceWithLease of [false, true]) expect((await pushCurrentBranch(clone, { forceWithLease })).ok).toBe(false);
+    git(clone, "reset", "-q", "--hard", head);
+    expect(await fetchRemote(clone, { force: true })).toBe(true);
+    expect(await readGitStatus(clone)).toMatchObject({ ahead: 0, behind: 1 });
+    expect(await pullCurrentBranch(clone, "ff-only")).toEqual({ ok: true, detail: "Pulled from octo/app:fix." });
+    expect(git(clone, "rev-parse", "HEAD")).toBe(newer);
+  });
+
+  it("says when a push will not reach it, and still takes the person's own fork", async () => {
+    const closed = await forked({ maintainerCanModify: false }).fetch();
+    expect(closed).toMatchObject({ ok: true, fork: { repository: "octo/app", branch: "fix" } });
+    expect(closed.ok && closed.fork?.url).toBeUndefined();
+    expect(closed.ok && forkPushNote(closed.fork)).toContain("Pushing will not update the pull request");
+    const own = forked({ maintainerCanModify: false, headRepositoryOwner: { login: "me" } });
+    expect(await own.fetch()).toMatchObject({ ok: true, fork: { url: path.join(own.top, "me", "app.git") } });
+    const gone = await forked({ headRepository: null }).fetch();
+    expect(gone.ok && gone.fork).toBeUndefined();
+  });
+
+  it("brings an earlier copy up to date, unless it has commits of its own", async () => {
+    const { clone, head, fetch } = forked();
+    git(clone, "branch", "capsule/pr-7", "main");
+    const fetched = await fetch();
+    if (!fetched.ok) throw new Error(fetched.detail);
+    expect(await checkoutPullRequestLocally(clone, fetched, "capsule/pr-7")).toMatchObject({ ok: true, detail: "Switched to capsule/pr-7 and brought it up to date." });
+    expect(git(clone, "rev-parse", "HEAD")).toBe(head);
+    git(clone, "reset", "-q", "--hard", "main"); const mine = commit(clone, "mine.txt", "mine\n"); git(clone, "switch", "-q", "main");
+    expect((await checkoutPullRequestLocally(clone, fetched, "capsule/pr-7")).detail).toContain("commits of its own");
+    expect(git(clone, "rev-parse", "HEAD")).toBe(mine);
+  });
+});
+
+describe("a remote written with an SSH alias", () => {
+  it("is the repository SSH says it is, asked once and never for a plain host", async () => {
+    const asked: string[] = [];
+    const run = async (command: string, args: string[]) => {
+      if (command === "git") return { ok: true, stderr: "", stdout: "work\tgit@github.com-work:acme/app.git (fetch)\nport\tssh://git@ssh.github.com:443/acme/api.git (fetch)\nweb\thttps://github.com/acme/web.git (fetch)\n" };
+      asked.push(args.at(-1)!);
+      return { ok: true, stderr: "", stdout: "user git\nhostname ssh.github.com\nport 443\n" };
+    };
+    const expected = [{ host: "github.com", owner: "acme", repo: "app" }, { host: "github.com", owner: "acme", repo: "api" }, { host: "github.com", owner: "acme", repo: "web" }];
+    expect(await checkoutGithubRepos("/work", run)).toEqual(expected);
+    expect(await checkoutGithubRepos("/work", run)).toEqual(expected);
+    expect(asked).toEqual(["github.com-work", "ssh.github.com"]);
   });
 });

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -20,6 +20,31 @@ describe("FilesystemAdapter", () => {
     expect(adapter.list().some((entry) => entry.name === "README.md")).toBe(true);
     expect(adapter.read("README.md")).toContain("Demo");
     expect(() => adapter.read("../secret.txt")).toThrow(/outside/);
+  });
+
+  it.skipIf(process.platform === "win32")("lists linked files and folders as what they point to", () => {
+    const base = mkdtempSync(path.join(tmpdir(), "capsule-links-"));
+    try {
+      const root = path.join(base, "project");
+      mkdirSync(path.join(root, "packages"), { recursive: true });
+      writeFileSync(path.join(root, "GUIDE.md"), "# Guide\n");
+      writeFileSync(path.join(root, "packages", "a.ts"), "export {}\n");
+      writeFileSync(path.join(base, "secret.txt"), "outside\n");
+      symlinkSync("GUIDE.md", path.join(root, "LINK.md"));
+      symlinkSync("packages", path.join(root, "linked"));
+      symlinkSync("../secret.txt", path.join(root, "outside.txt"));
+      symlinkSync("gone.txt", path.join(root, "broken.txt"));
+      const adapter = new FilesystemAdapter(root);
+      const entries = Object.fromEntries(adapter.list().map((entry) => [entry.name, entry]));
+      expect(entries["LINK.md"]).toEqual({ name: "LINK.md", path: "LINK.md", type: "file", link: "inside" });
+      expect(entries.linked).toEqual({ name: "linked", path: "linked", type: "directory", link: "inside" });
+      expect(entries["outside.txt"]).toMatchObject({ type: "file", link: "outside" });
+      expect(entries["broken.txt"]).toMatchObject({ type: "file", link: "broken" });
+      expect(entries["GUIDE.md"]).not.toHaveProperty("link");
+      expect(adapter.list("linked")).toEqual([{ name: "a.ts", path: "linked/a.ts", type: "file" }]);
+      expect(adapter.read("LINK.md")).toContain("Guide");
+      expect(() => adapter.read("outside.txt")).toThrow(/outside/);
+    } finally { rmSync(base, { recursive: true, force: true }); }
   });
 
   it("searches nested files and skips node_modules", async () => {
@@ -60,7 +85,7 @@ describe("FilesystemAdapter", () => {
     const committed = await commitChanges(root, "update readme", { paths: ["README.md", "capsule.json"] });
     expect(committed.ok).toBe(true);
     expect((await readGitStatus(root)).dirty).toBe(false);
-    expect((await searchContents(root, "three")).some((hit) => hit.path.includes("README"))).toBe(true);
+    expect((await searchContents(root, "three")).hits.some((hit) => hit.path.includes("README"))).toBe(true);
   });
 
   it("ignores whitespace-only working-tree edits when asked", { timeout: 20_000 }, async () => {

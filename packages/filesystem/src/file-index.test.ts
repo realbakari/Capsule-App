@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -31,6 +31,15 @@ describe("what a project's files are", () => {
     expect(files).toContain("src/features/threads/git/GitCommitSheet.tsx");
     expect(files.some((file) => file.startsWith("node_modules/"))).toBe(false);
     expect(files.some((file) => file.startsWith("build/"))).toBe(false);
+  });
+
+  it("leaves out a tracked file that was deleted from the folder", async () => {
+    const dir = repo();
+    execFileSync("git", ["add", "README.md", "src/index.ts"], { cwd: dir });
+    rmSync(path.join(dir, "README.md"));
+    const files = await readProjectFiles(dir);
+    expect(files).not.toContain("README.md");
+    expect(files).toContain("src/index.ts");
   });
 
   it("finds a file deeper than the old walk would reach", async () => {
@@ -89,4 +98,14 @@ describe("ranking", () => {
   it("scores a name before the folders above it", () => {
     expect(scorePath("a/b/index.ts", "index")).toBeLessThan(scorePath("index/other.ts", "index")!);
   });
+});
+
+it("lists a linked file outside a repository, and does not walk a linked folder", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "capsule-links-"));
+  mkdirSync(path.join(dir, "docs"));
+  writeFileSync(path.join(dir, "docs/guide.md"), "x\n");
+  symlinkSync("docs/guide.md", path.join(dir, "GUIDE.md"));
+  symlinkSync("..", path.join(dir, "docs/up"));
+  symlinkSync("missing.md", path.join(dir, "broken.md"));
+  expect((await readProjectFiles(dir)).sort()).toEqual(["GUIDE.md", "docs/guide.md"]);
 });
