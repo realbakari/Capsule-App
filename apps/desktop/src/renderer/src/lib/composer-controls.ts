@@ -6,9 +6,9 @@
  * picker, whose trigger lists it so the answer is known before it opens.
  */
 export const COMPOSER_CONTROLS = {
-  mode: { labels: ["Permissions"], name: "permissions" },
-  model: { labels: ["Agent and model"], name: "model" },
-  effort: { labels: ["Reasoning effort"], name: "reasoning effort" },
+  mode: { label: "Permissions", name: "permissions" },
+  model: { label: "Agent and model", name: "model" },
+  effort: { label: "Reasoning effort", name: "reasoning effort" },
 } as const;
 
 export type ComposerControl = keyof typeof COMPOSER_CONTROLS;
@@ -16,16 +16,13 @@ export type ComposerControl = keyof typeof COMPOSER_CONTROLS;
 const PICKER = '.composer button[aria-label="Agent and model"]';
 
 /** Open the control, or say why it cannot be opened. */
-export function openComposerControl(kind: ComposerControl, root: ParentNode = document): string | undefined {
-  const { labels, name } = COMPOSER_CONTROLS[kind];
-  for (const label of labels) {
-    const trigger = root.querySelector<HTMLButtonElement>(`.composer button[aria-label="${label}"], .composer button[data-setting="${label}"]`);
-    if (trigger && trigger.getClientRects().length) return press(trigger, name);
-  }
-  const picker = root.querySelector<HTMLButtonElement>(PICKER);
+export function openComposerControl(kind: ComposerControl): string | undefined {
+  const { label, name } = COMPOSER_CONTROLS[kind];
+  const trigger = document.querySelector<HTMLButtonElement>(`.composer button[aria-label="${label}"], .composer button[data-setting="${label}"]`);
+  if (trigger?.getClientRects().length) return press(trigger, name);
+  const picker = document.querySelector<HTMLButtonElement>(PICKER);
   const offered = picker?.dataset.settings?.split("|") ?? [];
-  const label = labels.find((item) => offered.includes(item));
-  if (!picker || !label) return `This agent does not offer a ${name} choice here.`;
+  if (!picker || !offered.includes(label)) return `This agent does not offer a ${name} choice here.`;
   if (picker.getAttribute("aria-expanded") !== "true") {
     const reason = press(picker, name);
     if (reason) return reason;
@@ -38,9 +35,6 @@ export function openComposerControl(kind: ComposerControl, root: ParentNode = do
 }
 
 function press(trigger: HTMLButtonElement, name: string): string | undefined {
-  if (trigger.disabled || trigger.getAttribute("aria-disabled") === "true") {
-    return trigger.getAttribute("aria-description") ?? trigger.title ?? `The ${name} cannot be changed right now.`;
-  }
   if (!trigger.getClientRects().length) return `Return to the latest message to change the ${name}.`;
   trigger.focus();
   trigger.click();

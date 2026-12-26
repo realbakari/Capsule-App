@@ -119,9 +119,7 @@ button.setting-source-chip:hover { border-color: var(--border-strong); color: va
 }
 /* Parts of a settings section share one heading. */
 .customization-doctor .doctor-heading { margin: 1.25rem 0 0.35rem; font-size: var(--text-ui); }
-.doctor-list { display: grid; gap: 0.15rem; margin: 0; padding: 0; list-style: none; }
-.doctor-list > li { padding: 0.4rem 0; border-top: 1px solid var(--border-color); font-size: var(--text-xs); }
-.doctor-list > li:first-child { border-top: 0; }
+.doctor-list > li { font-size: var(--text-xs); }
 .doctor-row {
   display: grid;
   grid-template-columns: 8rem 7.5rem minmax(0, 1fr) auto;
@@ -304,7 +302,6 @@ button.setting-source-chip:hover { border-color: var(--border-strong); color: va
 .hook-matcher { color: var(--text-faint); font-family: var(--mono); font-size: var(--text-2xs); }
 .hook-target { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--text-2xs); color: var(--text); }
 .hook-meta { grid-column: 1 / -1; margin-top: 0; }
-.doctor-list > li.doctor-empty { border-top: 0; }
 
 @media (max-width: 640px) {
   .permission-rule { grid-template-columns: minmax(0, 1fr) auto; }
@@ -312,6 +309,5 @@ button.setting-source-chip:hover { border-color: var(--border-strong); color: va
   .hook-row { grid-template-columns: minmax(0, 1fr) auto; }
   .hook-target { grid-column: 1 / -1; }
 }
-.commands-card-empty > .commands-card-copy { margin-top: 0.5rem; }
 .permission-rule-broad { margin: 0; color: var(--yellow); font-size: var(--text-xs); }
 .permission-rule .permission-rule-broad { grid-column: 1 / -1; }

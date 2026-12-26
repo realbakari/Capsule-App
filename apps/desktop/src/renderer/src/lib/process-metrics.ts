@@ -33,10 +33,6 @@ export interface ProcessMetric {
 const TYPE_LABELS: Record<string, string> = {
   Browser: "Main",
   Tab: "Renderer",
-  GPU: "GPU",
-  Utility: "Utility",
-  Zygote: "Zygote",
-  "Sandbox helper": "Sandbox helper",
   "Pepper Plugin": "Plugin",
 };
 
@@ -116,13 +112,6 @@ export function hostConcern(state: HostState): "none" | "notice" | "warn" {
   return "none";
 }
 
-export function idleLabel(state: HostState): string {
-  if (state.idleState === "locked") return "Locked";
-  if (state.idleState === "unknown") return "Unknown";
-  if (state.idleState === "idle") return `Idle · ${formatUptime(state.idleSeconds * 1000)}`;
-  return "Active";
-}
-
 export interface ResourceSample {
   sampledAt: number;
   app: ProcessMetric[];
@@ -149,10 +138,7 @@ export function coreShare(percent: number, cores: number): string {
   return `${Math.min(100, Math.round((percent / cores) * 100) / 100)}% of ${cores} cores`;
 }
 
-/**
- * Points to draw, oldest first, padded to a fixed count so a short history
- * does not stretch across the whole chart as if it covered the window.
- */
+/** Points to draw, oldest first. */
 export function sparklinePath(
   values: readonly number[],
   width: number,

@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
+import type { RunEvent } from "@capsule/shared";
 import {
   contextTone,
+  contextUsageFromEvents,
   formatTokens,
-  latestContextUsage,
   parseContextUsage,
 } from "./context-window.js";
 
@@ -45,20 +46,23 @@ describe("parseContextUsage", () => {
   });
 });
 
-describe("latestContextUsage", () => {
+describe("contextUsageFromEvents", () => {
+  const events = (...messages: (string | undefined)[]) =>
+    messages.map((message, index): RunEvent => ({ id: `event_${index}`, runId: "run_1", timestamp: "2026-08-26T00:00:00.000Z", type: "info", message: message as string }));
+
   it("takes the most recent reading", () => {
     expect(
-      latestContextUsage(["usage updated: 10/100", "tool call", "usage updated: 40/100"])?.used,
+      contextUsageFromEvents(events("usage updated: 10/100", "tool call", "usage updated: 40/100"))?.used,
     ).toBe(40);
   });
 
   it("skips lines that carry no reading", () => {
-    expect(latestContextUsage(["usage updated: 10/100", "tool call", undefined])?.used).toBe(10);
+    expect(contextUsageFromEvents(events("usage updated: 10/100", "tool call", undefined))?.used).toBe(10);
   });
 
   it("returns nothing when no line has one", () => {
-    expect(latestContextUsage(["a", "b"])).toBeUndefined();
-    expect(latestContextUsage([])).toBeUndefined();
+    expect(contextUsageFromEvents(events("a", "b"))).toBeUndefined();
+    expect(contextUsageFromEvents([])).toBeUndefined();
   });
 });
 

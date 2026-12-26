@@ -5,7 +5,6 @@ import { runActivityLabel, type Run } from "@capsule/shared";
 import { useOpened } from "../../lib/opened";
 
 interface RunSummaryProps {
-  /** Pre-computed by summariseWork, which owns the counting rules. */
   label: string;
   duration?: string;
   run?: Run;

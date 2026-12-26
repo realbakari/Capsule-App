@@ -53,8 +53,7 @@ function isInstalled(harness: HarnessStatus): boolean {
 /** Every agent on this computer: sign-in, updates, launch options and open sessions. Settings, Agents opens with it, and it is nowhere else. */
 export function InstalledAgents() {
   const {
-    harnesses: shownHarnessList,
-    allHarnesses: harnessList = shownHarnessList,
+    allHarnesses: harnesses,
     harnessSessions,
     harnessStatuses,
     doctors,
@@ -82,14 +81,12 @@ export function InstalledAgents() {
   const [configuredSessionId, setConfiguredSessionId] = useState<string>();
   const [signInId, setSignInId] = useState<string>();
   const requestedStatuses = useRef(new Set<string>());
-  const harnesses = harnessList ?? [];
   const store = useAgentStore();
 
   /*
-   * One list, not a featured card deck and a second list behind a link. The
-   * order does the sorting the two lists used to: what you can use now, then
-   * what you would have to install. Featured agents stay listed even when they
-   * are not installed, so a new computer opens on agents it can install.
+   * What you can use now comes first, then what you would have to install.
+   * Featured agents stay listed even when they are not installed, so a new
+   * computer opens on agents it can install.
    */
   const [available, uninstalled] = useMemo(() => {
     const sorted = [...harnesses].sort((a, b) => {
@@ -177,7 +174,6 @@ export function InstalledAgents() {
                 !blockReason && !busy && harnessCanStart(selectedHarness)
               }
               blockReason={blockReason}
-              connected={connected}
               onDoctor={() => void doctorHarness(selectedHarness.id)}
               dedicateBlocked={api.isDesktop === false ? "Change this on the desktop." : !projectId ? "Open a project first." : undefined}
               onDedicatedChange={(value) =>
@@ -217,7 +213,6 @@ function HarnessDetail({
   status,
   canSpawnNow,
   blockReason,
-  connected,
   onDoctor,
   dedicateBlocked,
   onDedicatedChange,
@@ -237,7 +232,6 @@ function HarnessDetail({
   canSpawnNow: boolean;
   /** Why a session cannot start, said beside the button it stops. */
   blockReason?: string;
-  connected: boolean;
   onDoctor: () => void;
   /** Why the project's agent cannot be changed here. */
   dedicateBlocked?: string;
@@ -275,8 +269,6 @@ function HarnessDetail({
       </div>
       <AgentStoreControls harnessId={harness.id} name={harness.name} />
 
-      {/* The old control was one button whose label flipped to "Dedicated",
-          so it never said whether that was the state or what a click would do. */}
       <div className="setting harness-dedication">
         <div className="setting-copy">
           <div>Use for this project</div>

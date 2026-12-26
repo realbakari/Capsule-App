@@ -9,7 +9,7 @@ export function ChannelJobs({ channelId, children }: { channelId: string; childr
   const [jobs, setJobs] = useState<ChannelHarnessJob[]>([]);
   const [error, setError] = useState<string>();
   useEffect(() => {
-    if (!api.isDesktop || !api.listChannelHarnessJobs) return;
+    if (!api.isDesktop) return;
     let active = true; let timer: ReturnType<typeof setTimeout>;
     async function poll() {
       try {

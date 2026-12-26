@@ -1,7 +1,7 @@
 import type { ChatMessage, ReasoningSummary, Run, RunEvent } from "@capsule/shared";
-import { readToolStep, reportsTarget, requestedTool, toolKindFrom, toolLabel, type ToolKind, type ToolObservation } from "@capsule/shared";
+import { readToolStep, reportsTarget, requestedTool, toolLabel, type ToolKind, type ToolObservation } from "@capsule/shared";
 
-export { toolKindFrom, toolLabel, type ToolKind, type ToolObservation };
+export { toolLabel, type ToolKind, type ToolObservation };
 
 /**
  * What else the work log keeps beside tool calls: the agent's reasoning, a
@@ -167,12 +167,5 @@ export function toolObservationState(tool: ToolObservation, run: Run, stopping =
 }
 
 export function toolKindOrder(tools: ToolObservation[]): ToolKind[] {
-  const seen = new Set<ToolKind>();
-  const order: ToolKind[] = [];
-  for (const tool of tools) {
-    if (seen.has(tool.kind)) continue;
-    seen.add(tool.kind);
-    order.push(tool.kind);
-  }
-  return order;
+  return [...new Set(tools.map((tool) => tool.kind))];
 }

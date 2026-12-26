@@ -99,42 +99,25 @@ export function useAgentStore({ autoload = true }: { autoload?: boolean } = {}) 
     await refresh().catch(() => undefined);
   }, [api, refresh]);
 
-  const install = useCallback(async (harnessId: HarnessId) => {
+  const change = useCallback(async (activity: StoreActivity, operation: StoreOperation, call: () => Promise<AgentStoreEntry>) => {
     if (!enabled) return;
-    begin({ harnessId, phase: "resolving" }, "install");
+    const { harnessId } = activity;
+    begin(activity, operation);
     try {
-      setEntry(await api.agentStoreInstall(harnessId));
+      setEntry(await call());
       setActivity(harnessId, undefined);
       await recheck(harnessId);
     } catch (error) {
       setActivity(harnessId, { harnessId, phase: "failed", error: formatUserError(error) });
     }
-  }, [api, enabled, recheck]);
-
-  const uninstall = useCallback(async (harnessId: HarnessId) => {
-    if (!enabled) return;
-    begin({ harnessId, phase: "removing" }, "uninstall");
-    try {
-      setEntry(await api.agentStoreUninstall(harnessId));
-      setActivity(harnessId, undefined);
-      await recheck(harnessId);
-    } catch (error) {
-      setActivity(harnessId, { harnessId, phase: "failed", error: formatUserError(error) });
-    }
-  }, [api, enabled, recheck]);
-
+  }, [enabled, recheck]);
+  const install = useCallback((harnessId: HarnessId) =>
+    change({ harnessId, phase: "resolving" }, "install", () => api.agentStoreInstall(harnessId)), [api, change]);
+  const uninstall = useCallback((harnessId: HarnessId) =>
+    change({ harnessId, phase: "removing" }, "uninstall", () => api.agentStoreUninstall(harnessId)), [api, change]);
   /* The owning tool replaces the copy; Capsule only asked first and reports what happened. */
-  const updateUserCopy = useCallback(async (harnessId: HarnessId) => {
-    if (!enabled) return;
-    begin({ harnessId, phase: "updating", detail: "" }, "update");
-    try {
-      setEntry(await api.agentStoreUpdateUserCopy(harnessId));
-      setActivity(harnessId, undefined);
-      await recheck(harnessId);
-    } catch (error) {
-      setActivity(harnessId, { harnessId, phase: "failed", error: formatUserError(error) });
-    }
-  }, [api, enabled, recheck]);
+  const updateUserCopy = useCallback((harnessId: HarnessId) =>
+    change({ harnessId, phase: "updating", detail: "" }, "update", () => api.agentStoreUpdateUserCopy(harnessId)), [api, change]);
 
   const ensureLoaded = useCallback(() => (snapshot.load === "idle" ? loadStore(api) : Promise.resolve()), [api]);
   const relist = useCallback(() => loadStore(api), [api]);

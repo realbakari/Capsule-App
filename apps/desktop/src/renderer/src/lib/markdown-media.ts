@@ -26,14 +26,10 @@ export function markdownImageSource(src: string, baseUrl?: string): MarkdownImag
 
 /** Short enough to sit in a placeholder, long enough to tell hosts apart. */
 export function displayImageUrl(url: string): string {
-  try {
-    const parsed = new URL(url);
-    const rest = `${parsed.pathname}${parsed.search}`;
-    const shown = `${parsed.host}${rest === "/" ? "" : rest}`;
-    return shown.length > 72 ? `${shown.slice(0, 71)}…` : shown;
-  } catch {
-    return url.slice(0, 72);
-  }
+  const parsed = new URL(url);
+  const rest = `${parsed.pathname}${parsed.search}`;
+  const shown = `${parsed.host}${rest === "/" ? "" : rest}`;
+  return shown.length > 72 ? `${shown.slice(0, 71)}…` : shown;
 }
 
 /**

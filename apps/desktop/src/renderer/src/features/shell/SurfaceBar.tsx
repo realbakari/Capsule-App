@@ -148,7 +148,6 @@ function SessionDetails({ onReview, onClose, pickApp, pickBranch }: { onReview: 
           </button>
         </section>
       )}
-      {/* What the titlebar used to carry: run an action, or start Git. */}
       {folder && api.isDesktop !== false && (
         <section className="session-details-actions" aria-label="Workspace actions">
           <ProjectActionsControl onRun={onClose} />

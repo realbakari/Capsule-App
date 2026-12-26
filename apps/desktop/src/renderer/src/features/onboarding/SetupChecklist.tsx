@@ -12,7 +12,7 @@ import "./onboarding.css";
 export function SetupChecklist({ fallback = null }: { fallback?: ReactNode }) {
   const { api, harnesses, projects, updateSettings } = useWorkspace();
   const marks = useSetupMarks();
-  const items = setupChecklist({ harnesses: harnesses ?? [], projectCount: projectsWithFolder(projects).length });
+  const items = setupChecklist({ harnesses, projectCount: projectsWithFolder(projects).length });
   if (!checklistVisible({ desktop: api.isDesktop !== false, marks, items })) return <>{fallback}</>;
   const done = items.filter((item) => item.done).length;
   const dismiss = () => {

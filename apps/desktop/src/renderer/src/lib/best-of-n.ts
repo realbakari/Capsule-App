@@ -1,19 +1,11 @@
 import type { Run, Session, ThreadGroup } from "@capsule/shared";
+import { heldRequest } from "./held-request";
 
 /** Asked for from the command palette before the composer is on screen. */
 export const RUN_ON_EVENT = "capsule:run-on";
-let runOnRequested = false;
-
-export function requestRunOn(): void {
-  runOnRequested = true;
-  window.dispatchEvent(new CustomEvent(RUN_ON_EVENT));
-}
-
-export function takeRunOnRequest(): boolean {
-  const requested = runOnRequested;
-  runOnRequested = false;
-  return requested;
-}
+const runOn = heldRequest<true>(RUN_ON_EVENT);
+export const requestRunOn = (): void => runOn.request(true);
+export const takeRunOnRequest = (): boolean => runOn.take() ?? false;
 
 export type SidebarEntry =
   | { kind: "thread"; session: Session }

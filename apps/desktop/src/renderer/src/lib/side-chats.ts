@@ -5,7 +5,6 @@ import { mergeRunEvents, mergeRuns } from "./run-updates";
 
 /** What is known of the side chat beside one conversation. */
 export interface SideChatState {
-  loaded: boolean;
   side?: Session;
   messages: ChatMessage[];
   runs: Run[];
@@ -18,7 +17,7 @@ export interface SideChatState {
   error?: string;
 }
 
-const EMPTY: SideChatState = { loaded: false, messages: [], runs: [], events: {}, draft: "" };
+const EMPTY: SideChatState = { messages: [], runs: [], events: {}, draft: "" };
 const WORKING: ReadonlyArray<Run["status"]> = ["queued", "running", "waiting", "approval_required"];
 
 export function workingRun(state: Pick<SideChatState, "runs">): Run | undefined {
@@ -60,21 +59,21 @@ export class SideChats {
     const current = () => this.reads.get(parentId) === read;
     try {
       const side = await this.api.getSideChat(parentId);
-      if (!side) { if (current()) this.set(parentId, { loaded: true, side: undefined, messages: [], runs: [], events: {} }); return; }
+      if (!side) { if (current()) this.set(parentId, { side: undefined, messages: [], runs: [], events: {} }); return; }
       const [messages, history] = await Promise.all([this.api.listMessages(side.id) as Promise<ChatMessage[]>, this.api.listRunPage({ sessionId: side.id })]);
       const pages = await Promise.all(history.runs.map((run) => this.api.listRunEventPage(run.id).catch(() => ({ events: [] as RunEvent[], hasMore: false }))));
       if (!current()) return;
       const known = this.get(parentId);
       const same = known.side?.id === side.id;
       this.set(parentId, {
-        loaded: true, side,
+        side,
         messages: [...messages, ...(same ? known.messages.filter((message) => !messages.some((item) => item.id === message.id)) : [])],
         runs: mergeRuns(history.runs, same ? known.runs : []),
         events: Object.fromEntries(history.runs.map((run, index) => [run.id,
           mergeRunEvents(boundRunEvents(pages[index]!.events, pages[index]!.hasMore), same ? known.events[run.id] ?? [] : [], run.id)])),
       });
     } catch (error) {
-      if (current()) this.set(parentId, { loaded: true, error: formatUserError(error) });
+      if (current()) this.set(parentId, { error: formatUserError(error) });
     }
   }
 
@@ -86,7 +85,7 @@ export class SideChats {
     this.set(parentId, { asking: text, draft: "", error: undefined });
     try {
       const side = await this.api.startSideChat(parentId);
-      this.set(parentId, { side, loaded: true });
+      this.set(parentId, { side });
       const { run, userMessage } = await this.api.sendMessage({ sessionId: side.id, content: text, agentId: side.agentId, mode: side.mode });
       const now = this.get(parentId);
       this.set(parentId, {

@@ -1,12 +1,11 @@
-import type { FileSettingKey } from "@capsule/shared";
+import { SETTINGS_SECTION_KEYS, type FileSettingKey } from "@capsule/shared";
 
 /**
  * The searchable catalog of settings.
  *
- * Settings are spread over ten sections; without search, finding one means
- * remembering which section it lives in. This catalog is the single source of
- * truth for a setting's title and the section it sits in, so a retitle happens
- * here once rather than drifting between the panel and the index.
+ * Settings are spread over many sections; without search, finding one means
+ * remembering which section it lives in. This catalog holds each setting's
+ * title, as its panel shows it, and the section it sits in.
  *
  * Keeping it as data also makes it testable: a title that no longer appears in
  * any panel is a stale entry, and a search result that lands on a section that
@@ -209,21 +208,8 @@ export function searchSettings(query: string, limit = Number.POSITIVE_INFINITY, 
     .map(({ item }) => ({ ...item, sectionLabel: SETTINGS_SECTION_LABELS[item.section] }));
 }
 
-/**
- * Sections whose settings can be reset. Mirrors the non-empty entries of
- * SETTINGS_SECTION_KEYS in @capsule/shared, which the engine owns: the renderer
- * only sends a section id, so the key list itself stays in one place.
- * Sections absent here own no settings, and the reset control hides rather than
- * offering an action that would do nothing.
- */
-export const SECTIONS_WITH_DEFAULTS: ReadonlySet<SettingsSectionId> = new Set([
-  "general",
-  "appearance",
-  "agents",
-  "gateway",
-  "projects",
-  "sourceControl",
-]);
+/** Sections whose settings can be reset. The others own none, so their reset control hides rather than doing nothing. */
+export const SECTIONS_WITH_DEFAULTS: ReadonlySet<string> = new Set(Object.keys(SETTINGS_SECTION_KEYS).filter((section) => SETTINGS_SECTION_KEYS[section]!.length));
 
 const MODIFIED = "@modified";
 

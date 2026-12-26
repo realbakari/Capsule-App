@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { HarnessStatus, SuggestedProject } from "@capsule/shared";
+import { harnessCanStart, type HarnessStatus, type SuggestedProject } from "@capsule/shared";
 import { harnessReadinessLabel, isFeaturedHarness } from "../../lib/harness";
 import { useModalFocus } from "../../lib/modal-focus";
 import { formatUserError } from "../../lib/errors";
@@ -12,7 +12,7 @@ import { SignInDialog } from "../harness/SignInDialog";
 import { AgentGlyph } from "../shell/AgentGlyph";
 import { CloneRepositoryDialog } from "../shell/CloneRepositoryDialog";
 import { CheckIcon, FolderIcon, FolderOpenIcon, GitBranchIcon, RefreshIcon } from "../shell/icons";
-import { agentIsReady, firstRunAgent, onFirstRunRequest, ownProjects, projectsWithFolder, shouldOpenFirstRun, updateSetupMarks } from "./setup-progress";
+import { firstRunAgent, onFirstRunRequest, ownProjects, projectsWithFolder, shouldOpenFirstRun, updateSetupMarks } from "./setup-progress";
 import "./onboarding.css";
 
 /** Opens first run for a new profile, and whenever the palette or the checklist asks. */
@@ -67,7 +67,7 @@ function FirstRun({ onClose }: { onClose: () => void }) {
   const usable = projectsWithFolder(projects);
   const picked = pickedFrom && project?.id !== pickedFrom.id ? project?.id : startIn;
   const target = usable.find((item) => item.id === picked) ?? usable.find((item) => item.id === project?.id) ?? usable[0];
-  const start = firstRunAgent(harnesses ?? [], agentId);
+  const start = firstRunAgent(harnesses, agentId);
 
   /* The composer's agent follows the ready one, so the first message reaches an agent that can answer it. */
   useEffect(() => {
@@ -83,11 +83,11 @@ function FirstRun({ onClose }: { onClose: () => void }) {
   }, [target, adding]);
 
   /* Closing while projects are being added would hide any that fail. */
-  const later = useCallback(() => {
+  const later = () => {
     if (adding) return;
     void updateSettings({ firstRunDone: true }).catch(() => undefined);
     onClose();
-  }, [adding, onClose, updateSettings]);
+  };
   /* A dialog opened from here owns the keyboard until it closes. */
   useModalFocus(panel, !signInId && !cloneOpen, later);
 
@@ -97,11 +97,11 @@ function FirstRun({ onClose }: { onClose: () => void }) {
     void updateSettings({ firstRunDone: true, ...keepAgent }).catch(() => undefined);
     onClose();
     if (!target) return;
-    await createTask(target.id).catch(() => undefined);
+    await createTask(target.id);
     focusComposer();
   };
 
-  const signInHarness = (harnesses ?? []).find((item) => item.id === signInId);
+  const signInHarness = harnesses.find((item) => item.id === signInId);
   const status = progress
     ? `Adding ${progress.at} of ${progress.total}…`
     : !target
@@ -124,7 +124,7 @@ function FirstRun({ onClose }: { onClose: () => void }) {
         <section className="first-run-section" aria-labelledby="first-run-folder-title">
           <h3 id="first-run-folder-title">Folder</h3>
           {/* Suggestions stay until every one is added; the first to arrive is already a target. */}
-          <FolderSection target={adding ? undefined : target} others={added.flatMap((id) => usable.find((item) => item.id === id) ?? [])} busy={adding} onStartIn={(id) => { setPickedFrom(undefined); setStartIn(id); }} onPick={() => setPickedFrom({ id: project?.id })} onClone={() => setCloneOpen(true)}
+          <FolderSection target={adding ? undefined : target} others={added.flatMap((id) => usable.find((item) => item.id === id) ?? [])} onStartIn={(id) => { setPickedFrom(undefined); setStartIn(id); }} onPick={() => setPickedFrom({ id: project?.id })} onClone={() => setCloneOpen(true)}
             onProgress={setProgress} onAdded={(ids) => { setAdded(ids); setPickedFrom(undefined); setStartIn(ids[0]); }} onProblems={setAddProblems} />
           {addProblems.length > 0 && <div role="alert">{addProblems.map((problem) => <p key={problem} className="first-run-hint first-run-error">{problem}</p>)}</div>}
         </section>
@@ -147,14 +147,13 @@ function AgentsSection({ onSignIn, onOpenAgents }: { onSignIn: (harnessId: strin
   const { api, harnesses, refresh } = useWorkspace();
   const { reload } = useAgentStore();
   const [checking, setChecking] = useState(false);
-  const all = harnesses ?? [];
-  const featured = all.filter(isFeaturedHarness);
-  const shown = featured.length ? featured : all.slice(0, 4);
+  const featured = harnesses.filter(isFeaturedHarness);
+  const shown = featured.length ? featured : harnesses.slice(0, 4);
   /* An agent installed in a terminal outside Capsule shows up only after a fresh look. */
   const checkAgain = async () => {
     setChecking(true);
     try {
-      await Promise.all([reload(), ...shown.filter((item) => !agentIsReady(item)).map((item) => api.doctorHarness(item.id).catch(() => undefined))]);
+      await Promise.all([reload(), ...shown.filter((item) => !harnessCanStart(item)).map((item) => api.doctorHarness(item.id).catch(() => undefined))]);
       await refresh();
     } finally {
       setChecking(false);
@@ -174,7 +173,7 @@ function AgentsSection({ onSignIn, onOpenAgents }: { onSignIn: (harnessId: strin
 function FirstRunAgent({ harness, onSignIn, onOpenAgents }: { harness: HarnessStatus; onSignIn: () => void; onOpenAgents?: () => void }) {
   const store = useAgentStore();
   const row = store.row(harness.id);
-  const ready = agentIsReady(harness);
+  const ready = harnessCanStart(harness);
   const signedOut = harness.readiness === "needs_login" && harness.loginState !== "config_invalid";
   const missing = harness.readiness === "missing_cli";
   const storeCanHelp = row.kind === "offer" || row.kind === "busy" || row.kind === "failed";
@@ -211,12 +210,10 @@ interface AddingProjects {
   onProblems: (problems: string[]) => void;
 }
 
-function FolderSection({ target, others, busy, onStartIn, onPick, onClone, ...adding }: AddingProjects & {
+function FolderSection({ target, others, onStartIn, onPick, onClone, ...adding }: AddingProjects & {
   target?: { id: string; name: string; workingDirectory?: string };
   /** The projects added here, to start in another of them. */
   others: Array<{ id: string; name: string }>;
-  /** Projects are being added; where to start is settled after. */
-  busy: boolean;
   onStartIn: (id: string) => void;
   /** Before the folder dialog opens. */
   onPick: () => void;
@@ -228,14 +225,14 @@ function FolderSection({ target, others, busy, onStartIn, onPick, onClone, ...ad
       <FolderIcon size={16} aria-hidden />
       <span className="first-run-agent-copy">
         {others.length > 1
-          ? <select className="field-select first-run-start-in" aria-label="Folder to start in" value={target.id} disabled={busy} onChange={(event) => onStartIn(event.target.value)}>
+          ? <select className="field-select first-run-start-in" aria-label="Folder to start in" value={target.id} onChange={(event) => onStartIn(event.target.value)}>
             {!others.some((item) => item.id === target.id) && <option value={target.id}>{target.name}</option>}
             {others.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
           : <b>{target.name}</b>}
         <small className="mono">{formatProjectRoot(target.workingDirectory, { home: api.homeDir })}</small>
       </span>
-      <button type="button" className="chip first-run-change" disabled={busy} onClick={() => { onPick(); void createProjectFromFolder(); }}>Choose another</button>
+      <button type="button" className="chip first-run-change" onClick={() => { onPick(); void createProjectFromFolder(); }}>Choose another</button>
     </div>;
   }
   return <>
@@ -305,7 +302,7 @@ function SuggestedProjects({ onProgress, onAdded, onProblems }: AddingProjects) 
           problems.push(`${item.name}: ${formatUserError(error)}`);
         }
       }
-      await refresh().catch((error: unknown) => { problems.push(formatUserError(error)); });
+      await refresh();
     } finally {
       setAdding(false);
       onAdded(done.sort((a, b) => b.at - a.at).map((item) => item.id));

@@ -36,16 +36,15 @@ export function useOpenInCatalog(target: OpenInTarget | undefined, enabled = tru
  */
 export function useOpenIn() {
   const { api, settings, updateSettings, setNotice } = useWorkspace();
-  return useCallback(async (appId: string, target: OpenInTarget): Promise<boolean> => {
+  return useCallback(async (appId: string, target: OpenInTarget): Promise<void> => {
     try {
       await api.openInApp(appId, target.projectId, target.sessionId, target.path);
     } catch (error) {
       setNotice(formatUserError(error));
-      return false;
+      return;
     }
     if (settings?.openInFavorite !== appId) {
       await updateSettings({ openInFavorite: appId }).catch((error: unknown) => setNotice(formatUserError(error)));
     }
-    return true;
   }, [api, settings?.openInFavorite, updateSettings, setNotice]);
 }

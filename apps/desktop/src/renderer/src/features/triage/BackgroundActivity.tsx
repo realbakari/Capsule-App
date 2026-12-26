@@ -86,7 +86,6 @@ export function BackgroundActivity() {
   }, [approvals]);
 
   useEffect(() => {
-    if (typeof api.on !== "function") return undefined;
     const off = api.on("state", (payload) => {
       const event = payload as { command?: string; sessionId?: string; detail?: string } | undefined;
       if (event?.command === "long-command") tellRef.current(event.sessionId, { kind: "long-command", detail: event.detail });

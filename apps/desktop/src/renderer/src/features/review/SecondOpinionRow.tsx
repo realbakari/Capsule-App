@@ -24,7 +24,7 @@ export function SecondOpinionRow() {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
   const reviewer = harnessDisplayName(harnesses, review?.harnessId, "another agent");
   const mock = status?.kind === "mock";
-  const able = (harnesses ?? []).filter((agent) => harnessCanStart(agent) || (mock && agent.readiness === "gateway_offline"));
+  const able = harnesses.filter((agent) => harnessCanStart(agent) || (mock && agent.readiness === "gateway_offline"));
   /* The agent that wrote the change is the weakest judge of it, so it is offered last. */
   const choices = [...able.filter((agent) => agent.id !== session.harnessId), ...able.filter((agent) => agent.id === session.harnessId)];
   if (!choices.length) return null;

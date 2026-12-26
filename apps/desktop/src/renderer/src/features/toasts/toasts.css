@@ -62,7 +62,7 @@
   cursor: pointer;
 }
 .toast-more:hover { color: var(--text); }
-.toast-more:focus-visible, .toast-copy:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+.toast-more:focus-visible, .toast-copy:focus-visible, .toast-action:focus-visible, .toast-close:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
 .toast-copy { flex-shrink: 0; }
 .toast-action {
   flex-shrink: 0;
@@ -79,7 +79,6 @@
 .toast-action:hover { background: var(--bg-hover); }
 .toast-action.is-secondary { border-color: transparent; background: transparent; color: var(--text-muted); }
 .toast-action.is-secondary:hover { background: var(--bg-hover); color: var(--text); }
-.toast-action:focus-visible, .toast-close:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
 .toast-close { flex-shrink: 0; }
 @keyframes toast-enter {
   from { opacity: 0; transform: translateY(-0.5rem); }

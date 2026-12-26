@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { ChatMessage, Run, RunEvent } from "@capsule/shared";
+import { toolKindFrom, type ChatMessage, type Run, type RunEvent } from "@capsule/shared";
 import { turnFacts } from "./next-step.js";
-import { turnTranscript, toolKindFrom, toolKindOrder, toolObservationState, toolLabel, waitingNotice } from "./turn-timeline.js";
+import { turnTranscript, toolKindOrder, toolObservationState, toolLabel, waitingNotice } from "./turn-timeline.js";
 
 const run = { id: "run", status: "running" } as Run;
 const time = (second: number) => new Date(1_000_000 + second * 1000).toISOString();

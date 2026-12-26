@@ -1,16 +1,8 @@
 import { isInternalVerdict } from "@capsule/shared";
 import { formatUserError } from "./errors";
+import { latestTurn } from "./review-scope";
 
-export { isInternalVerdict };
-
-/*
- * The reason a turn failed, said once in the thread it happened in.
- *
- * A failed run stored its error and showed a red word in the sidebar. The
- * reason itself was only reachable by opening the raw event list, so the
- * commonest question after a failure — what went wrong — was the one thing
- * the transcript did not answer.
- */
+/* The reason a turn failed, said once in the thread it happened in. */
 
 export interface ThreadErrorInput {
   sessionId?: string;
@@ -26,15 +18,6 @@ export interface ThreadErrorInput {
   }>;
 }
 
-function latestThreadRun(input: ThreadErrorInput): ThreadErrorInput["runs"][number] | undefined {
-  let latest: ThreadErrorInput["runs"][number] | undefined;
-  for (const run of input.runs) {
-    if (run.sessionId !== input.sessionId) continue;
-    if (!latest || run.createdAt > latest.createdAt) latest = run;
-  }
-  return latest;
-}
-
 const replied = (run: { result?: string; hasResult?: boolean }) => Boolean(run.hasResult || run.result?.trim());
 
 /** What to say under a turn that failed after part of a reply. One that said nothing is the banner's to explain. */
@@ -47,7 +30,7 @@ export function stoppedEarly(run: { status: string; error?: string; result?: str
 /** What to show for this thread, if anything. */
 export function threadError(input: ThreadErrorInput): string | undefined {
   if (!input.sessionId) return undefined;
-  const latest = latestThreadRun(input);
+  const latest = latestTurn(input.runs, input.sessionId);
   // Only the newest run: an older failure that a later turn moved past is
   // history, not the state of the conversation.
   if (!latest || (latest.status !== "failed" && latest.status !== "blocked")) return undefined;
@@ -62,8 +45,7 @@ export function threadError(input: ThreadErrorInput): string | undefined {
  * What a dismissal remembers: the thread and the message together.
  *
  * Include the run when known: a later attempt may fail for the same reason
- * and still needs to be visible. The legacy two-argument form stays useful
- * for a notice that does not belong to a persisted run.
+ * and still needs to be visible.
  */
 export function threadErrorKey(sessionId: string | undefined, message: string | undefined, runId?: string): string | undefined {
   return sessionId && message ? `${sessionId}\u0000${runId ?? ""}\u0000${message}` : undefined;
@@ -78,7 +60,7 @@ export function threadFeedback(input: ThreadErrorInput & { notice?: string; dism
   failureKey?: string;
 } {
   const failure = threadError(input);
-  const latest = latestThreadRun(input);
+  const latest = latestTurn(input.runs, input.sessionId);
   const failureKey = threadErrorKey(input.sessionId, failure, latest?.id ?? latest?.createdAt);
   const duplicate = Boolean(input.notice && failure && formatUserError(input.notice) === failure);
   return {

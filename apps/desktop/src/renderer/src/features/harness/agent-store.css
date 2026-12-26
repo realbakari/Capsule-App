@@ -38,11 +38,6 @@
   color: var(--text-faint);
   overflow-wrap: anywhere;
 }
-.agent-store-note code {
-  font-family: var(--mono);
-  font-size: 0.95em;
-  color: var(--text-muted);
-}
 .agent-store-busy { flex-wrap: nowrap; }
 .agent-store-meter {
   position: relative;
@@ -135,8 +130,7 @@
 .sign-in-status[data-tone="success"] { color: var(--text); }
 .sign-in-status[data-tone="success"] svg { color: var(--green); }
 .sign-in-status[data-tone="error"] { color: var(--red); }
-.sign-in-status svg.spinning { animation: agent-store-spin 0.9s linear infinite; }
-@keyframes agent-store-spin { to { transform: rotate(360deg); } }
+.sign-in-status svg.spinning { animation: icon-spin 0.9s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .sign-in-status svg.spinning { animation: none; } }
 .sign-in-footer {
   display: flex;
@@ -154,7 +148,6 @@
   overflow: hidden;
 }
 .login-terminal .xterm { height: 100%; }
-.agent-store-user code,
 .agent-store-manual code {
   font-family: var(--mono);
   font-size: 0.95em;

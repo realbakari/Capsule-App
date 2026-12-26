@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ApplyResult, Session, WorktreeApplyStatus } from "@capsule/shared";
 import { formatUserError } from "../../lib/errors";
+import { plural } from "../../lib/git-plan";
 import { useModalFocus } from "../../lib/modal-focus";
 import { compactRelativeTime } from "../../lib/sidebar";
 import { useWorkspace } from "../../lib/workspace";
@@ -106,11 +107,7 @@ export function ApplyToLocalProvider({ children }: { children: ReactNode }) {
 
 function appliedAgo(at: string): string {
   const relative = compactRelativeTime(at);
-  return relative === "now" || relative === "0m" || !relative ? "just now" : `${relative} ago`;
-}
-
-function plural(count: number, word: string): string {
-  return `${count} ${word}${count === 1 ? "" : "s"}`;
+  return relative === "now" || !relative ? "just now" : `${relative} ago`;
 }
 
 function ApplyOutcome({ outcome, busy, onUndo, onClose }: { outcome?: Outcome; busy?: "apply" | "undo"; onUndo: (undoRef: string) => void; onClose: () => void }) {

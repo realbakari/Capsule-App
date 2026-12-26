@@ -51,7 +51,8 @@ describe("paired commands across disconnects", () => {
   beforeEach(() => {
     vi.useFakeTimers(); TestSocket.connections = [];
     vi.stubGlobal("WebSocket", TestSocket);
-    vi.stubGlobal("window", { location: { protocol: "http:", host: "localhost:3000" } });
+    vi.stubGlobal("window", { location: { protocol: "http:", host: "localhost:3000" }, addEventListener: vi.fn() });
+    vi.stubGlobal("document", { addEventListener: vi.fn() });
   });
   afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
@@ -253,7 +254,8 @@ describe("a computer other than the one that served the page", () => {
   beforeEach(() => {
     vi.useFakeTimers(); TestSocket.connections = [];
     vi.stubGlobal("WebSocket", class extends TestSocket { constructor(readonly url: string) { super(); } });
-    vi.stubGlobal("window", { location: { protocol: "https:", host: "www.cpcl.dev" } });
+    vi.stubGlobal("window", { location: { protocol: "https:", host: "www.cpcl.dev" }, addEventListener: vi.fn() });
+    vi.stubGlobal("document", { addEventListener: vi.fn() });
   });
   afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); });
   const urls = () => TestSocket.connections.map((socket) => (socket as TestSocket & { url: string }).url);

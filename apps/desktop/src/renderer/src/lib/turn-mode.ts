@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { modelFavoriteKey, normalizeFavoriteModels, type CapsuleSettings, type Run, type Session, type TurnMode } from "@capsule/shared";
 import type { CapsuleApi } from "../../../preload/index";
 import { formatUserError } from "./errors";
+import { latestTurn } from "./review-scope";
 
 /** ⌥⌘M and the palette ask the composer, which knows the agent's models, to move to the next favorite. */
 export const CYCLE_FAVORITE_MODEL_EVENT = "capsule:cycle-favorite-model";
@@ -44,9 +45,7 @@ export function useTurnMode(input: {
 
 /** The newest finished turn of this thread, when it was a plan that can be acted on. */
 export function latestPlanRun(runs: readonly Run[], sessionId: string | undefined): Run | undefined {
-  if (!sessionId) return undefined;
-  const latest = runs.filter((run) => run.sessionId === sessionId)
-    .reduce<Run | undefined>((newest, run) => !newest || run.createdAt > newest.createdAt ? run : newest, undefined);
+  const latest = latestTurn(runs, sessionId);
   return latest?.turnMode === "plan" && latest.status === "completed" ? latest : undefined;
 }
 

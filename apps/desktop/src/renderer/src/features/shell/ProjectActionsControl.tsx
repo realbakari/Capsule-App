@@ -103,11 +103,6 @@ export function ProjectActionsControl({ onRun }: { onRun?: () => void }) {
         </button>
       </div>
       {open ? (
-        /*
-         * Portalled, like the other two header controls. This menu lived
-         * inside .topbar-project-actions, which is overflow: hidden — so the
-         * list of actions was cut off at the bar it hung from.
-         */
         <HeaderPopover
           anchor={root}
           label="Project actions"

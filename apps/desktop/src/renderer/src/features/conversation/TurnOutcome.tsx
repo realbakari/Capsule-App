@@ -57,9 +57,9 @@ export function TurnOutcome({ run, cwd, onRestore }: { run: Run; cwd?: string; o
   if (!outcome?.files.length && !outcome?.partial) return null;
   return (
     <div className="turn-outcome" data-run-id={run.id}>
-      {outcome?.partial && <p className="faint">Recent file activity only; no complete saved diff is available.{run.status === "failed" || run.status === "blocked" ? " Turn details below have the earlier activity." : ""}</p>}
-      {outcome?.filesTruncated && <p className="faint">Large change set. This list and its totals are limited.</p>}
-      {outcome && outcome.files.length > 0 && <ChangedFilesCard
+      {outcome.partial && <p className="faint">Recent file activity only; no complete saved diff is available.{run.status === "failed" || run.status === "blocked" ? " Turn details below have the earlier activity." : ""}</p>}
+      {outcome.filesTruncated && <p className="faint">Large change set. This list and its totals are limited.</p>}
+      {outcome.files.length > 0 && <ChangedFilesCard
         key={key}
         files={outcome.files}
         patch={outcome.patch}
@@ -69,15 +69,15 @@ export function TurnOutcome({ run, cwd, onRestore }: { run: Run; cwd?: string; o
         onOpenDiff={outcome.saved || outcome.patch ? (path) => { pressed.current = true; setSelectedPath(path); setShowDiff(true); } : undefined}
         onRestore={run.checkpointRef ? onRestore : undefined}
       />}
-      {showDiff && (outcome?.saved || outcome?.patch) && (
+      {showDiff && (outcome.saved || outcome.patch) && (
         <section ref={diffSection} tabIndex={-1} className="turn-saved-diff" aria-label="This turn's saved changes">
           <div className="turn-saved-diff-heading">
             <span>{selectedPath ? "This file’s saved changes" : "This turn’s changes"}</span>
             {selectedPath && <button type="button" className="ghost" onClick={() => { pressed.current = true; setSelectedPath(undefined); }}>All changed files</button>}
             <button type="button" className="ghost" onClick={() => setShowDiff(false)}>Hide diff</button>
           </div>
-          <SavedTurnDiff runId={run.id} path={selectedPath} initialPatch={outcome?.patch || undefined}
-            rejectable={Boolean(outcome?.saved) && session?.id === run.sessionId && latestTurn(runs, run.sessionId)?.id === run.id && SETTLED.has(run.status)} />
+          <SavedTurnDiff runId={run.id} path={selectedPath} initialPatch={outcome.patch || undefined}
+            rejectable={Boolean(outcome.saved) && session?.id === run.sessionId && latestTurn(runs, run.sessionId)?.id === run.id && SETTLED.has(run.status)} />
         </section>
       )}
     </div>

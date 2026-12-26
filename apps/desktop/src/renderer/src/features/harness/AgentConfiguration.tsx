@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { AcpConfigOption } from "@capsule/shared";
 import { useWorkspace } from "../../lib/workspace";
 import { formatUserError } from "../../lib/errors";
@@ -9,21 +9,19 @@ export function AgentConfiguration({ sessionId, options }: { sessionId: string; 
   const readOnly = api.isDesktop !== true;
   const [pending, setPending] = useState<string>();
   const [error, setError] = useState<string>();
-  const active = useRef(true);
   const saving = useRef(false);
-  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   async function change(id: string, value: string | boolean) {
     if (saving.current || readOnly) return;
     saving.current = true; setPending(id); setError(undefined);
     try { await api.setHarnessConfig(sessionId, id, value); }
-    catch (failure) { if (active.current) setError(formatUserError(failure)); }
+    catch (failure) { setError(formatUserError(failure)); }
     finally {
       // Refresh even on rejection: the agent may have changed dependent values.
       try { await refreshHarnessStatus(sessionId); }
-      catch (failure) { if (active.current) setError((previous) => previous ?? formatUserError(failure)); }
+      catch (failure) { setError((previous) => previous ?? formatUserError(failure)); }
       finally {
         saving.current = false;
-        if (active.current) setPending(undefined);
+        setPending(undefined);
       }
     }
   }

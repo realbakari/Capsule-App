@@ -1,9 +1,6 @@
 /**
- * What someone means when they name a repository.
- *
- * The clone dialog took a URL, so `owner/repo` — the way anyone actually
- * refers to a GitHub repository — failed with a git error about a path that
- * does not exist.
+ * What someone means when they name a repository. Git reads `owner/repo` as a
+ * local path, so that shorthand is expanded to a GitHub URL.
  */
 export function normalizeCloneUrl(input: string): string | undefined {
   const value = input.trim();

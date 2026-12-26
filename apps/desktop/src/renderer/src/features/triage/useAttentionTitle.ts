@@ -28,7 +28,7 @@ export function useAttentionTitle() {
   const focused = useSyncExternalStore(watchFocus, inFront);
   const activeSessionId = focused && view === "chat" ? sessionId : undefined;
   const waiting = useMemo(() => {
-    const { counts } = summariseAttention({ sessions, runs: projectRuns ?? [], activeSessionId });
+    const { counts } = summariseAttention({ sessions, runs: projectRuns, activeSessionId });
     return counts["needs-input"] + counts.blocked + counts.ready;
   }, [activeSessionId, projectRuns, sessions]);
   useEffect(() => {

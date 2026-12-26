@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { ConfigSourceReport } from "@capsule/shared";
 import { asSentence, shortConfigPath, sourceFileTarget, trackBrokenFiles, type AnnouncedBreaks } from "../../lib/config-view";
-import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
 import { XIcon } from "../shell/icons";
+import { useFailure } from "./use-failure";
 import "./customization.css";
 
 /**
@@ -14,7 +14,7 @@ export function CustomizationNotices() {
   const { api, config, configDiagnostics } = useWorkspace();
   const announced = useRef<AnnouncedBreaks>(new Map());
   const [broken, setBroken] = useState<ConfigSourceReport>();
-  const [error, setError] = useState<string>();
+  const [error, act] = useFailure();
 
   useEffect(() => {
     if (!configDiagnostics) return;
@@ -27,11 +27,6 @@ export function CustomizationNotices() {
       return now && now.state !== "broken" ? undefined : current;
     });
   }, [configDiagnostics]);
-
-  function act(action: () => Promise<unknown>) {
-    setError(undefined);
-    void action().catch((caught: unknown) => setError(formatUserError(caught)));
-  }
 
   const desktop = api.isDesktop === true;
   return (

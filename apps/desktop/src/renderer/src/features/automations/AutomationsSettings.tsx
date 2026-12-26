@@ -18,9 +18,9 @@ const EXAMPLE = `"automations": [
   }
 ]`;
 
-export function automationWhen(iso: string, now = Date.now()): string {
+function automationWhen(iso: string): string {
   const date = new Date(iso);
-  const sameDay = new Date(now).toDateString() === date.toDateString();
+  const sameDay = new Date().toDateString() === date.toDateString();
   const time = date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   return sameDay ? `today ${time}` : `${date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })} ${time}`;
 }

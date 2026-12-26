@@ -27,8 +27,6 @@ import {
   type KeymapContext,
 } from "@capsule/shared";
 
-export type { KeyChord } from "@capsule/shared";
-
 /**
  * Shortcuts that live outside the registry (in a surface or the composer), in
  * keybindings.json spelling, shown in the shortcuts sheet. A pair gives the

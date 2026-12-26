@@ -20,8 +20,7 @@ export function requestSnooze(sessionId: string | readonly string[]): void {
 
 /**
  * One list of conversation actions and one way to run them, for the sidebar
- * row, its context menu, the titlebar menu and the palette. They had drifted:
- * the titlebar menu ran its own copy of the sidebar's switch.
+ * row, its context menu, the titlebar menu and the palette.
  *
  * Rename is returned to the caller, because each surface edits in place.
  */

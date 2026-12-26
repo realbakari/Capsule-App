@@ -8,7 +8,7 @@
   padding: 0.25rem 0.5rem; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); font: inherit; text-align: start;
 }
 .team-member:hover:not(:disabled) { background: var(--bg-hover); }
-.team-member[aria-current] { background: var(--bg-active, var(--bg-hover)); }
+.team-member[aria-current] { background: var(--bg-active); }
 .team-member:disabled { color: var(--text-faint); }
 .team-member:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); }
 .team-member-name { font-weight: var(--weight-medium); }

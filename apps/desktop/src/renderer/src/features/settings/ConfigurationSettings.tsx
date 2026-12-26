@@ -51,15 +51,14 @@ interface SectionProps {
   onPatch: (next: Partial<CapsuleSettings>) => void;
 }
 
-function Choice<T extends string>({ value, options, label, onChange, disabled }: {
+function Choice<T extends string>({ value, options, label, onChange }: {
   value: T;
   options: ReadonlyArray<{ id: T; label: string }>;
   label: string;
   onChange: (next: T) => void;
-  disabled?: boolean;
 }) {
   return (
-    <select className="field-select" aria-label={label} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value as T)}>
+    <select className="field-select" aria-label={label} value={value} onChange={(event) => onChange(event.target.value as T)}>
       {options.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
     </select>
   );

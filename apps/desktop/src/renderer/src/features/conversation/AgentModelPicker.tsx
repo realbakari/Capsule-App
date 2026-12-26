@@ -227,7 +227,7 @@ export function AgentModelPicker(props: {
           const chosen = props.modeModels?.[mode] === props.currentModel;
           return <button type="button" key={mode} className="chip" aria-pressed={chosen}
             title={chosen ? `Used for ${MODE_LABELS[mode]} mode. Click to stop.` : `Switch to this model in ${MODE_LABELS[mode]} mode`}
-            onClick={() => props.onModeModel?.(mode, props.currentModel!)}>{MODE_LABELS[mode]}</button>;
+            onClick={() => props.onModeModel?.(mode, props.currentModel)}>{MODE_LABELS[mode]}</button>;
         })}
       </div> : null}
     </div>, document.body)}

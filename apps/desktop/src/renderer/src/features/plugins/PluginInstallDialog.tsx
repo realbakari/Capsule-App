@@ -88,5 +88,5 @@ export function PluginInstallDialog({ inspection, validate, onClose }: { inspect
       </div>
     </div>
   );
-  return typeof document !== "undefined" ? createPortal(modal, document.body) : modal;
+  return createPortal(modal, document.body);
 }

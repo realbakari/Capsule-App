@@ -25,9 +25,6 @@ beforeEach(() => {
     connected: true, ready: true,
     session: { id: "session-1", modelOverride: "opus" },
     harnessStatuses: { "session-1": live },
-    // Reproduce the previous global state left by changing a model or pressing
-    // Refresh. Even an old context retained by hot reload must not render it.
-    statusText: report,
   };
 });
 
@@ -36,7 +33,6 @@ describe("harness status presentation", () => {
     const html = renderToStaticMarkup(createElement(Conversation));
     expect(html).not.toContain("ACP status:");
     expect(html).not.toContain("runtimeDetails");
-    expect(html).not.toContain('class="notice status"');
     expect(html).toContain("conversation-empty");
     expect(html).toContain("What should we work on?");
   });

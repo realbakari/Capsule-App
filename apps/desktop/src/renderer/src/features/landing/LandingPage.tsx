@@ -1,11 +1,10 @@
 import { useLayoutEffect, useState } from "react";
 import { CheckIcon, CopyIcon } from "../shell/icons";
 import { AgentGlyph } from "../shell/AgentGlyph";
-import { Arrow, SiteShell } from "./SiteShell";
+import { Arrow, Chevron, SiteShell } from "./SiteShell";
 import { SceneSections } from "./SceneSections";
 import { HeroScene } from "./scenes/HeroScene";
 import { AGENTS, MAC_DOWNLOAD, RELEASE, RELEASE_URL, REPO, WINDOWS_DOWNLOAD } from "./site-content";
-import "./landing.css";
 
 const CLONE_COMMAND = "git clone https://github.com/realbakari/Capsule-App.git && cd Capsule-App && pnpm install && pnpm dev";
 
@@ -61,7 +60,7 @@ export function LandingPage() {
         </article>
       </div>
       <details className="site-source">
-        <summary className="site-summary"><span>Build from source</span><svg className="site-chevron" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg></summary>
+        <summary className="site-summary"><span>Build from source</span><Chevron /></summary>
         <div className="site-source-body">
           <p>Needs Node.js 22 or newer and pnpm 10 or newer.</p>
           <div className="site-clone"><code>{CLONE_COMMAND}</code><button type="button" className="site-copy" onClick={() => void copyCommand()} aria-label="Copy the build command">

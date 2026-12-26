@@ -7,7 +7,6 @@ import {
   sortByCost,
   totals,
   hostConcern,
-  idleLabel,
   type HostState,
   type ProcessMetric,
 } from "./process-metrics.js";
@@ -151,12 +150,5 @@ describe("host state", () => {
 
   it("ranks throttling above battery when both are true", () => {
     expect(hostConcern(host({ onBattery: true, thermalState: "critical" }))).toBe("warn");
-  });
-
-  it("labels idle with how long, and names locked and unknown", () => {
-    expect(idleLabel(host())).toBe("Active");
-    expect(idleLabel(host({ idleState: "idle", idleSeconds: 120 }))).toBe("Idle · 2m");
-    expect(idleLabel(host({ idleState: "locked" }))).toBe("Locked");
-    expect(idleLabel(host({ idleState: "unknown" }))).toBe("Unknown");
   });
 });

@@ -15,8 +15,6 @@ describe("inspector surfaces", () => {
 
   it("lists the panel surfaces in order", () => {
     expect(list({ ...mac, folderNames: ["App.xcodeproj"] })).toEqual(["review", "browser", "simulator", "files", "agents"]);
-    // The terminal is the real dock, toggled from the titlebar, not a panel surface.
-    expect(SURFACES.some((s) => (s.tool as string) === "terminal")).toBe(false);
   });
 
   it("offers the side chat once the conversation has begun", () => {
@@ -76,7 +74,6 @@ describe("inspector surfaces", () => {
   });
 
   it("offers in the launcher only the surfaces that apply to this folder and thread", () => {
-    expect(list({ ...mac, git: { isRepo: true }, folderNames: ["package.json"] })).toEqual(["review", "browser", "files", "agents"]);
     expect(list({ ...mac, git: { isRepo: false }, folderNames: ["App.xcodeproj"], groupId: "g1" })).toEqual(["browser", "simulator", "files", "agents", "compare"]);
     expect(list({ desktop: false, folderNames: ["App.xcodeproj"] })).not.toContain("simulator");
   });

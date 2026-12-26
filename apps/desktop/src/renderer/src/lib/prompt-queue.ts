@@ -2,8 +2,8 @@ import { ACT_ON_PLAN_PROMPT, FOLLOW_UP_LIMIT, enqueuePrompt, moveQueued, removeQ
 
 /**
  * Follow-ups typed while a turn is running. The engine keeps and sends them
- * now; these helpers remain for the composer's own list and for moving a
- * queue an older build left in this window's storage over to the engine.
+ * now; these helpers move a queue an older build left in this window's
+ * storage over to the engine.
  */
 
 export { enqueuePrompt, moveQueued, removeQueued, type QueuedPrompt };
@@ -27,28 +27,9 @@ export function loadQueue(storage: Pick<Storage, "getItem">, sessionId: string):
   }
 }
 
-export function saveQueue(storage: Pick<Storage, "setItem" | "removeItem">, sessionId: string, queue: QueuedPrompt[]): boolean {
-  try {
-    if (queue.length === 0) storage.removeItem(queueKey(sessionId));
-    else storage.setItem(queueKey(sessionId), JSON.stringify(queue.slice(0, LIMIT)));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function isQueuedPrompt(value: unknown): value is QueuedPrompt {
   const item = value as Partial<QueuedPrompt> | null;
   return Boolean(item && typeof item.id === "string" && typeof item.content === "string" && Array.isArray(item.attachments) && typeof item.createdAt === "string");
-}
-
-
-
-
-/** The first item leaves the queue; the caller sends it. */
-export function takeNext(queue: QueuedPrompt[]): { queue: QueuedPrompt[]; next?: QueuedPrompt } {
-  const [next, ...rest] = queue;
-  return next ? { queue: rest, next } : { queue };
 }
 
 interface Past { id: string; role: string; kind?: string; content: string; createdAt: string; contentTruncated?: boolean }

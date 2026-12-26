@@ -80,7 +80,7 @@ function ApprovalCard({ approval, session, readOnly, onReply = focusComposer }: 
     await api.resolveApproval(approval.id, "denied");
     if (reply) onReply();
   });
-  const place = requestPlace(session, projects?.find((project) => project.id === session?.projectId), api.homeDir);
+  const place = requestPlace(session, projects.find((project) => project.id === session?.projectId), api.homeDir);
   const summary = summarizeRequest(approval, place);
   const risks = requestRisks(approval, place);
   const reasons = requestReason(approval, summary);

@@ -50,25 +50,14 @@ export interface MenuAnchor {
   top: number;
   right: number;
   bottom: number;
-  width: number;
-  height: number;
 }
 
-export function copyAnchor(rect: {
-  left: number;
-  top: number;
-  right: number;
-  bottom: number;
-  width: number;
-  height: number;
-}): MenuAnchor {
+export function copyAnchor(rect: MenuAnchor): MenuAnchor {
   return {
     left: rect.left,
     top: rect.top,
     right: rect.right,
     bottom: rect.bottom,
-    width: rect.width,
-    height: rect.height,
   };
 }
 
@@ -255,7 +244,6 @@ export function typeaheadMenuIndex(
   const needle = query.trim().toLowerCase();
   if (!needle) return -1;
   const selectable = selectableMenuItems(items);
-  if (selectable.length === 0) return -1;
   const start = currentId ? selectable.findIndex((item) => item.id === currentId) : -1;
   // The first letter moves on from the current row; the letters after it narrow the same search, so that row still counts.
   const from = start < 0 ? 0 : needle.length > 1 ? start : start + 1;
@@ -285,9 +273,8 @@ export function placeActionMenu(input: {
   pointerX: number;
   pointerY: number;
   anchor?: MenuAnchor;
-  margin?: number;
 }): { left: number; top: number } {
-  const margin = input.margin ?? 8;
+  const margin = 8;
   const maxLeft = Math.max(margin, input.viewportWidth - input.menuWidth - margin);
   const maxTop = Math.max(margin, input.viewportHeight - input.menuHeight - margin);
   if (input.anchor) {

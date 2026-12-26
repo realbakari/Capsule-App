@@ -8,8 +8,6 @@
 .thread-pr.open { color: var(--green); }
 .thread-pr.failing { color: var(--red); }
 .thread-pr.merged { color: var(--markdown-note); }
-.thread-pr.draft,
-.thread-pr.closed { color: var(--text-faint); }
 .thread-status.paused { color: var(--text-muted); }
 
 /* Temporary threads: a word in the row, a strip above the composer. */
@@ -100,7 +98,7 @@
 .session-details-tags { display: grid; gap: 0.35rem; }
 /* The empty field starts where the heading above it does. */
 .session-details-tags .tag-editor-input:first-child { margin-left: -0.4rem; }
-.tags-settings-row { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+.tags-settings-row { display: grid; grid-template-columns: minmax(6rem, max-content) auto 1fr; align-items: center; gap: 0.5rem; min-width: 0; }
 .tags-settings-count { font-size: var(--text-xs); white-space: nowrap; }
 .tags-settings-actions { display: inline-flex; gap: 0.3rem; margin-left: auto; }
 .tags-settings-input {
@@ -116,7 +114,6 @@
 .tags-settings .chip.danger { color: var(--red); border-color: color-mix(in srgb, var(--red) 40%, transparent); }
 .tag-editor .tag-chip-remove { min-height: 0; flex: none; }
 .tag-editor .tag-chip-remove svg { flex: none; width: 0.625rem; height: 0.625rem; }
-.tags-settings-row { display: grid; grid-template-columns: minmax(6rem, max-content) auto 1fr; }
 
 /* In the composer's place and as wide as it, so opening an archived conversation does not move the page. */
 .archived-bar { flex-shrink: 0; padding: 0 1.5rem 1.25rem; }

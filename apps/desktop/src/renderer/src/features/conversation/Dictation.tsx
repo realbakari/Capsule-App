@@ -120,7 +120,7 @@ export function useDictation({ api, draft, setDraft, field, scope }: {
         setState((current) => current.phase === "listening" || current.phase === "finishing" ? { ...current, text: event.text } : current);
       } else if (event.phase === "level") setState((current) => current.phase === "listening" ? { ...current, level: event.value } : current);
     });
-    void api.startDictation().then((outcome): DictationOutcome => outcome, (error: unknown): DictationOutcome => ({
+    void api.startDictation().catch((error: unknown): DictationOutcome => ({
       kind: "error", message: error instanceof Error ? formatUserError(error) : "Dictation stopped unexpectedly.",
     })).then((outcome) => {
       off();

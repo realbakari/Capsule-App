@@ -11,7 +11,7 @@ export function useSidebarSwipe(collapsed: boolean, setCollapsed: (value: boolea
   useEffect(() => {
     let accumulated = 0;
     let idle = 0;
-    let drag: { x: number; collapsed: boolean } | undefined;
+    let drag: { x: number } | undefined;
 
     const commit = (next: boolean) => {
       accumulated = 0;
@@ -37,7 +37,7 @@ export function useSidebarSwipe(collapsed: boolean, setCollapsed: (value: boolea
       if (event.pointerType === "mouse" && event.button !== 0) return;
       if (!collapsed) return;
       if (event.clientX > SWIPE_EDGE_PX) return;
-      drag = { x: event.clientX, collapsed };
+      drag = { x: event.clientX };
     };
 
     const onPointerMove = (event: PointerEvent) => {

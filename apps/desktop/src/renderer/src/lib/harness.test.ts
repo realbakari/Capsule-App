@@ -1,44 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { HarnessStatus, SessionRef } from "@capsule/shared";
 
-import { agentPickerDetail, agentSwitchNotice, canSteerTurn, gatewayConnectionLabel, harnessReadinessLabel } from "./harness";
+import { agentSwitchNotice, canSteerTurn, gatewayConnectionLabel, harnessReadinessLabel } from "./harness";
 
 it("names the Gateway connection's state", () => {
   expect(gatewayConnectionLabel(false, "disconnected")).toBe("Not connected to the Gateway");
   expect(gatewayConnectionLabel(false, "connecting")).toBe("Connecting to the Gateway…");
   expect(gatewayConnectionLabel(true, "connected")).toBe("Connected to the Gateway");
-});
-
-function harness(readiness: HarnessStatus["readiness"]): HarnessStatus {
-  return {
-    id: "claude",
-    name: "Claude Code",
-    description: "",
-    openclawAgentId: "claude",
-    binaries: ["claude"],
-    installHint: "",
-    installUrl: "",
-    detail: "Detected /opt/homebrew/bin/claude. Dedicate it or spawn a session.",
-    readiness,
-    acpxEnabled: true,
-    dedicatedProjectIds: [],
-    liveSessionIds: [],
-  };
-}
-
-describe("agentPickerDetail", () => {
-  it("says what the agent is, not how it was installed", () => {
-    expect(agentPickerDetail({ harness: harness("ready") })).toBe("Ready");
-    expect(agentPickerDetail({ harness: harness("missing_cli") })).toBe("Not installed on this computer");
-  });
-
-  it("marks the agent the thread is already running", () => {
-    expect(agentPickerDetail({ harness: harness("running"), live: true })).toBe("Running in this conversation");
-  });
-
-  it("falls back to the agent's own description when it is not a harness", () => {
-    expect(agentPickerDetail({ description: "OpenClaw agent" })).toBe("OpenClaw agent");
-  });
 });
 
 describe("harnessReadinessLabel", () => {

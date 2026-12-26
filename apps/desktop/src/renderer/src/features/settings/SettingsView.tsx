@@ -61,12 +61,9 @@ import { useWorkspace } from "../../lib/workspace";
 import { ActionMenu } from "../shell/ActionMenu";
 
 /*
- * Sections a user can name before they open them. The old list had a
- * "Configuration" tab holding seven unrelated cards while "General" held four
- * settings that overlapped them — "Default agent" in one, "Agent defaults" in
- * the other. Each card now sits under the heading someone would look in.
+ * Sections a user can name before they open them; each card sits under the heading someone would look in.
+ * Each section has a mark and, after the first two, a small group heading, so the list scans at a glance.
  */
-/* Each section has a mark and, after the first two, a small group heading, so the list scans at a glance. */
 export const SETTINGS_TABS: Array<{ id: SettingsSectionId; label: string; icon: typeof SettingsIcon; group?: string }> = [
   { id: "general", label: "General", icon: SettingsIcon },
   { id: "appearance", label: "Appearance", icon: SunIcon },
@@ -239,7 +236,7 @@ export function SettingsView() {
   const voice = dictationUnavailableReason(api) ? "Unavailable here" : dictationKeys ? `Dictate with ${dictationKeys}` : "Dictate from the composer";
   const styleName = config?.styles?.styles.find((style) => style.id === config.styles.selected)?.name ?? "Standard";
 
-  const inboxFolder = settings?.projectlessFolder || `${window.capsule.homeDir}/Documents/Capsule`;
+  const inboxFolder = settings.projectlessFolder || `${window.capsule.homeDir}/Documents/Capsule`;
   return (
     <SettingSourceContext.Provider value={sources}>
     <section className="panel">
@@ -330,7 +327,7 @@ export function SettingsView() {
                 />
                 <RepliesCard settings={settings} onPatch={(next) => void patch(next)} />
                 <FoldedSection title="Plan mode" summary={settings.startInPlanMode ? "Starts in Plan" : "Starts in Act"}>
-                  <PlanModeCard settings={settings} harnesses={harnessList ?? []} editable={api.isDesktop !== false} onPatch={(next) => void patch(next)} />
+                  <PlanModeCard settings={settings} harnesses={harnessList} editable={api.isDesktop !== false} onPatch={(next) => void patch(next)} />
                 </FoldedSection>
                 <FoldedSection title="Profiles" summary={counted(config?.profiles?.length ?? 0, "profile")}><ProfilesCard /></FoldedSection>
                 <FoldedSection title="Response style" summary={styleName}><ResponseStyleCard /></FoldedSection>

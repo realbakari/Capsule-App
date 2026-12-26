@@ -1,4 +1,4 @@
-import { useRef, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { GIT_TEXT_NOTES_LIMIT, gitWriter, type GitTextDraft, type GitTextKind, type GitTextRequest } from "@capsule/shared";
 import { formatUserError } from "./errors";
 import { useWorkspace } from "./workspace";
@@ -43,14 +43,12 @@ export interface GitWriterControls extends Writing {
 export function useGitWriter(box: string, options: { request?: GitTextRequest; text: string; apply(text: string): void; asText(draft: GitTextDraft): string }): GitWriterControls {
   const { api, harnesses, project, projectId, session, settings } = useWorkspace();
   const state = useSyncExternalStore(subscribe, () => writings.get(box) ?? IDLE, () => IDLE);
-  const latest = useRef(options);
-  latest.current = options;
   const writer = api.isDesktop === false || !projectId ? undefined
     : gitWriter(harnesses ?? [], [session?.harnessId, project?.defaultAgentId, settings?.defaultAgentId], settings?.agentOverrides);
   const sessionId = session?.id;
 
   async function write() {
-    const { request, text } = latest.current;
+    const { request, text } = options;
     if (!request || !writer || !projectId || writings.get(box)?.busy) return;
     const mine: Writing = { busy: true, kind: request.kind, writer: writer.name };
     set(box, mine);

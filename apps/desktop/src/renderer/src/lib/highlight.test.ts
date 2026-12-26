@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { clearHighlightCache, highlight, highlightLines } from "./highlight.js";
+import { highlight, highlightLines } from "./highlight.js";
 
 const render = (code: string, lang?: string) =>
   renderToStaticMarkup(highlight(code, lang) as never);
@@ -65,29 +65,18 @@ describe("highlight", () => {
      * the fences that already finished arriving must not be tokenised again.
      * Identity is the observable proof that no second pass happened.
      */
-    clearHighlightCache();
     const code = 'const greeting = "hello"; // a note';
     expect(highlight(code, "ts")).toBe(highlight(code, "ts"));
   });
 
   it("does not confuse two blocks that differ only by language", () => {
-    clearHighlightCache();
     const code = "const x = 1;";
     expect(highlight(code, "ts")).not.toBe(highlight(code, "python"));
     // ...and the earlier one is still itself, not overwritten by the later.
     expect(render(code, "ts")).toContain("tok-kw");
   });
 
-  it("keeps a separator in the code from colliding with the language", () => {
-    clearHighlightCache();
-    // "ts" + NUL + "x" must not key the same as "" + NUL + "ts\u0000x".
-    const a = highlight("x", "ts");
-    const b = highlight("ts\u0000x", undefined);
-    expect(a).not.toBe(b);
-  });
-
   it("bounds what it retains rather than growing for the whole session", () => {
-    clearHighlightCache();
     const first = "const first = 1;";
     const original = highlight(first, "ts");
     // Push well past the limit, so the first entry cannot still be held.

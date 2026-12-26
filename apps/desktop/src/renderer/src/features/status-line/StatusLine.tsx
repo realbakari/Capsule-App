@@ -44,7 +44,6 @@ function useStatusLineFacts(): StatusLineFacts {
     if (session?.harnessId) {
       facts.harness = harnessDisplayName(harnesses, session.harnessId);
       facts.route = session.directSession || session.carryOver?.route === "direct" ? "direct" : session.openclawSessionKey ? "gateway" : undefined;
-      if (!facts.route) delete facts.route;
       const model = harnessStatuses[session.id]?.parsed?.model ?? session.modelOverride;
       if (model) facts.model = model;
     }

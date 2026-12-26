@@ -18,18 +18,10 @@ import { ProjectActionDialog } from "../shell/ProjectActionDialog";
 import { CopyIcon, FolderIcon, PlusIcon, TerminalIcon, TrashIcon } from "../shell/icons";
 import { fromProjectFile } from "../../lib/config-view";
 
-/**
- * Everything that belongs to one project, in one place.
- *
- * These settings existed already and were spread across five surfaces: the
- * name in a context menu, the icon in a global list of every project, the
- * folder on the Harnesses screen, the actions in a top-bar dropdown. Nothing
- * told you a project had settings at all.
- */
+/** Everything that belongs to one project, in one place. */
 export function ProjectView() {
   const {
     project,
-    projects,
     projectId,
     agents,
     harnesses,
@@ -191,9 +183,6 @@ export function ProjectView() {
             </div>
           </SettingRow>
 
-          {/* The one setting here that had nowhere to live: it was app-wide,
-              so a repo you always want isolated and one you never do could not
-              both be right. */}
           <SettingRow
             label="Workspace"
             hint={

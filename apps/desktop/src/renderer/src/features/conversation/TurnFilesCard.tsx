@@ -1,7 +1,12 @@
 import type { TouchedFile } from "../../lib/activity";
 import { FileIcon } from "../shell/icons";
 
-function splitPath(path: string): { dir: string; name: string } {
+/*
+ * A path is read basename-first: `workspace.tsx` is the answer, and the
+ * directory is context. Splitting them lets the directory dim and truncate
+ * while the filename stays legible.
+ */
+export function splitPath(path: string): { dir: string; name: string } {
   const index = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
   return index < 0
     ? { dir: "", name: path }

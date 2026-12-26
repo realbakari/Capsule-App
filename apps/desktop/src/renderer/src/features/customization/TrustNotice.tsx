@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { PendingTrustItem } from "@capsule/shared";
 import { PENDING_KIND_LABELS, pendingTrust, shortConfigPath } from "../../lib/config-view";
 import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
@@ -6,6 +7,21 @@ import { ShieldIcon } from "../shell/icons";
 
 /* "Not now" holds for this run of Capsule, per project. */
 const notNow = new Set<string>();
+
+/** What an untrusted project's settings files would run. */
+export function TrustItems({ items }: { items: readonly PendingTrustItem[] }) {
+  return (
+    <ul className="trust-items">
+      {items.map((item, index) => (
+        <li key={`${item.kind}:${item.detail}:${index}`}>
+          <span className="trust-kind">{PENDING_KIND_LABELS[item.kind]}</span>
+          <code className="trust-detail">{item.detail}</code>
+          <span className="trust-file" title={item.path}>{shortConfigPath(item.path, window.capsule?.homeDir)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 /**
  * A quiet note above an open thread when the project's settings files hold
@@ -56,17 +72,7 @@ export function TrustNotice() {
         </button>
         </span>
       </div>
-      {expanded && (
-        <ul className="trust-items">
-          {pending.map((item, index) => (
-            <li key={`${item.kind}:${item.detail}:${index}`}>
-              <span className="trust-kind">{PENDING_KIND_LABELS[item.kind]}</span>
-              <code className="trust-detail">{item.detail}</code>
-              <span className="trust-file" title={item.path}>{shortConfigPath(item.path, window.capsule?.homeDir)}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+      {expanded && <TrustItems items={pending} />}
       {error && <p className="trust-notice-error">{error}</p>}
     </div>
   );

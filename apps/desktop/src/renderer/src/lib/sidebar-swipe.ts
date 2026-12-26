@@ -19,12 +19,10 @@ export function reduceSwipe(input: {
   accumulated: number;
   deltaX: number;
   collapsed: boolean;
-  threshold?: number;
 }): { accumulated: number; commit: SwipeCommit } {
   const next = input.accumulated + input.deltaX;
-  const threshold = input.threshold ?? SWIPE_THRESHOLD_PX;
-  if (!input.collapsed && next >= threshold) return { accumulated: 0, commit: "hide" };
-  if (input.collapsed && next <= -threshold) return { accumulated: 0, commit: "show" };
+  if (!input.collapsed && next >= SWIPE_THRESHOLD_PX) return { accumulated: 0, commit: "hide" };
+  if (input.collapsed && next <= -SWIPE_THRESHOLD_PX) return { accumulated: 0, commit: "show" };
   return { accumulated: next, commit: null };
 }
 

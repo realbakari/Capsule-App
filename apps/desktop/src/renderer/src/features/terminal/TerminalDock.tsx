@@ -8,7 +8,7 @@ import { ChevronDownIcon, PlusIcon, TerminalIcon, XIcon } from "../shell/icons";
 import { formatUserError } from "../../lib/errors";
 import { projectFolderName } from "../../lib/paths";
 import { useWorkspace } from "../../lib/workspace";
-import { withShortcut } from "../../lib/keybindings";
+import { isMac, withShortcut } from "../../lib/keybindings";
 import { CLOSE_TERMINAL_TAB_EVENT } from "../triage/useCloseTab";
 import { showNativeContextMenu } from "../../lib/bridge";
 import { registerSelectionReader, selectionContext, touchSelectionSurface } from "../../lib/selection-share";
@@ -71,7 +71,7 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
   const fontSize = settings?.terminalFontSize ?? DEFAULT_TERMINAL_FONT_SIZE;
   const fontSizeRef = useRef(fontSize);
   fontSizeRef.current = fontSize;
-  const mac = (api.platform ?? (navigator.platform.startsWith("Mac") ? "darwin" : "")) === "darwin";
+  const mac = isMac();
   /*
    * xterm keeps one link provider for a pane's life, so it reads the current
    * conversation through a ref: switching to another thread in the same folder
@@ -298,14 +298,6 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
       return true;
     });
   }, [visible, deliver]);
-
-  useEffect(() => {
-    if (!visible) return;
-    const frame = requestAnimationFrame(() => {
-      try { panesRef.current.find((pane) => pane.id === activeId)?.fit.fit(); } catch { /* Layout may still be hidden. */ }
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [visible, activeId]);
 
   useEffect(() => {
     const offData = api.on("terminalData", (payload) => {

@@ -48,7 +48,7 @@ export function parseChannelPrefs(value: unknown): ChannelPrefs {
     muted: stringList(record.muted),
     lastRead: numberMap(record.lastRead),
     lastActivity: numberMap(record.lastActivity),
-    threadWidth: Math.max(280, Math.min(640, width)),
+    threadWidth: clampThreadWidth(width),
   };
 }
 

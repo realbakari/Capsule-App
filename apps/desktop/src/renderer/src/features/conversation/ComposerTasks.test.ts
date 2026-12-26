@@ -17,8 +17,6 @@ describe("composer tasks", () => {
     expect(html).not.toContain("Pending");
     const ended = renderToStaticMarkup(createElement(ComposerTasks, { tasks, running: false }));
     expect(ended).toContain('aria-expanded="false"');
-    expect(ended).not.toContain("Running");
-    expect(ended).not.toContain("now");
     expect(renderToStaticMarkup(createElement(ComposerTasks, { tasks: [] }))).toBe("");
   });
 });

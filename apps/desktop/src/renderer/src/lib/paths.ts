@@ -5,9 +5,6 @@
  * project on a machine shares the same prefix, so a mid-string truncation
  * ("/Users/realbak…") throws away the basename — the only part that identifies
  * the project — and keeps the part that never varies.
- *
- * The workspace-relative formatter therefore renders a path against the
- * workspace basename rather than against its full path.
  */
 
 function normalizeSeparators(path: string): string {
@@ -49,43 +46,6 @@ export function splitPathAndPosition(value: string): {
   const column = match[3];
   if (!line) return { path };
   return column ? { path, line, column } : { path, line };
-}
-
-/**
- * Renders `target` relative to `workspaceRoot`, prefixed with the workspace's
- * basename. `/Users/me/Downloads/site/src/app.ts` under `/Users/me/Downloads/site`
- * becomes `site/src/app.ts`. Any `:line:column` suffix is preserved.
- */
-export function formatWorkspaceRelativePath(
-  pathWithPosition: string,
-  workspaceRoot: string | undefined,
-): string {
-  const { path, line, column } = splitPathAndPosition(pathWithPosition);
-  const normalizedPath = canonicalizeWindowsDrivePath(normalizeSeparators(path));
-
-  let displayPath = normalizedPath;
-  if (workspaceRoot) {
-    const root = canonicalizeWindowsDrivePath(
-      normalizeSeparators(trimTrailingSeparators(workspaceRoot)),
-    );
-    const label = basenameOf(root);
-    const pathLower = normalizedPath.toLowerCase();
-    const rootLower = root.toLowerCase();
-
-    if (pathLower === rootLower) {
-      displayPath = label;
-    } else if (pathLower.startsWith(`${rootLower}/`)) {
-      displayPath = `${label}/${normalizedPath.slice(root.length + 1)}`;
-    } else if (!normalizedPath.startsWith("/")) {
-      const relative = stripRelativePrefixes(normalizedPath);
-      displayPath = pathLower.startsWith(`${label.toLowerCase()}/`)
-        ? normalizedPath
-        : `${label}/${relative}`;
-    }
-  }
-
-  if (!line) return displayPath;
-  return `${displayPath}:${line}${column ? `:${column}` : ""}`;
 }
 
 /**

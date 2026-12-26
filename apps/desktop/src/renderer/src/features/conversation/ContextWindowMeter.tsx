@@ -6,7 +6,6 @@ interface ContextWindowMeterProps {
   limit: number;
   fraction: number;
   tone?: "normal" | "warn" | "critical";
-  size?: number;
   /** Ask the agent to compact its context; absent when the agent offers no such command. */
   onCompact?: () => void;
   /** Why compacting is unavailable, said instead of hiding the control. */
@@ -24,7 +23,6 @@ export function ContextWindowMeter({
   limit,
   fraction,
   tone = "normal",
-  size = 20,
   onCompact,
   compactUnavailable,
   idleMinutes,
@@ -35,6 +33,7 @@ export function ContextWindowMeter({
   const wrapperRef = useRef<HTMLDivElement>(null);
   const ring = useRef<HTMLButtonElement>(null);
 
+  const size = 22;
   const strokeWidth = 2.5;
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
@@ -42,16 +41,10 @@ export function ContextWindowMeter({
   const offset = circumference - clamped * circumference;
   const pct = (clamped * 100).toFixed(1);
 
-  /*
-   * The caller decides this. Re-deriving it here from different thresholds
-   * meant a reading the caller called normal could still paint amber, and
-   * --amber is not a token this app defines, so the fallback hex bypassed the
-   * theme entirely.
-   */
+  // The caller decides the tone; deriving it here from `fraction` could contradict it.
   const stroke =
     tone === "critical" ? "var(--red)" : tone === "warn" ? "var(--yellow)" : "var(--text-muted)";
 
-  // Close popover on outside click.
   useEffect(() => {
     if (!open) return undefined;
     function onDown(e: MouseEvent) {
@@ -77,7 +70,6 @@ export function ContextWindowMeter({
 
   return (
     <div className="context-meter-wrapper" ref={wrapperRef}>
-      {/* Ring button */}
       <button
         ref={ring}
         type="button"
@@ -113,7 +105,6 @@ export function ContextWindowMeter({
         </svg>
       </button>
 
-      {/* Popover card */}
       {open && (
         <div className="context-card" role="dialog" aria-label="Context window">
           <div className="context-card-row">

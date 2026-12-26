@@ -11,6 +11,6 @@ export function Reveal({ open, className, children }: { open: boolean; className
 }
 
 /** Words that change on one control: all are laid out in one place, and one is showing. */
-export function Swap({ show, items, className }: { show: number; items: readonly ReactNode[]; className?: string }) {
-  return <span className={`stage-swap${className ? ` ${className}` : ""}`}>{items.map((item, index) => <span key={index} data-on={index === show || undefined}>{item}</span>)}</span>;
+export function Swap({ show, items }: { show: number; items: readonly ReactNode[] }) {
+  return <span className="stage-swap">{items.map((item, index) => <span key={index} data-on={index === show || undefined}>{item}</span>)}</span>;
 }

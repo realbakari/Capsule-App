@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { APPROVAL_PRESETS, approvalPreset, BROWSER_DEVICES, DIFF_SCOPES, initPrompt, parseThreadQuery, threadShelf, type AppearanceTheme, type DiffScope, type HarnessPermissionProfile, type Session, type UpdateCheck } from "@capsule/shared";
+import { APPROVAL_PRESETS, approvalPreset, BROWSER_DEVICES, DIFF_SCOPES, initPrompt, parseThreadQuery, threadShelf, type AppearanceTheme, type DiffScope, type Session, type UpdateCheck } from "@capsule/shared";
 import { requestBrowserCommand } from "../../lib/browser-commands";
 import { chooseReview } from "../../lib/review-scope";
 import { requestPluginIntent } from "../plugins/plugin-intent";
@@ -130,7 +130,7 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
   const workspace = useWorkspace();
   const {
     api, paletteQuery, setPalette, setPaletteQuery, setView, createTask, canGoBack, canGoForward, goBack, goForward, setThreadFind,
-    createProjectFromFolder, openFolder, view, pickFilesToMention, projects, settings, updateSettings,
+    openFolder, view, pickFilesToMention, projects, settings, updateSettings,
     sessions, session, setProjectId, setAboutOpen, openInspector, setFilePicker, setContentSearch,
     project, terminalOpen, setTerminalOpen, sidebarCollapsed, setSidebarCollapsed, inspectorOpen, setInspectorOpen, inspectorTab, refresh,
     setPromptJump, runs, turnMode, setTurnMode, attachContext, setNotice, setPermissionProfile, draftApproval, setDraftApproval,
@@ -182,7 +182,7 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
         harnessId: target.harnessId,
         mode: target.acpMode,
         model: target.modelOverride,
-        permissionProfile: profile === "strict" || profile === "approve-all" || profile === "default" ? profile as HarnessPermissionProfile : undefined,
+        permissionProfile: profile === "strict" || profile === "approve-all" || profile === "default" ? profile : undefined,
       });
       toasts.show({ key, tone: "success", title: "Agent restarted", detail: target.title });
     } catch (error) {
@@ -497,7 +497,7 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
 
   /* After everything else: what someone put away is found by name, never in front of what they are working on. */
   function archivedMatches(): SearchDialogItem[] {
-    if (page !== "root" || commandsOnly || !typed.trim()) return [];
+    if (page !== "root" || commandsOnly || !typed) return [];
     const names = new Map(projects.map((item) => [item.id, item.name]));
     const entries = archived.filter((item) => !tags.length || matchesThreadTags(item, tags)).map((item) => ({
       id: `archived-${item.id}`, label: item.title, detail: names.get(item.projectId), group: "Archived conversations",

@@ -1,5 +1,4 @@
-import type { ApprovalRequest, ChatMessage, Run } from "@capsule/shared";
-import { isInternalVerdict } from "./thread-error.js";
+import { isInternalVerdict, type ApprovalRequest, type ChatMessage, type Run } from "@capsule/shared";
 
 /**
  * The pending requests a conversation must show. A request names its

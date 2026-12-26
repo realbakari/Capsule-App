@@ -1,4 +1,4 @@
-/* Plan / Act chip beside the agent and model picker. */
+/* Plan chip, shown only while plan mode is on, beside the agent and model picker. */
 .turn-mode-chip {
   display: inline-flex;
   align-items: center;
@@ -8,14 +8,11 @@
   padding: 0 0.5rem;
   border: 1px solid transparent;
   border-radius: var(--control-radius);
-  background: transparent;
-  color: var(--text-muted);
   font-size: var(--text-ui);
   font-weight: 500;
   line-height: 1;
   cursor: pointer;
 }
-.turn-mode-chip:hover { background: var(--bg-hover); color: var(--text); }
 .turn-mode-chip:focus-visible { outline: var(--ring-width) solid var(--ring); outline-offset: var(--ring-offset); }
 .turn-mode-chip.is-plan {
   border-color: var(--border-strong);

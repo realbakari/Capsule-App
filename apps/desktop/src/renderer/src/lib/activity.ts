@@ -1,15 +1,10 @@
 import { cleanActivityDetail, type GitStatus, type ReasoningSummary, type RunEvent } from "@capsule/shared";
 import { toWorkspaceRelative } from "./paths.js";
 
-export { cleanActivityDetail };
-
 /*
  * Activity is derived from what the agent actually did, not from a fixed
  * script. The Gateway tags each frame with a stream kind (thinking, plan,
- * tool, command, patch); the adapter forwards it as `data.streamKind`. The
- * five hardcoded labels this replaces ("Understanding request", "Selecting
- * agent", …) advanced on Capsule's own lifecycle events and told you nothing
- * about the run.
+ * tool, command, patch); the adapter forwards it as `data.streamKind`.
  */
 export const ACTIVITY_LABELS: Record<string, string> = {
   thinking: "Thinking",

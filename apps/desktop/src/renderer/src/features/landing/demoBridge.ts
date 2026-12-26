@@ -9,8 +9,8 @@ import { RELEASE } from "./site-content";
 
 /*
  * A read-only stand-in for the Electron preload bridge, used only on the web
- * URL. It lets the landing page mount the real application shell with a
- * representative workspace instead of describing the app in prose.
+ * URL, where `?showcase=1` mounts the real application shell over it with a
+ * representative workspace.
  *
  * Writes are unavailable and reads return explicitly shaped sample data: nothing here
  * reaches a gateway, a filesystem, or a database.
@@ -258,9 +258,7 @@ export function createDemoBridge(): CapsuleApi {
     on: () => () => undefined,
     windowBackground: () => ok(undefined),
     rendererReady: () => ok(undefined),
-    isFullscreen: () => ok(false),
     getStatus: () => ok(STATUS),
-    runtimeStatus: () => ok(STATUS),
     getSubsystemStatus: () =>
       ok({
         capsuleCore: "connected",
@@ -274,12 +272,9 @@ export function createDemoBridge(): CapsuleApi {
     listHarnessSessions: (projectId?: string) => ok(SAMPLES.filter((sample) => !projectId || sample.project.id === projectId).map((sample) => sample.session)),
     listMessages: (sessionId: string) => ok(bySession(sessionId)?.messages ?? []),
     listMessagePage: (sessionId: string) => ok({ messages: bySession(sessionId)?.messages ?? [], hasMore: false }),
-    listRuns: (sessionId?: string) => ok(runsFor({ sessionId })),
-    getRun: (id: string) => ok(byRun(id)?.run),
     listLatestRuns: () => ok(runsFor().map(summarizeRun)),
     providerUsage: () => ok({ reports: [], truncated: false }),
     listRunPage: (query?: RunHistoryQuery) => ok({ runs: query?.before ? [] : runsFor(query).map(summarizeRun), hasMore: false }),
-    listRunEvents: (runId: string) => ok(byRun(runId)?.events ?? []),
     listRunEventPage: (runId: string) => ok({ events: byRun(runId)?.events ?? [], hasMore: false }),
     listAgents: () => ok(HARNESSES.map((preset) => ({ id: preset.id, name: preset.name }))),
     listHarnesses: () => ok(HARNESSES.map((preset) => ({
@@ -301,12 +296,10 @@ export function createDemoBridge(): CapsuleApi {
     listArtifacts: () => ok([]),
     listApprovals: () => ok([]),
     listProjectActionRuns: () => ok([]),
-    listTerminalSessions: () => ok([]),
     listFiles: () => ok([]),
     listLocalServers: () => ok([]),
     contextUsage: () => ok(undefined),
     gitStatus: (projectId: string, sessionId?: string) => ok(forGit(projectId, sessionId)?.git),
-    gitDiff: (projectId: string, relative?: string, sessionId?: string) => ok(patchFor(forGit(projectId, sessionId)?.diff ?? "", relative)),
     /* Nothing is staged in the sample: every change is unstaged and uncommitted. */
     gitScopedDiff: (projectId: string, scope: string, relative?: string, sessionId?: string) => {
       const sample = forGit(projectId, sessionId);

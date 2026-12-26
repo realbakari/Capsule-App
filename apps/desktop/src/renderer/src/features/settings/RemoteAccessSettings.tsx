@@ -299,13 +299,12 @@ function HttpsAddress({ saved, fixed, network, save }: {
 function PairedDevices({ devices, revoke, confirm }: {
   devices: PairedDevice[];
   revoke: (ids: string[]) => Promise<unknown>;
-  confirm?: ReturnType<typeof useWorkspace>["setConfirm"];
+  confirm: ReturnType<typeof useWorkspace>["setConfirm"];
 }) {
   const [busy, setBusy] = useState(false);
   const end = (ids: string[]) => { setBusy(true); void revoke(ids).finally(() => setBusy(false)); };
   const endAll = () => {
     const ids = devices.map((device) => device.id);
-    if (!confirm) { end(ids); return; }
     confirm({
       title: `Revoke all ${ids.length} devices?`,
       detail: "Each one is signed out at once and needs a new pairing link or code to come back.",

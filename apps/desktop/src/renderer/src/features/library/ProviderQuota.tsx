@@ -27,7 +27,7 @@ function QuotaWindow({ label, quota, durationMins, now }: { label: string; quota
     <div className="provider-quota-window-heading"><span>{label}</span><strong>{quota.usedPercent}% used{expired ? " before the reset" : TONE_NOTE[tone]}</strong></div>
     <div className="provider-quota-track" role="progressbar" aria-label={label}
       aria-valuemin={0} aria-valuemax={100} aria-valuenow={fill} aria-valuetext={`${quota.usedPercent}% used${even ? `. ${even}` : ""}`}>
-      <span style={{ width: `${fill}%` }} data-over-limit={tone === "over"} />
+      <span style={{ width: `${fill}%` }} />
       {pace !== undefined && <i className="provider-quota-pace" style={{ left: `${pace}%` }} aria-hidden />}
     </div>
     <p>{resetText(quota.resetsAtMs, now)}</p>

@@ -3,17 +3,18 @@ import type { ForkBranchGroup, ForkWorkspace, RedoPoint, RestoreResult, RestoreS
 import { useWorkspace } from "../../../lib/workspace";
 import { formatUserError } from "../../../lib/errors";
 
+/** Every mounted copy of the hook reloads when one of them changes the thread. */
+const CHANGED = "capsule:branching-changed";
+const announce = () => window.dispatchEvent(new Event(CHANGED));
+
 /**
  * Restore, Redo and Fork for the open thread.
  *
  * All three change the machine, so a paired viewer never gets them: the
  * channels are writes, and the controls are not drawn there at all.
+ *
+ * The palette needs only the actions and Redo; the thread also reads its branch groups.
  */
-/** Every mounted copy of the hook reloads when one of them changes the thread. */
-const CHANGED = "capsule:branching-changed";
-const announce = () => window.dispatchEvent(new Event(CHANGED));
-
-/** The palette needs only the actions and Redo; the thread also reads its branch groups. */
 export function useBranching({ withBranches = false }: { withBranches?: boolean } = {}) {
   const { api, session, sessions, runs, refresh, reloadThread, setSessionId, setNotice } = useWorkspace();
   const writable = api.isDesktop !== false;
@@ -37,17 +38,17 @@ export function useBranching({ withBranches = false }: { withBranches?: boolean 
     return () => { disposed = true; };
   }, [api, sessionId, runKey, sessionKey, writable, generation, withBranches]);
 
-  const settle = useCallback(async (id: string, result: RestoreResult) => {
+  const settle = useCallback(async (id: string, point?: RedoPoint) => {
     await refresh();
     await reloadThread(id);
-    setRedo(result.ok ? result.redo : undefined);
+    setRedo(point);
     announce();
   }, [reloadThread, refresh]);
 
   const restore = useCallback(async (runId: string, scope: RestoreScope): Promise<RestoreResult> => {
     if (!sessionId) return { ok: false, detail: "Open a conversation first." };
     const result = await api.restoreToTurn({ runId, scope });
-    if (result.ok) await settle(sessionId, result);
+    if (result.ok) await settle(sessionId, result.redo);
     return result;
   }, [api, sessionId, settle]);
 
@@ -55,15 +56,12 @@ export function useBranching({ withBranches = false }: { withBranches?: boolean 
     if (!sessionId) return;
     try {
       const result = await api.redoRestore(sessionId);
-      await refresh();
-      await reloadThread(sessionId);
-      setRedo(undefined);
-      announce();
+      await settle(sessionId);
       setNotice(result.detail);
     } catch (error) {
       setNotice(formatUserError(error));
     }
-  }, [api, reloadThread, refresh, sessionId, setNotice]);
+  }, [api, sessionId, setNotice, settle]);
 
   const fork = useCallback(async (runId: string, workspace: ForkWorkspace) => {
     if (!sessionId) return;

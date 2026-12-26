@@ -19,7 +19,7 @@ export interface Act<S> {
   set(patch: Partial<S>): Promise<void>;
   wait(ms: number): Promise<void>;
   /** Write into a text field one character at a time. */
-  type(key: keyof S, text: string, interval?: number): Promise<void>;
+  type(key: keyof S, text: string, interval: number): Promise<void>;
   /** Put the cursor somewhere without travelling. */
   place(to: Aim): void;
   move(to: Aim): Promise<void>;
@@ -141,7 +141,7 @@ export function createPlayer<S extends object>({ root, layout, touch, script, in
         check();
       },
       async wait(ms) { await clock.until(clock.now() + ms, signal); },
-      async type(key, text, interval = 30) {
+      async type(key, text, interval) {
         const start = clock.now();
         for (let i = 1; i <= text.length; i += 1) {
           check();

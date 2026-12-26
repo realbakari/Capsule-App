@@ -42,7 +42,7 @@ export function HeaderPopover({ anchor, label, className = "", onClose, children
     const ours = (target: EventTarget | null) => {
       if (!(target instanceof Node)) return false;
       if (node.contains(target) || trigger.contains(target)) return true;
-      const layer = target instanceof Element ? target.closest(".header-popover, .menu-select-pop, [role='dialog'], dialog, .palette-backdrop") : target.parentElement?.closest(".header-popover, .menu-select-pop, [role='dialog'], dialog, .palette-backdrop");
+      const layer = (target instanceof Element ? target : target.parentElement)?.closest(".header-popover, .menu-select-pop, [role='dialog'], dialog, .palette-backdrop");
       return Boolean(layer && layer !== node && (layer.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING));
     };
     const outside = (event: PointerEvent) => {
@@ -56,7 +56,7 @@ export function HeaderPopover({ anchor, label, className = "", onClose, children
       event.preventDefault();
       event.stopPropagation();
       close.current();
-      (trigger instanceof HTMLButtonElement ? trigger : trigger.querySelector<HTMLButtonElement>("button"))?.focus({ preventScroll: true });
+      trigger.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
     };
     const blur = (event: FocusEvent) => {
       if (!ours(event.target)) close.current();
@@ -76,7 +76,6 @@ export function HeaderPopover({ anchor, label, className = "", onClose, children
     };
   }, [anchor]);
 
-  if (typeof document === "undefined") return null;
   return createPortal(
     <div ref={panel} role="dialog" aria-label={label} tabIndex={-1} className={`topbar-dropdown-menu header-popover ${className}`}>
       {children}

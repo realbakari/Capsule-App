@@ -7,7 +7,6 @@ export function lineSpan(text: string, line: number): { start: number; end: numb
     if (next < 0) return undefined;
     start = next + 1;
   }
-  if (start > text.length || (start === text.length && line > 1 && !text.endsWith("\n"))) return undefined;
   const end = text.indexOf("\n", start);
   return { start, end: end < 0 ? text.length : end };
 }

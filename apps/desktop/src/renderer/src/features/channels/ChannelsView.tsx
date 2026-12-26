@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type PointerEvent as ReactPointerEvent, type ReactNode, type SetStateAction } from "react";
+import { useEffect, useMemo, useRef, useState, type Dispatch, type PointerEvent as ReactPointerEvent, type ReactNode, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import type { ChannelMember, ChannelMessage, RelayConnectionStatus, SharedChannel } from "@capsule/shared";
 import { useWorkspace } from "../../lib/workspace";
@@ -19,7 +19,8 @@ import {
 import { ActionMenu } from "../shell/ActionMenu";
 import type { ActionMenuItem } from "../../lib/action-menu";
 import { PlusIcon, MessageSquareIcon, XIcon, SearchIcon, MoreHorizontalIcon, RefreshIcon, ChevronDownIcon, HashIcon, StarIcon, BellOffIcon, CopyIcon, LockIcon } from "../shell/icons";
-import { ChannelAvatar, ChannelComposer, ChannelFeed, ChannelLoadingFeed, MemberStack, usePendingReveal, warmChannelAvatars, ChannelDrafts } from "./ChannelMessages";
+import { ChannelAvatar, ChannelComposer, ChannelFeed, ChannelLoadingFeed, MemberStack, usePendingReveal, warmChannelAvatars } from "./ChannelMessages";
+import { ChannelDrafts } from "./channel-drafts";
 import { ChannelDetails } from "./ChannelDetails";
 import { ChannelProfile } from "./ChannelProfile";
 import { ChannelConnectionState } from "./ChannelConnectionState";
@@ -101,7 +102,6 @@ function ConnectedChannels({ api, connection, changed }: { api: Api; connection:
   const [prefs, setPrefs] = useState<ChannelPrefs>(() => loadChannelPrefs(connection.preferenceScope ?? null));
   const [menu, setMenu] = useState<{ id: string; point: { x: number; y: number } }>();
   const drafts = useRef(new ChannelDrafts());
-  const search = useRef<HTMLInputElement>(null);
   const mounted = useRef(true);
   const visible = useMemo(() => channels.filter((item) => (!joinedOnly || item.joined) && item.name.toLowerCase().includes(query.toLowerCase())), [channels, joinedOnly, query]);
   const starred = visible.filter((item) => prefs.starred.includes(item.id) && !prefs.muted.includes(item.id));
@@ -188,7 +188,7 @@ function ConnectedChannels({ api, connection, changed }: { api: Api; connection:
             <SavedChannelRoutes />
           </div></details>
         </div>
-        <label className="channel-search"><SearchIcon size={15} /><input ref={search} type="search" aria-label="Search channels" placeholder="Find a channel" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+        <label className="channel-search"><SearchIcon size={15} /><input type="search" aria-label="Search channels" placeholder="Find a channel" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
         <div className="channel-directory-heading"><span>Channels</span><div><button className="icon-btn" title="Refresh channels" aria-label="Refresh channels" disabled={busy} onClick={() => void perform(refresh)}><RefreshIcon size={14} /></button><button className="icon-btn" title="Create channel" aria-label="Create channel" onClick={() => setCreating(true)}><PlusIcon size={16} /></button></div></div>
         <div className="channel-filters" aria-label="Filter channels"><button aria-pressed={!joinedOnly} onClick={() => setJoinedOnly(false)}>All channels</button><button aria-pressed={joinedOnly} onClick={() => setJoinedOnly(true)}>Joined</button></div>
         {creating && <ChannelDialog title="Create a channel" close={() => setCreating(false)}><NewChannel api={api} done={async (id) => { await refresh(); setSelected(id); setCreating(false); }} /></ChannelDialog>}
@@ -272,18 +272,17 @@ function ChannelRoom({ api, channel, changed, drafts, prefs, setPrefs, browse, c
   const [refreshCount, setRefreshCount] = useState(0);
   const [invite, setInvite] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  // Poll only while this room is visible, never queue overlapping requests.
   const [settings, setSettings] = useState(false);
   const [threadMessages, setThreadMessages] = useState<ChannelMessage[]>([]);
   const [messageQuery, setMessageQuery] = useState("");
   const [threadWidth, setThreadWidth] = useState(prefs.threadWidth);
-  const threadLoaded = useCallback((messages: ChannelMessage[]) => setThreadMessages(messages), []);
   const latest = messages.reduce((value, message) => Math.max(value, message.createdAt), 0);
   const showComposerPlaceholder = usePendingReveal(!loaded);
   function catchUp() {
     if (latest > 0) setPrefs((current) => markChannelRead(current, channel.id, latest));
   }
   // Re-fetching the bounded window also drops messages removed from the relay.
+  // Poll only while this room is visible, never queue overlapping requests.
   useEffect(() => {
     let active = true; let initial = true; let timer: ReturnType<typeof setTimeout>;
     async function load() {
@@ -331,7 +330,7 @@ function ChannelRoom({ api, channel, changed, drafts, prefs, setPrefs, browse, c
           <label className="channel-message-search"><SearchIcon size={13} /><input type="search" aria-label="Search loaded messages" placeholder="Search loaded messages" value={messageQuery} onChange={(event) => setMessageQuery(event.target.value)} /></label>
           <button className="ghost channel-members-btn" onClick={() => { setParent(undefined); setSettings(false); setInvite((value) => !value); }} disabled={!channel.joined || !membersReady} aria-expanded={invite}>Members ({membersReady ? members.length : "…"})<MemberStack members={members} /></button>{!channel.joined && <button className="ghost" disabled={busy} onClick={() => {
           setBusy(true); setError(undefined);
-          void api.channelMembership(channel.id, channel.joined ? "leave" : "join").then(changed).catch((reason) => setError(formatUserError(reason))).finally(() => setBusy(false));
+          void api.channelMembership(channel.id, "join").then(changed).catch((reason) => setError(formatUserError(reason))).finally(() => setBusy(false));
         }}>Join</button>}<button className="icon-btn" aria-label="Channel settings" title="Channel settings" aria-expanded={settings} onClick={() => { setInvite(false); setParent(undefined); setSettings((value) => !value); }}><MoreHorizontalIcon size={18} /></button></div>
       </header>
       <Failure error={error} />
@@ -340,7 +339,7 @@ function ChannelRoom({ api, channel, changed, drafts, prefs, setPrefs, browse, c
       {showComposerPlaceholder ? <ComposerSkeleton /> : null}
       <ChannelComposer api={api} channel={channel} members={members} drafts={drafts} hold={!loaded} sent={() => { catchUp(); setRefreshCount((value) => value + 1); }} />
     </section>
-    {parent && <ChannelThread key={parent.id} api={api} channel={channel} members={members} drafts={drafts} parent={parent} loadedMessages={threadLoaded} width={threadWidth} resize={startThreadResize} close={() => setParent(undefined)} />}
+    {parent && <ChannelThread key={parent.id} api={api} channel={channel} members={members} drafts={drafts} parent={parent} loadedMessages={setThreadMessages} width={threadWidth} resize={startThreadResize} close={() => setParent(undefined)} />}
     {invite && <MemberDrawer close={() => setInvite(false)}><MemberPanel api={api} channelId={channel.id} members={members} changed={() => setRefreshCount((value) => value + 1)} /></MemberDrawer>}
     {settings && <ChannelDetails api={api} channel={channel} members={members} changed={changed} close={() => setSettings(false)} showMembers={() => { setSettings(false); setInvite(true); }} />}
   </div></ChannelJobs>;

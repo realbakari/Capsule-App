@@ -33,7 +33,7 @@ export function FilePreviewView({
   line?: { line: number };
   editing: boolean;
   contents: string;
-  saveState: "idle" | "pending" | "saving" | "saved" | "error" | "truncated" | "conflict";
+  saveState: "idle" | "pending" | "saving" | "saved" | "error" | "conflict";
   onChange: (value: string) => void;
   onMention: () => void;
   onOpen: () => void;

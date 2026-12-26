@@ -48,7 +48,7 @@ export function insertIntoComposer(setDraft: (update: (current: string) => strin
  * selection across turns is reading, not picking something out.
  */
 export function QuoteSelection({ scroller }: { scroller: RefObject<HTMLDivElement | null> }) {
-  const { setDraft, createTask, setNotice, api } = useWorkspace();
+  const { setDraft, createTask, setNotice } = useWorkspace();
   const askOnTheSide = useAskOnTheSide();
   const [picked, setPicked] = useState<Picked>();
   /* Set while a comment is being written: moving into its field drops the selection, not what was picked. */
@@ -92,7 +92,7 @@ export function QuoteSelection({ scroller }: { scroller: RefObject<HTMLDivElemen
     };
   }, [scroller]);
 
-  if (!picked || api.isDesktop === false) return null;
+  if (!picked) return null;
   const close = () => { document.getSelection()?.removeAllRanges(); setNote(undefined); setPicked(undefined); };
   const quoted = quoteMarkdown(picked.quote);
   const place = { top: Math.max(8, picked.top - 40), left: Math.min(Math.max(picked.left, 170), window.innerWidth - 170) };

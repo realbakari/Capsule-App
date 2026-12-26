@@ -6,6 +6,7 @@ import { useWorkspace } from "../../lib/workspace";
 import { TrashIcon } from "../shell/icons";
 import { SettingRow, Switch } from "../settings/controls";
 import { mcpStatusText, testDuration } from "./profile-view";
+import { useFailure } from "./use-failure";
 import "../conversation/commands.css";
 import "./profiles.css";
 
@@ -30,7 +31,7 @@ export function McpServersSettings() {
   const { api, project, projectId, config, configDiagnostics, harnesses, setConfirm } = useWorkspace();
   const [adding, setAdding] = useState(false);
   const [tests, setTests] = useState<Record<string, McpTestResult | "running">>({});
-  const [failure, setFailure] = useState<string>();
+  const [failure, run] = useFailure();
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return undefined;
@@ -42,10 +43,6 @@ export function McpServersSettings() {
   const here = project?.workingDirectory ? project : undefined;
   const pending = (configDiagnostics?.trust?.pending ?? []).filter((item) => item.kind === "mcp-server");
   const home = api.homeDir || undefined;
-  const run = (work: () => Promise<unknown>) => {
-    setFailure(undefined);
-    void work().catch((caught: unknown) => setFailure(formatUserError(caught)));
-  };
   const test = (name: string) => {
     setTests((current) => ({ ...current, [name]: "running" }));
     void api.mcpTest({ name, ...(projectId ? { projectId } : {}) })

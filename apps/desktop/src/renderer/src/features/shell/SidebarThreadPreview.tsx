@@ -43,7 +43,7 @@ export function SidebarThreadPreview({ id, title, project, updatedAt, detail, di
     }, 450);
   };
   useEffect(() => {
-    if (disabled) { clearTimeout(timer.current); setActive(false); setPosition(undefined); }
+    if (disabled) close();
   }, [disabled]);
   useLayoutEffect(() => {
     const node = panel.current;
@@ -53,17 +53,16 @@ export function SidebarThreadPreview({ id, title, project, updatedAt, detail, di
   }, [position, title, project]);
   useEffect(() => {
     if (!active) return;
-    const dismiss = () => { dismissed.current = true; clearTimeout(timer.current); setPosition(undefined); setActive(false); };
-    const key = (event: KeyboardEvent) => { if (event.key === "Escape") dismiss(); };
+    const key = (event: KeyboardEvent) => { if (event.key === "Escape") dismissHere(); };
     /* Only a scroll that moves this row; a reply streaming beside it does not. */
-    const scroll = (event: Event) => { if (!(event.target instanceof Node) || event.target.contains(anchor.current)) dismiss(); };
+    const scroll = (event: Event) => { if (!(event.target instanceof Node) || event.target.contains(anchor.current)) dismissHere(); };
     window.addEventListener("scroll", scroll, true);
-    window.addEventListener("resize", dismiss);
+    window.addEventListener("resize", dismissHere);
     window.addEventListener("keydown", key);
     return () => {
       clearTimeout(timer.current);
       window.removeEventListener("scroll", scroll, true);
-      window.removeEventListener("resize", dismiss);
+      window.removeEventListener("resize", dismissHere);
       window.removeEventListener("keydown", key);
     };
   }, [active]);

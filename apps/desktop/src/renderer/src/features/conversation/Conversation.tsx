@@ -41,6 +41,7 @@ import { runActivityLabel } from "@capsule/shared";
 import { summariseWork, extractTouchedFiles, startingAgent } from "../../lib/activity";
 import { outcomesByTurn } from "../../lib/turn-outcomes";
 import { stoppedEarly, threadFeedback } from "../../lib/thread-error";
+import { latestTurn } from "../../lib/review-scope";
 import { composerPageDirection, glideScroll, PAGE_OVERLAP_PX, shouldFollowLatest } from "../../lib/composer-rest";
 import { ApprovalCards } from "./ApprovalCards";
 import { ShelfNote } from "../triage/ShelfNote";
@@ -372,8 +373,6 @@ export function Conversation() {
     }
   };
 
-  /* Older exchanges fold to one row so a long thread stays skimmable; the
-     newest few always stay open, and anything you open stays open. */
   /* Every streamed frame rebuilds the turn list. Handing the rows the objects
      from the last render wherever the messages did not move is what lets the
      memoized rows below skip a re-render of the whole thread per frame. */
@@ -423,12 +422,6 @@ export function Conversation() {
   /*
    * Where each turn starts in the flat message list, so a row can tell whether
    * it arrived after the thread was opened.
-   *
-   * This used to be computed per message, inside the render loop, as
-   * `turns.indexOf(turn)` followed by `turns.slice(0, turnIndex).reduce(...)`
-   * — a linear scan and a fresh array allocation for every message on every
-   * render, and renders happen on every streamed token. One pass over the
-   * turns replaces O(messages x turns) with O(turns).
    */
   const messageOffsets = useMemo(() => {
     const offsets = new Map<string, number>();
@@ -467,21 +460,20 @@ export function Conversation() {
   // that run arrives. Remember dismissals per attempt, not per error string.
   const [dismissedFailures, setDismissedFailures] = useState<ReadonlySet<string>>(() => new Set());
   const { notice: shownNotice, failure, failureKey } = threadFeedback({ sessionId: session?.id, runs, notice, dismissed: dismissedFailures });
+  const latestRun = useMemo(() => latestTurn(runs, session?.id), [runs, session?.id]);
   const limitStop = useMemo(() => {
-    if (!failure || !session) return undefined;
-    const latest = runs.filter((run) => run.sessionId === session.id).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0];
-    if (!latest || latest.status !== "failed") return undefined;
-    const limit = detectUsageLimit(latest.error);
-    return limit.limited ? { runId: latest.id, prompt: latest.prompt, resetsAt: limit.resetsAt } : undefined;
-  }, [failure, runs, session]);
+    if (!failure || !session || latestRun?.status !== "failed") return undefined;
+    const limit = detectUsageLimit(latestRun.error);
+    return limit.limited ? { runId: latestRun.id, prompt: latestRun.prompt, resetsAt: limit.resetsAt } : undefined;
+  }, [failure, latestRun, session]);
 
   /* Any failed turn can be sent again; a sign-in failure also points to where it is fixed. */
   const failedRun = useMemo(() => {
     if (!failure || !session || limitStop) return undefined;
-    const latest = runs.filter((run) => run.sessionId === session.id).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0];
-    if (!latest || (latest.status !== "failed" && latest.status !== "blocked")) return undefined;
-    return { runId: latest.id, prompt: latest.prompt, signIn: /sign(ed)? ?in|log ?in|auth|unauthori[sz]ed|\b401\b/i.test(latest.error ?? failure) };
-  }, [failure, limitStop, runs, session]);
+    if (!latestRun || (latestRun.status !== "failed" && latestRun.status !== "blocked")) return undefined;
+    return { runId: latestRun.id, prompt: latestRun.prompt, signIn: /sign(ed)? ?in|log ?in|auth|unauthori[sz]ed|\b401\b/i.test(latestRun.error ?? failure) };
+  }, [failure, limitStop, latestRun, session]);
+  const dismissFailure = () => { if (failureKey) setDismissedFailures((current) => new Set(current).add(failureKey)); };
 
   // Activity names files from the turn's folder, which the system opener would not know.
   openedRows.enter(session?.id);
@@ -601,7 +593,6 @@ export function Conversation() {
   // Discard, and a failure that belongs to no tool.
   const logSteps = inlineTools ? steps.filter((step) => step.status === "error" && !step.id.startsWith("work:")) : steps;
   const showLog = touchedFiles.length > 0 || logSteps.some((step) => step.status === "error" || step.body || step.id.startsWith("work:") || (step.id !== "message" && step.detail));
-  const latestRun = useMemo(() => runs.reduce<Run | undefined>((latest, run) => !latest || run.createdAt > latest.createdAt ? run : latest, undefined), [runs]);
   const announced = useMemo(() => ({
     threadId: session?.id,
     run: latestRun && { id: latestRun.id, status: latestRun.status },
@@ -669,17 +660,17 @@ export function Conversation() {
     if (node) node.scrollTop = node.scrollHeight;
   }, [messages, activeRun, stick]);
   /*
-   * The transcript's own box shrinks when the composer grows (a queue, a
-   * notice, a taller draft). Re-pin to the latest message then too, or the
-   * end of the thread slides under the composer while following it.
-   */
-  /*
    * The follow decision as of the latest scroll. A scroll changes it before
    * React renders the new `stick`; a resize landing in between must not pin a
    * reader who just scrolled away back to the end.
    */
   const following = useRef(stick);
   following.current = stick;
+  /*
+   * The transcript's own box shrinks when the composer grows (a queue, a
+   * notice, a taller draft). Re-pin to the latest message then too, or the
+   * end of the thread slides under the composer while following it.
+   */
   useEffect(() => {
     const node = scroller.current;
     if (!node) return;
@@ -692,6 +683,11 @@ export function Conversation() {
     observer.observe(node);
     return () => observer.disconnect();
   }, [session?.id]);
+
+  const turnStatus = activeRun && showClock && <TurnStatusLine
+    run={activeRun} agentName={harnessDisplayName(harnesses, session?.harnessId, activeTurnId ? "the agent" : agents.find((item) => item.id === agentId)?.name ?? "the agent")}
+    tool={currentTool} onOpenFile={openTurnFile} activity={liveActivity} lastEventAt={lastEventAt} helpers={helpers} waiting={waiting} stopping={stoppingRunIds?.includes(activeRun.id)} />;
+  const resend = (run: Run, label: string) => run.prompt && !readOnlyViewer ? <> <button type="button" className="chip" onClick={() => retryPrompt(run.prompt, run.id)}>{label}</button></> : null;
 
   return (
     <section className={`main page-content${!historyPending && !historyError && visibleMessageCount === 0 ? " conversation-empty" : ""}`} onKeyDown={pageFromComposer}>
@@ -746,12 +742,6 @@ export function Conversation() {
             </div>
           ) : historyError && visibleMessageCount === 0 ? null : visibleMessageCount === 0 ? (
             <div className="empty-thread">
-              {/*
-                * The mark, above the question. An empty thread was the one
-                * screen in the app that carried no sign of what it belonged
-                * to; the icon is the same one the About panel and the Dock
-                * use, so it reads as Capsule rather than as decoration.
-                */}
               <span className="empty-thread-mark" aria-hidden />
               {/*
                 * A project with a folder and no thread selected is a draft:
@@ -798,32 +788,26 @@ export function Conversation() {
                       const run = transcripts.get(turn.id)?.run;
                       return run?.status === "completed" && <TurnVerification run={run} />;
                     })()}>
-                    {(message) => {
-                      return <>
-                        <MessageRow message={message}
-                          isNew={!seenMessages.current.ids.has(message.id)}
-                          onOpenAttachment={openAttachment} onContinue={continueInNewConversation}
-                          onQuote={readOnlyViewer ? undefined : quoteReply} onNotice={setNotice} loadText={loadText}
-                          /* Rewinding or forking needs a settled conversation on this computer. */
-                          onRewind={activeRun || archived || api.isDesktop === false ? undefined : rewindFrom}
-                          onTurnAction={canBranch && !activeRun ? turnAction : undefined} />
-                    </>;
-                    }}
+                    {(message) => <MessageRow message={message}
+                      isNew={!seenMessages.current.ids.has(message.id)}
+                      onOpenAttachment={openAttachment} onContinue={continueInNewConversation}
+                      onQuote={readOnlyViewer ? undefined : quoteReply} onNotice={setNotice} loadText={loadText}
+                      /* Rewinding or forking needs a settled conversation on this computer. */
+                      onRewind={activeRun || archived || api.isDesktop === false ? undefined : rewindFrom}
+                      onTurnAction={canBranch && !activeRun ? turnAction : undefined} />}
                   </TurnTranscript>
-                    {turn.id === activeTurnId && activeRun && showClock && <TurnStatusLine
-                      run={activeRun} agentName={harnessDisplayName(harnesses, session?.harnessId, "the agent")} tool={currentTool} onOpenFile={openTurnFile}
-                      activity={liveActivity} lastEventAt={lastEventAt} helpers={helpers} waiting={waiting} stopping={stoppingRunIds?.includes(activeRun.id)} />}
+                    {turn.id === activeTurnId && turnStatus}
                     {(turnOutcomes.get(turn.id) ?? []).map((run) => {
                       const answered = turn.messages.some((message) => message.role === "assistant");
                       /* What a turn did folds under its own "Worked for" row. */
                       const worked = Boolean(unreadSteps(turn.id)) || transcripts.get(turn.id)?.rows.some((row) => row.kind === "activity");
                       return <Fragment key={run.id}>
-                      {run.status === "completed" && !run.hasResult && !run.result?.trim() && !turn.messages.some((message) => message.role === "assistant") && <p className="muted turn-missing-reply" role="status">The agent finished without replying.{run.prompt && !readOnlyViewer ? <> <button type="button" className="chip" onClick={() => retryPrompt(run.prompt!, run.id)}>Send again</button></> : null}</p>}
+                      {run.status === "completed" && !run.hasResult && !run.result?.trim() && !answered && <p className="muted turn-missing-reply" role="status">The agent finished without replying.{resend(run, "Send again")}</p>}
                       {/* A failure after part of a reply raises no banner (the reply is there), so say here that it stopped early. */}
-                      {stoppedEarly(run) && <p className="muted turn-missing-reply" role="status">{stoppedEarly(run)}{run.prompt && !readOnlyViewer ? <> <button type="button" className="chip" onClick={() => retryPrompt(run.prompt!, run.id)}>Retry</button></> : null}</p>}
+                      {stoppedEarly(run) && <p className="muted turn-missing-reply" role="status">{stoppedEarly(run)}{resend(run, "Retry")}</p>}
                       {run.status === "cancelled" && !run.error?.startsWith("Interrupted") && !answered && !worked && run.id !== activeRun?.id && <p className="muted turn-missing-reply" role="status">You stopped this turn.</p>}
                       {/* Interrupted by Capsule quitting is not the same as a Stop you pressed: say so, and offer to send it again. */}
-                      {run.status === "cancelled" && run.error?.startsWith("Interrupted") && <p className="muted turn-missing-reply" role="status">Interrupted when Capsule quit.{run.prompt && !readOnlyViewer ? <> <button type="button" className="chip" onClick={() => retryPrompt(run.prompt!, run.id)}>Send again</button></> : null}</p>}
+                      {run.status === "cancelled" && run.error?.startsWith("Interrupted") && <p className="muted turn-missing-reply" role="status">Interrupted when Capsule quit.{resend(run, "Send again")}</p>}
                       <TurnOutcome run={run} cwd={terminalCwd} onRestore={canBranch ? () => openRestore(run, "files") : undefined} />
                       {/* The log of a normal turn sits inside its "Worked for" fold. It
                           stays its own row only where the turn went wrong or left no
@@ -841,26 +825,12 @@ export function Conversation() {
           )}
           {activeRun && (showLog || (showClock && !activeTurnId)) && (
             <div className="msg active-run-msg">
-              {showClock && !activeTurnId ? (
-                <TurnStatusLine
-                  run={activeRun}
-                  agentName={harnessDisplayName(
-                    harnesses,
-                    session?.harnessId,
-                    agents.find((item) => item.id === agentId)?.name ?? "the agent",
-                  )}
-                  activity={liveActivity}
-                  lastEventAt={lastEventAt}
-                  helpers={helpers}
-                  waiting={waiting}
-                  stopping={stoppingRunIds?.includes(activeRun.id)}
-                />
-              ) : null}
+              {!activeTurnId && turnStatus}
               {showLog && <RunSummary
                 key={activeRun.id}
                 label={inlineTools ? [touchedFiles.length ? `${touchedFiles.length} ${touchedFiles.length === 1 ? "file" : "files"} changed so far` : "", logSteps.length ? `${logSteps.length} ${logSteps.length === 1 ? "problem" : "problems"}` : ""].filter(Boolean).join(", ") : `${events.some((event) => event.data?.earlierEvents) ? "Recent activity · " : ""}${summariseWork(steps).label}`}
                 run={activeRun}
-                stopping={Boolean(activeRun && stoppingRunIds?.includes(activeRun.id))}
+                stopping={stoppingRunIds?.includes(activeRun.id)}
                 asking={Boolean(pendingApproval?.runId === activeRun.id && pendingApproval?.details?.questions?.length)}
                 files={Boolean(inlineTools && touchedFiles.length)}
                 touchedFiles={inlineTools ? undefined : touchedFiles}
@@ -933,16 +903,16 @@ export function Conversation() {
                 Usage limit reached.{limitStop.resetsAt ? ` It resets at ${formatResetTime(limitStop.resetsAt)}.` : " The agent didn’t say when it resets."}
               </span>
               {!readOnlyViewer && limitStop.resetsAt && limitStop.prompt && !pendingResume && (
-                <button type="button" className="chip" onClick={() => { scheduleResume(limitStop.runId, limitStop.prompt!, limitStop.resetsAt!.getTime()); setDismissedFailures((current) => new Set(current).add(failureKey)); }}>Resume at reset</button>
+                <button type="button" className="chip" onClick={() => { scheduleResume(limitStop.runId, limitStop.prompt!, limitStop.resetsAt!.getTime()); dismissFailure(); }}>Resume at reset</button>
               )}
               {!readOnlyViewer && limitStop.prompt && (
-                <button type="button" className="chip" onClick={() => { retryPrompt(limitStop.prompt!, limitStop.runId); setDismissedFailures((current) => new Set(current).add(failureKey)); }}>Retry now</button>
+                <button type="button" className="chip" onClick={() => { retryPrompt(limitStop.prompt!, limitStop.runId); dismissFailure(); }}>Retry now</button>
               )}
               {/* Another subscription can carry on now instead of waiting for this one to reset. */}
               {session && !handoff.disabledReason && (
                 <button type="button" className="chip" onClick={() => handoff.openHandoff(session.id, { otherAgent: true })}>Continue with another agent</button>
               )}
-              <button type="button" className="icon-btn" aria-label="Dismiss error" onClick={() => setDismissedFailures((current) => new Set(current).add(failureKey))}><XIcon size={12} /></button>
+              <button type="button" className="icon-btn" aria-label="Dismiss error" onClick={dismissFailure}><XIcon size={12} /></button>
             </div>
           ) : failure && failureKey ? (
             <div className="thread-error" role="status">
@@ -957,14 +927,14 @@ export function Conversation() {
                 <button type="button" className="chip" onClick={openAgents}>Open Agents</button>
               )}
               {failedRun?.prompt && !readOnlyViewer && (
-                <button type="button" className="chip" onClick={() => { retryPrompt(failedRun.prompt!, failedRun.runId); setDismissedFailures((current) => new Set(current).add(failureKey)); }}>Retry</button>
+                <button type="button" className="chip" onClick={() => { retryPrompt(failedRun.prompt!, failedRun.runId); dismissFailure(); }}>Retry</button>
               )}
               <button
                 type="button"
                 className="icon-btn"
                 aria-label="Dismiss error"
                 onClick={() => {
-                  setDismissedFailures((current) => new Set(current).add(failureKey));
+                  dismissFailure();
                   if (notice && !shownNotice) setNotice(undefined);
                 }}
               >

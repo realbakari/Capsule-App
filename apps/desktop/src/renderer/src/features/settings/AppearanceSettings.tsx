@@ -19,7 +19,7 @@ import {
   BUILTIN_TOKENS,
   themeColorOver,
 } from "@capsule/shared";
-import { FoldedSection, SettingRow } from "./controls";
+import { FoldedSection, SettingRow, Switch } from "./controls";
 import { SettingSource } from "../customization/SettingSource";
 import { BackdropCard } from "../appearance/BackdropCard";
 import { ThemesCard } from "../appearance/ThemePicker";
@@ -109,8 +109,8 @@ export function AppearanceSettings({
   settings: CapsuleSettings;
   onPatch: (next: Partial<CapsuleSettings>) => void;
 }) {
-  const light = settings.appearanceLight ?? DEFAULT_LIGHT_PALETTE;
-  const dark = settings.appearanceDark ?? DEFAULT_DARK_PALETTE;
+  const light = settings.appearanceLight;
+  const dark = settings.appearanceDark;
   const lightTheme = useThemeColours("light");
   const darkTheme = useThemeColours("dark");
   const themes = useWorkspace().config?.themes;
@@ -493,28 +493,14 @@ function PaletteEditor({
         value={colour("foreground")}
         onChange={(foreground) => setColour("foreground", foreground)}
       />
-      <div className="setting">
-        <div className="setting-copy">
-          <div><span className="setting-label">Translucent sidebar</span></div>
-          <p>Let the desktop show through the sidebar.</p>
-        </div>
-        <div className="setting-control">
-          <label className="switch">
-            <input
-              type="checkbox"
-              checked={palette.translucentSidebar}
-              aria-label={`${kind === "light" ? "Light" : "Dark"} translucent sidebar`}
-              onChange={(event) => set("translucentSidebar", event.target.checked)}
-            />
-            <span />
-          </label>
-        </div>
-      </div>
-      <div className="setting contrast-row">
-        <div className="setting-copy">
-          <div><span className="setting-label">Contrast</span></div>
-          <p>How strongly the sidebar and panels stand apart from the page.</p>
-        </div>
+      <SettingRow label="Translucent sidebar" hint="Let the desktop show through the sidebar.">
+        <Switch
+          checked={palette.translucentSidebar}
+          label={`${kind === "light" ? "Light" : "Dark"} translucent sidebar`}
+          onChange={(on) => set("translucentSidebar", on)}
+        />
+      </SettingRow>
+      <SettingRow label="Contrast" hint="How strongly the sidebar and panels stand apart from the page.">
         <div className="setting-control contrast-control">
           <span className="mono">{contrast}</span>
           <input
@@ -526,7 +512,7 @@ function PaletteEditor({
             onChange={(event) => setContrast(Number(event.target.value))}
           />
         </div>
-      </div>
+      </SettingRow>
     </div>
   );
 }

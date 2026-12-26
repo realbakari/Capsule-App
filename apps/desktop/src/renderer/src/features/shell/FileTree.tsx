@@ -38,7 +38,7 @@ export function indexGitMarks(files: readonly GitChange[] = [], prefix = "") {
   for (const change of files) {
     const name = change.path;
     if (!name.startsWith(prefix)) continue;
-    const mark = change.code?.trim().charAt(0) ?? "";
+    const mark = change.code.trim().charAt(0);
     const path = name.slice(prefix.length);
     const parts = path.split("/");
     if (!file.has(path)) file.set(path, mark);

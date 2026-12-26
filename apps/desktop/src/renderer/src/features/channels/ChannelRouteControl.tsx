@@ -33,7 +33,6 @@ export function ChannelRouteControl({ channelId, useHarness, change, initialize,
     return () => { if (prior?.isConnected) prior.focus(); };
   }, [open]);
   useEffect(() => {
-    if (!api.channelRouteStatus) return;
     let active = true; let timer: ReturnType<typeof setTimeout>;
     alive.current = true;
     async function poll() {
@@ -58,7 +57,6 @@ export function ChannelRouteControl({ channelId, useHarness, change, initialize,
     }
     void poll(); return () => { active = false; alive.current = false; clearTimeout(timer); };
   }, [api, channelId]);
-  if (!api.isDesktop || !api.channelRouteStatus) return null;
   async function configure(enabled: boolean) {
     if (mutation.current || !isHarnessId(harness)) return;
     revision.current++; mutation.current = true; setBusy(true); setError(undefined);

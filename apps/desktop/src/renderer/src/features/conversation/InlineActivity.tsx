@@ -39,9 +39,9 @@ const KIND_ICON: Record<ToolKind, Glyph> = {
   other: WrenchIcon,
 };
 
-function ToolKindIcon({ kind, size = 14 }: { kind: ToolKind; size?: number }) {
+function ToolKindIcon({ kind }: { kind: ToolKind }) {
   const Icon = KIND_ICON[kind];
-  return <Icon size={size} data-kind={kind} />;
+  return <Icon size={14} data-kind={kind} />;
 }
 
 /*
@@ -115,7 +115,7 @@ function ToolStep({ tool, rowKey, state, root, onOpenFile }: { tool: ToolObserva
   // A non-zero exit is news even on a row that otherwise reads as finished.
   const exit = details?.exitCode !== undefined && details.exitCode !== 0 ? details.exitCode : undefined;
   const heading = <>
-    <ToolKindIcon kind={tool.kind} size={14} />
+    <ToolKindIcon kind={tool.kind} />
     <span className="activity-step-title" title={toolLabel(tool)}>{toolLabel(tool)}</span>
     <span className="activity-step-meta">
       <LineCount of={changedLines([tool])} />

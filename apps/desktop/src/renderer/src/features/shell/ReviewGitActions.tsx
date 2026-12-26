@@ -42,7 +42,7 @@ export function ReviewGitActions({ lead, disabled = false }: { lead?: ReactNode;
     const shown = { url: pullRequest.url, headCommit: detail?.headCommit ?? pullRequest.headCommit };
     const rules = projectSettings ?? settings ?? DEFAULT_CAPSULE_SETTINGS;
     setConfirm({
-      ...mergeQuestion(pullRequest, detail ?? undefined, rules.prMergeMethod, rules.prAutoMerge),
+      ...mergeQuestion(pullRequest, detail, rules.prMergeMethod, rules.prAutoMerge),
       danger: true,
       onConfirm: () => {
         setConfirm(undefined);

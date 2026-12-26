@@ -22,8 +22,6 @@ const OUTCOME: Partial<Record<RunStatus, string>> = {
   blocked: "The turn was blocked.",
 };
 
-const SETTLED = new Set<RunStatus>(["completed", "failed", "cancelled", "blocked"]);
-
 /**
  * The next sentence for the thread's live region, or none. Only changes are
  * spoken: a turn that settles while watched, a request that newly waits. The
@@ -35,7 +33,8 @@ export function nextThreadAnnouncement(previous: ThreadAnnouncementMemory | unde
   const said: string[] = [];
   const run = next.run;
   // A run seen working that has now settled. One first seen settled is history loading in.
-  if (run && previous.run?.id === run.id && !SETTLED.has(previous.run.status) && SETTLED.has(run.status) && OUTCOME[run.status]) said.push(OUTCOME[run.status]!);
+  const outcome = run && OUTCOME[run.status];
+  if (outcome && previous.run?.id === run.id && !OUTCOME[previous.run.status]) said.push(outcome);
   const fresh = next.requests.filter((request) => !previous.requests.has(request.id));
   if (fresh.length === 1) {
     const request = fresh[0]!;

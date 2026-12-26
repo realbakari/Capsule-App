@@ -1,9 +1,4 @@
-/*
- * Mirrors FILE_CHANGED_ON_DISK in @capsule/shared. It is duplicated rather than
- * imported because the renderer cannot pull values from that package — its
- * root reaches node:crypto, which will not bundle for a browser context.
- */
-export const FILE_CHANGED_ON_DISK = "FILE_CHANGED_ON_DISK";
+import { FILE_CHANGED_ON_DISK } from "@capsule/shared";
 
 export function isConflictError(error: unknown): boolean {
   return error instanceof Error && error.message.includes(FILE_CHANGED_ON_DISK);
@@ -21,8 +16,6 @@ export function isConflictError(error: unknown): boolean {
 export interface FileSaveOptions {
   debounceMs: number;
   persist: (contents: string) => Promise<void>;
-  /** Fires with true on the first unsaved keystroke, false once settled. */
-  onPendingChange?: (pending: boolean) => void;
   onSaved?: (contents: string) => void;
   onError?: (error: unknown) => void;
 }
@@ -46,7 +39,6 @@ export class FileSaveCoordinator {
     this.latestContents = contents;
     this.paused = false;
     this.revision += 1;
-    this.options.onPendingChange?.(true);
     this.schedule(this.options.debounceMs);
   }
 
@@ -113,7 +105,6 @@ export class FileSaveCoordinator {
       }
     }
     if (this.discarded) return { status: "discarded" };
-    this.options.onPendingChange?.(false);
     return { status: "saved" };
   }
 }

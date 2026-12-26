@@ -22,7 +22,3 @@ export function rememberTurnAnchor(key: string, anchor: TurnAnchor | undefined):
 export function recallTurnAnchor(key: string): TurnAnchor | undefined {
   return anchors.get(key);
 }
-
-export function clearTurnAnchors(): void {
-  anchors.clear();
-}

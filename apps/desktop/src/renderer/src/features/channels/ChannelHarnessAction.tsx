@@ -11,7 +11,7 @@ export function ChannelHarnessAction({ channelId, message, statusOnly = false }:
   const [open, setOpen] = useState(false);
   const { api } = useWorkspace();
   const job = useChannelJob(message.id);
-  if (!api.isDesktop || !api.runChannelHarness) return null;
+  if (!api.isDesktop) return null;
   if (statusOnly && !job) return null;
   return <><button type="button" className={statusOnly ? "channel-job-status" : "icon-btn"} aria-label={statusOnly && job ? `Open agent reply: ${channelJobStatus(job)}` : "Run with Capsule"} title="Run with Capsule" onClick={() => setOpen(true)}><TerminalIcon size={15} />{statusOnly && job && <span>{job.status === "completed" && job.publication === "unshared" ? "Reply ready to review" : job.publication === "shared" ? "Reply shared" : channelJobStatus(job)}</span>}</button>
     {open && <ChannelHarnessDialog channelId={channelId} message={message} close={() => setOpen(false)} />}</>;

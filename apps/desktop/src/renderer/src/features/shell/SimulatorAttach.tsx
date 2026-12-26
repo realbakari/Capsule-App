@@ -11,7 +11,7 @@ const STATE_LABELS: Record<Simulator["state"], string> = {
 
 /** A device's state as people say it, not as the device list spells it. */
 export function simulatorStateLabel(state: Simulator["state"]): string {
-  return STATE_LABELS[state] ?? state;
+  return STATE_LABELS[state];
 }
 
 /**

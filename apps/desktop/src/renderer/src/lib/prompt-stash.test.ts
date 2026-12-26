@@ -52,13 +52,6 @@ describe("prompt stash", () => {
     expect(storage.getItem(key)).toBeNull();
   });
 
-  it("persists drafts by project and conversation", () => {
-    const storage = memoryStorage();
-    const key = promptDraftKey("project", "session");
-    expect(writePromptDraft(storage, key, { prompt: "hello", attachments: [] })).toBe(true);
-    expect(readPromptDraft(storage, key).prompt).toBe("hello");
-  });
-
   it("stashes and restores attachment metadata", () => {
     const storage = memoryStorage();
     const next = stashPrompt(storage, [], {

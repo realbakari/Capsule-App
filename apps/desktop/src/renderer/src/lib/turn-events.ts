@@ -9,10 +9,10 @@ const MAX_TURNS = 24;
 export interface UnreadSteps { state: "unread" | "loading" | "error"; detail?: string; load: () => void }
 
 /** Sets `key` and forgets the oldest entries past the limit. */
-export function keepNewest<T>(map: Map<string, T>, key: string, value: T, limit = MAX_TURNS): void {
+export function keepNewest<T>(map: Map<string, T>, key: string, value: T): void {
   map.delete(key);
   map.set(key, value);
-  while (map.size > limit) map.delete(map.keys().next().value!);
+  while (map.size > MAX_TURNS) map.delete(map.keys().next().value!);
 }
 
 /**

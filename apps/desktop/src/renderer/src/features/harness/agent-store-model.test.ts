@@ -55,7 +55,7 @@ describe("storeRow", () => {
 
   it("offers to repeat a removal or an update only while there is a copy to act on", () => {
     const failed = { harnessId: "claude", phase: "failed", error: "In use" } as const;
-    const installed: AgentStoreEntry = { harnessId: "claude", installed: { version: "2.1.0", kind: "npm", installedAt: "2026-11-01T00:00:00Z" } } as AgentStoreEntry;
+    const installed: AgentStoreEntry = { harnessId: "claude", installed: { version: "2.1.0", kind: "npm", installedAt: "2026-11-01T00:00:00Z" } };
     expect(storeRow(installed, failed, "uninstall")).toMatchObject({ canRetry: true, operation: "uninstall" });
     expect(storeRow(offer("npm"), failed, "uninstall")).toMatchObject({ canRetry: false });
     expect(storeRow(offer("npm"), failed, "update")).toMatchObject({ canRetry: false, operation: "update" });

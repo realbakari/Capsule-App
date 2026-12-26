@@ -39,13 +39,10 @@ function compactCount(value: number): string {
 /**
  * Build an installable Skill from a catalog entry. Fields the catalog does not
  * carry are left off rather than filled with a plausible-looking default.
- *
- * `content` is what actually does the work: a turn injects the active skill as
- * `[Active Skill: name]` followed by this text, so a skill stored without it is
- * inert. Catalog entries therefore have to carry their SKILL.md, which the
- * installer fetches before saving.
+ * A turn injects the skill's SKILL.md, so one saved without it is inert; the
+ * installer fetches it before saving.
  */
-function skillFromCatalog(entry: SkillCatalogEntry, content?: string): Skill {
+function skillFromCatalog(entry: SkillCatalogEntry): Skill {
   return {
     id: entry.id,
     name: entry.name,
@@ -56,8 +53,19 @@ function skillFromCatalog(entry: SkillCatalogEntry, content?: string): Skill {
     permissions: { filesystem: "approval" },
     url: entry.url,
     tags: ["github"],
-    ...(content ? { content } : {}),
   };
+}
+
+/** Arrow keys, Home and End move along a tab list and open the tab they reach. */
+function moveTab(event: KeyboardEvent<HTMLElement>) {
+  const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+  const at = tabs.indexOf(event.target as HTMLButtonElement);
+  const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1
+    : event.key === "ArrowRight" ? (at + 1) % tabs.length : event.key === "ArrowLeft" ? (at + tabs.length - 1) % tabs.length : -1;
+  if (at < 0 || next < 0) return;
+  event.preventDefault();
+  tabs[next]!.focus();
+  tabs[next]!.click();
 }
 
 /** Up and Down move between rows; Down from the search field enters the list. */
@@ -187,7 +195,7 @@ export function SkillsDirectory() {
     refresh,
   } = useWorkspace();
   const { show: showToast } = useToasts();
-  const onHost = api?.isDesktop !== false;
+  const onHost = api.isDesktop !== false;
 
   const [tab, setTab] = useState<Tab>("installed");
   const [search, setSearch] = useState("");
@@ -241,7 +249,6 @@ export function SkillsDirectory() {
         setDirectoryPartial(page.errors);
         setSkillsShConnected(Boolean(page.skillsShConnected));
         setFetchedAt(page.fetchedAt);
-        setDirectoryError(null);
       } catch (error) {
         if (cancelled) return;
         setCatalog(undefined);
@@ -316,8 +323,6 @@ export function SkillsDirectory() {
     setRescanning(true);
     try {
       await refresh();
-    } catch (error) {
-      setMutationError(formatUserError(error));
     } finally {
       if (mounted.current) setRescanning(false);
     }
@@ -418,7 +423,7 @@ export function SkillsDirectory() {
 
   const attached = inspectSkill && skillId === inspectSkill.id;
   const folder = inspectSkill?.location?.replace(/[\\/]SKILL\.md$/i, "");
-  const home = api?.homeDir;
+  const home = api.homeDir;
   const shownFolder = folder && home && folder.startsWith(`${home}/`) ? `~${folder.slice(home.length)}` : folder;
 
   return (
@@ -428,14 +433,7 @@ export function SkillsDirectory() {
           <h2>Skills</h2>
         </div>
         <div className="skills-tabs">
-          <div role="tablist" aria-label="Skills" onKeyDown={(event) => {
-            if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(event.key)) return;
-            event.preventDefault();
-            const first = event.key === "Home" || (event.key !== "End" && tab === "installed");
-            const target = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[first ? 0 : 1];
-            target?.focus();
-            target?.click();
-          }}>
+          <div role="tablist" aria-label="Skills" onKeyDown={moveTab}>
             <button type="button" role="tab" tabIndex={tab === "browse" ? 0 : -1} aria-selected={tab === "browse"} className={`skills-tab ${tab === "browse" ? "active" : ""}`} onClick={() => setTab("browse")}>
               Marketplace
             </button>
@@ -592,16 +590,7 @@ export function SkillsDirectory() {
               </button>
             </div>
 
-            <div className="skill-modal-subnav" role="tablist" aria-label="Skill" onKeyDown={(event) => {
-              const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
-              const at = tabs.indexOf(event.target as HTMLButtonElement);
-              const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1
-                : event.key === "ArrowRight" ? (at + 1) % tabs.length : event.key === "ArrowLeft" ? (at + tabs.length - 1) % tabs.length : -1;
-              if (at < 0 || next < 0) return;
-              event.preventDefault();
-              tabs[next]!.focus();
-              tabs[next]!.click();
-            }}>
+            <div className="skill-modal-subnav" role="tablist" aria-label="Skill" onKeyDown={moveTab}>
               {(["instructions", "source", ...(inspectSkill.status === "installed" ? ["files" as const] : [])] as DetailTab[]).map((id) => (
                 <button key={id} type="button" role="tab" tabIndex={detailTab === id ? 0 : -1} aria-selected={detailTab === id} className={`skill-subnav-btn ${detailTab === id ? "active" : ""}`} onClick={() => setDetailTab(id)}>
                   {id === "instructions" ? "Instructions" : id === "source" ? "SKILL.md" : "Files"}

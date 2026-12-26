@@ -65,7 +65,6 @@ export function TagEditor({ tags, suggestions, onEdit, autoFocus, disabled }: {
         />
       )}
       <datalist id={listId}>{offered.map((tag) => <option key={tag} value={tag} />)}</datalist>
-      {disabled && tags.length === 0 && <span className="faint">No tags</span>}
     </div>
   );
 }

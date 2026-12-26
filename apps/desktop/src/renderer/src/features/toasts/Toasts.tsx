@@ -31,15 +31,15 @@ function useWindowActive(): boolean {
   return active;
 }
 
+/** How long a dismissed toast stays to fade out; matches --motion-fast. */
+const EXIT_MS = 140;
+
 /**
  * The stack sits under the titlebar on the right, clear of the composer and
  * every control below it; newest last. Timers pause while the pointer or
  * focus is inside, so a toast is never pulled out from under someone reaching
  * for its button, and while the window is hidden or in the background.
  */
-/** How long a dismissed toast stays to fade out; matches --motion-fast. */
-const EXIT_MS = 140;
-
 export function Toasts() {
   const { toasts, dismiss } = useToasts();
   const [engaged, setEngaged] = useState(false);

@@ -146,5 +146,5 @@ function AddMember({ view }: { view: TeamView }) {
 
 /** The board is reached with Capsule's own tools, so an agent that cannot be given them cannot join. */
 export function canJoin(harnessId: string): boolean {
-  return harnessId !== "muse" && mcpDelivery(harnessId, "direct").http !== "not-carried";
+  return mcpDelivery(harnessId, "direct").http !== "not-carried";
 }

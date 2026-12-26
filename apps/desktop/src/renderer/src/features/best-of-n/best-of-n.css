@@ -21,8 +21,6 @@
 .run-on-picker > header strong { flex: 1; font-weight: var(--weight-semibold); }
 .run-on-picker > header .faint { font-size: var(--text-xs); }
 .run-on-picker > footer { display: flex; justify-content: flex-end; padding: 0.5rem; border-top: 1px solid var(--border-color); }
-.run-on-picker .link-btn { padding: 0; border: 0; background: transparent; color: var(--text-muted); font: inherit; font-size: var(--text-xs); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-.run-on-picker .link-btn:hover { color: var(--text); }
 .run-on-picker button:focus-visible, .run-on-picker input:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); }
 
 .run-on-picks { display: grid; gap: 0.25rem; padding: 0.5rem; border-bottom: 1px solid var(--border-color); background: color-mix(in srgb, var(--text) 3%, transparent); }
@@ -116,7 +114,6 @@
 .compare-card-actions { display: flex; align-items: center; gap: 0.25rem; flex-wrap: wrap; }
 .compare-card-actions .ghost { display: inline-flex; align-items: center; gap: 0.3rem; font-size: var(--text-xs); }
 .compare-card-actions .compare-primary { margin-left: auto; display: inline-flex; align-items: center; gap: 0.35rem; font-size: var(--text-xs); }
-.compare-card-actions .send.compare-primary:disabled { opacity: var(--disabled-opacity); cursor: default; }
 .compare-keep-reason { margin: -0.25rem 0 0; color: var(--text-faint); font-size: var(--text-2xs); text-align: right; }
 
 .compare-same-file { display: grid; gap: 0.625rem; min-width: 0; }

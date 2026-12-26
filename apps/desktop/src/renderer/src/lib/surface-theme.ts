@@ -3,7 +3,6 @@ import { useSyncExternalStore } from "react";
 export type SurfaceTheme = "dark" | "light";
 
 function read(): SurfaceTheme {
-  if (typeof document === "undefined") return "dark";
   return document.documentElement.dataset.surface === "light" ? "light" : "dark";
 }
 

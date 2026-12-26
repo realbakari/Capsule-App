@@ -400,6 +400,8 @@ function DependsOnMenu({ anchor, card, candidates, onClose, toggle, setAutoStart
   );
 }
 
+const inProgress = (run: Run) => run.status === "running" || run.status === "queued" || run.status === "waiting";
+
 /** The newest step of each card that has done something, read from its run's events. */
 function useLatestSteps(api: typeof window.capsule, cards: BoardCard[], latestRuns: ReadonlyMap<string, Run>): Map<string, string> {
   const [steps, setSteps] = useState(() => new Map<string, string>());
@@ -409,7 +411,7 @@ function useLatestSteps(api: typeof window.capsule, cards: BoardCard[], latestRu
     .slice(0, STEP_LIMIT)
     .map((card) => ({ sessionId: card.session.id, run: latestRuns.get(card.session.id)! })), [cards, latestRuns]);
   const [tick, setTick] = useState(0);
-  const anyRunning = wanted.some(({ run }) => run.status === "running" || run.status === "queued" || run.status === "waiting");
+  const anyRunning = wanted.some(({ run }) => inProgress(run));
   useEffect(() => {
     if (!anyRunning) return;
     const timer = setInterval(() => setTick((value) => value + 1), 4000);
@@ -417,7 +419,7 @@ function useLatestSteps(api: typeof window.capsule, cards: BoardCard[], latestRu
   }, [anyRunning]);
   useEffect(() => {
     for (const { sessionId, run } of wanted) {
-      const running = run.status === "running" || run.status === "queued" || run.status === "waiting";
+      const running = inProgress(run);
       const key = `${run.id}:${run.updatedAt}:${running ? tick : "settled"}`;
       if (loaded.current.get(sessionId) === key) continue;
       loaded.current.set(sessionId, key);

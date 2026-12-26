@@ -54,7 +54,7 @@ export function formatWakeTime(iso: string, now = new Date(), timeFormat?: "syst
 
 /** The person's triage of threads, as one set of actions every surface shares. */
 export function useThreadTriage() {
-  const { api, sessions, projectRuns, sessionId, setProjectId, setView, setNotice, settings } = useWorkspace();
+  const { api, sessions, projectRuns, setProjectId, setView, setNotice, settings } = useWorkspace();
   const toasts = useToasts();
   const writable = api.isDesktop !== false || api.remoteMode === "control";
   const latest = useMemo(() => latestSidebarRuns(projectRuns ?? []), [projectRuns]);
@@ -111,7 +111,6 @@ export function useThreadTriage() {
     markUnread: (id: string) => apply(id, { kind: "unread" }),
     markRead: (id: string) => apply(id, { kind: "viewed" }),
     isUnread: (session: Session) => isThreadUnread(session, latest.get(session.id)),
-    currentId: sessionId,
   };
 }
 

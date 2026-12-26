@@ -73,7 +73,7 @@ export function MessageBody({ content, githubBaseUrl, threadImages = false, asTy
       onOpenLink={openLink}
       onLinkMenu={onLinkMenu}
       onFileMenu={onFileMenu}
-      onTypeCommand={api?.isDesktop === true ? typeCommand : undefined}
+      onTypeCommand={api.isDesktop === true ? typeCommand : undefined}
     />
     {menu && <ActionMenu items={menu.items} point={menu.point} onClose={() => setMenu(undefined)}
       onSelect={(action) => { setMenu(undefined); run(action, menu.href); }} />}

@@ -1,26 +1,22 @@
 import { useState, type CSSProperties } from "react";
 import type { ConfigFileTarget, ProfileSummary } from "@capsule/shared";
 import { shortConfigPath } from "../../lib/config-view";
-import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
 import { SettingRow } from "../settings/controls";
 import { profileLine } from "./profile-view";
+import { useFailure } from "./use-failure";
 import "../conversation/commands.css";
 import "./profiles.css";
 
 /** Settings → Agents: the profiles that start a conversation in one pick. */
 export function ProfilesCard() {
   const { api, project, projectId, config, configDiagnostics, harnesses, agents, startWithProfile } = useWorkspace();
-  const [failure, setFailure] = useState<string>();
+  const [failure, run] = useFailure();
   const desktop = api.isDesktop === true;
   const canStart = desktop || api.remoteMode === "control";
   const profiles = config?.profiles ?? [];
   const named = harnesses.length ? harnesses : agents;
   const problems = (configDiagnostics?.problems ?? []).filter((problem) => /[\\/]profiles[\\/]/.test(problem.path));
-  const run = (work: () => Promise<unknown>) => {
-    setFailure(undefined);
-    void work().catch((caught: unknown) => setFailure(formatUserError(caught)));
-  };
   const create = (scope: "user" | "project", from?: string) => run(() => api.profilesCreate({ scope, ...(scope === "project" && projectId ? { projectId } : {}), ...(from ? { from } : {}) }));
   const open = (profile: ProfileSummary) => {
     const target: ConfigFileTarget = { kind: "resource", folder: "profiles", scope: profile.scope, name: profile.id, ...(profile.scope === "project" && projectId ? { projectId } : {}) };
@@ -87,15 +83,11 @@ export function ProfilesCard() {
 /** The response style and personal instructions every conversation starts with. */
 export function ResponseStyleCard() {
   const { api, config, configDiagnostics } = useWorkspace();
-  const [failure, setFailure] = useState<string>();
+  const [failure, run] = useFailure();
   const desktop = api.isDesktop === true;
   const styles = config?.styles;
   const personal = styles?.personalInstructions;
   const personalProblem = configDiagnostics?.problems.find((problem) => problem.key === "personalInstructions");
-  const run = (work: () => Promise<unknown>) => {
-    setFailure(undefined);
-    void work().catch((caught: unknown) => setFailure(formatUserError(caught)));
-  };
   return (
     <div className="card">
       <h3>Response style</h3>

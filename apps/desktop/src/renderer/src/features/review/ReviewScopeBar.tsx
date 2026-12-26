@@ -128,5 +128,4 @@ const GIT_LABEL: Record<string, string> = {
   staged: "Staged changes",
   unstaged: "Unstaged changes",
   branch: "Branch changes",
-  commit: "Commit",
 };

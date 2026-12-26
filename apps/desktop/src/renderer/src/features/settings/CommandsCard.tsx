@@ -1,9 +1,8 @@
-import { useState } from "react";
 import type { CommandSourceId, ConfigFileTarget } from "@capsule/shared";
 import { COMMAND_SOURCE_LABELS } from "../../lib/commands";
-import { formatUserError } from "../../lib/errors";
 import { formatProjectRoot } from "../../lib/paths";
 import { useWorkspace } from "../../lib/workspace";
+import { useFailure } from "../customization/use-failure";
 import { SettingRow, Switch } from "./controls";
 import "../conversation/commands.css";
 
@@ -18,16 +17,12 @@ const SHELL_LABELS = { none: undefined, runs: "runs shell", "needs-trust": "shel
 export function CommandsCard() {
   const { api, project, projectId, commands } = useWorkspace();
   const list = commands?.list;
-  const [failure, setFailure] = useState<string>();
+  const [failure, run] = useFailure();
   const desktop = api.isDesktop === true;
   const home = api.homeDir || undefined;
   const root = project?.workingDirectory?.replace(/\/$/, "");
   /* A project's file reads from the project, anything else from home; the file name stays visible either way. */
   const shown = (file: string) => <bdi>{root && file.startsWith(`${root}/`) ? file.slice(root.length + 1) : formatProjectRoot(file, { home })}</bdi>;
-  const run = (work: () => Promise<unknown>) => {
-    setFailure(undefined);
-    void work().catch((caught: unknown) => setFailure(formatUserError(caught)));
-  };
   const openFolder = (scope: "user" | "project") => {
     const target: ConfigFileTarget = { kind: "folder", folder: "commands", scope, ...(scope === "project" && projectId ? { projectId } : {}) };
     run(() => api.configOpenFile(target));

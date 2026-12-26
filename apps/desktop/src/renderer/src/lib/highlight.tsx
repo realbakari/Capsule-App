@@ -50,8 +50,6 @@ function renderTokens(nodes: HighlightNode[], depth = 0): ReactNode[] {
   });
 }
 
-export function clearHighlightCache(): void { cache.clear(); }
-
 export function highlight(code: string, language?: string): ReactNode {
   const lang = language?.toLowerCase();
   if (!lang || code.length > MAX_HIGHLIGHT_CHARS || !highlighter.registered(lang)) return code;

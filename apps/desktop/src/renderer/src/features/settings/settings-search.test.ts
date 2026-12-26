@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { SETTINGS_SCHEMA, SETTINGS_SECTION_KEYS } from "@capsule/shared";
+import { SETTINGS_SCHEMA } from "@capsule/shared";
 import {
-  SECTIONS_WITH_DEFAULTS,
   SETTINGS_SEARCH_ITEMS,
   SETTINGS_SECTION_LABELS,
   resetSummary,
@@ -86,10 +85,6 @@ describe("searchSettings", () => {
 });
 
 describe("the catalog itself", () => {
-  it("offers a reset for exactly the sections that have settings to reset", () => {
-    expect([...SECTIONS_WITH_DEFAULTS].sort()).toEqual(Object.keys(SETTINGS_SECTION_KEYS).filter((section) => SETTINGS_SECTION_KEYS[section]!.length).sort());
-  });
-
   it("points every item at a real section", () => {
     for (const item of SETTINGS_SEARCH_ITEMS) {
       expect(SETTINGS_SECTION_LABELS[item.section], item.title).toBeDefined();

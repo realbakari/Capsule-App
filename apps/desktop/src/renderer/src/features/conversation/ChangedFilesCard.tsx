@@ -2,25 +2,9 @@ import type { TouchedFile } from "../../lib/activity";
 import { useState } from "react";
 import { ChevronRightIcon } from "../shell/icons";
 import { useSavedDiffPreview, type SavedPatchReader } from "./SavedDiffPreview";
+import { splitPath } from "./TurnFilesCard";
 
 const COLLAPSED_LIMIT = 5;
-
-/**
- * The outcome of a turn that touched the tree: which files moved and by how
- * much — not the contents. The owning turn can expand its saved diff below
- * this summary without consulting the current working tree.
- */
-/*
- * A path is read basename-first: `workspace.tsx` is the answer, and the
- * directory is context. Splitting them lets the directory dim and truncate
- * while the filename stays legible.
- */
-function splitPath(path: string): { dir: string; name: string } {
-  const index = path.lastIndexOf("/");
-  return index < 0
-    ? { dir: "", name: path }
-    : { dir: path.slice(0, index + 1), name: path.slice(index + 1) };
-}
 
 /*
  * A saved turn's outcome. Its owner supplies both data and actions, so this
@@ -42,15 +26,7 @@ export function ChangedFilesCard({ files, patch, loadPatch, filesTruncated, diff
   const hidden = files.length - shown.length;
   const FileControl = onOpenDiff ? "button" : "div";
 
-  /*
-   * Totals for the files listed here, not for the working tree.
-   *
-   * The header read git.added and git.removed — every uncommitted change in
-   * the project, including files this turn never touched — while the rows
-   * below it were the turn's. The two disagreed in plain sight: a header
-   * saying "+17 −0" above rows summing to −74, and an untracked file nobody
-   * had mentioned contributing the 17.
-   */
+  // Totals for the files listed here. git.added and git.removed cover the whole project, so they would disagree with the rows.
   const totals = files.reduce(
     (sum, file) => ({
       added: sum.added + (file.added ?? 0),
@@ -111,12 +87,6 @@ export function ChangedFilesCard({ files, patch, loadPatch, filesTruncated, diff
           ))}
         </ul>
         {preview}
-        {/*
-          * One footer, not two. "Show 6 more" and "Restore this turn" were
-          * stacked full-width bars below the list — two rows of chrome under
-          * five rows of content, and the reader's next move buried under the
-          * destructive one.
-          */}
         {(hidden > 0 || expanded || onRestore) && (
           <div className="changed-files-actions">
             {hidden > 0 ? (

@@ -134,5 +134,5 @@ export function AddProjectPicker({
     </div>
   );
 
-  return typeof document !== "undefined" ? createPortal(picker, document.body) : picker;
+  return createPortal(picker, document.body);
 }

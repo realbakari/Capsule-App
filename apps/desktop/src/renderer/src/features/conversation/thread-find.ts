@@ -22,7 +22,6 @@ import { ALERT_MARKER, ALERT_PREFIX, TASK_MARKER, firstInline, markdownRuns, tok
  * Markdown both ways and keeps them equal.
  */
 
-/** One occurrence of the query, located in a message's rendered blocks. */
 /** The match find is on: a whole one once chosen, or only its message when a search hit opened find. */
 export type FindTarget = Pick<FindMatch, "messageId"> & Partial<Pick<FindMatch, "segment" | "start">>;
 
@@ -48,6 +47,7 @@ export function targetIndex(matches: readonly FindMatch[], target: FindTarget | 
   return inMessage >= 0 ? inMessage : Math.min(fallback, last);
 }
 
+/** One occurrence of the query, located in a message's rendered blocks. */
 export interface FindMatch {
   turnId: string;
   messageId: string;

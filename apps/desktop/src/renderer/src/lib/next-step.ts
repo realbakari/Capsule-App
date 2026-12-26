@@ -42,7 +42,7 @@ export function turnFacts({ reply, tools: observed, tasks }: { reply?: string; t
   };
 }
 
-const clip = (text: string, max: number) => {
+export const clip = (text: string, max: number) => {
   const line = text.replace(/\s+/g, " ").trim();
   return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
 };

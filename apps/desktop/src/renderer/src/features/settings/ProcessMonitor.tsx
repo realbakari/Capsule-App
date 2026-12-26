@@ -12,6 +12,7 @@ import {
   sparklinePath,
   totals,
   type HostState,
+  type ProcessMetric,
   type ResourceHistoryPoint,
   type ResourceSample,
 } from "../../lib/process-metrics";
@@ -139,57 +140,42 @@ export function ProcessMonitor() {
           {sample.agents.length === 0 ? (
             <p className="faint">No agent is running. Start one from a conversation.</p>
           ) : (
-            <table className="usage-table process-table">
-              <thead>
-                <tr>
-                  <th scope="col">Process</th>
-                  <th scope="col" className="numeric">CPU</th>
-                  <th scope="col" className="numeric">Memory</th>
-                  <th scope="col" className="numeric">Uptime</th>
-                  <th scope="col" className="numeric">PID</th>
-                </tr>
-              </thead>
-              <tbody>
-                {sortByCost(sample.agents).map((metric) => (
-                  <tr key={`${metric.pid}-${metric.startTimeMs ?? 0}`}>
-                    <td className="truncate">{processLabel(metric)}</td>
-                    <td className="numeric">{formatCpu(metric.cpuPercent)}</td>
-                    <td className="numeric">{formatBytes(metric.memoryBytes)}</td>
-                    <td className="numeric">{formatUptime(metric.uptimeMs)}</td>
-                    <td className="numeric mono">{metric.pid}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <ProcessTable metrics={sample.agents} />
           )}
 
           <details className="process-section">
             <summary>Capsule&rsquo;s own processes ({appTotals.processes})</summary>
-            <table className="usage-table process-table">
-              <thead>
-                <tr>
-                  <th scope="col">Process</th>
-                  <th scope="col" className="numeric">CPU</th>
-                  <th scope="col" className="numeric">Memory</th>
-                  <th scope="col" className="numeric">Uptime</th>
-                  <th scope="col" className="numeric">PID</th>
-                </tr>
-              </thead>
-              <tbody>
-                {sortByCost(sample.app).map((metric) => (
-                  <tr key={metric.pid}>
-                    <td className="truncate">{processLabel(metric)}</td>
-                    <td className="numeric">{formatCpu(metric.cpuPercent)}</td>
-                    <td className="numeric">{formatBytes(metric.memoryBytes)}</td>
-                    <td className="numeric">{formatUptime(metric.uptimeMs)}</td>
-                    <td className="numeric mono">{metric.pid}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <ProcessTable metrics={sample.app} />
           </details>
         </>
       )}
     </div>
+  );
+}
+
+function ProcessTable({ metrics }: { metrics: ProcessMetric[] }) {
+  return (
+    <table className="usage-table process-table">
+      <thead>
+        <tr>
+          <th scope="col">Process</th>
+          <th scope="col" className="numeric">CPU</th>
+          <th scope="col" className="numeric">Memory</th>
+          <th scope="col" className="numeric">Uptime</th>
+          <th scope="col" className="numeric">PID</th>
+        </tr>
+      </thead>
+      <tbody>
+        {sortByCost(metrics).map((metric) => (
+          <tr key={`${metric.pid}-${metric.startTimeMs ?? 0}`}>
+            <td className="truncate">{processLabel(metric)}</td>
+            <td className="numeric">{formatCpu(metric.cpuPercent)}</td>
+            <td className="numeric">{formatBytes(metric.memoryBytes)}</td>
+            <td className="numeric">{formatUptime(metric.uptimeMs)}</td>
+            <td className="numeric mono">{metric.pid}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }

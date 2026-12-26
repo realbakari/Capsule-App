@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { GitStatus, RunEvent } from "@capsule/shared";
+import { cleanActivityDetail, type GitStatus, type RunEvent } from "@capsule/shared";
 import {
   activityFromEvents,
-  cleanActivityDetail,
   detailAddsSomething,
   extractTouchedFiles,
   startingAgent,
