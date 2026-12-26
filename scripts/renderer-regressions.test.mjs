@@ -7,7 +7,7 @@ import { bundleRegressions, runElectron } from "./run-regressions.mjs";
 // The checks mostly wait for the page, so the parts run side by side in windows of their own.
 const PARTS = [
   { part: 1, covers: "the composer, ownership and panels", reports: ["Surface regressions passed (system)"] },
-  { part: 2, covers: "the sidebar, follow-ups, recovery and the board", reports: ["Board regressions passed", "Best-of-N regressions passed"] },
+  { part: 2, covers: "the sidebar, follow-ups, recovery and the board", reports: ["Board regressions passed", "Best-of-N regressions passed", "Team, memory and second opinion regressions passed"] },
   { part: 3, covers: "activity, project actions and the composer's layout", reports: ["Feature review regressions passed", "Project action regressions passed"] },
   { part: 4, covers: "settings, previews, files and Markdown", reports: [] },
 ];

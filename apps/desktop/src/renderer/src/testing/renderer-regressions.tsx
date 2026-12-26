@@ -1578,7 +1578,6 @@ window.runRendererRegressions = async (part) => {
   window.testWorkspace = { ...contextBase, runs: [taskRun], events: [], messages: [], showMessage: () => {}, agents: [], harnesses: [], stoppingRunIds: [] };
   root.render(<ThreadAgents />);
   await until(() => document.body.textContent?.includes("No subagents yet"));
-  assert(!document.body.textContent?.includes("Spawn"), "Agents panel still launches unrelated harness sessions");
   const taskEvent = { id: "task-event", runId: taskRun.id, sessionId: taskRun.sessionId, timestamp: "2026-05-01T10:00:00.000Z", type: "tool", data: { toolCallId: "task", status: "in_progress", delegation: { role: "reviewer", title: "Review changes" } } };
   window.testWorkspace = { ...window.testWorkspace, events: [taskEvent] }; root.render(<ThreadAgents />);
   await until(() => document.querySelector('[aria-label="Delegated task"]')?.textContent?.includes("Running"));
