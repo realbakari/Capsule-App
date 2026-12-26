@@ -96,7 +96,10 @@ contract. Desktop-issued `control` pairings may create supervised conversations,
 send prompts, steer and stop runs, choose the model, settle and snooze, answer
 once-only approvals, and commit and push what changed; no generic `write` grant
 is issued. Control requires loopback or a configured HTTPS proxy on the host.
-Existing read grants stay read-only. Optional, consent-gated product measurements
+Existing read grants stay read-only. A separate setting, off by default, lets one
+other origin, the web app at `https://www.cpcl.dev/app`, pair and connect. The site
+serves only that page: there is no relay, account or service of ours in the path,
+and scopes are still enforced on the host. Optional, consent-gated product measurements
 also extend the former no-analytics contract; no workspace content is collected.
 See [browser control and analytics](docs/internals/web-access-and-analytics.md).
 
@@ -322,24 +325,17 @@ Secrets never go in SQLite or renderer settings. Gateway and catalog tokens use 
 
 ## 8. Desktop UI
 
-The desktop shell is a compact agent workspace. Details and shortcuts live in [docs/internals/desktop.md](docs/internals/desktop.md) — update that file in the same change as the UI.
+The desktop shell is a compact agent workspace. [docs/internals/desktop.md](docs/internals/desktop.md) describes every part of it. Update that file in the same change as the UI.
 
-- 52px titlebar (Electron drag region, **no app mark**). Hide-sidebar control is a no-drag child next to the traffic lights (`⌘B`). Two-finger swipe hides the sidebar; a left-edge swipe shows it.
-- Collapsible resizable sidebar: project/thread **name only** (no folder paths), discovered/custom project icons, ordered pinned threads, portaled `···` menu, native right-click menu.
-- Centered chat column, glass composer (local-file attachments, durable drafts,
-  prompt stash, `/`, `@`, `$`, permission, folder basename chip). Transcript is
-  turns, not an Artifacts / run-result dump.
-- Inspector closed until asked (`⌘\`). Tools: Launch, Review (git), Terminal
-  (command runner, not PTY), Browser (validated local-server discovery plus a
-  sandboxed HTTP(S)-only Electron guest), Files (expandable tree + image/code
-  preview), Side chat (ACP sessions), Agents (read-only selected-turn delegation
-  observations; not a child-session orchestrator).
-- The separate xterm terminal dock is a PTY. Hiding it or visiting Settings preserves its shell; each folder owns its panes. Explicit close or app shutdown ends the process. It is distinct from the Inspector command runner.
-- Inbox is the projectless container (`~/Documents/Capsule`). A project has a primary folder plus optional extra folders (`extra_folders`, schema v6). Git projects may give a conversation its own `git worktree`; all conversation I/O resolves against that cwd.
-- The titlebar owns contextual project actions: saved commands, Open, Initialize Git, and branch state.
-- Settings: General, Appearance, Agents, Gateway, Projects, Source control, Skills, Shortcuts, Diagnostics, About.
+Each action has one place:
 
-Visual language is graphite and off-white, matching the Capsule mark. No purple accent. System type, rem-based sizing, muted sidebar labels. Capsule's default view is still “I'm working on it…”, not an enterprise compliance dashboard.
+- **Conversation:** a centered column of turns, with the message box below it. Permissions, model, Stop, `/`, `@` and `$` are there.
+- **Sidebar:** projects and conversations. The Inbox holds conversations with no project.
+- **Side panel:** one surface at a time, closed until asked for. Review is the only place that commits.
+- **Terminal:** a separate dock with real shells, which keep running while it is hidden.
+- **Settings:** everything else, including installed agents and plugins.
+
+Capsule is graphite and off-white, matching its mark, with no purple. Sizes use rem.
 
 ---
 
@@ -347,7 +343,7 @@ Visual language is graphite and off-white, matching the Capsule mark. No purple 
 
 | # | Limitation | Detail |
 |---|-----------|--------|
-| 1 | Editor / direct controls | Files has a conflict-aware editor, not Monaco. Direct live settings require reported config options; Steer and live cwd changes remain unsupported. Failed changes are not persisted. |
+| 1 | Editor / direct controls | Files has a conflict-aware editor, not Monaco. Direct live settings require reported config options, and the folder cannot change during a session. Steering needs an agent that accepts a message mid-turn; others queue it. Failed changes are not persisted. |
 | 2 | Execution replay UI | Events are stored; a dedicated replay viewer is not shipped. |
 | 3 | Remote pairing UI | Loopback auto-approves Capsule's persisted Ed25519 identity; remote/non-local pairing still needs `openclaw devices approve`. |
 | 4 | Bonjour discovery | Local TCP probe and config-file hints work; mDNS browsing is not wired. |

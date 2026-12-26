@@ -1,43 +1,23 @@
 # Exporting a conversation
 
-Any conversation can leave Capsule as a Markdown file you can paste into an
-issue, a pull request or your notes.
+1. Open the conversation's menu and choose **Export as Markdown…**.
+2. Choose whether to include **Tool activity** and **Changed files**. Both are
+   off at first.
+3. Choose **Save as…** to write a file, or **Copy** to put the text on the
+   clipboard.
 
-Open the conversation's menu (its name in the title bar, or its row in the
-sidebar) and choose **Export as Markdown…**, or search the command palette for
-**Export conversation as Markdown**. Pick what to include, then press
-**Save as…** to write a file, or **Copy** to put the same text on the
-clipboard. **Copy as Markdown** in the same menus copies straight away with the
-options you used last.
+**Copy as Markdown** in the same menu copies straight away, with the options you
+used last.
 
-**Copy link** in the same menus copies a `capsule://` link to paste into your own
-notes. It opens that conversation in Capsule on this computer and does nothing
-else: it cannot write or send a message, and it works on no other computer.
+The file has the conversation's name, agent, model, project, start time and turn
+count, then each prompt and the agent's final reply. It names attached files but
+leaves out where they are on your computer. Times are in UTC.
 
-## What the file contains
+Read the text before you share it. It contains your prompts and replies exactly
+as written.
 
-- The conversation's name as the title.
-- A short header: the agent, the model if you chose one, the project, when the
-  conversation started, and how many turns it has.
-- Each turn under its own heading, with your prompt as a quote and the agent's
-  final reply exactly as it wrote it, code blocks included. Messages you sent
-  while a turn was running appear as **Steer** quotes.
-- The names of attached files. Where they live on your computer is left out.
-- A note when a turn failed or was stopped.
+**Copy link** copies a `capsule://` link that opens the conversation in Capsule
+on this computer only.
 
-Two parts are optional:
-
-| Option | What it adds |
-| --- | --- |
-| **Tool activity** | Each turn's tool calls as a short list, folded under a one-line summary such as "4 tool calls (1 failed)". Most Markdown viewers show it collapsed until clicked. |
-| **Changed files** | The files each turn changed, with lines added and removed. Turns whose saved snapshots are gone are listed without files. |
-
-Both are off until you turn them on, and Capsule remembers your choice.
-
-Exporting the same conversation twice gives the same file, so two exports can
-be compared with any diff tool. Times are written in UTC.
-
-## On another device
-
-A browser paired with this computer, or opened from a share link, can use
-**Copy as Markdown**. Saving a file needs the desktop app.
+A paired browser or a share link can use **Copy as Markdown**. Saving a file
+needs the desktop app.

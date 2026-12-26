@@ -1,55 +1,53 @@
 # Checking a turn
 
-A completed reply means the agent finished responding, not that tests passed.
-Expand a completed turn's activity row, then **Verification**, to see its
-recorded checks. **Verification** shows once the project has a saved check or
-the turn has a result; a project with neither shows nothing. The activity row
-keeps the result visible while collapsed, including when a turn has not been
-verified.
+A finished reply means that the agent stopped responding, not that the work is
+correct. Run a check to record whether a test or build passed for that turn.
 
-To run a check:
+## Run a check
 
-1. Save a test or build command under **Actions** in the project header. Once
-   one exists, a turn's **Verification** details offer **Add check** for more.
-   Saving a check does not execute it.
-2. Choose the saved check. If the project has only one action, it is selected
-   for you but never run automatically.
-3. Review the displayed command, then select **Run selected check**.
+1. Save a test or build command. Open **Details**, then choose **Add project
+   action**.
+2. Expand the turn's activity row, then **Verification**. It appears once the
+   project has a saved check.
+3. Choose the check, read the command, and select **Run selected check**.
 
-Only run commands you trust: an action can change files. Checks run on this Mac
-in the folder recorded for the turn, even if you later select another project
-or change the project folder. They never certify files on a remote agent host.
-Strict sandbox mode disables shell checks; read-only paired devices cannot
-start or cancel them.
+Run only commands you trust, because a command can change files. Checks run on
+this computer in the turn's folder, so they do not cover files on a remote
+agent's machine. They stop after two minutes, and **Cancel check** stops one
+sooner.
 
-## Reading the result
+Wait for the check to finish before you send another turn in that folder. Checks
+do not run in Strict sandbox or from a paired device.
+
+## Check before you commit
+
+Turn on **Use as the project's check** for one action. Review then shows, above
+the commit message, whether it passed after the last turn, and runs it. If files
+changed since that turn, it runs in the terminal instead.
+
+## Let the agent fix a failed check
+
+Also turn on **Run it after each turn that changes files**. When the check
+fails, Capsule sends its output to the agent as your next message. After three
+failures in a row it stops, and the next step is yours.
+
+This is off until you turn it on, on this computer. A project's own file cannot
+turn it on. Capsule skips the check if the turn changed no files, if you stopped
+the turn, or if an agent is already working in the folder again.
+
+## Read the result
 
 | Result | Meaning |
 | --- | --- |
-| Not verified | There is no matching completed check, or a human must review the requirement. An agent saying “tests passed” is not evidence. |
-| Checks passed | The selected command exited successfully and the saved workspace revision matched before and after it ran. This is not a guarantee of overall correctness. |
-| Check failed | A recorded command or objective requirement failed. The reply remains completed. |
-| Out of date | The files or Git revision changed, or the final workspace snapshot could not be recorded. The result cannot verify this turn. |
+| **Not verified** | No check has completed for this turn. An agent saying that tests passed does not count. |
+| **Checks passed** | The command succeeded and the files did not change while it ran. |
+| **Check failed** | The command or a recorded requirement failed. |
+| **Out of date** | The files or the Git revision changed, or Capsule could not record them. Run the check again. |
 
-**Check output** contains the exact command, exit code, time, and the last
-20,000 characters of output. **How this is checked** says where the check ran. It stays with its turn after
-restart. A passing receipt describes that saved revision, not subsequent edits.
-Once a receipt exists, use **Recheck evidence** to compare it with the current workspace without
-executing a command again. A stale result does not change or restore files.
+**Check output** has the command, exit code, time and the last 20,000 characters
+of output. **Recheck evidence** compares the result with the current files
+without running the command again.
 
-**Cancel check** stops a running check. Checks also time out after two minutes;
-a cancelled or interrupted check never counts as a pass. Repeated clicks share
-the same in-progress check. Wait for it to finish or cancel it before sending
-another turn into that folder.
-
-An older turn without a saved workspace revision, or a folder without Git,
-remains unverified. Ignored files, installed dependencies, external services,
-and changes made and then reverted while a check runs are not covered by the
-snapshot comparison. Choose checks appropriate to the work and review their
-output before relying on them.
-
-Activity and verification share one expandable card; older cards stay with
-their original turn. Collapsing it preserves check inputs. Tool counts describe distinct calls where the agent supplies
-call identifiers, not every status update. A finished work log is not proof
-that checks passed. If no reply was received, the turn says so rather than
-presenting tool activity as an answer.
+A pass covers only the files that Git tracks or would track, as they were at
+that moment. It does not cover ignored files, installed dependencies, external
+services or later edits. A folder without Git always stays **Not verified**.

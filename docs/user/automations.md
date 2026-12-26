@@ -1,29 +1,33 @@
 # Automations
 
-An automation is a prompt or a command that Capsule sends on a schedule:
-"every weekday at 9:00, triage new issues in this repo", or "every night,
-run `/flaky-tests` in a worktree". Each run starts a new conversation, which shows
-as unread once the run finishes, so the results wait for you like messages in
-an inbox.
+An automation sends a prompt or a command on a schedule. Each run starts a new conversation, which shows as unread when it finishes.
 
-## Making one
+**Capsule must be open.** It does not replay runs that were due while it was closed or your computer was asleep.
 
-In Settings → Automations, choose **New automation**. Give it a name and the
-message to send (a `/command` works too), then pick when: weekdays, every
-day or every week at a time, every hour, or every 5, 10, 15 or 30 minutes.
-Choose whether its conversations go to the Inbox or to the open project, and, in a
-Git project, whether each run gets its own worktree. The form reads the
-schedule back in words with the first run's time before you create it.
-**Create** saves it, on, in your own settings file or in the project's local
-settings file, which only you use.
+## Create one
 
-## Writing one by hand
+1. In **Settings → Automations**, choose **New automation**.
+2. Enter a name and a message. A `/command` works too.
+3. Choose a schedule.
+4. Choose the Inbox or the open project. In a Git project, you can give each run its own worktree.
+5. Check the first run's time, then choose **Create**.
 
-For a schedule the form does not offer, or a profile, write the automation in
-a settings file. Automations live under `automations` in a settings file. Your own file
-(`~/.capsule/settings.json`) holds yours; they run in the Inbox. A project's
-`.capsule/settings.json` or `.capsule/settings.local.json` holds that
-project's; they run in that project.
+## Manage automations
+
+- The switch pauses or resumes one. For a project's shared automation, this affects only you.
+- **Run now** starts it at once.
+- **Edit** changes it. Editing a shared one saves your own copy. **Remove** is inside **Edit**. You can pause a shared automation but not remove it here.
+- **Missed while closed** counts the runs that did not happen. Choose **Run now** to run once, or **Dismiss**.
+
+If a run is still going when the next one is due, Capsule skips the next one.
+
+Runs use the default agent and permissions, unless a profile sets them. A run that needs approval waits for you.
+
+A project's automations run only after you [trust the project](./settings-files.md#trusting-a-project). From a paired device, you can only read them and their conversations.
+
+## Write one by hand
+
+Use a settings file for a schedule the form does not offer, or for a profile. Automations in `~/.capsule/settings.json` run in the Inbox. Those in a project's `.capsule` settings files run in that project.
 
 ```jsonc
 {
@@ -46,63 +50,11 @@ project's; they run in that project.
 }
 ```
 
-- `id` is lowercase letters, digits and dashes. A project's automation with
-  the same `id` as one of yours does not hide yours.
-- `schedule` is a recurrence rule. `FREQ` is `MINUTELY`, `HOURLY`, `DAILY`,
-  `WEEKLY` or `MONTHLY`, with `INTERVAL`, `BYDAY`, `BYHOUR`, `BYMINUTE`,
-  `BYMONTHDAY` and `UNTIL`. Times are your computer's local time. An
-  automation runs at most every 5 minutes.
-- Give exactly one of `prompt` or `command`. A command is one of your
-  [commands](./commands.md), named without the slash.
-- `profile` starts the conversation from a [profile](./profiles.md).
-- `workspace: "worktree"` gives each run its own worktree, in a project
-  that is a Git repository.
-- `"enabled": false` pauses it.
-
-A run sends its prompt or command as if you had typed it, so commands,
-[hooks](./hooks.md) and the profile apply, with whichever agent the thread
-starts with.
-
-A project's automations run only after you trust the project. Until then
-they are listed in Settings as waiting for trust, including one you just made
-there. **Trust this project** beside them shows everything the project's files
-would then be allowed to run, and asks before it turns any of it on.
-
-## In Settings
-
-Settings → Automations lists every automation for the open project and
-yours, with its schedule in words, when it runs next, and how the last run
-went, with a link to its conversation.
-
-- The switch pauses or resumes it. Capsule writes `enabled` in the file that
-  defines it. An automation from a project's shared settings file is paused
-  in your local file, so your teammates are not affected.
-- **Run now** starts it straight away.
-- **Edit** changes its name, message, schedule and worktree choice in place. A
-  schedule the form does not offer stays as written until you pick another.
-  Its history and profile are kept. Editing one a project shares saves your
-  own version in your local file.
-- **Remove**, inside **Edit**, takes it out of the file. Conversations it
-  started stay. One a project shares can be paused but not removed here.
-
-The command palette (⌘K) has **Run automation** for each one, and
-**Automations**.
-
-## When Capsule is closed
-
-Capsule has to be open for an automation to run. A run that was due while
-Capsule was closed, or while your computer was asleep, is not replayed
-later. Settings shows **Missed while closed** with how many runs were
-missed, counting up to 1,000. **Run now** runs it once; **Dismiss** lets them go.
-
-Only one run of an automation happens at a time. If a run is still going
-when the next one comes round, that one is skipped, and Settings says so.
-
-## Results
-
-Each run's conversation is titled with the automation's name and the time, and
-carries an **Automation** mark in the sidebar. Once the run finishes it shows
-as unread until you open it, like any conversation.
-
-From a paired phone or browser you can read the automations list and the
-threads they started. Changing, pausing and **Run now** stay on the desktop.
+| Key | Value |
+| --- | --- |
+| `id` | Lowercase letters, digits and dashes |
+| `schedule` | `FREQ` is `MINUTELY`, `HOURLY`, `DAILY`, `WEEKLY` or `MONTHLY`, with `INTERVAL`, `BYDAY`, `BYHOUR`, `BYMINUTE`, `BYMONTHDAY` and `UNTIL`. Times are local. The shortest interval is five minutes. |
+| `prompt` or `command` | Exactly one. A [command](./commands.md) is named without the slash. |
+| `profile` | A [profile](./profiles.md) to start from |
+| `workspace` | `"worktree"` for a separate worktree in a Git project |
+| `enabled` | `false` pauses it |

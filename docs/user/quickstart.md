@@ -1,37 +1,36 @@
 # Quickstart
 
-Make your first change with a coding agent and review it in Capsule. You’ll need an agent account and a project folder you can edit.
+Make your first change with a coding agent and review it. You need an account with an agent's provider and a project folder you can edit.
 
 ## Install Capsule
 
-[Download Capsule](https://cpcl.dev/#download) for an Apple Silicon Mac or try the [Windows preview](windows.md). On Mac, open the disk image and drag Capsule to Applications. Capsule is free. Your agent provider handles sign-in and usage charges.
+[Download Capsule](https://cpcl.dev/#download) for an Apple Silicon Mac, or try the [Windows preview](windows.md). On a Mac, open the disk image and drag Capsule to Applications. Capsule is free. Your agent's provider handles its own sign-in and charges.
 
 ## Choose an agent and folder
 
-In setup, select **Agent** and sign in to an installed agent. If it needs an adapter, follow the [agent setup guide](providers.md#installing-and-signing-in).
-
-Under **Folder**, open a local Git repository or clone one. Choose **Start a conversation**. Use **Local** to work in the current checkout, or **Worktree** to try changes on a separate branch.
+1. Under **Agent**, choose **Install** if your agent is missing, or **Sign in**. See [installing and signing in](providers.md#installing-and-signing-in) if it is not ready.
+2. Under **Folder**, open a folder on your computer or clone a repository. Use one you don't mind changing.
+3. Choose **Start a conversation**.
 
 ## Send a small task
 
-Check the agent and permission mode in the composer. In a project with a README, try this prompt.
+Check the row under the message box. It shows where the agent works and, at the end, its permissions: **Ask**, **Auto** or **Full**. **Ask** is the most careful.
+
+Paste this into the message box:
 
 ```text
 Read the README and suggest one improvement to the setup instructions.
 Show me the proposed change before editing anything.
 ```
 
-If the suggestion looks good, ask the agent to apply it. When an approval appears, check the file or command and the folder it affects. Choose **Allow once** or **Deny**.
+If you like the suggestion, ask the agent to apply it. When it asks for approval, read the file or command, then choose **Approve once** or **Deny**.
 
-## Review and verify
+## Review and commit
 
-Open **Review** in the title bar to see the diff. Check the instructions against your project. Keep the change or reject it. For code changes, [run a check](verification.md) before you commit.
+Open **Details** in the title bar and choose **Changes**. **Review** opens with the diff. Keep or reject each change, then write a message and commit there. For code changes, [run a check](verification.md) first.
 
-To try another approach, [compare or restore a checkpoint](checkpoints.md). To follow work away from your desk, [pair a browser](reading-from-another-device.md).
+## Next
 
-## Try the examples
-
-You can explore a [sample project](https://cpcl.dev/) without installing Capsule.
-In **Board**, mark the checkout fix done to start the two tasks that depend on it. **Reset example** returns both tasks to the queue.
-In **iOS**, choose **Allow once** and then **View diff** to review the checkout fix.
-In the cart example, choose **Keep changes** to try a solution and **Undo** to compare it with the other one. These examples run in your browser and leave your files untouched.
+- [Your first conversation](getting-started.md) covers setup choices, the terminal and the sidebar.
+- [Restore a turn](checkpoints.md) if you want the files back as they were.
+- [Pair a phone](mobile-app.md) to follow work away from your desk.

@@ -1,45 +1,22 @@
 # Windows preview
 
-The initial Windows build targets **Windows 10 and Windows 11, x64**. Download
-the `.exe` installer from the Capsule release page and choose an installation
-folder. It installs for your account, adds Start menu and desktop shortcuts,
-and can be removed through Windows Settings. Uninstalling retains your local
-conversations and settings.
+Capsule runs on **Windows 10 and Windows 11, x64**. Windows on ARM and agents inside WSL are not supported.
 
-## Unsigned release
+## Install
 
-This preview has no publisher-signing certificate. Windows may show an
-unknown-publisher or SmartScreen warning. Check the repository, version and
-release notes before deciding whether to run it. Published SHA-256 checksums
-can detect a corrupted download; they do not authenticate a publisher. Do not
-disable Windows security protections to install Capsule.
+Download the `.exe` installer from the [release page](https://github.com/realbakari/Capsule-App/releases/latest) and run it. It installs for your account only. Remove it in Windows Settings. Your conversations and settings stay after you uninstall.
+
+**The installer is unsigned**, so Windows may warn about an unknown publisher or show SmartScreen. Check that the file came from Capsule's own release page before you run it. The published SHA-256 checksum detects a damaged download, but does not prove who made it. Do not turn off Windows security protections to install Capsule.
 
 ## Agents and terminals
 
-Install and sign in to a Windows-compatible coding CLI separately. Capsule
-detects native executables and command launchers on your PATH, preferring the
-Windows launcher when npm installs a Unix shim alongside it. Restart Capsule
-after changing PATH. The agent still owns its coding loop and credentials;
-Capsule does not install it, supply a subscription, or make a macOS-only CLI
-Windows-compatible.
+- Capsule finds agents on your PATH. Restart Capsule after you change PATH. See [Providers and credentials](providers.md).
+- The agent must have a Windows version. Not every signed-in agent has been tested on Windows.
+- Project actions and the terminal use PowerShell. An action written for zsh or Bash may need a Windows version.
+- Keyboard shortcuts use `Ctrl` where these guides show `⌘`.
 
-Direct ACP sessions use native Windows processes. WSL-hosted agents, Windows
-ARM and remote-controlled browser hosts are not included in this preview.
-The Gateway route still requires a configured Gateway and its prerequisites.
-Protocol fixtures and the local mock conversation flow are checked on Windows;
-every signed-in provider has not been verified there.
+## Close and update
 
-Project actions and the built-in terminal use PowerShell. Existing actions
-written in zsh or Bash may need a Windows-specific command. File paths with
-spaces are supported; changing shell syntax automatically would be unsafe.
-Folder and attachment labels show their names, not the full Windows path.
-File mentions inside the selected project use project-relative paths.
+If an agent is working, a device can connect or an automation is due, closing the window hides it. Click Capsule's icon in the taskbar to bring it back, or choose **Quit** there to stop everything. Otherwise, closing the window quits Capsule.
 
-Closing the window while an agent is working, a device can connect or an
-automation is due hides it instead of ending them, and Capsule says so once.
-Click its icon in the taskbar to bring the window back, or choose **Quit** there
-to stop everything. With nothing going on, closing the window ends Capsule.
-
-Compatible Windows updates use the Windows release feed and ask before
-restarting. This initial unsigned release does not establish publisher identity
-for later updates. The signed macOS feed remains separate. See [Updating](updating.md).
+Updates ask before they restart. They are unsigned too. See [Updating Capsule](updating.md).
