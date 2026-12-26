@@ -55,9 +55,11 @@ function Updates() {
     <article className="site-release">
       <aside><span className="site-release-version">{RELEASE}</span><time dateTime={RELEASE_DATE}>December 26, 2026</time></aside>
       <div>
-        <h2>A terminal view that fills the window</h2>
+        <h2>The terminal starts with the agent you chose</h2>
         <ul>
-          <li>The <code>capsule</code> command uses your whole terminal window and follows its size.</li>
+          <li>The <code>capsule</code> command starts new conversations with your project’s default agent, and names the one it uses if that agent is not ready.</li>
+          <li><code>/model</code> says when there are no models because an agent is not signed in.</li>
+          <li>New in 0.20.1: the terminal view uses your whole window and follows its size.</li>
           <li>Open a recent conversation from the first page.</li>
           <li>See the agent’s tasks and changed files beside the conversation in a wide window.</li>
           <li>Requests that a Codex subagent makes as a turn starts are shown, not refused.</li>
