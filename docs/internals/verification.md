@@ -13,6 +13,12 @@ Run commands from the repository root. Use the smallest check that reproduces th
 
 The native commands require macOS, Xcode and a booted test iPhone. If several are running, set `CAPSULE_SIMULATOR_ID` to its UDID. The UI test launches and terminates Capsule on that device. Avoid interrupting a live test. Restore the requested view afterwards.
 
+The interface checks run as four Electron windows side by side. Each runs the opening checks, which set up what the rest share, then its own part. To find a wait that is too short, slow the page down and run them again:
+
+```bash
+CAPSULE_TEST_SLOWDOWN=6 pnpm test scripts/renderer-regressions.test.mjs
+```
+
 The desktop smoke test uses an isolated profile and checks a painted reload. The browser test pairs over loopback, sends a mock turn, reads a host-inserted artifact fixture and verifies refusal of administrative calls. Neither proves live provider behavior. For an authorized device test, follow the [pairing workflow](../../.agents/skills/capsule-ios/SKILL.md). Report which route, provider, permission decision and filesystem effect were observed.
 
 ## Verification state

@@ -2,15 +2,9 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { MessageAttachment, ResolvedContext } from "@capsule/shared";
 import { Composer } from "../features/conversation/Composer";
+import { until } from "./control-harness";
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function until(check: () => unknown, label: string) {
-  const deadline = Date.now() + 3000;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error(`Composer context regression did not settle: ${label}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
 const field = () => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
 const options = () => Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).map((item) => item.querySelector(".suggest-name")?.textContent ?? "");
 
@@ -77,7 +71,7 @@ export async function runComposerContextRegressions(host: HTMLElement, base: Rec
     await until(() => !document.querySelector('[aria-label="Preview web page: Example"]'), "chip removed");
     assert(late.length > 0, "Removing a chip no longer waits for a frame, so this check proves nothing");
     late[0]!(performance.now());
-    assert(document.activeElement === field(), "Removing the last chip did not go back to the message");
+    await until(() => document.activeElement === field(), "Removing the last chip did not go back to the message");
 
     field().focus();
     type("@di");

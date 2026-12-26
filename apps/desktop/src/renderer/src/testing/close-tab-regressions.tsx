@@ -2,7 +2,7 @@ import { useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { PersistentTerminals } from "../features/terminal/TerminalDock";
 import { useCloseTab } from "../features/triage/useCloseTab";
-import { useModalFocus } from "../lib/modal-focus";
+import { topModal, useModalFocus } from "../lib/modal-focus";
 import type { ConfirmState } from "../lib/workspace";
 import { assert, settle, until } from "./control-harness";
 
@@ -50,11 +50,11 @@ export async function runCloseTabRegressions(host: HTMLElement) {
     assert(!closeTab(), "⌘W in a terminal closed the window");
     await until(() => asked, "⌘W ended a busy shell without asking");
     assert(stopped.length === 0 && tabs() === 2, "The shell stopped before the answer");
-    root.render(<Fixture question />); await settle();
+    root.render(<Fixture question />); await until(topModal, "the question did not open");
     assert(!closeTab(), "⌘W while a question waited closed the window");
     assert(stopped.length === 0 && panel.length === 0, "⌘W reached past an open question");
     asked = undefined;
-    root.render(<Fixture />); await settle();
+    root.render(<Fixture />); await until(() => !topModal(), "the question did not close");
 
     idle.add("shell-1").add("shell-2");
     host.querySelectorAll<HTMLButtonElement>(".terminal-tab > button:first-child")[1]!.click();

@@ -1,6 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { appearanceCssVars, DEFAULT_DARK_PALETTE, DEFAULT_LIGHT_PALETTE } from "@capsule/shared";
 import { MarkdownBody } from "../features/conversation/MarkdownBody";
+import { until } from "./control-harness";
 
 export const MARKDOWN_PREVIEW = '# A readable reply\n\nReview **changes**, *details*, and `src/main.ts` without leaving the conversation.\n\n## Next steps\n\n1. Check the implementation\n   - Keep nested items aligned\n   - Preserve `<!-- examples -->`\n2. Run the tests\n\n- [x] Parsing verified\n- [ ] Ready for review\n\n```ts\n// Keep the original text and its meaning\nexport function greet(name: string) {\n  const attempts = 3;\n  return `Hello, ${name}`;\n}\n```\n\n```css\n#app { color: #b0b0aa; display: grid; }\n```\n\n> [!NOTE]\n> Code examples stay readable in quotes.\n>\n> ```html\n> <div>Example</div>\n> ```\n\n| Check | Result |\n| :--- | ---: |\n| Parser | **Passed** |\n| Theme | Readable |\n- Text after the table: alpha | beta | gamma\n\n[Documentation](https://example.test/a(b) "Documentation")';
 
@@ -8,13 +9,6 @@ function assert(value: unknown, message: string): asserts value {
   if (!value) throw new Error(message);
 }
 
-async function until(check: () => unknown) {
-  const deadline = Date.now() + 3000;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error(`Markdown did not settle: ${check.toString()}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
 
 function luminance(color: string): number {
   const channels = color.match(/[\d.]+/g)?.slice(0, 3).map(Number);

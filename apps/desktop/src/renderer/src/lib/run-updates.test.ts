@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ChatMessage, Run, RunEvent } from "@capsule/shared";
+import { LIVE_EVENT_LIMIT, type ChatMessage, type Run, type RunEvent } from "@capsule/shared";
 import { batchRunFrames, mergeMessagePage, mergeRunEvents, mergeRuns } from "./run-updates";
 
 const run = { id: "r", sessionId: "s", projectId: "p", agentId: "a", prompt: "work", status: "running", createdAt: "01", updatedAt: "01" } as Run;
@@ -35,6 +35,17 @@ describe("incremental run updates", () => {
     expect(mergeRuns([run], [completed, { ...run, id: "new", createdAt: "03" }])).toEqual([{ ...run, id: "new", createdAt: "03" }, completed]);
     expect(mergeRuns([completed], [run])).toEqual([completed]);
   });
+  it("still says earlier activity is left out when the first event shown arrives again", () => {
+    const stream = Array.from({ length: LIVE_EVENT_LIMIT + 1 }, (_, index) => ({ ...event(`e${index}`), timestamp: new Date(index).toISOString() }));
+    const shown = mergeRunEvents([], stream, "r");
+    expect(shown[0]).toMatchObject({ id: "e1", data: { earlierEvents: true } });
+    const again = mergeRunEvents(shown, [stream[1]!], "r");
+    expect(again).toHaveLength(LIVE_EVENT_LIMIT);
+    expect(again[0]).toMatchObject({ id: "e1", data: { earlierEvents: true } });
+    // What another run left out says nothing about this one.
+    expect(mergeRunEvents(shown.map((item) => ({ ...item, runId: "other" })), [event("a")], "r")[0]?.data?.earlierEvents).toBeUndefined();
+  });
+
   it("keeps older messages and racing replies while replacing optimistic duplicates", () => {
     const message = (id: string, content = id) => ({ id, content, sessionId: "s", role: "user", createdAt: id } as ChatMessage);
     expect(mergeMessagePage([message("old"), message("local-1", "hello"), message("racing")], [message("saved", "hello")]).map((item) => item.id)).toEqual(["old", "racing", "saved"]);

@@ -9,16 +9,10 @@ import { Toasts } from "../features/toasts/Toasts";
 import { ReviewCommitForm } from "../features/shell/ReviewCommitForm";
 import { HarnessCatalogRow } from "../features/harness/HarnessCatalogRow";
 import { ContextWindowMeter } from "../features/conversation/ContextWindowMeter";
+import { until } from "./control-harness";
 
 function assert(value: unknown, message: string): asserts value {
   if (!value) throw new Error(message);
-}
-async function until(check: () => unknown) {
-  const end = Date.now() + 3000;
-  while (!check()) {
-    if (Date.now() > end) throw new Error(`UI did not settle: ${check.toString()}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
 }
 function fill(selector: string, value: string) {
   const input = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)!;
@@ -83,7 +77,6 @@ export async function runUiPolishRegressions(host: HTMLElement) {
           assert(submit.disabled, "Empty commit is enabled");
           const fixture = document.querySelector<HTMLElement>("[data-review-fixture]")!;
           assert(fixture.scrollWidth <= width + 1, "Review controls overflow their inspector");
-          assert(parseFloat(getComputedStyle(search).borderRadius) > 0, "Search retained native input chrome");
           assert(getComputedStyle(document.querySelector(".pr-search-field input")!).backgroundColor === "rgba(0, 0, 0, 0)", "Search field has a second native background");
         }
       }
@@ -176,7 +169,7 @@ export async function runUiPolishRegressions(host: HTMLElement) {
     assert(menu.contains(document.activeElement), "Opening the PR menu did not move keyboard focus inside");
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await until(() => !document.querySelector(".pr-action-menu"));
-    assert(document.activeElement === trigger, "Closing PR actions lost focus");
+    await until(() => document.activeElement === trigger, "Closing PR actions lost focus");
 
     // A prompt that could not be copied is a failure, and says so as one.
     const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");

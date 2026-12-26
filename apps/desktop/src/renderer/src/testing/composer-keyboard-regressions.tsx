@@ -2,15 +2,9 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { ChatMessage } from "@capsule/shared";
 import { Composer } from "../features/conversation/Composer";
+import { until } from "./control-harness";
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function until(check: () => unknown, label: string) {
-  const deadline = Date.now() + 3000;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error(`Composer keyboard regression did not settle: ${label}\n${document.body.textContent}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
 const pause = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
 const field = () => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
 const options = () => Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).map((item) => item.querySelector(".suggest-name")?.textContent ?? "");
@@ -142,11 +136,11 @@ export async function runComposerKeyboardRegressions(host: HTMLElement, base: Re
     document.body.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
     assert(document.activeElement !== field(), "Space, which pages the transcript, focused the message");
     document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "h", bubbles: true, cancelable: true }));
-    assert(document.activeElement === field(), "Typing with nothing focused did not reach the message");
+    await until(() => document.activeElement === field(), "Typing with nothing focused did not reach the message");
     const other = document.body.appendChild(document.createElement("input"));
     other.focus();
     other.dispatchEvent(new KeyboardEvent("keydown", { key: "h", bubbles: true, cancelable: true }));
-    assert(document.activeElement === other, "Typing in another field was taken by the message");
+    await until(() => document.activeElement === other, "Typing in another field was taken by the message");
     other.remove();
 
     // A finished turn suggests what follows. Tab takes it unsent, and Escape leaves the field as it was.

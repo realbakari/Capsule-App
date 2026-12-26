@@ -2,18 +2,12 @@ import { createRoot } from "react-dom/client";
 import type { GitStatus } from "@capsule/shared";
 import { NewPullRequest } from "../features/git-writing/NewPullRequest";
 import { ReviewCommitForm } from "../features/shell/ReviewCommitForm";
+import { until } from "./control-harness";
 
 function assert(value: unknown, message: string): asserts value {
   if (!value) throw new Error(message);
 }
 
-async function until(check: () => unknown) {
-  const end = Date.now() + 3000;
-  while (!check()) {
-    if (Date.now() > end) throw new Error(`UI did not settle: ${check.toString()}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
 
 function typeInto(field: HTMLInputElement | HTMLTextAreaElement, value: string) {
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, value);
@@ -124,6 +118,8 @@ export async function runGitWritingRegressions(host: HTMLElement) {
     const title = () => dialog().querySelector<HTMLInputElement>('input[type="text"]')!;
     const body = () => dialog().querySelector<HTMLTextAreaElement>("textarea")!;
     const action = (text: string) => Array.from(dialog().querySelectorAll<HTMLButtonElement>("button")).find((item) => item.textContent === text)!;
+    /** A button still switched off swallows the click, so wait until it can take one. */
+    const press = async (text: string) => { await until(() => action(text) && !action(text).disabled); action(text).click(); };
     const show = async (more: object = {}) => {
       root = createRoot(host);
       holder.testWorkspace = workspace(more);
@@ -146,7 +142,7 @@ export async function runGitWritingRegressions(host: HTMLElement) {
     assert(body().value === "- Test limit", `The description still lists the other base's commits: ${body().value}`);
     await into("main");
     await until(() => dialog().textContent?.includes("into main, 2\u00a0commits") && body().value === "- Add limit\n- Test limit");
-    action("Write with Claude Code").click();
+    await press("Write with Claude Code");
     await until(() => body().readOnly);
     assert(JSON.stringify(named("write").at(-1)?.[2]).includes('"base":"main"'), "The writer is not told which branch it merges into");
     assert(action("Open pull request").disabled, "It can be opened while it is being written");
@@ -162,14 +158,14 @@ export async function runGitWritingRegressions(host: HTMLElement) {
 
     // Refused: the reason shows, the words stay, and they are still there when the form opens again.
     opens = false;
-    action("Open pull request").click();
+    await press("Open pull request");
     await until(() => dialog().querySelector('[role="alert"]')?.textContent === "GitHub refused it.");
     assert(body().value === "My words", "A refusal lost the description");
     root.unmount();
     await show();
     await until(() => title().value === "Limit requests" && body().value === "My words");
     opens = true;
-    action("Open pull request").click();
+    await press("Open pull request");
     await until(() => named("form").length === 1);
     assert(JSON.stringify(named("open").at(-1)) === JSON.stringify(["open", { title: "Limit requests", body: "My words", draft: true, exact: true, base: "main" }]), `Opened ${JSON.stringify(named("open").at(-1))}`);
     assert(!named("branch").length, "A branch was made for work already on its own");
@@ -180,7 +176,7 @@ export async function runGitWritingRegressions(host: HTMLElement) {
     await show({ git: { ...git, branch: "main", dirty: false, changed: 0, files: [] } });
     await until(() => title().value === "Rate limit");
     assert(dialog().textContent?.includes("capsule/rate-limit into main") && dialog().textContent?.includes("main is the default branch, so this gets a new branch of its own."), `The move goes unsaid: ${dialog().textContent}`);
-    action("Open pull request").click();
+    await press("Open pull request");
     await until(() => named("form").length);
     assert(calls.map(([name]) => name).join() === "branch,open,form", `It ran ${calls.map(([name]) => name).join()}`);
     root.unmount();

@@ -3,15 +3,9 @@ import type { BackgroundBrowserCommand, BackgroundBrowserView, HarnessLiveStatus
 import { CapabilityDetails } from "../features/harness/CapabilityDetails";
 import { AgentConfiguration } from "../features/harness/AgentConfiguration";
 import { BackgroundBrowser } from "../features/shell/BackgroundBrowser";
+import { until } from "./control-harness";
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function until(check: () => unknown) {
-  const deadline = Date.now() + 4000;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error(`Runtime UI regression timed out: ${document.body.textContent}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
 const button = (label: string) => Array.from(document.querySelectorAll("button")).find((item) => item.textContent === label)!;
 
 export async function runRuntimeExtensionRegressions(host: HTMLElement) {

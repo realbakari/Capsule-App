@@ -372,7 +372,7 @@ export async function runSettingsRegressions(host: HTMLElement) {
     const dialog = await until(() => document.querySelector<HTMLElement>(".skill-inspect-modal"), "The skill did not open");
     for (let step = 0; step < 14; step += 1) { await press("Tab"); assert(dialog.contains(document.activeElement), `Tab ${step + 1} left the dialog`); }
     dialog.querySelector<HTMLButtonElement>(".skill-inspect-close")!.click(); await settle();
-    assert(document.activeElement === row, "Closing did not return focus");
+    await until(() => document.activeElement === row, "Closing did not return focus");
   });
 
   await check("importing a theme from the palette chooses it", async () => {
@@ -411,7 +411,7 @@ export async function runSettingsRegressions(host: HTMLElement) {
     assert(radios.filter((node) => node.tabIndex === 0).length === 1, "The backdrop choices are more than one Tab stop");
     assert(scope.querySelector(".backdrop-tiles")!.textContent?.includes("Beach.png") && !radios.some((node) => node.textContent?.includes("Beach.png")), "Your own picture is a choice that does nothing");
     radios[0]!.focus(); radios[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); await settle();
-    assert(document.activeElement === radios[1] && writes.length === 2, "Arrow keys did not move between backdrops, or chose one");
+    await until(() => document.activeElement === radios[1] && writes.length === 2, "Arrow keys did not move between backdrops, or chose one");
   });
 
   await check("automation times match the scheduler", async (scope, render) => {
@@ -502,17 +502,20 @@ export async function runSettingsRegressions(host: HTMLElement) {
 
   await check("the process monitor rests while hidden and is brief", async (scope, render) => {
     let reads = 0; let hidden = false;
+    // It samples every two seconds; a tenth of that shows the same rest.
+    const every = window.setInterval;
+    window.setInterval = ((run: TimerHandler, ms?: number) => every(run, ms === 2000 ? 100 : ms)) as typeof window.setInterval;
     Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
     try {
       await render(<ProcessMonitor />, {}, { processMetrics: async () => { reads += 1; return { sampledAt: Date.now(), app: [], agents: [], inaccessibleCount: 0 }; }, processHistory: async () => [], hostState: async () => ({ onBattery: false, thermalState: "nominal", idleState: "active", idleSeconds: 0 }) });
       await until(() => scope.querySelector(".usage-totals"), "No sample");
       assert(!scope.textContent?.includes("Session") && !scope.textContent?.includes("Sampled"), "Session or Sampled still shows");
       hidden = true; document.dispatchEvent(new Event("visibilitychange"));
-      const before = reads; await pause(2200);
+      const before = reads; await pause(350);
       assert(reads === before, "It kept reading while hidden");
       hidden = false; document.dispatchEvent(new Event("visibilitychange"));
       await until(() => reads > before, "It did not resume");
-    } finally { delete (document as { hidden?: boolean }).hidden; }
+    } finally { window.setInterval = every; delete (document as { hidden?: boolean }).hidden; }
   });
 
   await check("skill tabs take arrow keys and an install is a toast", async (scope, render) => {
@@ -527,7 +530,7 @@ export async function runSettingsRegressions(host: HTMLElement) {
     const all = () => Array.from(tabs.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
     all()[0]!.focus();
     all()[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); await settle();
-    assert(document.activeElement === all()[1] && all()[1]!.getAttribute("aria-selected") === "true" && all()[0]!.tabIndex === -1, "An arrow key did not move between tabs");
+    await until(() => document.activeElement === all()[1] && all()[1]!.getAttribute("aria-selected") === "true" && all()[0]!.tabIndex === -1, "An arrow key did not move between tabs");
     const remove = Array.from(document.querySelectorAll<HTMLButtonElement>(".skill-inspect-modal button")).find((node) => /Uninstall/.test(node.textContent ?? ""));
     remove!.click(); await settle(); confirm?.onConfirm();
     await until(() => toasts.some((toast) => toast.title.includes("Tidy")), "Removing a skill showed no toast");

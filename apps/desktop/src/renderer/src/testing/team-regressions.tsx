@@ -7,15 +7,9 @@ import { PlanHandoff } from "../features/conversation/PlanHandoff";
 import { SecondOpinionRow } from "../features/review/SecondOpinionRow";
 import { TeamPane } from "../features/teams/TeamPane";
 import { TeamsProvider } from "../features/teams/Teams";
+import { until } from "./control-harness";
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function until(check: () => unknown) {
-  const deadline = Date.now() + 4000;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error(`Timed out: ${check.toString()}\n${document.body.textContent}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
 function fill(field: HTMLInputElement | HTMLTextAreaElement, value: string) {
   const type = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement;
   Object.getOwnPropertyDescriptor(type.prototype, "value")!.set!.call(field, value);

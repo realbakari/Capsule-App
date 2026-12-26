@@ -2,17 +2,13 @@ import { createRoot } from "react-dom/client";
 import { ChannelsView } from "../features/channels/ChannelsView";
 import { ChannelAvatar, ChannelFeed } from "../features/channels/ChannelMessages";
 import type { ChannelHarnessInput, ChannelHarnessJob, ChannelPost, ChannelRouteInput, ChannelUpdate, RelayConnectionInput, SavedChannelRoute, SharedChannel } from "@capsule/shared";
+import { settle, until } from "./control-harness";
 
 const first = "11111111-2222-3333-4444-555555555555";
 const second = "22222222-2222-3333-4444-555555555555";
 const human = "a".repeat(64), agent = "b".repeat(64), parent = "c".repeat(64);
 const profileImage = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9WQAAAAASUVORK5CYII=";
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function settle() { await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))); }
-async function until(check: () => unknown) {
-  const until = Date.now() + 3000;
-  while (!check()) { if (Date.now() > until) throw new Error(`Channel UI did not settle: ${check}`); await settle(); }
-}
 function fill(element: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string) {
   const prototype = element instanceof HTMLInputElement ? HTMLInputElement.prototype : element instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLTextAreaElement.prototype;
   Object.getOwnPropertyDescriptor(prototype, "value")!.set!.call(element, value);
@@ -86,11 +82,11 @@ export async function runChannelRegressions(host: HTMLElement) {
   const test = fixture();
   window.testWorkspace = { ...previous, ...harnessWorkspace, api: test.api };
   try {
-    let rejectStatus: (error: Error) => void = () => {};
+    let rejectStatus: ((error: Error) => void) | undefined;
     window.testWorkspace = { ...previous, ...harnessWorkspace, api: { ...test.api, relayStatus: () => new Promise((_, reject) => { rejectStatus = reject; }) } };
     root.render(<div style={{ height: "100vh", display: "flex" }}><ChannelsView /></div>);
-    await until(() => host.querySelector(".channels-connection-state [role=status]"));
-    rejectStatus(new Error("Connection unavailable"));
+    await until(() => host.querySelector(".channels-connection-state [role=status]") && rejectStatus);
+    rejectStatus!(new Error("Connection unavailable"));
     await until(() => host.querySelector(".channels-connection-state [role=alert]"));
     assert(!host.textContent?.includes("Checking connection"), "Failed connection still announced loading");
     window.testWorkspace = { ...previous, ...harnessWorkspace, api: test.api };
@@ -120,7 +116,7 @@ export async function runChannelRegressions(host: HTMLElement) {
     await until(() => harnessDialog.textContent?.includes("Reply shared"));
     assert(test.shares[0] === "Reviewed safe reply", "Sharing ignored the reviewed reply");
     document.querySelector<HTMLButtonElement>('[aria-label="Close channel run"]')!.click(); await settle();
-    assert(document.activeElement === harnessAction, "Harness dialog did not restore focus");
+    await until(() => document.activeElement === harnessAction, "Harness dialog did not restore focus");
     await until(() => host.querySelector(".channel-job-status")?.textContent?.includes("Reply shared"));
     host.querySelector<HTMLButtonElement>(".channel-job-status")!.click(); await until(() => document.querySelector(".channel-harness-dialog")?.textContent?.includes("Reply shared"));
     assert(Number(test.runs.length) === 1, "Reopening a run started another agent");
@@ -226,7 +222,7 @@ export async function runChannelRegressions(host: HTMLElement) {
     fill(browser.querySelector<HTMLInputElement>('[aria-label="Find channels"]')!, "Interface reviews"); await settle();
     assert(browser.querySelectorAll(".channel-browser-results button").length === 1, "Browser did not search descriptions");
     browser.dispatchEvent(new Event("cancel", { cancelable: true })); await settle();
-    assert(document.activeElement === browse, "Channel browser failed to restore focus");
+    await until(() => document.activeElement === browse, "Channel browser failed to restore focus");
 
     host.querySelector<HTMLButtonElement>('[aria-label="Reactions"]')!.click();
     await until(() => host.querySelector<HTMLButtonElement>('[aria-label="Add 👍 reaction"]')?.disabled === false);

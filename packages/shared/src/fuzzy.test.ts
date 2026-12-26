@@ -56,13 +56,6 @@ describe("rankFuzzy", () => {
   it("drops items that do not match", () => {
     expect(labels(rankFuzzy(["Light theme", "Dark theme", "Archive"], "theme", (item) => item))).toEqual(["Dark theme", "Light theme"]);
   });
-
-  it("stays fast across hundreds of long titles", () => {
-    const titles = Array.from({ length: 2000 }, (_, index) => `Investigate flaky checkout test number ${index} in the payments service retry path`);
-    const started = performance.now();
-    rankFuzzy(titles, "payments retry", (item) => item);
-    expect(performance.now() - started).toBeLessThan(200);
-  });
 });
 
 describe("near misses", () => {

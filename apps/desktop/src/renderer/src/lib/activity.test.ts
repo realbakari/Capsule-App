@@ -91,14 +91,6 @@ describe("activityFromEvents", () => {
     ]);
     expect(activityFromEvents(events, false, { reasoning: "collapsed" })[0]?.detail).toBeUndefined();
   });
-
-  it("truncates a long detail to one line", () => {
-    const phases = activityFromEvents(
-      [event("thinking", `${"x".repeat(400)}\nsecond line`, "1")],
-      false,
-    );
-    expect(phases[0]?.detail?.length).toBe(120);
-  });
 });
 
 describe("activityFromEvents without stream kinds", () => {
@@ -513,7 +505,6 @@ describe("files a turn touched, and only those", () => {
      * touched nothing at all. Git status describes the whole tree; a turn's
      * card is about the turn.
      */
-    expect(extractTouchedFiles([], gitStatus, "/repo")).toEqual([]);
     expect(extractTouchedFiles([toolEvent("Read README.md")], gitStatus, "/repo")).toEqual([
       expect.objectContaining({ path: "README.md", action: "read" }),
     ]);

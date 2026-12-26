@@ -13,8 +13,13 @@ export function mergeRuns(snapshot: Run[], live: Run[]): Run[] {
 
 export function mergeRunEvents(snapshot: RunEvent[], live: RunEvent[], runId: string): RunEvent[] {
   const merged = new Map<string, RunEvent>();
-  for (const event of [...snapshot, ...live]) if (event.runId === runId) merged.set(event.id, event);
-  return boundRunEvents([...merged.values()].map(compactRunEvent).sort((a, b) => a.timestamp.localeCompare(b.timestamp)));
+  // The mark sits on the first event shown, and an unmarked copy of that event may replace it here.
+  let earlier = false;
+  for (const event of [...snapshot, ...live]) if (event.runId === runId) {
+    merged.set(event.id, event);
+    earlier ||= Boolean(event.data?.earlierEvents);
+  }
+  return boundRunEvents([...merged.values()].map(compactRunEvent).sort((a, b) => a.timestamp.localeCompare(b.timestamp)), earlier);
 }
 
 /** A newest-page refresh must not discard older pages or frames received during the read. */

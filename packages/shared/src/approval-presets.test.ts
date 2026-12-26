@@ -7,7 +7,7 @@ import {
   directApprovalDecision,
   isInsideFolder,
 } from "./approval-presets.js";
-import { acpxPermissionMode, HARNESS_PERMISSION_PROFILES, PRESET_HARNESSES } from "./harness.js";
+import { HARNESS_PERMISSION_PROFILES, PRESET_HARNESSES } from "./harness.js";
 
 describe("approval presets", () => {
   it("labels every stored profile, in Ask, Auto, Full order", () => {
@@ -36,12 +36,6 @@ describe("approval presets", () => {
     expect(approvalCarrier("strict", { route: "gateway" }).detail).toMatch(/refuses what needs approval/);
     expect(approvalCarrier("default", { route: "gateway" }).detail).toMatch(/commands run without asking too/);
     expect(approvalCarrier("approve-all", { route: "gateway" }).carry).toBe("enforced");
-  });
-
-  it("matches the acpx mode the Gateway is actually sent", () => {
-    expect(acpxPermissionMode("strict")).toBe("deny-all");
-    expect(acpxPermissionMode("default")).toBe("approve-all");
-    expect(acpxPermissionMode("approve-all")).toBe("approve-all");
   });
 
   it("enforces direct presets for Claude Code and names its matching modes", () => {

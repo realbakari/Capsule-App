@@ -7,13 +7,9 @@ import { Troubleshooting } from "../features/settings/Troubleshooting";
 import { VoiceSettings } from "../features/settings/VoiceSettings";
 import { HostedApp, HostedInFrame } from "../features/hosted/HostedApp";
 import { forgetHostedSession, readHostedSession } from "../features/hosted/hosted-link";
+import { settle, until } from "./control-harness";
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function until<T>(read: () => T | null | undefined, message: string): Promise<T> {
-  for (let tries = 0; tries < 200; tries += 1) { const value = read(); if (value) return value; await settle(); }
-  throw new Error(message);
-}
-async function settle() { await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))); }
 
 export async function runWebAccessRegressions(host: HTMLElement) {
   const previous = window.testWorkspace;
