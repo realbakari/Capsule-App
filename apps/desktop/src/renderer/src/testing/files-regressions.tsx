@@ -2,6 +2,7 @@ import { createRoot } from "react-dom/client";
 import type { FileEntry } from "@capsule/shared";
 import { Inspector } from "../features/shell/Inspector";
 import { FILES_FIND_EVENT } from "../lib/browser-find";
+import { fileReference } from "../lib/terminal-links";
 import { assert, fill, until } from "./control-harness";
 
 function click(selector: string) {
@@ -148,7 +149,7 @@ async function runLineRevealRegressions(host: HTMLElement, fixture: Record<strin
 
 /** A relative link from an agent that worked in a subfolder opens the one file it can mean, and otherwise says what was looked for. */
 async function runElsewhereRegressions(host: HTMLElement, fixture: Record<string, unknown>, remount: () => ReturnType<typeof createRoot>) {
-  const real = ["web/src/app.ts", "web/src/page.ts", "site/src/page.ts", "web/other-src/app.ts"];
+  const real = ["log:12", "web/src/app.ts", "web/src/page.ts", "site/src/page.ts", "web/other-src/app.ts"];
   const read: string[] = [];
   host.style.width = "800px";
   const request = (path: string) => ({ path, projectId: "files-fixture", sessionId: "files-thread" });
@@ -171,6 +172,10 @@ async function runElsewhereRegressions(host: HTMLElement, fixture: Record<string
   const search = () => document.querySelector<HTMLInputElement>(".panel-tree-search")!.value;
 
   const ask = (path: string) => { read.length = 0; window.testWorkspace.requestedFile = request(path); root.render(<Inspector />); };
+  ask(fileReference({ kind: "file", root: "/fixture/main", path: "log:12" }));
+  await until(() => read.length > 0 && document.querySelector(".code-line"));
+  assert(read.join() === "log:12" && !document.querySelector(".code-line[data-target]"), `A file named log:12 opened ${read.join()}`);
+
   ask("src/page.ts");
   await until(() => said().includes("ENOENT: no such file. Several files here end in src/page.ts. Choose one in the file search."));
   assert(read.join() === "src/page.ts", "A link two files could mean opened one of them");

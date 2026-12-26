@@ -31,6 +31,7 @@ import { OpenInControl } from "../open-in/OpenInPicker";
 import { FileTreePane, sortTreeEntries } from "./FileTree";
 import { fileRowMention } from "./file-row-actions";
 import { useFileRowActions } from "./useFileRowActions";
+import { copyText } from "../share/copy-text";
 import { ThreadAgents } from "./ThreadAgents";
 import { SideChatPane } from "../side-chat/SideChatPane";
 import { ComparePane } from "../best-of-n/ComparePane";
@@ -1061,7 +1062,7 @@ export function Inspector() {
                       void previewFile(previewDoc.path);
                     }}
                     onRetry={() => void saverRef.current?.flush()}
-                    onCopy={() => void navigator.clipboard.writeText(preview).catch((error) => setNotice(formatUserError(error)))}
+                    onCopy={() => void copyText(preview).catch((error) => setNotice(formatUserError(error)))}
                     onOverwrite={() => {
                       revisionRef.current.value = undefined;
                       void saverRef.current?.flush();

@@ -75,6 +75,11 @@ export function resolveTerminalPath(text: string, { cwd, roots }: TerminalLinkCo
   if (!raw) return undefined;
   const line = match?.[2] ? Number(match[2]) : undefined;
   const column = match?.[3] ? Number(match[3]) : undefined;
+  const file = fileInRoots(raw, { cwd, roots });
+  return file && { ...file, ...(line ? { line } : {}), ...(column ? { column } : {}) };
+}
+
+function fileInRoots(raw: string, { cwd, roots }: TerminalLinkContext): Extract<TerminalLinkTarget, { kind: "file" }> | undefined {
   const absolute = normalizePath(raw.startsWith("/") ? raw : `${cwd}/${raw}`);
   const lower = absolute.toLowerCase();
   // The root goes back exactly as given: Files matches it against its own list.
@@ -84,7 +89,7 @@ export function resolveTerminalPath(text: string, { cwd, roots }: TerminalLinkCo
     .sort((a, b) => b.normalized.length - a.normalized.length)[0];
   if (!owner) return undefined;
   const path = absolute.slice(owner.normalized.length + 1);
-  return { kind: "file", root: owner.root, path, ...(line ? { line } : {}), ...(column ? { column } : {}) };
+  return { kind: "file", root: owner.root, path };
 }
 
 /*
@@ -168,8 +173,7 @@ export function hyperlinkTarget(address: string, context: TerminalLinkContext): 
   if (/^https?:/i.test(address)) return urlTarget(address);
   const file = osc7Folder(address);
   // The name is taken whole: a colon in it is part of the file, not a line number.
-  const found = file && resolveTerminalPath(`${file}:1`, context);
-  return found ? { kind: "file", root: found.root, path: found.path } : undefined;
+  return file ? fileInRoots(file, context) : undefined;
 }
 
 /** What hovering a link tells you, including which click does what, and its address when the text does not show it. */
@@ -177,12 +181,13 @@ export function terminalLinkHint(target: TerminalLinkTarget, modifier: string, s
   if (showAddress && target.kind !== "file") return `${target.url} · ${terminalLinkHint(target, modifier)}`;
   if (target.kind === "browser") return `Open in the Browser panel. ${modifier}-click opens your default browser.`;
   if (target.kind === "external") return `${modifier}-click to open in your default browser.`;
-  return `Open ${fileReference(target)} in Files.`;
+  return `Open ${target.line ? fileReference(target) : target.path} in Files.`;
 }
 
 /** `src/app.ts:12:3`, the form Files reads a line and column from. */
 export function fileReference(target: Extract<TerminalLinkTarget, { kind: "file" }>): string {
-  const position = target.line ? `:${target.line}${target.column ? `:${target.column}` : ""}` : "";
+  // A name that ends in `:12` would be read as a line, so line 0, which is no line, follows it.
+  const position = target.line ? `:${target.line}${target.column ? `:${target.column}` : ""}` : /:\d+$/.test(target.path) ? ":0:0" : "";
   return `${target.path}${position}`;
 }
 

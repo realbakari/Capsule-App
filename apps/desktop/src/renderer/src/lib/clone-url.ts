@@ -14,7 +14,7 @@ export function normalizeCloneUrl(input: string): string | undefined {
 
 /** The folder name a clone URL would produce. */
 export function cloneFolderName(url: string): string | undefined {
-  const trimmed = url.trim().replace(/\.git$/u, "").replace(/\/+$/u, "");
+  const trimmed = url.trim().replace(/\/+$/u, "").replace(/\.git$/u, "");
   const last = trimmed.split(/[/:]/u).pop();
   return last && /[\w.-]/u.test(last) ? last : undefined;
 }

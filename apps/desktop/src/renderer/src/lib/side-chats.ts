@@ -32,6 +32,8 @@ export class SideChats {
   private readonly states = new Map<string, SideChatState>();
   private readonly listeners = new Set<() => void>();
   private readonly reads = new Map<string, number>();
+  /** Conversations whose shown error came from reading, which the next good read takes back. */
+  private readonly unread = new Set<string>();
 
   constructor(private readonly api: CapsuleApi) {}
 
@@ -45,6 +47,7 @@ export class SideChats {
   }
 
   private set(parentId: string, patch: Partial<SideChatState>): void {
+    if ("error" in patch) this.unread.delete(parentId);
     this.states.set(parentId, { ...this.get(parentId), ...patch });
     for (const listener of this.listeners) listener();
   }
@@ -58,7 +61,8 @@ export class SideChats {
     const current = () => this.reads.get(parentId) === read;
     try {
       const side = await this.api.getSideChat(parentId);
-      if (!side) { if (current()) this.set(parentId, { side: undefined, messages: [], runs: [], events: {} }); return; }
+      const recovered = () => this.unread.has(parentId) ? { error: undefined } : {};
+      if (!side) { if (current()) this.set(parentId, { side: undefined, messages: [], runs: [], events: {}, ...recovered() }); return; }
       const [messages, history] = await Promise.all([this.api.listMessages(side.id) as Promise<ChatMessage[]>, this.api.listRunPage({ sessionId: side.id })]);
       const pages = await Promise.all(history.runs.map((run) => this.api.listRunEventPage(run.id).catch(() => ({ events: [] as RunEvent[], hasMore: false }))));
       if (!current()) return;
@@ -68,11 +72,15 @@ export class SideChats {
         side,
         messages: [...messages, ...(same ? known.messages.filter((message) => !messages.some((item) => item.id === message.id)) : [])],
         runs: mergeRuns(history.runs, same ? known.runs : []),
-        events: Object.fromEntries(history.runs.map((run, index) => [run.id,
-          mergeRunEvents(boundRunEvents(pages[index]!.events, pages[index]!.hasMore), same ? known.events[run.id] ?? [] : [], run.id)])),
+        // A turn that started during the read is not in the page, but its steps are already here.
+        events: { ...(same ? known.events : {}), ...Object.fromEntries(history.runs.map((run, index) => [run.id,
+          mergeRunEvents(boundRunEvents(pages[index]!.events, pages[index]!.hasMore), same ? known.events[run.id] ?? [] : [], run.id)])) },
+        ...recovered(),
       });
     } catch (error) {
-      if (current()) this.set(parentId, { error: formatUserError(error) });
+      if (!current()) return;
+      this.set(parentId, { error: formatUserError(error) });
+      this.unread.add(parentId);
     }
   }
 

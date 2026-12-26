@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   candidatePhase,
   candidateOrdinal,
@@ -215,11 +215,17 @@ function SameFile({ comparison }: { comparison: GroupComparison }) {
   const chosen = path && files.some(([file]) => file === path) ? path : files[0]?.[0];
   const [diffs, setDiffs] = useState<{ path: string; bySession: Record<string, DiffFile | null | string> }>();
   const touched = comparison.candidates.filter((candidate) => candidate.worktree === "present");
-  const key = JSON.stringify([chosen, touched.map((candidate) => [candidate.sessionId, candidate.diff && "files" in candidate.diff ? candidate.diff.added + candidate.diff.removed : 0])]);
 
+  /*
+   * The comparison is read again several times a second while agents work, and
+   * a new reading can hold an edit its totals do not show. Every read lands
+   * unless a newer one already has, so a busy run cannot keep the diff waiting.
+   */
+  const issued = useRef(0);
+  const landed = useRef(0);
   useEffect(() => {
-    if (!chosen) return undefined;
-    let current = true;
+    if (!chosen) return;
+    const read = ++issued.current;
     void Promise.all(touched.map(async (candidate) => {
       try {
         const scoped = await api.gitScopedDiff(comparison.group.projectId, "branch", chosen, candidate.sessionId);
@@ -227,9 +233,12 @@ function SameFile({ comparison }: { comparison: GroupComparison }) {
       } catch (error) {
         return [candidate.sessionId, formatUserError(error)] as const;
       }
-    })).then((entries) => { if (current) setDiffs({ path: chosen, bySession: Object.fromEntries(entries) }); });
-    return () => { current = false; };
-  }, [api, key]); // `key` carries the rest.
+    })).then((entries) => {
+      if (read < landed.current) return;
+      landed.current = read;
+      setDiffs({ path: chosen, bySession: Object.fromEntries(entries) });
+    });
+  }, [api, chosen, comparison]);
 
   if (!files.length) return <p className="compare-empty-inline">No candidate has changed a file yet.</p>;
   const loaded = diffs && diffs.path === chosen ? diffs.bySession : undefined;

@@ -1,3 +1,4 @@
+import { useLayoutEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { parseUnifiedDiff, type FilePreview } from "@capsule/shared";
 import { DIFF_PAGE_ROWS } from "../features/shell/DiffPager";
@@ -7,6 +8,7 @@ import { FilePreviewView } from "../features/shell/FilePreview";
 import { ReviewDiff } from "../features/review/ReviewDiff";
 import { PersistentTerminals } from "../features/terminal/TerminalDock";
 import { findInPane } from "../lib/pane-find";
+import { clearRememberedScroll, useRememberedScroll } from "../lib/remembered-scroll";
 import { stepTerminalTab } from "../lib/terminal-requests";
 import { ToastProvider } from "../lib/toasts";
 import { assert, button, fill, settle, until, workspace } from "./control-harness";
@@ -14,10 +16,46 @@ import { assert, button, fill, settle, until, workspace } from "./control-harnes
 /** Reading a long diff or an open file: its place, what a copy holds, and find. */
 export async function runReadingRegressions(host: HTMLElement) {
   await keepsThePage(host);
+  await comesBackToItsPlace(host);
   await copiesOnlyCode(host);
   await findsInReview(host);
   await findsInAFile(host);
   await stepsThroughTerminals(host);
+}
+
+/** The panel stays while its tools take turns, and what a tool shows is read again each time. */
+async function comesBackToItsPlace(host: HTMLElement) {
+  const root = createRoot(host);
+  let arrive = () => {};
+  function Diff() {
+    const [rows, setRows] = useState(0);
+    useLayoutEffect(() => { arrive = () => setRows(60); }, []);
+    return <div>{rows ? Array.from({ length: rows }, (_, row) => <div key={row} style={{ height: 40 }}>{row}</div>) : "Reading…"}</div>;
+  }
+  function Panel({ tool, thread }: { tool: string; thread: string }) {
+    const scroll = useRememberedScroll<HTMLDivElement>(`fixture:${thread}`);
+    return tool === "review" ? <div ref={scroll} data-place style={{ height: 200, overflow: "auto" }}><Diff key={thread} /></div> : <p>{tool}</p>;
+  }
+  const show = async (tool: string, thread = "one") => { root.render(<Panel tool={tool} thread={thread} />); await settle(); };
+  const read = async () => { arrive(); await settle(); };
+  const pane = () => host.querySelector<HTMLElement>("[data-place]")!;
+  try {
+    clearRememberedScroll();
+    await show("files"); await show("review"); await read();
+    pane().scrollTop = 500; await settle();
+    await show("files"); await show("review");
+    assert(pane().scrollTop === 0, "The fixture's diff was there before it was read");
+    await read();
+    assert(pane().scrollTop === 500, `Review came back at ${pane().scrollTop}, not where it was left`);
+    await show("review", "two"); await read();
+    assert(pane().scrollTop === 0, "Another conversation's place was used");
+    pane().scrollTop = 120; await settle();
+    await show("review", "one"); await read();
+    assert(pane().scrollTop === 500, `Changing conversation lost the place: ${pane().scrollTop}`);
+    await show("review", "two");
+    pane().dispatchEvent(new WheelEvent("wheel", { bubbles: true })); await read();
+    assert(pane().scrollTop === 0, "Review moved under a reader who had started scrolling");
+  } finally { root.unmount(); clearRememberedScroll(); }
 }
 
 const find = (label: string) => document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);

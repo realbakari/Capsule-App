@@ -45,6 +45,7 @@ import { latestTurn } from "../../lib/review-scope";
 import { composerPageDirection, glideScroll, PAGE_OVERLAP_PX, shouldFollowLatest } from "../../lib/composer-rest";
 import { ApprovalCards } from "./ApprovalCards";
 import { ShelfNote } from "../triage/ShelfNote";
+import { copyText } from "../share/copy-text";
 import { ThreadAnnouncer } from "./ThreadAnnouncer";
 import { TurnOutcome } from "./TurnOutcome";
 import { TurnVerification } from "./TurnVerification";
@@ -55,6 +56,7 @@ import { useHandoff } from "../handoff/Handoff";
 import { SideChatWatch } from "../side-chat/use-side-chat";
 import { ThreadOrigin } from "../import/ThreadOrigin";
 import { EmptyThreadFolder } from "./EmptyThreadFolder";
+import { needsSignIn } from "./sign-in-failure";
 import { TurnFilesCard } from "./TurnFilesCard";
 import { MessageBody } from "./MessageBody";
 import { MessageAttachments } from "./MessageAttachments";
@@ -127,7 +129,7 @@ const MessageRow = memo(function MessageRow({
   const board = message.role === "user" && shown.startsWith(TEAM_WAKE_OPEN) ? shown.slice(TEAM_WAKE_OPEN.length).trim() : undefined;
   const reply = message.role === "assistant" && message.content ? {
     quote: onQuote ? () => void withText(onQuote, "Couldn’t quote the reply. Try again.") : undefined,
-    copyPlain: () => void Promise.resolve(withText((text) => navigator.clipboard.writeText(plainText(text)), "Couldn’t copy the reply.")).catch(() => onNotice("Couldn’t copy the reply.")),
+    copyPlain: () => void Promise.resolve(withText((text) => copyText(plainText(text)), "Couldn’t copy the reply.")).catch(() => onNotice("Couldn’t copy the reply.")),
     read: canReadAloud() ? () => { if (reading) { stopReading(); return; } void withText((text) => { const problem = readAloud(message.id, text); if (problem) onNotice(problem); }, "Couldn’t load the reply to read it. Try again."); } : undefined,
     reading,
   } : undefined;
@@ -471,8 +473,8 @@ export function Conversation() {
   const failedRun = useMemo(() => {
     if (!failure || !session || limitStop) return undefined;
     if (!latestRun || (latestRun.status !== "failed" && latestRun.status !== "blocked")) return undefined;
-    return { runId: latestRun.id, prompt: latestRun.prompt, signIn: /sign(ed)? ?in|log ?in|auth|unauthori[sz]ed|\b401\b/i.test(latestRun.error ?? failure) };
-  }, [failure, limitStop, latestRun, session]);
+    return { runId: latestRun.id, prompt: latestRun.prompt, signIn: needsSignIn(latestRun.error ?? failure, [latestRun.workingDirectory, session.workingDirectory, project?.workingDirectory]) };
+  }, [failure, limitStop, latestRun, session, project?.workingDirectory]);
   const dismissFailure = () => { if (failureKey) setDismissedFailures((current) => new Set(current).add(failureKey)); };
 
   // Activity names files from the turn's folder, which the system opener would not know.
@@ -843,7 +845,7 @@ export function Conversation() {
                     onOpenDiff={(path) => {
                       // A row opens its own file; a deleted one, and the header, open the changes.
                       if (path && touchedFiles.find((file) => file.path === path)?.action !== "deleted") { openTurnFile(path); return; }
-                      setInspectorTab("diff");
+                      setInspectorTab("changes");
                       setInspectorOpen(true);
                     }}
                     onDiscardFile={readOnlyViewer ? undefined : discardFile}

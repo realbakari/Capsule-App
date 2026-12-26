@@ -33,7 +33,10 @@ export function BackgroundActivity() {
   const since = useRef(new Date().toISOString());
   const mountedAt = useRef(since.current);
   const onScreen = view === "chat" ? sessionId : undefined;
-  const [announcement, setAnnouncement] = useState({ id: 0, text: "" });
+  const [announcement, setAnnouncement] = useState<{ id: number; texts: string[] }>({ id: 0, texts: [] });
+  /* News since the last render: one update can bring several, and all of them are read. */
+  const unread = useRef<string[]>([]);
+  useEffect(() => { unread.current = []; }, [announcement]);
 
   const tell = useCallback((threadId: string | undefined, notice: Pick<Notice, "kind" | "detail">) => {
     const session = sessions.find((entry) => entry.id === threadId);
@@ -44,7 +47,9 @@ export function BackgroundActivity() {
     if (!noticeChannels(notice.kind, focus, settings, shelf !== "active").toast) {
       if (session.id !== onScreen && shelf !== "snoozed") {
         // A new node each time, so the same words twice are still read twice.
-        setAnnouncement((previous) => ({ id: previous.id + 1, text: text.detail ? `${text.title}. ${text.detail}` : text.title }));
+        const texts = [...unread.current, text.detail ? `${text.title}. ${text.detail}` : text.title];
+        unread.current = texts;
+        setAnnouncement((previous) => ({ id: previous.id + 1, texts }));
       }
       return;
     }
@@ -100,7 +105,7 @@ export function BackgroundActivity() {
 
   return (
     <div className="sr-only" role="status" aria-live="polite" data-background-announcer="">
-      {announcement.text && <span key={announcement.id}>{announcement.text}</span>}
+      {announcement.texts.map((text, index) => <p key={`${announcement.id}:${index}`}>{text}</p>)}
     </div>
   );
 }

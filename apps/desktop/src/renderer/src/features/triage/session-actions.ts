@@ -8,6 +8,7 @@ import { useToasts } from "../../lib/toasts";
 import { useWorkspace } from "../../lib/workspace";
 import { useApplyToLocal } from "../apply/ApplyToLocal";
 import { useThreadShare } from "../share/ThreadShare";
+import { copyText } from "../share/copy-text";
 import { useHandoff } from "../handoff/Handoff";
 import { useThreadActions } from "../threads/ThreadActions";
 
@@ -64,7 +65,7 @@ export function useSessionActions() {
 
   async function copy(text: string, what: string) {
     try {
-      await navigator.clipboard.writeText(text);
+      await copyText(text);
       toasts.show({ key: "copy", tone: "success", title: `Copied ${what}` });
     } catch (error) {
       toasts.show({ key: "copy", tone: "error", title: `Could not copy ${what}`, detail: formatUserError(error) });

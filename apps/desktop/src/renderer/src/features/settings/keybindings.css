@@ -70,6 +70,6 @@
 .shortcut-setting:hover .shortcut-unbind,
 .shortcut-setting:focus-within .shortcut-unbind { opacity: 1; }
 .shortcut-binding.is-dead kbd { text-decoration: line-through; color: var(--text-faint); }
-/* A sequence is four keys wide, so the sheet makes room and its columns may shrink their labels. */
-.shortcuts-sheet { width: min(46rem, calc(100vw - 2rem)); }
+/* A sequence is four keys wide, so the sheet makes room and its columns may shrink their labels. Two classes, to win over styles.css. */
+.dialog.shortcuts-sheet { width: min(46rem, calc(100vw - 2rem)); }
 

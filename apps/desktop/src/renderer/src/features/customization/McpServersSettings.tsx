@@ -5,6 +5,7 @@ import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
 import { TrashIcon } from "../shell/icons";
 import { SettingRow, Switch } from "../settings/controls";
+import { copyText } from "../share/copy-text";
 import { mcpStatusText, testDuration } from "./profile-view";
 import { useFailure } from "./use-failure";
 import "../conversation/commands.css";
@@ -122,7 +123,7 @@ export function McpServersSettings() {
         <summary>Write one by hand</summary>
         <p className="muted"><code>{"${env:NAME}"}</code> reads a token from Capsule's environment, so it never sits in the file.</p>
         <pre>{EXAMPLE}</pre>
-        <button type="button" className="ghost commands-card-copy" onClick={() => run(async () => { await navigator.clipboard.writeText(EXAMPLE); setCopied(true); })}>{copied ? "Copied" : "Copy example"}</button>
+        <button type="button" className="ghost commands-card-copy" onClick={() => run(async () => { await copyText(EXAMPLE); setCopied(true); })}>{copied ? "Copied" : "Copy example"}</button>
       </details>
       <details className="advanced">
         <summary>Which agents can use them</summary>

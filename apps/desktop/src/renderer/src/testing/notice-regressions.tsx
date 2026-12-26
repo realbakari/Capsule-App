@@ -78,6 +78,14 @@ export async function runNoticeRegressions(host: HTMLElement) {
     await new Promise((resolve) => setTimeout(resolve, 50));
     assert(!announced().includes("Open thread"), "The background announcer spoke for the thread on screen");
 
+    // Two threads can settle in one update, as after a reconnect; both are read.
+    const pair = [...sessions, { ...sessions[1]!, id: "third", title: "Signup fix" }];
+    await render({ sessions: pair, projectRuns: [{ id: "r9", sessionId: "other", status: "completed", completedAt: later() }, { id: "r10", sessionId: "third", status: "completed", completedAt: later() }] as Run[] });
+    await until(() => announced().includes("“Login fix” finished") && announced().includes("“Signup fix” finished"), "both threads announced");
+    await render({ projectRuns: [{ id: "r11", sessionId: "third", status: "failed", completedAt: later() }] as Run[] });
+    await until(() => announced().includes("“Signup fix” failed"), "the next announcement");
+    assert(!announced().includes("finished"), `Old news was read again: ${announced()}`);
+
     // "Only in the app" turns every desktop notification off; toasts stay.
     await render({ settings: { ...DEFAULT_CAPSULE_SETTINGS, notifyRunComplete: false, notifyApprovals: false, notifyLongCommands: false }, projectRuns: [{ id: "r6", sessionId: "other", status: "completed", completedAt: later() }] as Run[] });
     await until(() => toastTexts(container).some((text) => text.includes("“Login fix” finished")), "toast with desktop notifications off");

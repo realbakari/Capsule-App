@@ -3,6 +3,7 @@ import { localTimings, type DiagnosticsSnapshot, type StorageUse } from "@capsul
 import { formatUserError } from "../../lib/errors";
 import { formatBytes } from "../../lib/process-metrics";
 import { useWorkspace } from "../../lib/workspace";
+import { copyText } from "../share/copy-text";
 import { SettingRow } from "./controls";
 
 /*
@@ -34,7 +35,7 @@ export function Troubleshooting() {
     const next = await read();
     if (!next) return;
     try {
-      await navigator.clipboard.writeText(JSON.stringify({ ...next, rendererPerformance: localTimings.snapshot() }, null, 2));
+      await copyText(JSON.stringify({ ...next, rendererPerformance: localTimings.snapshot() }, null, 2));
       setCopied(true);
     } catch {
       setError("Could not copy to the clipboard. Open Recent log below and copy it by hand.");

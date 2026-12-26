@@ -19,6 +19,8 @@ export function TurnOutcome({ run, cwd, onRestore }: { run: Run; cwd?: string; o
   const diffSection = useRef<HTMLElement>(null);
   /* Only a press moves the view to the diff, not coming back to a turn where it was left open. */
   const pressed = useRef(false);
+  /* Counts the presses on a file, so one whose diff is already open still goes to it. */
+  const [presses, setPresses] = useState(0);
   const [error, setError] = useState<string>();
   const [retry, setRetry] = useState(0);
   const key = `${run.sessionId}:${run.id}:${run.checkpointRef ?? "events"}`;
@@ -50,7 +52,7 @@ export function TurnOutcome({ run, cwd, onRestore }: { run: Run; cwd?: string; o
       diffSection.current?.focus({ preventScroll: true });
       diffSection.current?.scrollIntoView({ block: "nearest" });
     }
-  }, [showDiff, selectedPath]);
+  }, [showDiff, selectedPath, presses]);
   if (error) return <div className="notice" role="alert">Could not load this turn’s changes. {error} <button type="button" className="chip" onClick={() => setRetry((value) => value + 1)}>Retry</button></div>;
   if (!outcome?.files.length && !outcome?.partial) return null;
   return (
@@ -64,7 +66,7 @@ export function TurnOutcome({ run, cwd, onRestore }: { run: Run; cwd?: string; o
         diffOpen={showDiff}
         loadPatch={outcome.saved ? readPatch : undefined}
         filesTruncated={outcome.filesTruncated}
-        onOpenDiff={outcome.saved || outcome.patch ? (path) => { pressed.current = true; setSelectedPath(path); setShowDiff(true); } : undefined}
+        onOpenDiff={outcome.saved || outcome.patch ? (path) => { pressed.current = true; setPresses((count) => count + 1); setSelectedPath(path); setShowDiff(true); } : undefined}
         onRestore={run.checkpointRef ? onRestore : undefined}
       />}
       {showDiff && (outcome.saved || outcome.patch) && (

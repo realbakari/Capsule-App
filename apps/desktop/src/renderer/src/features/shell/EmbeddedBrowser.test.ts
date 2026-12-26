@@ -28,6 +28,15 @@ describe("normalizedBrowserUrl", () => {
     );
   });
 
+  it("searches for words that start with a colon-ended one, such as a pasted error", () => {
+    expect(normalizedBrowserUrl("error: module not found")).toBe("https://www.google.com/search?q=error%3A%20module%20not%20found");
+    expect(normalizedBrowserUrl("site:github.com react hooks")).toBe("https://www.google.com/search?q=site%3Agithub.com%20react%20hooks");
+    // A path on this computer is refused, never sent to a search engine.
+    expect(normalizedBrowserUrl("file:///Users/me/my notes.html")).toBe("");
+    expect(normalizedBrowserUrl("C:\\work\\my notes.html")).toBe("");
+    expect(normalizedBrowserUrl("javascript:alert('a b')")).toBe("");
+  });
+
   it("rejects non-web protocols and invalid addresses", () => {
     expect(normalizedBrowserUrl("javascript:alert(1)")).toBe("");
     expect(normalizedBrowserUrl("file:///tmp/index.html")).toBe("");

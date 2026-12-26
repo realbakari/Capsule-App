@@ -28,6 +28,7 @@ export function ChannelMessageActions({ message, reply, author, channelId }: { m
   }, [open]);
   async function perform(action?: { emoji: string; kind: "add" | "remove" }) {
     if (!api.isDesktop) return;
+    setError(undefined);
     await store.perform(message.id, () => api.channelReactions(message.id), action ? () => api.reactToChannelMessage(message.id, action.emoji, action.kind) : undefined, formatUserError);
   }
   function close() { setOpen(false); trigger.current?.focus(); }
@@ -39,7 +40,7 @@ export function ChannelMessageActions({ message, reply, author, channelId }: { m
       {channelId && <ChannelHarnessAction channelId={channelId} message={message} />}
       <button ref={trigger} className="icon-btn" aria-label="Reactions" title="React" aria-expanded={open} onClick={() => { setOpen((value) => !value); if (!open) void perform(); }}><SmilePlusIcon size={15} /></button>
       {reply && <button className="icon-btn" aria-label={`Reply to ${author} in thread`} title="Reply in thread" onClick={reply}><MessageSquareIcon size={15} /></button>}
-      <button className="icon-btn" aria-label="Copy message" title="Copy message" onClick={() => { void navigator.clipboard.writeText(message.content).catch(() => { if (mounted.current) setError("Could not copy the message."); }); }}><CopyIcon size={15} /></button>
+      <button className="icon-btn" aria-label="Copy message" title="Copy message" onClick={() => { setError(undefined); void navigator.clipboard.writeText(message.content).catch(() => { if (mounted.current) setError("Could not copy the message."); }); }}><CopyIcon size={15} /></button>
       {open && <div className="channel-reaction-panel" ref={panel} tabIndex={-1} role="group" aria-label="Message reactions" onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); } }}>
         <div className="channel-reaction-choices">
           {choices.map((emoji) => {

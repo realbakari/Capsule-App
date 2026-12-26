@@ -152,7 +152,8 @@
   cursor: pointer;
   transition: background 120ms ease, border-color 120ms ease;
 }
-.first-run-choice:hover {
+.first-run-choice:disabled { opacity: var(--disabled-opacity); cursor: default; }
+.first-run-choice:not(:disabled):hover {
   background: color-mix(in srgb, var(--text) 6%, transparent);
   border-color: var(--border-strong);
 }

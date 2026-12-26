@@ -51,6 +51,7 @@ it("keeps units compact without trailing zeros, and never rounds real use to 0%"
   expect(compactTokens(786_300_000)).toBe("786.3M");
   expect(compactTokens(2_000_000_000)).toBe("2B");
   expect(compactTokens(950)).toBe("950");
+  expect([999, 999_949, 999_950, 999_949_999, 999_950_000].map(compactTokens)).toEqual(["999", "999.9k", "1M", "999.9M", "1B"]);
   expect(share(1, 10_000)).toBe("<0.1%");
   expect(share(0, 10)).toBe("0%");
 });

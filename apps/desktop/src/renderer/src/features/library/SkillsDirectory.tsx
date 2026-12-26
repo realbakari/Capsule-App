@@ -12,6 +12,7 @@ import { skillSource } from "../../lib/composer-skills";
 import { SkillFiles } from "../../lib/skill-files";
 import { formatUserError } from "../../lib/errors";
 import { MessageBody } from "../conversation/MessageBody";
+import { compactTokens } from "./usage-model";
 import {
   SearchIcon,
   XIcon,
@@ -28,13 +29,6 @@ type Tab = "installed" | "browse";
 type DetailTab = "instructions" | "source" | "files";
 
 const HOST_ONLY = "Install and remove skills on the computer running Capsule.";
-
-/** Compact a count for a badge: 12480 -> "12.5k". */
-function compactCount(value: number): string {
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
-  if (value >= 1000) return `${(value / 1000).toFixed(1)}k`;
-  return String(value);
-}
 
 /**
  * Build an installable Skill from a catalog entry. Fields the catalog does not
@@ -387,9 +381,9 @@ export function SkillsDirectory() {
     const installed = installedCatalogSkill(result, skills);
     const metric =
       typeof result.installs === "number"
-        ? `${compactCount(result.installs)} installs`
+        ? `${compactTokens(result.installs)} installs`
         : typeof result.stars === "number"
-          ? `${compactCount(result.stars)} ★`
+          ? `${compactTokens(result.stars)} ★`
           : undefined;
     return (
       <div className="skill-catalog-row" key={result.id}>

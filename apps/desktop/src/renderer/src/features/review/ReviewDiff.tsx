@@ -29,6 +29,7 @@ import { FileDiff } from "../shell/FileDiff";
 import { FindBar } from "../shell/FindBar";
 import { fileRowAbsolutePath } from "../shell/file-row-actions";
 import { ChevronsDownUpIcon, ChevronsUpDownIcon, CopyIcon, ExternalLinkIcon, RefreshIcon, SearchIcon } from "../shell/icons";
+import { copyText } from "../share/copy-text";
 import { ReviewFileFinder } from "./ReviewFileFinder";
 import { ReviewViewMenu } from "./ReviewViewMenu";
 import { DraftNote, NotesTray, OmittedFiles, SavedNote } from "./ReviewNotes";
@@ -122,7 +123,7 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
   const comments = useReviewComments(thread);
   const drafts = useReviewDrafts(thread);
   const folder = session?.workingDirectory ?? project?.workingDirectory;
-  const copyPath = (relative: string) => { navigator.clipboard.writeText(relative).catch((error: unknown) => setNotice(formatUserError(error))); };
+  const copyPath = (relative: string) => { copyText(relative).catch((error: unknown) => setNotice(formatUserError(error))); };
   const openInEditor = folder && api.isDesktop !== false ? (relative: string) => {
     api.openInApp(settings?.openInFavorite ?? OPEN_IN_DEFAULT_APP, projectId, sessionId, fileRowAbsolutePath({ root: folder, path: relative }))
       .catch((error: unknown) => setNotice(formatUserError(error)));
@@ -231,6 +232,7 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
         title: file.status === "added" ? `Delete “${file.path}”?` : `Reject every change to “${file.path}”?`,
         detail: file.status === "added"
           ? "This new file is removed. Git has no copy of it, but Undo brings it back while the notice is on screen."
+          : scope === "unstaged" ? "Only what is not staged is undone. Anything staged in this file stays as it is."
           : "The file goes back to how it stands in the last commit.",
         danger: true,
         confirmLabel: file.status === "added" ? "Delete file" : "Reject all",

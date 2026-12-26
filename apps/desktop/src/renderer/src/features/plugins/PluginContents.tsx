@@ -128,7 +128,7 @@ export function PluginOptionsForm({ options, draft, current, disabled, onChange 
                 spellCheck={false}
                 disabled={disabled}
                 value={option.type === "secret" ? (typeof draft[option.key] === "string" ? (draft[option.key] as string) : "") : value === undefined || value === null ? "" : String(value)}
-                placeholder={option.type === "secret" ? (current && option.set ? "Saved in the Keychain. Type to replace." : "Kept in the Keychain") : option.type === "path" ? "/path/to/file" : undefined}
+                placeholder={option.type === "secret" ? (current && option.set ? (option.key in draft ? "Saving removes the saved one." : "Saved in the Keychain. Type to replace.") : "Kept in the Keychain") : option.type === "path" ? "/path/to/file" : undefined}
                 onChange={(event) => onChange(option.key, event.target.value)}
               />
             )}

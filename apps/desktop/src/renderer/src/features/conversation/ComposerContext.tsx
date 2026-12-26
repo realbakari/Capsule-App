@@ -153,7 +153,7 @@ export function ContextChip({ attachment, context, onRemove }: { attachment: Mes
           <span>{source.label}</span>
           <small title={context.detail ?? attachment.name}>{context.detail ?? attachment.name}</small>
         </div>
-        <pre>{context.excerpt}{attachment.size > context.excerpt.length ? "\n…" : ""}</pre>
+        <pre>{context.excerpt}{attachment.size > new TextEncoder().encode(context.excerpt).length ? "\n…" : ""}</pre>
         <div className="composer-context-preview-foot">{formatSize(attachment.size)} attached</div>
       </div>}
     </span>

@@ -64,6 +64,7 @@ import { modifiedKeys, pendingTrust } from "../../lib/config-view";
 import { useWorkspace, type View } from "../../lib/workspace";
 import { ActionMenu } from "./ActionMenu";
 import { useImportSessions } from "../import/ImportSessions";
+import { copyText } from "../share/copy-text";
 import { MenuSelect } from "./MenuSelect";
 import { AddProjectPicker, type ProjectSourceId } from "./AddProjectPicker";
 import { CLONE_REPOSITORY_EVENT } from "../../lib/clone-request";
@@ -490,7 +491,7 @@ export function Sidebar() {
         return;
       }
       if (action === "copy-path" && project?.workingDirectory) {
-        void navigator.clipboard.writeText(project.workingDirectory).catch((error: unknown) => showFailure("Could not copy the path", error));
+        void copyText(project.workingDirectory).catch((error: unknown) => showFailure("Could not copy the path", error));
         return;
       }
       if (action === "import-sessions") {
@@ -1088,8 +1089,11 @@ export function Sidebar() {
   const liveKind = resolveProjectThreadKind(threads.map(kindOf), threads.some(isNews));
   const renamable = !readOnlyPeer && item.name !== "Inbox";
   const conversationCount = threadsByProject.get(item.id)?.length ?? 0;
+  const dropsHere = projectDropTarget === item.id && Boolean(draggedProjectId) && draggedProjectId !== item.id;
+  /* It takes this project's place, so one dragged down lands under this project and all it lists. */
+  const dropsBelow = dropsHere && projects.findIndex((project) => project.id === draggedProjectId) < projects.findIndex((project) => project.id === item.id);
   return (
-    <div key={item.id} className="project-block">
+    <div key={item.id} className={`project-block${dropsBelow ? " project-drop-below" : ""}`}>
       {editing?.kind === "project" && editing.id === item.id ? renameField(editing, "Project name") : (
         <SidebarThreadPreview id={`project-preview-${item.id}`} title={item.name}
           project={`${conversationCount} ${conversationCount === 1 ? "conversation" : "conversations"}`}
@@ -1097,7 +1101,7 @@ export function Sidebar() {
         <div
           role="button"
           tabIndex={0}
-          className={`project-row ${item.id === projectId ? "active" : ""}${projectDropTarget === item.id && draggedProjectId !== item.id ? " project-drop-target" : ""}`}
+          className={`project-row ${item.id === projectId ? "active" : ""}${dropsHere && !dropsBelow ? " project-drop-target" : ""}`}
           draggable={canReorderProjects}
           onDragStart={(event) => {
             if (!canReorderProjects) return;

@@ -14,7 +14,10 @@ export function ChannelRouteControl({ channelId, useHarness, change, initialize,
   const [state, setState] = useState<ChannelRouteStatus>();
   const [project, setProject] = useState(activeProject ?? projects[0]?.id ?? "");
   const [harness, setHarness] = useState("");
-  const [error, setError] = useState<string>();
+  const [actionError, setError] = useState<string>();
+  /* Kept apart from an action's error, which the next successful poll must not clear. */
+  const [pollError, setPollError] = useState<string>();
+  const error = actionError ?? pollError;
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -39,6 +42,7 @@ export function ChannelRouteControl({ channelId, useHarness, change, initialize,
       const started = revision.current;
       try {
         const next = await api.channelRouteStatus(channelId);
+        if (active) setPollError(undefined);
         if (active && !mutation.current && started === revision.current) {
           setState(next);
           if (!initialized.current) {
@@ -52,7 +56,7 @@ export function ChannelRouteControl({ channelId, useHarness, change, initialize,
           }
           if (!next.configuration?.enabled) changed.current(false);
         }
-      } catch (reason) { if (active) setError(formatUserError(reason)); }
+      } catch (reason) { if (active) setPollError(formatUserError(reason)); }
       finally { if (active) timer = setTimeout(poll, 1500); }
     }
     void poll(); return () => { active = false; alive.current = false; clearTimeout(timer); };
@@ -93,8 +97,8 @@ export function ChannelRouteControl({ channelId, useHarness, change, initialize,
     </dialog>, document.body)}
     {job && <div className="channel-route-run">
       <span role="status">{channelJobStatus(job)}{job.publication === "shared" ? " · Reply posted" : job.publication === "sharing" ? " · Posting reply…" : job.publication === "uncertain" ? " · Delivery uncertain" : ""}</span>
-      {job.sessionId && <button type="button" className="ghost" onClick={() => { void refresh().then(() => { setProjectId(job.projectId, job.sessionId); setView("chat"); }).catch((reason) => setError(formatUserError(reason))); }}>{job.status === "approval_required" ? "Review approval" : "Open conversation"}</button>}
-      {running && job.runId && <button type="button" className="ghost" onClick={() => { void api.stopRun(job.runId!).catch((reason) => setError(formatUserError(reason))); }}>Stop</button>}
+      {job.sessionId && <button type="button" className="ghost" onClick={() => { setError(undefined); void refresh().then(() => { setProjectId(job.projectId, job.sessionId); setView("chat"); }).catch((reason) => setError(formatUserError(reason))); }}>{job.status === "approval_required" ? "Review approval" : "Open conversation"}</button>}
+      {running && job.runId && <button type="button" className="ghost" onClick={() => { setError(undefined); void api.stopRun(job.runId!).catch((reason) => setError(formatUserError(reason))); }}>Stop</button>}
     </div>}
     {(error ?? state?.error ?? job?.error) && <p className="channels-error" role="alert">{error ?? state?.error ?? job?.error}</p>}
   </section>;

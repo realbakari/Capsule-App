@@ -56,7 +56,15 @@ function mathInline(state: StateInline, silent: boolean): boolean {
   return true;
 }
 
-/** `$$` on its own line, closed by a line that ends in `$$`. */
+/** Whether a formula closes before the end of `text`, so that what follows it on the line is prose. */
+function closesMidLine(text: string): boolean {
+  for (let at = unescapedDollar(text, 0, text.length); at >= 0; at = unescapedDollar(text, at + 1, text.length)) {
+    if (text[at + 1] === "$") return /[^$]/.test(text.slice(at + 2));
+  }
+  return false;
+}
+
+/** `$$` on its own line, closed by a line that ends in `$$`. With words after the formula, it is left to the inline rule. */
 function mathBlock(state: StateBlock, startLine: number, endLine: number, silent: boolean): boolean {
   let pos = state.bMarks[startLine]! + state.tShift[startLine]!;
   let max = state.eMarks[startLine]!;
@@ -67,6 +75,7 @@ function mathBlock(state: StateBlock, startLine: number, endLine: number, silent
   let last = "";
   let line = startLine;
   let found = false;
+  if (closesMidLine(first)) return false;
   if (first.endsWith("$$")) {
     first = first.slice(0, -2).trim();
     found = true;
@@ -76,6 +85,7 @@ function mathBlock(state: StateBlock, startLine: number, endLine: number, silent
       max = state.eMarks[line]!;
       if (pos < max && state.sCount[line]! < state.blkIndent) break;
       const text = state.src.slice(pos, max).trimEnd();
+      if (closesMidLine(text)) return false;
       if (text.endsWith("$$")) { last = text.slice(0, -2).trim(); found = true; }
     }
   }

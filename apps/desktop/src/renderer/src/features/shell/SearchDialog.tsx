@@ -61,6 +61,7 @@ export function SearchDialog({ title, placeholder, query, onQueryChange, items, 
   const selectedIndex = selection?.query === query ? items.findIndex((item) => item.id === selection.id) : -1;
   const index = selectedIndex >= 0 ? selectedIndex : items.length ? 0 : -1;
   const activeId = index >= 0 ? `${id}-option-${index}` : undefined;
+  const activeItem = items[index]?.id;
 
   useEffect(() => {
     alive.current = true;
@@ -88,7 +89,8 @@ export function SearchDialog({ title, placeholder, query, onQueryChange, items, 
     observer.observe(list);
     observer.observe(selected);
     return () => observer.disconnect();
-  }, [activeId, items]);
+    // Not `items`: callers rebuild it as the workspace updates, which must not undo a scroll.
+  }, [activeId, activeItem, query]);
 
   async function select(item: SearchDialogItem) {
     if (selecting.current || item.disabledReason) return;

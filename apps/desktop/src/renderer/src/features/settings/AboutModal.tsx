@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { useModalFocus } from "../../lib/modal-focus";
 import { useUpdates } from "../../lib/updates";
 import { XIcon } from "../shell/icons";
+import { copyText } from "../share/copy-text";
 import { UpdateControl } from "./UpdateControl";
 
 function AboutContents() {
@@ -10,7 +11,7 @@ function AboutContents() {
   const version = update.status?.current;
   async function copy() {
     try {
-      await navigator.clipboard.writeText(`Capsule: ${version ?? "Unknown"}\nGateway protocol: 4\nOS: ${navigator.userAgent}`);
+      await copyText(`Capsule: ${version ?? "Unknown"}\nGateway protocol: 4\nOS: ${navigator.userAgent}`);
       setCopyState("Copied");
     } catch { setCopyState("Could not copy — try again"); }
   }

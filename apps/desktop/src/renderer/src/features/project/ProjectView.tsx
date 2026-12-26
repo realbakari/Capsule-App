@@ -14,6 +14,7 @@ import { ProjectMark } from "../shell/ProjectMark";
 import { MenuSelect } from "../shell/MenuSelect";
 import { WorktreeBasePicker } from "../worktree-base/WorktreeBasePicker";
 import { SettingRow } from "../settings/controls";
+import { copyText } from "../share/copy-text";
 import { ProjectActionDialog, useProjectActionEdits } from "../shell/ProjectActionDialog";
 import { CopyIcon, FolderIcon, PlusIcon, TerminalIcon, TrashIcon } from "../shell/icons";
 import { fromProjectFile } from "../../lib/config-view";
@@ -247,7 +248,7 @@ export function ProjectView() {
                   type="button"
                   title="Copy path"
                   aria-label="Copy path"
-                  onClick={() => void navigator.clipboard.writeText(folder!)}
+                  onClick={() => void copyText(folder!)}
                 >
                   <CopyIcon size={12} />
                 </button>

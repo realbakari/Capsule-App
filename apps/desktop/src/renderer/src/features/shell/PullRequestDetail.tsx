@@ -22,6 +22,7 @@ import { sameLine, startReviewDraft, useReviewComments, useReviewDrafts } from "
 import { PullRequestReview, type ReviewConfirm } from "../pull-request/PullRequestReview";
 import { usePullRequestActions, type PullRequestActionHost } from "../pull-request/usePullRequestActions";
 import { DraftNote, SavedNote } from "../review/ReviewNotes";
+import { copyText } from "../share/copy-text";
 import { mergePrompt, rebasePrompt, stackActionFromDetail } from "../../lib/pull-request-stack";
 import { MessageBody } from "../conversation/MessageBody";
 import { compactRelativeTime } from "../../lib/sidebar";
@@ -224,7 +225,7 @@ export function GitPullRequestDetail({
 
   const handleCopyLink = async () => {
     try {
-      await navigator.clipboard.writeText(summary.url);
+      await copyText(summary.url);
       showToast("Link copied to clipboard");
     } catch {
       showToast("Could not copy the link. Try again.", "error");
@@ -278,7 +279,7 @@ export function GitPullRequestDetail({
     try {
       if (onSteerAgent) onSteerAgent(prompt);
       else {
-        await navigator.clipboard.writeText(prompt);
+        await copyText(prompt);
         showToast("Prompt copied to clipboard");
       }
     } catch {

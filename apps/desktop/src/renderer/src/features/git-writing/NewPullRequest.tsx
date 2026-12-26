@@ -22,12 +22,15 @@ const split = (text: string): Words => { const at = text.indexOf("\n"); return a
 /** Rendered once for the window; open while something asked for a pull request. */
 export function NewPullRequest() {
   const { pullRequestForm, setPullRequestForm, git, project, session } = useWorkspace();
-  if (!pullRequestForm || !git?.isRepo) return null;
+  /* Opening from the default branch makes a new branch first. The form that asked for it stays, with its words and its answer. */
+  const held = useRef<{ folder: string; key: string }>(undefined);
+  if (!pullRequestForm || !git?.isRepo) { held.current = undefined; return null; }
   const folder = session?.workingDirectory ?? project?.workingDirectory ?? "";
-  return <PullRequestForm key={`${folder}:${git.branch ?? ""}`} place={`${folder}:${git.branch ?? ""}`} suggested={pullRequestForm.title} onClose={() => setPullRequestForm(undefined)} />;
+  const place = `${folder}:${git.branch ?? ""}`;
+  return <PullRequestForm key={held.current?.folder === folder ? held.current.key : place} place={place} hold={(on) => { held.current = on ? { folder, key: place } : undefined; }} suggested={pullRequestForm.title} onClose={() => setPullRequestForm(undefined)} />;
 }
 
-function PullRequestForm({ place, suggested, onClose }: { place: string; suggested?: string; onClose: () => void }) {
+function PullRequestForm({ place, hold, suggested, onClose }: { place: string; hold: (on: boolean) => void; suggested?: string; onClose: () => void }) {
   const { api, git, projectId, session, settings, gitCreateBranch, gitCreatePullRequest, gitFailure } = useWorkspace();
   const dialog = useRef<HTMLDivElement>(null);
   const [start, setStart] = useState<PullRequestStart>();
@@ -39,6 +42,8 @@ function PullRequestForm({ place, suggested, onClose }: { place: string; suggest
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const sessionId = session?.id;
+  /* Where the words are kept. It follows `place` when opening moves to a new branch. */
+  const keptAt = useRef(place);
   const change = (next: Words) => { setWords(next); kept.set(place, next.title.trim() || next.body.trim() ? next : undefined); };
   const text = join(words);
   const writer = useGitWriter(`pull-request:${place}`, { request: { kind: "pull-request", ...(start?.base ? { base: start.base } : {}) }, text, apply: (value) => change(split(value)), asText: join });
@@ -47,7 +52,8 @@ function PullRequestForm({ place, suggested, onClose }: { place: string; suggest
 
   useEffect(() => {
     let current = true;
-    setError(undefined);
+    // After a move, an error here is the answer to the request still under way.
+    if (keptAt.current === place) setError(undefined);
     api.pullRequestStart(projectId!, sessionId, base).then((value: PullRequestStart) => {
       if (!current) return;
       setStart(value);
@@ -60,7 +66,14 @@ function PullRequestForm({ place, suggested, onClose }: { place: string; suggest
       });
     }, (failure: unknown) => { if (current) setError(formatUserError(failure)); });
     return () => { current = false; };
-  }, [api, projectId, sessionId, suggested, base]);
+  }, [api, projectId, sessionId, suggested, base, place]);
+  useEffect(() => {
+    if (keptAt.current === place) return;
+    const mine = kept.get(keptAt.current);
+    kept.set(keptAt.current, undefined);
+    if (mine) kept.set(place, mine);
+    keptAt.current = place;
+  }, [place]);
 
   const title = words.title.trim();
   const uncommitted = git?.changed ?? 0;
@@ -73,10 +86,13 @@ function PullRequestForm({ place, suggested, onClose }: { place: string; suggest
     if (reason || busy || writer.busy) return;
     setBusy(true);
     setError(undefined);
-    const ok = (!moving || await gitCreateBranch(moving)) && await gitCreatePullRequest({ title, body: words.body.trim(), draft: Boolean(draft), exact: true, ...(start?.base ? { base: start.base } : {}) });
+    if (moving) hold(true);
+    const moved = !moving || await gitCreateBranch(moving);
+    if (!moved) hold(false);
+    const ok = moved && await gitCreatePullRequest({ title, body: words.body.trim(), draft: Boolean(draft), exact: true, ...(start?.base ? { base: start.base } : {}) });
     setBusy(false);
     if (!ok) { setError(gitFailure() ?? "The pull request was not opened. What you wrote is kept."); return; }
-    kept.set(place, undefined);
+    kept.set(keptAt.current, undefined);
     onClose();
   }
 
@@ -87,7 +103,7 @@ function PullRequestForm({ place, suggested, onClose }: { place: string; suggest
         <header>
           <div>
             <h3 id="new-pull-request-title">New pull request</h3>
-            <div className="new-pull-request-way">{moving ?? start?.head ?? git?.branch}{start?.base ? " into " : ""}{start?.base ? (start.bases?.length ?? 0) > 1
+            <div className="new-pull-request-way">{moving ?? git?.branch ?? start?.head}{start?.base ? " into " : ""}{start?.base ? (start.bases?.length ?? 0) > 1
               ? <MenuSelect value={start.base} options={start.bases!.map((name) => ({ id: name, label: name }))} onChange={setBase} ariaLabel="Branch to merge into"
                 unavailableReason={busy || writer.busy ? "Wait until this finishes." : undefined}
                 search={start.bases!.length > 8 ? { label: "Filter branches", placeholder: "Search branches", empty: "No branch matches." } : undefined} />

@@ -3,7 +3,7 @@ import { BACKDROP_SCENES, backdropWithScene, SCENE_LABELS, type BackdropFit, typ
 import { previewBackdropScene } from "../../lib/appearance";
 import { formatUserError } from "../../lib/errors";
 import { moveRadioFocus } from "../../lib/radio-focus";
-import { readSurfaceTheme } from "../../lib/surface-theme";
+import { useSurfaceTheme } from "../../lib/surface-theme";
 import { useWorkspace } from "../../lib/workspace";
 import { useThemeWriter } from "./ThemePicker";
 import "./appearance.css";
@@ -23,7 +23,7 @@ export function BackdropCard() {
   const [error, setError] = useState<string>();
   useEffect(() => () => previewBackdropScene(undefined), []);
   const state = config?.themes;
-  const appearance = readSurfaceTheme();
+  const appearance = useSurfaceTheme();
   const view = state?.backdrop[appearance];
   const own = state?.selection.backdrop;
   const [draft, setDraft] = useState<{ opacity: number; dim: number; blur: number }>();

@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import type { Simulator, SimulatorAction, SimulatorApp, SimulatorFrame, SimulatorInventory, SimulatorOrientation } from "@capsule/shared";
 import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
+import { copyText } from "../share/copy-text";
 import { SimulatorAttach, simulatorStateLabel } from "./SimulatorAttach";
 import { SimulatorTools } from "./SimulatorTools";
 import { renderAnnotated, SimulatorAnnotator } from "./SimulatorAnnotator";
@@ -62,6 +63,7 @@ function useDismiss(open: boolean, menu: RefObject<HTMLElement | null>, close: (
     };
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      event.preventDefault();
       close();
       trigger?.()?.focus();
     };
@@ -219,6 +221,11 @@ export function SimulatorPane() {
     setConnectError(undefined);
   }, [udid]);
 
+  /* Marking up belongs to the frame's own device, and ends when its screen goes, even if the frame arrives late. */
+  useEffect(() => {
+    if (annotating && (!showScreen || annotating.udid !== udid)) setAnnotating(undefined);
+  }, [annotating, showScreen, udid]);
+
   /* The screen: request a frame, wait a beat after it lands, request the next. */
   useEffect(() => {
     if (!udid || !booted || !live || !isAttached) return;
@@ -236,14 +243,15 @@ export function SimulatorPane() {
     return () => { disposed = true; clearTimeout(timer); };
   }, [api, udid, booted, live, isAttached]);
 
+  /** Runs an action, showing why when it fails. Resolves to false then, so what was typed can be kept. */
   const act = useCallback(async (action: SimulatorAction, label?: string): Promise<unknown> => {
-    if (!udid) return undefined;
+    if (!udid) return false;
     if (label) setBusy(label);
     try {
       return await api.simulatorAction(udid, action);
     } catch (error) {
       setNotice(formatUserError(error));
-      return undefined;
+      return false;
     } finally {
       if (mounted.current && label) setBusy(undefined);
     }
@@ -385,6 +393,8 @@ export function SimulatorPane() {
   };
   useEffect(() => () => window.clearTimeout(typeTimer.current), []);
   const onScreenKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    // The attach card and the mark-up toolbar sit on the screen too, and their keys are their own.
+    if (!showScreen || annotating) return;
     /* Device keys while the screen has focus: ⌘⇧H Home, ⌘→ rotate, ⌘S screenshot into the message. */
     if (event.metaKey && !event.altKey && !event.ctrlKey) {
       const key = event.key.toLowerCase();
@@ -442,9 +452,9 @@ export function SimulatorPane() {
   };
 
   async function stopRecording() {
-    const result = (await act({ type: "record", mode: "stop" }, "record")) as { file?: string } | undefined;
+    const result = (await act({ type: "record", mode: "stop" }, "record")) as { file?: string } | false | undefined;
     refreshInventory.current();
-    if (result?.file) {
+    if (result && result.file) {
       const file = result.file;
       showToast({ key: "simulator", tone: "success", title: "Recording saved", detail: file, action: { label: "Open", run: () => openPath(file) } });
     }
@@ -467,7 +477,7 @@ export function SimulatorPane() {
     setTool(tool === next ? "none" : next);
   };
 
-  const copyCommand = (text: string) => void navigator.clipboard.writeText(text).then(() => setNotice("Command copied."), () => setNotice("Could not copy the command."));
+  const copyCommand = (text: string) => void copyText(text).then(() => setNotice("Command copied."), () => setNotice("Could not copy the command."));
 
   /* On a Mac the missing piece is Xcode, which the setup steps walk through and tick off. */
   if (inventory && !inventory.supported && /Mac/.test(navigator.userAgent) && !/needs macOS/.test(inventory.reason ?? "")) {
@@ -706,7 +716,7 @@ export function SimulatorPane() {
                   onSubmit={(event) => {
                     event.preventDefault();
                     if (!url.trim()) return;
-                    void act({ type: "openUrl", url: url.trim() }, "url").then(() => setTool((current) => (current === "url" ? "none" : current)));
+                    void act({ type: "openUrl", url: url.trim() }, "url").then((done) => { if (done !== false) setTool((current) => (current === "url" ? "none" : current)); });
                   }}
                 >
                   <input type="text" className="preview-address-input" value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://… or myapp://…" aria-label="URL to open on the simulator" spellCheck={false} autoFocus />
@@ -720,7 +730,7 @@ export function SimulatorPane() {
                   onSubmit={(event) => {
                     event.preventDefault();
                     if (!typed) return;
-                    void act({ type: "text", text: typed }, "type").then(() => setTyped(""));
+                    void act({ type: "text", text: typed }, "type").then((done) => { if (done !== false) setTyped(""); });
                   }}
                 >
                   <input type="text" className="preview-address-input" value={typed} onChange={(event) => setTyped(event.target.value)} placeholder="Text to type into the focused field" aria-label="Text to type on the simulator" autoFocus />
@@ -735,7 +745,7 @@ export function SimulatorPane() {
                     <div className="simulator-app-list">
                       {apps.filter((app) => app.type === "User").map((app) => (
                         <div key={app.bundleId} className="preview-menu-item-row">
-                          <button type="button" className="preview-menu-item" onClick={() => void act({ type: "launch", bundleId: app.bundleId }, "launch").then(() => setTool((current) => (current === "apps" ? "none" : current)))}>
+                          <button type="button" className="preview-menu-item" onClick={() => void act({ type: "launch", bundleId: app.bundleId }, "launch").then((done) => { if (done !== false) setTool((current) => (current === "apps" ? "none" : current)); })}>
                             <span className="simulator-device-name">{app.name}</span>
                             <small className="faint mono">{app.bundleId}</small>
                           </button>

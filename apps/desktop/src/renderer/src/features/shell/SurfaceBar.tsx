@@ -10,6 +10,7 @@ import { gitStanding } from "../../lib/git-plan";
 import { formatUserError } from "../../lib/errors";
 import { formatProjectRoot, sameFolder } from "../../lib/paths";
 import { useWorkspace } from "../../lib/workspace";
+import { revealLabel } from "./file-row-actions";
 import { withShortcut } from "../../lib/keybindings";
 import { BackgroundTasks } from "./BackgroundTasks";
 import { ApplyToLocalRow } from "../apply/ApplyToLocal";
@@ -43,6 +44,7 @@ export function SurfaceBar() {
         const favorite = favoriteOpenInApp(catalog);
         if (favorite) { void openIn(favorite.id, target); return; }
         setPickApp((value) => value + 1);
+        setPickBranch(0);
         setDetails(true);
       }, (error: unknown) => setNotice(formatUserError(error)));
     };
@@ -53,6 +55,7 @@ export function SurfaceBar() {
   useEffect(() => {
     const onBranchMenu = () => {
       setPickBranch((value) => value + 1);
+      setPickApp(0);
       setDetails(true);
     };
     window.addEventListener(OPEN_BRANCH_MENU_EVENT, onBranchMenu);
@@ -121,7 +124,7 @@ function SessionDetails({ onReview, onClose, pickApp, pickBranch }: { onReview: 
             <span className="truncate">{project?.name ?? folderBasename(folder)} <span className="faint">· {formatProjectRoot(folder, { home: window.capsule?.homeDir })}</span></span>
             {/* Open the folder where you work on it, from the row that names it. */}
             {api.isDesktop !== false ? <span className="session-details-row-actions">
-              <button type="button" className="icon-btn" title="Reveal in Finder" aria-label="Reveal in Finder" onClick={() => void reveal()}><FolderOpenIcon size={14} /></button>
+              <button type="button" className="icon-btn" title={revealLabel(api.platform)} aria-label={revealLabel(api.platform)} onClick={() => void reveal()}><FolderOpenIcon size={14} /></button>
             </span> : null}
           </div>
         )}

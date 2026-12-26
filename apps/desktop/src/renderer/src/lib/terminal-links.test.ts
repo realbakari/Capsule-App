@@ -87,6 +87,13 @@ describe("fileReference", () => {
     expect(splitPathAndPosition(reference)).toEqual({ path: "packages/web/src/app.ts", line: "12", column: "3" });
     expect(fileReference({ kind: "file", root: "/work/app", path: "README.md" })).toBe("README.md");
   });
+
+  it("keeps digits that end the file's name apart from a line", () => {
+    const target = { kind: "file" as const, root: "/work/app", path: "log:12" };
+    const { path, line } = splitPathAndPosition(fileReference(target));
+    expect([path, Number(line)]).toEqual(["log:12", 0]);
+    expect(terminalLinkHint(target, "⌘")).toBe("Open log:12 in Files.");
+  });
 });
 
 describe("links a program writes itself", () => {
@@ -94,6 +101,10 @@ describe("links a program writes itself", () => {
     expect(hyperlinkTarget("https://example.com/docs", context)).toEqual({ kind: "external", url: "https://example.com/docs" });
     expect(hyperlinkTarget("http://localhost:5173/", context)).toEqual({ kind: "browser", url: "http://localhost:5173/" });
     expect(hyperlinkTarget("file://some-mac/work/app/src/a%20b.ts", context)).toEqual({ kind: "file", root: "/work/app", path: "src/a b.ts" });
+  });
+
+  it("keeps a colon and digits that end the file's name", () => {
+    expect(hyperlinkTarget("file:///work/app/run-2026-09-01T10:30", context)).toEqual({ kind: "file", root: "/work/app", path: "run-2026-09-01T10:30" });
   });
 
   it("ignores addresses Capsule does not open", () => {

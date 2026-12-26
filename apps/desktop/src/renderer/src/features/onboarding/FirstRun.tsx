@@ -124,7 +124,7 @@ function FirstRun({ onClose }: { onClose: () => void }) {
         <section className="first-run-section" aria-labelledby="first-run-folder-title">
           <h3 id="first-run-folder-title">Folder</h3>
           {/* Suggestions stay until every one is added; the first to arrive is already a target. */}
-          <FolderSection target={adding ? undefined : target} others={added.flatMap((id) => usable.find((item) => item.id === id) ?? [])} onStartIn={(id) => { setPickedFrom(undefined); setStartIn(id); }} onPick={() => setPickedFrom({ id: project?.id })} onClone={() => setCloneOpen(true)}
+          <FolderSection busy={adding} target={adding ? undefined : target} others={added.flatMap((id) => usable.find((item) => item.id === id) ?? [])} onStartIn={(id) => { setPickedFrom(undefined); setStartIn(id); }} onPick={() => setPickedFrom({ id: project?.id })} onClone={() => setCloneOpen(true)}
             onProgress={setProgress} onAdded={(ids) => { setAdded(ids); setPickedFrom(undefined); setStartIn(ids[0]); }} onProblems={setAddProblems} />
           {addProblems.length > 0 && <div role="alert">{addProblems.map((problem) => <p key={problem} className="first-run-hint first-run-error">{problem}</p>)}</div>}
         </section>
@@ -210,7 +210,9 @@ interface AddingProjects {
   onProblems: (problems: string[]) => void;
 }
 
-function FolderSection({ target, others, onStartIn, onPick, onClone, ...adding }: AddingProjects & {
+function FolderSection({ busy, target, others, onStartIn, onPick, onClone, ...adding }: AddingProjects & {
+  /** Projects are being added; where to start is settled after. */
+  busy: boolean;
   target?: { id: string; name: string; workingDirectory?: string };
   /** The projects added here, to start in another of them. */
   others: Array<{ id: string; name: string }>;
@@ -238,11 +240,11 @@ function FolderSection({ target, others, onStartIn, onPick, onClone, ...adding }
   return <>
     <SuggestedProjects {...adding} />
     <div className="first-run-choices">
-      <button type="button" className="first-run-choice" onClick={() => void createProjectFromFolder()}>
+      <button type="button" className="first-run-choice" disabled={busy} onClick={() => void createProjectFromFolder()}>
         <FolderOpenIcon size={18} aria-hidden />
         <span><b>Open a folder</b><small>A project already on this computer</small></span>
       </button>
-      <button type="button" className="first-run-choice" onClick={onClone}>
+      <button type="button" className="first-run-choice" disabled={busy} onClick={onClone}>
         <GitBranchIcon size={18} aria-hidden />
         <span><b>Clone a repository</b><small>From a Git URL or GitHub</small></span>
       </button>

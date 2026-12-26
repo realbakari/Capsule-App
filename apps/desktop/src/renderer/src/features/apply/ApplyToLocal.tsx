@@ -30,7 +30,8 @@ interface ApplyToLocalValue {
   /** Why Apply is unavailable, in words for the control that is disabled. */
   disabledReason?: string;
   apply: () => void;
-  undo: (undoRef: string) => void;
+  /** Undo the selected thread's apply, or that of the thread named. */
+  undo: (undoRef: string, sessionId?: string) => void;
   /** Read the status again, e.g. when a surface showing it opens. */
   refresh: () => void;
   /** Show the toast or conflict dialog for an apply made elsewhere, e.g. keeping a compared candidate. */
@@ -76,15 +77,14 @@ export function ApplyToLocalProvider({ children }: { children: ReactNode }) {
     ).finally(() => { setBusy(undefined); setReload((value) => value + 1); });
   }, [api, session, busy]);
 
-  const undo = useCallback((undoRef: string) => {
-    const owner = outcome?.kind === "applied" ? outcome.session.id : session?.id;
+  const undo = useCallback((undoRef: string, owner = session?.id) => {
     if (!owner || busy) return;
     setBusy("undo");
     void api.undoApplyToLocal(owner, undoRef).then(
       (result) => setOutcome(result.ok ? { kind: "undone", files: result.files.length } : { kind: "failed", action: "undo", detail: result.detail }),
       (error) => setOutcome({ kind: "failed", action: "undo", detail: formatUserError(error) }),
     ).finally(() => { setBusy(undefined); setReload((value) => value + 1); });
-  }, [api, session?.id, outcome, busy]);
+  }, [api, session?.id, busy]);
 
   const showOutcome = useCallback((target: Session, result: ApplyResult) => {
     setOutcome(result.applied ? { kind: "applied", session: target, result } : { kind: "failed", action: "apply", detail: result.detail ?? "Nothing was applied." });
@@ -111,7 +111,7 @@ function appliedAgo(at: string): string {
   return relative === "now" || !relative ? "just now" : `${relative} ago`;
 }
 
-function ApplyOutcome({ outcome, busy, onUndo, onClose }: { outcome?: Outcome; busy?: "apply" | "undo"; onUndo: (undoRef: string) => void; onClose: () => void }) {
+function ApplyOutcome({ outcome, busy, onUndo, onClose }: { outcome?: Outcome; busy?: "apply" | "undo"; onUndo: (undoRef: string, sessionId: string) => void; onClose: () => void }) {
   const close = useRef(onClose);
   close.current = onClose;
   const toast = outcome && !(outcome.kind === "applied" && outcome.result.conflicts.length > 0);
@@ -122,15 +122,15 @@ function ApplyOutcome({ outcome, busy, onUndo, onClose }: { outcome?: Outcome; b
   }, [toast, outcome]);
   if (!outcome) return null;
   if (outcome.kind === "applied" && outcome.result.conflicts.length > 0) {
-    return <ConflictDialog session={outcome.session} result={outcome.result} busy={busy} onUndo={onUndo} onClose={onClose} />;
+    return <ConflictDialog session={outcome.session} result={outcome.result} busy={busy} onUndo={(undoRef) => onUndo(undoRef, outcome.session.id)} onClose={onClose} />;
   }
   if (outcome.kind === "applied") {
-    const { result } = outcome;
+    const { result, session } = outcome;
     return (
       <div className="apply-toast" role="status">
         <CheckIcon size={14} />
         <span>Applied {plural(result.files.length, "file")} to the project folder{result.detail ? `. ${result.detail}` : ""}</span>
-        {result.undoRef && <button type="button" className="ghost" data-undo disabled={busy === "undo"} onClick={() => onUndo(result.undoRef!)}>{busy === "undo" ? "Undoing…" : "Undo"}</button>}
+        {result.undoRef && <button type="button" className="ghost" data-undo disabled={busy === "undo"} onClick={() => onUndo(result.undoRef!, session.id)}>{busy === "undo" ? "Undoing…" : "Undo"}</button>}
         <button type="button" className="ghost" aria-label="Dismiss" onClick={onClose}>×</button>
       </div>
     );

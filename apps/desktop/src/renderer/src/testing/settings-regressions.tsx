@@ -459,6 +459,8 @@ export async function runSettingsRegressions(host: HTMLElement) {
     (await until(() => button(dialog, "Add 2 projects"), "No suggestions")).click();
     await until(() => dialog.textContent?.includes("Adding 1 of 2"), "No progress");
     assert(button(dialog, "Set up later")!.disabled, "Set up later can hide a failure");
+    const choices = Array.from(dialog.querySelectorAll<HTMLButtonElement>(".first-run-choice"));
+    assert(choices.length === 2 && choices.every((choice) => choice.disabled), "A folder can be opened or cloned while projects are being added");
     dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); await settle();
     assert(document.querySelector(".first-run"), "Escape closed first run while adding");
     release(); await until(() => dialog.textContent?.includes("Adding 2 of 2"), "Progress stopped"); release();

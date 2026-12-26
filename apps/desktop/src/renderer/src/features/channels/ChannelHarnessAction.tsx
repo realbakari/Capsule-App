@@ -26,6 +26,8 @@ function ChannelHarnessDialog({ channelId, message, close }: { channelId: string
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  /* Kept apart from an action's error, which the next successful poll must not clear. */
+  const [pollError, setPollError] = useState<string>();
   const dialog = useRef<HTMLDialogElement>(null);
   const alive = useRef(true);
   const submitting = useRef(false);
@@ -44,10 +46,10 @@ function ChannelHarnessDialog({ channelId, message, close }: { channelId: string
       try {
         const jobs = await api.listChannelHarnessJobs(channelId, message.id);
         if (active && !submitting.current && revision === actionRevision.current) {
-          const current = jobs[0]; setJob(current); setLoaded(true);
+          const current = jobs[0]; setJob(current); setLoaded(true); setPollError(undefined);
           if (current?.result && !edited.current) setReply(current.result);
         }
-      } catch (reason) { if (active && !submitting.current && revision === actionRevision.current) { setLoaded(true); setError(formatUserError(reason)); } }
+      } catch (reason) { if (active && !submitting.current && revision === actionRevision.current) { setLoaded(true); setPollError(formatUserError(reason)); } }
       finally { if (active) timer = setTimeout(poll, 1500); }
     }
     void poll(); return () => { active = false; clearTimeout(timer); };
@@ -94,6 +96,6 @@ function ChannelHarnessDialog({ channelId, message, close }: { channelId: string
         {job.publication === "uncertain" && <p role="alert" className="channels-error">Delivery is uncertain. Check the thread before manually posting again.</p>}
       </>}
     </section>}
-    {error && <p role="alert" className="channels-error">{error}</p>}
+    {(error ?? pollError) && <p role="alert" className="channels-error">{error ?? pollError}</p>}
   </dialog>, document.body);
 }

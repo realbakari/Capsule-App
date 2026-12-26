@@ -819,7 +819,7 @@ export function terminalTheme(): Record<string, string> {
 }
 
 /** The code font, which Appearance's custom code font also sets. */
-function terminalFont(): string {
+export function terminalFont(): string {
   return getComputedStyle(document.documentElement).getPropertyValue("--mono").trim()
     || "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 }

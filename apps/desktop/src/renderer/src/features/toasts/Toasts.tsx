@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useToasts, type Toast, type ToastAction } from "../../lib/toasts";
 import { AlertTriangleIcon, CheckIcon, CopyIcon, XIcon } from "../shell/icons";
+import { copyText } from "../share/copy-text";
 import { isMac } from "../../lib/keybindings";
 import "./toasts.css";
 
@@ -206,7 +207,7 @@ function CopyErrorButton({ toast }: { toast: Toast }) {
       aria-label={label}
       title={label}
       onClick={() => {
-        void navigator.clipboard.writeText(toast.detail ? `${toast.title}\n${toast.detail}` : toast.title).then(() => setCopied(true), () => undefined);
+        void copyText(toast.detail ? `${toast.title}\n${toast.detail}` : toast.title).then(() => setCopied(true), () => undefined);
       }}
     >
       {copied ? <CheckIcon size={12} /> : <CopyIcon size={12} />}

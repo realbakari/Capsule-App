@@ -99,7 +99,7 @@ function walkTree(event: KeyboardEvent<HTMLDivElement>, onToggleFolder: (path: s
       break;
     case "ArrowLeft": {
       if (folder && open) { onToggleFolder(path); break; }
-      const parent = path.slice(0, path.lastIndexOf("/"));
+      const parent = path.slice(0, Math.max(0, path.lastIndexOf("/")));
       target = parent ? rows.find((candidate) => candidate.dataset.path === parent) : undefined;
       break;
     }

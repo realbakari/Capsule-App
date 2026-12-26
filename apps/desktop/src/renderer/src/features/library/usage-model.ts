@@ -23,9 +23,10 @@ export const TOKEN_TYPES = [
 ] as const;
 
 export function compactTokens(value: number): string {
-  if (value >= 1_000_000_000) return `${+(value / 1_000_000_000).toFixed(2)}B`;
-  if (value >= 1_000_000) return `${+(value / 1_000_000).toFixed(1)}M`;
-  if (value >= 1_000) return `${+(value / 1_000).toFixed(1)}k`;
+  // Each unit starts where the one below would round up to 1000.
+  if (value >= 999_950_000) return `${+(value / 1_000_000_000).toFixed(2)}B`;
+  if (value >= 999_950) return `${+(value / 1_000_000).toFixed(1)}M`;
+  if (value >= 999.5) return `${+(value / 1_000).toFixed(1)}k`;
   return String(Math.round(value));
 }
 

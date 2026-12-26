@@ -31,6 +31,15 @@ describe("pull request read controls", () => {
     const plain = renderToStaticMarkup(createElement(DiffView, { text: Array.from({ length: 20_000 }, (_, i) => `+line ${i}`).join("\n") }));
     expect(plain.match(/class="diff-line /g)).toHaveLength(DIFF_PAGE_ROWS);
   });
+  it("colours changed lines that start like a file heading, and headings as headings", () => {
+    const kinds = (text: string) => [...renderToStaticMarkup(createElement(DiffView, { text })).matchAll(/class="diff-line (\w+)"/g)].map((match) => match[1]);
+    const file = (name: string) => `diff --git a/${name} b/${name}\n--- a/${name}\n+++ b/${name}\n`;
+    const patch = `${file("a.sql")}@@ -1,3 +1,2 @@\n--- drop old rows\n-old\n+++i;\n keep\n${file("b.sql")}@@ -1 +1 @@\n-a\n+b\n\\ No newline at end of file`;
+    expect(kinds(patch)).toEqual(["ctx", "file", "file", "hunk", "del", "del", "add", "ctx", "ctx", "file", "file", "hunk", "del", "add", "ctx"]);
+    // A heading after a hunk that promised more lines than it has is still a heading.
+    expect(kinds(`@@ -1,9 +1,9 @@\n-a\n${file("c.sql")}`).slice(2, 5)).toEqual(["ctx", "file", "file"]);
+    expect(kinds("--- a/x\n+++ b/x\n@@\n-a\n+b")).toEqual(["file", "file", "hunk", "del", "add"]);
+  });
   it("honors controlled collapse and expand states for the same diff", () => {
     const file = parseUnifiedDiff("diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-old\n+new\n")[0]!;
     const render = (expanded: boolean) => renderToStaticMarkup(createElement(FileDiff, { file, split: false, expanded }));

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { GitPullRequest } from "@capsule/shared";
 import { useAnchoredPopover } from "../../lib/anchored-popover";
+import { plural } from "../../lib/git-plan";
 import { requestReviewPullRequest } from "../../lib/review-commands";
 import { useWorkspace } from "../../lib/workspace";
 import { formatUserError } from "../../lib/errors";
@@ -64,8 +65,8 @@ export function ProjectPullRequests({ projectId, projectName }: { projectId: str
       ref={anchor}
       type="button"
       className={`thread-more project-pulls${count ? " has-count" : ""}`}
-      aria-label={count ? `${count} open pull requests in ${projectName}` : `Open pull requests in ${projectName}`}
-      title={count ? `${count} open pull requests` : "Open pull requests"}
+      aria-label={count ? `${plural(count, "open pull request")} in ${projectName}` : `Open pull requests in ${projectName}`}
+      title={count ? plural(count, "open pull request") : "Open pull requests"}
       aria-haspopup="dialog"
       aria-expanded={open}
       onPointerDown={(event) => event.stopPropagation()}

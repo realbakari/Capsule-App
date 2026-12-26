@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { quoteMarkdown, wholeWords } from "../../lib/quote";
 import { insertBlock } from "../../lib/terminal-selection";
 import { useWorkspace } from "../../lib/workspace";
+import { copyText } from "../share/copy-text";
 import { useAskOnTheSide } from "../side-chat/use-side-chat";
 import "./quote-selection.css";
 
@@ -109,7 +110,7 @@ export function QuoteSelection({ scroller }: { scroller: RefObject<HTMLDivElemen
     <div className="quote-selection" role="toolbar" aria-label="Selected text" style={place} onMouseDown={(event) => event.preventDefault()}>
       <button type="button" onClick={() => { insertIntoComposer(setDraft, quoted); close(); }}>Quote</button>
       <button type="button" onClick={() => setNote("")}>Comment</button>
-      <button type="button" onClick={() => { navigator.clipboard.writeText(picked.text).then(close, () => setNotice("Couldn’t copy the selection.")); }}>Copy</button>
+      <button type="button" onClick={() => { copyText(picked.text).then(close, () => setNotice("Couldn’t copy the selection.")); }}>Copy</button>
       <button type="button" onClick={() => { close(); askOnTheSide(`${quoted}\n\n`); }}>Ask on the side</button>
       <button type="button" onClick={() => { close(); void createTask(undefined, `${quoted}\n\n`); }}>Ask in new conversation</button>
     </div>

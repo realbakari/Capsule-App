@@ -48,7 +48,8 @@ export function parseContextUsage(text: string | undefined): ContextUsage | unde
 
 /** Compact "24k / 200k" for the meter's label. */
 export function formatTokens(value: number): string {
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
+  // From here thousands would round up to "1000k".
+  if (value >= 999_500) return `${(value / 1_000_000).toFixed(1)}M`;
   if (value >= 1_000) return `${Math.round(value / 1_000)}k`;
   return String(value);
 }

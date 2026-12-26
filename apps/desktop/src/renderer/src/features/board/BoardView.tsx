@@ -60,7 +60,7 @@ export function BoardView() {
   const cards = useMemo(() => columns.flatMap((column) => column.cards), [columns]);
   // One tab stop for the whole board; arrow keys move between cards from there.
   const tabStop = focused && cards.some((card) => card.session.id === focused) ? focused : cards[0]?.session.id;
-  const steps = useLatestSteps(api, cards, latestRuns);
+  const { steps, loading } = useLatestSteps(api, cards, latestRuns);
 
   useEffect(() => {
     const open = () => { if (takeNewBoardCardRequest() && canEdit) setCreating(true); };
@@ -189,6 +189,7 @@ export function BoardView() {
                     canEdit={canEdit}
                     run={latestRuns.get(card.session.id)}
                     step={steps.get(card.session.id)}
+                    stepLoading={loading.has(card.session.id)}
                     project={scoped ? projectNames.get(card.session.projectId) : undefined}
                     agentName={harnesses.find((item) => item.id === (card.session.harnessId ?? card.session.agentId))?.name ?? card.session.agentId}
                     now={now}
@@ -218,7 +219,7 @@ export function BoardView() {
 }
 
 function Card({
-  card, register, tabStop, onFocus, linking, canEdit, run, step, project, agentName, now, titleOf,
+  card, register, tabStop, onFocus, linking, canEdit, run, step, stepLoading, project, agentName, now, titleOf,
   menuOpen, setMenuOpen, candidates, onClick, onKeyDown, act,
 }: {
   card: BoardCard;
@@ -229,6 +230,7 @@ function Card({
   canEdit: boolean;
   run?: Run;
   step?: string;
+  stepLoading: boolean;
   project?: string;
   agentName: string;
   now: number;
@@ -275,7 +277,7 @@ function Card({
         {project && <span className="board-badge quiet"><span>{project}</span></span>}
       </div>}
       {line ? <p className="board-card-step" title={line}>{line}</p>
-        : !pending && STEP_COLUMNS.has(state.column) && step === undefined ? <p className="board-card-step loading" aria-label="Loading the latest step"><span className="skeleton skeleton-line medium" /></p> : null}
+        : !pending && stepLoading ? <p className="board-card-step loading" aria-label="Loading the latest step"><span className="skeleton skeleton-line medium" /></p> : null}
       {state.column === "needs-you" && (
         <p className="board-card-alert">
           {state.reason === "approval" ? "Waiting for your approval"
@@ -402,8 +404,8 @@ function DependsOnMenu({ anchor, card, candidates, onClose, toggle, setAutoStart
 
 const inProgress = (run: Run) => run.status === "running" || run.status === "queued" || run.status === "waiting";
 
-/** The newest step of each card that has done something, read from its run's events. */
-function useLatestSteps(api: typeof window.capsule, cards: BoardCard[], latestRuns: ReadonlyMap<string, Run>): Map<string, string> {
+/** The newest step of each card that has done something, read from its run's events, and the cards whose first one is on its way. */
+function useLatestSteps(api: typeof window.capsule, cards: BoardCard[], latestRuns: ReadonlyMap<string, Run>): { steps: Map<string, string>; loading: Set<string> } {
   const [steps, setSteps] = useState(() => new Map<string, string>());
   const loaded = useRef(new Map<string, string>());
   const wanted = useMemo(() => cards
@@ -426,8 +428,12 @@ function useLatestSteps(api: typeof window.capsule, cards: BoardCard[], latestRu
       void api.listRunEventPage(run.id).then((page) => {
         const step = latestStep(page.events, !running) ?? (run.status === "completed" ? "Finished" : "");
         setSteps((current) => current.get(sessionId) === step ? current : new Map(current).set(sessionId, step));
-      }).catch(() => { loaded.current.delete(sessionId); });
+      }).catch(() => {
+        loaded.current.delete(sessionId);
+        // Nothing to show until a later read works, rather than a load that never ends.
+        setSteps((current) => current.has(sessionId) ? current : new Map(current).set(sessionId, ""));
+      });
     }
   }, [api, wanted, tick]);
-  return steps;
+  return { steps, loading: new Set(wanted.map(({ sessionId }) => sessionId).filter((id) => !steps.has(id))) };
 }

@@ -137,7 +137,8 @@ function ConnectedChannels({ api, connection, changed }: { api: Api; connection:
       const typing = event.target instanceof HTMLElement && Boolean(event.target.closest("input, textarea, select, [contenteditable]"));
       if (typing || ordered.length === 0) return;
       event.preventDefault();
-      const index = Math.max(0, ordered.findIndex((item) => item.id === selected));
+      // With nothing listed selected this is -1, so down goes to the first channel.
+      const index = ordered.findIndex((item) => item.id === selected);
       const next = ordered[index + (event.key === "ArrowDown" ? 1 : -1)];
       if (next) setSelected(next.id);
     };
@@ -268,6 +269,7 @@ function ChannelRoom({ api, channel, changed, drafts, prefs, setPrefs, browse, c
   const [parent, setParent] = useState<ChannelMessage>();
   const [error, setError] = useState<string>();
   const [memberError, setMemberError] = useState<string>();
+  const [joinError, setJoinError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [refreshCount, setRefreshCount] = useState(0);
   const [invite, setInvite] = useState(false);
@@ -329,12 +331,13 @@ function ChannelRoom({ api, channel, changed, drafts, prefs, setPrefs, browse, c
         <div className="channel-actions">
           <label className="channel-message-search"><SearchIcon size={13} /><input type="search" aria-label="Search loaded messages" placeholder="Search loaded messages" value={messageQuery} onChange={(event) => setMessageQuery(event.target.value)} /></label>
           <button className="ghost channel-members-btn" onClick={() => { setParent(undefined); setSettings(false); setInvite((value) => !value); }} disabled={!channel.joined || !membersReady} aria-expanded={invite}>Members ({membersReady ? members.length : "…"})<MemberStack members={members} /></button>{!channel.joined && <button className="ghost" disabled={busy} onClick={() => {
-          setBusy(true); setError(undefined);
-          void api.channelMembership(channel.id, "join").then(changed).catch((reason) => setError(formatUserError(reason))).finally(() => setBusy(false));
+          setBusy(true); setJoinError(undefined);
+          void api.channelMembership(channel.id, "join").then(changed).catch((reason) => setJoinError(formatUserError(reason))).finally(() => setBusy(false));
         }}>Join</button>}<button className="icon-btn" aria-label="Channel settings" title="Channel settings" aria-expanded={settings} onClick={() => { setInvite(false); setParent(undefined); setSettings((value) => !value); }}><MoreHorizontalIcon size={18} /></button></div>
       </header>
       <Failure error={error} />
       <Failure error={memberError} />
+      <Failure error={joinError} />
       <ChannelFeed channelId={channel.joined ? channel.id : undefined} messages={messages} members={members} threadMessages={threadMessages} loaded={loaded} filter={messageQuery} lastRead={prefs.lastRead[channel.id]} onCaughtUp={catchUp} reply={(message) => { setInvite(false); setSettings(false); setThreadMessages([]); setParent(messages.find((item) => item.id === message.rootId) ?? (message.rootId ? { ...message, id: message.rootId, content: "" } : message)); }} intro={!error && <div className="channel-welcome"><span className="channel-welcome-mark" aria-hidden="true"><HashIcon size={28} /></span><h2>#{channel.name}</h2>{channel.description ? <p>{channel.description}</p> : null}<div className="channel-welcome-actions"><button onClick={browse}><SearchIcon size={20} />Browse channels</button><button onClick={create}><PlusIcon size={20} />Create a channel</button><button disabled={!channel.joined} onClick={() => { setSettings(false); setInvite(true); }}><MessageSquareIcon size={20} />People and agents</button></div></div>} />
       {showComposerPlaceholder ? <ComposerSkeleton /> : null}
       <ChannelComposer api={api} channel={channel} members={members} drafts={drafts} hold={!loaded} sent={() => { catchUp(); setRefreshCount((value) => value + 1); }} />

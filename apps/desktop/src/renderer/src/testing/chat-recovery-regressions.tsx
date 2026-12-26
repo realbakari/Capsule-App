@@ -18,7 +18,8 @@ async function provider(host: HTMLElement, failures: string[]) {
     useLayoutEffect(() => { state = workspace; });
     return null;
   }
-  const sessions = ["a", "b"].map((id) => ({ id, projectId: "p", title: id, state: "active" })) as Session[];
+  const sessions = [...["a", "b"].map((id) => ({ id, projectId: "p", title: id, state: "active" })),
+    { id: "direct", projectId: "p", title: "direct", state: "active", mode: "code", openclawSessionKey: "direct:fixture" }] as Session[];
   const queues = new Map<string, FollowUps>();
   const calls: string[] = [];
   let hold: Promise<void> | undefined, release = () => {};
@@ -56,7 +57,7 @@ async function provider(host: HTMLElement, failures: string[]) {
     steerHarness: async (id: string, text: string) => { calls.push(`steer:${id}:${text}`); await hold; },
     sendMessage: async (input: { content: string }) => { calls.push(`send:${input.content}`); if (refuseSend) throw new Error("The agent did not start."); await new Promise<void>((resolve) => { deliver = resolve; }); },
   } as unknown as typeof original;
-  const queued = (id: string, content: string) => queues.set(id, { queue: [{ id: `queued-${id}`, content, attachments: [], createdAt: "2026-01-01T00:00:00Z" }] } as unknown as FollowUps);
+  const queued = (id: string, content: string, files: string[] = []) => queues.set(id, { queue: [{ id: `queued-${id}`, content, attachments: files.map((name) => ({ name, path: `/tmp/${name}`, size: 1 })), createdAt: "2026-01-01T00:00:00Z" }] } as unknown as FollowUps);
   const open = async (id: string) => {
     const other = id === "a" ? "b" : "a";
     state.setProjectId("p", other); await until(() => state.sessionId === other, `thread ${other}`);
@@ -257,6 +258,32 @@ async function provider(host: HTMLElement, failures: string[]) {
         const order = state.attachments.map((file) => file.name).join();
         for (const file of state.attachments) state.removeAttachment(file.path); await settle();
         assert(order === "first.txt,second.txt", `they are in the order ${order}`);
+      }],
+      ["Files that take different times to attach for an agent with size limits", async () => {
+        queues.clear(); await open("direct");
+        block(); const slow = state.attachFiles(["/tmp/first.txt"]); await settle();
+        const finish = release; hold = undefined;
+        await state.attachFiles(["/tmp/second.txt"]); finish(); await slow; await settle();
+        const order = state.attachments.map((file) => file.name).join();
+        for (const file of state.attachments) state.removeAttachment(file.path); await settle();
+        assert(order === "first.txt,second.txt", `they are in the order ${order}`);
+      }],
+      ["Leaving a queued edit that added a file", async () => {
+        queues.clear(); queued("direct", "see the file"); await open("direct"); await until(() => state.queue.length === 1, "queue");
+        state.editQueued("queued-direct"); await until(() => state.queuedEdit, "editing");
+        await state.attachFiles(["/tmp/added.txt"]); await settle();
+        const untouched = state.queue[0]!.attachments.length === 0;
+        state.setProjectId("p", "b"); await until(() => state.sessionId === "b", "thread b"); await settle();
+        const kept = state.promptStashes.some((entry) => entry.attachments.some((file) => file.name === "added.txt"));
+        assert(untouched && kept, untouched ? "the added file was lost" : "the queued message changed before it was saved");
+      }],
+      ["Leaving a queued edit that swapped a file", async () => {
+        queues.clear(); queued("a", "see the file", ["old.txt"]); await open("a"); await until(() => state.queue.length === 1, "queue");
+        state.editQueued("queued-a"); await until(() => state.queuedEdit, "editing"); await settle();
+        state.removeAttachment("/tmp/old.txt"); await settle();
+        await state.attachFiles(["/tmp/new.txt"]); await settle();
+        state.setProjectId("p", "b"); await until(() => state.sessionId === "b", "thread b"); await settle();
+        assert(state.promptStashes.some((entry) => entry.attachments.some((file) => file.name === "new.txt")), "the swapped file was lost");
       }],
       ["Typing on while the agent starts", async () => {
         queues.clear(); await open("b"); deliver = undefined;

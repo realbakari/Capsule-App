@@ -16,7 +16,7 @@ import { boundTranscript, retainRunReceipts } from "./transcript-window";
 import { boundRunEvents, compactRunEvent, runEventBytes, LIVE_EVENT_LIMIT, LIVE_EVENT_BYTES, summarizeRun } from "@capsule/shared";
 import { useScopedState } from "./scoped-state";
 import { DraftRecovery, type DraftSaved } from "./draft-recovery";
-import { changeDraft, replaceTyped, returnText, withFiles, type DraftPlaces } from "./draft-delivery";
+import { changeDraft, replaceTyped, returnText, sameDraft, withFiles, type DraftPlaces } from "./draft-delivery";
 import { fileMentionTarget, parentFolder } from "./file-context";
 import { activityFromEvents, type RunActivity } from "./activity";
 import { useCommandList, type CommandListState } from "./commands";
@@ -1320,7 +1320,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     draftRecovery.flush();
     const { edit, value, keep } = openEdit.current ?? {};
     if (edit) draftRecovery.save(localStorage, queuedEditKey(currentDraftKey), { prompt: "", attachments: [] });
-    if (!edit || !value || !keep || (value.prompt === edit.original.prompt && value.attachments.length === edit.original.attachments.length && value.skillId === edit.original.skillId)) return;
+    if (!edit || !value || !keep || sameDraft(value, edit.original)) return;
     if (keep(value)) showToast({ key: "queued-edit", tone: "info", title: "Your edit is in Stash", detail: "The queued message was not changed, because you left before saving." });
   }, [currentDraftKey, showToast]);
   useLayoutEffect(() => { openEdit.current = { edit: queuedEdit, value: { prompt: draft, attachments, skillId }, keep: keepInStash }; });
@@ -2032,10 +2032,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   /* What is in the composer while a queued message is edited, when it differs from that message. */
   function unsavedQueuedEdit(): PromptDraft | undefined {
     if (!queuedEdit) return undefined;
-    const { original } = queuedEdit;
-    const same = draft === original.prompt && skillId === original.skillId && attachments.length === original.attachments.length
-      && attachments.every((file, index) => file.path === original.attachments[index]!.path);
-    return same ? undefined : { prompt: draft, attachments, ...(skillId ? { skillId } : {}) };
+    return sameDraft({ prompt: draft, attachments, skillId }, queuedEdit.original) ? undefined : { prompt: draft, attachments, ...(skillId ? { skillId } : {}) };
   }
   const removedWhileEditing = useRef<string | undefined>(undefined);
   function removeQueued(id: string) {
@@ -2312,7 +2309,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       }
       if (directRoute) {
         /* Say it while the file is being chosen, not when the message is sent. */
-        const fits = held().attachments;
+        const fits = [...held().attachments];
         validated = validated.filter((item) => {
           const problem = directAttachmentProblem([...fits, item]);
           if (problem) refused.push(problem); else fits.push(item);

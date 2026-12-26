@@ -20,6 +20,15 @@ describe("math in replies", () => {
     expect(math("$2^n$ grows")).toEqual([["math_inline", "2^n"]]);
   });
 
+  it("ends a display formula at its own closing marker, with words after it", () => {
+    expect(math("$$a$$ and $$b$$")).toEqual([["math_inline", "a"], ["math_inline", "b"]]);
+    expect(math("$$x$$ is the input.\n\nThe output is:\n\n$$y$$")).toEqual([["math_inline", "x"], ["math_block", "y"]]);
+    expect(math("$$x$$.\n\n$$\ny\n$$")).toEqual([["math_inline", "x"], ["math_block", "y"]]);
+    expect(math("$$\nx\n$$ is the input.\n\nThe output is:\n\n$$y$$")).toEqual([["math_inline", "x"], ["math_block", "y"]]);
+    expect(math("$$\\text{if $n$ is even}$$")).toEqual([["math_block", "\\text{if $n$ is even}"]]);
+    expect(math("$$5\\$ + x$$")).toEqual([["math_block", "5\\$ + x"]]);
+  });
+
   it.each([
     "It costs $5 and $10 with tax.",
     "Between $1,000-$2,000 a month.",

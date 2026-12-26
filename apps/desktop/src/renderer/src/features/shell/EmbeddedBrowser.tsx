@@ -106,7 +106,9 @@ function recentAge(isoDate: string): string {
 export function normalizedBrowserUrl(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed || trimmed.length > 2048) return "";
-  if (/^[a-z][a-z0-9+.-]*:(?!\d)/i.test(trimmed) && !/^https?:/i.test(trimmed)) return "";
+  // "error: not found" is a search; "file:///My notes.html", "C:\My notes" and a script with a space in it are not.
+  const words = /\s/.test(trimmed) && !/^(?:[a-z][a-z0-9+.-]*:[\\/]|(?:javascript|data|blob|file):\S)/i.test(trimmed);
+  if (!words && /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(trimmed) && !/^https?:/i.test(trimmed)) return "";
   const local = /^(localhost|127(?:\.\d{1,3}){3}|\[::1\]|0\.0\.0\.0)(?=[:/]|$)/i.test(trimmed);
   // Words, or one word with no dot or port, are a search; "example.com" and "devbox:3000" are addresses.
   const host = trimmed.split(/[/?#]/, 1)[0] ?? "";
