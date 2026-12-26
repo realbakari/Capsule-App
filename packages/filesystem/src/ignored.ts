@@ -30,6 +30,8 @@ function checkIgnore(root: string, paths: readonly string[]): Promise<Set<string
         resolve(new Set(stdout.split("\0").filter(Boolean)));
       },
     );
+    // Outside a repository Git exits without reading, sometimes before this is written. The callback above has the answer.
+    child.stdin?.on("error", () => undefined);
     child.stdin?.end(paths.join("\0"));
   });
 }

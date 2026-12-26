@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { ignoredPaths } from "./ignored.js";
 import { FilesystemAdapter } from "./index.js";
 
 const marks = (entries: { name: string; ignored?: true }[]) =>
@@ -33,5 +34,19 @@ describe("FilesystemAdapter.listForTree", () => {
     writeFileSync(path.join(root, "notes.md"), "\n");
 
     expect(marks(await new FilesystemAdapter(root).listForTree())).toEqual({ lib: false, node_modules: true, "notes.md": false });
+  });
+
+  it("falls back quietly when Git leaves before it has read every name", async () => {
+    const root = mkdtempSync(path.join(tmpdir(), "capsule-ignored-early-"));
+    const failures: unknown[] = [];
+    const record = (error: unknown) => { failures.push(error); };
+    process.on("uncaughtException", record);
+    try {
+      // More than a pipe holds, so the write is still going when Git finds no repository and exits.
+      const names = Array.from({ length: 60_000 }, (_, index) => `file-${index}.txt`);
+      expect([...await ignoredPaths(root, [...names, "node_modules"])]).toEqual(["node_modules"]);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(failures).toEqual([]);
+    } finally { process.off("uncaughtException", record); }
   });
 });

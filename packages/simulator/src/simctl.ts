@@ -145,6 +145,8 @@ export function run(file: string, args: string[], timeoutMs = 15_000, input?: st
       resolve({ stdout, stderr });
     });
     if (input !== undefined && child.stdin) {
+      // A tool that exits early reports through the callback, not as an unhandled pipe error.
+      child.stdin.on("error", () => undefined);
       child.stdin.end(input);
     }
   });

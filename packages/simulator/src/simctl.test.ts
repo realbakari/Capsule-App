@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  run,
   assertBundleId,
   assertOpenableUrl,
   assertUdid,
@@ -151,5 +152,18 @@ describe("device settings", () => {
     expect(CLEAN_STATUS_BAR).toContain("--time");
     expect(CLEAN_STATUS_BAR[CLEAN_STATUS_BAR.indexOf("--time") + 1]).toBe("9:41");
     expect(CLEAN_STATUS_BAR.filter((flag) => flag.startsWith("--")).every((flag) => /^--[a-zA-Z]+$/.test(flag))).toBe(true);
+  });
+});
+
+describe("run", () => {
+  it("reports a tool that leaves before reading its input, without a stray error", async () => {
+    const failures: unknown[] = [];
+    const record = (error: unknown) => { failures.push(error); };
+    process.on("uncaughtException", record);
+    try {
+      await expect(run(process.execPath, ["-e", "process.exit(3)"], 5_000, "x".repeat(2_000_000))).rejects.toThrow();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(failures).toEqual([]);
+    } finally { process.off("uncaughtException", record); }
   });
 });
