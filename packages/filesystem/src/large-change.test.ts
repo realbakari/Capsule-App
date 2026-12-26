@@ -76,7 +76,8 @@ it("leaves no undo point behind when Git refuses the changes", async () => {
 
 it("answers instead of throwing when a command line is too long to start", async () => {
   const { checkout } = repository();
-  const result = await runGit(checkout, ["status", "--", ...NAMES, ...NAMES]);
+  // One name longer than any system accepts: Linux allows a longer command line than a Mac.
+  const result = await runGit(checkout, ["status", "--", "x".repeat(5_000_000)]);
   expect(result.ok).toBe(false);
   expect(result.stderr).toBe("`git status` could not start: too many files were named at once.");
 });
