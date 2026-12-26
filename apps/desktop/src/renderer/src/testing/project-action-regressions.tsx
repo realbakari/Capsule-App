@@ -61,17 +61,17 @@ export async function runProjectActionRegressions(host: HTMLElement) {
     // Resizing the dock, or another tab ending, leaves the keyboard where the person is typing.
     const composer = container.parentElement!.appendChild(document.createElement("textarea"));
     const settled = () => new Promise((resolve) => setTimeout(resolve, 80));
+    await until(() => document.activeElement?.closest(".terminal-dock"), "A shell opened on request did not take the keyboard");
     await settled();
-    assert(document.activeElement?.closest(".terminal-dock"), "A shell opened on request did not take the keyboard");
     composer.focus();
     const dockRail = container.querySelector<HTMLElement>('[aria-label="Resize terminal"]')!;
     dockRail.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }));
     await settled();
-    assert(document.activeElement === composer, "Resizing the terminal took the keyboard");
+    await until(() => document.activeElement === composer, "Resizing the terminal took the keyboard");
     for (const listener of [...exits]) listener({ id: "shell-4", code: 1 });
     await until(() => tabs().at(-1)?.includes("exited 1"), "a failed shell was not marked");
     await settled();
-    assert(document.activeElement === composer, "Another tab ending took the keyboard");
+    await until(() => document.activeElement === composer, "Another tab ending took the keyboard");
     container.querySelectorAll<HTMLButtonElement>(".terminal-tab > button:first-child")[0]!.click();
     await settled();
     assert(document.activeElement?.closest(".terminal-pane.active"), "Choosing a tab did not give its shell the keyboard");

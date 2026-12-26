@@ -99,11 +99,12 @@ async function runTurnMinimapRegressions(root: Root, host: HTMLElement, workspac
     nav()!.dispatchEvent(new WheelEvent("wheel", { deltaY: 120, bubbles: true, cancelable: true }));
     await until(() => scroller().scrollTop >= before + 100);
 
-    ticks()[current()]!.focus();
-    ticks()[current()]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
-    assert(document.activeElement === ticks()[2], "ArrowDown did not move to the next tick");
+    // Scrolling may already have moved the current turn on, so start from a named one.
+    ticks()[1]!.focus();
+    ticks()[1]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+    await until(() => document.activeElement === ticks()[2], "ArrowDown did not move to the next tick");
     ticks()[2]!.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }));
-    assert(document.activeElement === ticks()[11], "End did not move to the last tick");
+    await until(() => document.activeElement === ticks()[11], "End did not move to the last tick");
 
     host.style.width = "500px";
     await until(() => !nav());
@@ -174,7 +175,7 @@ async function runTranscriptScrollRegressions(root: Root, host: HTMLElement, wor
     const top = scroller().scrollTop;
     assert(!page("PageUp"), "PageUp in the composer was not taken for the transcript");
     await until(() => scroller().scrollTop < top - 200);
-    assert(document.activeElement === field, "Paging the transcript took focus from the composer");
+    await until(() => document.activeElement === field, "Paging the transcript took focus from the composer");
     assert(field.dispatchEvent(new KeyboardEvent("keydown", { key: "PageUp", shiftKey: true, bubbles: true, cancelable: true })), "Shift+PageUp was taken from the composer");
 
     // The pill returns to the end without taking focus from the draft.
@@ -183,7 +184,7 @@ async function runTranscriptScrollRegressions(root: Root, host: HTMLElement, wor
     assert(!pill()!.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true })), "Pressing the pill would move focus off the composer");
     pill()!.click();
     await until(() => !pill() && fromEnd() < 2);
-    assert(document.activeElement === field, "The pill took focus from the composer");
+    await until(() => document.activeElement === field, "The pill took focus from the composer");
     // Scrolled to the top, the last turn is still there for heading navigation.
     scroller().scrollTop = 0;
     await until(() => pill());

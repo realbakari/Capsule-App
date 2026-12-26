@@ -72,4 +72,3 @@
 .shortcut-binding.is-dead kbd { text-decoration: line-through; color: var(--text-faint); }
 /* A sequence is four keys wide, so the sheet makes room and its columns may shrink their labels. Two classes, to win over styles.css. */
 .dialog.shortcuts-sheet { width: min(46rem, calc(100vw - 2rem)); }
-

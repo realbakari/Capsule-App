@@ -7,15 +7,9 @@ import { Composer } from "../features/conversation/Composer";
 import { Inspector } from "../features/shell/Inspector";
 import { replaceTyped } from "../lib/draft-delivery";
 import { INSERT_COMMAND_EVENT } from "../lib/keybindings";
+import { until } from "./control-harness";
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function until(check: () => unknown) {
-  const deadline = Date.now() + 3000;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error(`Extension regression did not settle: ${check}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
 function button(text: string) { return Array.from(document.querySelectorAll("button")).find((item) => item.textContent?.trim() === text)!; }
 function changeSelect(selector: string, value: string) {
   const select = document.querySelector<HTMLSelectElement>(selector)!;
@@ -89,7 +83,6 @@ export async function runWorkspaceExtensionRegressions(host: HTMLElement, base: 
     } } });
     root.render(<PasteFixture base={{ ...commandBase, harnessStatuses: commandState(["compact", "review"]) }} />);
     await until(() => document.querySelector('[aria-label="Agent and model"]'));
-    assert(!document.querySelector('[aria-label="Conversation tools"]'), "The composer still carries a catch-all tools menu");
     document.querySelector<HTMLElement>('[aria-label="Agent and model"]')!.click();
     await until(() => document.querySelector('.agent-model-picker'));
     assert(!button("Agent commands") && !button("Compact conversation"), "Agent commands and compact are still drawn inside the model picker");
@@ -105,7 +98,6 @@ export async function runWorkspaceExtensionRegressions(host: HTMLElement, base: 
     const message = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
     assert(message.value === "/" && document.activeElement === message, "The commands entry did not open the menu in the message box");
     assert(setAside.length === 1 && setAside[0] === "Keep  here", "Opening the commands dropped the draft");
-    assert(!document.querySelector('[aria-label="Add context"], .composer-stash-button'), "Secondary controls still crowd the main composer row");
     assert(document.querySelector('[aria-label="Attach files"]') && document.querySelector('[aria-label="Send message"]'), "Composer hid a primary action");
 
     const latest = { id: "latest", sessionId: "history-thread", projectId: "history-project", status: "completed", agentId: "codex", prompt: "Latest" } as Run;

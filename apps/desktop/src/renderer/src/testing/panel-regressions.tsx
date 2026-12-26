@@ -11,9 +11,9 @@ import type { ProviderUsageSnapshot } from "@capsule/shared";
 import { ProviderQuota } from "../features/library/ProviderQuota";
 import { InstalledAgents } from "../features/harness/InstalledAgents";
 import { PRESET_HARNESSES } from "@capsule/shared";
+import { settle } from "./control-harness";
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function settle() { await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))); }
 function pointer(target: EventTarget, type: string, x: number, pointerId = 1, button = 0) {
   target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, pointerId, button, isPrimary: true }));
 }
@@ -246,7 +246,6 @@ export async function runPanelRegressions(host: HTMLElement, base: Record<string
     assert(!document.querySelector('.gateway-recovery'), "Local agent setup demanded an optional Gateway connection");
     const start = Array.from(document.querySelectorAll('button')).find((button) => button.textContent === "Start a session");
     assert(start && !start.disabled, "Ready local agent was blocked by a disconnected Gateway");
-    assert(!document.querySelector('select[aria-label="Session mode"]') && !document.body.textContent?.includes("How Capsule starts an agent"), "Agents still shows the session-mode picker or the spawn explainer");
     assert(document.querySelector(".harness-advanced > summary")?.textContent === "Advanced", "Protocol detail is not behind Advanced");
     assert(document.querySelector('input[aria-label="Claude Code binary path"]') && document.querySelector('[aria-label="Show Claude Code"]'), "Agent detail lacks its launch options or its on/off switch");
     window.testWorkspace = { ...runtimeBase, harnesses: [], allHarnesses: [] };

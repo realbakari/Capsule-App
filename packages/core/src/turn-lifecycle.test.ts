@@ -436,7 +436,8 @@ it("holds what was queued behind a message that was refused before its turn bega
   });
   await expect(f.engine.sendMessage(message(f.session.id), "person")).rejects.toThrow("Refused by a hook");
   expect(f.engine.getFollowUps(f.session.id)).toMatchObject({ queue: [{ content: "Then this" }], held: "Paused because the message before it was not sent." });
-  await new Promise((resolve) => setTimeout(resolve, 1_700));
+  // What the queue does by itself once a turn has settled.
+  await (f.engine as unknown as { followUps: { drain(id: string): Promise<void> } }).followUps.drain(f.session.id);
   expect(f.send).not.toHaveBeenCalled();
   expect(f.engine.listRuns(f.session.id)).toEqual([]);
 });

@@ -11,7 +11,7 @@ import { useLayoutEffect, useRef } from "react";
  */
 const offsets = new Map<string, number>();
 
-/** Forgets every remembered position. For a test, or a signed-out workspace. */
+/** Forgets every remembered position. For a test. */
 export function clearRememberedScroll(): void {
   offsets.clear();
 }

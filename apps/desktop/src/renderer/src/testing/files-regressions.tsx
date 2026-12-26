@@ -56,11 +56,11 @@ async function runTreeRegressions(host: HTMLElement, fixture: Record<string, unk
   press(row("src")!, "ArrowRight");
   await until(() => row("src/app.tsx"));
   press(row("src")!, "ArrowRight");
-  assert(document.activeElement === row("src/lib"), "Right on an open folder does not step into it");
+  await until(() => document.activeElement === row("src/lib"), "Right on an open folder does not step into it");
   press(row("src/lib")!, "ArrowDown");
-  assert(document.activeElement === row("src/app.tsx"), "Down does not move to the next row");
+  await until(() => document.activeElement === row("src/app.tsx"), "Down does not move to the next row");
   press(row("src/app.tsx")!, "ArrowLeft");
-  assert(document.activeElement === row("src"), "Left on a file does not step out to its folder");
+  await until(() => document.activeElement === row("src"), "Left on a file does not step out to its folder");
   press(row("src")!, "ArrowLeft");
   await until(() => !row("src/app.tsx"));
 
@@ -80,7 +80,7 @@ async function runTreeRegressions(host: HTMLElement, fixture: Record<string, unk
 
   row("src")!.focus();
   window.dispatchEvent(new CustomEvent(FILES_FIND_EVENT));
-  assert(document.activeElement === search, "Find in the Files tree does not focus its search");
+  await until(() => document.activeElement === search, "Find in the Files tree does not focus its search");
 }
 
 /** A `file:line` request opens the file at that line, numbered, and says when the line is not there. */
@@ -259,7 +259,7 @@ async function runRowMenuRegressions(host: HTMLElement, fixture: Record<string, 
     assert(labels() === "Mention in composer · Open with default app · Reveal in Finder · Copy path · Copy relative path", `Folder row menu: ${labels()}`);
     press(document.activeElement!, "Escape");
     await until(() => !document.querySelector(".action-menu"));
-    assert(document.activeElement === row("src"), "Closing the menu did not return focus to its row");
+    await until(() => document.activeElement === row("src"), "Closing the menu did not return focus to its row");
 
     press(file, "ContextMenu");
     await until(() => document.querySelector(".action-menu"));

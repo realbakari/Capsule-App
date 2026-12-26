@@ -24,6 +24,8 @@ app.whenReady().then(async () => {
     await window.loadFile(path.join(path.dirname(bundlePath), "index.html"));
     window.webContents.debugger.attach("1.3");
     await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    const slowdown = Number(process.env.CAPSULE_TEST_SLOWDOWN);
+    if (slowdown > 1) await send("Emulation.setCPUThrottlingRate", { rate: slowdown });
     await window.webContents.executeJavaScript(fs.readFileSync(bundlePath, "utf8"));
     const result = await window.webContents.executeJavaScript("window.runControlRegressions().then(value => ({ value }), error => ({ error: String(error.stack || error) }))");
     if (result.error) throw new Error(result.error);

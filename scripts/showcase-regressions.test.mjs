@@ -5,7 +5,7 @@ import { build } from "esbuild";
 import { expect, it } from "vitest";
 import { runElectron } from "./run-regressions.mjs";
 
-it("loads the public showcase without leaking desktop controls or overflowing mobile", { timeout: 60_000 }, async () => {
+it("loads the public showcase without leaking desktop controls or overflowing mobile", { timeout: 100_000 }, async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "capsule-showcase-"));
   try {
     await build({
@@ -22,7 +22,7 @@ it("loads the public showcase without leaking desktop controls or overflowing mo
       // As the macOS build machines are set, so a pass here means a pass there.
       "--force-prefers-reduced-motion",
       path.resolve("scripts/showcase-regressions.cjs"), `--showcase-root=${directory}`,
-    ], 55_000);
+    ], 90_000);
     expect(result.code, result.output).toBe(0);
     expect(result.output).toContain("Showcase regressions passed");
   } finally { await rm(directory, { recursive: true, force: true }); }

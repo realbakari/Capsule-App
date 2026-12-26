@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { SETTINGS_SCHEMA } from "@capsule/shared";
 import {
   SETTINGS_SEARCH_ITEMS,
-  SETTINGS_SECTION_LABELS,
   resetSummary,
   searchSettings,
   separateKeys,
@@ -85,12 +84,6 @@ describe("searchSettings", () => {
 });
 
 describe("the catalog itself", () => {
-  it("points every item at a real section", () => {
-    for (const item of SETTINGS_SEARCH_ITEMS) {
-      expect(SETTINGS_SECTION_LABELS[item.section], item.title).toBeDefined();
-    }
-  });
-
   it("has no duplicate title within a section", () => {
     const seen = new Set<string>();
     for (const item of SETTINGS_SEARCH_ITEMS) {

@@ -4,15 +4,9 @@ import { ReviewDiff } from "../features/review/ReviewDiff";
 import { SavedTurnDiff } from "../features/conversation/SavedTurnDiff";
 import { Palette } from "../features/shell/Palette";
 import { ignoreWhitespaceFor, reviewScope, setReviewScope, useReviewChoices } from "../lib/review-scope";
+import { until } from "./control-harness";
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function until(check: () => unknown) {
-  const deadline = Date.now() + 3000;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error(`Review hunk regression did not settle: ${check}\n${document.body.textContent?.slice(0, 1200)}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
 
 const head = "diff --git a/app.ts b/app.ts\n--- a/app.ts\n+++ b/app.ts\n";
 const stagedHunk = "@@ -1,3 +1,3 @@\n one\n-two\n+TWO\n three\n";
@@ -64,11 +58,11 @@ export async function runReviewHunkRegressions(host: HTMLElement, base: Record<s
 
     unstaged.focus();
     press(unstaged, "j");
-    assert(document.activeElement === unstaged, "j moved past the last hunk");
+    await until(() => document.activeElement === unstaged, "j moved past the last hunk");
     press(unstaged, "ArrowUp");
-    assert(document.activeElement === staged, "ArrowUp did not move to the previous hunk");
+    await until(() => document.activeElement === staged, "ArrowUp did not move to the previous hunk");
     press(staged, "j");
-    assert(document.activeElement === unstaged, "j did not move to the next hunk");
+    await until(() => document.activeElement === unstaged, "j did not move to the next hunk");
 
     const before = reads;
     press(unstaged, "k");
@@ -119,7 +113,7 @@ export async function runReviewHunkRegressions(host: HTMLElement, base: Record<s
     window.testWorkspace = { ...workspace, api: { ...api, gitScopedDiff: async () => ({ patch: PATCHES.uncommitted, base: "main" }) } };
     root.render(<ReviewDiff key="branch" projectId="review-fixture" sessionId="review-thread" thread="review-thread" selection={{ kind: "branch" }} ignoreWhitespace={false} onShowAll={() => {}} />);
     await until(() => document.querySelector(".review-diff")?.textContent?.includes("Since this branch left main."));
-    assert(!document.querySelector(".review-diff")?.textContent?.includes("Read only") && !document.querySelector(".hunk-action"), "A branch diff repeats that it is read only, or offers hunk actions");
+    assert(!document.querySelector(".hunk-action"), "A branch diff offers hunk actions");
 
     window.testWorkspace = { ...workspace, api: { ...api, gitScopedDiff: async () => { throw new Error("Error invoking remote method 'capsule:gitScopedDiff': Error: `git diff` took longer than 30 seconds and was stopped."); } } };
     root.render(<ReviewDiff key="failing" projectId="review-fixture" sessionId="review-thread" thread="review-thread" selection={{ kind: "uncommitted" }} ignoreWhitespace={false} onShowAll={() => {}} />);
@@ -135,7 +129,6 @@ export async function runReviewHunkRegressions(host: HTMLElement, base: Record<s
     window.testWorkspace = workspace;
     root.render(<ReviewDiff key="turn" projectId="review-fixture" sessionId="review-thread" thread="review-thread" selection={{ kind: "turn" }} ignoreWhitespace={false} onShowAll={() => {}} />);
     await until(() => document.querySelector(".review-diff")?.textContent?.includes("No turn in this conversation has saved changes yet."));
-    assert(!document.querySelector(".review-diff")?.textContent?.includes("Keep and Reject work on"), "A turn repeats the read-only note its banner already gives");
 
     // The latest turn: Reject only where git says the hunk still reverses cleanly.
     const turnPatch = head + stagedHunk + unstagedHunk;

@@ -4,7 +4,7 @@ import { classifyLoginProbe, describeReadiness, localDoctorChecks } from "./inde
 
 const claude = PRESET_HARNESSES.find((p) => p.id === "claude")!;
 const codex = PRESET_HARNESSES.find((p) => p.id === "codex")!;
-const gemini = PRESET_HARNESSES.find((p) => p.id === "gemini");
+const gemini = PRESET_HARNESSES.find((p) => p.id === "gemini")!;
 
 const base = {
   preset: claude,
@@ -135,7 +135,6 @@ describe("doctor checks", () => {
   });
 
   it("omits the check for harnesses with no login probe", () => {
-    if (!gemini) return;
     const checks = localDoctorChecks({
       preset: gemini,
       binaryPath: "/opt/homebrew/bin/gemini",

@@ -87,7 +87,7 @@ export async function runBoardRegressions(host: HTMLElement, base: Record<string
     assert(cardNode("a").getAttribute("role") === "group" && !host.querySelector('[role="button"] button'), "A card is a button with buttons inside it");
     opener("a").focus();
     opener("a").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); await settle();
-    assert(document.activeElement === opener("b"), "Arrow right did not move to the next column");
+    await until(() => document.activeElement === opener("b"), "Arrow right did not move to the next column");
     opener("b").click(); await settle();
     assert(views.join(" ") === "open:b chat", `The title opened ${views.join(" ")}`);
     cardNode("c").click(); await settle();
@@ -98,7 +98,7 @@ export async function runBoardRegressions(host: HTMLElement, base: Record<string
     const scopes = Array.from(host.querySelectorAll<HTMLButtonElement>('.board-scope [role="radio"]'));
     assert(scopes.map((node) => node.tabIndex).join() === "0,-1", "Which cards to show is more than one Tab stop");
     scopes[0]!.focus(); await key(scopes[0]!, "ArrowRight");
-    assert(document.activeElement === scopes[1], "Arrow keys do nothing in Which cards to show");
+    await until(() => document.activeElement === scopes[1], "Arrow keys do nothing in Which cards to show");
 
     await key(document.body, "Escape"); // The depends-on menu is still open from above.
     const tasks = host.querySelector<HTMLDetailsElement>(".board-agent-tasks")!;

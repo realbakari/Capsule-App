@@ -134,11 +134,11 @@ export async function runComposerKeyboardRegressions(host: HTMLElement, base: Re
     document.body.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
     assert(document.activeElement !== field(), "Space, which pages the transcript, focused the message");
     document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "h", bubbles: true, cancelable: true }));
-    assert(document.activeElement === field(), "Typing with nothing focused did not reach the message");
+    await until(() => document.activeElement === field(), "Typing with nothing focused did not reach the message");
     const other = document.body.appendChild(document.createElement("input"));
     other.focus();
     other.dispatchEvent(new KeyboardEvent("keydown", { key: "h", bubbles: true, cancelable: true }));
-    assert(document.activeElement === other, "Typing in another field was taken by the message");
+    await until(() => document.activeElement === other, "Typing in another field was taken by the message");
     other.remove();
 
     // A finished turn suggests what follows. Tab takes it unsent, and Escape leaves the field as it was.

@@ -70,7 +70,7 @@ export async function runComposerContextRegressions(host: HTMLElement, base: Rec
     await until(() => !document.querySelector('[aria-label="Preview web page: Example"]'), "chip removed");
     assert(late.length > 0, "Removing a chip no longer waits for a frame, so this check proves nothing");
     late[0]!(performance.now());
-    assert(document.activeElement === field(), "Removing the last chip did not go back to the message");
+    await until(() => document.activeElement === field(), "Removing the last chip did not go back to the message");
 
     field().focus();
     type("@di");

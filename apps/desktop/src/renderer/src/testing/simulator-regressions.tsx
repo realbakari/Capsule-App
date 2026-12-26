@@ -110,7 +110,7 @@ export async function runSimulatorRegressions(host: HTMLElement, base: Record<st
     await until(() => host.querySelector(".simulator-attach-menu"));
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await until(() => !host.querySelector(".simulator-attach-menu"));
-    assert(document.activeElement === host.querySelector(".simulator-attach-more"), "Escape lost the attach menu trigger");
+    await until(() => document.activeElement === host.querySelector(".simulator-attach-more"), "Escape lost the attach menu trigger");
     assert(!attachments.some(Boolean), "Opening the device menu granted access");
     deviceButton.click();
     await until(() => host.querySelector(".simulator-attach-menu"));

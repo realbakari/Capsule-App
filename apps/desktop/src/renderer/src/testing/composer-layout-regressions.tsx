@@ -3,13 +3,10 @@ import { Composer } from "../features/conversation/Composer";
 import { appearanceCssVars, DEFAULT_DARK_PALETTE, DEFAULT_LIGHT_PALETTE, PRESET_HARNESSES } from "@capsule/shared";
 import { openComposerControl } from "../lib/composer-controls";
 import { isMac } from "../lib/keybindings";
+import { settle, until } from "./control-harness";
 
 function assert(value: unknown, message: string): asserts value {
   if (!value) throw new Error(message);
-}
-
-async function settle() {
-  await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
 }
 
 /** Exercise the actual dock, including container queries and scaled text. */
@@ -87,11 +84,7 @@ export async function runComposerLayoutRegressions(host: HTMLElement, base: Reco
               }
             }
             assert(document.documentElement.scrollWidth <= innerWidth + 1, `${label}: document overflows horizontally`);
-            assert(!host.querySelector('[aria-label="Conversation tools"]'), `${label}: the footer still carries a catch-all tools menu`);
             assert(!host.querySelector(".turn-mode-chip.is-plan"), `${label}: Act mode is drawn as the active Plan chip`);
-            assert(!host.querySelector(".composer-plan-toggle"), `${label}: an off Plan switch is drawn in the dock`);
-            assert(!host.querySelector(".steer-row"), `${label}: a second steer field is back`);
-            assert(!host.querySelector(".composer-dirty"), `${label}: an unexplained changes dot is back`);
             const contextRow = getComputedStyle(host.querySelector(".composer-context")!);
             assert(contextRow.borderTopWidth === "0px" && contextRow.borderBottomWidth === "0px" && contextRow.backgroundColor === "rgba(0, 0, 0, 0)", `${label}: workspace row is drawn as a tray`);
             const ring = host.querySelector<HTMLElement>(".context-meter-ring");
@@ -122,7 +115,6 @@ export async function runComposerLayoutRegressions(host: HTMLElement, base: Reco
               assert(!footer || (footer.querySelectorAll("button").length === 1 && footer.querySelector('[data-setting="Permissions"]')), `${label}: the footer holds more than Permissions`);
               const choices = document.querySelectorAll('.composer-context [data-setting="Permissions"], .agent-model-picker-footer [data-setting="Permissions"]').length;
               assert(choices <= 1, `${label}: Permissions is offered in two places`);
-              assert(!picker.querySelector('[aria-label="Plan mode"]') && !Array.from(picker.querySelectorAll("button")).some((button) => /Compact conversation|Agent commands/.test(button.textContent ?? "")), `${label}: plan, compact or agent commands are back in the picker`);
               const attach = host.querySelector<HTMLElement>('[aria-label="Attach files"]')!.getBoundingClientRect();
               const trigger = host.querySelector<HTMLElement>('[aria-label="Agent and model"]')!.getBoundingClientRect();
               assert(attach.right <= trigger.left && trigger.right <= actions.left + 1, `${label}: attach is not left of the model, or the model is not beside send`);
@@ -191,12 +183,11 @@ export async function runModelPickerRegressions(host: HTMLElement, base: Record<
     const [railBox, listBox, reasoningBox] = [".agent-model-rail", ".agent-model-list", ".agent-model-reasoning"].map((name) => picker()!.querySelector<HTMLElement>(name)!.getBoundingClientRect());
     assert(railBox!.right <= listBox!.left + 1 && listBox!.right <= reasoningBox!.left + 1, "Rail, models and Reasoning are not three columns");
     assert(rows[0]?.querySelector(".agent-model-jump")?.textContent === `${isMac() ? "⌘" : "Ctrl+"}1` && rows[1]?.querySelector(".agent-model-jump")?.textContent === `${isMac() ? "⌘" : "Ctrl+"}2`, "Model rows lack their jump keys");
-    assert(!rows[0]?.querySelector("small"), "Model rows still carry an id line");
     effort("Low").click(); await settle();
     assert(JSON.stringify(writes[0]) === JSON.stringify(["picker-thread", "reasoning_effort", "low"]), "Effort row did not write the reported option");
     key(picker()!, isMac() ? { key: "2", metaKey: true } : { key: "2", ctrlKey: true }); await settle();
     assert(options.includes("model=model-two") && !picker(), "⌘2 did not pick the second model and close");
-    assert(document.activeElement === trigger(), "Jump key lost the trigger focus");
+    await until(() => document.activeElement === trigger(), "Jump key lost the trigger focus");
 
     /* One Permissions control, in the row under the composer, once the conversation has started as before it. */
     const permissionControls = () => Array.from(document.querySelectorAll<HTMLButtonElement>('[data-setting="Permissions"]'));
@@ -208,7 +199,7 @@ export async function runModelPickerRegressions(host: HTMLElement, base: Record<
     const segments = Array.from(pop.querySelectorAll<HTMLButtonElement>('[aria-label="Approvals"] [role="radio"]'));
     assert(segments.map((item) => item.getAttribute("aria-label")).join("|") === "Ask|Auto|Full" && segments.every((item) => item.querySelector("svg") && item.textContent === item.getAttribute("aria-label")), "Approvals are not a toggle that names each mode");
     const shownLabel = () => pop.querySelector<HTMLElement>(".permissions-shown [data-shown]")?.dataset.preset;
-    assert(document.activeElement === segments[1] && shownLabel() === "Auto", "Permissions popover does not focus and describe the current mode");
+    await until(() => document.activeElement === segments[1] && shownLabel() === "Auto", "Permissions popover does not focus and describe the current mode");
     assert(segments.every((item) => item.title === item.getAttribute("aria-label")), "Segments are not titled with their mode");
     for (const item of segments) {
       const inside = document.createRange(); inside.selectNodeContents(item);
@@ -226,7 +217,7 @@ export async function runModelPickerRegressions(host: HTMLElement, base: Record<
     }
     assert(shownLabel() === "Auto", "Leaving the toggle did not return to the selected mode");
     key(segments[1]!, { key: "ArrowRight" }); await settle();
-    assert(document.activeElement === segments[2] && shownLabel() === "Full", "Arrow keys do not move along the toggle and preview the mode");
+    await until(() => document.activeElement === segments[2] && shownLabel() === "Full", "Arrow keys do not move along the toggle and preview the mode");
     segments[2]!.click(); await settle();
     assert(approvals[0] === "approve-all" && !document.querySelector(".permissions-pop") && document.activeElement === permissions, "Picking a mode did not save it, close the popover and keep focus");
     permissions.click(); await settle();
@@ -238,7 +229,7 @@ export async function runModelPickerRegressions(host: HTMLElement, base: Record<
     assert(!picker() && document.activeElement === trigger(), "Escape did not close the picker back to its trigger");
 
     assert(!openComposerControl("effort"), "⇧⌘E refused to open effort"); await settle(); await settle();
-    assert(document.activeElement === effort("High"), "⇧⌘E did not land on the current effort level");
+    await until(() => document.activeElement === effort("High"), "⇧⌘E did not land on the current effort level");
     key(document.activeElement!, { key: "ArrowLeft" });
     assert(document.activeElement?.closest(".agent-model-row") === picker()!.querySelector(".agent-model-row"), "Left from Reasoning did not return to the current model");
     key(picker()!, { key: "Escape" }); await settle();

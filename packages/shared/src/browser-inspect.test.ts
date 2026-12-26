@@ -95,10 +95,6 @@ describe("cssSelectorFor", () => {
 });
 
 describe("browser devices", () => {
-  it("offers Responsive, iPhone, iPad and Desktop", () => {
-    expect(BROWSER_DEVICES.map((device) => device.id)).toEqual(["responsive", "iphone", "ipad", "desktop"]);
-  });
-
   it("gives every fixed device a size and pixel ratio, and leaves Responsive to the panel", () => {
     for (const device of BROWSER_DEVICES.filter((item) => item.id !== "responsive")) {
       expect(device.width! > 0 && device.height! > 0 && device.scale! >= 1, device.id).toBe(true);

@@ -4,15 +4,7 @@ import { DEFAULT_CAPSULE_SETTINGS, type Session } from "@capsule/shared";
 import { WorkspaceProvider, useWorkspace } from "../lib/workspace.js";
 import { VirtualTurns } from "../features/conversation/VirtualTurns";
 import type { Turn } from "../lib/turns";
-import { assert } from "./control-harness";
-
-async function until(check: () => unknown, detail = "state update") {
-  const deadline = performance.now() + 4000;
-  while (!check()) {
-    if (performance.now() > deadline) throw new Error(`Ownership regression timed out: ${detail}; rows=${Array.from(document.querySelectorAll<HTMLElement>("[data-virtual-turn]")).map((row) => row.dataset.virtualTurn).join(",")}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
+import { assert, until } from "./control-harness";
 
 /** Real provider state, including the async boundary before the first send. */
 async function firstSend(host: HTMLElement, fail: boolean | "creation") {

@@ -201,7 +201,7 @@ async function sidebar(host: HTMLElement, base: Record<string, unknown>, failure
         rows("tagged")[1]!.focus(); press(rows("tagged")[1]!, "F2"); await settle();
         assert(document.querySelectorAll('input[aria-label="Conversation title"]').length === 1, "a rename opened in both tags");
         press(document.activeElement!, "Escape"); await settle(); await settle();
-        assert(document.activeElement === rows("tagged")[1], "the rename did not give focus back to its own row");
+        await until(() => document.activeElement === rows("tagged")[1], "the rename did not give focus back to its own row");
       } finally { root.unmount(); }
     }],
     ["Recent while searching", async () => {
@@ -309,7 +309,7 @@ async function layers(host: HTMLElement, failures: string[]) {
         if (!menu()) await openMenu();
         assert(menu(), "the menu closed before Escape was pressed");
         press(document.activeElement!, "Escape"); await settle();
-        assert(document.activeElement === opener, "Escape in a menu did not return focus to what opened it");
+        await until(() => document.activeElement === opener, "Escape in a menu did not return focus to what opened it");
       }],
       ["Escape in a dropdown", async () => {
         await openMenu();
@@ -322,7 +322,7 @@ async function layers(host: HTMLElement, failures: string[]) {
         assert(closes === 0 && document.getElementById("shell-dialog"), "Escape in the dropdown closed the dialog too");
         press(document.activeElement!, "Escape"); await settle();
         assert((closes as number) === 1, "a second Escape did not close the dialog");
-        assert(document.activeElement === opener, "a dialog opened from a menu did not return focus to the menu's opener");
+        await until(() => document.activeElement === opener, "a dialog opened from a menu did not return focus to the menu's opener");
       }],
     ], failures);
   } finally { root.unmount(); }
