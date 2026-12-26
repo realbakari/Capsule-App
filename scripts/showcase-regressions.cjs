@@ -47,7 +47,13 @@ app.whenReady().then(async () => {
     }
     throw new Error(`Showcase did not become ready: ${expression}\n${errors.join("\n")}`);
   }
+  // A build machine may ask for reduced motion, so each part says which it is about.
+  const motion = (value) => window.webContents.debugger.sendCommand("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value }] });
   try {
+    // The setting needs a page to hold it, and stays for the next one.
+    await window.loadURL("about:blank");
+    window.webContents.debugger.attach("1.3");
+    await motion("no-preference");
     await window.loadURL(origin);
     await waitFor("document.querySelectorAll('[data-scene]').length === 5");
     assert.match(await evaluate("document.title"), /One workspace for you and your coding agents/);
@@ -135,8 +141,7 @@ app.whenReady().then(async () => {
     window.setContentSize(1440, 1000);
     await waitFor("[...document.querySelectorAll('.stage-view')].every((view) => view.dataset.layout === 'wide')");
     // Reduced motion shows each scene finished and still, with nothing to pause.
-    window.webContents.debugger.attach("1.3");
-    await window.webContents.debugger.sendCommand("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    await motion("reduce");
     await waitFor("[...document.querySelectorAll('[data-scene]')].every((scene) => scene.dataset.phase === 'still')");
     await center("the board");
     const still = await picture("the board");
@@ -144,8 +149,7 @@ app.whenReady().then(async () => {
     assert.equal(await picture("the board") === still, true, "A scene moves with reduced motion");
     assert.equal(await evaluate("document.querySelector('[data-scene=\"the board\"] .stage-canvas').getAnimations({ subtree: true }).filter((item) => item.playState === 'running').length"), 0, "Something still animates with reduced motion");
     assert.equal(await evaluate("[...document.querySelectorAll('.stage-control')].every((control) => control.offsetParent === null || getComputedStyle(control).visibility === 'hidden')"), true, "A still scene offers a control");
-    await window.webContents.debugger.sendCommand("Emulation.setEmulatedMedia", { features: [] });
-    window.webContents.debugger.detach();
+    await motion("no-preference");
     // The sample workspace: the real app over made-up projects.
     await window.loadURL(`${origin}/?showcase=1`);
     await waitFor("Boolean(window.capsule?.listProjects && document.querySelector('.showcase-preview'))");
