@@ -87,7 +87,7 @@ export const SURFACES: Surface[] = [
     command: "open-side-chat",
     blockedBy: ({ started }) => (started ? undefined : "Send a message first."),
   },
-  { tool: "agents", key: "a", label: "Agents", detail: "This conversation’s agent and reported delegated tasks.", icon: CpuIcon, inList: false, blockedBy: () => undefined },
+  { tool: "agents", key: "a", label: "Subagents", detail: "What this conversation’s agent handed to others.", icon: CpuIcon, inList: false, blockedBy: () => undefined },
   {
     tool: "compare", key: "c",
     label: "Compare",

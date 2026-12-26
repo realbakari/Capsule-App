@@ -4,7 +4,7 @@ import path from "node:path";
 import { AgentBusyError, MAX_FRAME_BYTES, type AcpMcpServer, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
 import { mcpElicitationRefusal, readMcpElicitation, readRequestQuestions, requestAnswerPayload, subagentTitle, type AgentQuestionAnswers, type ReportedGoal } from "@capsule/shared";
 import type { AcpModelCatalog, AgentCapabilityReport, ApprovalToolDetails, AgentPromptBlock, ProviderSubscriptionUsage, ReportedContextUsage } from "@capsule/shared";
-import { readCodexSubscriptionUsage, readReportedTurnUsage, readPlanEntries, permissionSubject, unwrapShell, type PermissionSubject } from "@capsule/shared";
+import { readCodexSubscriptionUsage, readReportedTurnUsage, readRequestReason, readPlanEntries, permissionSubject, unwrapShell, type PermissionSubject } from "@capsule/shared";
 import { CodexRequestError, CodexTransport, object } from "./transport.js";
 import { GOALS_UNSUPPORTED, goalsUnsupported, readGoal } from "./goal.js";
 import { nativeToolDetails } from "./tool-details.js";
@@ -41,7 +41,7 @@ type Turn = { id?: string; resolve(value: { stopReason?: string }): void; reject
   speaking?: string;
   /** Stopped or failed, so a message it had not read never will be. */
   cutShort?: boolean };
-type Child = { name?: string; /** The turn it is in. Codex leaves it going when the reply ends. */ turnId?: string; step?: string; status?: "in_progress" | "completed" | "failed" };
+type Child = { name?: string; /** What it was asked to do. */ task?: string; /** The turn it is in. Codex leaves it going when the reply ends. */ turnId?: string; step?: string; status?: "in_progress" | "completed" | "failed" };
 /** A turn that lasts as long as its goal: Codex ends a step and starts the next one itself, moments later. */
 type GoalTurn = {
   /** The goal is set but not active yet, so a step that ends now is not the end. */
@@ -534,6 +534,8 @@ export class DirectCodexSession implements DirectAgentSession {
         this.emitter.emit("message-end");
       } else if (item.type === "userMessage") this.noteRead(this.turn, item);
       else if (item.type === "contextCompaction") { if (completed) this.emitter.emit("compaction", { trigger: "auto" }); }
+      // The subagents it opened, waits for and closes have rows of their own.
+      else if (item.type === "collabAgentToolCall" && item.status !== "failed") return;
       else if (typeof item.type === "string" && !["reasoning", "agentMessage"].includes(item.type)) {
         this.emitter.emit("tool", { toolCallId: itemId, kind: item.type === "commandExecution" ? "execute" : item.type === "fileChange" ? "edit" : item.type === "webSearch" ? "search" : "other", title: (text(item.command) ?? text(item.tool) ?? item.type).slice(0, 512),
           status: completed ? (item.status === "failed" || item.status === "declined"
@@ -578,18 +580,18 @@ export class DirectCodexSession implements DirectAgentSession {
   private noteSpawned(params: Record<string, unknown>): void {
     const item = object(params.item); const parent = id(params.threadId);
     if (!parent) return;
-    if (item.type === "collabAgentToolCall" && Array.isArray(item.receiverThreadIds)) for (const child of item.receiverThreadIds.slice(0, 64)) { if (id(child)) this.addChild(parent, child as string); }
+    if (item.type === "collabAgentToolCall" && Array.isArray(item.receiverThreadIds)) for (const child of item.receiverThreadIds.slice(0, 64)) { if (id(child)) this.addChild(parent, child as string, undefined, item.receiverThreadIds.length === 1 ? text(item.prompt) : undefined); }
     if (item.type === "subAgentActivity" && id(item.agentThreadId)) this.addChild(parent, item.agentThreadId as string, text(item.agentPath)?.split("/").filter(Boolean).at(-1));
   }
 
-  private addChild(parent: string, child: string, name?: string): void {
+  private addChild(parent: string, child: string, name?: string, task?: string): void {
     if (child === this.threadId || (parent !== this.threadId && !this.children.has(parent))) return;
     const known = this.children.get(child);
     if (!known && this.children.size >= 256) return;
-    const next: Child = { ...known, name: known?.name ?? (name?.trim() ? name.trim().slice(0, 80) : undefined) };
+    const next: Child = { ...known, name: known?.name ?? (name?.trim() ? name.trim().slice(0, 80) : undefined), task: known?.task ?? task?.trim().split("\n")[0]?.slice(0, 160) };
     this.children.set(child, next);
     if (!known) this.showChild(child, next, "in_progress");
-    else if (next.name !== known.name && next.status) this.showChild(child, next, next.status);
+    else if ((next.name !== known.name || next.task !== known.task) && next.status) this.showChild(child, next, next.status);
   }
 
   /** What a subagent is doing. Its words are for the agent that started it; the person sees its step. */
@@ -615,7 +617,7 @@ export class DirectCodexSession implements DirectAgentSession {
 
   private showChild(threadId: string, child: Child, status: NonNullable<Child["status"]>, detail: { step?: string; error?: string } = {}): void {
     child.status = status;
-    this.emitter.emit("tool", { toolCallId: `agent:${threadId}`, title: "Subagent", kind: "other", status, delegation: { role: child.name ?? "Subagent", ...detail } });
+    this.emitter.emit("tool", { toolCallId: `agent:${threadId}`, title: "Subagent", kind: "other", status, delegation: { role: child.name ?? "Subagent", ...(child.task ? { title: child.task } : {}), ...detail } });
   }
 
   private noteRead(turn: Turn, item: Record<string, unknown>): void {
@@ -674,7 +676,8 @@ export class DirectCodexSession implements DirectAgentSession {
     const { params } = open;
     const canApproveOnce = !Array.isArray(params.availableDecisions) || params.availableDecisions.includes("accept");
     const itemId = id(params.itemId);
-    const preview = [text(params.command), text(params.reason), text(params.grantRoot), itemId ? this.filePreviews.get(itemId) : undefined,
+    const reason = readRequestReason(params.reason);
+    const preview = [text(params.command), text(params.grantRoot), itemId ? this.filePreviews.get(itemId) : undefined,
       params.networkApprovalContext ? JSON.stringify(params.networkApprovalContext) : undefined].filter(Boolean).join("\n");
     const changes = files && itemId ? this.fileChanges.get(itemId) : undefined;
     const cwd = typeof params.cwd === "string" ? [params.cwd] : [];
@@ -684,7 +687,7 @@ export class DirectCodexSession implements DirectAgentSession {
     this.ask(open, { title, canApproveOnce,
       details: { toolCallId: itemId, kind: !files ? "execute" : changes?.deleted.length ? "delete" : "edit", locations: files ? changes?.paths ?? [] : cwd,
         ...(command !== undefined ? { command } : {}), subject: parts[0]!, ...(parts.length > 1 ? { parts } : {}),
-        insists: Boolean(params.networkApprovalContext || params.additionalPermissions || params.grantRoot || (files && !changes?.paths.length)), preview: preview.slice(0, 8000), truncated: preview.length > 8000, canApproveOnce },
+        insists: Boolean(params.networkApprovalContext || params.additionalPermissions || params.grantRoot || (files && !changes?.paths.length)), preview: preview.slice(0, 8000), truncated: preview.length > 8000, canApproveOnce, ...(reason ? { reason } : {}) },
       allow: { result: { decision: canApproveOnce ? "accept" : "decline" } }, deny: { result: { decision: "decline" } }, cancel: { result: { decision: "cancel" } } });
   }
 
@@ -707,12 +710,13 @@ export class DirectCodexSession implements DirectAgentSession {
     const parts = [...(access.writes.length ? [permissionSubject({ kind: "edit", title, locations: access.writes })] : []),
       ...(access.reads.length ? [permissionSubject({ kind: "read", title, locations: access.reads })] : []),
       ...(access.other ? [permissionSubject({ kind: "other", title })] : [])];
-    const preview = [text(open.params.reason), ...access.lines].filter(Boolean).join("\n");
+    const reason = readRequestReason(open.params.reason);
+    const preview = access.lines.join("\n");
     // Longer than the card can show is not something to agree to.
     if (preview.length > 8000) return false;
     this.ask(open, { title, canApproveOnce: true,
       details: { toolCallId: id(open.params.itemId), kind: access.writes.length ? "edit" : "other", locations: [...access.writes, ...access.reads], subject: parts[0]!, ...(parts.length > 1 ? { parts } : {}),
-        insists: true, preview, truncated: false, canApproveOnce: true },
+        insists: true, preview, truncated: false, canApproveOnce: true, ...(reason ? { reason } : {}) },
       allow: { result: { permissions: open.params.permissions, scope: "turn" } }, deny: { result: NO_ACCESS }, cancel: { result: NO_ACCESS } });
     return true;
   }

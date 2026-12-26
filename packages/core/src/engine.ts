@@ -5084,7 +5084,7 @@ export class CapsuleEngine {
       id: createId("approval"), runId: run.id, agentId: run.agentId,
       agentName: session?.harnessId ?? run.agentId, action: request.title,
       target: asked?.length ? asked[0]!.question : request.details?.locations.join("\n") || TARGET_NOT_REPORTED,
-      reason: note ?? (asked?.length ? "The agent is waiting for your answer." : "The agent is waiting for your approval."),
+      reason: note ?? request.details?.reason ?? (asked?.length ? "The agent is waiting for your answer." : "The agent is waiting for your approval."),
       details: request.details,
       status: "pending", createdAt: nowIso(),
     };

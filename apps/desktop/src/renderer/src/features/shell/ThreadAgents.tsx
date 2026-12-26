@@ -1,27 +1,73 @@
-import { useEffect, useMemo, useState } from "react";
-import { boundRunEvents, delegatedTasks, runActivityLabel, harnessCapabilities, sanitizeUntrusted, type RunEvent, type DelegatedTask } from "@capsule/shared";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { delegatedTasks, sanitizeUntrusted, type DelegatedTask, type Run, type RunEvent, type RunEventPage } from "@capsule/shared";
 import { useWorkspace } from "../../lib/workspace";
 import { formatUserError } from "../../lib/errors";
 import { delegationTime } from "../../lib/live-status";
-import { CpuIcon } from "./icons";
-import { AgentGlyph } from "./AgentGlyph";
+import { AlertTriangleIcon, CheckIcon, ChevronRightIcon, ClockIcon, CpuIcon } from "./icons";
+import { RelativeTime } from "./RelativeTime";
+import "./review-panel.css";
+import "./thread-agents.css";
 
-function taskStatusLabel(task: DelegatedTask, turnActive: boolean): string {
-  const labels = {
-    running: "Running",
-    pending: "Waiting",
-    completed: task.background && !task.finished ? "Started in the background" : "Done",
-    failed: "Failed",
-    unknown: "",
-  };
-  // A completed parent turn does not prove that a background child stopped.
-  const historical = !turnActive && (task.status === "running" || task.status === "pending");
-  return [historical ? "Last reported" : "", labels[task.status]].filter(Boolean).join(" · ");
+/** Earlier turns read without being asked. Each is a local read, and most conversations are shorter. */
+const TURNS_AT_ONCE = 10;
+/** Pages of one turn's events, so a subagent that started early in a long turn is still found. */
+const PAGES_PER_TURN = 5;
+const TASK_LIMIT = 100;
+
+const live = (run: Run | undefined) => Boolean(run && ["running", "queued", "waiting", "approval_required"].includes(run.status));
+const oneLine = (text: string, maxChars = 160) => sanitizeUntrusted(text, { maxChars, singleLine: true });
+
+type Look = "working" | "waiting" | "done" | "failed" | "unknown";
+
+/** What the mark shows, and the words that go with it. Only "Done" goes without saying. */
+export function taskState(task: DelegatedTask, turnActive: boolean): { look: Look; label: string; quiet?: boolean } {
+  const going = task.status === "running" || task.status === "pending";
+  // The parent turn ending does not prove that its subagent stopped.
+  if (going && !turnActive) return { look: "unknown", label: `Last reported ${task.status === "running" ? "running" : "waiting"}` };
+  if (task.status === "running") return { look: "working", label: "Running", quiet: true };
+  if (task.status === "pending") return { look: "waiting", label: "Waiting" };
+  if (task.status === "failed") return { look: "failed", label: "Failed" };
+  if (task.status === "completed") return task.background && !task.finished ? { look: "unknown", label: "Started in the background" } : { look: "done", label: "Done", quiet: true };
+  return { look: "unknown", label: "No status reported", quiet: true };
 }
 
-function DelegatedTaskCard({ task, turnActive }: { task: DelegatedTask; turnActive: boolean }) {
-  const usage = task.totalTokens === undefined ? undefined : `${task.totalTokens.toLocaleString()} tokens`;
-  const going = turnActive && !task.endedAt && Boolean(task.startedAt);
+function Mark({ look }: { look: Look }) {
+  return <span className="subagent-mark" data-look={look} aria-hidden>
+    {look === "done" ? <CheckIcon size={14} /> : look === "failed" ? <AlertTriangleIcon size={14} /> : look === "waiting" ? <ClockIcon size={14} /> : <i />}
+  </span>;
+}
+
+function TaskRow({ task, turnActive, now }: { task: DelegatedTask; turnActive: boolean; now: number }) {
+  const state = taskState(task, turnActive);
+  const time = delegationTime(task, turnActive, now);
+  const [open, setOpen] = useState(false);
+  const steps = task.steps ?? [];
+  const doing = task.error ?? (state.look === "working" ? task.activity : undefined);
+  const about = [
+    state.quiet ? undefined : state.label,
+    task.role === task.title ? undefined : task.role,
+    task.model,
+    task.totalTokens === undefined ? undefined : `${task.totalTokens.toLocaleString()} tokens`,
+  ].filter(Boolean).join(" · ");
+  return (
+    <li className="subagent-row" aria-label="Delegated task">
+      <Mark look={state.look} />
+      <div className="subagent-text">
+        <div className="subagent-line">
+          {steps.length > 1 ? <button type="button" title={task.title} aria-expanded={open} onClick={() => setOpen((value) => !value)}><span>{task.title}</span><ChevronRightIcon size={12} aria-hidden /></button> : <strong title={task.title}>{task.title}</strong>}
+          {state.quiet && <span className="sr-only">{state.label}</span>}
+          {time && <time>{time}</time>}
+        </div>
+        {about && <div className="subagent-about">{about}</div>}
+        {doing && doing !== task.title && <div className="subagent-doing" data-failed={task.error ? "" : undefined} title={doing}>{doing}</div>}
+        {open && <ol className="subagent-steps" aria-label="What it did">{steps.map((step, index) => <li key={index} title={step}>{step}</li>)}</ol>}
+      </div>
+    </li>
+  );
+}
+
+function Turn({ run, tasks, partial, active, onShow }: { run: Run; tasks: DelegatedTask[]; partial?: boolean; active: boolean; onShow?: () => void }) {
+  const going = active && tasks.some((task) => task.startedAt && !task.endedAt);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!going) return;
@@ -29,120 +75,115 @@ function DelegatedTaskCard({ task, turnActive }: { task: DelegatedTask; turnActi
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [going]);
-  const time = delegationTime(task, turnActive, now);
-  const status = [taskStatusLabel(task, turnActive), time].filter(Boolean).join(" · ");
+  const prompt = oneLine(run.prompt ?? "", 200) || "Turn";
   return (
-    <section className="thread-agent-card" aria-label="Delegated task">
-      <div className="thread-agent-heading"><strong title={task.title}>{task.title}</strong></div>
-      {status && <div className="thread-agent-status">{status}</div>}
-      {task.error ? <p title={task.error}>{task.error}</p> : task.activity && <p className="truncate" title={task.activity}>{task.activity}</p>}
-      <div className="meta">{[task.role, task.model, usage].filter(Boolean).join(" · ")}</div>
+    <section className="subagent-turn" aria-label={prompt}>
+      <header>
+        {onShow ? <button type="button" title={`Show in the conversation: ${prompt}`} onClick={onShow}>{prompt}</button> : <span title={prompt}>{prompt}</span>}
+        {active ? null : <RelativeTime at={run.createdAt} />}
+      </header>
+      <ul>{tasks.map((task) => <TaskRow key={task.id} task={task} turnActive={active} now={now} />)}</ul>
+      {tasks.length >= TASK_LIMIT ? <p className="subagent-note">Showing the first {TASK_LIMIT}.</p> : partial && <p className="subagent-note">This turn was long. Some of its subagents may be missing.</p>}
     </section>
   );
 }
 
-export function ThreadAgents() {
-  const {
-    api, session, projectId, runs, activeRun, events: liveEvents, eventLoad, loadSession,
-    setNotice, harnesses, agents, stoppingRunIds, openAgents, harnessStatuses,
-  } = useWorkspace();
-  const candidates = [...new Map([activeRun, ...runs].filter((item) => item && item.sessionId === session?.id && item.projectId === projectId).map((item) => [item!.id, item!])).values()];
-  const [selected, setSelected] = useState<{ thread: string; id: string }>();
-  const [retry, setRetry] = useState(0);
-  const run = (selected?.thread === session?.id ? candidates.find((item) => item.id === selected?.id) : undefined) ?? candidates[0];
-  const historical = Boolean(run && run.id !== candidates[0]?.id);
-  const historyKey = JSON.stringify([projectId, session?.id, historical ? run?.id : undefined]);
-  const [history, setHistory] = useState<{ key: string; events: RunEvent[]; state: "loading" | "loaded" | "error"; detail?: string; partial?: boolean }>();
-  useEffect(() => {
-    if (!historical || !run) return;
-    let current = true;
-    setHistory({ key: historyKey, events: [], state: "loading" });
-    void api.listRunEventPage(run.id).then((page) => {
-      if (!current) return;
-      const events = boundRunEvents(page.events.filter((event) => event.runId === run.id && (!event.sessionId || event.sessionId === run.sessionId)));
-      setHistory({ key: historyKey, events, state: "loaded", partial: page.hasMore || events.length < page.events.length });
-    }).catch((error) => { if (current) setHistory({ key: historyKey, events: [], state: "error", detail: formatUserError(error) }); });
-    return () => { current = false; };
-  }, [api, historyKey, historical, run?.id, retry]);
-  const currentHistory = history?.key === historyKey ? history : undefined;
-  const events = historical ? currentHistory?.events ?? [] : liveEvents;
-  const tasks = useMemo(() => run ? delegatedTasks(run, events) : [], [run, events]);
-  const harness = harnesses.find((item) => item.id === session?.harnessId);
-  const route = session?.openclawSessionKey
-    ? session.openclawSessionKey.startsWith("direct:") ? "direct" : "openclaw"
-    : session?.harnessState === "closed" ? undefined : harnessCapabilities({ harness, session }).route;
-  const report = historical ? currentHistory ?? { state: "loading", detail: undefined } : eventLoad?.runId === run?.id ? eventLoad : undefined;
-  const name = harness?.name ?? agents.find((item) => item.id === run?.agentId)?.name ?? run?.agentId ?? "Agent";
-  const active = !historical && Boolean(run && ["running", "queued", "waiting", "approval_required"].includes(run.status));
-  const activity = useMemo(() => {
-    for (let index = events.length - 1; index >= 0; index--) {
-      const event = events[index]!;
-      if (event.runId !== run?.id || (event.sessionId && event.sessionId !== session?.id)) continue;
-      if (event.type === "tool" && event.message) {
-        return sanitizeUntrusted(event.message, { maxChars: 160, singleLine: true });
-      }
-    }
-    return undefined;
-  }, [events, run?.id, session?.id]);
-  /* What the agent says is still going, whichever turn began it. This turn's own tasks have their cards. */
-  const own = new Set(tasks.flatMap((task) => [task.title, task.role]));
-  const background = historical || !session ? [] : (harnessStatuses?.[session.id]?.parsed?.background ?? []).filter((title) => !own.has(title));
-  const earlier = currentHistory?.partial || events.some((event) => event.runId === run?.id && event.data?.earlierEvents);
-  const emptyHeading = report?.state === "loading" ? "Loading activity…"
-    : report?.state === "error" ? "Activity unavailable" : "No subagents in this turn";
+interface Past { tasks: DelegatedTask[]; partial?: boolean; error?: string }
 
-  function retryActivity() {
-    if (historical) { setRetry((value) => value + 1); return; }
-    if (session) void loadSession(session.id).catch((error) => setNotice(formatUserError(error)));
+/** The subagents of earlier turns, read one turn at a time and kept, since a finished turn does not change. */
+function useEarlierTurns(runs: readonly Run[], attempt: number): ReadonlyMap<string, Past> {
+  const { api } = useWorkspace();
+  const [read, setRead] = useState<ReadonlyMap<string, Past>>(new Map());
+  const known = useRef(read);
+  known.current = read;
+  const wanted = useRef(runs);
+  wanted.current = runs;
+  const key = runs.map((run) => run.id).join(" ");
+  useEffect(() => {
+    let current = true;
+    void (async () => {
+      for (const run of wanted.current) {
+        const before = known.current.get(run.id);
+        if (before && !before.error) continue;
+        let past: Past;
+        try {
+          let events: RunEvent[] = [];
+          let page: RunEventPage | undefined;
+          for (let count = 0; count < PAGES_PER_TURN && (!page || page.hasMore); count++) {
+            page = await api.listRunEventPage(run.id, page?.before);
+            events = [...page.events, ...events];
+            if (!current) return;
+          }
+          past = { tasks: delegatedTasks(run, events), partial: page?.hasMore };
+        } catch (error) { past = { tasks: [], error: formatUserError(error) }; }
+        if (!current) return;
+        setRead((all) => new Map(all).set(run.id, past));
+      }
+    })();
+    return () => { current = false; };
+  }, [api, key, attempt]);
+  return read;
+}
+
+/**
+ * Everything this conversation's agent handed to subagents, newest turn first.
+ * Turns without any are left out, so nobody has to guess which one to open.
+ */
+export function ThreadAgents() {
+  const { session } = useWorkspace();
+  return <Subagents key={session?.id ?? ""} />;
+}
+
+function Subagents() {
+  const { session, projectId, runs, activeRun, events, eventLoad, loadSession, messages, showMessage, setNotice, harnessStatuses } = useWorkspace();
+  const turns = useMemo(() => [...new Map([activeRun, ...runs].flatMap((run) => run && run.sessionId === session?.id && run.projectId === projectId ? [[run.id, run] as const] : [])).values()],
+    [activeRun, runs, session?.id, projectId]);
+  const [reach, setReach] = useState(TURNS_AT_ONCE);
+  const [attempt, setAttempt] = useState(0);
+  const [latest, ...older] = turns;
+  const earlier = older.slice(0, reach);
+  const past = useEarlierTurns(earlier, attempt);
+  const latestTasks = useMemo(() => latest ? delegatedTasks(latest, events) : [], [latest, events]);
+  const load = latest && eventLoad?.runId === latest.id ? eventLoad : undefined;
+
+  /* What the agent says is still going, whichever turn began it. This turn's own tasks have their rows. */
+  const own = new Set(latestTasks.flatMap((task) => [task.title, task.role]));
+  const background = session ? (harnessStatuses?.[session.id]?.parsed?.background ?? []).filter((title) => !own.has(title)) : [];
+
+  const groups = [
+    ...(latest && latestTasks.length ? [{ run: latest, tasks: latestTasks, active: live(latest), partial: events.some((event) => event.runId === latest.id && Boolean(event.data?.earlierEvents)) }] : []),
+    ...earlier.flatMap((run) => { const found = past.get(run.id); return found?.tasks.length ? [{ run, tasks: found.tasks, active: false, partial: found.partial }] : []; }),
+  ];
+  const reading = load?.state === "loading" || earlier.some((run) => !past.has(run.id));
+  const failure = load?.state === "error" ? load.detail ?? "" : earlier.map((run) => past.get(run.id)?.error).find((error) => error !== undefined);
+  const more = !reading && older.length > reach;
+  const empty = !groups.length && !background.length && failure === undefined;
+
+  function retry() {
+    setAttempt((value) => value + 1);
+    if (load?.state === "error" && session) void loadSession(session.id).catch((error) => setNotice(formatUserError(error)));
   }
 
   return (
-    <div className="thread-agents">
-      {/* The panel header names the surface; this line only says which route the turn ran on. */}
-      {route && <p className="meta thread-agents-route">{route === "direct" ? "Direct · runs on this computer" : "Gateway · runs on the Gateway host"}</p>}
-      {candidates.length > 1 && <label className="meta">Turn
-        <select aria-label="Agent activity turn" value={historical ? run?.id : "latest"} onChange={(event) => setSelected(event.target.value === "latest" ? undefined : { thread: session!.id, id: event.target.value })}>
-          <option value="latest">Latest turn</option>
-          {candidates.slice(1).map((item) => <option key={item.id} value={item.id}>{sanitizeUntrusted(item.prompt ?? "Turn", { maxChars: 80, singleLine: true })}</option>)}
-        </select>
-      </label>}
-      {tasks.length > 0 && <div className="thread-agents-section-label">Delegated tasks <span>{tasks.length}</span></div>}
-      {report?.state === "error" && (
-        <p className="meta" role="alert">
-          Could not load reported activity. {report.detail}
-          {" "}<button type="button" className="ghost" onClick={retryActivity}>Retry</button>
-        </p>
-      )}
-      {background.length > 0 && <section className="thread-agent-card" aria-label="Still running">
-        <div className="thread-agent-heading"><strong>Still running from an earlier turn</strong></div>
-        <ul className="thread-agent-background">{background.map((title, index) => <li key={index}>{sanitizeUntrusted(title, { maxChars: 160, singleLine: true })}</li>)}</ul>
+    <div className="subagents" data-empty={empty ? "" : undefined} aria-busy={reading || undefined}>
+      {failure !== undefined && <p className="subagent-failure" role="alert">
+        <span>Could not read some of this conversation’s activity. {failure}</span>
+        <button type="button" className="chip" onClick={retry}>Try again</button>
+      </p>}
+      {background.length > 0 && <section className="subagent-turn" aria-label="Still running">
+        <header><span>Still running after the reply</span></header>
+        <ul>{background.map((title, index) => <li key={index} className="subagent-row"><Mark look="working" /><div className="subagent-text"><div className="subagent-line"><strong title={title}>{oneLine(title)}</strong></div></div></li>)}</ul>
       </section>}
-      {tasks.length === 0 && !background.length ? (
-        <div className="thread-agents-empty">
-          <CpuIcon size={20} />
-          <div>
-            <h4>{emptyHeading}</h4>
-            <p>{session ? "When the agent hands work to a subagent, it shows here." : "Start a conversation to see its agent activity."}</p>
-          </div>
-        </div>
-      ) : tasks.map((task) => <DelegatedTaskCard key={task.id} task={task} turnActive={active} />)}
-      {earlier && <p className="meta" role="status">Earlier events are outside the loaded window. This is a partial task list.</p>}
-      {tasks.length >= 100 && <p className="meta">Showing up to 100 delegated tasks from this turn.</p>}
-      {/* The conversation already shows the latest turn; an earlier one says who ran it. */}
-      {historical && run && (
-        <section className="thread-agent-card" aria-label="Primary agent">
-          <div className="thread-agent-heading">
-            <AgentGlyph id={harness?.id} name={name} size={16} />
-            <strong>{name}</strong>
-          </div>
-          <div className="thread-agent-status">Recorded · {runActivityLabel(run, stoppingRunIds?.includes(run.id))}</div>
-          <p className="truncate" title={activity ?? run.prompt}>{activity ?? run.prompt}</p>
-          <span className="meta">Primary agent · recorded turn</span>
-        </section>
-      )}
-      <footer>
-        <button type="button" className="ghost" onClick={openAgents}>Manage agents</button>
-      </footer>
+      {groups.map(({ run, ...group }) => {
+        const prompt = messages.find((message) => message.runId === run.id && message.role === "user");
+        return <Turn key={run.id} run={run} {...group} onShow={prompt ? () => showMessage(prompt.id) : undefined} />;
+      })}
+      {empty && <div className="panel-empty" role="status">
+        <CpuIcon size={22} />
+        <p>{reading ? "Looking through this conversation…" : more ? `No subagents in the last ${reach + 1} turns` : "No subagents yet"}</p>
+        {!reading && !more && <span>When the agent splits up a task, each part shows here with what it is doing and how long it took.</span>}
+      </div>}
+      {more && <button type="button" className="chip subagents-more" onClick={() => setReach((value) => value + TURNS_AT_ONCE)}>Look further back</button>}
     </div>
   );
 }
