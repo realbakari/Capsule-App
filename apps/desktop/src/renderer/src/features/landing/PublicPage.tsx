@@ -55,14 +55,14 @@ function Updates() {
     <article className="site-release">
       <aside><span className="site-release-version">{RELEASE}</span><time dateTime={RELEASE_DATE}>December 26, 2026</time></aside>
       <div>
-        <h2>More from paired devices, pull requests, and safer Git</h2>
+        <h2>Capsule in your terminal and browser, and faster search</h2>
         <ul>
-          <li>Commit, push, choose the model, and steer a running turn from a paired browser that has conversation control.</li>
-          <li>Merge or close a pull request, or run its failed checks again. Capsule asks first.</li>
-          <li>Select several conversations to settle, snooze, tag, archive, or delete them together.</li>
-          <li>See what an agent left running after its reply, and stop it.</li>
-          <li>Find text in Review, open files, and the terminal.</li>
-          <li>Quit without losing unsent messages, and cancel a commit, push, or pull.</li>
+          <li>Type <code>capsule</code> in a Mac terminal to start, follow, and answer the same conversations. Off until you turn it on.</li>
+          <li>Connect a browser straight to the Capsule on your computer from cpcl.dev/app. Off until you turn it on.</li>
+          <li>Run your project’s check after each turn that changes files, and hand a failure back to the agent.</li>
+          <li>Search every message in a moment, even in a large workspace.</li>
+          <li>Find agents and plugins in Settings, and commit, push, and pull in Review.</li>
+          <li>Get a refused or unsent message back in the message box.</li>
         </ul>
         <p className="site-fine">Your projects, conversations, and settings carry over when you update. The macOS app is signed and notarized. The Windows preview is unsigned.</p>
         <div className="site-release-links"><a className="site-text-link" href={RELEASE_URL}>Full release notes and checksums<Arrow external /></a><a className="site-text-link" href="/docs/updating">Updating Capsule<Arrow /></a></div>
