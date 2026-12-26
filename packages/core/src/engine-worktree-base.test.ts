@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, it } from "vitest";
@@ -69,6 +69,17 @@ it("starts worktree threads from the project's base and from a pull request", { 
     expect(local.session.workspaceMode).toBe("local");
     expect(git(clone, "branch", "--show-current")).toBe("capsule/pr-1-3");
     expect(readFileSync(path.join(clone, "pr.txt"), "utf8")).toBe("pull request\n");
+
+    // Someone else's code starts with the stricter of the project's permission and the person's own.
+    mkdirSync(path.join(clone, ".capsule"));
+    const permission = async (own: "strict" | "approve-all", projects: "strict" | "approve-all") => {
+      writeFileSync(path.join(clone, ".capsule", "settings.json"), JSON.stringify({ defaultPermission: projects }));
+      await engine.updateSettings({ defaultPermission: own });
+      engine.reloadConfig();
+      return (await engine.startPullRequestThread({ ...pr, target: "worktree" })).session.permissionProfile;
+    };
+    expect(await permission("approve-all", "strict")).toBe("strict");
+    expect(await permission("strict", "approve-all")).toBe("strict");
 
     await expect(engine.startPullRequestThread({ ...pr, number: 404, target: "worktree" })).rejects.toThrow(/#404/);
   } finally {

@@ -18,8 +18,8 @@ const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const keyDigest = (key: string) => createHash("sha256").update(key).digest("hex");
 const connectionController = () => {
   const controller = new AbortController();
-  // Four children, up to 64 waiters and bounded avatar downloads share this signal.
-  setMaxListeners(96, controller.signal);
+  // Four children, up to 64 waiters, 200 waiting pictures and bounded avatar downloads share this signal.
+  setMaxListeners(300, controller.signal);
   return controller;
 };
 const record = (value: unknown): Record<string, unknown> => {
@@ -89,7 +89,8 @@ export class SharedRelayClient {
   private pictures = new Map<string, string>();
   private decoded = new Map<string, string>();
   private avatarLoads = new Map<string, Promise<string | undefined>>();
-  private avatarSlots = new RequestSlots(2, 64);
+  // The window asks for every member's picture at once, and a channel lists up to 200.
+  private avatarSlots = new RequestSlots(2, 200);
   private avatars = new RelayAvatars();
   private identity?: Promise<string | undefined>;
   constructor(private readonly execute: RelayCommand = runRelayCommand, private readonly storage?: RelayCredentialStore, private readonly bytes: RelayBytes = runRelayBytes) {}

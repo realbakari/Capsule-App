@@ -4,9 +4,10 @@ import { request as plainRequest } from "node:http";
 import { request } from "node:https";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 
+import { GRANT_TTL_MS } from "./pairing.js";
 import { startRemoteServer, type RemoteServerHandle } from "./server.js";
 import { createTlsIdentity, loadOrCreateTlsIdentity, phonePortFile, phoneSessionFile } from "./tls.js";
 
@@ -107,6 +108,15 @@ describe("phone pairing", () => {
     // Control reaches the handler: the scope survives the socket.
     expect(await ready(port, String(paired.json.token))).toMatchObject({ type: "result", id: 1, result: { channel: "sendMessage" } });
     expect(handle.sessions().find((session) => session.transport === "phone")).toBeTruthy();
+  });
+
+  it("tells the phone that a code ran out, rather than that it was never made", async () => {
+    const code = phoneCode();
+    const later = Date.now() + GRANT_TTL_MS + 1;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(later);
+    try {
+      expect(await tlsFetch(Number(code.searchParams.get("port")), "/pair", { token: code.searchParams.get("token"), label: "Phone" })).toMatchObject({ status: 401, json: { error: "expired" } });
+    } finally { clock.mockRestore(); }
   });
 
   it("refuses a phone code on the plain listener", async () => {

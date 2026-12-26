@@ -5,6 +5,7 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { MockAgentRuntime } from "@capsule/openclaw";
 import { CapsuleEngine } from "./engine.js";
+import { engineIn, repositoryFixture, temp } from "./test-fixture.js";
 import { fileContentRevision, type Run, type RunEvent, type Session } from "@capsule/shared";
 
 async function waitForRun(engine: CapsuleEngine, runId: string): Promise<void> {
@@ -541,6 +542,40 @@ describe("projectless Inbox folder", () => {
   });
 });
 
+describe("a project called Inbox", () => {
+  it("gets a name of its own, so it is never taken for the Inbox", async () => {
+    const dir = temp("capsule-inbox-name-");
+    const engine = engineIn(dir);
+    await engine.start();
+    const created = engine.createProject({ name: "Inbox", workingDirectory: dir });
+    expect(created).toMatchObject({ name: "Inbox 2", workingDirectory: dir });
+    expect(engine.createProject({ name: " Inbox " }).name).toBe("Inbox 3");
+    expect(() => engine.updateProject(created.id, { name: "Inbox" })).toThrow("Choose another name");
+    expect(engine.getProject(created.id)?.name).toBe("Inbox 2");
+  });
+
+  it("keeps its folder across a restart when it was saved before the name was taken", async () => {
+    const dir = temp("capsule-inbox-saved-");
+    const first = engineIn(dir);
+    await first.start();
+    const inbox = first.listProjects().find((item) => item.name === "Inbox")!;
+    const mine = path.join(dir, "code");
+    mkdirSync(mine);
+    first.repos.insertProject({ ...inbox, id: "mine", workingDirectory: mine, createdAt: new Date(Date.now() + 1000).toISOString() });
+    await first.stop();
+
+    const second = engineIn(dir);
+    await second.start();
+    expect(second.getProject("mine")?.workingDirectory).toBe(mine);
+    await second.updateSettings({ projectlessFolder: path.join(dir, "loose") });
+    expect(second.getProject("mine")?.workingDirectory).toBe(mine);
+    expect(second.getProject(inbox.id)?.workingDirectory).toBe(path.join(dir, "loose"));
+    await expect(second.deleteProject(inbox.id)).rejects.toThrow("cannot be deleted");
+    await second.deleteProject("mine");
+    expect(second.getProject(inbox.id)).toBeDefined();
+  });
+});
+
 describe("project workspace tools", () => {
   it("creates a thread worktree and runs saved actions inside it", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "capsule-project-tools-"));
@@ -877,10 +912,9 @@ describe("the turn checkpoint", () => {
     capture(stored, session);
     expect(engine.getRun(run.id)?.checkpointRef).toBeFalsy();
 
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-    expect(engine.getRun(run.id)?.checkpointRef).toMatch(/^refs\/capsule\/checkpoints\//);
+    await expect.poll(() => engine.getRun(run.id)?.checkpointRef, { timeout: 10_000 }).toMatch(/^refs\/capsule\/checkpoints\//);
     await engine.stop();
-  });
+  }, 20_000);
 
   it("goes with the conversation it belongs to", async () => {
     // A checkpoint roots a snapshot of the whole folder, untracked files
@@ -923,6 +957,22 @@ describe("the turn checkpoint", () => {
     expect(refsFor(dropped.id)).toBe("");
     expect(refsFor(kept.id)).not.toBe("");
     await engine.stop();
+  });
+
+  it("takes a turn's starting snapshot with it when the turn never got a finished one", { timeout: 20_000 }, async () => {
+    const { repository, git } = repositoryFixture("capsule-checkpoint-base-");
+    const engine = engineIn(temp("capsule-checkpoint-base-data-"));
+    await engine.start();
+    const project = engine.createProject({ name: "Repo", workingDirectory: repository });
+    const session = await engine.createSession({ projectId: project.id, title: "Dropped", mode: "chat", agentId: "general" });
+    vi.spyOn(engine as unknown as { captureTurnCheckpoint(): void }, "captureTurnCheckpoint").mockImplementation(() => undefined);
+    const { run } = await engine.sendMessage({ sessionId: session.id, content: "hi" });
+    await waitForRun(engine, run.id);
+    const refs = () => git("for-each-ref", "--format=%(refname)", `refs/capsule/checkpoints/${session.id}`).trim();
+    expect(refs()).toContain("/base/");
+    expect(engine.getRun(run.id)?.checkpointRef).toBeFalsy();
+    await engine.deleteSession(session.id);
+    expect(refs()).toBe("");
   });
 
   it("will not undo another conversation's later turn in the same folder", { timeout: 20_000 }, async () => {

@@ -447,7 +447,10 @@ export class CapsuleRepositories {
     this.db.sqlite.prepare("DELETE FROM messages WHERE session_id = ?").run(id);
     this.db.sqlite.prepare("DELETE FROM artifacts WHERE session_id = ?").run(id);
     this.db.sqlite.prepare("DELETE FROM restore_points WHERE session_id = ?").run(id);
+    const { groupId } = (this.db.sqlite.prepare("SELECT group_id AS groupId FROM sessions WHERE id = ?").get(id) ?? {}) as { groupId?: string | null };
     this.db.sqlite.prepare("DELETE FROM sessions WHERE id = ?").run(id);
+    // A comparison holds the prompt, so it goes with the last of its conversations.
+    if (groupId) this.db.sqlite.prepare("DELETE FROM thread_groups WHERE id = ? AND NOT EXISTS (SELECT 1 FROM sessions WHERE group_id = thread_groups.id)").run(groupId);
   }
 
   /** Where a thread splits at a message; see splitTranscript. */
@@ -519,6 +522,7 @@ export class CapsuleRepositories {
   deleteProject(id: string): void {
     const sessions = this.listSessions(id);
     for (const session of sessions) this.deleteSession(session.id);
+    this.db.sqlite.prepare("DELETE FROM thread_groups WHERE project_id = ?").run(id);
     this.db.sqlite.prepare("DELETE FROM project_notes WHERE project_id = ?").run(id);
     this.db.sqlite.prepare("DELETE FROM team_messages WHERE team_id IN (SELECT id FROM teams WHERE project_id = ?)").run(id);
     this.db.sqlite.prepare("DELETE FROM teams WHERE project_id = ?").run(id);

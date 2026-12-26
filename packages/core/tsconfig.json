@@ -16,6 +16,7 @@
     { "path": "../config" },
     { "path": "../runs" },
     { "path": "../policies" },
+    { "path": "../process" },
     { "path": "../contracts" },
     { "path": "../verification" },
     { "path": "../filesystem" },

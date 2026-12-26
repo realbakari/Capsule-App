@@ -46,6 +46,11 @@ describe("parseSkillDoc", () => {
     expect(parseSkillDoc("---\ndescription: >-\n  Folded.\n---\n").description).toBe("Folded.");
   });
 
+  it("reads every paragraph of a block description, and stops at the next key", () => {
+    const doc = "---\ndescription: |\n  First paragraph.\n\n  Second paragraph.\n\nlicense: MIT\n---\n";
+    expect(parseSkillDoc(doc).description).toBe("First paragraph. Second paragraph.");
+  });
+
   it("keeps a description that merely starts with a greater-than word", () => {
     expect(parseSkillDoc("---\ndescription: >5 means more than five\n---\n").description).toBe(
       "means more than five",

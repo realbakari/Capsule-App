@@ -127,3 +127,20 @@ it("admits only one publication while the relay acknowledgement is pending", asy
   await first;
   expect(f.post).toHaveBeenCalledOnce();
 });
+
+it("can run a message again once its conversation was deleted, but not one whose reply was shared", async () => {
+  const f = await fixture();
+  await f.engine.channelHarness.start(f.input);
+  await expect.poll(() => f.job().status, { timeout: 5000 }).toBe("completed");
+  const first = f.job();
+  await f.engine.deleteSession(first.sessionId!);
+  expect(f.job()).toMatchObject({ id: first.id, status: "cancelled", error: "The conversation was deleted." });
+  await f.engine.channelHarness.start({ ...f.input, retryOf: first.id });
+  await expect.poll(() => f.job().status, { timeout: 5000 }).toBe("completed");
+  const second = f.job();
+  expect(second.id).not.toBe(first.id);
+  await f.engine.channelHarness.share(second.id, "Reviewed reply");
+  await f.engine.deleteSession(second.sessionId!);
+  expect(f.job()).toMatchObject({ status: "completed", publication: "shared" });
+  expect(() => f.engine.channelHarness.start({ ...f.input, retryOf: second.id })).toThrow("Only a failed");
+});

@@ -21,6 +21,7 @@
     "@capsule/muse": "workspace:*",
     "@capsule/openclaw": "workspace:*",
     "@capsule/policies": "workspace:*",
+    "@capsule/process": "workspace:*",
     "@capsule/projects": "workspace:*",
     "@capsule/runs": "workspace:*",
     "@capsule/sessions": "workspace:*",

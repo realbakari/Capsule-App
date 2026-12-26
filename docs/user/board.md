@@ -29,7 +29,8 @@ card or from its menu. You can also `⌘`-click the first card, then the one tha
 follows it.
 
 A chained card starts by itself only after you choose **Mark done** on every
-card it waits for. The agent finishing is not enough. To start it by hand
+card it waits for. The agent finishing is not enough. If you remove a card from
+**Depends on** and the rest are done, the waiting card starts then. To start it by hand
 instead, turn off **Start on its own**.
 
 - If an earlier card fails or is stopped, the waiting card says **Blocked by

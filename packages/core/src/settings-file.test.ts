@@ -127,3 +127,15 @@ it("reads no file in safe mode and refuses to save preferences", async () => {
   await expect(engine.updateSettings({ transcriptSize: "s" })).rejects.toThrow("Safe mode is on");
   expect(JSON.parse(readFileSync(settingsFile, "utf8"))).toEqual({ transcriptSize: "l" });
 });
+
+it("switches to the Plan and Act models the project's file sets", async () => {
+  const { open, project } = fixture();
+  const engine = await open();
+  await engine.start();
+  await engine.updateSettings({ modeModels: { claude: { plan: "own-plan", act: "own-act" } } });
+  const created = project(engine, { modeModels: { claude: { plan: "project-plan", act: "project-act" } } });
+  const session = await engine.createSession({ projectId: created.id, agentId: "claude" });
+  expect(session.modelOverride).toBe("project-act");
+  expect((await engine.setSessionTurnMode(session.id, "plan")).session.modelOverride).toBe("project-plan");
+  expect((await engine.setSessionTurnMode(session.id, "act")).session.modelOverride).toBe("project-act");
+});

@@ -304,11 +304,11 @@ export function runProgram(
       windowsHide: true,
     });
     const out = { stdout: "", stderr: "" };
-    const collect = (stream: "stdout" | "stderr") => (chunk: Buffer) => {
-      if (out[stream].length < options.maxBytes) out[stream] += chunk.toString("utf8").slice(0, options.maxBytes - out[stream].length);
+    const collect = (stream: "stdout" | "stderr") => (chunk: string) => {
+      if (out[stream].length < options.maxBytes) out[stream] += chunk.slice(0, options.maxBytes - out[stream].length);
     };
-    child.stdout?.on("data", collect("stdout"));
-    child.stderr?.on("data", collect("stderr"));
+    child.stdout?.setEncoding("utf8").on("data", collect("stdout"));
+    child.stderr?.setEncoding("utf8").on("data", collect("stderr"));
     untilClosed(child, options.timeoutMs, reject, (code, timedOut) => {
       resolve({ ...out, code, timedOut });
     });
@@ -336,8 +336,8 @@ export function startInDirectory(
     windowsHide: true,
     stdio: ["ignore", "pipe", "pipe"],
   });
-  child.stdout.on("data", (chunk: Buffer) => handlers.onOutput(chunk.toString("utf8")));
-  child.stderr.on("data", (chunk: Buffer) => handlers.onOutput(chunk.toString("utf8")));
+  child.stdout.setEncoding("utf8").on("data", handlers.onOutput);
+  child.stderr.setEncoding("utf8").on("data", handlers.onOutput);
   let closed = false;
   let stopRequested = false;
   let killTimer: ReturnType<typeof setTimeout> | undefined;

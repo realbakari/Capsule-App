@@ -178,8 +178,9 @@ function frontmatterValue(markdown: string, key: string): string | undefined {
   const match = new RegExp(`^${key}:\\s*(.+)$`, "m").exec(block);
   if (!match?.[1]) return undefined;
   const value = match[1].trim();
-  const quoted = /^(['"])([\s\S]*)\1$/.exec(value);
-  return (quoted?.[2] ?? value).trim() || undefined;
+  // Text after a space and # is a comment, unless it is inside the quotes.
+  const quoted = /^(['"])([\s\S]*?)\1(?:\s+#.*)?$/.exec(value);
+  return (quoted?.[2] ?? value.replace(/(?:^|\s+)#.*$/, "")).trim() || undefined;
 }
 
 function globalSkillId(root: GlobalSkillRoot, relativeDirectory: string): string {

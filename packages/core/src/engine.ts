@@ -25,7 +25,7 @@ import { Teams } from "./teams.js";
 import { SideChats } from "./side-chats.js";
 import { ThreadPauses } from "./thread-pause.js";
 import { Goals } from "./goals.js";
-import { TemporaryThreads } from "./temporary-threads.js";
+import { messageText, TemporaryThreads } from "./temporary-threads.js";
 import { goalCommand, withResetTime, type ReportedGoal } from "@capsule/shared";
 import { handoffContext, isSideChat, type HandoffInput, type ImportListing, type ImportSessionInput, type SuggestedProject } from "@capsule/shared";
 import type { CommandResult, DiagnosticsResult, UsageSummary } from "@capsule/shared";
@@ -58,7 +58,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { prepareDirectPrompt, type ShrinkPicture } from "./direct-prompt.js";
 import { droppedSettings } from "./dropped-settings.js";
-import { carryTurnMode } from "./turn-mode.js";
+import { carryTurnMode, type HeldMode } from "./turn-mode.js";
 import { isTurnMode, modeModelFor, planPrompt, type TurnMode } from "@capsule/shared";
 import { cliLoginArgv, type AgentSignInMethod, type AgentSignInOptions } from "@capsule/shared";
 import { findCommandCall, prepareCommand, readInvocation, runCommandShell, summarizeCommand, type CommandCall, type CommandShellContext } from "./commands.js";
@@ -565,6 +565,8 @@ export class CapsuleEngine {
   private wakeRuns = new Map<string, string>();
   /** Gateway sessions Capsule put in the agent's plan mode; an Act turn switches them back. */
   private gatewayPlanSessions = new Set<string>();
+  /** The mode each agent in its plan mode was in before, for its next Act turn. */
+  private readonly heldModes = new Map<string, HeldMode>();
   /* Queued follow-ups and scheduled resumes, sent whichever conversation is on screen. */
   private readonly triage = new ThreadTriage({
     getSession: (id) => this.repos.getSession(id),
@@ -843,7 +845,7 @@ export class CapsuleEngine {
       assertWorkAllowed: () => this.assertWorkAllowed(),
       requireProject: (id) => this.requireProject(id),
       route: (agent) => this.usingMock ? "mock" : this.useDirectMode(agent) ? "direct" : "gateway",
-      permissionProfile: () => this.settings.defaultPermission,
+      permissionProfile: (project) => this.outsidePermission(project),
       emit: emitState,
       log: (message) => this.log(message),
     });
@@ -1146,6 +1148,13 @@ export class CapsuleEngine {
 
   createProject(input: CreateProjectInput): Project {
     const project = createProjectRecord(this.workspaceId, input);
+    const names = new Set(this.repos.listProjects().map((item) => item.name));
+    if (isInboxProject(project) && names.has(project.name)) {
+      // The Inbox is known by its name, so a second project never gets it.
+      let number = 2;
+      while (names.has(`${INBOX_PROJECT_NAME} ${number}`)) number++;
+      project.name = `${INBOX_PROJECT_NAME} ${number}`;
+    }
     if (isInboxProject(project) && !project.workingDirectory) {
       project.workingDirectory = ensureProjectlessFolder(this.projectlessRoot());
     }
@@ -1529,9 +1538,12 @@ export class CapsuleEngine {
     const creator = origin.kind === "task" ? this.repos.getSession(origin.sessionId) : undefined;
     const project = creator && this.repos.getProject(creator.projectId);
     const standard = project ? this.projectSettings(project).defaultPermission : this.settings.defaultPermission;
-    const freedom = ["strict", "default", "approve-all"];
-    const own = (creator?.permissionProfile ?? standard) as HarnessPermissionProfile;
-    return freedom.indexOf(own) < freedom.indexOf(standard) ? own : standard;
+    return stricterPermission((creator?.permissionProfile ?? standard) as HarnessPermissionProfile, standard);
+  }
+
+  /** For work that came from elsewhere, a pull request or another app's history: a project may ask for more care than the person does, never less. */
+  private outsidePermission(project: Project): HarnessPermissionProfile {
+    return stricterPermission(this.projectSettings(project).defaultPermission, this.settings.defaultPermission);
   }
 
   /*
@@ -1932,9 +1944,12 @@ export class CapsuleEngine {
       const configuration = { ...current.directSession.configuration, [configId]: value };
       // Refresh saved dependent choices after a model change; never restore an
       // effort level the new model no longer supports.
+      const held = this.heldModes.get(sessionId);
       for (const key of Object.keys(configuration)) {
         const option = options.find((item) => item.id === key);
         const accepted = option?.type === "boolean" ? option.booleanValue : option?.currentValue;
+        // In plan for this turn only: the saved mode is still the one the person chose.
+        if (key !== configId && held?.optionId === key && accepted === held.planValue) continue;
         if (accepted === undefined) delete configuration[key]; else configuration[key] = accepted;
       }
       current.directSession = { ...current.directSession, configuration };
@@ -1957,6 +1972,7 @@ export class CapsuleEngine {
 
   updateProject(id: string, patch: UpdateProjectInput): Project {
     const project = this.requireProject(id);
+    if (patch.name?.trim() === INBOX_PROJECT_NAME && !isInboxProject(project)) throw new Error("The Inbox holds conversations that have no project. Choose another name.");
     if (patch.name !== undefined) project.name = patch.name.trim() || project.name;
     if (patch.description !== undefined) project.description = patch.description;
     if (patch.workingDirectory !== undefined) {
@@ -2016,7 +2032,7 @@ export class CapsuleEngine {
 
   async deleteProject(id: string): Promise<void> {
     const project = this.requireProject(id);
-    if (isInboxProject(project) && this.repos.listProjects().filter(isInboxProject).length === 1) {
+    if (this.inbox()?.id === id) {
       throw new Error("The Inbox holds conversations and automations that have no project, so it cannot be deleted.");
     }
     if (this.deletingProjects.has(id)) throw new Error("This project is already being deleted.");
@@ -2830,7 +2846,7 @@ export class CapsuleEngine {
     session.turnMode = mode;
     session.updatedAt = nowIso();
     this.repos.updateSession(session);
-    const model = modeModelFor(this.settings.modeModels, session.harnessId ?? session.agentId, mode);
+    const model = modeModelFor(this.projectSettings(this.requireProject(session.projectId)).modeModels, session.harnessId ?? session.agentId, mode);
     const label = mode === "plan" ? "Plan" : "Act";
     let detail: string | undefined;
     if (model && model !== session.modelOverride) {
@@ -3134,7 +3150,7 @@ export class CapsuleEngine {
     const { fork } = fetched;
     const prefixed = applyBranchPrefix(this.branchPrefixFor(project), `pr-${input.number}`);
     const title = `#${input.number} ${input.title}`.trim().slice(0, 120);
-    const base = { projectId: project.id, title, mode: "code" as const, permissionProfile: this.settings.defaultPermission };
+    const base = { projectId: project.id, title, mode: "code" as const, permissionProfile: this.outsidePermission(project) };
     let detail: string;
     let session: Session;
     if (input.target === "local") {
@@ -3205,8 +3221,7 @@ export class CapsuleEngine {
 
   /** All of a message, for one the transcript shows only the start of. */
   messageText(messageId: string): string | undefined {
-    const row = this.db.sqlite.prepare("SELECT content FROM messages WHERE id = ?").get(messageId) as { content: string } | undefined;
-    return row?.content;
+    return this.temporary.messageText(messageId) ?? messageText(this.db, messageId);
   }
 
   /** Where a message's picture is, for one only the system can draw. */
@@ -3677,6 +3692,10 @@ export class CapsuleEngine {
       harnessId,
       harnessName: harnessId ? presetFor(harnessId)?.name ?? harnessId : undefined,
       switchedToPlan: this.gatewayPlanSessions.has(session.id),
+      savedActValue: (optionId) => {
+        const held = this.heldModes.get(session.id);
+        return held?.optionId === optionId ? held.value : session.directSession?.configuration?.[optionId];
+      },
       readOptions: async () => {
         if (isDirectSessionKey(session.openclawSessionKey)) {
           const options = this.direct.capabilities(session.openclawSessionKey!)?.configOptions;
@@ -3695,6 +3714,7 @@ export class CapsuleEngine {
     if (!isDirectSessionKey(session.openclawSessionKey)) {
       if (carried.inPlan) this.gatewayPlanSessions.add(session.id); else this.gatewayPlanSessions.delete(session.id);
     }
+    if (carried.heldMode) this.heldModes.set(session.id, carried.heldMode); else if (!carried.inPlan) this.heldModes.delete(session.id);
     if (carried.event) this.appendEvent(run.id, "plan-mode", carried.event.message, { step: "route", ...carried.event.data });
 
     const stoppedLate = ended();
@@ -4641,7 +4661,7 @@ export class CapsuleEngine {
 
   /** An automation's run: a new thread titled with its name and time, unread once it finishes until someone opens it. */
   private async startAutomationThread(entry: AutomationEntry, at: Date, created: (sessionId: string) => void): Promise<{ sessionId: string; runId: string }> {
-    const project = entry.projectId ? this.requireProject(entry.projectId) : this.repos.listProjects().find((item) => isInboxProject(item));
+    const project = entry.projectId ? this.requireProject(entry.projectId) : this.inbox();
     if (!project) throw new Error("There is no Inbox to put this automation's conversation in.");
     const when = at.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
     const session = await this.createSession({
@@ -5729,9 +5749,18 @@ export class CapsuleEngine {
     return session.workingDirectory || project.workingDirectory;
   }
 
+  /** The Inbox itself, where an older profile also has a project of that name: the one in the task folder, else the first made. */
+  private inbox(): Project | undefined {
+    const named = this.repos.listProjects().filter(isInboxProject);
+    const root = this.projectlessRoot();
+    const inFolder = named.filter((project) => project.workingDirectory === root);
+    return (inFolder.length ? inFolder : named)
+      .reduce<Project | undefined>((first, project) => (first && first.createdAt < project.createdAt ? first : project), undefined);
+  }
+
   private bindInboxToProjectless(settings = this.settings): void {
     const root = ensureProjectlessFolder(this.projectlessRoot(settings));
-    const inbox = this.repos.listProjects().find((project) => isInboxProject(project));
+    const inbox = this.inbox();
     if (!inbox) {
       this.createProject({
         name: INBOX_PROJECT_NAME,
@@ -6804,8 +6833,10 @@ export class CapsuleEngine {
    */
   private async dropSessionCheckpoints(session: Session, project: Project): Promise<void> {
     const folders = new Set<string>();
+    if (this.temporary.has(session.id)) return;
+    // Every folder a turn ran in: its starting snapshot is not on the run's record, and may be all it left.
     for (const run of this.repos.listRuns(session.id)) {
-      if (run.checkpointRef && run.workingDirectory) folders.add(run.workingDirectory);
+      if (run.workingDirectory) folders.add(run.workingDirectory);
     }
     if (folders.size === 0) return;
     if (project.workingDirectory) folders.add(project.workingDirectory);
@@ -6966,6 +6997,11 @@ export class CapsuleEngine {
 }
 
 import { compactRunEvent, type RunEventCursor } from "@capsule/shared";
+
+function stricterPermission(one: HarnessPermissionProfile, other: HarnessPermissionProfile): HarnessPermissionProfile {
+  const freedom = ["strict", "default", "approve-all"];
+  return freedom.indexOf(one) < freedom.indexOf(other) ? one : other;
+}
 
 /** A coding agent always runs in code mode; a profile's other mode is applied through the agent's own controls. */
 function profileMode(profile: AgentProfile | undefined): AgentMode | undefined {

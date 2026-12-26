@@ -125,6 +125,14 @@ describe("importing a session", () => {
     await expect(engine.importSession({ projectId, agent: "codex", nativeSessionId: "missing" })).rejects.toThrow("no longer in the agent's history");
   });
 
+  it("starts with the project's own permission when it is stricter", async () => {
+    const { engine, projectId, project } = await setup({ mock: true });
+    await engine.updateSettings({ defaultPermission: "approve-all" });
+    mkdirSync(path.join(project, ".capsule"));
+    writeFileSync(path.join(project, ".capsule", "settings.json"), JSON.stringify({ defaultPermission: "strict" }));
+    expect((await engine.importSession({ projectId, agent: "claude", nativeSessionId: CLAUDE_ID })).permissionProfile).toBe("strict");
+  });
+
   it.skipIf(!zlib.zstdCompressSync)("lists compressed and archived Codex sessions, reads a line of any length past, and counts what it cannot read", async () => {
     const { engine, projectId, project, home } = await setup({ mock: true });
     const rollout = (id: string) => fixture("codex-rollout.jsonl", project).replaceAll(CODEX_ID, id);

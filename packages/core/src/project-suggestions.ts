@@ -53,8 +53,8 @@ async function recordedCwd(file: string, pick: (line: Record<string, unknown>) =
 
 /*
  * One sighting per session file changed since `since`. Claude files each
- * folder's sessions together, so the newest file names the folder for all of
- * them; Codex files by date, so only the folders for recent days are opened.
+ * folder's sessions together, so the newest file that says where it ran names
+ * the folder for all of them; Codex files by date, so only the folders for recent days are opened.
  */
 export async function recentSessionSightings(env: NodeJS.ProcessEnv, since: number, now = Date.now()): Promise<SessionSighting[]> {
   const sightings: SessionSighting[] = [];
@@ -67,7 +67,8 @@ export async function recentSessionSightings(env: NodeJS.ProcessEnv, since: numb
     const recent = stamped.filter((item) => item.at >= since).sort((a, b) => b.at - a.at).slice(0, budget);
     if (!recent.length) continue;
     budget -= recent.length;
-    const cwd = await recordedCwd(recent[0]!.file, (line) => line.cwd);
+    let cwd: string | undefined;
+    for (const item of recent) if ((cwd = await recordedCwd(item.file, (line) => line.cwd))) break;
     if (cwd) for (const item of recent) sightings.push({ agent: "claude", cwd, at: item.at });
   }
 

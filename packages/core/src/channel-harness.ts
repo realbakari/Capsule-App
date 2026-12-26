@@ -8,6 +8,7 @@ export interface Workspace {
   getRun(id: string): Run | undefined;
 }
 interface OwnedJob { job: ChannelHarnessJob; revision: number; replyTo: string }
+export const CONVERSATION_DELETED = "The conversation was deleted.";
 const ACTIVE = new Set(["starting", "queued", "running", "waiting", "approval_required"]);
 export const ID = /^[a-zA-Z0-9_-]{1,160}$/;
 export const MESSAGE_ID = /^[a-f0-9]{64}$/i;
@@ -34,6 +35,7 @@ export class ChannelHarness {
   private snapshot(entry: OwnedJob): ChannelHarnessJob {
     const job = entry.job;
     const run = job.runId ? this.workspace.getRun(job.runId) : job.sessionId ? this.workspace.listRuns(job.sessionId)[0] : undefined;
+    if (job.runId && !run && job.status === "starting") return { ...job, status: "cancelled", error: CONVERSATION_DELETED };
     return { ...job, ...(run ? { runId: run.id, status: run.status, result: run.result, error: run.error } : {}) };
   }
   list(channelId: string, messageId?: string): ChannelHarnessJob[] {
@@ -104,6 +106,7 @@ export class ChannelHarness {
     if (state.status !== "completed") throw new Error("Wait for a successful run before sharing its reply.");
     if (typeof content !== "string" || !content.trim() || content.length > 15_800) throw new Error("The reply must contain between 1 and 15,800 characters. Shorten it before sharing.");
     entry.job.publication = "sharing";
+    entry.job.status = state.status;
     try {
       await this.relay.post({ channelId: state.channelId, replyTo: entry.replyTo,
         content: `Capsule · ${state.harnessId}\n\n${content.trim()}`, mentions: [] });

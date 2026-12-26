@@ -64,7 +64,8 @@ export function parseSkillDoc(markdown: string): { description?: string } {
     value = (key[1] ?? "").trim();
     for (let j = i + 1; j < lines.length; j += 1) {
       const next = lines[j] ?? "";
-      if (!/^\s+\S/.test(next)) break;
+      if (!next.trim()) continue;
+      if (!/^\s/.test(next)) break;
       value = `${value} ${next.trim()}`.trim();
     }
     break;

@@ -318,6 +318,33 @@ describe("best-of-N groups on disk", () => {
   });
 });
 
+describe("deleting a comparison's conversations", () => {
+  it("deletes the comparison and its prompt with the last of them, or with the project", () => {
+    const db = new CapsuleDatabase(":memory:");
+    db.sqlite.exec(`INSERT INTO workspaces (id, name, created_at, updated_at) VALUES ('ws', 'Local', 'x', 'x');
+      INSERT INTO projects (id, workspace_id, name, default_skill_ids, default_mode, created_at, updated_at) VALUES ('p', 'ws', 'Demo', '[]', 'code', 'x', 'x'), ('q', 'ws', 'Other', '[]', 'code', 'x', 'x');`);
+    const repos = new CapsuleRepositories(db);
+    const compare = (id: string, projectId: string, sessions: string[]) => {
+      for (const session of sessions) {
+        db.sqlite.prepare("INSERT INTO sessions (id, workspace_id, project_id, agent_id, title, mode, state, created_at, updated_at) VALUES (?, 'ws', ?, 'codex', 'Fix it', 'code', 'active', 'x', 'x')").run(session, projectId);
+        repos.setSessionGroup(session, id);
+      }
+      repos.insertThreadGroup({ id, projectId, kind: "best-of-n", prompt: "Fix it", candidates: sessions.map((sessionId) => ({ sessionId, harnessId: "codex", model: "" })), createdAt: "2026-11-01T00:00:00.000Z" });
+    };
+    const groups = () => repos.listThreadGroups().map((group) => group.id).sort();
+    compare("one", "p", ["a", "b"]); compare("two", "p", ["c", "d"]); compare("three", "q", ["e"]);
+    repos.deleteSession("a");
+    expect(groups()).toEqual(["one", "three", "two"]);
+    repos.deleteSession("b");
+    expect(groups()).toEqual(["three", "two"]);
+    // One left behind by an earlier build, with no conversation of its own.
+    compare("orphan", "p", []);
+    repos.deleteProject("p");
+    expect(groups()).toEqual(["three"]);
+    db.close();
+  });
+});
+
 describe("profiles from builds that numbered migrations differently", () => {
   const seed = (file: string, versions: (version: number) => boolean, extra = "") => {
     const db = new Database(file);

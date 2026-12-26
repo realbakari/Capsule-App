@@ -1,8 +1,8 @@
-import { createId, isHarnessId, type ChannelHarnessJob, type ChannelRouteInput, type ChannelRouteStatus, type Project, type SavedChannelRoute } from "@capsule/shared";
+import { createId, isHarnessId, type ChannelHarnessJob, type ChannelRouteInput, type ChannelRouteStatus, type Project, type SavedChannelRoute, type Session } from "@capsule/shared";
 import type { SharedRelayClient } from "@capsule/buzz";
-import { ID, MESSAGE_ID as EVENT, type Workspace as HarnessWorkspace } from "./channel-harness.js";
+import { CONVERSATION_DELETED, ID, MESSAGE_ID as EVENT, type Workspace as HarnessWorkspace } from "./channel-harness.js";
 
-interface Workspace extends HarnessWorkspace { getProject(id: string): Project | undefined }
+interface Workspace extends HarnessWorkspace { getProject(id: string): Project | undefined; listSessions(projectId?: string): Session[] }
 interface Store { getSetting(key: string): string | undefined; setSetting(key: string, value: string): void }
 interface Turn { job: ChannelHarnessJob; root: string; prompt: string; phase: "queued" | "started" | "done" }
 interface Route {
@@ -74,6 +74,7 @@ export class ChannelRoutes {
   }
   private snapshot(turn: Turn): ChannelHarnessJob {
     const run = turn.job.runId ? this.workspace.getRun(turn.job.runId) : undefined;
+    if (turn.job.runId && !run && turn.job.status === "starting") return { ...turn.job, status: "cancelled", error: turn.job.error ?? CONVERSATION_DELETED };
     return { ...turn.job, ...(run ? { status: run.status, result: run.result, error: turn.job.error ?? run.error } : {}) };
   }
   private async identity(): Promise<{ url: string; author: string; revision: number }> {
@@ -206,7 +207,8 @@ export class ChannelRoutes {
     if (turn.phase === "queued") {
       turn.phase = "started"; turn.job.status = "starting"; this.save();
       try {
-        const prior = [...route.turns].reverse().find((candidate) => candidate !== turn && candidate.root === turn.root && candidate.job.sessionId);
+        const kept = new Set(this.workspace.listSessions(turn.job.projectId).map((session) => session.id));
+        const prior = [...route.turns].reverse().find((candidate) => candidate !== turn && candidate.root === turn.root && candidate.job.sessionId && kept.has(candidate.job.sessionId));
         const sessionId = prior?.job.sessionId ?? (await this.workspace.createSession({ projectId: turn.job.projectId, agentId: turn.job.harnessId,
           mode: "code", title: `Channel · ${turn.prompt.replace(/\s+/g, " ").slice(0, 60)}`, permissionProfile: "strict", workspaceMode: "local" })).id;
         turn.job.sessionId = sessionId; this.save();
@@ -221,7 +223,7 @@ export class ChannelRoutes {
     if (!valid()) return;
     const state = this.snapshot(turn);
     if (state.status === "starting" || ACTIVE.has(state.status)) return;
-    turn.phase = "done"; turn.prompt = "";
+    turn.phase = "done"; turn.prompt = ""; turn.job.status = state.status;
     if (state.status !== "completed") { this.save(); throw new Error(state.error ?? `The channel run ${state.status}. Open its conversation for details.`); }
     if (!state.result?.trim() || state.result.length > 15_800) {
       turn.job.error = "No shareable reply: open the conversation to inspect the result or shorten it before sharing.";

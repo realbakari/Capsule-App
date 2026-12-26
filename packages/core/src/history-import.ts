@@ -28,7 +28,7 @@ export interface HistoryImportHost {
   requireProject(id: string): Project;
   /** The route a new thread on this agent would take right now. */
   route(agent: ImportAgentId): "direct" | "gateway" | "mock";
-  permissionProfile(): Session["permissionProfile"];
+  permissionProfile(project: Project): Session["permissionProfile"];
   emit(command: "sessions-updated"): void;
   log(message: string): void;
 }
@@ -94,7 +94,7 @@ export class HistoryImport {
       workspaceMode: "local",
     }, input.agent);
     session.harnessId = input.agent;
-    session.permissionProfile = this.host.permissionProfile();
+    session.permissionProfile = this.host.permissionProfile(project);
     const resumes = continuation === "resume" && launchSignature !== undefined;
     if (resumes) {
       session.directSession = { sessionId: parsed.nativeSessionId, harnessId: input.agent, cwd, launchSignature };

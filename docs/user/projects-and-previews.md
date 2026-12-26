@@ -16,6 +16,8 @@ A clone can **Continue in background**. If it fails and leaves a folder behind,
 Capsule names the folder and does not delete it.
 
 To give a project another name or icon, open it in **Settings > Projects**.
+**Inbox** is the name for conversations that have no project, so a folder called
+Inbox is added as **Inbox 2**.
 
 ## Choose where a conversation works
 
@@ -41,8 +43,8 @@ uses the copy it fetched earlier. A project with no `origin` starts from its
 current commit.
 
 Use **from** under the message box to pick another branch before the first
-message. To change the default for a project, set **Worktree base** on the
-project page.
+message. A branch without the project's folder cannot be picked. To change the
+default for a project, set **Worktree base** on the project page.
 
 **Settings > Source control > Worktree location** stores new worktrees in
 another folder or drive. Existing worktrees do not move.

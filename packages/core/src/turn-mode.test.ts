@@ -25,6 +25,14 @@ describe("carryTurnMode", () => {
     expect(acted.event?.message).toMatch(/out of its plan mode/);
   });
 
+  it("goes back to the mode the agent was in before the plan, not the likeliest one", async () => {
+    const planned = await carryTurnMode("plan", target({ options: [modeOption("ask")] }));
+    expect(planned.heldMode).toEqual({ optionId: "mode", value: "ask", planValue: "plan" });
+    const act = target({ options: [modeOption("plan")], switchedToPlan: true, savedActValue: (optionId) => (optionId === "mode" ? "ask" : undefined) });
+    await carryTurnMode("act", act);
+    expect(act.setMode).toHaveBeenCalledWith("mode", "ask");
+  });
+
   it("does not ask the Gateway for status on an Act turn it never switched", async () => {
     const act = target({ options: [modeOption("code")] });
     const acted = await carryTurnMode("act", act);

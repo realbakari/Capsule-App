@@ -313,7 +313,8 @@ export async function startRemoteServer(
           const eligibleGrants = transport === "phone" || mayControl(request, hosted)
             ? ownGrants : ownGrants.filter((grant) => !grant.scopes.includes("control"));
           const result = exchangeGrant({
-            grants: pruneExpired(eligibleGrants),
+            // Expired ones included: they are refused, and the device can say why.
+            grants: eligibleGrants,
             token: payload.token,
             label: String(payload.label ?? "Paired device"),
             hosted,

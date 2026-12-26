@@ -105,6 +105,7 @@ export class BoardService {
       case "unlink": {
         const pending = this.requireDraft(session);
         this.save({ ...session, pendingStart: { ...pending, dependsOn: pending.dependsOn.filter((id) => id !== op.dependsOn) } });
+        this.startReady();
         break;
       }
       case "start":

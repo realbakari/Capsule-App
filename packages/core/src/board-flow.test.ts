@@ -71,6 +71,23 @@ describe("board chains", { timeout: 20_000 }, () => {
     expect(engine.repos.getSession(solo.id)?.pendingStart?.autoStart).toBe(false);
   });
 
+  it("starts a card once the last thing it still waits for is unlinked", async () => {
+    const { engine, directory } = await open();
+    const project = engine.createProject({ name: "Unlink", workingDirectory: directory });
+    const a = await engine.createBoardCard({ projectId: project.id, prompt: "One", dependsOn: [], autoStart: false, start: true });
+    const b = await engine.createBoardCard({ projectId: project.id, prompt: "Two", dependsOn: [], autoStart: false });
+    const c = await engine.createBoardCard({ projectId: project.id, prompt: "Three", dependsOn: [a.id, b.id], autoStart: true });
+    const byHand = await engine.createBoardCard({ projectId: project.id, prompt: "Four", dependsOn: [a.id, b.id], autoStart: false });
+    await settled(engine, a.id);
+    await engine.updateBoardCard(a.id, { type: "done" });
+    expect(turns(engine, c.id)).toHaveLength(0);
+    await engine.updateBoardCard(byHand.id, { type: "unlink", dependsOn: b.id });
+    await engine.updateBoardCard(c.id, { type: "unlink", dependsOn: b.id });
+    await settled(engine, c.id);
+    expect(turns(engine, c.id)).toHaveLength(1);
+    expect(turns(engine, byHand.id)).toHaveLength(0);
+  });
+
   it("starts what was ready when the app quit, once, after a restart", async () => {
     const directory = temp("capsule-board-restart-");
     const first = await open(directory);

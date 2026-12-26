@@ -18,8 +18,15 @@ export interface TurnModeTarget {
   setMode(optionId: string, value: string): Promise<void>;
   /** Capsule switched this agent to plan for an earlier turn, so an Act turn must switch it back. */
   switchedToPlan: boolean;
-  /** The mode the user chose for Act turns, if one is saved. */
-  savedActValue?: string | boolean;
+  /** The mode to go back to for an Act turn: the one held before the plan, or the one the user saved. */
+  savedActValue?(optionId: string): string | boolean | undefined;
+}
+
+/** The mode an agent was in when Capsule put it in plan. */
+export interface HeldMode {
+  optionId: string;
+  value: string;
+  planValue: string;
 }
 
 export interface CarriedTurnMode {
@@ -28,6 +35,8 @@ export interface CarriedTurnMode {
   instruction: boolean;
   /** The agent is left in its plan mode after this call. */
   inPlan: boolean;
+  /** Set when this call took the agent out of a mode to plan. */
+  heldMode?: HeldMode;
   /** A line for the run's event log, or undefined for an ordinary Act turn. */
   event?: { message: string; data: Record<string, unknown> };
 }
@@ -44,20 +53,23 @@ export async function carryTurnMode(mode: TurnMode, target: TurnModeTarget): Pro
   const option = carrier.kind === "agent-mode" ? read.options?.find((item) => item.id === carrier.optionId) : undefined;
   const data = { turnMode: mode, carrier: carrier.kind, enforced: support.enforced };
   if (mode === "plan") {
+    let heldMode: HeldMode | undefined;
     if (carrier.kind === "agent-mode" && option && option.currentValue !== carrier.planValue) {
+      const held = option.currentValue;
       try { await target.setMode(carrier.optionId, carrier.planValue); }
       catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         return { support, instruction: true, inPlan: false,
           event: { message: `Plan mode: could not switch ${target.harnessName ?? "the agent"} to its plan mode (${reason}). Asked it to plan instead; not enforced.`, data: { ...data, enforced: false, error: reason } } };
       }
+      if (held) heldMode = { optionId: carrier.optionId, value: held, planValue: carrier.planValue };
     }
-    return { support, instruction: needsPlanInstruction(support), inPlan: carrier.kind === "agent-mode",
+    return { support, instruction: needsPlanInstruction(support), inPlan: carrier.kind === "agent-mode", ...(heldMode ? { heldMode } : {}),
       event: { message: `Plan mode: ${support.label}`, data } };
   }
   const inPlan = option ? option.currentValue === (carrier.kind === "agent-mode" ? carrier.planValue : undefined) : target.switchedToPlan;
   if (carrier.kind === "agent-mode" && option && inPlan) {
-    const value = actModeValue(option, carrier.planValue, target.savedActValue);
+    const value = actModeValue(option, carrier.planValue, target.savedActValue?.(carrier.optionId));
     if (value) {
       // Sent anyway, the prompt would be planned instead of done, so the turn stops here.
       try { await target.setMode(carrier.optionId, value); }

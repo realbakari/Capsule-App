@@ -412,7 +412,9 @@ request.
   everyday commands.** Deleting always asks. So does anything outside the folder,
   a protected path, or a change asked for during a plan turn.
 - `isEverydayCommand` lists what is known to be safe and asks about the rest, so
-  a gap costs a question and never a silent run.
+  a gap costs a question and never a silent run. `xargs` counts only straight
+  after a command that prints names of files it found, because the paths it is
+  given are never seen.
 - Rules and hooks answer before the preset.
 - **Direct mode never switches the agent's own mode to match a preset.** Plan
   mode owns that option, and a second writer would fight it.
@@ -438,6 +440,8 @@ or route for plan mode.
 
 - A switch does not go through `setHarnessConfig`, so the saved setting keeps the
   Act choice and a resumed session does not return in plan.
+- An Act turn returns the agent to the mode it held before the plan, then to the
+  saved choice. It guesses a working mode only when it knows neither.
 - A failed switch falls back to the instruction, and the run says so.
 - The `strict` profile is never a fallback. On the Gateway it is a global write
   that would change every session.
@@ -600,7 +604,8 @@ routes.
 Keeping a candidate is [Apply to local](./review.md#apply-to-local), which is Git
 only and the same on every route. Setting the others aside closes their agents,
 saves each worktree to a hidden ref and removes it. Restoring the thread puts the
-worktree back.
+worktree back. Deleting the last of a comparison's threads, or its project,
+deletes the comparison and its prompt.
 
 ## Teams, project notes and second opinions
 

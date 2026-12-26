@@ -76,6 +76,15 @@ describe("reading the agents' histories", () => {
     expect(sightings.map((item) => [item.agent, item.cwd]).sort()).toEqual([["claude", repo], ["claude", repo], ["codex", repo]]);
   });
 
+  it("reads an earlier session when the newest does not say where it ran", async () => {
+    const repo = path.join(home, "code", "app");
+    const claudeDir = path.join(home, ".claude", "projects", claudeProjectSlug(repo));
+    file(path.join(claudeDir, "newest.jsonl"), `{"type":"summary"}\n`, 1);
+    for (const [name, daysAgo] of [["a", 2], ["b", 3], ["c", 4]] as const) file(path.join(claudeDir, `${name}.jsonl`), `{"cwd":${JSON.stringify(repo)}}\n`, daysAgo);
+    const sightings = await recentSessionSightings({ HOME: home }, NOW - 30 * DAY, NOW);
+    expect(sightings.map((item) => item.cwd)).toEqual([repo, repo, repo, repo]);
+  });
+
   it("files a linked worktree under the repository it came from", () => {
     const main = path.join(home, "repo");
     const worktree = path.join(home, "wt", "feature");
