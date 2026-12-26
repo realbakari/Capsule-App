@@ -12,7 +12,7 @@ If Capsule says your terminal does not look in that folder, add the folder to yo
 
 A new conversation starts with the project's default agent, or the one in **Settings → Agents**. If that agent is not ready, Capsule uses another and says so. `/agent` and `/model` change them.
 
-The app does the work, so the command opens Capsule if it is not running. An agent keeps working after you leave the terminal.
+The app does the work, so the command opens Capsule if it is not running. An agent keeps working after you leave the terminal. If you quit Capsule while a conversation is open here, the terminal waits until you open it again.
 
 ## Have a conversation
 

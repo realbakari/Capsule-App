@@ -42,7 +42,7 @@ Removing that folder removes app-managed state, not project files, Git
 checkpoints or the coding CLIs' own history. Uninstalling does not erase those
 records. Quit before managing app files and back up anything you need. Token
 encryption depends on platform safeStorage; the adapter can fall back to a
-a plaintext file when encryption is unavailable. On Unix this fallback requests
+plaintext file when encryption is unavailable. On Unix this fallback requests
 mode 0600; Windows access follows the containing user profile's permissions.
 Shared-channel keys do not use this fallback: remembering a connection requires
 protected storage. Disconnect keeps remembered details; Forget connection

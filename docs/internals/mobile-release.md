@@ -26,9 +26,10 @@ credentials.
      (`Capsule/Shared/CapsuleActivity.swift`).
 4. Fill in App Privacy in App Store Connect. The app collects no data and has
    no tracking or third-party SDKs; `Capsule/Resources/PrivacyInfo.xcprivacy`
-   says the same. The only required-reason API it uses is `UserDefaults`
-   (reasons `CA92.1`, and `1C8F.1` for the App Group the widget reads). The
-   widget extension has its own manifest declaring `1C8F.1`.
+   says the same. It uses two required-reason APIs: `UserDefaults`
+   (reasons `CA92.1`, and `1C8F.1` for the App Group the widget reads) and file
+   timestamps (`C617.1`, for the ages of kept drafts and shares). The widget and
+   share extensions have their own manifests declaring `1C8F.1` and `C617.1`.
 5. Export compliance: `ITSAppUsesNonExemptEncryption` is `NO`. The app uses
    only the system's TLS.
 
