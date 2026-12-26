@@ -22,6 +22,22 @@ describe("keys", () => {
     vi.advanceTimersByTime(50);
     expect(keys).toEqual([{ name: "escape" }]);
   });
+  it("reads the mouse from the window's corner, whatever else is held", () => {
+    expect(read("\u001b[<64;10;3M\u001b[<65;1;1M\u001b[<4;2;2M\u001b[<32;5;6M\u001b[<0;5;6m\u001b[<2;1;1M")).toEqual([
+      { name: "mouse", does: "wheel-up", row: 2, column: 9 }, { name: "mouse", does: "wheel-down", row: 0, column: 0 }, { name: "mouse", does: "press", row: 1, column: 1 },
+      { name: "mouse", does: "drag", row: 5, column: 4 }, { name: "mouse", does: "release", row: 5, column: 4 },
+    ]);
+  });
+  it("never types a mouse report that a slow connection cut in two", () => {
+    for (const [first, second] of [["\u001b[<64;1", "0;3M"], ["\u001b[", "<64;10;3M"], ["\u001b", "[<64;10;3M"]] as const) {
+      const keys: Key[] = [];
+      const reader = new KeyReader((key) => keys.push(key));
+      reader.push(first);
+      vi.advanceTimersByTime(200);
+      reader.push(second);
+      expect(keys.filter((key) => key.name === "text")).toEqual([]);
+    }
+  });
   it("drops the terminal's late answers and keys it does not know", () => {
     expect(read("\u001b]11;rgb:00/00/00\u0007\u001b[?1;2c\u001b[24~ok")).toEqual([{ name: "text", text: "ok" }]);
   });

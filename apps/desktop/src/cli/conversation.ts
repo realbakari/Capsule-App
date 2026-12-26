@@ -13,27 +13,31 @@ import { clean, cleanLine, duration, reveal, truncate, width, wrap } from "./tex
 
 export interface Layout { margin: number; width: number; inner: number }
 /** Prose wider than this is harder to read than it is worth. */
-const WIDEST = 100;
+const WIDEST = 120;
 export function layout(columns: number): Layout {
-  const margin = columns < 60 ? 0 : 2;
-  const size = Math.max(16, Math.min(WIDEST, columns - margin * 2));
-  return { margin, width: size, inner: size - 4 };
+  const size = Math.max(16, Math.min(WIDEST, columns - (columns < 60 ? 0 : 4)));
+  return { margin: Math.max(0, Math.floor((columns - size) / 2)), width: size, inner: size - 4 };
 }
 const space = (count: number) => " ".repeat(Math.max(0, count));
 
-/** A raised block of rows, or the rows alone between hairlines where the terminal's colors are unknown. */
-export function panel(rows: readonly string[], at: Layout, paint: Paint): string[] {
-  const top = paint.cap(at.width, "top");
+/**
+ * A raised block of rows, or the rows alone between hairlines where the terminal's colors are unknown.
+ * Its edges are whole rows: half-blocks leave a seam in terminals that take them from the font.
+ */
+export function panel(rows: readonly string[], at: Layout, paint: Paint, edges = true): string[] {
   const lead = space(at.margin);
-  if (!top) return [lead + paint.line("─".repeat(at.width)), ...rows.map((row) => `${lead}  ${row}`), lead + paint.line("─".repeat(at.width))];
-  return [lead + top, ...rows.map((row) => lead + paint.raised(`  ${row}`, at.width)), lead + paint.cap(at.width, "bottom")!];
+  const edge = !edges ? [] : [lead + (paint.painted ? paint.raised("", at.width) : paint.line("─".repeat(at.width)))];
+  return [...edge, ...rows.map((row) => lead + paint.raised(`  ${row}`, at.width)), ...edge];
 }
 
 const gutter = (sign: string, at: Layout) => `${space(at.margin)}${sign} `;
 const body = (lines: readonly string[], at: Layout) => lines.map((line) => line ? space(at.margin + 2) + line : "");
 
-export const userMessage = (content: string, files: readonly string[], at: Layout, paint: Paint): string[] =>
-  panel([...clean(content).trim().split("\n").flatMap((line) => line ? wrap(line, at.inner) : [""]), ...files.map((name) => paint.muted(truncate(`+ ${cleanLine(name)}`, at.inner)))], at, paint);
+export function userMessage(content: string, files: readonly string[], at: Layout, paint: Paint): string[] {
+  const rows = [...clean(content).trim().split("\n").flatMap((line) => line ? wrap(line, at.inner) : [""]), ...files.map((name) => paint.muted(truncate(`+ ${cleanLine(name)}`, at.inner)))];
+  if (paint.painted) return panel(rows, at, paint, false);
+  return rows.map((row, index) => (index ? space(at.margin + 2) : gutter(paint.bold("›"), at)) + row);
+}
 
 export const reply = (content: string, at: Layout, paint: Paint): string[] => body(markdown(content, at.inner, paint), at);
 
@@ -156,7 +160,7 @@ export function unseen(message: string, shown: string): string {
 
 export interface Choice { key: string; label: string }
 
-/** What the agent asks to do, in full where it can be: nobody should allow what they were not shown. */
+/** What the agent asks to do, in full where it fits in `rows`: nobody should allow what they were not shown. */
 export function permission(approval: ApprovalRequest, options: { title?: string; choices: readonly Choice[]; rows: number; root?: string }, at: Layout, paint: Paint): string[] {
   const { details } = approval;
   const who = cleanLine(approval.agentName) || "The agent";
@@ -170,18 +174,24 @@ export function permission(approval: ApprovalRequest, options: { title?: string;
     : paths.length ? paths.map((file) => shortPath(file, at.inner)) : wrap(cleanLine(reveal(approval.target)), at.inner);
   const preview = !exact && details?.preview ? reveal(details.preview).trimEnd().split("\n").map((line) => truncate(/^\+/u.test(line) ? paint.green(line) : /^-/u.test(line) ? paint.red(line) : paint.muted(line), at.inner)) : [];
   const all = [...what, ...(preview.length ? ["", ...preview] : [])];
-  const room = Math.max(3, options.rows - 9);
-  const reason = cleanLine(approval.reason);
+  const head = [`${paint.yellow("●")} ${paint.bold(truncate(`${who} ${asks}`, at.inner - 2))}`, ...(options.title ? [paint.muted(truncate(`In ${cleanLine(options.title)}`, at.inner))] : [])];
+  const answers = choices(options.choices, at, paint);
+  // A short window gives up the space around it, then the agent's reason, before any of what is asked.
+  const airy = options.rows >= head.length + answers.length + 8;
+  const gap = airy ? [""] : [];
+  const left = options.rows - head.length - answers.length - (airy ? 4 : 0);
+  const partly = details?.truncated && !exact ? [paint.muted("The agent sent only part of this.")] : [];
+  const said = cleanLine(approval.reason);
+  const reason = said && said !== cleanLine(approval.target) ? ["", ...wrap(paint.muted(said), at.inner).slice(0, 3)] : [];
+  const why = left - reason.length >= all.length + partly.length ? reason : [];
+  const fits = all.length + partly.length <= left;
+  const shown = fits ? all : all.slice(0, Math.max(1, left - 1));
+  const hidden = all.length - shown.length;
   return panel([
-    `${paint.yellow("●")} ${paint.bold(truncate(`${who} ${asks}`, at.inner - 2))}`,
-    ...(options.title ? [paint.muted(truncate(`In ${cleanLine(options.title)}`, at.inner))] : []),
-    "",
-    ...all.slice(0, room),
-    ...(all.length > room ? [paint.yellow(`${all.length - room} more ${all.length - room === 1 ? "line" : "lines"}. Press v to read all of it.`)] : details?.truncated && !exact ? [paint.muted("The agent sent only part of this.")] : []),
-    ...(reason && reason !== cleanLine(approval.target) ? ["", ...wrap(paint.muted(reason), at.inner).slice(0, 3)] : []),
-    "",
-    ...choices(options.choices, at, paint),
-  ], at, paint);
+    ...head, ...gap, ...shown,
+    ...(hidden ? [paint.yellow(truncate(`${hidden} more ${hidden === 1 ? "line" : "lines"}. Press v to read all of it.`, at.inner))] : partly),
+    ...why, ...gap, ...answers,
+  ], at, paint, airy);
 }
 
 /** Every line of a request, for reading in full. */
@@ -194,18 +204,31 @@ export function choices(items: readonly Choice[], at: Layout, paint: Paint): str
   return width(line) <= at.inner ? [line] : parts.map((part) => truncate(part, at.inner));
 }
 
-export function question(asked: AgentQuestion, options: { who: string; title?: string; index: number; count: number; chosen: ReadonlySet<number>; at: number; typing: boolean }, at: Layout, paint: Paint): string[] {
-  const rows = asked.options.flatMap((option, index) => {
+/** A question's heading, and its answers with the row the arrows are on. */
+export function question(asked: AgentQuestion, options: { who: string; title?: string; index: number; count: number; chosen: ReadonlySet<number>; at: number; typing: boolean }, at: Layout, paint: Paint): { head: string[]; rows: string[]; here: number } {
+  const answers = asked.options.map((option, index) => {
     const here = index === options.at && !options.typing;
     const box = asked.multiSelect ? (options.chosen.has(index) ? `${paint.green("■")} ` : `${paint.line("□")} `) : "";
     const label = `${here ? paint.bold("›") : " "} ${box}${paint.muted(String(index + 1))} ${here ? paint.bold(cleanLine(option.label)) : cleanLine(option.label)}`;
     return [truncate(label, at.inner), ...(option.description ? wrap(paint.muted(cleanLine(option.description)), at.inner - (asked.multiSelect ? 6 : 4)).slice(0, 2).map((line) => `${asked.multiSelect ? "      " : "    "}${line}`) : [])];
   });
-  return [
+  return { head: [
     `${paint.yellow("●")} ${paint.muted(truncate([`${cleanLine(options.who)} asks`, options.title ? `in ${cleanLine(options.title)}` : "", options.count > 1 ? `${options.index + 1} of ${options.count}` : ""].filter(Boolean).join(" · "), at.inner - 2))}`,
     ...wrap(paint.bold(cleanLine(asked.question)), at.inner),
-    ...(rows.length ? ["", ...rows] : []),
-  ];
+  ], rows: answers.flat(), here: answers.slice(0, options.at).flat().length };
+}
+
+/** As many of a list's rows as fit, with the one at `here` among them, and a word where some are left out. */
+export function part(rows: readonly string[], here: number, room: number, paint: Paint): { rows: string[]; from: number } {
+  if (rows.length <= room) return { rows: [...rows], from: 0 };
+  const most = Math.max(1, room);
+  const from = Math.max(0, Math.min(rows.length - most, here - Math.floor(most / 2)));
+  const shown = rows.slice(from, from + most);
+  if (most >= 4) {
+    if (from) shown[0] = `  ${paint.muted(`↑ ${from + 1} more`)}`;
+    if (from + most < rows.length) shown[most - 1] = `  ${paint.muted(`↓ ${rows.length - from - most + 1} more`)}`;
+  }
+  return { rows: shown, from };
 }
 
 /** Text to read, and the places in it worth jumping to. */

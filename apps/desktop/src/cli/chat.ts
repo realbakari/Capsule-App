@@ -1,11 +1,11 @@
 import {
   isAcpCancelNotice, isAcpStatusNotice, parseUnifiedDiff, readToolStep, tasksFromRunEvents, toolLabel,
-  type AgentQuestionAnswers, type ApprovalRequest, type ChatMessage, type CommandExpansion, type CommandList, type FileEntry, type FollowUps, type GitStatus,
+  type AgentQuestionAnswers, type ApprovalRequest, type ChatMessage, type CommandExpansion, type CommandList, type FileEntry, type FollowUps, type GitChange, type GitStatus,
   type HarnessDiscovery, type HarnessLiveStatus, type Project, type Run, type RunEvent, type RunTask, type Session, type ToolObservation, type TurnMode,
 } from "@capsule/shared";
 import { CommandError, type Client } from "./client.js";
 import { composer, ends, keys, menu, type MenuItem } from "./composer.js";
-import { choices, diffText, finishedPart, layout, lineCount, notice, panel, permission, permissionText, question, reply, shortPath, stepText, steps, turnEnd, unseen, userMessage, type Choice, type Layout, type Reading } from "./conversation.js";
+import { choices, diffText, finishedPart, layout, lineCount, notice, panel, part, permission, permissionText, question, reply, shortPath, stepText, steps, turnEnd, unseen, userMessage, type Choice, type Layout, type Reading } from "./conversation.js";
 import { Editor } from "./editor.js";
 import { isReady, isWorking, shortId, tilde, type AgentChoice } from "./folder.js";
 import type { Key } from "./keys.js";
@@ -13,7 +13,9 @@ import { flow, FLOW_MS, mark, MARK_MS, markSize } from "./mark.js";
 import type { Paint } from "./palette.js";
 import { Picker, Reader, type Item, type Overlay } from "./picker.js";
 import type { Frame, Screen } from "./screen.js";
-import { ago, clean, cleanLine, duration, truncate, width, wrap } from "./text.js";
+import { side, sideColumns } from "./side.js";
+import { ago, clean, cleanLine, duration, pad, truncate, width, wrap } from "./text.js";
+import { Transcript } from "./transcript.js";
 
 export interface ChatStart {
   client: Client;
@@ -35,6 +37,9 @@ interface Ask {
   index: number; at: number; chosen: Set<number>; editor: Editor; answers: AgentQuestionAnswers;
 }
 const SETTLE_MS = 700;
+/** How many of a conversation's messages are read when it opens. The app has the rest. */
+const OPENED = 200;
+const WHEEL_ROWS = 3;
 const PERMISSION: readonly Choice[] = [{ key: "y", label: "Allow once" }, { key: "a", label: "Allow for this conversation" }, { key: "n", label: "Don't allow" }];
 const COMMANDS: ReadonlyArray<MenuItem & { busy?: boolean }> = [
   { name: "new", hint: "Start another conversation" },
@@ -62,6 +67,9 @@ export class Chat {
   private home: boolean;
   private readonly started = Date.now();
   private branch?: string;
+  /** What Git says has changed, for the column beside the conversation. */
+  private changes: readonly GitChange[] = [];
+  private looked = 0;
   private recent: Session[] = [];
   /** The recent conversation the arrows have reached on the home screen, or -1 in the message box. */
   private recentAt = -1;
@@ -76,10 +84,9 @@ export class Chat {
   private menuAt = 0;
   private menuClosedFor?: string;
 
-  private printed: string[] = [];
-  /** What was printed lately, kept to draw again when the window gets narrower. */
-  private kept: Array<{ gap: boolean; make: (at: Layout) => readonly string[] }> = [];
-  private resizing?: ReturnType<typeof setTimeout>;
+  private transcript = new Transcript();
+  /** The first row of the window that shows the transcript. */
+  private transcriptAt = 0;
   private lastBlock: "text" | "steps" | "none" = "none";
   private readonly seen = new Set<string>();
   private readonly ended = new Set<string>();
@@ -121,7 +128,6 @@ export class Chat {
     const done = new Promise<number>((resolve) => { this.finish = resolve; });
     this.listen();
     this.screen.start();
-    if (this.home) this.screen.enterFull();
     if (this.session) await this.show(this.session);
     this.title();
     this.draw();
@@ -143,7 +149,7 @@ export class Chat {
     for (let wait = 500; ; wait = Math.min(wait * 1.5, 5_000)) {
       await new Promise((resolve) => { setTimeout(resolve, wait); });
       try { this.client = await this.options.reconnect(); break; }
-      catch (error) { if (error instanceof CommandError && /again|older/u.test(error.message)) { this.say(error.message, "red"); this.draw(); this.finish(1); return; } }
+      catch (error) { if (error instanceof CommandError && /again|older/u.test(error.message)) { this.leave(error.message); return; } }
     }
     this.offline = false;
     this.listen();
@@ -192,7 +198,7 @@ export class Chat {
     this.seen.add(message.id);
     if (message.role === "user") {
       this.commitLive();
-      this.block((at) => userMessage(message.content, (message.attachments ?? []).map((file) => file.name), at, this.paint), "text");
+      this.block((at) => userMessage(message.content, (message.attachments ?? []).map((file) => file.name), at, this.paint), "text", cleanLine(message.content));
       this.shown = "";
       return;
     }
@@ -232,7 +238,7 @@ export class Chat {
       if (place >= 0) this.group[place] = next; else if (known < 0) this.group.push(next);
       if (known >= 0) this.turnSteps[known] = next; else this.turnSteps.push(next);
       this.status = "";
-      if (next.status !== "running" && next.status !== "waiting") this.changed();
+      if (next.status !== "running" && next.status !== "waiting") { this.changed(); this.lookAtChanges(); }
     } else if (event.type === "notice" && "waiting" in data) this.status = data.waiting === true ? cleanLine(event.message) : "";
     else if (stream === "thinking") this.status = "Thinking";
   }
@@ -260,21 +266,21 @@ export class Chat {
     void this.refreshBranch();
   }
 
-  // Printing
+  // What stays in the conversation
 
-  private get at(): Layout { return layout(this.screen.columns); }
+  /** The conversation's part of the window, beside the column a wide one has room for. */
+  private get at(): Layout { return layout(this.screen.columns - this.sideColumns); }
+  private get sideColumns(): number { return this.screen.rows < 16 ? 0 : sideColumns(this.screen.columns); }
 
-  private block(make: (at: Layout) => readonly string[], kind: "text" | "steps"): void {
-    const lines = make(this.at);
-    if (!lines.length) return;
-    const gap = !(kind === "steps" && this.lastBlock === "steps");
-    if (gap) this.printed.push("");
-    this.printed.push(...lines);
-    this.kept.push({ gap, make });
-    if (this.kept.length > 200) this.kept.splice(0, 50);
+  private block(make: (at: Layout) => readonly string[], kind: "text" | "steps", user?: string): void {
+    this.transcript.add(make, { gap: !(kind === "steps" && this.lastBlock === "steps"), user });
     this.lastBlock = kind;
   }
-  private say(text: string, tone: "muted" | "red" | "yellow" | "green" = "muted"): void { this.block((at) => notice(text, at, this.paint, tone), "text"); }
+  private say(text: string, tone: "muted" | "red" | "yellow" | "green" = "muted"): void {
+    // The first page has no conversation to say it in.
+    if (this.home) this.flash(cleanLine(text), 6_000);
+    else this.block((at) => notice(text, at, this.paint, tone), "text");
+  }
   private printLive(text: string): void {
     this.shown += text;
     if (text.trim()) this.block((at) => reply(text, at, this.paint), "text");
@@ -291,8 +297,12 @@ export class Chat {
 
   /** Opens a conversation: its name, its latest messages, then whatever it is doing now. */
   private async show(session: Session): Promise<void> {
-    const shown = 12;
+    const shown = OPENED;
     this.view++;
+    this.transcript = new Transcript();
+    // Opened before, its messages are to be shown again.
+    this.seen.clear();
+    this.lastBlock = "none";
     this.sending = false;
     this.session = session;
     this.run = undefined;
@@ -307,7 +317,6 @@ export class Chat {
     const [messages, runs] = await Promise.all([this.client.call<ChatMessage[]>("listMessages", session.id), this.client.call<Run[]>("listRuns", session.id)]);
     this.history = messages.filter((message) => message.role === "user").map((message) => message.content);
     const last = [...runs].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1);
-    this.block((at) => [`${" ".repeat(at.margin)}${this.paint.green("⠿")} ${this.paint.bold(truncate(cleanLine(session.title), at.inner))}`], "text");
     const earlier = messages.length - shown;
     if (earlier > 0) this.say(`${earlier} earlier ${earlier === 1 ? "message is" : "messages are"} in the Capsule app: /app`);
     for (const message of messages.slice(0, Math.max(0, earlier))) this.seen.add(message.id);
@@ -338,7 +347,14 @@ export class Chat {
   private async refreshBranch(): Promise<void> {
     const git = await this.client.call<GitStatus>("gitStatus", this.start.project.id, this.session?.id).catch(() => undefined);
     this.branch = git?.isRepo ? cleanLine(git.branch ?? "") : undefined;
+    this.changes = git?.isRepo ? git.files ?? [] : [];
     this.draw();
+  }
+  /** While the agent works, now and then: only a wide window shows it. */
+  private lookAtChanges(): void {
+    if (!this.sideColumns || Date.now() - this.looked < 2_000) return;
+    this.looked = Date.now();
+    void this.refreshBranch();
   }
   private async refreshCommands(): Promise<void> {
     const [own, live] = await Promise.all([
@@ -457,6 +473,7 @@ export class Chat {
   key(key: Key): void {
     if (key.name === "focus" || key.name === "blur") { this.focused = key.name === "focus"; return; }
     if (this.overlay) { this.overlay.key(key); this.draw(); return; }
+    if (this.reach(key)) { this.draw(); return; }
     const ask = this.asks[0];
     const settled = ask && this.ready(ask);
     this.lastKey = Date.now();
@@ -469,6 +486,24 @@ export class Chat {
     }
     this.write(key);
     this.draw();
+  }
+
+  /** Moving through the conversation, which works whatever waits below it. */
+  private reach(key: Key): boolean {
+    if (this.home) return key.name === "mouse";
+    const { transcript } = this;
+    if (key.name === "page-up") transcript.scroll(-transcript.page);
+    else if (key.name === "page-down") transcript.scroll(transcript.page);
+    else if (key.name === "previous") transcript.jump(-1);
+    else if (key.name === "next") transcript.jump(1);
+    else if (key.name === "mouse") {
+      if (key.does === "wheel-up") transcript.scroll(-WHEEL_ROWS);
+      else if (key.does === "wheel-down") transcript.scroll(WHEEL_ROWS);
+      else if (key.does === "press") transcript.press(key.row - this.transcriptAt, key.column);
+      else if (key.does === "drag") transcript.drag(key.row - this.transcriptAt, key.column);
+      else { const text = transcript.release(); if (text) { this.screen.copy(text); this.flash("Copied"); } }
+    } else return false;
+    return true;
   }
 
   private interrupt(): void {
@@ -505,10 +540,12 @@ export class Chat {
       this.recentAt = -1;
     }
     switch (key.name) {
+      case "escape": if (!this.transcript.unselect()) this.transcript.toEnd(); return;
+      case "end": if (this.editor.empty) this.transcript.toEnd(); else this.editor.end(); return;
       case "enter": this.submit(); return;
       case "back-tab": void this.togglePlan(); return;
       case "end-of-input": if (this.editor.empty) this.leave(); else this.editor.delete(); return;
-      case "redraw": this.screen.resized(); return;
+      case "redraw": this.screen.redraw(); return;
       case "details": void this.readSteps(); return;
       case "up":
         if (this.editor.empty && this.historyAt === -1 && this.queue.queue.length) void this.takeBack();
@@ -584,7 +621,8 @@ export class Chat {
 
   private async send(text: string): Promise<void> {
     if (this.history.at(-1) !== text) this.history.push(text);
-    if (this.home) { this.home = false; this.screen.leaveFull(); }
+    this.home = false;
+    this.transcript.toEnd();
     if (this.offline) { this.editor.set(text); this.say("Capsule is not connected. Your message is still here.", "red"); return; }
     if (this.session && this.busy) {
       const { session } = this;
@@ -665,37 +703,41 @@ export class Chat {
   }
 
   private fresh(): void {
-    this.commitLive();
-    if (this.busy) this.say("That conversation keeps working. /resume opens it again.");
+    const working = this.busy;
     this.view++;
+    this.transcript = new Transcript();
+    this.lastBlock = "none";
+    this.group = [];
+    this.turnSteps = [];
+    this.plan = [];
     this.session = undefined;
     this.run = undefined;
     this.queue = { queue: [] };
     this.asks = [];
     this.live = this.shown = this.status = "";
     this.sending = false;
-    if (!this.home) this.block((at) => [`${" ".repeat(at.margin)}${this.paint.green("⠿")} ${this.paint.bold("New conversation")}`], "text");
+    this.home = true;
+    this.recentAt = -1;
     this.title();
+    void this.lookAround();
+    if (working) this.flash("That conversation keeps working. /resume opens it again", 5_000);
     this.draw();
   }
 
   private pick<T>(title: string, items: readonly Item<T>[], empty: string, current?: T): Promise<T | undefined> {
     return new Promise((resolve) => {
       this.overlay = new Picker<T>({ title, items, empty, current, done: (value) => { this.closeOverlay(); resolve(value); } });
-      this.screen.enterFull();
       this.draw();
     });
   }
   private closeOverlay(): void {
     this.overlay = undefined;
-    if (!this.home) this.screen.leaveFull();
     // Whatever waits has only now come back into view.
     if (this.asks[0]) this.asks[0].since = Date.now();
   }
   private reader(title: string, text: (columns: number) => Reading, note?: string): Reader {
     const reader = new Reader({ title, note, text, done: () => this.closeOverlay() });
     this.overlay = reader;
-    this.screen.enterFull();
     this.draw();
     return reader;
   }
@@ -734,11 +776,10 @@ export class Chat {
     if (run && !this.turnSteps.length && this.ended.has(run.id)) {
       const events = await this.call(() => this.client.call<RunEvent[]>("listRunEvents", run.id));
       if (this.run?.id !== run.id) return;
-      // Read again only to be looked at: nothing of it is printed.
-      const before = { group: this.group, printed: this.printed, kept: this.kept, lastBlock: this.lastBlock };
+      // Read again only to be looked at: nothing of it is added to the conversation.
+      const before = { group: this.group, transcript: this.transcript, lastBlock: this.lastBlock };
       this.ended.delete(run.id);
-      this.printed = [];
-      this.kept = [];
+      this.transcript = new Transcript();
       for (const event of events ?? []) if (event.type !== "assistant") this.step(event);
       Object.assign(this, before, { status: "" });
       this.ended.add(run.id);
@@ -782,8 +823,7 @@ export class Chat {
     if (session) await this.reopen(session); else this.draw();
   }
   private async reopen(session: Session): Promise<void> {
-    this.commitLive();
-    if (this.home) { this.home = false; this.screen.leaveFull(); }
+    this.home = false;
     await this.call(() => this.show(session));
     this.title();
     this.draw();
@@ -805,26 +845,30 @@ export class Chat {
   private help(): void {
     const rows = (pairs: ReadonlyArray<readonly [string, string]>, size: number) => pairs.map(([left, right]) => `  ${this.paint.bold(left)}${" ".repeat(Math.max(2, size - width(left)))}${this.paint.muted(right)}`);
     this.reader("Capsule in your terminal", () => ({ lines: [
-      this.paint.bold("Keys"), ...rows([["enter", "Send, or add to the queue while the agent works"], ["ctrl+j", "New line"], ["shift+tab", "Plan first, or act"], ["@", "Name a file"], ["/", "Commands"], ["up, down", "Earlier messages. While some wait in the queue, up takes the last one back"], ["ctrl+o", "Read each step of the last turn, with its output"], ["ctrl+c", "Clear the message, then stop the turn, then leave"], ["ctrl+d", "Leave. The agent keeps working"], ["ctrl+z", "Back to the shell for now. fg returns"]], 14),
-      "", this.paint.bold("Commands"), ...rows([...COMMANDS, ...this.commands].map((item) => [`/${item.name}`, item.hint ?? ""] as const), 14),
-      "", this.paint.muted("Your terminal scrolls, selects and searches the conversation as it does any other text."),
+      this.paint.bold("Keys"), ...rows([["enter", "Send, or add to the queue while the agent works"], ["ctrl+j", "New line"], ["shift+tab", "Plan first, or act"], ["@", "Name a file"], ["/", "Commands"], ["up, down", "Earlier messages. While some wait in the queue, up takes the last one back"], ["page up, page down", "Move through the conversation, as the wheel does. escape goes back to the end"], ["shift+up, shift+down", "The message before, or the next one"], ["ctrl+o", "Read each step of the last turn, with its output"], ["ctrl+c", "Clear the message, then stop the turn, then leave"], ["ctrl+d", "Leave. The agent keeps working"], ["ctrl+z", "Back to the shell for now. fg returns"]], 23),
+      "", this.paint.bold("Commands"), ...rows([...COMMANDS, ...this.commands].map((item) => [`/${item.name}`, item.hint ?? ""] as const), 23),
+      "", this.paint.muted("Drag over the conversation to copy from it."),
     ] }));
   }
 
   private flash(text: string, ms = 3_000): void { this.hint = { text, until: Date.now() + ms }; setTimeout(() => this.draw(), ms + 20); this.draw(); }
 
-  private leave(): void {
+  /** The shell's screen comes back as it was, with the last answer and the way back under it. */
+  private leave(because = ""): void {
     clearTimeout(this.timer);
-    clearTimeout(this.resizing);
     this.commitLive();
-    if (this.session) {
-      if (this.busy) this.say(`${this.agent.name} keeps working.`);
-      const id = shortId(this.session.id);
-      this.block((at) => [`${" ".repeat(at.margin + 2)}${this.paint.muted("Come back with")} capsule -s ${id}`], this.busy ? "steps" : "text");
+    const lines: string[] = [];
+    if (this.session && !this.home) {
+      const { columns, rows } = this.screen;
+      const at = { ...layout(columns), margin: columns < 60 ? 0 : 2 };
+      const last = this.transcript.lastTurn(at, Math.max(6, rows - 8));
+      lines.push("", ...last, ...(last.length ? [""] : []));
+      if (this.busy && !because) lines.push(...notice(`${this.agent.name} keeps working.`, at, this.paint));
+      lines.push(`${" ".repeat(at.margin + 2)}${this.paint.muted("Come back with")} capsule -s ${shortId(this.session.id)}`, "");
     }
-    this.screen.leaveFull();
-    if (this.printed.length) this.screen.draw({ lines: [""] }, this.printed.splice(0));
-    this.finish(0);
+    if (because) lines.push(...notice(because, { ...layout(this.screen.columns), margin: 0 }, this.paint, "red"));
+    this.screen.leave(lines);
+    this.finish(because ? 1 : 0);
   }
 
   // Drawing
@@ -835,10 +879,7 @@ export class Chat {
   }
 
   /** Back from the shell, with the terminal given to someone else in between. */
-  returned(): void {
-    if (this.home || this.overlay) this.screen.enterFull();
-    this.draw();
-  }
+  returned(): void { this.screen.redraw(); this.draw(); }
 
   draw(): void {
     if (this.drawing) return;
@@ -849,35 +890,20 @@ export class Chat {
   private now(): void {
     clearTimeout(this.timer);
     const elapsed = Date.now() - this.started;
-    if (this.overlay) this.screen.paint(this.overlay.render(this.screen.columns, this.screen.rows, this.paint));
-    else if (this.home) this.screen.paint(this.homeFrame(this.options.still ? MARK_MS : elapsed));
-    else if (this.resizing) return;
-    else if (this.screen.narrowed) this.redraw();
-    else this.screen.draw(this.liveFrame(), this.printed.splice(0));
+    // Everywhere else the terminal scrolls and selects by itself.
+    this.screen.mouse(!this.overlay && !this.home);
+    this.screen.paint(this.overlay ? this.overlay.render(this.screen.columns, this.screen.rows, this.paint) : this.home ? this.homeFrame(this.options.still ? MARK_MS : elapsed) : this.conversation());
     const moving = this.home && !this.overlay ? !this.options.still && elapsed < MARK_MS : !this.overlay && this.busy;
     if (moving) this.timer = setTimeout(() => this.now(), this.home ? 33 : this.options.still ? 1_000 : FLOW_MS);
   }
 
-  /** The window's size changed. A drag sends many of these, and the conversation is drawn again once it rests. */
-  resized(): void {
-    this.screen.resized();
-    clearTimeout(this.resizing);
-    if (this.screen.narrowed) this.resizing = setTimeout(() => { this.resizing = undefined; this.now(); }, 120);
-    else { this.resizing = undefined; this.draw(); }
-  }
-  private redraw(): void {
-    const frame = this.liveFrame();
-    const lines = this.kept.flatMap((block) => [...(block.gap ? [""] : []), ...block.make(this.at)]);
-    // What does not fit is in the scrollback already, unless this starts below what the shell had printed.
-    const shown = this.screen.restart() ? lines.slice(-Math.max(1, this.screen.rows - frame.lines.length)) : lines;
-    this.printed = [];
-    this.screen.draw(frame, shown);
-  }
+  /** The window's size changed: everything is laid out again for the new one. */
+  resized(): void { this.screen.redraw(); this.draw(); }
 
-  private writing(at: Layout): Frame {
+  private writing(at: Layout, tight = false): Frame {
     return composer(this.editor, {
       placeholder: this.busy ? "Add what comes next" : this.session ? "Reply" : this.turnMode === "plan" ? "What should we plan?" : "What should we build?",
-      agent: this.agent.name, model: this.model, badges: [...(this.worktree && !this.session ? ["Worktree"] : []), ...(this.turnMode === "plan" ? ["Plan"] : [])],
+      agent: this.agent.name, model: this.model, badges: [...(this.worktree && !this.session ? ["Worktree"] : []), ...(this.turnMode === "plan" ? ["Plan"] : [])], tight,
     }, at, this.paint);
   }
   private place(columns: number): string {
@@ -885,14 +911,19 @@ export class Chat {
     const branch = this.branch ? truncate(this.branch, 24) : "";
     return this.paint.muted(`${shortPath(tilde(cleanLine(folder)), Math.max(12, Math.min(40, columns - width(branch) - 2)))}${branch ? `  ${branch}` : ""}`);
   }
-  private below(at: Layout): string[] {
-    const { paint } = this;
+  private offered(at: Layout, room?: number): string[] {
     const open = this.menu();
-    if (open) { this.menuAt = Math.min(this.menuAt, open.items.length - 1); return menu(open.items, this.menuAt, open.kind === "file" ? "@" : "/", at, paint); }
-    if (this.hint && this.hint.until > Date.now()) return [ends(this.hint.text, "", at)];
+    if (!open) return [];
+    this.menuAt = Math.min(this.menuAt, open.items.length - 1);
+    return menu(open.items, this.menuAt, open.kind === "file" ? "@" : "/", at, this.paint, room);
+  }
+  /** The row under the message box. `placed` is whether the folder is already shown beside the conversation. */
+  private below(at: Layout, placed = false): string {
+    const { paint } = this;
+    if (this.hint && this.hint.until > Date.now()) return ends(this.hint.text, "", at);
     const waiting = this.others ? `${paint.yellow("●")} ${this.others} other${this.others === 1 ? " waits" : "s wait"} for you ${paint.muted("/waiting")}` : "";
     const right = keys(paint, this.busy ? [["ctrl+c", "stop"], ["/", "commands"]] : [["/", "commands"], ["@", "files"], ["shift+tab", this.turnMode === "plan" ? "act" : "plan"]], at.inner - Math.max(22, width(waiting) + 2));
-    return [ends(this.offline ? paint.yellow("Capsule closed. Waiting for it to open again") : waiting || this.place(at.inner - width(right) - 4), right, at)];
+    return ends(this.offline ? paint.yellow("Capsule closed. Waiting for it to open again") : waiting || (placed ? "" : this.place(at.inner - width(right) - 4)), right, at);
   }
 
   private homeFrame(elapsed: number): Frame {
@@ -900,9 +931,11 @@ export class Chat {
     const { columns, rows } = screen;
     const size = Math.min(78, columns - (columns < 60 ? 2 : 8));
     const at: Layout = { margin: Math.floor((columns - size) / 2), width: size, inner: size - 4 };
-    const written = this.writing(at);
-    const under = this.below(at);
-    const open = Boolean(this.menu());
+    const tight = rows < 14;
+    const written = this.writing(at, tight);
+    const offered = this.offered(at, rows - written.lines.length - 1);
+    const open = offered.length > 0;
+    const under = open ? offered : [this.below(at)];
     const recent = open || rows < 22 ? [] : this.recent.map((session, index) => {
       const chosen = index === this.recentAt;
       const title = truncate(cleanLine(session.title), size - 24);
@@ -911,7 +944,7 @@ export class Chat {
     const kind = rows >= 30 && columns >= 40 ? "large" as const : rows >= 20 && columns >= 30 ? "small" as const : undefined;
     const drawn = kind ? mark(kind, paint, elapsed).map((line) => " ".repeat(Math.floor((columns - markSize(kind).columns) / 2)) + line) : [];
     // The box keeps its place whatever opens under it.
-    const fixed = drawn.length + (drawn.length ? 2 : 0) + 5 + 2 + 4;
+    const fixed = drawn.length + (drawn.length ? 2 : 0) + (tight ? 3 : 5 + 2 + 4);
     const top = Math.max(0, Math.floor((rows - fixed) / 2));
     const lines = [...Array<string>(top).fill(""), ...drawn, ...(drawn.length ? ["", ""] : [])];
     const caret = written.cursor!;
@@ -925,74 +958,148 @@ export class Chat {
     return { lines, cursor: this.recentAt < 0 ? cursor : undefined };
   }
 
-  private liveFrame(): Frame {
-    const { paint, at } = this;
-    const lines: string[] = [];
-    const lead = " ".repeat(at.margin);
-    const rows = this.screen.rows;
-    const ask = this.asks[0];
-    if (this.live.trim()) { const text = reply(this.live, at, paint); lines.push("", ...text.slice(-Math.max(3, rows - 14))); }
-    if (this.busy && !ask) {
-      const running = this.group.filter((tool) => tool.status === "running" || tool.status === "waiting").at(-1);
-      const before = this.group.filter((tool) => tool !== running);
-      if (before.length) lines.push(...(this.lastBlock === "steps" && !this.live.trim() ? [] : [""]), ...steps(before, at, paint, this.root).slice(-6));
-      const elapsed = Date.now() - (this.run && !this.sending ? Date.parse(this.run.createdAt) : this.sentTime);
-      const task = this.plan.find((item) => item.status === "inProgress");
-      const step = this.status || (running ? toolLabel(running) : this.live.trim() ? "Writing" : this.sending ? `Starting ${this.agent.name}` : "Working");
-      const done = this.plan.filter((item) => item.status === "completed").length;
-      const about = [...(this.plan.length ? [`${Math.min(done + (task ? 1 : 0), this.plan.length)} of ${this.plan.length}`] : []), duration(elapsed)].join("  ");
-      const doing = this.stopping ? "Stopping" : task?.content ?? step;
-      lines.push("", `${lead}${flow(paint, elapsed, this.options.still)}  ${truncate(cleanLine(doing), at.width - 12 - about.length)}  ${paint.muted(about)}`);
-      // Under the task it is on: the step it takes now, or what comes after.
-      const next = task && this.plan.slice(this.plan.indexOf(task) + 1).find((item) => item.status === "pending");
-      const second = this.stopping || !task ? "" : running || this.status || this.live.trim() ? step : next ? `Next: ${next.content}` : "";
-      if (second && rows > 14) lines.push(`${lead}       ${paint.muted(truncate(cleanLine(second), at.width - 9))}`);
+  /**
+   * The whole window: whose conversation this is on top, the conversation as
+   * far as it fits, and what a person acts on at the foot, which never moves
+   * for anything above it.
+   */
+  private conversation(): Frame {
+    const { paint, at, transcript } = this;
+    const { rows, columns } = this.screen;
+    const beside = this.sideColumns;
+    const main = columns - beside;
+    const top = rows < 10 ? [] : rows < 18 ? [this.heading(at)] : ["", this.heading(at), ""];
+    const foot = this.foot(at, rows - top.length);
+    const room = Math.max(0, rows - top.length - foot.lines.length);
+    this.transcriptAt = top.length;
+    const shown = transcript.view(at, this.unfinished(at), room);
+    // Over the end of the conversation, so the box stays where it is.
+    const lines = [...top, ...shown, ...foot.lines].slice(0, rows);
+    const box = top.length + room + foot.box;
+    const menu = this.asks.length ? [] : this.offered(at, box);
+    const offered = menu.length && menu.length < box ? ["", ...menu] : menu;
+    lines.splice(box - offered.length, offered.length, ...offered);
+    if (beside) {
+      const column = side({ project: this.start.project.name, folder: tilde(this.root ?? this.start.folder), branch: this.branch, tasks: this.plan, changes: this.changes }, beside, rows - 2, paint);
+      for (let index = 0; index < column.length; index++) lines[index + 1] = `${pad(truncate(lines[index + 1] ?? "", main), main)}${column[index]!}`;
     }
-    for (const [index, item] of this.queue.queue.slice(0, 3).entries()) lines.push(...(index ? [] : [""]), `${lead}${paint.line("↳")} ${paint.muted(truncate(`${cleanLine(item.content)}`, at.inner - 8))}${index ? "" : `  ${paint.muted("next")}`}`);
-    if (this.queue.queue.length > 3) lines.push(`${lead}  ${paint.muted(`${this.queue.queue.length - 3} more`)}`);
-    if (this.queue.queue.length && (this.queue.held ?? this.queue.blocked)) lines.push(...notice(this.queue.held ?? this.queue.blocked!, at, paint, "yellow"));
-    lines.push("");
-    if (!ask) {
-      const written = this.writing(at);
-      const cursor = { row: lines.length + written.cursor!.row, column: written.cursor!.column };
-      lines.push(...written.lines, ...this.below(at));
-      return { lines, cursor };
-    }
-    return this.askFrame(ask, lines, at);
+    const cursor = foot.cursor && { row: top.length + room + foot.cursor.row, column: foot.cursor.column };
+    return { lines, cursor };
   }
 
-  private askFrame(ask: Ask, lines: string[], at: Layout): Frame {
+  /** The conversation's name, and the message being answered here once that has scrolled away. */
+  private heading(at: Layout): string {
+    const { paint } = this;
+    const name = paint.bold(truncate(cleanLine(this.session?.title ?? "New conversation"), Math.max(12, Math.floor(at.inner * 0.45))));
+    const { reading } = this.transcript;
+    const start = `${paint.green("⠿")} ${name}${reading && this.transcript.scrolled ? `  ${paint.muted(reading)}` : ""}`;
+    const under = this.transcript.scrolled ? this.transcript.below : 0;
+    const right = under ? `${paint.muted(`${under} ${under === 1 ? "line" : "lines"} below`)}  ${paint.bold("esc")}` : this.sideColumns ? "" : paint.muted(truncate(cleanLine(this.start.project.name), 24));
+    return ends(start, right, { ...at, margin: at.margin - 2, inner: at.inner + 2 });
+  }
+
+  /** What the agent is still writing or doing, after everything that is finished. */
+  private unfinished(at: Layout): string[] {
+    const { paint } = this;
+    const lines: string[] = [];
+    if (this.live.trim()) lines.push("", ...reply(this.live, at, paint));
+    if (!this.busy || this.asks.length) return lines;
+    const running = this.running;
+    const before = this.group.filter((tool) => tool !== running);
+    if (before.length) lines.push(...(this.lastBlock === "steps" && !this.live.trim() ? [] : [""]), ...steps(before, at, paint, this.root));
+    return lines;
+  }
+  private get running(): ToolObservation | undefined { return this.group.filter((tool) => tool.status === "running" || tool.status === "waiting").at(-1); }
+
+  /** What the agent does now, and for how long. */
+  private activity(at: Layout, roomy: boolean): string[] {
+    const { paint, running } = this;
+    const lead = " ".repeat(at.margin);
+    const elapsed = Date.now() - (this.run && !this.sending ? Date.parse(this.run.createdAt) : this.sentTime);
+    const task = this.plan.find((item) => item.status === "inProgress");
+    const step = this.status || (running ? toolLabel(running) : this.live.trim() ? "Writing" : this.sending ? `Starting ${this.agent.name}` : "Working");
+    const done = this.plan.filter((item) => item.status === "completed").length;
+    const about = [...(this.plan.length ? [`${Math.min(done + (task ? 1 : 0), this.plan.length)} of ${this.plan.length}`] : []), duration(elapsed)].join("  ");
+    const doing = this.stopping ? "Stopping" : task?.content ?? step;
+    const lines = [`${lead}${flow(paint, elapsed, this.options.still)}  ${truncate(cleanLine(doing), at.width - 12 - about.length)}  ${paint.muted(about)}`];
+    // Under the task it is on: the step it takes now, or what comes after.
+    const next = task && this.plan.slice(this.plan.indexOf(task) + 1).find((item) => item.status === "pending");
+    const second = this.stopping || !task ? "" : running || this.status || this.live.trim() ? step : next ? `Next: ${next.content}` : "";
+    if (second && roomy) lines.push(`${lead}       ${paint.muted(truncate(cleanLine(second), at.width - 9))}`);
+    return lines;
+  }
+
+  private queued(at: Layout, most: number): string[] {
+    const { paint } = this;
+    const { queue, held, blocked } = this.queue;
+    if (!queue.length) return [];
+    const lead = " ".repeat(at.margin);
+    const lines = queue.slice(0, most).map((item, index) => `${lead}${paint.line("↳")} ${paint.muted(truncate(cleanLine(item.content), at.inner - 8))}${index ? "" : `  ${paint.muted("next")}`}`);
+    if (queue.length > most) lines.push(`${lead}  ${paint.muted(`${queue.length - most} more`)}`);
+    if (held ?? blocked) lines.push(...notice((held ?? blocked)!, at, paint, "yellow").slice(0, 2));
+    return lines;
+  }
+
+  /** The foot of the window, never higher than `rows`. */
+  private foot(at: Layout, rows: number): Frame & { box: number } {
+    const roomy = rows >= 15;
+    const gap = rows >= 9 ? [""] : [];
+    const ask = this.asks[0];
+    if (ask) {
+      const waiting = roomy ? this.queued(at, 1) : [];
+      const lines = [...gap, ...waiting, ...(waiting.length ? gap : [])];
+      // Some of the conversation stays in view, since that is what the request is about.
+      const frame = this.askFrame(ask, lines, at, rows - lines.length - 2 - (rows >= 20 ? Math.min(8, Math.floor(rows / 4)) : 0));
+      return { ...frame, lines: rows >= 24 ? [...frame.lines, ""] : frame.lines, box: 0 };
+    }
+    const lines = [...gap];
+    if (this.busy) lines.push(...this.activity(at, roomy), ...gap);
+    const queued = this.queued(at, roomy ? 3 : 1);
+    if (queued.length) lines.push(...queued, ...gap);
+    const written = this.writing(at, !roomy);
+    const box = lines.length;
+    const cursor = { row: lines.length + written.cursor!.row, column: written.cursor!.column };
+    lines.push(...written.lines, this.below(at, this.sideColumns > 0), ...(rows >= 24 ? [""] : []));
+    return { lines, cursor, box };
+  }
+
+  private askFrame(ask: Ask, lines: string[], at: Layout, room: number): Frame {
     const { paint } = this;
     const asked = ask.approval.details?.questions;
     const more = this.asks.length > 1 ? `${this.asks.length - 1} more after this` : "";
     const draft = this.editor.empty ? "" : "Your message is kept";
-    const foot = ends(paint.muted([more, draft].filter(Boolean).join(" · ")) || this.place(at.inner - 16), keys(paint, this.busy ? [["ctrl+c", "stop"]] : []), at);
+    const told = this.hint && this.hint.until > Date.now() ? this.hint.text : "";
+    const foot = ends(told || paint.muted([more, draft].filter(Boolean).join(" · ")) || (this.sideColumns ? "" : this.place(at.inner - 16)), keys(paint, this.busy ? [["ctrl+c", "stop"]] : []), at);
     if (!asked?.length) {
       const offered = PERMISSION.filter((item) => item.key !== "y" || ask.approval.details?.canApproveOnce !== false);
-      lines.push(...permission(ask.approval, { title: ask.title, choices: offered, rows: this.screen.rows, root: this.root }, at, paint), foot);
+      lines.push(...permission(ask.approval, { title: ask.title, choices: offered, rows: room, root: this.root }, at, paint), foot);
       return { lines };
     }
     const item = asked[ask.index]!;
     const writes = item.allowOther || !item.options.length;
     const typing = writes && ask.at === item.options.length;
-    const rows = question(item, { who: ask.approval.agentName, title: ask.title, index: ask.index, count: asked.length, chosen: ask.chosen, at: ask.at, typing }, at, paint);
-    let cursor: Frame["cursor"];
+    const { head, rows, here } = question(item, { who: ask.approval.agentName, title: ask.title, index: ask.index, count: asked.length, chosen: ask.chosen, at: ask.at, typing }, at, paint);
+    let caret: { row: number; column: number } | undefined;
     if (writes) {
       const shown = new Editor();
       shown.set(item.secret ? "•".repeat([...ask.editor.text].length) : ask.editor.text);
       shown.cursor = ask.editor.cursor;
       const view = shown.rows(at.inner - 4);
-      if (!item.options.length) rows.push("");
-      const start = rows.length;
+      if (typing) caret = { row: rows.length + view.row - Math.max(0, view.rows.length - 6), column: at.margin + 2 + 4 + view.column };
       if (ask.editor.empty) rows.push(`${typing ? paint.bold("›") : " "} ${paint.line("+")} ${paint.muted(item.options.length ? "Something else" : "Type your answer")}`);
       else rows.push(...view.rows.slice(-6).map((row, index) => `${index ? "    " : `${paint.bold("›")} ${paint.line("+")} `}${row}`));
-      if (typing) cursor = { row: lines.length + 1 + start + view.row - Math.max(0, view.rows.length - 6), column: at.margin + 2 + 4 + view.column };
     }
-    rows.push("", ...choices(item.multiSelect ? [{ key: "space", label: "tick" }, { key: "enter", label: "answer" }] : [{ key: "↑↓", label: "move" }, { key: "enter", label: "answer" }], at, paint));
-    lines.push(...panel(rows, at, paint), foot);
+    const answers = choices(item.multiSelect ? [{ key: "space", label: "tick" }, { key: "enter", label: "answer" }] : [{ key: "↑↓", label: "move" }, { key: "enter", label: "answer" }], at, paint);
+    // The answers matter more than the space around them, and the question more than its last lines.
+    const airy = room >= 14;
+    const gap = airy ? [""] : [];
+    const least = Math.min(rows.length, 3);
+    const said = head.slice(0, Math.max(2, room - least - (airy ? 4 + answers.length : 0)));
+    const view = part(rows, caret?.row ?? here, room - said.length - (airy ? 4 + answers.length : 0), paint);
+    const cursor = caret && { row: lines.length + (airy ? 1 : 0) + said.length + gap.length + caret.row - view.from, column: caret.column };
+    lines.push(...panel([...said, ...gap, ...view.rows, ...(airy ? ["", ...answers] : [])], at, paint, airy), foot);
     return { lines, cursor };
   }
-
 }
 
 /** What every place a person types does with a key. */

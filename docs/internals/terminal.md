@@ -39,12 +39,24 @@ with `cli.js`, so there is no second runtime to ship or update.
 - Everything from an agent, file or title passes through `clean`, which removes
   terminal controls. A request passes through `reveal`, which shows them, because
   something hidden in a command would still run.
-- The conversation is printed into the terminal's normal scrollback. Only the box and
-  the current step below it are redrawn. Home, lists and readers use the alternate
-  screen.
-- Terminals rewrap printed rows differently when they get narrower, so the conversation
-  is drawn again from its own blocks. What the shell printed before is scrolled up
-  first and never erased.
+- Capsule owns the whole window on the alternate screen. The shell's rows come back when
+  it leaves, followed by the last turn. The conversation was printed into the normal
+  scrollback until 0.20.0. That left the shell's rows above it, left the rest of a tall
+  window empty and kept old rows at the width they were printed at.
+- `Transcript` keeps the conversation as blocks that make their own lines for a width, so
+  a new size lays out everything again. The place someone scrolled to is a block and a
+  line in it, and holds when more arrives or the width changes.
+- The foot (activity, queue, message box or request) is laid out first, for the rows
+  there are, and the conversation gets the rest. A short window loses the space around a
+  request, then the agent's reason, and never the choices.
+- Only rows that changed are written.
+- Mouse reporting is on only while the conversation shows, for its wheel and for
+  selecting. The terminal does both by itself in lists and readers. Copying uses
+  `pbcopy`, or OSC 52 over SSH, which Terminal does not support.
+- A mouse report can arrive in pieces on a slow connection. A piece is held and then
+  dropped, and never becomes text in the message.
+- Panels are whole rows. Half-block edges left a seam in Terminal, which takes them from
+  the font.
 - Colors are mixed from the terminal's reported background and text, and raised until
   they are readable. Without a reply, the terminal's own sixteen colors are used.
   `NO_COLOR` removes color.

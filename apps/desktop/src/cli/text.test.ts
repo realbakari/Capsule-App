@@ -77,7 +77,7 @@ describe("colors", () => {
   it("respect NO_COLOR and older terminals", () => {
     const row = `${plain.bold("a")}${plain.red("b")}${plain.row("c", 3, true)}${plain.raised("d", 3)}`;
     expect(row).toBe("abcd");
-    expect(plain.cap(10, "top")).toBeUndefined();
+    expect(plain.painted).toBe(false);
     expect(palette("256", theme).red("x")).toMatch(/38;5;\d+m/u);
     expect(indexed([255, 255, 255])).toBe(231);
   });

@@ -1,3 +1,4 @@
+import { copy } from "./clipboard.js";
 import { truncate, width } from "./text.js";
 
 export interface Frame {
@@ -11,132 +12,82 @@ const SYNC = ["\u001b[?2026h", "\u001b[?2026l"] as const;
 const rest = (line: string, columns: number) => `${line}\u001b[0m${width(line) < columns ? "\u001b[K" : ""}`;
 const HIDE = "\u001b[?25l";
 const SHOW = "\u001b[?25h";
-
-/** How many rows lines of these widths take once the terminal has wrapped them to `columns`. */
-export function wrappedRows(widths: readonly number[], columns: number): number {
-  return widths.reduce((total, size) => total + Math.max(1, Math.ceil(size / Math.max(1, columns))), 0);
-}
+/** Whole pastes, and focus. */
+const MODES = ["?2004", "?1004"] as const;
+/** Its wheel scrolls the conversation, and a drag selects in it. */
+const MOUSE = ["?1002", "?1006"] as const;
+const set = (modes: readonly string[], on: boolean) => modes.map((mode) => `\u001b[${mode}${on ? "h" : "l"}`).join("");
 
 /**
- * Two ways to draw, never at once. The conversation goes into the terminal's
- * own scrollback with a few live rows under it, so scrolling, selecting and
- * searching stay the terminal's. The home screen, lists and diffs take the
- * whole window on the alternate screen and give it back untouched.
+ * The whole window, on the terminal's alternate screen, so what the shell had
+ * printed is untouched and comes back when Capsule leaves.
  *
- * A frame is written over the last one row by row, so a terminal without
- * synchronized output does not flash.
+ * Only rows that changed are written, so a terminal without synchronized
+ * output does not flash, and a large window costs no more than a small one.
  */
 export class Screen {
-  private live: number[] = [];
-  /** Rows from the first live one to the caret, as the terminal shows them, and the frame's own count. */
-  private liveCursor = 0;
-  private liveRow = 0;
-  /** The width of the last drawing in the scrollback, and how many rows of it are ours. */
-  private drawnAt = 0;
-  private own = 0;
-  private full = false;
-  private last = "";
+  private rowsShown: string[] = [];
+  private cursorShown = "";
   private open = false;
+  private mouseOn = false;
 
   constructor(private readonly output: NodeJS.WriteStream) {}
 
   get columns(): number { return this.output.columns || 80; }
   get rows(): number { return this.output.rows || 24; }
-  get fullscreen(): boolean { return this.full; }
 
-  /** Bracketed paste on, and line wrapping left to us. */
   start(): void {
     if (this.open) return;
     this.open = true;
-    // Pastes arrive whole, focus is reported, and the window's own title is kept to put back.
-    this.output.write(`\u001b[22;2t\u001b[?2004h\u001b[?1004h${HIDE}`);
+    this.redraw();
+    // The window's own title is kept to put back.
+    this.output.write(`\u001b[22;2t\u001b[?1049h${set(MODES, true)}${HIDE}\u001b[2J\u001b[H`);
   }
 
   /** Puts the terminal back as it was. Safe to call twice, and from an exit handler. */
   stop(): void {
     if (!this.open) return;
-    this.leaveFull();
-    this.clearLive();
     this.open = false;
-    this.output.write(`\u001b[?1004l\u001b[?2004l\u001b[?7h\u001b[23;2t${SHOW}\u001b[0m`);
+    this.mouseOn = false;
+    this.output.write(`${set([...MOUSE, ...MODES], false)}\u001b[?7h\u001b[0m\u001b[?1049l\u001b[23;2t${SHOW}`);
   }
 
-  enterFull(): void {
-    if (this.full) return;
-    this.full = true;
-    this.last = "";
-    this.output.write("\u001b[?1049h\u001b[2J\u001b[H");
-  }
-  leaveFull(): void {
-    if (!this.full) return;
-    this.full = false;
-    this.last = "";
-    this.output.write("\u001b[?1049l");
+  /** Only where Capsule scrolls and selects itself. Elsewhere the terminal does both. */
+  mouse(on: boolean): void {
+    if (!this.open || on === this.mouseOn) return;
+    this.mouseOn = on;
+    this.output.write(set(MOUSE, on));
   }
 
-  /** The whole window. */
   paint(frame: Frame): void {
-    const lines = frame.lines.slice(0, this.rows);
-    const body = Array.from({ length: this.rows }, (_value, index) => `\u001b[${index + 1};1H${rest(truncate(lines[index] ?? "", this.columns), this.columns)}`).join("");
-    const cursor = frame.cursor ? `\u001b[${frame.cursor.row + 1};${frame.cursor.column + 1}H${SHOW}` : "";
-    const next = body + cursor;
-    if (next === this.last) return;
-    this.last = next;
-    this.output.write(`${SYNC[0]}${HIDE}\u001b[?7l${next}\u001b[?7h${SYNC[1]}`);
+    if (!this.open) return;
+    const { rows, columns } = this;
+    let changed = "";
+    for (let index = 0; index < rows; index++) {
+      const line = truncate(frame.lines[index] ?? "", columns);
+      if (line === this.rowsShown[index]) continue;
+      this.rowsShown[index] = line;
+      changed += `\u001b[${index + 1};1H${rest(line, columns)}`;
+    }
+    const cursor = frame.cursor && frame.cursor.row >= 0 && frame.cursor.row < rows ? `\u001b[${frame.cursor.row + 1};${Math.min(frame.cursor.column, columns - 1) + 1}H${SHOW}` : "";
+    if (!changed && cursor === this.cursorShown) return;
+    this.cursorShown = cursor;
+    this.output.write(`${SYNC[0]}${HIDE}\u001b[?7l${changed}\u001b[?7h${cursor}${SYNC[1]}`);
   }
 
-  /** Adds finished lines to the scrollback and redraws the live rows under them. */
-  draw(frame: Frame, finished: readonly string[] = []): void {
-    // Live rows past the window's height could not be taken back again.
-    const extra = Math.max(0, frame.lines.length - (this.rows - 1));
-    const lines = frame.lines.slice(extra).map((line) => truncate(line, this.columns));
-    const row = frame.cursor ? Math.max(0, frame.cursor.row - extra) : lines.length - 1;
-    const key = JSON.stringify([lines, frame.cursor, this.columns]);
-    if (!finished.length && key === this.last) return;
-    this.last = key;
-    const all = [...finished, ...lines];
-    const up = this.liveCursor ? `\u001b[${this.liveCursor}A` : "";
-    const down = lines.length - 1 - row;
-    this.output.write(`${SYNC[0]}${HIDE}\u001b[?7l\r${up}${all.map((line) => rest(line, this.columns)).join("\r\n")}\u001b[J\u001b[?7h${down > 0 ? `\u001b[${down}A` : ""}\r${frame.cursor ? `${frame.cursor.column ? `\u001b[${frame.cursor.column}C` : ""}${SHOW}` : ""}${SYNC[1]}`);
-    this.live = lines.map(width);
-    this.liveCursor = this.liveRow = Math.max(0, row);
-    this.drawnAt = this.columns;
-    this.own += finished.length;
+  /** The window changed size, or something else wrote on it: the next paint writes every row, without clearing first. */
+  redraw(): void {
+    this.rowsShown = [];
+    this.cursorShown = "";
   }
 
-  /** Rows wider than the window are now wrapped, each terminal in its own way, so what is on screen has to be drawn again. */
-  get narrowed(): boolean { return !this.full && this.live.length > 0 && this.columns < this.drawnAt; }
-
-  /**
-   * An empty window to draw the conversation in again. Says whether all of the
-   * window was ours. When it was not, what the shell had printed there is moved
-   * up into the scrollback first, never erased.
-   */
-  restart(): boolean {
-    const ours = this.own + this.live.length >= this.rows;
-    this.output.write(`${ours ? "" : `\u001b[${this.rows};1H${"\r\n".repeat(this.rows)}`}\u001b[H\u001b[J`);
-    this.live = [];
-    this.liveCursor = this.liveRow = this.own = 0;
-    this.last = "";
-    return ours;
+  /** Lines for the shell's own screen, once this has given it back. */
+  leave(lines: readonly string[]): void {
+    this.stop();
+    if (lines.length) this.output.write(`${lines.map((line) => `${truncate(line, this.columns)}\u001b[0m`).join("\r\n")}\r\n`);
   }
 
-  /** The window changed size. Rows wider than it are now several, so the way back up is longer. */
-  resized(): void {
-    this.last = "";
-    if (this.full) this.output.write("\u001b[2J");
-    // The live rows wait behind a full screen and are wrapped there too.
-    if (this.live.length) this.liveCursor = wrappedRows(this.live.slice(0, this.liveRow), this.columns);
-  }
-
-  clearLive(): void {
-    if (!this.live.length) return;
-    this.output.write(`\r${this.liveCursor ? `\u001b[${this.liveCursor}A` : ""}\u001b[J`);
-    this.live = [];
-    this.liveCursor = this.liveRow = 0;
-    this.last = "";
-  }
-
+  copy(text: string): void { copy(text, this.output); }
   bell(): void { this.output.write("\u0007"); }
   /** The window or tab title. The caller has cleaned it. */
   title(text: string): void { this.output.write(`\u001b]2;${text}\u0007`); }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Screen, wrappedRows } from "./screen.js";
+import { Screen } from "./screen.js";
 import { unstyled } from "./text.js";
 
 /** Enough of a terminal to see what is left on it: a grid, a caret, and rows that leave at the top. */
@@ -38,56 +38,56 @@ class Terminal {
 const sized = (columns = 40, height = 8) => { const terminal = new Terminal(columns, height); return { terminal, screen: new Screen(terminal as unknown as NodeJS.WriteStream) }; };
 
 describe("the screen", () => {
-  it("redraws its live rows in place and leaves finished ones above", () => {
-    const { terminal, screen } = sized();
-    screen.start();
-    screen.draw({ lines: ["working", "> box"], cursor: { row: 1, column: 2 } });
-    screen.draw({ lines: ["> box"], cursor: { row: 0, column: 2 } }, ["answer one"]);
-    expect(terminal.text).toEqual(["answer one", "> box"]);
-    expect([terminal.y, terminal.x]).toEqual([1, 2]);
-  });
-  it("writes nothing when nothing changed", () => {
-    const { terminal, screen } = sized();
-    screen.start();
-    screen.draw({ lines: ["same"] });
-    const before = terminal.written.length;
-    screen.draw({ lines: ["same"] });
-    expect(terminal.written.length).toBe(before);
-  });
-  it("gives the terminal back as it was", () => {
+  it("takes the whole window, and gives the terminal back as it was", () => {
     const { terminal, screen } = sized();
     terminal.write("$ capsule\r\n");
     screen.start();
-    screen.enterFull();
-    screen.paint({ lines: ["home"] });
+    screen.mouse(true);
+    screen.paint({ lines: ["home", "", "> box"], cursor: { row: 2, column: 2 } });
+    expect(terminal.text).toEqual(["home", "", "> box"]);
+    expect([terminal.y, terminal.x]).toEqual([2, 2]);
     screen.stop();
     screen.stop();
     expect(terminal.text).toEqual(["$ capsule"]);
-    for (const mode of ["?2004", "?1004"]) expect(terminal.written.lastIndexOf(`\u001b[${mode}l`)).toBeGreaterThan(terminal.written.lastIndexOf(`\u001b[${mode}h`));
+    for (const mode of ["?2004", "?1004", "?1002", "?1006"]) expect(terminal.written.lastIndexOf(`\u001b[${mode}l`)).toBeGreaterThan(terminal.written.lastIndexOf(`\u001b[${mode}h`));
     expect(terminal.written.lastIndexOf("\u001b[?25h")).toBeGreaterThan(terminal.written.lastIndexOf("\u001b[?25l"));
   });
-  it("moves what the shell had printed into the scrollback before drawing again in a narrower window", () => {
-    const { terminal, screen } = sized(40, 8);
-    terminal.write("$ make\r\nbuilt\r\n$ capsule\r\n");
+  it("writes only the rows that changed, and nothing when none did", () => {
+    const { terminal, screen } = sized();
     screen.start();
-    screen.draw({ lines: ["x".repeat(30)] }, ["hello"]);
-    expect(screen.narrowed).toBe(false);
-    terminal.columns = 20;
-    screen.resized();
-    expect(screen.narrowed).toBe(true);
-    expect(screen.restart()).toBe(false);
-    screen.draw({ lines: ["x".repeat(16)] }, ["hello"]);
-    expect(terminal.scrolled.slice(0, 3)).toEqual(["$ make", "built", "$ capsule"]);
-    expect(terminal.text).toEqual(["hello", "x".repeat(16)]);
-    expect(screen.narrowed).toBe(false);
+    screen.paint({ lines: ["same", "one"] });
+    const before = terminal.written.length;
+    screen.paint({ lines: ["same", "one"] });
+    expect(terminal.written.length).toBe(before);
+    screen.paint({ lines: ["same", "two"] });
+    expect(terminal.written.slice(before)).not.toContain("same");
+    expect(terminal.text).toEqual(["same", "two"]);
   });
-  it("counts rows a narrower window has wrapped", () => {
-    expect(wrappedRows([0, 10, 25], 10)).toBe(5);
+  it("covers every row again after the window changes size, without clearing it first", () => {
+    const { terminal, screen } = sized(40, 6);
+    screen.start();
+    screen.paint({ lines: Array.from({ length: 6 }, (_value, index) => `row ${index} ${"x".repeat(30)}`) });
+    const before = terminal.written.length;
+    terminal.columns = 20;
+    terminal.height = 4;
+    terminal.grid = terminal.grid.slice(0, 4);
+    screen.redraw();
+    screen.paint({ lines: ["a", "b"] });
+    expect(terminal.text).toEqual(["a", "b"]);
+    expect(terminal.written.slice(before)).not.toContain("\u001b[2J");
+  });
+  it("leaves a few lines under what the shell had", () => {
+    const { terminal, screen } = sized();
+    terminal.write("$ capsule\r\n");
+    screen.start();
+    screen.paint({ lines: ["whole"] });
+    screen.leave(["the answer"]);
+    expect(terminal.text).toEqual(["$ capsule", "the answer"]);
   });
   it("cuts a row at the window's edge", () => {
     const { terminal, screen } = sized(10, 4);
     screen.start();
-    screen.draw({ lines: ["abcdefghijklmno"] });
+    screen.paint({ lines: ["abcdefghijklmno"] });
     expect(unstyled(terminal.text[0]!)).toBe("abcdefghi…");
   });
 });

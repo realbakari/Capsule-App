@@ -23,8 +23,8 @@ export interface Paint {
   glow(text: string, level: number): string;
   /** A row on a raised surface, exactly `columns` wide. */
   raised(text: string, columns: number): string;
-  /** The rounded half-rows above and below a raised surface. Undefined where nothing is painted. */
-  cap(columns: number, edge: "top" | "bottom"): string | undefined;
+  /** Whether a raised row looks any different here. */
+  painted: boolean;
   /** One row of a list, the chosen one lifted. */
   row(text: string, columns: number, chosen: boolean): string;
 }
@@ -68,7 +68,7 @@ export function palette(depth: Depth, theme?: Theme): Paint {
       ...shape, muted: dim, line: dim, code: color("36"), green: color("32"), red: color("31"), yellow: color("33"),
       glow: (text, level) => level > 0.6 ? text : dim(text),
       raised: (text, columns) => truncate(text, columns),
-      cap: () => undefined,
+      painted: false,
       row: (text, columns, chosen) => chosen && depth !== "none" ? `\u001b[7m${pad(truncate(text, columns), columns)}\u001b[27m` : truncate(text, columns),
     };
   }
@@ -93,8 +93,7 @@ export function palette(depth: Depth, theme?: Theme): Paint {
     green: tone([143, 191, 136], [61, 107, 58]), red: tone([217, 137, 137], [153, 67, 67]), yellow: tone([214, 195, 122], [115, 92, 16]),
     glow: (text, level) => front(mix(hairline, ink, Math.max(0, Math.min(1, level))))(text),
     raised: (text, columns) => on(surface)(pad(truncate(text, columns), columns)),
-    // Both edges use the lower half-block, which every font draws to the foot of its row. The upper one often leaves a seam.
-    cap: (columns, edge) => edge === "top" ? front(surface)("▄".repeat(columns)) : on(surface)(front(background)("▄".repeat(columns))),
+    painted: true,
     row: (text, columns, chosen) => chosen ? on(lifted)(pad(truncate(text, columns), columns)) : truncate(text, columns),
   };
 }

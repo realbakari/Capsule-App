@@ -107,6 +107,29 @@ export function wrap(text: string, columns: number, indent = ""): string[] {
   return lines;
 }
 
+/** Unstyled text from one column up to another. A wide character counts where it starts. */
+export function sliceColumns(text: string, from: number, to: number): string {
+  let at = 0;
+  let out = "";
+  for (const char of graphemes(text)) { if (at >= from && at < to) out += char; at += charWidth(char); }
+  return out;
+}
+/** A styled line with some of its columns shown as selected. */
+export function reversed(text: string, from: number, to: number): string {
+  let at = 0;
+  let on = false;
+  let out = "";
+  for (const token of tokens(text)) {
+    // A reset inside what is selected would end it early.
+    if (token.style) { out += token.text + (on ? "\u001b[7m" : ""); continue; }
+    const inside = at >= from && at < to;
+    if (inside !== on) { out += inside ? "\u001b[7m" : "\u001b[27m"; on = inside; }
+    out += token.text;
+    at += token.width;
+  }
+  return on ? `${out}\u001b[27m` : out;
+}
+
 export const pad = (text: string, columns: number): string => text + " ".repeat(Math.max(0, columns - width(text)));
 
 export function duration(ms: number): string {

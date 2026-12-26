@@ -99,7 +99,7 @@ async function chat(command: Extract<Command, { kind: "chat" }>): Promise<number
     const opening = () => {
       const began = Date.now();
       screen.start();
-      const tick = () => screen.draw({ lines: [`  ${flow(paint, Date.now() - began, still)}  ${paint.muted("Opening Capsule")}`] });
+      const tick = () => screen.paint({ lines: [...Array<string>(Math.floor((screen.rows - 1) / 2)).fill(""), `${" ".repeat(Math.max(0, Math.floor((screen.columns - 22) / 2)))}${flow(paint, Date.now() - began, still)}  ${paint.muted("Opening Capsule")}`] });
       tick();
       waiting = setInterval(tick, FLOW_MS);
     };
@@ -107,7 +107,6 @@ async function chat(command: Extract<Command, { kind: "chat" }>): Promise<number
     clearInterval(waiting);
     const connected = client;
     const place = await where(connected, command, (folder) => askToAdd(connected, folder, screen, paint, (next) => { press = next; }));
-    screen.clearLive();
     const conversation = new Chat({ client, project: place.project, folder: place.folder, agents: place.agents, agent: place.agent, model: command.model, worktree: command.worktree, session: place.session, prompt: command.prompt },
       screen, paint, { still, reconnect: () => reach(profile, { events: true }) });
     stdout.on("resize", () => conversation.resized());
@@ -136,11 +135,12 @@ class Declined extends Error {}
 async function askToAdd(client: Client, folder: string, screen: Screen, paint: Paint, listen: (press: (key: Key) => void) => void): Promise<Project> {
   screen.start();
   const draw = () => {
-    const at = layout(screen.columns);
-    screen.draw({ lines: ["", ...panel([paint.bold(`Work in ${cleanLine(path.basename(folder)) || folder}?`), paint.muted("Capsule does not know this folder yet. This adds it as a project."), "", `${paint.bold("enter")} ${paint.muted("Add")}   ${paint.bold("esc")} ${paint.muted("Leave")}`], at, paint), `${" ".repeat(at.margin + 2)}${paint.muted(tilde(folder))}`] });
+    const at = layout(Math.min(screen.columns, 84));
+    at.margin = Math.max(0, Math.floor((screen.columns - at.width) / 2));
+    screen.paint({ lines: [...Array<string>(Math.max(0, Math.floor((screen.rows - 7) / 2))).fill(""), ...panel([paint.bold(`Work in ${cleanLine(path.basename(folder)) || folder}?`), paint.muted("Capsule does not know this folder yet. This adds it as a project."), "", `${paint.bold("enter")} ${paint.muted("Add")}   ${paint.bold("esc")} ${paint.muted("Leave")}`], at, paint), `${" ".repeat(at.margin + 2)}${paint.muted(tilde(folder))}`] });
   };
   draw();
-  const resized = () => { screen.resized(); draw(); };
+  const resized = () => { screen.redraw(); draw(); };
   process.stdout.on("resize", resized);
   try {
     const yes = await new Promise<boolean>((resolve) => listen((key) => {

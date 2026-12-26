@@ -32,11 +32,17 @@ Type a message and press **Enter**. In a folder Capsule does not know, it first 
 | **Up** | Brings back an earlier message, or takes back the last one in the queue |
 | **Shift+Tab** | Switches between planning first and acting |
 | **Ctrl+O** | Opens each step of the last turn, with its output |
+| **Page Up**, **Page Down** | Moves through the conversation, as the mouse wheel does. **Esc** goes back to the end. |
+| **Shift+Up**, **Shift+Down** | Goes to the message before, or the next one, in a terminal that sends them |
 | **Ctrl+C** | Clears the message, then stops the turn, then leaves |
 | **@** | Names a file |
 | **/** | Lists commands, such as `/resume`, `/diff`, `/waiting` and `/app` |
 
-The conversation is ordinary terminal text. Scroll, select and search it as you do anything else, and it stays there after you leave.
+Capsule fills the terminal window and follows its size. In a wide window, the agent's tasks and the files that have changed are beside the conversation.
+
+Drag over the conversation to copy from it. To select with the terminal itself instead, turn off mouse reporting in the terminal. In Terminal, that is **View → Allow Mouse Reporting**.
+
+When you leave, what was in the terminal before comes back, with the last answer under it. The whole conversation stays in Capsule.
 
 ## Answer a request
 
