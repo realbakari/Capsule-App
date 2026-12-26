@@ -1,4 +1,5 @@
 import type { McpServerConfig, Provenance } from "./config.js";
+import { ENV_NAME } from "./agent-overrides.js";
 import { PRESET_HARNESSES } from "./harness.js";
 import { folderMatchesGlob } from "./permission-rules.js";
 
@@ -119,6 +120,47 @@ export function mcpDelivery(harnessId: string, route: "direct" | "gateway"): Mcp
 }
 
 export interface McpTestInput { name: string; projectId?: string }
+
+/** A server added from Settings, kept in your user file. */
+export interface McpAddInput { name: string; server: McpServerConfig }
+
+/** What the Add server form holds. */
+export interface McpServerDraft { name: string; /** A command line, or an http(s) address. */ target: string; /** An environment variable the server's token is read from. */ tokenVariable?: string }
+
+/** A command line as its words. Quotes hold spaces together; nothing is expanded, since no shell runs it. */
+function commandWords(line: string): string[] | undefined {
+  const words: string[] = [];
+  let word = "", open: string | undefined, started = false;
+  for (const char of line) {
+    if (open) { if (char === open) open = undefined; else word += char; }
+    else if (char === '"' || char === "'") { open = char; started = true; }
+    else if (/\s/u.test(char)) { if (word || started) words.push(word); word = ""; started = false; }
+    else word += char;
+  }
+  if (open) return undefined;
+  if (word || started) words.push(word);
+  return words;
+}
+
+/** The server a form describes, or what to change in it. The token itself never comes here: only the name of its variable does. */
+export function mcpServerFromDraft(draft: McpServerDraft, taken: readonly string[] = []): { ok: true; input: McpAddInput } | { ok: false; field: "name" | "target" | "tokenVariable"; message: string } {
+  const name = draft.name.trim(), target = draft.target.trim(), variable = draft.tokenVariable?.trim();
+  if (!MCP_SERVER_NAME.test(name)) return { ok: false, field: "name", message: "Name it with letters, numbers, dashes or underscores." };
+  if (taken.includes(name)) return { ok: false, field: "name", message: `You already have a server named ${name}.` };
+  if (!target) return { ok: false, field: "target", message: "Enter a command or an address." };
+  if (variable && !ENV_NAME.test(variable)) return { ok: false, field: "tokenVariable", message: "Enter the variable's name, such as DOCS_TOKEN, not the token." };
+  if (/^[a-z][a-z0-9+.-]*:\/\//iu.test(target)) {
+    let url: URL | undefined;
+    try { url = new URL(target); } catch { /* Said below. */ }
+    if (!url || !/^https?:$/u.test(url.protocol)) return { ok: false, field: "target", message: "The address must start with https:// or http://." };
+    if (url.username || url.password) return { ok: false, field: "target", message: "Leave the password out of the address. Name the variable that holds the token instead." };
+    return { ok: true, input: { name, server: { url: target, ...(variable ? { headers: { Authorization: `Bearer \${env:${variable}}` } } : {}) } } };
+  }
+  const words = commandWords(target);
+  if (!words?.[0]) return { ok: false, field: "target", message: "A quote in the command is not closed." };
+  const [command, ...args] = words;
+  return { ok: true, input: { name, server: { command: command!, ...(args.length ? { args } : {}), ...(variable ? { env: { [variable]: `\${env:${variable}}` } } : {}) } } };
+}
 
 /** `everywhere` writes your user file; `project` writes the project's local file. */
 export interface McpEnabledInput { name: string; enabled: boolean; where: "everywhere" | "project"; projectId?: string }

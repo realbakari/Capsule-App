@@ -3,7 +3,7 @@ import { homedir, tmpdir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
 import { checkRun } from "./run-verification.js";
 import { FolderActivity, foldersOverlap } from "./folder-activity.js";
-import type { VerificationResult } from "@capsule/shared";
+import type { McpAddInput, VerificationResult } from "@capsule/shared";
 import { requestedTool, requestOperation, TARGET_NOT_REPORTED } from "@capsule/shared";
 import { localTimings, TextBudget, OUTPUT_LIMIT_ERROR, foldText, searchSessionTitles, searchTerms } from "@capsule/shared";
 import type { FollowUpOp, FollowUps, RunStatus } from "@capsule/shared";
@@ -514,6 +514,18 @@ export class CapsuleEngine {
     this.config.setMcpServerEnabled({ name: input.name, enabled: input.enabled, scope: input.where === "project" ? "local" : "user", root });
     this.applyConfigChange();
     return this.getConfigSnapshot(input.projectId);
+  }
+
+  addMcpServer(input: McpAddInput): ConfigSnapshot {
+    this.config.addMcpServer(input.name, input.server);
+    this.applyConfigChange();
+    return this.getConfigSnapshot();
+  }
+
+  removeMcpServer(name: string): ConfigSnapshot {
+    this.config.removeMcpServer(name);
+    this.applyConfigChange();
+    return this.getConfigSnapshot();
   }
 
   /** Write a profile file from the template, or as a copy of `from`, and return its path. */

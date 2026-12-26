@@ -151,7 +151,7 @@ import { registerAgentSignIn } from "./agent-sign-in";
 import { popupContextMenu } from "./popup-menu";
 import { attachTextMenu } from "./text-menu";
 import { remoteReachFromArgs } from "./remote-args";
-import { pluginName, pluginToken, pluginsConfigureInput, pluginsEnabledInput, pluginsInspectInput, pluginsInstallInput, appRestartInput, automationCreateInput, automationUpdateInput, automationEnabledInput, automationKeyInput, statusLineRequest, commandExpandInput, configFileTarget, keybindingEdit, mcpEnabledInput, mcpTestInput, permissionRuleEdit, profileCreateInput, setConfigValueInput, themeImportInput } from "./config-args";
+import { pluginName, pluginToken, pluginsConfigureInput, pluginsEnabledInput, pluginsInspectInput, pluginsInstallInput, appRestartInput, automationCreateInput, automationUpdateInput, automationEnabledInput, automationKeyInput, statusLineRequest, commandExpandInput, configFileTarget, keybindingEdit, mcpAddInput, mcpEnabledInput, mcpServerName, mcpTestInput, permissionRuleEdit, profileCreateInput, setConfigValueInput, themeImportInput } from "./config-args";
 import { registerBackdropScheme, serveBackdropImages } from "./backdrop-protocol";
 import { configDirFor, relaunchArgs, safeModeFromArgs } from "./launch-config";
 import { RemoteAccessLifecycle } from "./remote-access";
@@ -2308,6 +2308,8 @@ function registerIpc(): void {
   handleArgs(IPC_CHANNELS.appRestart, [appRestartInput], (input: { safeMode: boolean }) => restartWithSafeMode(input.safeMode));
   handleArgs(IPC_CHANNELS.keybindingsSet, [keybindingEdit], (edit: import("@capsule/shared").KeybindingEdit) => requireEngine().editKeybindings(edit));
   handleArgs(IPC_CHANNELS.mcpTest, [mcpTestInput], (input: import("@capsule/shared").McpTestInput) => requireEngine().testMcpServer(input));
+  handleArgs(IPC_CHANNELS.mcpAdd, [mcpAddInput], (input: import("@capsule/shared").McpAddInput) => requireEngine().addMcpServer(input));
+  handleArgs(IPC_CHANNELS.mcpRemove, [mcpServerName], (name: string) => requireEngine().removeMcpServer(name));
   handleArgs(IPC_CHANNELS.mcpSetEnabled, [mcpEnabledInput], (input: import("@capsule/shared").McpEnabledInput) => requireEngine().setMcpServerEnabled(input));
   handleArgs(IPC_CHANNELS.statusLineRun, [statusLineRequest], (input: import("@capsule/shared").StatusLineRequest) => requireEngine().runStatusLine(input));
   handleArgs(IPC_CHANNELS.automationsRunNow, [automationKeyInput], (input: import("@capsule/shared").AutomationKeyInput) => requireEngine().runAutomationNow(input));

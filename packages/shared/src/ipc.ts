@@ -316,6 +316,9 @@ export const IPC_CHANNELS = {
   mcpTest: "capsule:mcp:test",
   /* Turn one MCP server on or off everywhere, or in one project. */
   mcpSetEnabled: "capsule:mcp:setEnabled",
+  /* Add an MCP server to your settings file, or take one out. Agents then run its command. */
+  mcpAdd: "capsule:mcp:add",
+  mcpRemove: "capsule:mcp:remove",
   /* Write a new profile file, or a copy of one, and open it. */
   profilesCreate: "capsule:profiles:create",
   /* Run a status line command for one thread. It runs the person's command, so it is a write. */

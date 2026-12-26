@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { IpcArgumentError } from "@capsule/contracts";
-import { automationCreateInput, automationUpdateInput, pluginName, pluginsConfigureInput, pluginsEnabledInput, pluginsInspectInput, pluginsInstallInput, appRestartInput, commandExpandInput, configFileTarget, keybindingEdit, mcpEnabledInput, mcpTestInput, permissionRuleEdit, profileCreateInput, setConfigValueInput, themeImportInput } from "./config-args.js";
+import { automationCreateInput, automationUpdateInput, pluginName, pluginsConfigureInput, pluginsEnabledInput, pluginsInspectInput, pluginsInstallInput, appRestartInput, commandExpandInput, configFileTarget, keybindingEdit, mcpAddInput, mcpEnabledInput, mcpTestInput, permissionRuleEdit, profileCreateInput, setConfigValueInput, themeImportInput } from "./config-args.js";
 
 /** The log line an argument error leaves; the message a person reads never names the channel. */
 function detailOf(call: () => unknown): string {
@@ -105,6 +105,10 @@ describe("MCP and profile arguments", () => {
     expect(detailOf(() => mcpTestInput({ name: "../x" }, "mcpTest", 0))).toMatch(/MCP server name/);
     expect(mcpEnabledInput({ name: "docs", enabled: false, where: "project", projectId: "p" }, "mcpSetEnabled", 0)).toEqual({ name: "docs", enabled: false, where: "project", projectId: "p" });
     expect(detailOf(() => mcpEnabledInput({ name: "docs", enabled: false, where: "project" }, "mcpSetEnabled", 0))).toMatch(/needs a projectId/);
+    expect(mcpAddInput({ name: "docs", server: { command: "npx", args: ["-y", "docs"], env: { T: "${env:T}" }, cwd: "/", enabled: false } }, "mcpAdd", 0)).toEqual({ name: "docs", server: { command: "npx", args: ["-y", "docs"], env: { T: "${env:T}" } } });
+    expect(mcpAddInput({ name: "docs", server: { url: "https://mcp.example.com" } }, "mcpAdd", 0)).toEqual({ name: "docs", server: { url: "https://mcp.example.com" } });
+    for (const bad of [{ name: "../x", server: { command: "x" } }, { name: "docs", server: {} }, { name: "docs", server: { command: "x", url: "https://x.test" } }, { name: "docs", server: { command: " " } },
+      { name: "docs", server: { url: "file:///etc/passwd" } }, { name: "docs", server: { command: "x", args: [1] } }, { name: "docs", server: { command: "x", env: { A: 1 } } }]) expect(detailOf(() => mcpAddInput(bad, "mcpAdd", 0))).toMatch(/mcpAdd/);
     expect(profileCreateInput({ scope: "user", from: "reviewer" }, "profilesCreate", 0)).toEqual({ scope: "user", from: "reviewer" });
     expect(detailOf(() => profileCreateInput({ scope: "user", from: "../x" }, "profilesCreate", 0))).toMatch(/profile id/);
     expect(configFileTarget({ kind: "resource", folder: "profiles", scope: "user", name: "team:reviewer" }, "configOpenFile", 0)).toEqual({ kind: "resource", folder: "profiles", scope: "user", name: "team:reviewer" });

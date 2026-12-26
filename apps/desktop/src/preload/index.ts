@@ -252,6 +252,8 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.keybindingsSet, edit),
   mcpTest: (input: import("@capsule/shared").McpTestInput): Promise<import("@capsule/shared").McpTestResult> =>
     ipcRenderer.invoke(IPC_CHANNELS.mcpTest, input),
+  mcpAdd: (input: import("@capsule/shared").McpAddInput): Promise<import("@capsule/shared").ConfigSnapshot> => ipcRenderer.invoke(IPC_CHANNELS.mcpAdd, input),
+  mcpRemove: (name: string): Promise<import("@capsule/shared").ConfigSnapshot> => ipcRenderer.invoke(IPC_CHANNELS.mcpRemove, name),
   mcpSetEnabled: (input: import("@capsule/shared").McpEnabledInput): Promise<import("@capsule/shared").ConfigSnapshot> =>
     ipcRenderer.invoke(IPC_CHANNELS.mcpSetEnabled, input),
   profilesCreate: (input: import("@capsule/shared").ProfileCreateInput): Promise<string> =>
