@@ -65,7 +65,9 @@ export function toolKindFrom(kind: unknown, title: string, command: boolean): To
   if (REPORTED_KINDS.has(reported)) return reported as ToolKind;
   if (command) return "execute";
   const text = title.toLowerCase();
-  if (text.includes("todo") || /^task(create|update|list|get)$/.test(text) || /\bplan\b/.test(text)) return "todo";
+  // A file called plan.md or todo.ts is not the agent's plan. A tool's own name comes first and can have a dot.
+  const unfiled = text.replace(/\s\S*[/\\.]\S+/g, " ");
+  if (unfiled.includes("todo") || /^task(create|update|list|get)$/.test(text) || /\bplan\b/.test(unfiled)) return "todo";
   if (/^read\b|\bread_file\b|\bfileread\b/.test(text)) return "read";
   if (/\b(edit|write|patch|strreplace|apply_patch)\b/.test(text)) return "edit";
   if (/\b(grep|glob|search|find|websearch)\b/.test(text)) return "search";

@@ -94,8 +94,13 @@ export function splitToolOutput(raw: string): Pick<ToolActivityDetails, "output"
     finish = begin - 1;
   }
   const omitted = total - head.length - tail.length;
-  // No whole line to drop, only long ones (a minified file, one huge line): keep the start.
-  if (omitted <= 0) return { output: sanitize(body.slice(0, TEXT_LIMIT)), truncated: true };
+  // One huge line, such as a minified file: keep its start.
+  if (!tail.length) return { output: sanitize(body.slice(0, TEXT_LIMIT)), truncated: true };
+  // No whole line to drop, so it stays one text, cut in the middle.
+  if (omitted <= 0) {
+    const first = head.join("\n"), last = tail.join("\n"), room = TEXT_LIMIT - first.length - 2;
+    return { output: sanitize(`${first}\n${last.length > room ? `…${last.slice(-room)}` : last}`), truncated: true };
+  }
   return { output: sanitize(head.join("\n")), outputTail: sanitize(tail.join("\n")), omittedLines: omitted, truncated: true };
 }
 

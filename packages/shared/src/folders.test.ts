@@ -73,3 +73,9 @@ describe("conversationFolderRoots", () => {
     expect(conversationFolderRoots(project, "/trees/app-fix")).toEqual(["/trees/app-fix", "/code/docs"]);
   });
 });
+
+it("replaces the main folder for a worktree however its path was stored", () => {
+  expect(conversationFolderRoots({ workingDirectory: "C:\\code\\app", extraFolders: ["C:\\docs"] }, "C:\\trees\\fix")).toEqual(["C:\\trees\\fix", "C:/docs"]);
+  expect(conversationFolderRoots({ workingDirectory: "/code/app/" }, "/trees/fix")).toEqual(["/trees/fix"]);
+  expect(conversationFolderRoots({ workingDirectory: "/code/app/" }, "/code/app")).toEqual(["/code/app"]);
+});

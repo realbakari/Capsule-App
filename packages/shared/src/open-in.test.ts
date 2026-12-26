@@ -36,3 +36,10 @@ describe("onePerApp", () => {
     expect(onePerApp([...builds, ...unknown])).toEqual([builds[0], ...unknown]);
   });
 });
+
+it("keeps a real copy when a build of the same app is listed first", () => {
+  const build = { id: "/Users/me/x/DerivedData/Build/Products/Debug/Editor.app", bundle: "com.example.editor" };
+  const copy = { id: "/Users/me/Downloads/Editor.app", bundle: "com.example.editor" };
+  expect(onePerApp([build, copy])).toEqual([copy]);
+  expect(onePerApp([build, copy], [build.id])).toEqual([build, copy]);
+});

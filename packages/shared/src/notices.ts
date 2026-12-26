@@ -164,9 +164,12 @@ export function coalesceNotices(notices: readonly Notice[]): { title: string; bo
   if (!first) return undefined;
   if (ordered.length === 1) return { ...desktopText(first), sessionId: first.sessionId, ...(first.side ? { side: true } : {}) };
   const needYou = ordered.filter((notice) => RULES[notice.kind].rank < 2).length;
+  const woke = ordered.filter((notice) => notice.kind === "snooze-ended").length;
+  const finished = ordered.length - woke;
   const title = needYou > 0
     ? `${needYou} conversation${needYou === 1 ? " needs" : "s need"} you`
-    : `${ordered.length} conversations finished`;
+    : !finished ? `${woke} conversations are back from snooze`
+      : `${finished} conversation${finished === 1 ? "" : "s"} finished${woke ? `, ${woke} ${woke === 1 ? "is" : "are"} back from snooze` : ""}`;
   const body = ordered.map((notice) => toastText(notice).title).join(" · ");
   return { title, body, sessionId: first.sessionId, ...(first.side ? { side: true } : {}) };
 }

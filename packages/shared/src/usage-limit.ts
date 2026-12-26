@@ -12,7 +12,8 @@ export interface UsageLimit {
 }
 
 // "quota" alone also matched errors like "Disk quota exceeded", which are not a provider limit.
-const LIMIT = /rate limit|usage limit|session limit|(?:hit|reached) your (?:[\w-]+ ){0,3}limit|(?<!disk )quota|too many requests|limit (?:reached|exceeded)|out of (?:credits|budget)/i;
+// Nor is a limit on the work itself: its context, time, memory or size.
+const LIMIT = /rate limit|usage limit|session limit|(?:hit|reached) your (?:[\w-]+ ){0,3}(?<!\b(?:context(?: window| length)?|time|memory|size) )limit|(?<!disk )quota|too many requests|(?<!\b(?:context(?: window| length)?|time|memory|size) )limit (?:reached|exceeded)|out of (?:credits|budget)/i;
 
 const UNIT_MS: Record<string, number> = { second: 1_000, sec: 1_000, s: 1_000, minute: 60_000, min: 60_000, m: 60_000, hour: 3_600_000, hr: 3_600_000, h: 3_600_000, day: 86_400_000, d: 86_400_000 };
 /** Longest spelling first, or "h" would win over "hours" and drop the rest. */

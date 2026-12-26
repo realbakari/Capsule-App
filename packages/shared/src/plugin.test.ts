@@ -94,6 +94,7 @@ describe("versions", () => {
     expect(pluginInstallVerb({ manifest: { ...base, version: "1.4.0" } })).toBe("Install");
     expect(pluginInstallVerb({ manifest: { ...base, version: "1.4.0" }, installed: { version: "1.3.2", dev: false } })).toBe("Update from 1.3.2 to 1.4.0");
     expect(pluginInstallVerb({ manifest: { ...base, version: "1.4.0" }, installed: { version: "1.4.0", dev: false } })).toBe("Reinstall 1.4.0");
+    expect(pluginInstallVerb({ manifest: { ...base, version: "1.3.0+build.5" }, installed: { version: "1.2.0", dev: false } })).toBe("Update from 1.2.0 to 1.3.0+build.5");
     expect(pluginInstallVerb({ manifest: { ...base, version: "1.2.0" }, installed: { version: "1.4.0", dev: false } })).toBe("Go back from 1.4.0 to 1.2.0");
   });
 });

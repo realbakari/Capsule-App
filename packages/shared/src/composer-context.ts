@@ -131,10 +131,18 @@ export function finalMessages(messages: readonly ChatMessage[]): ChatMessage[] {
     || (message.role === "assistant" && (!message.runId || lastReply.get(message.runId) === message.id))));
 }
 
+/** A fence longer than any in the text, so a code block inside it cannot close it. */
+function fenceFor(text: string): string {
+  let length = 3;
+  for (const [run] of text.matchAll(/`{3,}/g)) length = Math.max(length, run.length + 1);
+  return "`".repeat(length);
+}
+
 export function diffToMarkdown(input: { scope: "branch" | "uncommitted"; patch: string; base?: string }): string {
   const title = input.scope === "branch" ? `Branch diff${input.base ? ` against ${input.base}` : ""}` : "Uncommitted changes";
   const clipped = clipText(input.patch, CONTEXT_BYTE_LIMIT - 512, "head");
-  return `# ${title}\n\n\`\`\`diff\n${clipped.text.replace(/\n$/, "")}\n\`\`\`\n${clipped.truncated ? "\n_The diff was cut to fit; ask for the rest if you need it._\n" : ""}`;
+  const fence = fenceFor(clipped.text);
+  return `# ${title}\n\n${fence}diff\n${clipped.text.replace(/\n$/, "")}\n${fence}\n${clipped.truncated ? "\n_The diff was cut to fit; ask for the rest if you need it._\n" : ""}`;
 }
 
 export interface SharedSelection {
@@ -164,7 +172,7 @@ export function selectionToMarkdown(selection: SharedSelection): string {
     const quoted = body.split("\n").map((line) => `> ${line}`).join("\n");
     return `# Selected from ${selection.title?.trim() || "a web page"}\n\nSource: ${selection.url ?? "unknown page"}\n\n${quoted}\n`;
   }
-  const fence = body.includes("```") ? "~~~~" : "```";
+  const fence = fenceFor(body);
   const where = selection.origin === "file" ? `Selected from \`${selectionLabel(selection)}\`` : "Selected from the terminal";
   return `# ${where}\n\n${fence}${selection.origin === "file" ? selection.language ?? "" : "text"}\n${body}\n${fence}\n`;
 }
@@ -196,7 +204,8 @@ export interface CommandResult {
 }
 
 export function commandToMarkdown(result: CommandResult, heading = "Command output"): string {
-  return `# ${heading}\n\n\`\`\`sh\n$ ${result.command}\n\`\`\`\n\nExit code: ${result.exitCode}${result.truncated ? " (output cut to its last part)" : ""}\n\n\`\`\`text\n${result.output.replace(/\n$/, "") || "(no output)"}\n\`\`\`\n`;
+  const given = fenceFor(result.command), printed = fenceFor(result.output);
+  return `# ${heading}\n\n${given}sh\n$ ${result.command}\n${given}\n\nExit code: ${result.exitCode}${result.truncated ? " (output cut to its last part)" : ""}\n\n${printed}text\n${result.output.replace(/\n$/, "") || "(no output)"}\n${printed}\n`;
 }
 
 /** Combined stdout and stderr, kept to the end where failures usually are. */

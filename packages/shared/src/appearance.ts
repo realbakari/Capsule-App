@@ -60,7 +60,10 @@ export function normalizeAppearancePalette(
 ): AppearancePalette {
   const given = input ?? {};
   const retired = RETIRED_DEFAULTS.some((old) => old.background === given.background && old.foreground === given.foreground);
-  const raw = retired ? { ...given, background: fallback.background, foreground: fallback.foreground } : given;
+  return readPalette(retired ? { ...given, background: fallback.background, foreground: fallback.foreground } : given, fallback);
+}
+
+function readPalette(raw: Partial<AppearancePalette>, fallback: AppearancePalette): AppearancePalette {
   return {
     accent: normalizeHexColor(raw.accent, fallback.accent),
     background: normalizeHexColor(raw.background, fallback.background),
@@ -144,7 +147,8 @@ export const CODE_FONT_STACKS: Record<AppearanceCodeFont, string> = {
 };
 
 export function appearanceCssVars(palette: Partial<AppearancePalette> | undefined): Record<string, string> {
-  const safePalette = normalizeAppearancePalette(palette, DEFAULT_DARK_PALETTE);
+  // Drawn as given: a theme may use the colours of an earlier default on purpose.
+  const safePalette = readPalette(palette ?? {}, DEFAULT_DARK_PALETTE);
   const dark = isDarkColor(safePalette.background);
   const contrast = safePalette.contrast / 100;
   const toward = dark ? "#000000" : "#D6D2C8";

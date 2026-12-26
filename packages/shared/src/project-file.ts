@@ -93,6 +93,18 @@ export function parseProjectFile(source: string): ProjectFileState {
     if (actions.length >= MAX_ACTIONS) break;
   }
 
+  // The first of two names that read the same keeps its id, so a saved override still finds it.
+  const named = new Set(actions.map((action) => action.id));
+  const used = new Set<string>();
+  for (const action of actions) {
+    if (used.has(action.id)) {
+      let count = 2;
+      while (named.has(`${action.id}-${count}`) || used.has(`${action.id}-${count}`)) count += 1;
+      action.id = `${action.id}-${count}`;
+    }
+    used.add(action.id);
+  }
+
   if (value.prompts !== undefined && !Array.isArray(value.prompts)) {
     return { status: "invalid", error: "prompts must be a list." };
   }

@@ -41,8 +41,9 @@ export function projectFolderList(project: ProjectFolderSource): string[] {
  */
 export function conversationFolderRoots(project: ProjectFolderSource, sessionWorkingDirectory?: string): string[] {
   const projectRoots = projectFolderList(project);
-  return sessionWorkingDirectory && sessionWorkingDirectory !== project.workingDirectory
-    ? [sessionWorkingDirectory, ...projectRoots.filter((root) => root !== project.workingDirectory)]
+  const primary = project.workingDirectory?.trim() && normalizeFolderPath(project.workingDirectory.trim());
+  return sessionWorkingDirectory && normalizeFolderPath(sessionWorkingDirectory) !== primary
+    ? [sessionWorkingDirectory, ...projectRoots.filter((root) => root !== primary)]
     : projectRoots;
 }
 

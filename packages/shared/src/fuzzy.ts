@@ -27,6 +27,12 @@ function isWordStart(text: string, index: number): boolean {
 /** A curly apostrophe read as the straight one a keyboard types. Same length, so positions still fit the text. */
 const straight = (text: string) => text.replace(/[\u2018-\u201b]/g, "'");
 
+/** Lower case at the same length. A capital whose small form takes two characters, such as İ, keeps the first. */
+function lower(text: string): string {
+  const whole = text.toLowerCase();
+  return whole.length === text.length ? whole : text.replace(/./gsu, (letter) => letter.toLowerCase().slice(0, letter.length));
+}
+
 /**
  * Scores `text` against `query`, or returns undefined when it is not a
  * subsequence. Matches at word starts and runs of consecutive characters score
@@ -38,9 +44,9 @@ const straight = (text: string) => text.replace(/[\u2018-\u201b]/g, "'");
  * ignored, so "new conv" still matches.
  */
 export function fuzzyScore(query: string, text: string): FuzzyMatch | undefined {
-  const needle = straight(query.toLowerCase()).replace(/\s+/g, "");
+  const needle = straight(lower(query)).replace(/\s+/g, "");
   if (!needle) return { score: 0, positions: [] };
-  const haystack = straight(text.toLowerCase());
+  const haystack = straight(lower(text));
   const m = needle.length;
   const n = haystack.length;
   if (m > n) return undefined;

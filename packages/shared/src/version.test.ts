@@ -92,3 +92,8 @@ describe("pickReleaseAsset", () => {
     expect(pickReleaseAsset(assets, "arm64")).toBeUndefined();
   });
 });
+
+it("reads past build metadata, which does not change the order", () => {
+  expect(parseVersion("1.3.0+build.5")).toEqual({ major: 1, minor: 3, patch: 0, pre: [] });
+  expect(parseVersion("1.3.0-rc.1+5")?.pre).toEqual(["rc", "1"]);
+});

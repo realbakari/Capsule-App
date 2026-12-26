@@ -93,3 +93,15 @@ describe("mergeProjectActions", () => {
     expect(isSharedAction(mine)).toBe(false);
   });
 });
+
+it("gives two actions whose names differ only in case their own ids", () => {
+  const state = parseProjectFile(JSON.stringify({ actions: [
+    { name: "Dev server", command: "a" }, { name: "dev  server", command: "b" }, { name: "Dev server 2", command: "c" }, { name: "DEV SERVER", command: "d" },
+  ] }));
+  if (state.status !== "ok") throw new Error(state.status);
+  const ids = state.file.actions.map((action) => action.id);
+  expect(ids[0]).toBe("file:dev-server");
+  expect(ids[2]).toBe("file:dev-server-2");
+  expect(new Set(ids).size).toBe(4);
+  expect(projectActionOverrides(state.file.actions, state.file.actions)).toEqual([]);
+});

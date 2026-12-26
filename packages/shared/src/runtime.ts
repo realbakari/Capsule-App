@@ -146,7 +146,6 @@ export const DEFAULT_CAPSULE_SETTINGS: CapsuleSettings = {
   showMenuBarExtra: true,
   keepAwakeWhileRunning: true,
   autoDownloadUpdates: true,
-  autoClassifySessions: true,
   agentSimulatorAccess: true,
   autoResumeOnLimit: false,
   continueAfterRestart: false,
@@ -207,7 +206,6 @@ export const SETTINGS_SECTION_KEYS: Record<string, ReadonlyArray<keyof CapsuleSe
     "dockBadge",
     "notificationSound",
     "inAppNotifications",
-    "autoClassifySessions",
     "agentSimulatorAccess",
     "autoResumeOnLimit",
     "continueAfterRestart",
@@ -343,7 +341,6 @@ export interface CapsuleSettings {
   showMenuBarExtra: boolean;
   keepAwakeWhileRunning: boolean;
   autoDownloadUpdates: boolean;
-  autoClassifySessions: boolean;
   archiveInactiveAfter: ArchiveInactiveAfter;
   /** Prefixed onto new branches created from the inspector. */
   branchPrefix?: string;
@@ -624,10 +621,6 @@ export function normalizeCapsuleSettings(input: Partial<CapsuleSettings> = {}): 
     keepAwakeWhileRunning: flag(
       input.keepAwakeWhileRunning,
       DEFAULT_CAPSULE_SETTINGS.keepAwakeWhileRunning,
-    ),
-    autoClassifySessions: flag(
-      input.autoClassifySessions,
-      DEFAULT_CAPSULE_SETTINGS.autoClassifySessions,
     ),
     archiveInactiveAfter: pick(
       input.archiveInactiveAfter,

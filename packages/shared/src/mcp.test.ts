@@ -78,3 +78,10 @@ describe("a server typed into the form", () => {
     expect(mcpServerFromDraft({ name: "docs", target: "ftp://x.test" })).toMatchObject({ ok: false, field: "target" });
   });
 });
+
+it("says what is wrong with an empty first word and with an open quote", () => {
+  const message = (target: string) => { const made = mcpServerFromDraft({ name: "docs", target }); return made.ok ? undefined : made.message; };
+  expect(message("''")).toBe("Enter a command or an address.");
+  expect(message('"" --flag')).toBe("Enter a command or an address.");
+  expect(message('run "half')).toBe("A quote in the command is not closed.");
+});

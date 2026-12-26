@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { summarizeToolRun, type ToolKind, type ToolRunStep } from "./tool-run-summary.js";
+import { summarizeToolRun, toolKindFrom, type ToolKind, type ToolRunStep } from "./tool-run-summary.js";
 
 const step = (kind: ToolKind, locations?: string[], status = "completed"): ToolRunStep => ({ kind, status, ...(locations ? { details: { locations } } : {}) });
 
@@ -32,4 +32,12 @@ describe("summarizeToolRun", () => {
   it("says nothing for no work", () => {
     expect(summarizeToolRun([])).toBe("");
   });
+});
+
+it("reads what was done, not the name of the file it was done to", () => {
+  const kind = (title: string) => toolKindFrom(undefined, title, false);
+  expect(kind("Read docs/plan.md")).toBe("read");
+  expect(kind("Edit src/todo.ts")).toBe("edit");
+  expect(kind("Read plan.md")).toBe("read");
+  for (const title of ["TodoWrite", "todo.write", "Update todos", "Updated the plan."]) expect(kind(title), title).toBe("todo");
 });

@@ -90,6 +90,26 @@ describe("execute rules", () => {
     expect(decide(rules, run("ls"))).toBe("allow");
   });
 
+  it("denies a command inside a group or after a shell keyword", () => {
+    const rules: Array<[SourcedPermissionRule["list"], string]> = [["allow", "execute"], ["deny", "execute(rm *)"], ["ask", "execute(git push)"]];
+    for (const command of [
+      "(rm -rf build)", "( rm -rf build )", "((ls); rm -rf build)", "{ rm -rf build; }", "{rm -rf build}", "if true; then rm -rf build; fi", "while rm -rf build; do ls; done",
+      "for f in a b; do rm $f; done", "! rm -rf build", "time rm -rf build", "clean() { rm -rf build; }; clean", "case x in x) rm -rf build;; esac", "ls && (cd src; rm -rf build)", "echo $( (rm x) )",
+    ]) expect(decide(rules, run(command)), command).toBe("deny");
+    expect(decide(rules, run("(git push)"))).toBe("ask");
+    for (const command of ["echo '(rm x)'", "echo \\(rm x\\)", "echo then rm", "echo ${rm}"]) expect(decide(rules, run(command)), command).toBe("allow");
+  });
+
+  it("does not let an escaped quote or a comment hide the rest of a command", () => {
+    const allow: Array<[SourcedPermissionRule["list"], string]> = [["allow", "execute(pnpm test *)"]];
+    for (const command of [
+      String.raw`pnpm test \' > ~/.zshrc \'`, String.raw`pnpm test \" > ~/.zshrc \"`, String.raw`pnpm test $'\'' > ~/.zshrc ''`,
+      "pnpm test # it's\nrm -rf src # '", "pnpm test # \\\nrm -rf src", "pnpm test >&1file",
+    ]) expect(decide(allow, run(command)), command).toBe("none");
+    expect(decide([["allow", "execute"], ["deny", "execute(rm *)"]], run("ls # it's\nrm -rf src"))).toBe("deny");
+    for (const command of [String.raw`pnpm test --grep it\'s`, `pnpm test --grep "a > b" 2>&1`, "pnpm test 2>/dev/null", "pnpm test --grep a#b"]) expect(decide(allow, run(command)), command).toBe("allow");
+  });
+
   it("never matches a specifier when the request carries no command", () => {
     expect(decide([["deny", "execute(rm *)"]], subject({ kind: "execute" }))).toBe("none");
     expect(decide([["allow", "execute"]], subject({ kind: "execute" }))).toBe("allow");
@@ -277,6 +297,8 @@ describe("suggestAllowRule", () => {
     expect(suggestAllowRule(edit("/a.ts", "/b.ts"))).toBeUndefined();
     expect(suggestAllowRule(edit("/w/*.ts"))).toBeUndefined();
     expect(suggestAllowRule(run("echo *"))).toBeUndefined();
+    for (const command of ["pnpm test && pnpm lint", "ls; pwd", "pnpm test > out.txt", "echo `date`"]) expect(suggestAllowRule(run(command)), command).toBeUndefined();
+    expect(suggestAllowRule(run("pnpm test src && pnpm test docs"))).toBe("execute(pnpm test *)");
     expect(suggestAllowRule(subject({ kind: "think", title: "Plan" }))).toBeUndefined();
   });
 });

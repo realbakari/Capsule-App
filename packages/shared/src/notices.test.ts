@@ -140,3 +140,9 @@ describe("a burst of notices", () => {
     expect(coalesceNotices([])).toBeUndefined();
   });
 });
+
+it("does not call woken conversations finished", () => {
+  const woke = (id: string) => ({ kind: "snooze-ended" as const, sessionId: id, threadTitle: id });
+  expect(coalesceNotices([woke("a"), woke("b")])?.title).toBe("2 conversations are back from snooze");
+  expect(coalesceNotices([woke("a"), { kind: "finished", sessionId: "b", threadTitle: "b" }])?.title).toBe("1 conversation finished, 1 is back from snooze");
+});

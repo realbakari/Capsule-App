@@ -84,3 +84,10 @@ describe("the default colours", () => {
     expect(relativeLuminance(white["--bg-elevated"]!)).toBeLessThan(1);
   });
 });
+
+it("draws a theme's own colours even when they match an earlier default", () => {
+  const vars = appearanceCssVars({ ...DEFAULT_LIGHT_PALETTE, background: "#FFFFFF", foreground: "#1A1C1F" });
+  expect(vars["--bg"]).toBe("#FFFFFF");
+  expect(vars["--text"]).toBe("#1A1C1F");
+  expect(relativeLuminance(vars["--bg-sidebar"]!)).toBeGreaterThan(0.45);
+});

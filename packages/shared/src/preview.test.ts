@@ -20,3 +20,8 @@ describe("file preview kinds", () => {
     expect(previewKindFromFilename("clip.mp4")).toBe("binary");
   });
 });
+
+it("does not offer a compressed drawing as an image", () => {
+  expect(previewKindFromFilename("logo.svgz")).toBe("binary");
+  expect(imageMimeFromFilename("logo.svgz")).toBeUndefined();
+});

@@ -56,6 +56,11 @@ describe("project verification", () => {
     expect(hook()).toBeUndefined();
   });
 
+  it("covers every agent transport in the agents check", () => {
+    const [[, , ...filters]] = plan("agents");
+    for (const transport of ["codex", "claude", "acp", "muse", "openclaw", "harness"]) expect(filters).toContain(`packages/${transport}`);
+  });
+
   it("stops after three repair attempts even with further edits", () => {
     for (let i = 0; i < 4; i++) {
       hook("scripts/tool.mjs");

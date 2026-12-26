@@ -278,12 +278,16 @@ export function describeRRule(rule: RRule, anchor?: Date): string {
   const minutes = rule.byMinute.length > 0 ? rule.byMinute : anchor ? [anchor.getMinutes()] : hours.length > 0 ? [0] : [];
   const at = hours.length > 0 ? ` at ${joinWords(hours.flatMap((h) => minutes.map((m) => clock(h, m))))}` : "";
 
+  const dates = rule.byMonthDay.length > 0 ? ` on the ${joinWords(rule.byMonthDay.map(ordinal))}` : "";
+
   let text: string;
-  switch (rule.freq) {
+  // Every day that is also the 1st is once a month, so it reads as one.
+  switch (rule.freq === "DAILY" && rule.interval === 1 && dates ? "MONTHLY" : rule.freq) {
     case "MINUTELY":
     case "HOURLY": {
       text = rule.freq === "MINUTELY" ? plural(rule.interval, "minute") : plural(rule.interval, "hour");
       if (rule.freq === "HOURLY" && rule.byMinute.length > 0) text += ` at ${joinWords(rule.byMinute.map((m) => `:${String(m).padStart(2, "0")}`))}`;
+      text += dates;
       if (group && group !== "every day") text += ` on ${group}`;
       else if (!group && names.length > 0) text += ` on ${joinWords(names.map((n) => `${n}s`))}`;
       if (rule.byHour.length > 0) text += ` ${hourWindow(rule.byHour)}`;
@@ -297,10 +301,12 @@ export function describeRRule(rule: RRule, anchor?: Date): string {
         text = `Every ${rule.interval} weeks${on.length > 0 ? ` on ${joinWords(on)}` : ""}`;
       } else if (group === "weekdays") text = "Weekdays";
       else if (group === "weekends") text = "Weekends";
-      else if (names.length > 0 && !group) text = `Every ${joinWords(names)}`;
+      else if (group === "every day") text = "Every day";
+      else if (names.length > 0) text = `Every ${joinWords(names)}`;
       else if (rule.freq === "WEEKLY" && anchor) text = `Every ${DAY_NAMES[weekdayOf(anchor)]}`;
       else text = rule.freq === "WEEKLY" ? "Every week" : "Every day";
-      if (rule.freq === "DAILY" && rule.interval > 1 && names.length > 0) text += ` on ${group ?? joinWords(names)}`;
+      if (rule.freq === "DAILY" && rule.interval > 1) text += dates;
+      if (rule.freq === "DAILY" && rule.interval > 1 && names.length > 0 && group !== "every day") text += ` on ${group ?? joinWords(names)}`;
       text += at;
       break;
     }
@@ -308,7 +314,8 @@ export function describeRRule(rule: RRule, anchor?: Date): string {
       text = rule.interval > 1 ? `Every ${rule.interval} months` : "Every month";
       const days = rule.byMonthDay.length > 0 ? rule.byMonthDay : names.length === 0 && anchor ? [anchor.getDate()] : [];
       if (days.length > 0) text += ` on the ${joinWords(days.map(ordinal))}`;
-      if (names.length > 0) text += `${days.length > 0 ? " if a" : " on"} ${group ?? joinWords(names.map((n) => `${n}s`))}`;
+      if (names.length > 0 && days.length === 0) text += ` on ${group ?? joinWords(names.map((n) => `${n}s`))}`;
+      else if (names.length > 0 && group !== "every day") text += ` if it is a ${group === "weekdays" ? "weekday" : names.join(" or ")}`;
       text += at;
       break;
     }

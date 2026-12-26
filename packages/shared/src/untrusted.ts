@@ -127,7 +127,11 @@ export function fenceUntrusted(
    * the result is the one written below.
    */
   const marker = new RegExp(`<\\s*/?\\s*${label}(?![A-Za-z0-9_-])(?:[^<>]{0,200}>)?`, "gi");
-  const text = sanitizeUntrusted(value, options).replace(marker, " ").replace(/[ \t]{2,}/g, " ").trim();
+  let text = sanitizeUntrusted(value, { ...options, maxChars: Infinity });
+  // Taking one out can join the pieces of another around it.
+  for (let before = ""; before !== text;) { before = text; text = text.replace(marker, " "); }
+  // A role word behind a marker only starts its line once the marker is gone.
+  text = sanitizeUntrusted(text, options);
   if (!text) return "";
   return [
     `<${label}>`,

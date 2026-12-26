@@ -38,12 +38,13 @@ export function lineReader(onLine: (line: string) => void, onOverflow: () => voi
   return (chunk) => {
     if (over) return;
     rest += chunk;
+    const overflow = () => { over = true; rest = ""; onOverflow(); };
     for (let end = rest.indexOf("\n"); end >= 0; end = rest.indexOf("\n")) {
       const line = rest.slice(0, end);
       rest = rest.slice(end + 1);
-      if (line.length > limit) break;
+      if (line.length > limit) return overflow();
       if (line) onLine(line);
     }
-    if (rest.length > limit) { over = true; rest = ""; onOverflow(); }
+    if (rest.length > limit) overflow();
   };
 }

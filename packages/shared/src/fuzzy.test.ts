@@ -53,3 +53,9 @@ it("finds a curly apostrophe by a straight one, and the other way round", () => 
   expect(fuzzyScore("don't", "Don’t ask again")?.positions).toEqual([0, 1, 2, 3, 4]);
   expect(fuzzyScore("don’t", "Don't ask again")).toBeDefined();
 });
+
+it("keeps positions on the text when a letter's small form is longer", () => {
+  expect(fuzzyScore("ist", "İstanbul")?.positions).toEqual([0, 1, 2]);
+  expect(fuzzyScore("İst", "İstanbul")?.positions).toEqual([0, 1, 2]);
+  expect(fuzzyScore("p", "İstanbul plan")?.positions).toEqual([9]);
+});
