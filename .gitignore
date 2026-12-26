@@ -8,7 +8,6 @@ release
 .vite
 coverage
 .cache
-.turbo
 .idea
 .vscode/*
 !.vscode/extensions.json
