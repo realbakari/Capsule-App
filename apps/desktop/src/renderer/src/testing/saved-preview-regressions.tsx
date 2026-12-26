@@ -152,7 +152,7 @@ export async function runSavedPreviewLayoutRegressions(host: HTMLElement) {
               cells: Array.from(body.querySelectorAll<HTMLElement>(".diff-text")).filter((cell) => cell.scrollWidth > cell.clientWidth + 1)
                 .map((cell) => ({ text: cell.textContent, width: cell.clientWidth, scrollWidth: cell.scrollWidth })),
             });
-            assert(body.scrollWidth <= body.clientWidth + 1, `Wrapped diff overflows its surface: ${overflowDetails()}`);
+            await until(() => body.scrollWidth <= body.clientWidth + 1, "Wrapped diff overflows its surface").catch((error: unknown) => { throw new Error(`${String(error)} ${overflowDetails()}`); });
             for (const font of ["", '"Courier New", monospace']) {
               body.style.fontFamily = font;
               for (let width = 260; width <= 360; width += 5) {
