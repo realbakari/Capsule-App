@@ -310,3 +310,5 @@ button.setting-source-chip:hover { border-color: var(--border-strong); color: va
   .hook-target { grid-column: 1 / -1; }
 }
 .commands-card-empty > .commands-card-copy { margin-top: 0.5rem; }
+.permission-rule-broad { margin: 0; color: var(--yellow); font-size: var(--text-xs); }
+.permission-rule .permission-rule-broad { grid-column: 1 / -1; }
