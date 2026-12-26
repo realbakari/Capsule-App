@@ -83,7 +83,55 @@ The browser bridge now maps wire event names (`capsule:event:message`) to the
 renderer's keys (`message`). Before this, paired browsers received no live
 events and relied on reconnect refreshes.
 
+## The web app at cpcl.dev
+
+`https://www.cpcl.dev/app` is the same renderer, served by the website and
+talking straight to `@capsule/remote` on the person's computer. No relay, account,
+discovery or service worker. `remoteHostedApp` (off by default, user settings
+only) allows it. `HOSTED_APP_ORIGIN` in `packages/shared/src/web-app.ts` is the one
+origin; cpcl.dev redirects to it.
+
+On the host (`server.ts`):
+
+- `fromHostedApp` needs the setting, that exact Origin, and the usual Host check.
+  It admits `/rpc`, `POST /pair` and `OPTIONS /pair` and nothing else. Every
+  answer to an admitted `/pair`, errors included, carries the origin and
+  `Vary: Origin`, never credentials. A refused request carries no CORS headers, so
+  the page cannot tell "off" from "asleep" and lists both.
+- `RemoteSession.hosted` is set when pairing. The socket refuses a session whose
+  mark does not match its own origin, in either direction. Share secrets are
+  refused from the hosted origin.
+- `hostedControl` allows control when the request was addressed to loopback or the
+  HTTPS address and the peer is loopback.
+- `setHostedApp(false)` drops hosted sessions and closes their sockets with 4401
+  without restarting the listener. Other sessions stay.
+- `publicOrigin` refuses cpcl.dev itself, whose pages would otherwise pass for the
+  computer's own.
+
+`hostedLink` puts the same one-time token in
+`https://www.cpcl.dev/app#pair=<token>&host=<origin>`. It gives nothing on This
+network without HTTPS, because browsers block that address from a secure page.
+
+In the page (`features/hosted`): `build-public-pages.mjs` writes `/app/index.html`
+with a `capsule-page` marker. `isHostedPage` needs the marker and the path, so a
+computer that serves the same build at `/app` still behaves as its own page.
+`main.tsx` takes the link out of the address first, and the rest of the public
+site never reads a token. `HostedApp` shows the address and waits for Connect. The
+session and its address share one `sessionStorage` entry. `HOSTED_PROTOCOL` must
+equal `REMOTE_PROTOCOL`; a test compares them. When they differ, for example after
+the site is updated before the computer, the page stops and offers the computer's
+own page.
+
+The page's policy is in `vercel.json` under `/app/:path*`; the build copies it into
+the document. It is noindex and absent from the sitemap.
+
 ## HTTPS deployment
+
+Settings → Devices & access has an **HTTPS address** field (`remotePublicUrl`). It
+is the same value as `CAPSULE_REMOTE_PUBLIC_URL`, which wins when both are set.
+Changing it restarts the listener (`RemoteAccessLifecycle.follow`), which signs out
+browsers and keeps stored phone pairings. The rules below apply to both.
+
 
 For a browser on the host, use Settings → Devices & access → Remote access → This
 computer. For another device, terminate HTTPS using a trusted reverse proxy or
@@ -116,7 +164,7 @@ not query strings; grants expire after five minutes and devices after twelve hou
 This is a host-served web workspace, not a centrally hosted account portal.
 Managed tunnels, automatic host discovery, a background service independent of
 Electron, and multi-host account login are not part of this change. Hosting the
-marketing renderer alone does not expose a user's machine.
+website alone does not expose a user's machine.
 
 ## Analytics boundary
 

@@ -41,6 +41,8 @@ export interface PairingGrant {
 export interface RemoteSession {
   id: string;
   transport?: RemoteTransport;
+  /** Paired from the web app at cpcl.dev, and good only from there. */
+  hosted?: true;
   tokenHash: string;
   scopes: IpcScope[];
   label: string;
@@ -96,6 +98,8 @@ export function exchangeGrant(input: {
   grants: PairingGrant[];
   token: string;
   label: string;
+  /** The request came from the web app at cpcl.dev. */
+  hosted?: boolean;
   now?: number;
 }): { session: RemoteSession; token: string } | { error: ExchangeFailure } {
   const now = input.now ?? Date.now();
@@ -111,6 +115,7 @@ export function exchangeGrant(input: {
     session: {
       id: `remote_${randomBytes(6).toString("hex")}`,
       ...(grant.transport === "phone" ? { transport: "phone" as const } : {}),
+      ...(input.hosted ? { hosted: true as const } : {}),
       tokenHash: hashToken(token),
       scopes: [...grant.scopes],
       label: input.label.slice(0, 80) || "Paired device",

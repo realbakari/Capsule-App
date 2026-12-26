@@ -1271,8 +1271,17 @@ async function applyDesktopSettings(settings?: CapsuleSettings): Promise<void> {
   applyKeepAwake(settings);
   // A reach asked for at launch holds for that launch; a settings change,
   // including an edit to the settings file, must not close it.
-  await remoteAccess.follow(remoteReachFromArgs(process.argv, process.env) ?? settings?.remoteAccess ?? "off");
+  // Off ends the web app's sessions now, before anything that takes time.
+  hostedAppAllowed = settings?.remoteHostedApp === true;
+  remoteAccess.handle?.setHostedApp(hostedAppAllowed);
+  await remoteAccess.follow(remoteReachFromArgs(process.argv, process.env) ?? settings?.remoteAccess ?? "off",
+    process.env.CAPSULE_REMOTE_PUBLIC_URL || settings?.remotePublicUrl);
+  // A listener that was starting meanwhile took the value from before.
+  remoteAccess.handle?.setHostedApp(hostedAppAllowed);
 }
+
+/** Whether the web app at cpcl.dev may reach this computer, as last saved. */
+let hostedAppAllowed = false;
 
 /*
  * Reading Capsule from another device.
@@ -1283,17 +1292,18 @@ async function applyDesktopSettings(settings?: CapsuleSettings): Promise<void> {
  * a shell.
  */
 const remoteAccess = new RemoteAccessLifecycle<RemoteServerHandle>(
-  (reach) => {
+  (reach, publicUrl) => {
     const start = (port: number | undefined) => startRemoteServer({
       serveDir: path.join(__dirname, "../renderer"), reach,
-      publicUrl: process.env.CAPSULE_REMOTE_PUBLIC_URL,
+      publicUrl,
+      hostedApp: hostedAppAllowed,
+      appVersion: APP_VERSION,
       port,
       // The phone listener needs a certificate; behind an HTTPS proxy the
       // proxy is the secure path and no second listener is opened.
-      ...(process.env.CAPSULE_REMOTE_PUBLIC_URL ? {} : {
+      ...(publicUrl ? {} : {
         tls: loadOrCreateTlsIdentity(path.join(app.getPath("userData"), "remote")),
         hostName: computerName(),
-        appVersion: APP_VERSION,
         phoneSessions: phoneSessionFile(path.join(app.getPath("userData"), "remote")),
         phonePortStore: phonePortFile(path.join(app.getPath("userData"), "remote")),
         advertise: advertisePhoneListener,
@@ -2376,12 +2386,14 @@ function registerIpc(): void {
     controlAvailable: remoteAccess.handle?.controlAvailable ?? false,
     phoneAvailable: remoteAccess.handle?.phoneAvailable ?? false,
     ...(remoteAccess.handle ? { url: remoteAccess.handle.url } : {}),
-    ...(pairingExpiresAt ? { pairingUrl, pairingExpiresAt } : {}),
+    ...(pairingUrl && pairingExpiresAt ? { pairingUrl, pairingExpiresAt, hostedPairingUrl: remoteAccess.handle?.hostedLink(pairingUrl) } : {}),
+    ...(process.env.CAPSULE_REMOTE_PUBLIC_URL ? { fixedPublicUrl: process.env.CAPSULE_REMOTE_PUBLIC_URL } : {}),
     ...(remoteAccess.error ? { error: remoteAccess.error } : {}),
     devices: (remoteAccess.handle?.sessions() ?? []).map((session) => ({
       id: session.id,
       label: session.label,
       ...(session.transport ? { transport: session.transport } : {}),
+      ...(session.hosted ? { hosted: true } : {}),
       scopes: session.scopes,
       createdAt: session.createdAt,
       lastSeenAt: session.lastSeenAt,

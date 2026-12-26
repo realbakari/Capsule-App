@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createRemoteBridge, PairingUnreachableError, readPairingToken, readShareToken, resolveRemoteToken } from "./remote-bridge";
+import { createRemoteBridge, exchangePairing, PairingRefusedError, PairingUnreachableError, readPairingToken, readShareToken, resolveRemoteToken } from "./remote-bridge";
 
 describe("readPairingToken", () => {
   it("reads the token a pairing link carries", () => {
@@ -245,5 +245,53 @@ describe("a pairing link opened while the computer is out of reach", () => {
     expect(replaceState).toHaveBeenCalledWith(null, "", "/");
     vi.stubGlobal("fetch", () => Promise.resolve({ ok: false }));
     await expect(resolveRemoteToken()).rejects.toThrow("expired or was already used");
+  });
+});
+
+describe("a computer other than the one that served the page", () => {
+  const origin = "https://capsule.example";
+  beforeEach(() => {
+    vi.useFakeTimers(); TestSocket.connections = [];
+    vi.stubGlobal("WebSocket", class extends TestSocket { constructor(readonly url: string) { super(); } });
+    vi.stubGlobal("window", { location: { protocol: "https:", host: "www.cpcl.dev" } });
+  });
+  afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+  const urls = () => TestSocket.connections.map((socket) => (socket as TestSocket & { url: string }).url);
+
+  it("is dialled at its own address, and the page's own when none is given", () => {
+    createRemoteBridge("token", { origin });
+    createRemoteBridge("token", { origin: "http://127.0.0.1:5000" });
+    createRemoteBridge("token");
+    expect(urls()).toEqual(["wss://capsule.example/rpc", "ws://127.0.0.1:5000/rpc", "wss://www.cpcl.dev/rpc"]);
+  });
+
+  it("is left alone when it speaks another protocol", async () => {
+    const bridge = createRemoteBridge("token", { origin, protocol: 3 });
+    const request = expect(bridge.listProjects()).rejects.toThrow("different versions");
+    const socket = TestSocket.connections[0]!; socket.open(); socket.frame({ type: "ready", scopes: ["read"], protocol: 4, version: "9.9.9" });
+    await request;
+    expect([bridge.remoteEnding, bridge.remoteVersion, bridge.remoteMode]).toEqual(["protocol", "9.9.9", "connecting"]);
+    expect(socket.sent).toEqual([{ token: "token" }]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(TestSocket.connections).toHaveLength(1);
+  });
+
+  it("is not dialled again once the page lets go, even from inside the news of a failure", async () => {
+    const controller = new AbortController();
+    const bridge = createRemoteBridge("token", { origin, protocol: 3, signal: controller.signal });
+    bridge.on("connection", () => controller.abort());
+    TestSocket.connections[0]!.close();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(TestSocket.connections).toHaveLength(1);
+    await expect(bridge.listProjects()).rejects.toThrow("Disconnected");
+  });
+
+  it("is paired with at its address, without cookies or a referrer", async () => {
+    const fetch = vi.fn(async () => ({ ok: true, json: async () => ({ token: "session" }) }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(exchangePairing("one-time", { origin })).resolves.toBe("session");
+    expect(fetch).toHaveBeenCalledWith("https://capsule.example/pair", expect.objectContaining({ method: "POST", credentials: "omit", referrerPolicy: "no-referrer" }));
+    vi.stubGlobal("fetch", async () => ({ ok: false }));
+    await expect(exchangePairing("one-time", { origin })).rejects.toBeInstanceOf(PairingRefusedError);
   });
 });

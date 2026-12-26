@@ -47,14 +47,22 @@ export function retryPairing(token: string): void {
   window.location.reload();
 }
 
-async function exchange(token: string): Promise<string | undefined> {
-  const response = await fetch("/pair", {
+/** The computer answered and said no: the link was used, or ran out. */
+export class PairingRefusedError extends Error {
+  override readonly name = "PairingRefusedError";
+}
+
+/** Trades a one-time token for a session, with this page's own computer or the one at `origin`. */
+export async function exchangePairing(token: string, options: { origin?: string; timeoutMs?: number; signal?: AbortSignal } = {}): Promise<string> {
+  const timeout = AbortSignal.timeout(options.timeoutMs ?? 10_000);
+  const response = await fetch(`${options.origin ?? ""}/pair`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ token, label: deviceLabel(navigator.userAgent) }),
-    signal: AbortSignal.timeout(10_000),
+    signal: options.signal ? AbortSignal.any([timeout, options.signal]) : timeout,
+    ...(options.origin ? { credentials: "omit", referrerPolicy: "no-referrer" } as const : {}),
   }).catch(() => { throw new PairingUnreachableError(token); });
-  if (!response.ok) throw new Error("This pairing link expired or was already used. Create a new link in Capsule’s web access settings on the host computer.");
+  if (!response.ok) throw new PairingRefusedError("This pairing link expired or was already used. Create a new link in Capsule’s web access settings on the host computer.");
   const body = (await response.json()) as { token?: string };
   if (typeof body.token !== "string" || !body.token) throw new Error("The computer did not finish pairing. Create a new link on the computer running Capsule.");
   return body.token;
@@ -80,7 +88,7 @@ export async function resolveRemoteToken(): Promise<string | undefined> {
     // Out of the address bar and its history before anything else. One that
     // never reached the computer is kept in memory for another try.
     history.replaceState(null, "", window.location.pathname);
-    const token = await exchange(pairing);
+    const token = await exchangePairing(pairing);
     if (token) {
       try {
         sessionStorage.setItem(TOKEN_KEY, token);
@@ -98,8 +106,24 @@ export async function resolveRemoteToken(): Promise<string | undefined> {
   }
 }
 
+/** Why a session is over for good, rather than between two connections. */
+export type RemoteEnding = "revoked" | "protocol";
+
+export interface RemoteBridgeOptions {
+  share?: boolean;
+  /** The computer to connect to. Without it, the one that served this page. */
+  origin?: string;
+  /** The protocol revision this page understands. A page the computer serves itself always matches. */
+  protocol?: number;
+  /** Ends the connection, and everything waiting on it. */
+  signal?: AbortSignal;
+}
+
+/** What the hosted page reads beside the ordinary bridge. */
+export interface RemoteBridgeState { remoteEnding: RemoteEnding | undefined; remoteVersion: string | undefined }
+
 /** A CapsuleApi backed by the paired socket. */
-export function createRemoteBridge(token: string, options: { share?: boolean } = {}): CapsuleApi {
+export function createRemoteBridge(token: string, options: RemoteBridgeOptions = {}): CapsuleApi & RemoteBridgeState {
   const listeners = new Map<string, Set<(payload: unknown) => void>>();
   const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
   let nextId = 1;
@@ -108,6 +132,8 @@ export function createRemoteBridge(token: string, options: { share?: boolean } =
   let ready = false;
   let control = false;
   let authError: string | undefined;
+  let ending: RemoteEnding | undefined;
+  let version: string | undefined;
   let failures = 0;
   let handshake: ReturnType<typeof setTimeout> | undefined;
   let redial: ReturnType<typeof setTimeout> | undefined;
@@ -127,7 +153,8 @@ export function createRemoteBridge(token: string, options: { share?: boolean } =
     for (const waiting of pending.values()) { clearTimeout(waiting.timer); waiting.reject(new Error(message)); }
     pending.clear();
     for (const listener of listeners.get("connection") ?? []) listener({ state: "disconnected" });
-    if (retry) redial = setTimeout(connect, Math.min(30_000, 1_500 * 2 ** Math.min(failures++, 5)));
+    // A listener may have ended it for good just now.
+    if (retry && !options.signal?.aborted) redial = setTimeout(connect, Math.min(30_000, 1_500 * 2 ** Math.min(failures++, 5)));
   }
 
   function sendFrame(connection: WebSocket, message: string) {
@@ -141,7 +168,8 @@ export function createRemoteBridge(token: string, options: { share?: boolean } =
   function connect(): void {
     clearTimeout(redial);
     redial = undefined;
-    const url = `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}/rpc`;
+    const base = options.origin ?? `${window.location.protocol}//${window.location.host}`;
+    const url = `${base.replace(/^http/u, "ws")}/rpc`;
     const connection = new WebSocket(url);
     socket = connection;
     ready = false;
@@ -165,6 +193,8 @@ export function createRemoteBridge(token: string, options: { share?: boolean } =
         event?: string;
         payload?: unknown;
         scopes?: string[];
+        protocol?: number;
+        version?: string;
       };
       try {
         const parsed: unknown = JSON.parse(String(event.data));
@@ -176,6 +206,14 @@ export function createRemoteBridge(token: string, options: { share?: boolean } =
         return;
       }
       if (frame.type === "ready") {
+        version = typeof frame.version === "string" ? frame.version.slice(0, 40) : undefined;
+        if (options.protocol !== undefined && frame.protocol !== options.protocol) {
+          ending = "protocol";
+          authError = "This page and the Capsule on that computer are different versions.";
+          disconnect(connection, authError, false);
+          connection.close();
+          return;
+        }
         clearTimeout(handshake); failures = 0;
         control = Array.isArray(frame.scopes) && frame.scopes.includes("control");
         ready = true;
@@ -208,6 +246,7 @@ export function createRemoteBridge(token: string, options: { share?: boolean } =
         authError = "This share link expired or was revoked. Ask whoever shared it for a new link.";
         disconnect(connection, authError, false);
       } else if (event.code === 4401) {
+        ending = "revoked";
         authError = "This pairing expired or was revoked. Create a new pairing link on the Capsule host.";
         try { sessionStorage.removeItem(TOKEN_KEY); } catch { /* No storage in restricted browsers. */ }
         disconnect(connection, authError, false);
@@ -215,6 +254,14 @@ export function createRemoteBridge(token: string, options: { share?: boolean } =
     });
   }
   connect();
+  options.signal?.addEventListener("abort", () => {
+    authError ??= "Disconnected.";
+    clearTimeout(redial);
+    const connection = socket;
+    if (!connection) return;
+    disconnect(connection, authError, false);
+    connection.close();
+  }, { once: true });
 
   /*
    * A phone or laptop that slept keeps a socket which looks open and is not,
@@ -273,6 +320,8 @@ export function createRemoteBridge(token: string, options: { share?: boolean } =
       isDesktop: false,
       get remoteMode() { return !ready ? "connecting" : options.share ? "share" : control ? "control" : "read"; },
       get remoteError() { return authError; },
+      get remoteEnding() { return ending; },
+      get remoteVersion() { return version; },
       remoteShare: Boolean(options.share),
       getPathForFile: () => { throw new Error("File attachments are available in the desktop app, not the browser workspace."); },
       on: (channel: string, handler: (payload: unknown) => void) => {
@@ -290,5 +339,5 @@ export function createRemoteBridge(token: string, options: { share?: boolean } =
       },
     },
   );
-  return bridge as unknown as CapsuleApi;
+  return bridge as unknown as CapsuleApi & RemoteBridgeState;
 }

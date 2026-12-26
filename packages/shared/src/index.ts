@@ -58,6 +58,7 @@ export * from "./follow-ups.js";
 export * from "./board.js";
 export * from "./plan-mode.js";
 export * from "./share.js";
+export * from "./web-app.js";
 export * from "./thread-markdown.js";
 export * from "./best-of-n.js";
 export * from "./thread-origin.js";

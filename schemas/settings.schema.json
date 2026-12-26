@@ -81,6 +81,16 @@
       ],
       "description": "Who may read this Capsule from another device. User settings only."
     },
+    "remoteHostedApp": {
+      "type": "boolean",
+      "description": "Let the web app at cpcl.dev reach this computer. Its code then comes from cpcl.dev. User settings only."
+    },
+    "remotePublicUrl": {
+      "type": "string",
+      "format": "uri",
+      "maxLength": 300,
+      "description": "HTTPS address of a proxy on this computer, without a path. Needs remoteAccess set to loopback. User settings only."
+    },
     "analyticsEnabled": {
       "type": "boolean",
       "description": "Send anonymous usage reports. User settings only."

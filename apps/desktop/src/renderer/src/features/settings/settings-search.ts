@@ -73,6 +73,8 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
   { title: "Tags", section: "general", keywords: ["label", "rename tag", "delete tag", "group by tag"] },
   { title: "Share usage reports", section: "general", key: "analyticsEnabled", keywords: ["analytics", "privacy", "telemetry", "consent"] },
   { title: "Remote access", section: "devices", key: "remoteAccess", keywords: ["browser access", "remote", "pairing", "web", "control", "phone", "qr", "network"] },
+  { title: "Allow the web app at cpcl.dev", section: "devices", key: "remoteHostedApp", keywords: ["web app", "hosted", "browser", "cpcl"] },
+  { title: "HTTPS address", section: "devices", key: "remotePublicUrl", keywords: ["proxy", "tunnel", "public url"] },
   { title: "Paired devices", section: "devices", keywords: ["revoke", "sign out", "authorized", "clients", "phone", "browser"] },
   { title: "Menu bar", section: "general", key: "showMenuBarExtra", keywords: ["tray", "status bar", "extra"] },
   { title: "Voice", section: "general", keywords: ["dictation", "dictate", "microphone", "speech", "speech recognition", "talk", "language"] },
