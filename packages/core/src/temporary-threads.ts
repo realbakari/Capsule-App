@@ -29,16 +29,13 @@ interface Ids {
 
 type Router = (ids: Ids, args: unknown[]) => Target;
 
-const bySession = (pick: (args: unknown[]) => string | undefined, otherwise: Target = "persistent"): Router =>
+const byId = (kind: "sessions" | "runs") => (pick: (args: unknown[]) => string | undefined, otherwise: Target = "persistent"): Router =>
   (ids, args) => {
     const id = pick(args);
-    return id === undefined ? otherwise : ids.sessions.has(id) ? "memory" : "persistent";
+    return id === undefined ? otherwise : ids[kind].has(id) ? "memory" : "persistent";
   };
-const byRun = (pick: (args: unknown[]) => string | undefined, otherwise: Target = "persistent"): Router =>
-  (ids, args) => {
-    const id = pick(args);
-    return id === undefined ? otherwise : ids.runs.has(id) ? "memory" : "persistent";
-  };
+const bySession = byId("sessions");
+const byRun = byId("runs");
 const first = (args: unknown[]) => args[0] as string | undefined;
 const field = (name: string) => (args: unknown[]) => (args[0] as Record<string, string | undefined> | undefined)?.[name];
 const merge: Router = () => "merge";
@@ -210,7 +207,7 @@ export class TemporaryThreads {
     if (method === "insertMessage") this.ids.messages.add((args[0] as { id: string }).id);
     const result = invoke(this.memory);
     if (method === "deleteSession") this.ids.sessions.delete(args[0] as string);
-    return method === "getSession" || method === "listSessions" ? markTemporary(result) : result;
+    return method === "getSession" ? markTemporary(result) : result;
   }
 
   /** The in-memory store needs the thread's workspace and project rows for its foreign keys. */

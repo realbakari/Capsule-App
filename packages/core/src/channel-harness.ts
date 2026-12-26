@@ -1,7 +1,7 @@
 import { createId, isHarnessId, type ChannelHarnessInput, type ChannelHarnessJob, type CreateSessionInput, type AgentMessage, type Session, type Run } from "@capsule/shared";
 import type { SharedRelayClient } from "@capsule/buzz";
 
-interface Workspace {
+export interface Workspace {
   createSession(input: CreateSessionInput): Promise<Session>;
   sendMessage(input: AgentMessage): Promise<{ run: Run }>;
   listRuns(sessionId?: string): Run[];
@@ -9,8 +9,8 @@ interface Workspace {
 }
 interface OwnedJob { job: ChannelHarnessJob; revision: number; replyTo: string }
 const ACTIVE = new Set(["starting", "queued", "running", "waiting", "approval_required"]);
-const ID = /^[a-zA-Z0-9_-]{1,160}$/;
-const MESSAGE_ID = /^[a-f0-9]{64}$/i;
+export const ID = /^[a-zA-Z0-9_-]{1,160}$/;
+export const MESSAGE_ID = /^[a-f0-9]{64}$/i;
 
 function parse(value: ChannelHarnessInput): ChannelHarnessInput {
   if (!value || typeof value !== "object" || typeof value.channelId !== "string" || !ID.test(value.channelId)

@@ -3,7 +3,6 @@ import {
   addFolderToProject,
   conversationFolderRoots,
   folderBasename,
-  isAttachedFolder,
   makePrimaryFolder,
   projectFolderList,
   removeFolderFromProject,
@@ -59,11 +58,8 @@ describe("project folders", () => {
     });
   });
 
-  it("recognizes attached folders and names them", () => {
-    const project = { workingDirectory: "/Users/me/Open Source/Capsule" };
-    expect(isAttachedFolder(project, "/Users/me/Open Source/Capsule/")).toBe(true);
-    expect(isAttachedFolder(project, "/tmp")).toBe(false);
-    expect(folderBasename(project.workingDirectory)).toBe("Capsule");
+  it("names a folder", () => {
+    expect(folderBasename("/Users/me/Open Source/Capsule")).toBe("Capsule");
   });
 });
 

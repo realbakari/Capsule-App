@@ -1,9 +1,8 @@
-import { gitWaiting, inRepository, FOLDER_WRITE_TIMEOUT, WITHOUT_HOOKS, PATHS_FROM_INPUT } from "./git-process.js";
+import { git, gitWaiting, inRepository, repositoryRoot, FOLDER_WRITE_TIMEOUT, WITHOUT_HOOKS, PATHS_FROM_INPUT } from "./git-process.js";
 import fs from "node:fs";
 import { lstat, unlink, realpath, readdir } from "node:fs/promises";
 import path from "node:path";
 import type { GitChange, GitCommitScope, GitStatus } from "@capsule/shared";
-import { git, repositoryRoot } from "./git-process.js";
 import { hookFailure, readClientHooks, readTracking } from "./git-sync.js";
 import { operationName, readGitOperation } from "./git-operation.js";
 import { parsePorcelain, parseNumstat } from "./git-output.js";

@@ -1,9 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach } from "vitest";
 import type { CloneProgress } from "@capsule/shared";
 import { cloneRepository, cloneRepositoryArgs, otherGitHubAddress, readCloneProgress, repositoryNameFromUrl } from "./clone.js";
 

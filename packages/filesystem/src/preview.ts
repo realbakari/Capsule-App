@@ -26,18 +26,13 @@ function decodeUtf8(bytes: Buffer): string | undefined {
   catch { return undefined; }
 }
 
-function looksLikeSvg(bytes: Buffer): boolean {
-  const head = bytes.subarray(0, Math.min(bytes.length, 256)).toString("utf8").trimStart();
-  return head.startsWith("<svg") || head.startsWith("<?xml");
-}
-
 export function previewFromBytes(path: string, bytes: Buffer): FilePreview {
   const named = previewKindFromFilename(path);
   const imageMime = imageMimeFromFilename(path);
   const language = languageFromFilename(path);
   const size = bytes.length;
 
-  if (named === "image" || (imageMime && looksLikeSvg(bytes))) {
+  if (imageMime) {
     if (size > IMAGE_LIMIT) {
       return {
         path,
@@ -48,12 +43,11 @@ export function previewFromBytes(path: string, bytes: Buffer): FilePreview {
         detail: "Image is too large to preview in Capsule.",
       };
     }
-    const mime = imageMime ?? "application/octet-stream";
     return {
       path,
       kind: "image",
-      mime,
-      dataUrl: `data:${mime};base64,${bytes.toString("base64")}`,
+      mime: imageMime,
+      dataUrl: `data:${imageMime};base64,${bytes.toString("base64")}`,
       truncated: false,
       size,
     };

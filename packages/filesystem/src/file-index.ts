@@ -8,12 +8,6 @@ const execute = promisify(execFile);
 /*
  * What files a project has, remembered.
  *
- * The picker used to answer every keystroke with a fresh recursive walk of the
- * project: no memory between queries, a depth limit that quietly hid anything
- * further down, a hardcoded list of directories to skip that knows nothing
- * about the project's own .gitignore, and results in whatever order the walk
- * happened to reach them.
- *
  * A repository already keeps this list, and keeps it correctly: `git ls-files`
  * reports what is tracked plus what is untracked and not ignored, which is
  * exactly the set someone means by "the files in this project". It answers for
@@ -118,10 +112,8 @@ async function walkFiles(root: string, limit = 20_000): Promise<string[]> {
 /**
  * How well a path answers a query, or nothing when it does not.
  *
- * Walk order is not an answer: searching "index" in a large project returned
- * whichever eighty files the walk reached first. The name matters more than
- * the folders above it, and a name that starts with what was typed matters
- * more than one that merely contains it.
+ * The name matters more than the folders above it, and a name that starts with
+ * what was typed matters more than one that merely contains it.
  */
 export function scorePath(relative: string, needle: string): number | undefined {
   if (!needle) return 0;

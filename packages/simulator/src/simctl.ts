@@ -58,15 +58,15 @@ function stateOf(value: unknown): Simulator["state"] {
 
 const STATE_ORDER: Record<Simulator["state"], number> = { Booted: 0, Booting: 1, "Shutting Down": 2, Shutdown: 3, Unknown: 4 };
 
+/** A device before the desktop attaches its touch-bridge state. */
+export type SimctlDevice = Omit<Simulator, "touch" | "recording">;
+
 /**
  * Parse `simctl list devices available -j`. Unavailable devices (a runtime
  * that is no longer installed) are already excluded by the flag; a row with
  * no UDID is skipped rather than shown as an unusable card. Booted devices
  * come first, then by last boot, so the one being worked on is at the top.
  */
-/** A device before the desktop attaches its touch-bridge state. */
-export type SimctlDevice = Omit<Simulator, "touch" | "recording">;
-
 export function parseDeviceList(json: string): SimctlDevice[] {
   let parsed: unknown;
   try {
@@ -279,20 +279,12 @@ export async function support(platform: NodeJS.Platform = process.platform): Pro
 
 // MARK: Device settings. Each is one `simctl` call; nothing here is private API.
 
-export type ContentSize = "extra-small" | "small" | "medium" | "large" | "extra-large" | "extra-extra-large" | "extra-extra-extra-large" | "accessibility-medium" | "accessibility-large" | "accessibility-extra-large" | "accessibility-extra-extra-large" | "accessibility-extra-extra-extra-large";
-
-export const CONTENT_SIZES: ContentSize[] = [
-  "extra-small", "small", "medium", "large", "extra-large", "extra-extra-large", "extra-extra-extra-large",
-  "accessibility-medium", "accessibility-large", "accessibility-extra-large", "accessibility-extra-extra-large", "accessibility-extra-extra-extra-large",
-];
-
 export async function contentSize(udid: string): Promise<string> {
   const { stdout } = await simctl(["ui", assertUdid(udid), "content_size"]);
   return stdout.trim();
 }
 
-export async function setContentSize(udid: string, size: "increment" | "decrement" | ContentSize): Promise<void> {
-  if (size !== "increment" && size !== "decrement" && !CONTENT_SIZES.includes(size)) throw new Error("Unknown text size.");
+export async function setContentSize(udid: string, size: "increment" | "decrement"): Promise<void> {
   await simctl(["ui", assertUdid(udid), "content_size", size]);
 }
 
@@ -307,7 +299,7 @@ export async function setIncreaseContrast(udid: string, enabled: boolean): Promi
 }
 
 /** The App Store screenshot look: 9:41, full signal, full battery. */
-export const CLEAN_STATUS_BAR = ["--time", "9:41", "--dataNetwork", "wifi", "--wifiMode", "active", "--wifiBars", "3", "--cellularMode", "active", "--cellularBars", "4", "--batteryState", "charged", "--batteryLevel", "100"];
+const CLEAN_STATUS_BAR = ["--time", "9:41", "--dataNetwork", "wifi", "--wifiMode", "active", "--wifiBars", "3", "--cellularMode", "active", "--cellularBars", "4", "--batteryState", "charged", "--batteryLevel", "100"];
 
 export async function setStatusBar(udid: string, mode: "clean" | "clear"): Promise<void> {
   const id = assertUdid(udid);

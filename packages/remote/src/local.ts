@@ -19,7 +19,6 @@ export interface LocalAccessOptions {
   /** Runs one call that has already been allowed. */
   invoke: (channel: string, args: unknown[]) => Promise<unknown>;
   subscribe: (send: (event: string, payload: unknown) => void) => () => void;
-  onChange?: () => void;
 }
 
 export interface LocalAccessHandle { connections: () => number; stop: () => Promise<void> }
@@ -100,10 +99,8 @@ function attach(socket: Socket, options: LocalAccessOptions, sockets: Set<Socket
     clearTimeout(greeting);
     unsubscribe?.();
     sockets.delete(socket);
-    options.onChange?.();
   });
   sockets.add(socket);
-  options.onChange?.();
 }
 
 /** A crash leaves the file behind. One that still answers belongs to a running Capsule and is left alone. */

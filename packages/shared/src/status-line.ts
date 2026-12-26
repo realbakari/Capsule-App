@@ -1,5 +1,6 @@
 import type { AnsiLine } from "./ansi.js";
 import type { StatusLineItem } from "./config.js";
+import { record } from "./values.js";
 
 /**
  * What the status line knows about a thread. The window already holds every
@@ -140,8 +141,6 @@ export function statusLineStdin(where: { threadId?: string; projectDir?: string;
   };
 }
 
-const record = (value: unknown): Record<string, unknown> =>
-  value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const text = (value: unknown, max = 120): string | undefined =>
   typeof value === "string" && value.trim() ? value.trim().slice(0, max) : undefined;
 const count = (value: unknown): number | undefined =>

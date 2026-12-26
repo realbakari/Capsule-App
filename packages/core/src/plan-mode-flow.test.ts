@@ -1,22 +1,12 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { ACT_ON_PLAN_PROMPT, tasksFromRunEvents } from "@capsule/shared";
 import { CapsuleEngine } from "./engine.js";
 
-async function waitForRun(engine: CapsuleEngine, runId: string): Promise<void> {
-  await new Promise<void>((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error("Run did not complete")), 10_000);
-    const check = () => {
-      const run = engine.getRun(runId);
-      if (run && ["completed", "failed", "cancelled"].includes(run.status)) {
-        clearTimeout(timeout); engine.events.off("run", check); resolve();
-      }
-    };
-    engine.events.on("run", check); check();
-  });
-}
+const waitForRun = (engine: CapsuleEngine, runId: string) =>
+  vi.waitFor(() => expect(["completed", "failed", "cancelled"]).toContain(engine.getRun(runId)?.status), { timeout: 10_000 });
 
 async function open(dir: string) {
   const engine = new CapsuleEngine({ databasePath: path.join(dir, "capsule.sqlite"), userDataDir: dir, autoConnect: false });

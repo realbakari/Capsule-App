@@ -77,7 +77,6 @@ export interface PlanInput {
   npmLatest: Record<string, string | undefined>;
   host: HostFacts;
   sources?: Partial<Record<HarnessId, AgentPackageSource>>;
-  presets?: HarnessPreset[];
 }
 
 export const NEEDS_NODE = "Needs Node.js. Install it from nodejs.org, then check again.";
@@ -217,13 +216,12 @@ function registryOutcome(agent: Record<string, unknown>, plan: PlanBase, source:
 
 export function planAgentStore(input: PlanInput): AgentPlan[] {
   const sources = input.sources ?? AGENT_PACKAGE_SOURCES;
-  const presets = input.presets ?? PRESET_HARNESSES;
   const registry = input.registry === undefined ? undefined : indexRegistry(input.registry);
   const owners = new Map<string, HarnessId>();
   const plans: AgentPlan[] = [];
 
   for (const [harnessId, source] of Object.entries(sources) as [HarnessId, AgentPackageSource][]) {
-    const preset = presets.find((item) => item.id === harnessId);
+    const preset = PRESET_HARNESSES.find((item) => item.id === harnessId);
     const command = preset && launchCommand(preset);
     if (!preset || !command) continue;
     if (!owners.has(command)) owners.set(command, harnessId);

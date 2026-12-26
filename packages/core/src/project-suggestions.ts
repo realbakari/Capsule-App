@@ -3,7 +3,7 @@ import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import type { ImportAgentId, SuggestedProject } from "@capsule/shared";
-import { HISTORY_SOURCES } from "./history-parsers.js";
+import { filesIn, HISTORY_SOURCES } from "./history-parsers.js";
 
 /*
  * Folders worth offering as projects on first run, read from the session
@@ -24,12 +24,6 @@ export const SUGGESTION_MIN_SESSIONS = 3;
 const MAX_SUGGESTIONS = 8;
 const MAX_FILES = 600;
 const HEADER_LINES = 40;
-
-async function filesIn(dir: string): Promise<string[]> {
-  return (await readdir(dir, { withFileTypes: true }).catch(() => []))
-    .filter((entry) => entry.isFile() && entry.name.endsWith(".jsonl"))
-    .map((entry) => path.join(dir, entry.name));
-}
 
 async function mtime(file: string): Promise<number> {
   return (await stat(file).catch(() => undefined))?.mtimeMs ?? 0;
@@ -126,7 +120,6 @@ export function suggestProjects(sightings: SessionSighting[], input: {
   exists: (folder: string) => boolean;
   /** A folder with its own repository is a project even when its name hides it, such as a dotfiles folder. */
   isRepository: (folder: string) => boolean;
-  minSessions?: number;
 }): SuggestedProject[] {
   const inside = (folder: string, parent: string) => folder === parent || folder.startsWith(parent.endsWith(path.sep) ? parent : parent + path.sep);
   const known = input.known.map((folder) => path.resolve(folder));
@@ -148,7 +141,7 @@ export function suggestProjects(sightings: SessionSighting[], input: {
     groups.set(root, group);
   }
   return [...groups]
-    .filter(([root, group]) => group.sessions >= (input.minSessions ?? SUGGESTION_MIN_SESSIONS) && input.exists(root))
+    .filter(([root, group]) => group.sessions >= SUGGESTION_MIN_SESSIONS && input.exists(root))
     .sort(([, a], [, b]) => b.sessions - a.sessions || b.at - a.at)
     .slice(0, MAX_SUGGESTIONS)
     .map(([root, group]) => ({

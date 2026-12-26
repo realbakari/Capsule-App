@@ -38,7 +38,7 @@ describe("which column a card sits in", () => {
   it("queues a draft behind a card that is not done yet, even one whose agent finished", () => {
     const a = card("a");
     const b = card("b", { pendingStart: draft(["a"]) });
-    const ctx = context([a, b], { a: { status: "completed", hasResult: true } });
+    const ctx = context([a, b], { a: { status: "completed" } });
     expect(boardCardState(b, ctx)).toEqual({ column: "queued", waitingOn: ["a"] });
     expect(boardCardState(a, ctx)).toEqual({ column: "review" });
   });
@@ -69,7 +69,6 @@ describe("which column a card sits in", () => {
     const crashed = { a: { status: "failed" as const, hasResult: true, error: "The agent stopped." } };
     expect(boardCardState(a, context([a], crashed))).toEqual({ column: "needs-you", reason: "failed" });
     expect(dependencyState("a", context([a], crashed))).toEqual({ id: "a", title: "A", status: "failed" });
-    expect(boardCardState(a, context([a], { a: { status: "failed", hasResult: true, error: "Verification failed" } }))).toEqual({ column: "review" });
     expect(boardCardState(a, context([a], { a: { status: "failed", error: "Verification failed" } }))).toEqual({ column: "review" });
     expect(boardCardState(a, context([a], { a: { status: "failed", error: "spawn ENOENT" } }))).toEqual({ column: "needs-you", reason: "failed" });
   });
@@ -99,7 +98,7 @@ describe("when a chained card starts on its own", () => {
   it("starts once every prerequisite is marked done, and not before", () => {
     const a = card("a");
     const b = card("b", { pendingStart: draft(["a"]) });
-    expect(readyToAutoStart(b, context([a, b], { a: { status: "completed", hasResult: true } }))).toBe(false);
+    expect(readyToAutoStart(b, context([a, b], { a: { status: "completed" } }))).toBe(false);
     const doneA = { ...a, doneAt: "2026-11-02T00:00:00Z" };
     expect(readyToAutoStart(b, context([doneA, b]))).toBe(true);
   });

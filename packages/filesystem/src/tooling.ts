@@ -44,10 +44,10 @@ export function parseGhAccount(output: string): string | undefined {
   return match?.[1];
 }
 
-function probe(command: string, args: string[], timeout = 2_000): Promise<{ ok: boolean; text: string }> {
+function probe(command: string, args: string[]): Promise<{ ok: boolean; text: string }> {
   return new Promise((resolve) => {
     try {
-      execFile(command, args, { encoding: "utf8", timeout }, (error, stdout, stderr) => {
+      execFile(command, args, { encoding: "utf8", timeout: 2_000 }, (error, stdout, stderr) => {
         // gh writes auth status to stderr, git writes its version to stdout.
         resolve({ ok: !error, text: `${stdout ?? ""}\n${stderr ?? ""}` });
       });

@@ -15,7 +15,6 @@ export type { FileEntry };
 export { changeGitOperation, operationName } from "./git-operation.js";
 export { cancelGit, cancellableGit, inRepository, pastCancelling, repositoryRoot } from "./git-process.js";
 export {
-  clearFetchState,
   commitsSince,
   readRemoteBranches,
   pullRequestTemplate,
@@ -223,4 +222,4 @@ export {
   type RankedFile,
 } from "./file-index.js";
 export { writeFileAtomic } from "./atomic-write.js";
-export { avatarsFor, clearAvatarCache } from "./avatars.js";
+export { avatarsFor } from "./avatars.js";

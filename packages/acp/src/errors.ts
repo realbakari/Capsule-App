@@ -21,7 +21,6 @@ const BOILERPLATE = [
   /^try\b.*--help/i,
   /^run .*--help/i,
   /^\s*-{1,2}[\w-]/,
-  /^\s*$/,
 ];
 
 /** Prefixes a CLI puts in front of the message, which the reader does not need. */
@@ -49,13 +48,7 @@ export function readCliError(stderr: string): string | undefined {
   return cleaned || chosen;
 }
 
-/*
- * What to do about it, for the failures worth naming.
- *
- * Direct mode had none of this: the CLI's own words went straight to the
- * thread, so "Authentication required" arrived with no hint that it meant
- * signing in, and no clue which of several agents was asking.
- */
+/* What to do about it, for the failures worth naming. */
 const GUIDANCE: Array<{ match: RegExp; advise: (name: string) => string }> = [
   {
     match: /authentication required|not (?:logged|signed) in|please run \/?login|unauthor/i,
@@ -88,13 +81,8 @@ const GUIDANCE: Array<{ match: RegExp; advise: (name: string) => string }> = [
  */
 export function explainDirectFailure(message: string, name: string): string {
   const text = message.trim();
-  if (!text) return `${name} stopped without saying why.`;
   const entry = GUIDANCE.find((item) => item.match.test(text));
-  if (!entry) return text;
-  const advice = entry.advise(name);
-  // Not repeated: when the CLI's line says no more than the advice does, the
-  // advice alone is the clearer of the two.
-  return text.toLowerCase() === advice.toLowerCase() ? advice : `${text} — ${advice}`;
+  return entry ? `${text} — ${entry.advise(name)}` : text;
 }
 
 /** The JSON-RPC error code ACP agents answer with when they need the user signed in. */

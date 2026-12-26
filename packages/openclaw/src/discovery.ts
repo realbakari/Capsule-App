@@ -41,7 +41,6 @@ function openClawConfigPath(): string {
 function readOpenClawConfig(): {
   gateway?: {
     port?: number;
-    bind?: string;
     remote?: { url?: string };
     auth?: { token?: string };
   };
@@ -49,14 +48,7 @@ function readOpenClawConfig(): {
   const configPath = openClawConfigPath();
   if (!fs.existsSync(configPath)) return undefined;
   try {
-    return JSON.parse(fs.readFileSync(configPath, "utf8")) as {
-      gateway?: {
-        port?: number;
-        bind?: string;
-        remote?: { url?: string };
-        auth?: { token?: string };
-      };
-    };
+    return JSON.parse(fs.readFileSync(configPath, "utf8"));
   } catch {
     return undefined;
   }

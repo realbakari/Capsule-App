@@ -125,8 +125,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     reply(id, { cleared: Boolean(goal) }); if (goal) send({ method: "thread/goal/cleared", params: { threadId } }); goal = undefined;
   } else if (method === "thread/goal/set") {
     if (params.origin !== "user") throw new Error("A goal the user set must say so");
-    const working = goal?.working;
-    goal = { ...goal, ...(params.objective ? { objective: params.objective } : {}), status: params.status, working };
+    goal = { ...goal, ...(params.objective ? { objective: params.objective } : {}), status: params.status };
     reply(id, { goal: goalReply() }); goalChanged();
     if (goal.status === "active" && steps === 1 && scenario !== "goal-idle" && scenario !== "goal-wait") setTimeout(step, 20);
   } else if (method === "turn/start") {

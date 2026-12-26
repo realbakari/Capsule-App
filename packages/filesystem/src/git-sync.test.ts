@@ -201,7 +201,6 @@ describe("pull and fetch", () => {
     expect((await readGitStatus(work)).behind).toBe(1);
     expect(existsSync(path.join(work, ".git", "FETCH_HEAD"))).toBe(false);
     expect(await fetchRemote(work, { now: 2_000 })).toBe(false);
-    expect(await fetchRemote(work, { now: 2_000, force: true })).toBe(true);
   });
 
   it("is quiet when the remote cannot be reached", async () => {

@@ -197,17 +197,6 @@ describe("pairing a device", () => {
     expect(called).toEqual(["listSessions"]);
   });
 
-  it("stops answering a revoked device", async () => {
-    const url = handle.pair(["read"]);
-    const session = await pair(url.slice(url.indexOf("#pair=") + 6));
-    const paired = handle.sessions().at(-1);
-    expect(paired).toBeTruthy();
-    handle.revoke(paired!.id);
-    expect(await rpc(session.token!, [{ id: 1, channel: "listSessions", args: [] }])).toEqual([
-      { closed: 4401 },
-    ]);
-  });
-
   it.each(["revoke", "expire"])("disconnects an already connected device on %s", async (action) => {
     const session = await pair(handle.pair(["read"]).split("#pair=")[1]!);
     const paired = handle.sessions().at(-1)!;

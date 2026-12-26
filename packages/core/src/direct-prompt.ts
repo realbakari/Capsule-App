@@ -19,7 +19,6 @@ async function readNamed(attachment: MessageAttachment, limit: number): Promise<
  * data. A picture over what is left is sent smaller; its file stays as it was.
  */
 export async function prepareDirectPrompt(text: string, attachments: readonly MessageAttachment[], capabilities?: AgentCapabilityReport, shrink?: ShrinkPicture): Promise<AgentPromptBlock[]> {
-  if (attachments.length > 8) throw new Error("A message can carry up to 8 files.");
   const blocks: AgentPromptBlock[] = Array.from({ length: attachments.length });
   const pictures: Array<{ attachment: MessageAttachment; index: number; size: number }> = [];
   let retained = Buffer.byteLength(text);

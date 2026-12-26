@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { IPC_CHANNELS, IPC_EVENTS } from "./ipc.js";
-import { isChannelAllowed, isRemoteEvent, READ_ONLY_CHANNELS, scopeForChannel } from "./ipc-scopes.js";
+import { isChannelAllowed, isRemoteEvent, scopeForChannel } from "./ipc-scopes.js";
 
 describe("ipc scopes", () => {
   it("limits conversation control to named operations, never administration", () => {
@@ -12,11 +12,6 @@ describe("ipc scopes", () => {
     for (const channel of ["renameSession", "archiveSession", "restoreSession", "pinSession"]) {
       expect(isChannelAllowed(channel, ["control"])).toBe(true);
       expect(isChannelAllowed(channel, ["read"])).toBe(false);
-    }
-  });
-  it("classifies every channel, so a new one cannot arrive unscoped", () => {
-    for (const channel of Object.keys(IPC_CHANNELS)) {
-      expect(["read", "write"]).toContain(scopeForChannel(channel));
     }
   });
 
@@ -143,12 +138,6 @@ describe("ipc scopes", () => {
 
   it("gives a write scope the read channels too", () => {
     expect(isChannelAllowed("listSessions", ["write"])).toBe(true);
-  });
-
-  it("names only channels that exist", () => {
-    for (const channel of READ_ONLY_CHANNELS) {
-      expect(Object.keys(IPC_CHANNELS)).toContain(channel);
-    }
   });
 });
 

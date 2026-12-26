@@ -182,8 +182,7 @@ export interface AcpConfigChoice {
  *
  * acpx reports these in its status — the models a backend will run, its
  * reasoning effort levels, its permission modes — each with the values it
- * takes and the one it is on. Capsule used to let you set a model by typing
- * one, with no way to see what the agent would actually accept.
+ * takes and the one it is on.
  */
 export interface AcpConfigOption {
   id: string;

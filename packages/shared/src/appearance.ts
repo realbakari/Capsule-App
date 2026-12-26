@@ -148,7 +148,7 @@ export const CODE_FONT_STACKS: Record<AppearanceCodeFont, string> = {
 export function appearanceCssVars(palette: Partial<AppearancePalette> | undefined): Record<string, string> {
   const safePalette = normalizeAppearancePalette(palette, DEFAULT_DARK_PALETTE);
   const dark = isDarkColor(safePalette.background);
-  const contrast = clampContrast(safePalette.contrast) / 100;
+  const contrast = safePalette.contrast / 100;
   const toward = dark ? "#000000" : "#D6D2C8";
   /* A raised surface is lighter than its canvas. A canvas that is already white leaves only darker. */
   const paper = !dark && relativeLuminance(safePalette.background) < 0.95;
@@ -196,7 +196,7 @@ export function appearanceCssVars(palette: Partial<AppearancePalette> | undefine
     "--sidebar-fill": safePalette.translucentSidebar
       ? `color-mix(in srgb, ${sidebar} ${glassOpacity}, transparent)`
       : sidebar,
-    "--font": UI_FONT_STACKS[safePalette.uiFont] ?? UI_FONT_STACKS.system,
-    "--mono": CODE_FONT_STACKS[safePalette.codeFont] ?? CODE_FONT_STACKS["sf-mono"],
+    "--font": UI_FONT_STACKS[safePalette.uiFont],
+    "--mono": CODE_FONT_STACKS[safePalette.codeFont],
   };
 }

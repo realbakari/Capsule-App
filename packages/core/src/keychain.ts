@@ -1,6 +1,5 @@
 import fs from "node:fs";
 import { writeFileAtomic } from "@capsule/filesystem";
-import os from "node:os";
 import path from "node:path";
 
 export interface KeychainAdapter {
@@ -28,16 +27,11 @@ const ENCRYPTED_PREFIX = "enc:v1:";
 /*
  * Secrets on disk, encrypted where the host can encrypt them.
  *
- * This file holds the Gateway operator token and the skills.sh token, and the
- * settings screen has always described it as the Keychain. It was a plaintext
- * JSON file — mode 0600, but readable by anything running as the user and
- * carried along in any backup of Application Support. Now the value is
- * encrypted with a Keychain-held key when one is available, and a value
- * written before this change is read once as plaintext and re-encrypted on the
- * next write rather than being lost.
+ * An unprefixed value is an old plaintext one: it is read as it is, and
+ * encrypted on the next write rather than being lost.
  */
-function fileStore(dir: string, encryptor?: SecretEncryptor): KeychainAdapter {
-  const file = path.join(dir, "secrets.json");
+export function createKeychainAdapter(userDataDir: string, encryptor?: SecretEncryptor): KeychainAdapter {
+  const file = path.join(userDataDir, "secrets", "secrets.json");
   const usable = () => {
     try {
       return Boolean(encryptor?.isAvailable());
@@ -88,14 +82,6 @@ function fileStore(dir: string, encryptor?: SecretEncryptor): KeychainAdapter {
       write(data);
     },
   };
-}
-
-export function createKeychainAdapter(
-  userDataDir?: string,
-  encryptor?: SecretEncryptor,
-): KeychainAdapter {
-  const fallbackDir = path.join(userDataDir ?? path.join(os.homedir(), ".capsule"), "secrets");
-  return fileStore(fallbackDir, encryptor);
 }
 
 export const CAPSULE_KEYCHAIN_SERVICE = "ai.capsule.desktop";

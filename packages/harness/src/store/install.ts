@@ -174,7 +174,6 @@ const STEPS: Record<AgentInstallPhase, (state: InstallState) => Promise<void>> =
     const { plan } = state.request;
     const recipe = plan.recipe as Extract<InstallRecipe, { kind: "binary" }>;
     if (recipe.sha256 && recipe.sha256 !== state.digest) {
-      await rm(state.downloadFile, { force: true });
       throw new StoreError(`The ${plan.name} download didn't match its published checksum, so Capsule didn't install it.`);
     }
   },

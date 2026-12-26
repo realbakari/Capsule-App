@@ -1,6 +1,7 @@
 import { contrastRatio, rgbToHex } from "./appearance.js";
 import { backdropHasImage, parseBackdrop, stripBackdropImages, type ThemeBackdrop } from "./backdrop.js";
 import { BUILTIN_TOKENS, THEME_TOKENS, type ThemeToken } from "./theme-tokens.js";
+import { isRecord } from "./values.js";
 
 export type ThemeAppearance = "light" | "dark";
 
@@ -157,10 +158,6 @@ export function themeColorOver(value: string, background: string): string | unde
   return rgbToHex(mix(top.r, under.r), mix(top.g, under.g), mix(top.b, under.b));
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 const THEME_KEYS = new Set(["$schema", "name", "appearance", "tokens", "syntax", "backdrop"]);
 
 export function parseTheme(json: unknown, id: string): { theme?: Theme; problems: ThemeProblem[] } {
@@ -277,8 +274,6 @@ export function themeContrastWarnings(tokens: Readonly<Record<ThemeToken, string
   return warnings;
 }
 
-/* ── Share strings ── */
-
 export const THEME_SHARE_PREFIX = "capsule-theme:";
 export const MAX_THEME_SHARE_BYTES = 32 * 1024;
 
@@ -346,8 +341,6 @@ export function decodeThemeShareString(text: string): DecodedThemeShare {
   if (!theme) return { ok: false, message: problems[0]?.message ?? "This shared theme could not be read." };
   return { ok: true, theme, problems };
 }
-
-/* ── Bundled themes ── */
 
 export const BUNDLED_THEMES: readonly Theme[] = [
   { id: "capsule-light", name: "Capsule Light", appearance: "light", tokens: {} },

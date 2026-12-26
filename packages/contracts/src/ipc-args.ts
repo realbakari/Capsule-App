@@ -21,8 +21,8 @@
 export class IpcArgumentError extends Error {
   readonly detail: string;
   constructor(
-    readonly channel: string,
-    readonly index: number,
+    channel: string,
+    index: number,
     problem: string,
   ) {
     super("Capsule couldn't complete that request. Try again, and restart Capsule if it keeps happening.");
@@ -75,11 +75,6 @@ export const num: ArgParser<number> = (value, channel, index) => {
     throw new IpcArgumentError(channel, index, `must be a finite number, received ${describe(value)}`);
   }
   return value;
-};
-
-export const optNum: ArgParser<number | undefined> = (value, channel, index) => {
-  if (value === undefined || value === null) return undefined;
-  return num(value, channel, index);
 };
 
 /**

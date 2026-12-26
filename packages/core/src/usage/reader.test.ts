@@ -5,11 +5,8 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  clearUsageCache,
-  collectUsageRecords,
   collectUsageRecordsAsync,
   defaultUsageRoots,
-  readUsageSummary,
   readUsageSummaryAsync,
 } from "./reader.js";
 
@@ -45,40 +42,39 @@ function writeClaude(dir: string, name: string, ids: string[], mtime?: Date) {
 
 afterEach(() => {
   vi.restoreAllMocks();
-  clearUsageCache();
   for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-describe("collectUsageRecords", () => {
-  it("walks nested directories", () => {
+describe("collectUsageRecordsAsync", () => {
+  it("walks nested directories", async () => {
     const roots = tempRoots();
     writeClaude(roots.claude, path.join("project-a", "deep", "one.jsonl"), ["m1"]);
     writeClaude(roots.claude, path.join("project-b", "two.jsonl"), ["m2"]);
-    expect(collectUsageRecords(roots)).toHaveLength(2);
+    expect(await collectUsageRecordsAsync(roots)).toHaveLength(2);
   });
 
-  it("ignores files that are not transcripts", () => {
+  it("ignores files that are not transcripts", async () => {
     const roots = tempRoots();
     writeClaude(roots.claude, "one.jsonl", ["m1"]);
     fs.writeFileSync(path.join(roots.claude, "notes.txt"), "not a transcript");
-    expect(collectUsageRecords(roots)).toHaveLength(1);
+    expect(await collectUsageRecordsAsync(roots)).toHaveLength(1);
   });
 
-  it("treats a provider that was never installed as no data, not an error", () => {
+  it("treats a provider that was never installed as no data, not an error", async () => {
     const roots = { claude: "/nope/claude", codex: "/nope/codex" };
-    expect(collectUsageRecords(roots)).toEqual([]);
+    expect(await collectUsageRecordsAsync(roots)).toEqual([]);
   });
 
-  it("skips a transcript last written before the window", () => {
+  it("skips a transcript last written before the window", async () => {
     const roots = tempRoots();
     const old = new Date("2020-01-01T00:00:00Z");
     writeClaude(roots.claude, "old.jsonl", ["m-old"], old);
     writeClaude(roots.claude, "new.jsonl", ["m-new"]);
-    const records = collectUsageRecords(roots, Date.parse("2026-01-01T00:00:00Z"));
+    const records = await collectUsageRecordsAsync(roots, Date.parse("2026-01-01T00:00:00Z"));
     expect(records.map((record) => record.dedupeKey)).toEqual(["m-new"]);
   });
 
-  it("names a Codex session after its file when the lines do not", () => {
+  it("names a Codex session after its file when the lines do not", async () => {
     const roots = tempRoots();
     fs.writeFileSync(
       path.join(roots.codex, "rollout-abc.jsonl"),
@@ -87,24 +83,24 @@ describe("collectUsageRecords", () => {
         payload: { info: { model: "gpt-5.6", last_token_usage: { input_tokens: 10, output_tokens: 4 } } },
       }),
     );
-    expect(collectUsageRecords(roots)[0]?.sessionId).toBe("rollout-abc");
+    expect((await collectUsageRecordsAsync(roots))[0]?.sessionId).toBe("rollout-abc");
   });
 });
 
-describe("readUsageSummary", () => {
-  it("de-duplicates across files, not just within one", () => {
+describe("readUsageSummaryAsync", () => {
+  it("de-duplicates across files, not just within one", async () => {
     // The same assistant message can appear in two transcripts; counting it
     // twice is the whole failure mode this guards.
     const roots = tempRoots();
     writeClaude(roots.claude, "a.jsonl", ["shared"]);
     writeClaude(roots.claude, "b.jsonl", ["shared"]);
-    const summary = readUsageSummary(undefined, roots);
+    const summary = await readUsageSummaryAsync(undefined, roots);
     expect(summary.requests).toBe(1);
     expect(summary.totals.input).toBe(10);
   });
 
-  it("returns an empty summary when there is nothing to read", () => {
-    expect(readUsageSummary(undefined, tempRoots()).requests).toBe(0);
+  it("returns an empty summary when there is nothing to read", async () => {
+    expect((await readUsageSummaryAsync(undefined, tempRoots())).requests).toBe(0);
   });
 });
 
@@ -196,16 +192,6 @@ describe("reading transcripts without stopping the world", () => {
     expect(records).toHaveLength(1);
     expect(records[0]?.provider).toBe("claude");
   });
-  it("counts the same records as the synchronous reader", async () => {
-    const roots = tempRoots();
-    writeClaude(roots.claude, "a.jsonl", ["m1", "m2"]);
-    clearUsageCache();
-    const async = await collectUsageRecordsAsync(roots);
-    expect(async.map((record) => record.dedupeKey)).toEqual(
-      collectUsageRecords(roots).map((record) => record.dedupeKey),
-    );
-  });
-
   it("reads only what was appended since the last look", async () => {
     /*
      * A transcript for a session still in use grows every turn, so a cache
@@ -216,7 +202,6 @@ describe("reading transcripts without stopping the world", () => {
      */
     const roots = tempRoots();
     const file = writeClaude(roots.claude, "a.jsonl", ["m1", "m2"]);
-    clearUsageCache();
     expect(await collectUsageRecordsAsync(roots)).toHaveLength(2);
 
     fs.appendFileSync(
@@ -235,7 +220,6 @@ describe("reading transcripts without stopping the world", () => {
   it("reads a rewritten transcript from the start rather than trusting an offset into it", async () => {
     const roots = tempRoots();
     writeClaude(roots.claude, "a.jsonl", ["m1", "m2", "m3"]);
-    clearUsageCache();
     expect(await collectUsageRecordsAsync(roots)).toHaveLength(3);
 
     // Shorter than what was already read: rotated, so the old records are not
@@ -248,12 +232,11 @@ describe("reading transcripts without stopping the world", () => {
     const roots = tempRoots();
     writeClaude(roots.claude, "a.jsonl", Array.from({ length: 400 }, (_, i) => `m${i}`));
     writeClaude(roots.claude, "b.jsonl", Array.from({ length: 400 }, (_, i) => `n${i}`));
-    clearUsageCache();
     let ticks = 0;
     const timer = setInterval(() => ticks++, 1);
     await collectUsageRecordsAsync(roots);
     clearInterval(timer);
-    // The synchronous reader serves none of these: it holds the thread from
+    // A synchronous read serves none of these: it holds the thread from
     // the first file to the last, and on Electron that thread draws the window.
     expect(ticks).toBeGreaterThan(0);
   });

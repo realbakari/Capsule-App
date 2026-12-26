@@ -38,8 +38,7 @@ export function resolveGatewayAgentMap(input: {
   const list = asRecord(input.agentsList);
   const heartbeat = asRecord(asRecord(input.status).heartbeat);
   const defaultId =
-    asString(list.defaultId, asString(list.mainKey, asString(heartbeat.defaultAgentId, "main"))) ||
-    "main";
+    asString(list.defaultId, asString(list.mainKey, asString(heartbeat.defaultAgentId, "main")));
   const configured = new Set<string>([defaultId, "main"]);
 
   for (const [id, value] of Object.entries(agentEntries(input.config))) {

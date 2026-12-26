@@ -148,8 +148,6 @@ export function isChannelAllowed(channel: string, scopes: readonly IpcScope[]): 
     : scopes.includes("write") || (scopes.includes("control") && CONTROL_SET.has(channel));
 }
 
-export const READ_ONLY_CHANNELS: readonly string[] = READ_CHANNELS;
-
 /*
  * Events that stay on this machine. No paired scope can start a shell, so a
  * shell's output has no business on the wire: a read-only viewer would see

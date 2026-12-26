@@ -147,6 +147,13 @@ export function parseClaudeLine(line: string): UsageRecord | undefined {
   };
 }
 
+export interface CodexScanState {
+  /** Model from the most recent turn_context line. */
+  model?: string;
+  /** Folder from the session_meta or turn_context line before it. */
+  cwd?: string;
+}
+
 /**
  * One line of a Codex rollout transcript.
  *
@@ -155,17 +162,6 @@ export function parseClaudeLine(line: string): UsageRecord | undefined {
  * summed: adding the running total on every line multiplies a session's usage
  * by roughly the number of turns in it.
  */
-export interface CodexScanState {
-  /** Model from the most recent turn_context line. */
-  model?: string;
-  /** Folder from the session_meta or turn_context line before it. */
-  cwd?: string;
-}
-
-export function newCodexScanState(): CodexScanState {
-  return {};
-}
-
 export function parseCodexLine(
   line: string,
   sessionId = "",
@@ -221,7 +217,6 @@ export function parseCodexLine(
 
   const model =
     (typeof info?.model === "string" && info.model) ||
-    (typeof payload?.model === "string" && payload.model) ||
     state.model ||
     "codex";
   const session = typeof row.session_id === "string" ? row.session_id : sessionId;
@@ -241,16 +236,6 @@ export function parseCodexLine(
   };
 }
 
-/**
- * Sum records, counting each billed request once.
- *
- * Keyed by provider and dedupeKey, so two providers cannot collide, and a
- * record without a key is always counted — those are inherently unique.
- */
-export function sumRecords(records: Iterable<UsageRecord>): TokenTotals {
-  return dedupe(records).reduce((totals, record) => addTotals(totals, record.totals), EMPTY_TOTALS);
-}
-
 function fullest(a: TokenTotals, b: TokenTotals): TokenTotals {
   return {
     input: Math.max(a.input, b.input),
@@ -264,7 +249,9 @@ function fullest(a: TokenTotals, b: TokenTotals): TokenTotals {
 /**
  * One record per billed request, in order of first appearance. Copies of a
  * request keep the highest count of each kind: one written while the message
- * was still streaming can hold only part of it.
+ * was still streaming can hold only part of it. Keyed by provider and
+ * dedupeKey, so two providers cannot collide; a record without a key is
+ * inherently unique and always counted.
  */
 export function dedupe(records: Iterable<UsageRecord>): UsageRecord[] {
   const seen = new Map<string, number>();

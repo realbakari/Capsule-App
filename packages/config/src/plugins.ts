@@ -32,10 +32,9 @@ import {
 } from "@capsule/shared";
 import { readJsonc } from "./jsonc.js";
 import { listResourceFolder, type ResourceFile } from "./resources.js";
-import { pruneToSchema, type SchemaIssue } from "./schema-check.js";
+import { isPlainObject, pruneToSchema, type SchemaIssue } from "./schema-check.js";
 import type { ThemeEntry } from "./themes.js";
 
-/** One plugin folder read: its manifest, what it adds, and its contributions as settings values. */
 /** Fill a plugin command file's variables the way the reading did; secrets are left out of prompt text. */
 export function pluginTextFiller(reading: PluginReading, variables: Omit<PluginVariables, "root">): ((text: string) => string) | undefined {
   const name = reading.manifest?.name;
@@ -44,6 +43,7 @@ export function pluginTextFiller(reading: PluginReading, variables: Omit<PluginV
   return (text) => substitutePluginVariables(text, name, all, "text").text;
 }
 
+/** One plugin folder read: its manifest, what it adds, and its contributions as settings values. */
 export interface PluginReading {
   root: string;
   manifestPath: string;
@@ -171,7 +171,7 @@ export function readPluginFolder(rootDir: string, options: ReadPluginOptions = {
   if (manifest.hooks !== undefined) {
     const loaded = loadJsonContribution(root, manifest.hooks, "hooks", manifestPath, problems);
     if (loaded) {
-      const groups = checkSchema("hooks", "hooks" in loaded.value && isRecord(loaded.value.hooks) ? loaded.value.hooks : loaded.value, loaded.file, problems) as HooksConfig | undefined;
+      const groups = checkSchema("hooks", "hooks" in loaded.value && isPlainObject(loaded.value.hooks) ? loaded.value.hooks : loaded.value, loaded.file, problems) as HooksConfig | undefined;
       if (groups) {
         const filled: HooksConfig = {};
         for (const event of HOOK_EVENTS) {
@@ -196,7 +196,7 @@ export function readPluginFolder(rootDir: string, options: ReadPluginOptions = {
   if (manifest.mcpServers !== undefined) {
     const loaded = loadJsonContribution(root, manifest.mcpServers, "mcpServers", manifestPath, problems);
     if (loaded) {
-      const servers = checkSchema("mcpServers", "mcpServers" in loaded.value && isRecord(loaded.value.mcpServers) ? loaded.value.mcpServers : loaded.value, loaded.file, problems) as Record<string, McpServerConfig> | undefined;
+      const servers = checkSchema("mcpServers", "mcpServers" in loaded.value && isPlainObject(loaded.value.mcpServers) ? loaded.value.mcpServers : loaded.value, loaded.file, problems) as Record<string, McpServerConfig> | undefined;
       if (servers) {
         const filled: Record<string, McpServerConfig> = {};
         for (const [name, server] of Object.entries(servers)) {
@@ -227,10 +227,6 @@ export function readPluginFolder(rootDir: string, options: ReadPluginOptions = {
   return { root, manifestPath, manifest, problems, contents, folders, values, themes };
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function mapValues(map: Record<string, string>, fn: (value: string) => string): Record<string, string> {
   return Object.fromEntries(Object.entries(map).map(([key, value]) => [key, fn(value)]));
 }
@@ -251,7 +247,7 @@ function loadJsonContribution(root: string, written: string | Record<string, unk
     return undefined;
   }
   const read = readJsonc(file);
-  if (read.state !== "ok" || !isRecord(read.value)) {
+  if (read.state !== "ok" || !isPlainObject(read.value)) {
     problems.push({ severity: "error", path: file, message: read.state === "broken" ? `${read.error.message} Line ${read.error.line}, column ${read.error.column}.` : "This file must hold one JSON object." });
     return undefined;
   }

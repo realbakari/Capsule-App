@@ -17,6 +17,9 @@ export const WITHOUT_HOOKS = ["-c", "core.hooksPath=/dev/null"] as const;
 /** Names read from `input`, NUL-separated: a command line holds only so many. Add to add, commit, reset and restore. */
 export const PATHS_FROM_INPUT = ["--pathspec-from-file=-", "--pathspec-file-nul"] as const;
 
+/** For commits that are Capsule's bookkeeping, not the user's authorship. */
+export const CAPSULE_IDENTITY = { GIT_AUTHOR_NAME: "Capsule", GIT_AUTHOR_EMAIL: "capsule@localhost", GIT_COMMITTER_NAME: "Capsule", GIT_COMMITTER_EMAIL: "capsule@localhost" };
+
 /** Commands that can run the user's hooks, which keep the language the user works in. */
 const RUNS_HOOKS = new Set(["am", "checkout", "cherry-pick", "commit", "merge", "pull", "push", "rebase", "restore", "revert", "submodule", "switch", "worktree"]);
 
@@ -33,8 +36,8 @@ export function git(cwd: string, args: string[], env = process.env, timeout = 30
 function runGit(cwd: string, args: string[], env: NodeJS.ProcessEnv, timeout: number, input?: string): Promise<{ ok: boolean; stdout: string; stderr: string; exitCode?: number }> {
   const operation = gitOperation(args);
   const label = operation === "status" ? "git.status" : operation === "diff" ? "git.diff" : operation === "show" ? "git.show"
-    : ["rev-parse", "branch", "for-each-ref", "update-ref"].includes(operation ?? "") ? "git.refs"
-    : ["write-tree", "read-tree", "add"].includes(operation ?? "") ? "git.snapshot" : "git.process";
+    : ["rev-parse", "branch", "for-each-ref", "update-ref"].includes(operation) ? "git.refs"
+    : ["write-tree", "read-tree", "add"].includes(operation) ? "git.snapshot" : "git.process";
   const end = localTimings.start(label);
   return new Promise((resolve) => {
     const start = (done: (error: ExecFileException | null, stdout: string, stderr: string) => void) => {
@@ -135,12 +138,10 @@ export class RepositoryQueue {
     const tail = readKey ? Promise.allSettled([previous, pending]) : pending;
     this.tails.set(key, tail);
     if (readKey) this.reads.set(identity, pending);
-    const clear = () => {
-      if (this.tails.get(key) === tail) this.tails.delete(key);
-      if (this.reads.get(identity) === pending) this.reads.delete(identity);
-    };
+    const clear = () => { if (this.tails.get(key) === tail) this.tails.delete(key); };
     void tail.then(clear, clear);
-    void pending.then(() => { if (this.reads.get(identity) === pending) this.reads.delete(identity); }, () => { if (this.reads.get(identity) === pending) this.reads.delete(identity); });
+    const forget = () => { if (this.reads.get(identity) === pending) this.reads.delete(identity); };
+    void pending.then(forget, forget);
     return pending;
   }
 

@@ -1,30 +1,17 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import { afterEach, expect, it } from "vitest";
-import { ConfigService, createTrustStore } from "./index.js";
-
-const cleanups: Array<() => void> = [];
-afterEach(() => { for (const cleanup of cleanups.splice(0).reverse()) cleanup(); });
+import { readFileSync } from "node:fs";
+import { expect, it } from "vitest";
+import { configFixture } from "./test-fixture.js";
 
 function fixture() {
-  const home = mkdtempSync(path.join(tmpdir(), "capsule-automations-"));
-  cleanups.push(() => rmSync(home, { recursive: true, force: true }));
-  const project = path.join(home, "project");
-  mkdirSync(path.join(project, ".capsule"), { recursive: true });
-  let trusted: string | undefined;
-  const service = new ConfigService({ userDir: path.join(home, ".capsule"), homeDir: home, lastGoodDir: path.join(home, "last-good"), watch: false,
-    trust: createTrustStore({ read: () => trusted, write: (value) => { trusted = value; } }) });
-  service.load();
-  cleanups.push(() => service.close());
-  return { service, project, teamFile: path.join(project, ".capsule", "settings.json"), localFile: path.join(project, ".capsule", "settings.local.json") };
+  const f = configFixture();
+  return { ...f, service: f.open() };
 }
 
 const TEAM = { id: "nightly", name: "Nightly", schedule: "RRULE:FREQ=DAILY;BYHOUR=2", command: "flaky-tests", workspace: "worktree" };
 
 it("pauses a project team automation with a copy in your local file, and resuming drops the copy", () => {
-  const { service, project, teamFile, localFile } = fixture();
-  writeFileSync(teamFile, `// team file\n${JSON.stringify({ automations: [TEAM] }, null, 2)}\n`);
+  const { service, write, project, projectFile: teamFile, localFile } = fixture();
+  write(teamFile, `// team file\n${JSON.stringify({ automations: [TEAM] }, null, 2)}\n`);
   service.trust(project, true);
   service.reload();
   const entry = service.extended(project).automations[0]!;
@@ -40,7 +27,7 @@ it("pauses a project team automation with a copy in your local file, and resumin
 });
 
 it("changes an automation in place, and never the file a team shares", () => {
-  const { service, project, teamFile, localFile } = fixture();
+  const { service, write, project, projectFile: teamFile, localFile } = fixture();
   service.addAutomation({ automation: { id: "mine", name: "Mine", schedule: "RRULE:FREQ=DAILY;BYHOUR=9", prompt: "Go.", profile: "reviewer" }, scope: "user" });
   const mine = service.extended().automations[0]!;
   service.updateAutomation({ automation: mine.value, source: mine.source, change: { schedule: "RRULE:FREQ=DAILY;BYHOUR=10", prompt: undefined, command: "triage" } });
@@ -49,7 +36,7 @@ it("changes an automation in place, and never the file a team shares", () => {
   service.removeAutomation({ automation: mine.value, source: mine.source });
   expect(service.extended().automations).toEqual([]);
 
-  writeFileSync(teamFile, `// team file\n${JSON.stringify({ automations: [TEAM] }, null, 2)}\n`);
+  write(teamFile, `// team file\n${JSON.stringify({ automations: [TEAM] }, null, 2)}\n`);
   service.trust(project, true);
   service.reload();
   const before = readFileSync(teamFile, "utf8");

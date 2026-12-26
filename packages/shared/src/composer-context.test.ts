@@ -21,10 +21,8 @@ const message = (role: ChatMessage["role"], content: string, extra: Partial<Chat
 });
 
 describe("context source registry", () => {
-  it("offers each kind once and names what it touches", () => {
+  it("offers each kind once", () => {
     expect(new Set(CONTEXT_SOURCES.map((source) => source.kind)).size).toBe(CONTEXT_SOURCES.length);
-    expect(CONTEXT_SOURCES.find((source) => source.kind === "url")?.effect).toBe("network");
-    expect(CONTEXT_SOURCES.find((source) => source.kind === "diagnostics")?.effect).toBe("command");
   });
 
   it("matches @ keywords by prefix and leaves off sources @ does not offer", () => {

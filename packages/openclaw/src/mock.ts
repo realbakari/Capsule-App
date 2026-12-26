@@ -80,19 +80,7 @@ export class MockAgentRuntime implements AgentRuntime {
   }
 
   async listChannels(): Promise<ChannelBinding[]> {
-    if (this.scenario !== "buzz_message") return [];
-    return [
-      {
-        id: "buzz_demo",
-        channel: "buzz",
-        channelId: "buzz:demo-room",
-        displayName: "Buzz",
-        room: "engineering",
-        thread: "thread-1",
-        sender: "alice",
-        status: "connected",
-      },
-    ];
+    return [];
   }
 
   async createSession(input: CreateSessionInputRuntime): Promise<Session> {
@@ -252,10 +240,9 @@ export class MockAgentRuntime implements AgentRuntime {
       if (stopped()) break;
       report({ status: "active", checks: index + 1, lastCheck });
     }
-    const checked = { checks: checks.length, lastCheck: checks.at(-1)! };
     if (stopped()) { this.cancelled.delete(run.id); return; }
     if (objective.toLowerCase().includes("[blocked]")) report({ status: "blocked", checks: checks.length, lastCheck: "The test server can't be reached from here." });
-    else report({ status: "complete", ...checked, lastCheck: "All 48 tests pass." });
+    else report({ status: "complete", checks: checks.length, lastCheck: "All 48 tests pass." });
     await this.finishSuccess(run.id, "Mock runtime. Nothing was edited; the steps and checks above are made up.");
   }
 
@@ -404,7 +391,7 @@ export class MockAgentRuntime implements AgentRuntime {
     this.emit(runId, "lifecycle", "Verification started", { step: "verify" });
     await sleep(120);
     this.emit(runId, "lifecycle", "Run completed", {
-      status: forceVerifyFail ? "completed" : "completed",
+      status: "completed",
       output,
       forceVerifyFail,
     });

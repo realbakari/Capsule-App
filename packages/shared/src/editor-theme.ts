@@ -1,6 +1,7 @@
 import { isThemeColor, themeColorHex, type ThemeAppearance } from "./theme.js";
 import { contrastRatio } from "./appearance.js";
 import type { ThemeToken } from "./theme-tokens.js";
+import { isRecord } from "./values.js";
 
 /*
  * The colour-theme format most code editors read: a `type`, a `colors` map
@@ -9,10 +10,6 @@ import type { ThemeToken } from "./theme-tokens.js";
  * its own tokens; anything a file leaves out keeps Capsule's value for that
  * appearance.
  */
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 /** A Capsule theme names `tokens`; an editor theme names `colors` or `tokenColors`. */
 export function isEditorTheme(json: unknown): json is Record<string, unknown> {

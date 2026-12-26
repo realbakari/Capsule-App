@@ -28,21 +28,12 @@ export function popupItemsToNativeTemplate(items: readonly PopupMenuItem[]): Nat
   const template: NativeMenuNode[] = [];
   for (const item of items) {
     if (item.separatorBefore) template.push({ type: "separator" });
-    if (item.children && item.children.length > 0) {
-      template.push({
-        type: "normal",
-        id: item.id,
-        label: item.label,
-        enabled: item.enabled !== false,
-        submenu: popupItemsToNativeTemplate(item.children),
-      });
-      continue;
-    }
     template.push({
       type: "normal",
       id: item.id,
       label: item.label,
       enabled: item.enabled !== false,
+      ...(item.children?.length ? { submenu: popupItemsToNativeTemplate(item.children) } : {}),
     });
   }
   return template;

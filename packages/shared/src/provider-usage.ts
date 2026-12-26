@@ -1,4 +1,5 @@
 import { sanitizeUntrusted } from "./untrusted.js";
+import { record } from "./values.js";
 
 export interface ReportedQuotaWindow {
   usedPercent: number;
@@ -28,9 +29,6 @@ export interface ProviderUsageSnapshot {
 }
 
 export const MAX_PROVIDER_USAGE_SOURCES = 128;
-
-const record = (value: unknown): Record<string, unknown> =>
-  value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 
 function validTimestamp(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 8.64e15;

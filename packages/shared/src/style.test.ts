@@ -1,6 +1,5 @@
-import { withoutStanding } from "./style.js";
 import { describe, expect, it } from "vitest";
-import { parseStyleFile, standingPreamble, styleForOutputDetail, STANDING_CLOSE, STANDING_OPEN } from "./style.js";
+import { parseStyleFile, standingPreamble, styleForOutputDetail, STANDING_CLOSE, STANDING_OPEN, withoutStanding } from "./style.js";
 
 describe("response styles", () => {
   it("reads outputDetail as the built-in style it meant", () => {

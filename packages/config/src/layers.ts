@@ -4,7 +4,6 @@ import {
   normalizeCapsuleSettings,
   settingSpec,
   SETTINGS_SCHEMA,
-  type AutomationConfig,
   type CapsuleSettings,
   type ConfigKey,
   type ConfigProblem,
@@ -141,7 +140,7 @@ const MERGERS: { [K in ExtendedConfigKey]: Merger<K> } = {
   },
   automations: (current, next, source) => {
     const byId = new Map(current.map((entry) => [entry.value.id, entry]));
-    for (const automation of next as AutomationConfig[]) byId.set(automation.id, sourced(automation, source));
+    for (const automation of next) byId.set(automation.id, sourced(automation, source));
     return [...byId.values()];
   },
   statusLine: replace(),

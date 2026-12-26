@@ -1,16 +1,12 @@
-import { afterEach, expect, it, vi } from "vitest";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, it, vi } from "vitest";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { CapsuleEngine } from "./engine.js";
+import { engineIn, temp } from "./test-fixture.js";
 
-const cleanup: Array<() => Promise<void>> = [];
-afterEach(async () => { for (const dispose of cleanup.splice(0)) await dispose(); });
 async function fixture() {
-  const dir = mkdtempSync(path.join(tmpdir(), "capsule platform flow "));
-  const engine = new CapsuleEngine({ databasePath: path.join(dir, "state.sqlite"), userDataDir: dir, autoConnect: false });
+  const dir = temp("capsule platform flow ");
+  const engine = engineIn(dir);
   await engine.start();
-  cleanup.push(async () => { await engine.stop(); rmSync(dir, { recursive: true, force: true }); });
   const project = engine.createProject({ name: "Platform fixture", workingDirectory: dir });
   return { dir, engine, project };
 }

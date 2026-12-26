@@ -233,7 +233,7 @@ describe("a pull request from a fork", { timeout: 30_000 }, () => {
     commit(clone, "mine.txt", "mine\n");
     for (const forceWithLease of [false, true]) expect((await pushCurrentBranch(clone, { forceWithLease })).ok).toBe(false);
     git(clone, "reset", "-q", "--hard", head);
-    expect(await fetchRemote(clone, { force: true })).toBe(true);
+    expect(await fetchRemote(clone)).toBe(true);
     expect(await readGitStatus(clone)).toMatchObject({ ahead: 0, behind: 1 });
     expect(await pullCurrentBranch(clone, "ff-only")).toEqual({ ok: true, detail: "Pulled from octo/app:fix." });
     expect(git(clone, "rev-parse", "HEAD")).toBe(newer);

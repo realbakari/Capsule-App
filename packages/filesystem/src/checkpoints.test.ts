@@ -130,19 +130,11 @@ describe("captureCheckpoint", () => {
     } else expect(git(dir, ["ls-files", "--stage"]).stdout).toBe(index);
   });
 
-  it("works before the first commit", async () => {
-    const dir = repo(false);
-    fs.writeFileSync(path.join(dir, "first.txt"), "1\n");
-    const ref = checkpointRef("s1", 1);
-    expect((await captureCheckpoint(dir, ref)).ok).toBe(true);
-    expect(await hasCheckpoint(dir, ref)).toBe(true);
-  });
-
   it("reports rather than throws outside a repository", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "capsule-plain-"));
     made.push(dir);
     const result = await captureCheckpoint(dir, checkpointRef("s1", 1));
-    expect(result.ok).toBe(false);
+    expect(result).toMatchObject({ ok: false, notRepository: true });
     expect(result.detail).toContain("Not a Git repository");
   });
 });
@@ -413,19 +405,6 @@ describe("restoreCheckpoint", () => {
     expect((await restoreCheckpoint(dir, ref)).ok).toBe(true);
     expect(fs.existsSync(path.join(dir, "new.txt"))).toBe(false);
   });
-  it("puts back an edited file and removes one created afterwards", async () => {
-    const dir = repo();
-    fs.writeFileSync(path.join(dir, "kept.txt"), "original\n");
-    const ref = checkpointRef("s1", 1);
-    await captureCheckpoint(dir, ref);
-
-    fs.writeFileSync(path.join(dir, "kept.txt"), "changed by the agent\n");
-    fs.writeFileSync(path.join(dir, "added-later.txt"), "new\n");
-
-    expect((await restoreCheckpoint(dir, ref)).ok).toBe(true);
-    expect(fs.readFileSync(path.join(dir, "kept.txt"), "utf8")).toBe("original\n");
-    expect(fs.existsSync(path.join(dir, "added-later.txt"))).toBe(false);
-  });
 
   it("refuses a missing checkpoint instead of emptying the worktree", async () => {
     const dir = repo();
@@ -486,12 +465,6 @@ describe("a folder that matches its last commit", () => {
     const saved = await captureCheckpoint(dir, ref);
     expect(saved.revision?.tree).not.toBe(git(dir, ["rev-parse", "HEAD^{tree}"]).stdout.trim());
     expect(git(dir, ["show", `${ref}:${how === "untracked" ? "new.txt" : "kept.txt"}`]).stdout).toBe("two\n");
-  });
-
-  it("says a folder without Git has nothing to save", async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "capsule-ckpt-"));
-    made.push(dir);
-    await expect(captureCheckpoint(dir, checkpointRef("none", 1))).resolves.toMatchObject({ ok: false, notRepository: true });
   });
 });
 

@@ -67,12 +67,13 @@ function name(commonName: string): Buffer {
   return sequence(tlv(0x31, sequence(oid("2.5.4.3"), tlv(0x0c, Buffer.from(commonName, "utf8")))));
 }
 
-/** A self-signed ECDSA P-256 certificate, valid for ten years from `now`. */
-export function createTlsIdentity(commonName = "Capsule", now = new Date()): TlsIdentity {
+/** A self-signed ECDSA P-256 certificate, valid for ten years. */
+export function createTlsIdentity(commonName = "Capsule"): TlsIdentity {
+  const now = Date.now();
   const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
   const algorithm = sequence(oid("1.2.840.10045.4.3.2")); // ecdsa-with-SHA256
-  const notBefore = new Date(now.getTime() - 60 * 60_000);
-  const notAfter = new Date(now.getTime() + 10 * 365 * 24 * 60 * 60_000);
+  const notBefore = new Date(now - 60 * 60_000);
+  const notAfter = new Date(now + 10 * 365 * 24 * 60 * 60_000);
   const extensions = tlv(0xa3, sequence(
     // basicConstraints: not a CA, so the pin can never sign another certificate.
     sequence(oid("2.5.29.19"), tlv(0x01, Buffer.from([0xff])), tlv(0x04, sequence())),
@@ -161,7 +162,7 @@ export function certificateFingerprint(pem: string): string {
  * certificate that no longer parses or has expired is replaced, which ends
  * existing phone pairings — the same as revoking them.
  */
-export function loadOrCreateTlsIdentity(dir: string, commonName?: string): TlsIdentity {
+export function loadOrCreateTlsIdentity(dir: string): TlsIdentity {
   const keyPath = path.join(dir, "remote-tls-key.pem");
   const certPath = path.join(dir, "remote-tls-cert.pem");
   if (existsSync(keyPath) && existsSync(certPath)) {
@@ -176,7 +177,7 @@ export function loadOrCreateTlsIdentity(dir: string, commonName?: string): TlsId
     }
   }
   mkdirSync(dir, { recursive: true });
-  const identity = createTlsIdentity(commonName);
+  const identity = createTlsIdentity();
   replaceFile(keyPath, identity.key, 0o600);
   replaceFile(certPath, identity.cert, 0o644);
   return identity;

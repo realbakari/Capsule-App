@@ -106,7 +106,6 @@ const BINARY_EXT = new Set([
   "sqlite3",
   "bin",
   "dat",
-  "ico",
 ]);
 
 export function fileExtension(path: string): string {

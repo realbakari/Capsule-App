@@ -1,5 +1,6 @@
 import { readToolActivityDetails } from "./tool-activity.js";
 import type { RunEvent } from "./types.js";
+import { record } from "./values.js";
 
 /** The file a tool event says the agent is reading or editing, and the event that said so. */
 export interface AgentFile {
@@ -8,8 +9,6 @@ export interface AgentFile {
 }
 
 const FOLLOWED_KINDS = new Set(["read", "edit"]);
-const record = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
-
 /**
  * One file from one tool event, or nothing. Only reads and edits count: a
  * search or a command reports paths it looked through, not a file it is on.

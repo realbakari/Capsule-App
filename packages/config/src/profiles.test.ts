@@ -1,26 +1,11 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
-import { ConfigService } from "./service.js";
-import { createTrustStore } from "./trust.js";
-
-const cleanups: Array<() => void> = [];
-afterEach(() => { for (const cleanup of cleanups.splice(0)) cleanup(); });
+import { describe, expect, it } from "vitest";
+import { configFixture } from "./test-fixture.js";
 
 function fixture() {
-  const home = mkdtempSync(path.join(tmpdir(), "capsule-profiles-"));
-  cleanups.push(() => rmSync(home, { recursive: true, force: true }));
-  const userDir = path.join(home, ".capsule");
-  const project = path.join(home, "project");
-  mkdirSync(project, { recursive: true });
-  let trusted: string | undefined;
-  const service = new ConfigService({ userDir, homeDir: home, lastGoodDir: path.join(home, "last-good"), watch: false,
-    trust: createTrustStore({ read: () => trusted, write: (value) => { trusted = value; } }) });
-  service.load();
-  cleanups.push(() => service.close());
-  const write = (file: string, text: string) => { mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, text); };
-  return { home, userDir, project, service, write, userFile: path.join(userDir, "settings.json"), localFile: path.join(project, ".capsule", "settings.local.json") };
+  const f = configFixture();
+  return { ...f, service: f.open() };
 }
 
 describe("profiles and styles", () => {

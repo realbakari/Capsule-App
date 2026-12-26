@@ -195,45 +195,6 @@ describe("message pagination", () => {
       expect(first.events.at(-1)?.data).toEqual({ payloadTruncated: true });
     } finally { db.close(); }
   });
-  it("pages backwards with a stable cursor and reports whether more remain", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "capsule-msgpage-"));
-    const db = new CapsuleDatabase(path.join(dir, "capsule.sqlite"));
-    const repos = new CapsuleRepositories(db);
-    seedSession(repos, "s1");
-
-    // Same millisecond for every row: created_at alone cannot order these, so
-    // this is exactly the case where an unstable cursor skips or repeats.
-    const at = "2026-08-26T00:00:00.000Z";
-    for (let i = 0; i < 10; i += 1) {
-      repos.insertMessage({
-        id: `msg_${String(i).padStart(2, "0")}`,
-        sessionId: "s1",
-        role: "user",
-        content: `m${i}`,
-        createdAt: at,
-      });
-    }
-
-    const newest = repos.listMessagesBefore("s1", 4);
-    expect(newest.map((m) => m.id)).toEqual(["msg_06", "msg_07", "msg_08", "msg_09"]);
-
-    const older = repos.listMessagesBefore("s1", 4, {
-      createdAt: newest[0]!.createdAt,
-      id: newest[0]!.id,
-    });
-    expect(older.map((m) => m.id)).toEqual(["msg_02", "msg_03", "msg_04", "msg_05"]);
-
-    const oldest = repos.listMessagesBefore("s1", 4, {
-      createdAt: older[0]!.createdAt,
-      id: older[0]!.id,
-    });
-    expect(oldest.map((m) => m.id)).toEqual(["msg_00", "msg_01"]);
-
-    // No page repeats or drops a row.
-    expect(new Set([...oldest, ...older, ...newest].map((m) => m.id)).size).toBe(10);
-    db.close();
-  });
-
   it("round-trips the message kind and attachments", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "capsule-msgkind-"));
     const db = new CapsuleDatabase(path.join(dir, "capsule.sqlite"));
@@ -268,31 +229,11 @@ describe("a run's checkpoint", () => {
     const db = new CapsuleDatabase(path.join(dir, "capsule.sqlite"));
     const repos = new CapsuleRepositories(db);
     const now = new Date().toISOString();
-    repos.insertWorkspace({ id: "ws_1", name: "Local", createdAt: now, updatedAt: now });
-    repos.insertProject({
-      id: "p1",
-      workspaceId: "ws_1",
-      name: "P",
-      defaultSkillIds: [],
-      defaultMode: "chat",
-      createdAt: now,
-      updatedAt: now,
-    } as never);
-    repos.insertSession({
-      id: "s1",
-      workspaceId: "ws_1",
-      projectId: "p1",
-      title: "T",
-      mode: "chat",
-      agentId: "general",
-      state: "active",
-      createdAt: now,
-      updatedAt: now,
-    } as never);
+    seedSession(repos, "s1");
     const run = {
       id: "r1",
       sessionId: "s1",
-      projectId: "p1",
+      projectId: "proj_p",
       agentId: "general",
       status: "completed",
       prompt: "hi",
@@ -547,9 +488,7 @@ it("deletes a conversation whole or not at all", () => {
   const db = new CapsuleDatabase(":memory:");
   const repos = new CapsuleRepositories(db);
   const at = "2026-01-01T00:00:00.000Z";
-  repos.insertWorkspace({ id: "w", name: "Local", createdAt: at, updatedAt: at });
-  repos.insertProject({ id: "p", workspaceId: "w", name: "Demo", defaultSkillIds: [], defaultMode: "code", createdAt: at, updatedAt: at });
-  repos.insertSession({ id: "s", workspaceId: "w", projectId: "p", agentId: "claude", title: "T", mode: "code", state: "active", createdAt: at, updatedAt: at });
+  seedSession(repos, "s");
   repos.insertMessage({ id: "m", sessionId: "s", role: "user", content: "hello", createdAt: at });
   db.sqlite.exec("CREATE TRIGGER stop BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'stopped'); END");
   expect(() => repos.deleteSession("s")).toThrow("stopped");

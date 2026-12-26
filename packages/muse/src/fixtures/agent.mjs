@@ -33,7 +33,6 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   if (method === "initialize") {
     if (p.clientInfo?.name !== "capsule" || p.capabilities?.userInputDialogs !== true) process.exit(10);
     if (scenario === "timeout") return;
-    if (scenario === "disabled") { process.exit(5); return; }
     return reply(id, { schema: { version: 1, fingerprint: schema }, serverInfo: { name: "fixture", version: "1" },
       ...(scenario === "default-durable" ? {} : { sessionDurability: scenario === "ephemeral" ? "ephemeral" : "durable" }) });
   }

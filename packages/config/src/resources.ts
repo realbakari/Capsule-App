@@ -2,8 +2,8 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 /**
- * Folders of customization files, one file per resource. A later feature adds
- * a parser for its kind; discovery, scopes and limits stay here.
+ * Folders of customization files, one file per resource. Discovery, scopes
+ * and limits belong here; parsing does not.
  */
 export const RESOURCE_KINDS = {
   commands: { folder: "commands", extension: ".md" },
@@ -15,7 +15,6 @@ export const RESOURCE_KINDS = {
 export type ResourceKind = keyof typeof RESOURCE_KINDS;
 
 export interface ResourceFile {
-  kind: ResourceKind;
   /** Path below the kind's folder without the extension, `/`-separated: `git/commit`. */
   name: string;
   path: string;
@@ -54,7 +53,7 @@ export function listResourceFolder(kind: ResourceKind, scope: "user" | "project"
       try {
         if (statSync(full).size > MAX_BYTES) continue;
         const name = path.relative(base, full).slice(0, -extension.length).split(path.sep).join("/");
-        files.push({ kind, name, path: full, scope, text: readFileSync(full, "utf8") });
+        files.push({ name, path: full, scope, text: readFileSync(full, "utf8") });
       } catch {
         // Removed while listing.
       }

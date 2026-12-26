@@ -3,16 +3,16 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, expect, it, vi } from "vitest";
-import { AgentTimeoutError, type DirectAcpEvents } from "@capsule/acp";
+import { AgentTimeoutError, type AcpMcpServer, type DirectAcpEvents } from "@capsule/acp";
 import { DirectClaudeSession, readableInput } from "./session.js";
 
 const fixture = fileURLToPath(new URL("./fixtures/agent.mjs", import.meta.url));
 afterEach(() => { vi.unstubAllEnvs(); });
-function setup(scenario = "normal") {
+function setup(scenario = "normal", options: { mcpServers?: AcpMcpServer[] } = {}) {
   const cwd = mkdtempSync(path.join(tmpdir(), "capsule-claude-test-"));
   const log = path.join(cwd, "wire.jsonl");
   const session = new DirectClaudeSession({ command: process.execPath, args: [fixture, scenario], cwd,
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", CAPSULE_CLAUDE_TEST_LOG: log }, timeoutMs: 2000 });
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", CAPSULE_CLAUDE_TEST_LOG: log }, timeoutMs: 2000, ...options });
   const output: string[] = [];
   session.on("text", (chunk) => { if (!chunk.thought) output.push(chunk.text); });
   return { session, cwd, output, wire: () => readFileSync(log, "utf8"), cleanup: async () => { await session.close(); rmSync(cwd, { recursive: true, force: true }); } };
@@ -142,18 +142,14 @@ it("runs a plan turn in Claude's plan mode, shows the plan as the reply, and res
 });
 
 it("adds offered MCP servers to a real session, beside the agent's own", async () => {
-  const cwd = mkdtempSync(path.join(tmpdir(), "capsule-claude-test-"));
-  const log = path.join(cwd, "wire.jsonl");
-  const session = new DirectClaudeSession({ command: process.execPath, args: [fixture, "normal"], cwd, timeoutMs: 2000,
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", CAPSULE_CLAUDE_TEST_LOG: log },
-    mcpServers: [{ name: "docs", command: "docs-mcp", args: [], env: [{ name: "TOKEN", value: "t" }] }] });
+  const f = setup("normal", { mcpServers: [{ name: "docs", command: "docs-mcp", args: [], env: [{ name: "TOKEN", value: "t" }] }] });
   try {
-    await session.start();
-    const wire = readFileSync(log, "utf8");
+    await f.session.start();
+    const wire = f.wire();
     expect(wire).toContain("--mcp-config");
     expect(wire).toContain("docs-mcp");
     expect(wire).not.toContain("--strict-mcp-config");
-  } finally { await session.close(); rmSync(cwd, { recursive: true, force: true }); }
+  } finally { await f.cleanup(); }
 });
 
 it("reports a failed command's exit code apart from its output, and an automatic compaction", async () => {

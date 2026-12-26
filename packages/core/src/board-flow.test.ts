@@ -1,19 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { CapsuleEngine } from "./engine.js";
+import { describe, expect, it, vi } from "vitest";
+import type { CapsuleEngine } from "./engine.js";
+import { engineIn, temp } from "./test-fixture.js";
 
-const cleanups: Array<() => Promise<void>> = [];
-afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
-});
-
-async function open(directory = mkdtempSync(path.join(tmpdir(), "capsule-board-"))) {
-  const options = { databasePath: path.join(directory, "state.sqlite"), userDataDir: directory, autoConnect: false };
-  const engine = new CapsuleEngine(options);
+async function open(directory = temp("capsule-board-")) {
+  const engine = engineIn(directory);
   await engine.start();
-  cleanups.push(async () => { await engine.stop(); });
   return { engine, directory };
 }
 
@@ -26,7 +17,6 @@ async function settled(engine: CapsuleEngine, sessionId: string, status = "compl
 describe("board chains", { timeout: 20_000 }, () => {
   it("starts each dependent once, only after the card before it is marked done", async () => {
     const { engine, directory } = await open();
-    cleanups.push(async () => rmSync(directory, { recursive: true, force: true }));
     const project = engine.createProject({ name: "Chain", workingDirectory: directory });
     const a = await engine.createBoardCard({ projectId: project.id, title: "A", prompt: "First step", dependsOn: [], autoStart: false });
     const b = await engine.createBoardCard({ projectId: project.id, title: "B", prompt: "Second step", dependsOn: [a.id], autoStart: true });
@@ -53,7 +43,6 @@ describe("board chains", { timeout: 20_000 }, () => {
 
   it("holds a dependent whose card failed until someone starts it anyway", async () => {
     const { engine, directory } = await open();
-    cleanups.push(async () => rmSync(directory, { recursive: true, force: true }));
     const project = engine.createProject({ name: "Blocked", workingDirectory: directory });
     const a = await engine.createBoardCard({ projectId: project.id, title: "A", prompt: "Break [fail]", dependsOn: [], autoStart: false, start: true });
     const b = await engine.createBoardCard({ projectId: project.id, title: "B", prompt: "Next", dependsOn: [a.id], autoStart: true });
@@ -67,7 +56,6 @@ describe("board chains", { timeout: 20_000 }, () => {
 
   it("refuses a link that would make two cards wait for each other", async () => {
     const { engine, directory } = await open();
-    cleanups.push(async () => rmSync(directory, { recursive: true, force: true }));
     const project = engine.createProject({ name: "Cycle", workingDirectory: directory });
     const a = await engine.createBoardCard({ projectId: project.id, prompt: "One", dependsOn: [], autoStart: true });
     const b = await engine.createBoardCard({ projectId: project.id, prompt: "Two", dependsOn: [a.id], autoStart: true });
@@ -84,8 +72,7 @@ describe("board chains", { timeout: 20_000 }, () => {
   });
 
   it("starts what was ready when the app quit, once, after a restart", async () => {
-    const directory = mkdtempSync(path.join(tmpdir(), "capsule-board-restart-"));
-    cleanups.push(async () => rmSync(directory, { recursive: true, force: true }));
+    const directory = temp("capsule-board-restart-");
     const first = await open(directory);
     const project = first.engine.createProject({ name: "Restart", workingDirectory: directory });
     const a = await first.engine.createBoardCard({ projectId: project.id, prompt: "First", dependsOn: [], autoStart: false, start: true });
@@ -106,7 +93,6 @@ describe("board chains", { timeout: 20_000 }, () => {
 
   it("does not start a draft again once it was sent by hand from its thread", async () => {
     const { engine, directory } = await open();
-    cleanups.push(async () => rmSync(directory, { recursive: true, force: true }));
     const project = engine.createProject({ name: "Manual", workingDirectory: directory });
     const a = await engine.createBoardCard({ projectId: project.id, prompt: "One", dependsOn: [], autoStart: false });
     const b = await engine.createBoardCard({ projectId: project.id, prompt: "Two", dependsOn: [a.id], autoStart: true });
@@ -122,7 +108,6 @@ describe("board chains", { timeout: 20_000 }, () => {
 
   it("hands a card whose prerequisite was deleted back to the person instead of starting it", async () => {
     const { engine, directory } = await open();
-    cleanups.push(async () => rmSync(directory, { recursive: true, force: true }));
     const project = engine.createProject({ name: "Delete", workingDirectory: directory });
     const a = await engine.createBoardCard({ projectId: project.id, prompt: "One", dependsOn: [], autoStart: false });
     const b = await engine.createBoardCard({ projectId: project.id, prompt: "Two", dependsOn: [a.id], autoStart: true });

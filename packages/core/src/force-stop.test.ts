@@ -1,20 +1,17 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { execFileSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { DirectAcpHost } from "@capsule/acp";
 import type { Run, Session } from "@capsule/shared";
-import { CapsuleEngine } from "./engine.js";
-
-const cleanup: Array<() => Promise<void>> = [];
-afterEach(async () => { for (const dispose of cleanup.splice(0)) await dispose(); vi.restoreAllMocks(); });
+import type { CapsuleEngine } from "./engine.js";
+import { engineIn, temp } from "./test-fixture.js";
 
 /** A running turn whose agent is reached through `route`. Nothing real is spawned or contacted. */
 async function fixture(route: "direct" | "gateway" | "none") {
-  const dir = mkdtempSync(path.join(tmpdir(), "capsule-force-stop-"));
-  const engine = new CapsuleEngine({ databasePath: path.join(dir, "state.sqlite"), userDataDir: dir, autoConnect: false });
+  const dir = temp("capsule-force-stop-");
+  const engine = engineIn(dir);
   await engine.start();
-  cleanup.push(async () => { await engine.stop(); rmSync(dir, { recursive: true, force: true }); });
   const project = engine.createProject({ name: "Force stop fixture", workingDirectory: dir });
   const session = await engine.createSession({ projectId: project.id, mode: "chat" });
   const internal = engine as unknown as {
@@ -124,8 +121,6 @@ it("aborts and closes a running Gateway turn before deleting its thread", async 
 
 it("saves a snapshot of the folder when a turn is stopped", async () => {
   const { engine, internal, run } = await fixture("direct");
-  const { execFileSync } = await import("node:child_process");
-  const { writeFileSync } = await import("node:fs");
   const cwd = run.workingDirectory!;
   execFileSync("git", ["init", "-q"], { cwd });
   writeFileSync(path.join(cwd, "work.txt"), "half done\n");
@@ -135,13 +130,12 @@ it("saves a snapshot of the folder when a turn is stopped", async () => {
 });
 
 it("refuses to restore files past a turn that has no saved snapshot", async () => {
-  const { engine, internal, session } = await fixture("none");
-  const repos = internal.repos as unknown as { insertRun(run: Run): void; insertMessage(message: unknown): void };
+  const { engine, session } = await fixture("none");
   const at = (seconds: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, seconds)).toISOString();
   const turns: Array<[string, Partial<Run>]> = [["saved", { status: "completed", checkpointRef: "refs/capsule/checkpoints/x/turn/0/saved" }], ["stopped", { status: "cancelled" }], ["edited", { status: "completed" }]];
   turns.forEach(([id, fields], index) => {
-    repos.insertRun({ id, projectId: session.projectId, sessionId: session.id, agentId: "grok", prompt: id, createdAt: at(index * 10), updatedAt: at(index * 10), completedAt: at(index * 10 + 5), ...fields } as Run);
-    repos.insertMessage({ id: `msg-${id}`, sessionId: session.id, runId: id, role: "user", content: id, createdAt: at(index * 10 + 1) });
+    engine.repos.insertRun({ id, projectId: session.projectId, sessionId: session.id, agentId: "grok", prompt: id, createdAt: at(index * 10), updatedAt: at(index * 10), completedAt: at(index * 10 + 5), ...fields } as Run);
+    engine.repos.insertMessage({ id: `msg-${id}`, sessionId: session.id, runId: id, role: "user", content: id, createdAt: at(index * 10 + 1) });
   });
   engine.repos.updateRun({ ...engine.getRun("force-run")!, status: "cancelled", completedAt: at(1) });
   const result = await engine.rewindSession(session.id, "msg-edited", { restoreFiles: true });

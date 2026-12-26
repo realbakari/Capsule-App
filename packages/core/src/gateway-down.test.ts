@@ -1,18 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ApprovalRequest, Run, RunEvent, RuntimeStatus, Session } from "@capsule/shared";
-import { CapsuleEngine } from "./engine.js";
-
-const cleanup: Array<() => Promise<void>> = [];
-afterEach(async () => { for (const dispose of cleanup.splice(0)) await dispose(); vi.restoreAllMocks(); });
+import { engineIn, temp } from "./test-fixture.js";
 
 async function gatewayDown(thread: Partial<Session> = {}) {
-  const dir = mkdtempSync(path.join(tmpdir(), "capsule-gateway-down-"));
-  const engine = new CapsuleEngine({ databasePath: path.join(dir, "state.sqlite"), userDataDir: dir, autoConnect: false });
+  const dir = temp("capsule-gateway-down-");
+  const engine = engineIn(dir);
   await engine.start();
-  cleanup.push(async () => { await engine.stop(); rmSync(dir, { recursive: true, force: true }); });
   const project = engine.createProject({ name: "Gateway fixture", workingDirectory: dir });
   const session = await engine.createSession({ projectId: project.id, mode: "chat" });
   const internal = engine as unknown as {
@@ -42,10 +35,9 @@ it.each(threads)("settles a send that never reached the Gateway on %s", async (_
 
 it("stops a turn that never reached the Gateway without asking the Gateway", async () => {
   const { engine, session } = await gatewayDown();
-  const internal = engine as unknown as { repos: { insertRun(run: Run): void } };
   const now = new Date().toISOString();
   // What an earlier build left behind: recorded, never dispatched, no Gateway run id.
-  internal.repos.insertRun({ id: "stranded-run", projectId: session.projectId, sessionId: session.id, agentId: "main", prompt: "Hello", status: "running", createdAt: now, updatedAt: now });
+  engine.repos.insertRun({ id: "stranded-run", projectId: session.projectId, sessionId: session.id, agentId: "main", prompt: "Hello", status: "running", createdAt: now, updatedAt: now });
   await expect(engine.stopRun("stranded-run")).resolves.toMatchObject({ status: "cancelled", completedAt: expect.any(String) });
   expect(engine.getRun("stranded-run")?.status).toBe("cancelled");
 });

@@ -454,7 +454,7 @@ export class DirectCodexSession implements DirectAgentSession {
     if (turn.cutShort && turn.unread.size) this.emitter.emit("unread", { texts: [...turn.unread.values()] });
     turn.settle();
     if (error) turn.reject(error);
-    else { this.emitter.emit("done", { stopReason }); turn.resolve({ stopReason }); }
+    else turn.resolve({ stopReason });
   }
 
   /**

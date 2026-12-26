@@ -1,4 +1,5 @@
 import { contrastRatio, mixHex } from "./appearance.js";
+import { isRecord } from "./values.js";
 
 /** Scenes Capsule draws itself, in CSS, from the theme's own tokens. */
 export const BACKDROP_SCENES = ["grain", "mesh", "night", "dots", "paper"] as const;
@@ -95,10 +96,6 @@ export const BACKDROP_JSON_SCHEMA = {
   },
 };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function parseLayer(value: Record<string, unknown>, at: string, problems: BackdropProblem[]): BackdropLayer {
   const layer: BackdropLayer = {};
   const number = (key: "opacity" | "blur" | "dim", max: number) => {
@@ -141,16 +138,16 @@ function parseLayer(value: Record<string, unknown>, at: string, problems: Backdr
 }
 
 /** A `backdrop` value from a theme file or settings. A wrong field is dropped on its own. */
-export function parseBackdrop(value: unknown, at = "backdrop"): { backdrop?: ThemeBackdrop; problems: BackdropProblem[] } {
+export function parseBackdrop(value: unknown): { backdrop?: ThemeBackdrop; problems: BackdropProblem[] } {
   const problems: BackdropProblem[] = [];
   if (value === undefined) return { problems };
-  if (!isRecord(value)) return { problems: [{ severity: "error", key: at, message: "backdrop must be an object." }] };
-  const backdrop: ThemeBackdrop = parseLayer(value, at, problems);
+  if (!isRecord(value)) return { problems: [{ severity: "error", key: "backdrop", message: "backdrop must be an object." }] };
+  const backdrop: ThemeBackdrop = parseLayer(value, "backdrop", problems);
   for (const appearance of ["light", "dark"] as const) {
     const raw = value[appearance];
     if (raw === undefined) continue;
-    if (!isRecord(raw)) problems.push({ severity: "error", key: `${at}.${appearance}`, message: `${appearance} must be an object.` });
-    else backdrop[appearance] = parseLayer(raw, `${at}.${appearance}`, problems);
+    if (!isRecord(raw)) problems.push({ severity: "error", key: `backdrop.${appearance}`, message: `${appearance} must be an object.` });
+    else backdrop[appearance] = parseLayer(raw, `backdrop.${appearance}`, problems);
   }
   return { backdrop, problems };
 }
@@ -234,7 +231,7 @@ export const MIN_BACKDROP_CONTRAST = 4.5;
 /**
  * How much of the page colour to lay over the backdrop, 0 to 1. Never less
  * than the person's own `dim`, and enough that text over the backdrop's worst
- * colour keeps `minContrast`, or the contrast of the bare page when the theme
+ * colour keeps `MIN_BACKDROP_CONTRAST`, or the contrast of the bare page when the theme
  * itself falls short of it. All colours are opaque `#rrggbb`.
  */
 export function backdropScrim(input: {
@@ -243,10 +240,9 @@ export function backdropScrim(input: {
   sample: string;
   opacity: number;
   dim: number;
-  minContrast?: number;
 }): number {
   const dim = Math.max(0, Math.min(1, input.dim));
-  const target = Math.min(input.minContrast ?? MIN_BACKDROP_CONTRAST, contrastRatio(input.text, input.base));
+  const target = Math.min(MIN_BACKDROP_CONTRAST, contrastRatio(input.text, input.base));
   const shown = mixHex(input.base, input.sample, Math.max(0, Math.min(1, input.opacity)));
   const readable = (veil: number) => contrastRatio(input.text, mixHex(shown, input.base, veil)) >= target - 1e-9;
   if (readable(dim)) return dim;

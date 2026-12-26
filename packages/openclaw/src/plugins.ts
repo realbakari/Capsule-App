@@ -52,7 +52,6 @@ function pluginEntriesFromConfig(payload: unknown): Record<string, unknown> | un
   for (const root of configRoots(payload)) {
     const plugins = asRecord(root.plugins);
     const entries = asRecord(plugins.entries);
-    if (Object.keys(entries).length > 0) return entries;
     if (plugins.entries && typeof plugins.entries === "object") return entries;
   }
   return undefined;
@@ -86,19 +85,14 @@ export function resolveAcpxEnabled(input: {
   config?: unknown;
   pluginsList?: unknown;
 }): boolean {
-  const loaded = input.health === undefined ? undefined : acpxFromHealth(input.health);
-  if (loaded === true) return true;
-  const listed = input.pluginsList === undefined ? undefined : acpxFromPluginsList(input.pluginsList);
-  if (listed === true) return true;
-  const configured = input.config === undefined ? undefined : acpxFromConfig(input.config);
-  if (configured === true) return true;
-  return false;
+  return acpxFromHealth(input.health) === true
+    || acpxFromPluginsList(input.pluginsList) === true
+    || acpxFromConfig(input.config) === true;
 }
 
 export interface AcpxHarnessPolicy {
   pluginId?: string;
   permissionMode?: string;
-  nonInteractivePermissions?: string;
 }
 
 export interface AcpxAgentCommand {
@@ -110,21 +104,16 @@ export interface ConfiguredAcpxAgent extends AcpxAgentCommand {
   pluginId?: string;
 }
 
-function pluginConfigRecord(entry: Record<string, unknown>): Record<string, unknown> {
-  return asRecord(entry.config);
-}
-
 /** Reads plugins.entries.acpx.config permission keys from a config.get payload. */
 export function readAcpxHarnessPolicy(payload: unknown): AcpxHarnessPolicy {
   const entries = pluginEntriesFromConfig(payload);
   if (!entries) return {};
   const match = Object.entries(entries).find(([id]) => looksLikeAcpx(id));
   if (!match) return {};
-  const config = pluginConfigRecord(asRecord(match[1]));
+  const config = asRecord(asRecord(match[1]).config);
   return {
     pluginId: match[0],
     permissionMode: asString(config.permissionMode) || undefined,
-    nonInteractivePermissions: asString(config.nonInteractivePermissions) || undefined,
   };
 }
 
@@ -137,7 +126,7 @@ export function readAcpxAgentCommand(
   if (!entries) return undefined;
   const match = Object.entries(entries).find(([id]) => looksLikeAcpx(id));
   if (!match) return undefined;
-  const agent = asRecord(asRecord(pluginConfigRecord(asRecord(match[1])).agents)[agentId]);
+  const agent = asRecord(asRecord(asRecord(asRecord(match[1]).config).agents)[agentId]);
   const command = asString(agent.command);
   if (!command) return undefined;
   const args = Array.isArray(agent.args)

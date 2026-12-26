@@ -32,12 +32,6 @@ interface CachedAvatar {
 const cache = new Map<string, CachedAvatar>();
 const inFlight = new Map<string, Promise<string | undefined>>();
 
-/** Forgets what was fetched, for a Doctor run or a test. */
-export function clearAvatarCache(): void {
-  cache.clear();
-  inFlight.clear();
-}
-
 /*
  * A GitHub login: alphanumerics and hyphens. Checked before it goes into a
  * URL, so a name read out of a JSON response cannot steer the request

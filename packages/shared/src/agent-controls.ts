@@ -1,5 +1,4 @@
-import type { HarnessLiveStatus, SessionRef } from "./harness.js";
-import type { AcpConfigOption } from "./harness.js";
+import type { AcpConfigOption, HarnessLiveStatus, SessionRef } from "./harness.js";
 
 /** Only current, reported selectors become controls. Unknown settings stay advanced. */
 export function agentControls(session?: SessionRef, status?: HarnessLiveStatus) {

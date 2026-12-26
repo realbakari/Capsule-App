@@ -30,13 +30,11 @@ describe("device identity", () => {
     const identity = loadOrCreateDeviceIdentity(tempIdentityDir());
     const payload = "openclaw-device-auth-v3:test-nonce";
     const signature = signDevicePayload(identity.privateKeyPem, payload);
-    const normalized = signature.replaceAll("-", "+").replaceAll("_", "/");
-    const padded = `${normalized}${"=".repeat((4 - (normalized.length % 4)) % 4)}`;
     const ok = crypto.verify(
       null,
       Buffer.from(payload, "utf8"),
       crypto.createPublicKey(identity.publicKeyPem),
-      Buffer.from(padded, "base64"),
+      Buffer.from(signature, "base64url"),
     );
     expect(ok).toBe(true);
     expect(publicKeyRawBase64UrlFromPem(identity.publicKeyPem).length).toBeGreaterThan(40);

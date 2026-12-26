@@ -32,7 +32,6 @@ export interface ParsedHistory {
  * reads: these files belong to the agent, and Capsule never writes them.
  */
 export interface HistorySource {
-  agent: ImportAgentId;
   /** The folder that holds the agent's sessions, whether or not it exists. */
   root(env: NodeJS.ProcessEnv): string;
   /** Session files under `root` that may belong to `cwd`, newest first. */
@@ -113,15 +112,11 @@ class TurnCollector {
   }
 }
 
-async function jsonlFiles(dir: string, match: (name: string) => boolean, depth: number): Promise<string[]> {
-  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
-  const found: string[] = [];
-  for (const entry of entries) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory() && depth > 0) found.push(...(await jsonlFiles(full, match, depth - 1)));
-    else if (entry.isFile() && match(entry.name)) found.push(full);
-  }
-  return found;
+/** The `.jsonl` files directly in `dir`. */
+export async function filesIn(dir: string): Promise<string[]> {
+  return (await readdir(dir, { withFileTypes: true }).catch(() => []))
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".jsonl"))
+    .map((entry) => path.join(dir, entry.name));
 }
 
 async function newestFirst(files: string[], limit: number): Promise<string[]> {
@@ -144,10 +139,9 @@ const FILE_LIMIT = 400;
 const HEADER_LIMIT = 4_000;
 
 export const claudeHistory: HistorySource = {
-  agent: "claude",
   root: (env) => path.join(env.CLAUDE_CONFIG_DIR || path.join(env.HOME || os.homedir(), ".claude"), "projects"),
   async files(root, cwd) {
-    return newestFirst(await jsonlFiles(path.join(root, claudeProjectSlug(cwd)), (name) => name.endsWith(".jsonl"), 0), FILE_LIMIT);
+    return newestFirst(await filesIn(path.join(root, claudeProjectSlug(cwd))), FILE_LIMIT);
   },
   reader(file, brief = false) {
     const collected = new TurnCollector(brief);
@@ -189,7 +183,6 @@ export const claudeHistory: HistorySource = {
 };
 
 export const codexHistory: HistorySource = {
-  agent: "codex",
   root: (env) => path.join(env.CODEX_HOME || path.join(env.HOME || os.homedir(), ".codex"), "sessions"),
   async files(root, cwd) {
     const want = path.resolve(cwd);

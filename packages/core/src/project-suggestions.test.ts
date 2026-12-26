@@ -10,6 +10,7 @@ const NOW = Date.parse("2026-11-17T12:00:00Z");
 
 describe("suggestProjects", () => {
   const sighting = (cwd: string, daysAgo: number, agent: SessionSighting["agent"] = "claude"): SessionSighting => ({ agent, cwd, at: NOW - daysAgo * DAY });
+  const busy = (cwd: string) => [sighting(cwd, 1), sighting(cwd, 2), sighting(cwd, 3)];
   const rules = {
     known: ["/work/already"],
     excluded: ["/tmp", "/profile"],
@@ -32,7 +33,6 @@ describe("suggestProjects", () => {
   });
 
   it("never suggests a project that exists, home, a temporary folder, Capsule's own data, or a folder that is gone", () => {
-    const busy = (cwd: string) => [sighting(cwd, 1), sighting(cwd, 2), sighting(cwd, 3)];
     expect(suggestProjects([
       ...busy("/work/already"), ...busy("/work/already/sub"), ...busy("/home/dev"), ...busy("/tmp/scratch"),
       ...busy("/profile/worktrees/t1"), ...busy("/work/deleted"), ...busy("/"),
@@ -40,13 +40,11 @@ describe("suggestProjects", () => {
   });
 
   it("leaves out a tool's hidden scratch folder, but not a hidden folder that is a repository", () => {
-    const busy = (cwd: string) => [sighting(cwd, 1), sighting(cwd, 2), sighting(cwd, 3)];
     expect(suggestProjects([...busy("/home/dev/audit/run-4/.work"), ...busy("/home/dev/.tool/jobs/12"), ...busy("/home/dev/.dotfiles"), ...busy("/home/dev/app")], rules).map((item) => item.path).sort())
       .toEqual(["/home/dev/.dotfiles", "/home/dev/app"]);
   });
 
   it("allows folders under home and next to a known project", () => {
-    const busy = (cwd: string) => [sighting(cwd, 1), sighting(cwd, 2), sighting(cwd, 3)];
     expect(suggestProjects([...busy("/home/dev/code/tool"), ...busy("/work/already-two")], rules).map((item) => item.path))
       .toEqual(["/home/dev/code/tool", "/work/already-two"]);
   });

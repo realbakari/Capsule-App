@@ -1,13 +1,8 @@
-import { createId, isHarnessId, type AgentMessage, type ChannelHarnessJob, type ChannelRouteInput, type ChannelRouteStatus, type CreateSessionInput, type Project, type Run, type Session, type SavedChannelRoute } from "@capsule/shared";
+import { createId, isHarnessId, type ChannelHarnessJob, type ChannelRouteInput, type ChannelRouteStatus, type Project, type SavedChannelRoute } from "@capsule/shared";
 import type { SharedRelayClient } from "@capsule/buzz";
+import { ID, MESSAGE_ID as EVENT, type Workspace as HarnessWorkspace } from "./channel-harness.js";
 
-interface Workspace {
-  getProject(id: string): Project | undefined;
-  createSession(input: CreateSessionInput): Promise<Session>;
-  sendMessage(input: AgentMessage): Promise<{ run: Run }>;
-  listRuns(sessionId?: string): Run[];
-  getRun(id: string): Run | undefined;
-}
+interface Workspace extends HarnessWorkspace { getProject(id: string): Project | undefined }
 interface Store { getSetting(key: string): string | undefined; setSetting(key: string, value: string): void }
 interface Turn { job: ChannelHarnessJob; root: string; prompt: string; phase: "queued" | "started" | "done" }
 interface Route {
@@ -15,8 +10,6 @@ interface Route {
   since: number; seen: string[]; turns: Turn[]; error?: string;
 }
 const KEY = "channel-harness-routes-v1";
-const ID = /^[a-zA-Z0-9_-]{1,160}$/;
-const EVENT = /^[a-f0-9]{64}$/i;
 const PREFIX = /^@capsule(?:\s+|$)/i;
 const ACTIVE = new Set(["queued", "running", "waiting", "approval_required"]);
 function record(value: unknown): value is Record<string, unknown> { return !!value && typeof value === "object" && !Array.isArray(value); }
@@ -129,9 +122,9 @@ export class ChannelRoutes {
     this.writes = write.catch(() => undefined);
     return write;
   }
-  private async configureOnce(input: ChannelRouteInput): Promise<ChannelRouteStatus> {
+  private async configureOnce(configuration: ChannelRouteInput): Promise<ChannelRouteStatus> {
     if (this.closed || this.recoveryError) throw new Error(this.recoveryError ?? "Capsule is shutting down.");
-    const configuration = config(input), identity = await this.identity();
+    const identity = await this.identity();
     const previous = this.routes.find((route) => route.url === identity.url && route.author === identity.author && route.configuration.channelId === configuration.channelId);
     if (!configuration.enabled) {
       if (previous) { previous.configuration.enabled = false; this.cancelPending(previous); this.save(); }
@@ -161,7 +154,7 @@ export class ChannelRoutes {
     if (this.closed || this.recoveryError || !this.relay.status().connected) return Promise.resolve();
     return this.flight ??= this.poll().catch((error: unknown) => {
       for (const route of this.routes) if (route.configuration.enabled) route.error = error instanceof Error ? error.message : "Channel connection unavailable.";
-      try { this.save(); } catch { this.recoveryError = "Channel routing is disabled because its state could not be saved. Check available disk space before restarting."; }
+      try { this.save(); } catch { /* save() has set recoveryError. */ }
     }).finally(() => { this.flight = undefined; });
   }
   private async poll(): Promise<void> {

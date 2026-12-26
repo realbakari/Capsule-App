@@ -12,6 +12,17 @@ import {
   searchContents,
 } from "./index.js";
 
+function committedRepository() {
+  const root = mkdtempSync(path.join(tmpdir(), "capsule-git-"));
+  spawnSync("git", ["init"], { cwd: root });
+  spawnSync("git", ["config", "user.email", "dev@capsule.local"], { cwd: root });
+  spawnSync("git", ["config", "user.name", "Capsule"], { cwd: root });
+  writeFileSync(path.join(root, "README.md"), "one\n");
+  spawnSync("git", ["add", "."], { cwd: root });
+  spawnSync("git", ["commit", "-m", "init"], { cwd: root });
+  return root;
+}
+
 describe("FilesystemAdapter", () => {
   it("lists project files and rejects escapes", () => {
     const root = mkdtempSync(path.join(tmpdir(), "capsule-fs-"));
@@ -47,7 +58,7 @@ describe("FilesystemAdapter", () => {
     } finally { rmSync(base, { recursive: true, force: true }); }
   });
 
-  it("searches nested files and skips node_modules", async () => {
+  it("searches nested files", async () => {
     const root = mkdtempSync(path.join(tmpdir(), "capsule-search-"));
     writeFileSync(path.join(root, "README.md"), "# Demo\n");
     mkdirSync(path.join(root, "src"));
@@ -59,13 +70,7 @@ describe("FilesystemAdapter", () => {
   });
 
   it("reports git changes, branches, and diffs", async () => {
-    const root = mkdtempSync(path.join(tmpdir(), "capsule-git-"));
-    spawnSync("git", ["init"], { cwd: root, encoding: "utf8" });
-    spawnSync("git", ["config", "user.email", "dev@capsule.local"], { cwd: root });
-    spawnSync("git", ["config", "user.name", "Capsule"], { cwd: root });
-    writeFileSync(path.join(root, "README.md"), "one\n");
-    spawnSync("git", ["add", "."], { cwd: root });
-    spawnSync("git", ["commit", "-m", "init"], { cwd: root });
+    const root = committedRepository();
     writeFileSync(path.join(root, "README.md"), "two\n");
     const status = await readGitStatus(root);
     expect(status.isRepo).toBe(true);
@@ -89,13 +94,7 @@ describe("FilesystemAdapter", () => {
   });
 
   it("ignores whitespace-only working-tree edits when asked", { timeout: 20_000 }, async () => {
-    const root = mkdtempSync(path.join(tmpdir(), "capsule-git-ws-"));
-    spawnSync("git", ["init"], { cwd: root });
-    spawnSync("git", ["config", "user.email", "dev@capsule.local"], { cwd: root });
-    spawnSync("git", ["config", "user.name", "Capsule"], { cwd: root });
-    writeFileSync(path.join(root, "README.md"), "one\n");
-    spawnSync("git", ["add", "."], { cwd: root });
-    spawnSync("git", ["commit", "-m", "init"], { cwd: root });
+    const root = committedRepository();
     writeFileSync(path.join(root, "README.md"), "  one\n");
     expect(await readGitDiff(root, "README.md")).toContain("+  one");
     expect(await readGitDiff(root, "README.md", { ignoreWhitespace: true })).not.toContain("+  one");

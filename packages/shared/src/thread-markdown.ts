@@ -113,7 +113,7 @@ function turnExtras(run: Run, answered: boolean, options: ThreadMarkdownInput): 
     if (files.length) {
       blocks.push(["**Changed files**", "", ...files.map((file) => {
         const counts = [file.added ? `+${file.added}` : "", file.removed ? `−${file.removed}` : ""].filter(Boolean).join(" ");
-        const status = file.status && file.status !== "modified" ? `${file.status}` : "";
+        const status = file.status && file.status !== "modified" ? file.status : "";
         const detail = [status, counts].filter(Boolean).join(", ");
         return `- ${inlineCode(file.path)}${detail ? ` (${detail})` : ""}`;
       })].join("\n"));

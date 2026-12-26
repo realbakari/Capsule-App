@@ -12,17 +12,7 @@ function git(cwd: string, ...args: string[]) {
 
 describe("Git worktrees", () => {
   it("creates an isolated branch and removes it only while clean", async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "capsule-worktree-"));
-    git(root, "init");
-    git(root, "config", "user.email", "capsule@example.test");
-    git(root, "config", "user.name", "Capsule Test");
-    fs.writeFileSync(path.join(root, "README.md"), "base\n");
-    git(root, "add", "README.md");
-    git(root, "commit", "-m", "initial");
-
-    const destination = path.join(root, "..", `${path.basename(root)}-thread`);
-    const created = await createWorktree(root, destination, "capsule/thread-one");
-    expect(created.ok).toBe(true);
+    const { root, destination } = await threadWorktree();
     expect(fs.readFileSync(path.join(destination, "README.md"), "utf8")).toBe("base\n");
 
     fs.writeFileSync(path.join(destination, "README.md"), "changed\n");

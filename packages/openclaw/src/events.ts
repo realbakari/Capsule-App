@@ -68,10 +68,6 @@ export function gatewayTurnOutcome(payload: Record<string, unknown>): "completed
   return undefined;
 }
 
-export function isGatewayTurnDone(payload: Record<string, unknown>): boolean {
-  return gatewayTurnOutcome(payload) !== undefined;
-}
-
 const ACP_FAIL = [
   "runtime backend is not configured",
   "acp is disabled",
@@ -177,8 +173,7 @@ const STREAM_KINDS: Record<string, AgentStreamKind> = {
 
 /**
  * Maps a Gateway `stream` value to the kind Capsule reasons about. Unknown
- * streams fall back to "message", preserving the previous behaviour for
- * anything this table does not yet name.
+ * streams fall back to "message".
  */
 export function classifyAgentStream(stream: string | undefined): AgentStreamKind {
   const key = (stream ?? "").trim().toLowerCase();
@@ -219,7 +214,6 @@ const ACP_ERROR_GUIDANCE: Array<{ match: RegExp; guidance: string }> = [
   },
 ];
 
-/** Returns actionable guidance for a known ACP failure, else the original text. */
 /**
  * Whether a frame's text is an ACP protocol failure rather than the agent's
  * answer.
@@ -249,15 +243,6 @@ export function explainAcpFailure(text: string | undefined): string | undefined 
 }
 
 /**
- * The kind of an ACP runtime frame, read from its nested `eventType` rather
- * than the outer `stream` (which is always "acp" and says nothing).
- *
- * `text_delta` frames carry no text at all — they are a "still typing" tick,
- * and the reply itself arrives on the acp-reply path — so they are lifecycle,
- * not content. Telemetry (`status`: usage/session/command updates) is likewise
- * not something the agent did.
- */
-/**
  * Whether a frame is ACP runtime telemetry rather than the agent's answer.
  *
  * classifyRuntimeEvent returns undefined for two very different things: a
@@ -277,6 +262,15 @@ export function isRuntimeFrame(payload: Record<string, unknown>): boolean {
   return asString(nested.eventType).length > 0;
 }
 
+/**
+ * The kind of an ACP runtime frame, read from its nested `eventType` rather
+ * than the outer `stream` (which is always "acp" and says nothing).
+ *
+ * `text_delta` frames carry no text at all — they are a "still typing" tick,
+ * and the reply itself arrives on the acp-reply path — so they are lifecycle,
+ * not content. Telemetry (`status`: usage/session/command updates) is likewise
+ * not something the agent did.
+ */
 export function classifyRuntimeEvent(payload: Record<string, unknown>): AgentStreamKind | undefined {
   const nested = asRecord(payload.data);
   const eventType = asString(nested.eventType).toLowerCase();

@@ -114,8 +114,6 @@ async function download(picture: string, relay: string, signal: AbortSignal, red
  * member-list request. A broken picture must never hide names or messages. */
 export class RelayAvatars {
   private cache = new Map<string, { expires: number; value: Promise<string | undefined> }>();
-  private active = 0;
-  private queue: (() => void)[] = [];
   constructor(private readonly load = download) {}
   clear() { this.cache.clear(); }
   get(picture: string, relay: string, session: AbortSignal): Promise<string | undefined> {
@@ -123,17 +121,7 @@ export class RelayAvatars {
     const key = `${relay}\n${picture}`;
     const cached = this.cache.get(key);
     if (cached && cached.expires > Date.now()) return cached.value;
-    if (this.queue.length >= 64) return Promise.resolve(undefined);
-    const value = new Promise<string | undefined>((resolve) => {
-      const run = () => {
-        this.active++;
-        const signal = AbortSignal.any([session, AbortSignal.timeout(4000)]);
-        void (signal.aborted ? Promise.resolve(undefined) : this.load(picture, relay, signal)).then(resolve, () => resolve(undefined)).finally(() => {
-          this.active--; this.queue.shift()?.();
-        });
-      };
-      if (this.active < 6) run(); else this.queue.push(run);
-    });
+    const value = this.load(picture, relay, AbortSignal.any([session, AbortSignal.timeout(4000)])).catch(() => undefined);
     if (this.cache.size >= 64) this.cache.delete(this.cache.keys().next().value!);
     this.cache.set(key, { expires: Date.now() + 60_000, value });
     return value;

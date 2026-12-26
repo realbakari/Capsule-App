@@ -1,13 +1,6 @@
 /**
  * A unified diff, read into files, hunks and lines.
  *
- * The pull request view used to hand the whole patch to one `<pre>` and colour
- * each line by its first character. That renders, but it is not a diff: there
- * is no way to collapse a file, no line numbers to refer to, no way to put the
- * two sides next to each other, and nothing to hang a comment on. A patch for
- * eleven files also arrives as one continuous scroll of several thousand
- * elements, all of them mounted at once.
- *
  * Parsing is pure and has no opinion about presentation, so the same reading
  * serves the unified view, the split view, and anything that needs to know
  * which line of which file a position refers to.
@@ -40,7 +33,7 @@ export type DiffFileStatus = "added" | "deleted" | "renamed" | "modified";
 export interface DiffFile {
   /** Where the file is after the change; for a delete, where it was. */
   path: string;
-  /** Where it was before, only when that differs. */
+  /** Where it was before. For a file that did not move this can equal `path`. */
   oldPath?: string;
   status: DiffFileStatus;
   additions: number;

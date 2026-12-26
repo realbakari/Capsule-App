@@ -1,8 +1,7 @@
-import { inRepository } from "./git-process.js";
 import fs from "node:fs";
 import path from "node:path";
 import type { GitRefName, WorktreeBaseChoice, WorktreeBases } from "@capsule/shared";
-import { FOLDER_WRITE_TIMEOUT, WITHOUT_HOOKS, git, repositoryRoot } from "./git-process.js";
+import { CAPSULE_IDENTITY, FOLDER_WRITE_TIMEOUT, WITHOUT_HOOKS, git, inRepository, repositoryRoot } from "./git-process.js";
 import { captureCheckpoint, deleteCheckpointRef, hasCheckpoint, keepCheckpointSeparately, nestedRepositories, readWorktreeRevision, restoreCheckpoint } from "./checkpoints.js";
 import { remoteCommandFailure } from "./remote-errors.js";
 import { fillSubmodules, isPlainSubmodule, presentSubmodules } from "./submodules.js";
@@ -350,7 +349,7 @@ export async function setAsideWorktree(repository: string, destination: string, 
     }
     if (saved.revision.head) {
       const linked = await git(destination, ["commit-tree", saved.revision.tree, "-p", saved.revision.head, "-m", `capsule checkpoint ${ref}`],
-        { ...process.env, GIT_AUTHOR_NAME: "Capsule", GIT_AUTHOR_EMAIL: "capsule@localhost", GIT_COMMITTER_NAME: "Capsule", GIT_COMMITTER_EMAIL: "capsule@localhost" });
+        { ...process.env, ...CAPSULE_IDENTITY });
       if (!linked.ok || !(await git(repository, [...WITHOUT_HOOKS, "update-ref", ref, linked.stdout.trim()])).ok) return { ok: false, detail: "Could not save the worktree before removing it." };
     }
     // Something may still have been writing while the snapshot was taken.
@@ -412,7 +411,7 @@ async function onCurrentBranch(worktree: string, base: string, ref: string): Pro
   const merged = await git(worktree, ["merge-tree", "--write-tree", "--no-messages", `--merge-base=${base}`, "HEAD", ref]);
   if (!merged.ok) return undefined;
   const commit = await git(worktree, ["commit-tree", merged.stdout.trim(), "-m", "capsule worktree restore"],
-    { ...process.env, GIT_AUTHOR_NAME: "Capsule", GIT_AUTHOR_EMAIL: "capsule@localhost", GIT_COMMITTER_NAME: "Capsule", GIT_COMMITTER_EMAIL: "capsule@localhost" });
+    { ...process.env, ...CAPSULE_IDENTITY });
   const carried = `${ref}-carried`;
   return commit.ok && (await git(worktree, [...WITHOUT_HOOKS, "update-ref", carried, commit.stdout.trim()])).ok ? carried : undefined;
 }

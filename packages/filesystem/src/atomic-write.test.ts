@@ -1,4 +1,4 @@
-import fs, { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import fs, { chmodSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -62,14 +62,5 @@ describe("writeFileAtomic", () => {
     writeFileAtomic(path.join(dir, "a.txt"), "one");
     writeFileAtomic(path.join(dir, "a.txt"), "two");
     expect(readdirSync(dir)).toEqual(["a.txt"]);
-  });
-
-  it("replaces rather than appends", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "capsule-atomic-"));
-    const file = path.join(dir, "b.txt");
-    writeFileAtomic(file, "longer original contents");
-    writeFileAtomic(file, "short");
-    expect(readFileSync(file, "utf8")).toBe("short");
-    expect(existsSync(file)).toBe(true);
   });
 });

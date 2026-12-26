@@ -15,7 +15,6 @@ export {
   isAcpControlOutput,
   extractAcpSessionKey,
   extractGatewayText,
-  isGatewayTurnDone,
 } from "./events.js";
 export {
   acpxModeIsNonFatal,

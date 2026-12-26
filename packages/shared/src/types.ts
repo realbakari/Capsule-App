@@ -725,13 +725,7 @@ export interface GitPullRequestCommit {
   authors: string[];
 }
 
-/**
- * A label, with the colour the repository gave it.
- *
- * This used to be reduced to a name. GitHub picks these colours deliberately —
- * green for a vouched author, orange for a large change — and a wall of
- * identical grey pills throws away the one thing that makes a label scannable.
- */
+/** A label, with the colour the repository gave it. Repositories pick these deliberately, and they make a label scannable. */
 export interface GitPullRequestLabel {
   name: string;
   /** Six hex digits, no leading `#`, exactly as GitHub stores it. */
@@ -756,7 +750,6 @@ export interface GitPullRequestFile {
   deletions: number;
 }
 
-/** Host-backed detail for Capsule's in-app pull-request reader. */
 /** How the person signed in to GitHub stands with a pull request. */
 export interface PullRequestViewer {
   /** They opened it, so GitHub only lets them comment. */
@@ -767,6 +760,7 @@ export interface PullRequestViewer {
   review?: { state: string; commit?: string };
 }
 
+/** Host-backed detail for Capsule's in-app pull-request reader. */
 export interface GitPullRequestDetail extends GitPullRequest {
   /** Absent when GitHub did not say. */
   viewer?: PullRequestViewer;
@@ -882,10 +876,9 @@ export interface MessageAttachment {
   /*
    * A small preview of an image attachment, as a data URI.
    *
-   * The composer showed every attachment as the same grey file chip, so a
-   * pasted screenshot gave no sign of which screenshot it was. The renderer
-   * cannot load the file itself — its CSP allows images from `self` and
-   * `data:` only — so the main process makes the thumbnail and inlines it.
+   * The renderer cannot load the file itself — its CSP allows images from
+   * `self` and `data:` only — so the main process makes the thumbnail and
+   * inlines it.
    */
   thumbnail?: string;
   /** Set when the file is composer context (a conversation, a diff, a page) rather than a file the user picked. */
@@ -1193,7 +1186,6 @@ export interface DiagnosticsSnapshot {
   openclawVersion?: string;
   gatewayStatus: ConnectionState;
   databaseStatus: ConnectionState;
-  pluginStatus?: string;
   connectionLogs: string[];
   /** The end of the saved log as it stood when Capsule opened: what a crash left behind. */
   earlierLogs?: string[];

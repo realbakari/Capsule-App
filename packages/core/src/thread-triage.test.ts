@@ -1,23 +1,12 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { isThreadUnread, type Session } from "@capsule/shared";
 import { CapsuleEngine } from "./engine.js";
 
-async function finished(engine: CapsuleEngine, runId: string): Promise<void> {
-  await new Promise<void>((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error("Run did not finish")), 5000);
-    const check = () => {
-      if (!["completed", "failed", "cancelled"].includes(engine.getRun(runId)?.status ?? "")) return;
-      clearTimeout(timeout);
-      engine.events.off("run", check);
-      resolve();
-    };
-    engine.events.on("run", check);
-    check();
-  });
-}
+const finished = (engine: CapsuleEngine, runId: string) =>
+  vi.waitFor(() => expect(["completed", "failed", "cancelled"]).toContain(engine.getRun(runId)?.status), { timeout: 5000 });
 
 async function withEngine(test: (engine: CapsuleEngine, session: Session) => Promise<void>) {
   const dir = mkdtempSync(path.join(tmpdir(), "capsule-triage-"));
@@ -87,7 +76,7 @@ describe("thread triage", () => {
       const until = new Date(Date.now() + 31_000).toISOString();
       engine.triageSession(session.id, { kind: "snooze", until });
       // Pull the time in under the timer instead of waiting half a minute.
-      (engine as unknown as { repos: { updateSessionTriage(s: Partial<Session>): void } }).repos.updateSessionTriage({
+      engine.repos.updateSessionTriage({
         id: session.id, snoozedUntil: new Date(Date.now() + 50).toISOString(),
       });
       engine.triageSession(session.id, { kind: "unsettle" });

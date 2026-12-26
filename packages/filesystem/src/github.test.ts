@@ -58,11 +58,10 @@ describe("git and pull request args", () => {
             state: "OPEN",
             author: { login: "octocat" },
             headRefName: "feature/ship",
-            statusCheckRollup: [{ state: "SUCCESS" }],
           },
         ]),
       )?.[0],
-    ).toMatchObject({ number: 42, title: "Ship it", author: "octocat", checks: "success" });
+    ).toMatchObject({ number: 42, title: "Ship it", author: "octocat", checks: "none" });
   });
 
   it("normalizes pull request detail, activity, commits, and files", () => {
@@ -87,7 +86,6 @@ describe("git and pull request args", () => {
         files: [{ path: "src/app.ts", additions: 12, deletions: 3 }],
         statusCheckRollup: [{ state: "SUCCESS" }],
       }),
-      "diff --git a/src/app.ts b/src/app.ts",
     );
 
     expect(detail).toMatchObject({
@@ -102,7 +100,6 @@ describe("git and pull request args", () => {
     });
     expect(detail?.activity.map((item) => item.kind)).toEqual(["comment", "review"]);
     expect(detail?.commits[0]).toMatchObject({ oid: "abcdef", title: "Ship", authors: ["octocat"] });
-    expect(detail?.diff).toContain("src/app.ts");
   });
 
   it("does not report a malformed response as an empty repository", () => {
@@ -289,17 +286,13 @@ describe("labels", () => {
     expect(parseLabels([{ name: "c", color: "12345" }])[0]?.color).toBeUndefined();
   });
 
-  it("still reads the plain strings older callers pass", () => {
-    expect(parseLabels(["bug", "chore"])).toEqual([{ name: "bug" }, { name: "chore" }]);
-  });
-
   it("skips entries with no name rather than rendering a blank pill", () => {
     expect(parseLabels([{ color: "1f883d" }, null, 7, ""])).toEqual([]);
   });
 });
 
 it("rolls checks up the way the detail counts them", () => {
-  const roll = (...items: object[]) => parsePullRequestList(JSON.stringify([{ number: 1, url: "https://github.com/a/b/pull/1", title: "x", statusCheckRollup: items }]))?.[0]?.checks;
+  const roll = (...items: object[]) => parsePullRequestDetail(JSON.stringify({ number: 1, url: "https://github.com/a/b/pull/1", title: "x", statusCheckRollup: items }))?.checks;
   const done = (conclusion: string) => ({ name: conclusion, status: "COMPLETED", conclusion });
   for (const conclusion of ["TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED", "FAILURE"]) expect(roll(done("SUCCESS"), done(conclusion))).toBe("failure");
   expect(roll(done("SUCCESS"), { name: "slow", status: "IN_PROGRESS", conclusion: "" })).toBe("pending");

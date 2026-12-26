@@ -59,25 +59,19 @@ export function fuzzyScore(query: string, text: string): FuzzyMatch | undefined 
     let gapBest = -Infinity;
     let gapAt = -1;
     for (let j = i; j < n; j++) {
-      if (haystack[j] !== needle[i]) {
-        if (previous && j >= 1) {
-          const k = j - 1;
-          if (previous[k]! + GAP_EXTEND * k > gapBest) { gapBest = previous[k]! + GAP_EXTEND * k; gapAt = k; }
-        }
+      const matches = haystack[j] === needle[i];
+      if (!previous) {
+        if (matches && isWordStart(text, j)) row[j] = bonus[j]! - LEADING_GAP * j;
         continue;
       }
-      if (!previous) {
-        if (isWordStart(text, j)) row[j] = bonus[j]! - LEADING_GAP * j;
-      } else {
-        const adjacent = j >= 1 ? previous[j - 1]! + CONSECUTIVE : -Infinity;
+      const k = j - 1;
+      if (matches) {
+        const adjacent = previous[k]! + CONSECUTIVE;
         const gapped = gapBest - GAP_OPEN - GAP_EXTEND * (j - 2);
-        if (adjacent >= gapped && adjacent > -Infinity) { row[j] = adjacent + bonus[j]!; back[j] = j - 1; }
+        if (adjacent >= gapped && adjacent > -Infinity) { row[j] = adjacent + bonus[j]!; back[j] = k; }
         else if (gapped > -Infinity) { row[j] = gapped + bonus[j]!; back[j] = gapAt; }
       }
-      if (previous && j >= 1) {
-        const k = j - 1;
-        if (previous[k]! + GAP_EXTEND * k > gapBest) { gapBest = previous[k]! + GAP_EXTEND * k; gapAt = k; }
-      }
+      if (previous[k]! + GAP_EXTEND * k > gapBest) { gapBest = previous[k]! + GAP_EXTEND * k; gapAt = k; }
     }
     best.push(row);
     from.push(back);
@@ -90,21 +84,6 @@ export function fuzzyScore(query: string, text: string): FuzzyMatch | undefined 
   const positions = new Array<number>(m);
   for (let i = m - 1, j = end; i >= 0; i--) { positions[i] = j; j = from[i]![j]!; }
   return { score: last[end]!, positions };
-}
-
-/**
- * Keeps the items that match and orders them best first. Ties go to the
- * shorter text, then to the input order, so callers can pre-sort by recency.
- */
-export function rankFuzzy<T>(items: readonly T[], query: string, text: (item: T) => string): Array<{ item: T } & FuzzyMatch> {
-  const ranked: Array<{ item: T; index: number; length: number } & FuzzyMatch> = [];
-  items.forEach((item, index) => {
-    const value = text(item);
-    const match = fuzzyScore(query, value);
-    if (match) ranked.push({ item, index, length: value.length, ...match });
-  });
-  ranked.sort((a, b) => b.score - a.score || a.length - b.length || a.index - b.index);
-  return ranked.map(({ item, score, positions }) => ({ item, score, positions }));
 }
 
 /** Edits between two short words: a letter changed, added, dropped, or two neighbours swapped. Stops counting past `max`. */

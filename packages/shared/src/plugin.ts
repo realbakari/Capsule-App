@@ -3,6 +3,7 @@ import type { ThemeAppearance } from "./theme.js";
 import { HARNESS_IDS } from "./harness.js";
 import { compareVersions as compareParsed, parseVersion } from "./version.js";
 import type { HookEvent, StatusLineItem } from "./config.js";
+import { isRecord } from "./values.js";
 
 /**
  * Declarative plugins: a folder with `capsule-plugin.json` at its root that
@@ -145,7 +146,7 @@ const VERSION = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?
 const MANIFEST_KEYS = new Set(["$schema", "name", "version", "description", "author", "capsule", "contributes", "userConfig"]);
 const CONTRIBUTION_KEYS = new Set([...PLUGIN_FOLDER_KINDS, "hooks", "mcpServers", "statusLine", "actions"]);
 
-/** Built-in slash commands and harness ids a plugin name may not take, so a plugin cannot pass for part of Capsule. */
+/** Names of commands Capsule has or once had. A plugin may not take one, so it cannot pass for part of Capsule. */
 const BUILTIN_COMMAND_NAMES = ["new", "inspect", "open", "term", "runtimes", "approvals", "settings", "replay", "acp", "help", "side", "btw"];
 
 export function reservedPluginName(name: string): string | undefined {
@@ -153,10 +154,6 @@ export function reservedPluginName(name: string): string | undefined {
   if (BUILTIN_COMMAND_NAMES.includes(name) || (HARNESS_IDS as readonly string[]).includes(name)) return `"${name}" is the name of a built-in command.`;
   if (BUNDLED_THEMES.some((theme) => theme.id === name)) return `"${name}" is the name of a bundled theme.`;
   return undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** A path inside the plugin, written relative to its root. */
@@ -307,8 +304,6 @@ export function checkPluginOptionValue(option: PluginOption, value: unknown): { 
   }
 }
 
-/* ── Variables ── */
-
 /** What `${PLUGIN_ROOT}`, `${PLUGIN_DATA}` and `${user_config.NAME}` stand for in one plugin. */
 export interface PluginVariables {
   root: string;
@@ -364,8 +359,6 @@ export function substitutePluginVariables(
   });
   return { text: result, problems };
 }
-
-/* ── Versions ── */
 
 /** Semantic version order; unparseable versions compare equal. */
 export function comparePluginVersions(a: string, b: string): number {

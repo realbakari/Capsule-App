@@ -51,7 +51,6 @@ export function addressAllowed(address: string, loopback: boolean): boolean {
 }
 
 export interface FetchOptions {
-  timeoutMs?: number;
   maxBytes?: number;
   /** Tests resolve names without the network. */
   resolve?: (hostname: string) => Promise<Array<{ address: string; family: number }>>;
@@ -59,8 +58,7 @@ export interface FetchOptions {
 
 export async function fetchUrlContext(input: string, options: FetchOptions = {}): Promise<UrlContext> {
   const controller = new AbortController();
-  const timeoutMs = options.timeoutMs ?? TIMEOUT_MS;
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
     let target = urlContextTarget(input);
     for (let redirects = 0; ; redirects++) {
@@ -89,7 +87,7 @@ export async function fetchUrlContext(input: string, options: FetchOptions = {})
       return { url: target.url.href, title: page.title || target.url.host, text: page.text, truncated };
     }
   } catch (error) {
-    if (controller.signal.aborted) throw new Error(`The page did not answer within ${Math.round(timeoutMs / 1000)}s.`);
+    if (controller.signal.aborted) throw new Error(`The page did not answer within ${Math.round(TIMEOUT_MS / 1000)}s.`);
     throw error;
   } finally {
     clearTimeout(timer);

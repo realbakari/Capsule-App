@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   applyAgentInstructionHints,
   applyBranchPrefix,
-  classifySessionFromRun,
   DEFAULT_CAPSULE_SETTINGS,
   normalizeCapsuleSettings,
   pullRequestWatchEnabled,
@@ -100,14 +99,7 @@ describe("agent instruction hints", () => {
   });
 });
 
-describe("session classification and archive", () => {
-  it("maps run status to blocked or done", () => {
-    expect(classifySessionFromRun({ status: "approval_required" })).toBe("blocked");
-    expect(classifySessionFromRun({ status: "failed" })).toBe("blocked");
-    expect(classifySessionFromRun({ status: "completed" })).toBe("done");
-    expect(classifySessionFromRun({ status: "running" })).toBeUndefined();
-  });
-
+describe("session archive", () => {
   it("archives idle threads past the cutoff and keeps live work", () => {
     const now = Date.parse("2026-08-26T12:00:00.000Z");
     expect(

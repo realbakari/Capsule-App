@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { summarise } from "./aggregate.js";
 import {
   addTotals,
   dedupe,
   EMPTY_TOTALS,
   parseClaudeLine,
   parseCodexLine,
-  sumRecords,
   totalTokens,
   type UsageRecord,
 } from "./transcripts.js";
@@ -125,7 +125,8 @@ describe("parseCodexLine", () => {
   });
 });
 
-describe("dedupe and sumRecords", () => {
+describe("dedupe", () => {
+  const sum = (records: UsageRecord[]) => summarise(records).totals;
   const record = (key: string | undefined, output: number): UsageRecord => ({
     provider: "claude",
     at: 0,
@@ -137,7 +138,7 @@ describe("dedupe and sumRecords", () => {
 
   it("counts one billed request once, however many lines describe it", () => {
     const rows = [record("a", 10), record("a", 10), record("a", 10), record("b", 5)];
-    expect(sumRecords(rows).output).toBe(15);
+    expect(sum(rows).output).toBe(15);
     expect(dedupe(rows)).toHaveLength(2);
   });
 
@@ -146,7 +147,7 @@ describe("dedupe and sumRecords", () => {
     const full = parseClaudeLine(claudeLine({}, { output_tokens: 900 }))!;
     const before = structuredClone(partial);
     for (const rows of [[partial, full], [full, partial]]) {
-      expect(sumRecords(rows)).toEqual({ input: 100, cachedInput: 900, cacheWrite: 50, output: 900, reasoning: 0 });
+      expect(sum(rows)).toEqual({ input: 100, cachedInput: 900, cacheWrite: 50, output: 900, reasoning: 0 });
       expect(dedupe(rows)).toHaveLength(1);
     }
     // The reader caches these records, so merging must not write to them.
@@ -162,21 +163,21 @@ describe("dedupe and sumRecords", () => {
       } },
     });
     const rows = [100, 100, 200, 200].map((total) => parseCodexLine(snapshot(total), "s")!);
-    expect(sumRecords(rows)).toMatchObject({ input: 200, output: 20 });
+    expect(sum(rows)).toMatchObject({ input: 200, output: 20 });
     // Another session may reach the same total; it is still its own work.
-    expect(sumRecords([...rows, parseCodexLine(snapshot(100), "other")!])).toMatchObject({ input: 300, output: 30 });
+    expect(sum([...rows, parseCodexLine(snapshot(100), "other")!])).toMatchObject({ input: 300, output: 30 });
     // A total that was never filled in identifies nothing.
-    expect(sumRecords([0, 0].map((total) => parseCodexLine(snapshot(total), "s")!))).toMatchObject({ input: 200, output: 20 });
+    expect(sum([0, 0].map((total) => parseCodexLine(snapshot(total), "s")!))).toMatchObject({ input: 200, output: 20 });
   });
 
   it("keeps records that carry no key, which are inherently unique", () => {
-    expect(sumRecords([record(undefined, 3), record(undefined, 4)]).output).toBe(7);
+    expect(sum([record(undefined, 3), record(undefined, 4)]).output).toBe(7);
   });
 
   it("does not let two providers collide on the same key", () => {
     const claude = record("shared", 10);
     const codex: UsageRecord = { ...claude, provider: "codex" };
-    expect(sumRecords([claude, codex]).output).toBe(20);
+    expect(sum([claude, codex]).output).toBe(20);
   });
 });
 

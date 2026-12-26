@@ -1,20 +1,20 @@
 import { readRequestQuestions, type AgentQuestion, type AgentQuestionAnswers } from "@capsule/shared";
+import { object } from "./protocol.js";
 
 interface MuseAnswer { questionId: string; selectedLabel?: string; selectedLabels?: string[]; freeText?: string; note?: string }
 
 const MAX_TYPED = 500;
-const record = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 
 /** Muse's questions as a card, and a card's answers as Muse takes them. Nothing when any question cannot be shown whole. */
 export function readMuseQuestions(value: unknown): { questions: AgentQuestion[]; reply(answers: AgentQuestionAnswers): { answers: MuseAnswer[]; shortened: boolean } } | undefined {
-  const raw = Array.isArray(value) ? value.map(record) : [];
+  const raw = Array.isArray(value) ? value.map(object) : [];
   const questions = readRequestQuestions({ questions: raw });
   if (!raw.length || questions.length !== raw.length) return undefined;
   const shown: Array<{ question: AgentQuestion; labels: Map<string, string> }> = [];
   for (const [index, question] of questions.entries()) {
     const { id, options, selection } = raw[index]!;
-    const { mode, minSelections: least, maxSelections: most } = record(selection);
-    const offered = Array.isArray(options) ? options.map((option) => record(option).label) : [];
+    const { mode, minSelections: least, maxSelections: most } = object(selection);
+    const offered = Array.isArray(options) ? options.map((option) => object(option).label) : [];
     if (question.id !== id || (mode !== "single" && mode !== "multiple") || question.options.length !== offered.length) return undefined;
     const labels = new Map(question.options.map((option, at) => [option.label, offered[at] as string]));
     if (labels.size !== offered.length) return undefined;

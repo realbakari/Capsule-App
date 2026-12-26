@@ -104,14 +104,3 @@ export function recordDecision(
     createdAt: nowIso(),
   };
 }
-
-export function isDestructivePath(target: string): boolean {
-  const normalized = target.replace(/\\/g, "/").toLowerCase();
-  return (
-    normalized.includes("/.ssh/") ||
-    normalized.endsWith("/.ssh") ||
-    normalized.includes("/library/keychains/") ||
-    normalized.endsWith(".pem") ||
-    normalized.endsWith(".key")
-  );
-}

@@ -1,34 +1,16 @@
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { TEAM_WAKE_LIMIT, TEAM_WAKE_OPEN } from "@capsule/shared";
-import { CapsuleEngine } from "./engine.js";
-
-const cleanups: Array<() => Promise<void> | void> = [];
-afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
+import type { CapsuleEngine } from "./engine.js";
+import { engineIn, repositoryFixture } from "./test-fixture.js";
 
 async function open() {
-  const dir = mkdtempSync(path.join(tmpdir(), "capsule-teams-"));
-  const repository = path.join(dir, "repository");
-  mkdirSync(repository);
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: repository });
-  git("init", "-q", "-b", "main");
-  git("config", "user.email", "capsule@example.test");
-  git("config", "user.name", "Capsule Test");
-  writeFileSync(path.join(repository, "README.md"), "base\n");
-  git("add", "README.md");
-  git("commit", "-qm", "initial");
-  const engine = new CapsuleEngine({ databasePath: path.join(dir, "capsule.sqlite"), userDataDir: dir, autoConnect: false });
+  const { dir, repository } = repositoryFixture("capsule-teams-");
+  const engine = engineIn(dir);
   await engine.start();
-  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-  cleanups.push(() => engine.stop());
   const reopen = async () => {
     await engine.stop();
-    const next = new CapsuleEngine({ databasePath: path.join(dir, "capsule.sqlite"), userDataDir: dir, autoConnect: false });
+    const next = engineIn(dir);
     await next.start();
-    cleanups.push(() => next.stop());
     return next;
   };
   return { engine, reopen, project: engine.createProject({ name: "Team", workingDirectory: repository }) };

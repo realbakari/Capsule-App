@@ -123,7 +123,7 @@ export async function readProcessTable(): Promise<ProcessRow[]> {
   return parsePsTable(result.stdout);
 }
 
-/** The agent processes running right now, newest-costliest first. */
+/** The agent processes running right now, costliest first. */
 export async function readAgentProcesses(
   binaries: ReadonlySet<string>,
   now = Date.now(),

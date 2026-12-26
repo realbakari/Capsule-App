@@ -1,35 +1,21 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { DirectAcpHost, DirectAcpSession } from "@capsule/acp";
 import { MockAgentRuntime } from "@capsule/openclaw";
 import type { Run, Session } from "@capsule/shared";
-import { CapsuleEngine } from "./engine.js";
+import type { CapsuleEngine } from "./engine.js";
 import { decideRequest, type RequestContext } from "./request-policy.js";
-
-const cleanups: Array<() => Promise<void> | void> = [];
-afterEach(async () => {
-  vi.restoreAllMocks();
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
-});
-
-function write(file: string, text: string) {
-  mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, text);
-}
+import { profileEngine, temp, write } from "./test-fixture.js";
 
 async function fixture(settings: { user?: unknown; project?: unknown } = {}) {
-  const profile = mkdtempSync(path.join(tmpdir(), "capsule-policy-"));
-  cleanups.push(() => rmSync(profile, { recursive: true, force: true }));
+  const profile = temp("capsule-policy-");
   const configDir = path.join(profile, "home", ".capsule");
   const root = path.join(profile, "project");
   mkdirSync(root, { recursive: true });
   if (settings.user) write(path.join(configDir, "settings.json"), JSON.stringify(settings.user));
   if (settings.project) write(path.join(root, ".capsule", "settings.json"), JSON.stringify(settings.project));
-  const engine = new CapsuleEngine({ databasePath: path.join(profile, "state.sqlite"), userDataDir: profile, configDir, autoConnect: false });
-  for (const method of ["get", "set", "delete"] as const) vi.spyOn(engine.keychain, method).mockResolvedValue(undefined);
-  cleanups.push(() => engine.stop());
+  const engine = profileEngine(profile);
   await engine.start();
   const project = engine.createProject({ name: "Policy fixture", workingDirectory: root });
   const thread = () => engine.createSession({ projectId: project.id, title: "New conversation", mode: "chat", agentId: "general" });

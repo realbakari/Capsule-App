@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decidePolicy, DEFAULT_POLICIES, isDestructivePath, policiesFromSettings } from "./index.js";
+import { decidePolicy, DEFAULT_POLICIES, policiesFromSettings } from "./index.js";
 
 describe("policies", () => {
   it("requires approval for filesystem writes", () => {
@@ -8,11 +8,6 @@ describe("policies", () => {
 
   it("blocks filesystem deletes", () => {
     expect(decidePolicy(DEFAULT_POLICIES, "filesystem", "delete").decision).toBe("block");
-  });
-
-  it("flags key material as destructive", () => {
-    expect(isDestructivePath("/Users/dev/.ssh/id_ed25519")).toBe(true);
-    expect(isDestructivePath("/Users/dev/Projects/app/src/index.ts")).toBe(false);
   });
 
   it("maps sandbox and web settings onto policy rules", () => {

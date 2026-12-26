@@ -8,7 +8,6 @@ import {
   readPermissionRequest,
   readSessionUpdate,
   readStopReason,
-  splitLines,
   turnOutcome,
 } from "./protocol.js";
 
@@ -46,19 +45,6 @@ describe("parseMessage", () => {
 
   it("ignores JSON that is not this protocol", () => {
     expect(parseMessage('{"hello":"world"}')).toBeUndefined();
-  });
-});
-
-describe("splitLines", () => {
-  it("keeps a half-written message for the next chunk", () => {
-    // A write can land mid-message. Parsing the tail would drop a whole reply.
-    const { lines, rest } = splitLines('{"a":1}\n{"b":2}\n{"c":');
-    expect(lines).toEqual(['{"a":1}', '{"b":2}']);
-    expect(rest).toBe('{"c":');
-  });
-
-  it("has nothing left over when the chunk ends cleanly", () => {
-    expect(splitLines('{"a":1}\n')).toEqual({ lines: ['{"a":1}'], rest: "" });
   });
 });
 

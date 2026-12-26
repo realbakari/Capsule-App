@@ -1,32 +1,18 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { MockAgentRuntime } from "@capsule/openclaw";
-import { CapsuleEngine } from "./engine.js";
 import { UNTRUSTED_SHELL } from "./commands.js";
-
-const cleanups: Array<() => Promise<void> | void> = [];
-afterEach(async () => {
-  vi.restoreAllMocks();
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
-});
+import { profileEngine, temp, write } from "./test-fixture.js";
 
 async function fixture() {
-  const profile = mkdtempSync(path.join(tmpdir(), "capsule-commands-engine-"));
-  cleanups.push(() => rmSync(profile, { recursive: true, force: true }));
+  const profile = temp("capsule-commands-engine-");
   const configDir = path.join(profile, "home", ".capsule");
   const root = path.join(profile, "project");
-  const write = (file: string, text: string) => {
-    mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, text);
-  };
   write(path.join(root, "src", "app.ts"), "export {};\n");
   write(path.join(profile, "secret.txt"), "not yours\n");
-  const engine = new CapsuleEngine({ databasePath: path.join(profile, "state.sqlite"), userDataDir: profile, configDir, autoConnect: false });
-  for (const method of ["get", "set", "delete"] as const) vi.spyOn(engine.keychain, method).mockResolvedValue(undefined);
-  cleanups.push(() => engine.stop());
+  const engine = profileEngine(profile);
   await engine.start();
   const project = engine.createProject({ name: "Commands fixture", workingDirectory: root });
   const sent = vi.spyOn(MockAgentRuntime.prototype, "sendMessage");

@@ -1,4 +1,5 @@
 import { changeBetween, readToolChanges, type ToolFileChange } from "./tool-changes.js";
+import { isDisplayPath, record } from "./values.js";
 
 /** Bounded display facts, not instructions to execute or permission to open files. */
 export interface ToolActivityDetails {
@@ -19,7 +20,6 @@ export interface ToolActivityDetails {
   truncated?: boolean;
 }
 
-const record = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const TEXT_LIMIT = 2048;
 /*
  * Output keeps a short head and a longer tail. Each part stays within the
@@ -161,9 +161,7 @@ export function readToolActivityDetails(value: unknown): ToolActivityDetails {
     details.locations = locations.slice(0, 8).flatMap((location) => {
       const path = typeof location === "string" ? location : record(location).path;
       // Paths are identities. Never clip or sanitize one into a different file.
-      return typeof path === "string" && path.length > 0 && path.length <= 512
-        /* eslint-disable-next-line no-control-regex -- Reject paths with display controls. */
-        && !/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(path) ? [path] : [];
+      return isDisplayPath(path) ? [path] : [];
     });
   }
   // An agent on the protocol sends a file's text before and after, as content.

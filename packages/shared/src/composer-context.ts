@@ -6,16 +6,9 @@ import { clipText } from "./text-budget.js";
  *
  * Every source ends the same way: a bounded Markdown document saved as a text
  * attachment, with a chip that names it and previews it. The registry below
- * says what each source is called, what it touches and where it is offered,
- * so the composer, the palette and the context menus read one table instead
- * of each keeping its own list.
+ * says what each source is called and which word after `@` offers it.
  */
 export type ContextKind = "thread" | "diff" | "diagnostics" | "url" | "selection" | "command" | "element";
-
-/** What resolving a source does beyond reading Capsule's own state. */
-export type ContextEffect = "read" | "network" | "command";
-
-export type ContextSurface = "mention" | "palette" | "context-menu" | "bang";
 
 export interface ContextSourceSpec {
   kind: ContextKind;
@@ -23,18 +16,16 @@ export interface ContextSourceSpec {
   keyword?: string;
   label: string;
   detail: string;
-  effect: ContextEffect;
-  surfaces: readonly ContextSurface[];
 }
 
 export const CONTEXT_SOURCES: readonly ContextSourceSpec[] = [
-  { kind: "thread", keyword: "thread", label: "Conversation", detail: "Attach another conversation's prompts and replies", effect: "read", surfaces: ["mention"] },
-  { kind: "diff", keyword: "diff", label: "Diff", detail: "Attach the branch diff or uncommitted changes", effect: "read", surfaces: ["mention"] },
-  { kind: "diagnostics", keyword: "diagnostics", label: "Diagnostics", detail: "Run the project's check command and attach what fails", effect: "command", surfaces: ["mention"] },
-  { kind: "url", keyword: "url", label: "Web page", detail: "Fetch a page and attach its readable text", effect: "network", surfaces: ["mention"] },
-  { kind: "selection", label: "Selection", detail: "Quote selected text from the terminal, a file or the browser", effect: "read", surfaces: ["palette", "context-menu"] },
-  { kind: "command", label: "Command output", detail: "Run a shell command and attach its output", effect: "command", surfaces: ["bang"] },
-  { kind: "element", label: "Page element", detail: "Pick an element in the Browser page and attach its selector, HTML, styles and a screenshot", effect: "read", surfaces: ["palette"] },
+  { kind: "thread", keyword: "thread", label: "Conversation", detail: "Attach another conversation's prompts and replies" },
+  { kind: "diff", keyword: "diff", label: "Diff", detail: "Attach the branch diff or uncommitted changes" },
+  { kind: "diagnostics", keyword: "diagnostics", label: "Diagnostics", detail: "Run the project's check command and attach what fails" },
+  { kind: "url", keyword: "url", label: "Web page", detail: "Fetch a page and attach its readable text" },
+  { kind: "selection", label: "Selection", detail: "Quote selected text from the terminal, a file or the browser" },
+  { kind: "command", label: "Command output", detail: "Run a shell command and attach its output" },
+  { kind: "element", label: "Page element", detail: "Pick an element in the Browser page and attach its selector, HTML, styles and a screenshot" },
 ];
 
 export function contextSource(kind: ContextKind): ContextSourceSpec {
@@ -44,7 +35,7 @@ export function contextSource(kind: ContextKind): ContextSourceSpec {
 /** Sources reachable from `@`, matched by the start of their keyword. */
 export function mentionSources(query: string): ContextSourceSpec[] {
   const needle = query.trim().toLowerCase();
-  return CONTEXT_SOURCES.filter((source) => source.surfaces.includes("mention") && source.keyword?.startsWith(needle));
+  return CONTEXT_SOURCES.filter((source) => source.keyword?.startsWith(needle));
 }
 
 /** Shown on the chip and in its preview. Lives on the attachment, so a restored draft keeps it. */

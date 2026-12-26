@@ -5,6 +5,7 @@ import {
   type TeamMember, type TeamMemberState, type TeamMessage, type TeamOp, type TeamView,
 } from "@capsule/shared";
 import { titleFromPrompt } from "@capsule/sessions";
+import type { ToolResult } from "./project-memory.js";
 
 /**
  * Teams: conversations with different agents that work in one folder and talk
@@ -37,12 +38,11 @@ export interface TeamHost {
   personWroteAt(sessionId: string): string | undefined;
   /** Capsule is closing, and the database with it. */
   stopped(): boolean;
-  emit(teamId: string): void;
+  emit(): void;
   log(message: string): void;
   now(): string;
 }
 
-type ToolResult = { ok: boolean; detail: string; data?: unknown };
 /** A member whose wake did not go, and why. */
 type Stuck = { name: string; why: string };
 const REPORT_EXCERPT = 800;
@@ -90,7 +90,7 @@ export class Teams {
     }
     const team: Team = { id: createId("team"), projectId: project.id, goal: input.goal, members, wakes: 0, createdAt: this.host.now() };
     this.host.save(team);
-    this.host.emit(team.id);
+    this.host.emit();
     void this.host.send(members[0]!.sessionId, input.goal).catch((error: unknown) => {
       this.note(team.id, `The lead could not start: ${error instanceof Error ? error.message : String(error)}`);
     });
@@ -174,7 +174,7 @@ export class Teams {
         this.post(team.id, "capsule", `@${lead.name} @${me.name} stopped before finishing${run.error ? `: ${excerpt(run.error)}` : "."}`, [lead.name]);
       }
     }
-    this.host.emit(team.id);
+    this.host.emit();
   }
 
   /**
@@ -216,14 +216,14 @@ export class Teams {
   private note(teamId: string, text: string): void {
     if (this.host.stopped()) return;
     this.host.append({ teamId, from: "capsule", text, mentions: [], createdAt: this.host.now() });
-    this.host.emit(teamId);
+    this.host.emit();
   }
 
   private post(teamId: string, from: string, text: string, mentions: string[]): Stuck[] {
     this.host.append({ teamId, from, text, mentions, createdAt: this.host.now() });
     const stuck = this.wake(teamId, mentions.filter((name) => name !== "you"), from === "you");
     this.tell(teamId, stuck);
-    this.host.emit(teamId);
+    this.host.emit();
     return stuck;
   }
 
@@ -306,7 +306,7 @@ export class Teams {
 
   private save(team: Team): void {
     this.host.save(team);
-    this.host.emit(team.id);
+    this.host.emit();
   }
 
   private require(id: string): Team {

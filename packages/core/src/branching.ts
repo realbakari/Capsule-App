@@ -26,6 +26,7 @@ import {
   type RestoreResult,
   type RestoreScope,
   type Run,
+  type RunStatus,
   type Session,
   type SessionCarryOver,
 } from "@capsule/shared";
@@ -52,7 +53,7 @@ export interface BranchingHost {
   log(message: string): void;
 }
 
-const ACTIVE = new Set(["queued", "running", "waiting", "approval_required"]);
+export const ACTIVE_RUN_STATUSES = new Set<RunStatus>(["queued", "running", "waiting", "approval_required"]);
 const REPLAY_LIMIT = 48_000;
 
 /** A plan for one restore, before anything changes. */
@@ -401,7 +402,7 @@ export class Branching {
     const run = await this.withSnapshot(input.runId);
     const source = this.repos.getSession(input.sessionId);
     if (!source || !run || run.sessionId !== source.id) throw new Error("That turn is no longer in this conversation.");
-    if (ACTIVE.has(run.status)) throw new Error("This turn is still running. Wait for it to finish before forking from it.");
+    if (ACTIVE_RUN_STATUSES.has(run.status)) throw new Error("This turn is still running. Wait for it to finish before forking from it.");
     if (input.workspace === "worktree" && !run.checkpointRef) throw new Error("That turn has no saved snapshot, so a worktree cannot start from its files. Fork into the same folder instead.");
     const project = this.host.requireProject(source.projectId);
     const split = this.repos.splitTranscript(source.id, this.cutAfter(source.id, run.id));

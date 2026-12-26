@@ -1,4 +1,5 @@
 import type { MessageAttachment } from "./types.js";
+import { boundedText as text } from "./values.js";
 
 /**
  * Follow-ups belong to a conversation, not to whatever the window shows.
@@ -125,10 +126,6 @@ function attachments(value: unknown): MessageAttachment[] | undefined {
     out.push(row as MessageAttachment);
   }
   return out;
-}
-
-function text(value: unknown, max: number): string | undefined {
-  return typeof value === "string" && value.length <= max ? value : undefined;
 }
 
 function readPrompt(value: unknown): FollowUpPrompt | undefined {

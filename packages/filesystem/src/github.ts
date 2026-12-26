@@ -29,18 +29,7 @@ import {
   rebasePullRequestStack as rebaseGithubPullRequestStack,
 } from "./github-stacks.js";
 
-function run(
-  command: string,
-  args: string[],
-  cwd: string,
-  timeout = 12_000,
-): Promise<{ ok: boolean; stdout: string; stderr: string; }> {
-  return runAsync(command, args, cwd, timeout);
-}
-
 /*
- * The same, without stopping the world.
- *
  * `gh` reaches GitHub, and on a busy repository it is not quick: listing pull
  * requests on a repository with thousands of them measured between 7.6 and 9.0
  * seconds here. Run synchronously on Electron's main process that is not a
@@ -107,8 +96,8 @@ function runAsync(
 /*
  * Whether `gh` exists, asked once.
  *
- * enrichGitStatus runs on every git refresh and this spawned a process each
- * time to ask a question whose answer is fixed for the life of the app.
+ * enrichGitStatus runs on every git refresh, and the answer is fixed for the
+ * life of the app.
  */
 let ghPresent: boolean | undefined;
 let ghProbe: Promise<boolean> | undefined;
@@ -178,7 +167,7 @@ export function mergePullRequestArgs(method: PrMergeMethod, auto: boolean, targe
 }
 
 export async function lastCommitSubject(cwd: string): Promise<string> {
-  return (await run("git", ["log", "-1", "--pretty=%s"], cwd, 4000)).stdout.trim();
+  return (await runAsync("git", ["log", "-1", "--pretty=%s"], cwd, 4000)).stdout.trim();
 }
 
 /**
@@ -236,28 +225,11 @@ function checkState(item: Record<string, unknown>): GitPullRequestCheck["state"]
   }
 }
 
-/**
- * The checks, one per name, most recent run wins.
- *
- * A branch pushed twice has two runs of the same check in the rollup, and
- * counting both makes "17 of 27 passing" a number that matches nothing anyone
- * can see. The newest run is the one that is true now.
- */
-/**
- * Labels with the colour the repository assigned them.
- *
- * The name alone was kept and the colour dropped, so every label rendered the
- * same grey — which is the whole point of a label thrown away. A plain string
- * is still accepted, since that is what older callers pass.
- */
+/** Labels with the colour the repository assigned them. */
 export function parseLabels(value: unknown): GitPullRequestLabel[] {
   if (!Array.isArray(value)) return [];
   const labels: GitPullRequestLabel[] = [];
   for (const entry of value) {
-    if (typeof entry === "string") {
-      if (entry) labels.push({ name: entry });
-      continue;
-    }
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
     const item = entry as Record<string, unknown>;
     const name = typeof item.name === "string" ? item.name : "";
@@ -274,6 +246,13 @@ export function parseLabels(value: unknown): GitPullRequestLabel[] {
   return labels;
 }
 
+/**
+ * The checks, one per name, most recent run wins.
+ *
+ * A branch pushed twice has two runs of the same check in the rollup, and
+ * counting both makes "17 of 27 passing" a number that matches nothing anyone
+ * can see. The newest run is the one that is true now.
+ */
 export function parseChecks(value: unknown): GitPullRequestCheck[] {
   if (!Array.isArray(value)) return [];
   const latest = new Map<string, GitPullRequestCheck>();
@@ -315,9 +294,6 @@ export function parsePullRequestList(raw: string): GitPullRequest[] | undefined 
       title?: string;
       isDraft?: boolean;
       state?: string;
-      mergeStateStatus?: string;
-      reviewDecision?: string;
-      statusCheckRollup?: unknown;
       author?: { login?: string; name?: string; };
       headRefName?: string;
       createdAt?: string;
@@ -327,43 +303,30 @@ export function parsePullRequestList(raw: string): GitPullRequest[] | undefined 
       !row || typeof row !== "object" || !Number.isInteger(row.number) ||
       (row.number ?? 0) < 1 || typeof row.url !== "string" || !row.url
     )) return undefined;
-    return rows
-      .filter((row) => Boolean(row.number && row.url))
-      .map((row) => ({
-        number: row.number!,
-        url: row.url!,
-        title: row.title ?? `Pull request #${row.number}`,
-        isDraft: Boolean(row.isDraft),
-        state: row.state ?? "OPEN",
-        mergeState: row.mergeStateStatus,
-        reviewDecision: row.reviewDecision || undefined,
-        checks: checkRollup(row.statusCheckRollup),
-        author: row.author?.login || row.author?.name || undefined,
-        headRefName: row.headRefName || undefined,
-        createdAt: row.createdAt || undefined,
-        updatedAt: row.updatedAt || undefined,
-      }));
+    return rows.map((row) => ({
+      number: row.number!,
+      url: row.url!,
+      title: row.title ?? `Pull request #${row.number}`,
+      isDraft: Boolean(row.isDraft),
+      state: row.state ?? "OPEN",
+      checks: "none",
+      author: row.author?.login || row.author?.name || undefined,
+      headRefName: row.headRefName || undefined,
+      createdAt: row.createdAt || undefined,
+      updatedAt: row.updatedAt || undefined,
+    }));
   } catch {
     return undefined;
   }
 }
 
-/**
- * The open pull requests, or `undefined` when the host could not be asked.
- *
- * An empty array used to mean both "this repository has none" and "the call
- * failed", so a slow or offline lookup was reported to the reader as fact.
- * `statusCheckRollup` alone takes ten seconds on a busy repository, so this is
- * the common case, not the rare one — hence the wider budget too.
- */
 /*
  * The list, served from the last reading and refreshed behind it.
  *
- * `gh pr list` on a busy repository takes about ten seconds, and this ran on
- * every visit to the review pane — so opening it was a ten second wait, and
- * opening it again a minute later was another one. The answer changes on the
- * scale of minutes; showing the last one immediately and replacing it when the
- * new one lands is both faster and no less true.
+ * `gh pr list` on a busy repository takes about ten seconds, and every visit
+ * to the review pane reads it. The answer changes on the scale of minutes;
+ * showing the last one immediately and replacing it when the new one lands is
+ * both faster and no less true.
  */
 const PR_LIST_TTL_MS = 120_000;
 const pullRequestListCache = new Map<string, { value: GitPullRequest[]; at: number; }>();
@@ -424,7 +387,7 @@ export async function pollPullRequestList(cwd: string, force = false): Promise<{
   const epoch = pullRequestEpoch;
   const read = {};
   pullRequestListReads.set(cwd, read);
-  const remotes = await run("git", ["remote", "-v"], cwd, 3000);
+  const remotes = await runAsync("git", ["remote", "-v"], cwd, 3000);
   if (epoch !== pullRequestEpoch || pullRequestListReads.get(cwd) !== read) return { known: false, stale: false };
   pullRequestListReads.delete(cwd);
   if (!remotes.ok) {
@@ -449,6 +412,7 @@ export async function pollPullRequestList(cwd: string, force = false): Promise<{
   };
 }
 
+/** The open pull requests, or `undefined` when the host could not be asked. */
 export async function listPullRequests(cwd: string): Promise<GitPullRequest[] | undefined> {
   return (await pollPullRequestList(cwd, true)).pending;
 }
@@ -483,12 +447,8 @@ function actorName(value: unknown): string | undefined {
 }
 
 /**
- * Why the pull request list came back empty-handed, in plain language.
- *
- * The review pane said "GitHub could not be reached. Check that `gh` is signed
- * in, then refresh." for every failure, whatever it was — so a folder with no
- * GitHub remote at all, which is not a sign-in problem and cannot be fixed by
- * refreshing, sent people to look at their credentials.
+ * Why the pull request list came back empty-handed, in plain language. A
+ * folder with no GitHub remote is not a sign-in problem, so it has its own answer.
  */
 export function listFailureReason(stderr: string, noun = "pull requests"): string {
   const text = stderr.trim();
@@ -578,11 +538,7 @@ export function diffFailureReason(stderr: string): string {
 }
 
 /** Parse the `gh pr view --json` shape without trusting optional host fields. */
-export function parsePullRequestDetail(
-  raw: string,
-  diff = "",
-  diffUnavailable?: string,
-): GitPullRequestDetail | undefined {
+export function parsePullRequestDetail(raw: string): GitPullRequestDetail | undefined {
   try {
     const row = JSON.parse(raw) as Record<string, unknown>;
     const number = typeof row.number === "number" ? row.number : 0;
@@ -655,7 +611,6 @@ export function parsePullRequestDetail(
         : undefined,
       checks: checkRollup(statusCheckRollup),
       checkRuns: parseChecks(statusCheckRollup),
-      ...(diffUnavailable ? { diffUnavailable } : {}),
       author: actorName(row.author),
       headRefName: typeof row.headRefName === "string" ? row.headRefName : undefined,
       ...(typeof row.headRefOid === "string" ? { headCommit: row.headRefOid } : {}),
@@ -673,7 +628,7 @@ export function parsePullRequestDetail(
       activity,
       commits,
       files,
-      diff,
+      diff: "",
     };
   } catch {
     return undefined;
@@ -848,10 +803,8 @@ function parseCurrentPullRequest(raw: string): GitPullRequest | undefined {
  * The pull request for a checkout, as last known.
  *
  * `gh pr view` asks GitHub over the network and takes about a second on a busy
- * repository. enrichGitStatus is called on every git refresh, and it ran that
- * synchronously — so every refresh blocked the Electron main process, and with
- * it every other IPC call, on a network round trip. The answer is served from
- * the last reading and refreshed behind it.
+ * repository, and enrichGitStatus is called on every git refresh. The answer is
+ * served from the last reading and refreshed behind it.
  */
 const PR_CACHE_TTL_MS = 30_000;
 
@@ -872,13 +825,6 @@ function cachedPullRequest(cwd: string, key: string, branch: string): GitPullReq
   if (!pullRequestInFlight.has(key)) {
     pullRequestInFlight.add(key);
     pullRequestAttempts.set(key, Date.now());
-    /*
-     * Off the current tick and off the thread. This used to be a setImmediate
-     * around a synchronous spawn, on the reasoning that nothing was waiting on
-     * the answer — but a blocking spawn on the main process is not waited on
-     * by one caller, it is waited on by everything, so a refresh nobody asked
-     * for still froze the window for the length of a network round trip.
-     */
     void viewPullRequest(cwd, branch)
       .then((next) => {
         if (pullRequestIdentities.get(cwd) !== key) return;
@@ -901,21 +847,19 @@ function cachedPullRequest(cwd: string, key: string, branch: string): GitPullReq
 /**
  * The pull request as last known, refreshing behind the answer.
  *
- * For a caller that polls: the watcher used to run `gh pr view` itself, and
- * that call reaches GitHub — about a second, synchronously, on the main
- * process, every forty-five seconds for as long as watching is on. `known` is
- * false until a reading has actually landed, so a caller cannot read "not
- * fetched yet" as "there is no pull request".
+ * For a caller that polls. `known` is false until a reading has actually
+ * landed, so a caller cannot read "not fetched yet" as "there is no pull
+ * request".
  */
 export async function pollPullRequest(cwd: string): Promise<{ value?: GitPullRequest; known: boolean; }> {
   const epoch = pullRequestEpoch;
   const read = (pullRequestReads.get(cwd) ?? 0) + 1;
   pullRequestReads.set(cwd, read);
   const [branch, refs, remotes, upstream] = await Promise.all([
-    run("git", ["symbolic-ref", "--short", "HEAD"], cwd, 3000),
-    run("git", ["rev-parse", "HEAD", "@{upstream}"], cwd, 3000),
-    run("git", ["remote", "-v"], cwd, 3000),
-    run("git", ["rev-parse", "--symbolic-full-name", "@{upstream}"], cwd, 3000),
+    runAsync("git", ["symbolic-ref", "--short", "HEAD"], cwd, 3000),
+    runAsync("git", ["rev-parse", "HEAD", "@{upstream}"], cwd, 3000),
+    runAsync("git", ["remote", "-v"], cwd, 3000),
+    runAsync("git", ["rev-parse", "--symbolic-full-name", "@{upstream}"], cwd, 3000),
   ]);
   if (!branch.ok || epoch !== pullRequestEpoch || pullRequestReads.get(cwd) !== read) return { known: false };
   const name = branch.stdout.trim();
@@ -948,13 +892,11 @@ export async function enrichGitStatus(status: GitStatus, cwd?: string): Promise<
 export async function createPullRequest(
   cwd: string,
   input: { title: string; body: string; draft: boolean; base?: string; },
-): Promise<{ ok: boolean; detail: string; url?: string; }> {
+): Promise<{ ok: boolean; detail: string; }> {
   return inRepository(cwd, async () => {
 
     const result = await runAsync("gh", createPullRequestArgs(input), cwd, 30_000, input.body);
-    const text = `${result.stdout}\n${result.stderr}`.trim();
-    const url = text.match(/https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+(?=\s|$)/)?.[0];
-    if (result.ok) return { ok: true, detail: "Opened pull request.", url };
+    if (result.ok) return { ok: true, detail: "Opened pull request." };
     return { ok: false, detail: remoteCommandFailure(result.stderr || result.stdout, "Could not create pull request.") };
 
   });

@@ -6,7 +6,6 @@ import {
   num,
   oneOf,
   optBool,
-  optNum,
   optStr,
   parseArgs,
   payload,
@@ -59,13 +58,11 @@ describe("optional parsers", () => {
   it("treat undefined and null as absent", () => {
     expect(optStr(undefined, "c", 0)).toBeUndefined();
     expect(optStr(null, "c", 0)).toBeUndefined();
-    expect(optNum(null, "c", 0)).toBeUndefined();
     expect(optBool(undefined, "c", 0)).toBe(false);
   });
 
   it("still reject a wrong type when present", () => {
     expect(() => optStr(5, "c", 0)).toThrow();
-    expect(() => optNum("5", "c", 0)).toThrow();
     expect(() => optBool("yes", "c", 0)).toThrow();
   });
 });

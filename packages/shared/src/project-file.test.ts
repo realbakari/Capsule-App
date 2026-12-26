@@ -5,7 +5,6 @@ import {
   mergeProjectActions,
   projectActionOverrides,
   parseProjectFile,
-  PROJECT_FILE_NAME,
 } from "./project-file.js";
 
 it("saves local additions without pinning shared commands to an old copy", () => {
@@ -73,10 +72,6 @@ describe("parseProjectFile", () => {
     }));
     const state = parseProjectFile(JSON.stringify({ actions: many }));
     expect(state.status === "ok" && state.file.actions.length).toBe(50);
-  });
-
-  it("has one name for the file", () => {
-    expect(PROJECT_FILE_NAME).toBe("capsule.json");
   });
 });
 

@@ -34,10 +34,6 @@ function defaultIdentityDir(): string {
   return path.join(os.homedir(), ".capsule", "identity");
 }
 
-function base64UrlEncode(buf: Buffer): string {
-  return buf.toString("base64").replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/g, "");
-}
-
 function ensurePrivateDir(dir: string): void {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   try {
@@ -50,11 +46,6 @@ function ensurePrivateDir(dir: string): void {
 function writePrivateJson(filePath: string, value: unknown): void {
   ensurePrivateDir(path.dirname(filePath));
   writeFileAtomic(filePath, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
-  try {
-    fs.chmodSync(filePath, 0o600);
-  } catch {
-    // Ignore chmod failures after a successful write.
-  }
 }
 
 function readJson(filePath: string): unknown {
@@ -128,11 +119,7 @@ export function loadOrCreateDeviceIdentity(identityDir?: string): DeviceIdentity
     const raw = readJson(filePath);
     const loaded = parseStoredIdentity(raw);
     if (loaded) {
-      const storedId =
-        raw && typeof raw === "object" && "deviceId" in raw
-          ? String((raw as { deviceId: unknown }).deviceId)
-          : "";
-      if (storedId && storedId !== loaded.deviceId) {
+      if ((raw as StoredIdentity).deviceId !== loaded.deviceId) {
         writePrivateJson(filePath, {
           version: 1,
           deviceId: loaded.deviceId,
@@ -159,11 +146,11 @@ export function loadOrCreateDeviceIdentity(identityDir?: string): DeviceIdentity
 
 export function signDevicePayload(privateKeyPem: string, payload: string): string {
   const key = crypto.createPrivateKey(privateKeyPem);
-  return base64UrlEncode(crypto.sign(null, Buffer.from(payload, "utf8"), key));
+  return crypto.sign(null, Buffer.from(payload, "utf8"), key).toString("base64url");
 }
 
 export function publicKeyRawBase64UrlFromPem(publicKeyPem: string): string {
-  return base64UrlEncode(derivePublicKeyRaw(publicKeyPem));
+  return derivePublicKeyRaw(publicKeyPem).toString("base64url");
 }
 
 function authPath(identityDir?: string): string {

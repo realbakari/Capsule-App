@@ -81,7 +81,6 @@ describe("acpx harness policy", () => {
     ).toEqual({
       pluginId: "acpx",
       permissionMode: "approve-reads",
-      nonInteractivePermissions: undefined,
     });
   });
 

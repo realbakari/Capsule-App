@@ -1,31 +1,13 @@
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { CapsuleEngine } from "./engine.js";
-
-const cleanups: Array<() => Promise<void> | void> = [];
-afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
-  vi.restoreAllMocks();
-});
+import { describe, expect, it, vi } from "vitest";
+import type { CapsuleEngine } from "./engine.js";
+import { engineIn, repositoryFixture, temp } from "./test-fixture.js";
 
 async function open() {
-  const dir = mkdtempSync(path.join(tmpdir(), "capsule-best-of-n-"));
-  const repository = path.join(dir, "repository");
-  mkdirSync(repository);
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: repository, encoding: "utf8" });
-  git("init", "-q", "-b", "main");
-  git("config", "user.email", "capsule@example.test");
-  git("config", "user.name", "Capsule Test");
-  writeFileSync(path.join(repository, "README.md"), "base\n");
-  git("add", "README.md");
-  git("commit", "-qm", "initial");
-  const engine = new CapsuleEngine({ databasePath: path.join(dir, "capsule.sqlite"), userDataDir: dir, autoConnect: false });
+  const { dir, repository, git } = repositoryFixture("capsule-best-of-n-");
+  const engine = engineIn(dir);
   await engine.start();
-  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-  cleanups.push(() => engine.stop());
   const project = engine.createProject({ name: "Compare", workingDirectory: repository });
   return { engine, project, repository, git };
 }
@@ -70,11 +52,9 @@ describe("best-of-N on the mock runtime", { timeout: 60_000 }, () => {
   });
 
   it("refuses a project that is not a Git repository, and makes no threads", async () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "capsule-best-of-n-plain-"));
-    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-    const engine = new CapsuleEngine({ databasePath: path.join(dir, "capsule.sqlite"), userDataDir: dir, autoConnect: false });
+    const dir = temp("capsule-best-of-n-plain-");
+    const engine = engineIn(dir);
     await engine.start();
-    cleanups.push(() => engine.stop());
     const project = engine.createProject({ name: "Plain", workingDirectory: dir });
     await expect(engine.startBestOfN({ projectId: project.id, prompt: "Go", candidates: [{ harnessId: "claude" }, { harnessId: "codex" }] })).rejects.toThrow(/Git repository/);
     expect(engine.listSessions().filter((session) => session.projectId === project.id)).toHaveLength(0);

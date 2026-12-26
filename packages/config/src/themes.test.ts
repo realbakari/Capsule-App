@@ -1,42 +1,15 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, symlinkSync } from "node:fs";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { defaultBindings, encodeThemeShareString, formatChordSequence, MAX_BACKDROP_IMAGE_BYTES, parseKeybindingsFile, resolveKeymap } from "@capsule/shared";
 import { editKeybindingsText } from "./keybindings.js";
-import { ConfigService } from "./service.js";
-import { createTrustStore } from "./trust.js";
-
-const cleanups: Array<() => void> = [];
-afterEach(() => {
-  for (const cleanup of cleanups.splice(0)) cleanup();
-});
-
-function fixture() {
-  const home = mkdtempSync(path.join(tmpdir(), "capsule-themes-"));
-  cleanups.push(() => rmSync(home, { recursive: true, force: true }));
-  const userDir = path.join(home, ".capsule");
-  const project = path.join(home, "project");
-  mkdirSync(project, { recursive: true });
-  const write = (file: string, text: string | Buffer) => {
-    mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, text);
-  };
-  const open = () => {
-    let trusted: string | undefined;
-    const service = new ConfigService({ userDir, lastGoodDir: path.join(home, "last-good"), trust: createTrustStore({ read: () => trusted, write: (v) => { trusted = v; } }), watch: false });
-    service.load();
-    cleanups.push(() => service.close());
-    return service;
-  };
-  return { home, userDir, project, write, open, settings: path.join(userDir, "settings.json") };
-}
+import { configFixture as fixture } from "./test-fixture.js";
 
 const PNG = Buffer.from("89504e470d0a1a0a", "hex");
 
 describe("themes", () => {
   it("lists bundled, user and project themes, with overrides on top and each file's problems", () => {
-    const { userDir, project, write, open, settings } = fixture();
+    const { userDir, project, write, open, userFile: settings } = fixture();
     write(path.join(userDir, "themes", "dusk.json"), `{ // mine
       "name": "Dusk", "appearance": "dark", "tokens": { "base": "#101820", "text": "#e0e0e0" }, "colours": 1 }`);
     write(path.join(project, ".capsule", "themes", "team.json"), JSON.stringify({ name: "Team", appearance: "light" }));
@@ -54,7 +27,7 @@ describe("themes", () => {
   });
 
   it("falls back to the built-in for an unknown id or the wrong appearance, and says so", () => {
-    const { write, open, settings } = fixture();
+    const { write, open, userFile: settings } = fixture();
     write(settings, JSON.stringify({ theme: { light: "harbor", dark: "missing" } }));
     const service = open();
     expect(service.themes()).toMatchObject({ light: "capsule-light", dark: "capsule-dark" });
@@ -62,7 +35,7 @@ describe("themes", () => {
   });
 
   it("serves a backdrop image only from the settings folder or the theme's folder", () => {
-    const { home, userDir, write, open, settings } = fixture();
+    const { home, userDir, write, open, userFile: settings } = fixture();
     write(path.join(userDir, "backdrops", "sky.png"), PNG);
     write(path.join(home, "elsewhere.png"), PNG);
     symlinkSync(path.join(home, "elsewhere.png"), path.join(userDir, "backdrops", "link.png"));
@@ -84,7 +57,7 @@ describe("themes", () => {
   });
 
   it("reads a theme's own backdrop image beside the theme file, and lets settings turn it off", () => {
-    const { userDir, write, open, settings } = fixture();
+    const { userDir, write, open, userFile: settings } = fixture();
     write(path.join(userDir, "themes", "pic", "pic.json"), JSON.stringify({ name: "Pic", appearance: "light", backdrop: { image: "bg.png", opacity: 0.5 } }));
     write(path.join(userDir, "themes", "pic", "bg.png"), PNG);
     write(settings, JSON.stringify({ theme: { light: "pic/pic" } }));
@@ -134,7 +107,7 @@ describe("themes", () => {
   });
 
   it("copies a chosen image into backdrops and draws it in place of the scene", () => {
-    const { home, userDir, write, open, settings } = fixture();
+    const { home, userDir, write, open, userFile: settings } = fixture();
     write(path.join(home, "Pictures", "My Sky.png"), PNG);
     write(settings, JSON.stringify({ theme: { dark: "harbor", backdrop: { scene: "dots", dim: 0.4 } } }));
     const service = open();

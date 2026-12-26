@@ -43,7 +43,7 @@ export function relayUrl(value: unknown): string {
   let url: URL;
   try { url = new URL(raw); } catch { throw new Error("Enter a valid relay URL."); }
   const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-  if (!(["https:"].includes(url.protocol) || (url.protocol === "http:" && loopback)) || url.username || url.password || url.search || url.hash || url.pathname !== "/") {
+  if (!(url.protocol === "https:" || (url.protocol === "http:" && loopback)) || url.username || url.password || url.search || url.hash || url.pathname !== "/") {
     throw new Error("Use an HTTPS relay origin, or HTTP on localhost. Do not include credentials, a path, or a query.");
   }
   return url.origin;
@@ -64,10 +64,6 @@ function profilePicture(profile: Record<string, unknown> | undefined): string | 
     const value = profile[key];
     if (typeof value === "string" && value.trim() && value.length <= 360_000 && !value.includes("\0")) return value.trim();
   }
-}
-
-function rasterDataFromBytes(bytes: Buffer): string | undefined {
-  return rasterData(bytes, "");
 }
 
 function accepted(value: unknown): Record<string, unknown> {
@@ -353,7 +349,7 @@ export class SharedRelayClient {
       if (!this.connected || this.connection !== connection) return;
       const media = relayMediaTarget(picture, connection.url);
       const image = media
-        ? await this.bytes(connection, ["media", "get", media], this.controller.signal).then(rasterDataFromBytes, () => undefined)
+        ? await this.bytes(connection, ["media", "get", media], this.controller.signal).then((bytes) => rasterData(bytes, ""), () => undefined)
         : await this.avatars.get(picture, connection.url, this.controller.signal);
       if (!image || this.connection !== connection) return;
       if (this.decoded.size >= 200) this.decoded.delete(this.decoded.keys().next().value!);

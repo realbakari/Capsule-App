@@ -20,11 +20,7 @@ it("persists a check on its owning turn, coalesces repeat clicks, and never foll
     engine.updateProject(project.id, { actions: [{ id: "test", name: "Test", command: "printf 'passed'" }] });
     const session = await engine.createSession({ projectId: project.id, mode: "code", agentId: "coding" });
     const { run } = await engine.sendMessage({ sessionId: session.id, content: "Change source", mode: "code", agentId: "coding" });
-    await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("Turn did not complete")), 5000);
-      const poll = () => { if (engine.getRun(run.id)?.status === "completed") { clearTimeout(timer); engine.events.off("run", poll); resolve(); } };
-      engine.events.on("run", poll); poll();
-    });
+    await expect.poll(() => engine.getRun(run.id)?.status, { timeout: 5000 }).toBe("completed");
     expect(engine.getRun(run.id)?.verification?.status).toBe("unverified");
     const first = engine.verifyRun(run.id, "test");
     expect(engine.verifyRun(run.id, "test")).toBe(first);

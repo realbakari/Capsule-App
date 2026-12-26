@@ -3,8 +3,8 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { ApplyRecord, ApplyResult } from "@capsule/shared";
-import { readWorktreeRevision, unsavedInTheWay } from "./checkpoints.js";
-import { FOLDER_WRITE_TIMEOUT, WITHOUT_HOOKS, git, inRepository, repositoryRoot } from "./git-process.js";
+import { gitCommonDir, readWorktreeRevision, refSafe, unsavedInTheWay } from "./checkpoints.js";
+import { CAPSULE_IDENTITY, FOLDER_WRITE_TIMEOUT, WITHOUT_HOOKS, git, inRepository, repositoryRoot } from "./git-process.js";
 
 /**
  * Land a worktree conversation's work on the project's own checkout.
@@ -26,14 +26,9 @@ const REF_ROOT = "refs/capsule/apply-undo";
 /** Edits made after an apply, kept when that apply is undone. */
 const UNDONE_ROOT = "refs/capsule/apply-undone";
 const META_MARKER = "capsule-apply-to-local";
-const CAPSULE_IDENTITY = { GIT_AUTHOR_NAME: "Capsule", GIT_AUTHOR_EMAIL: "capsule@localhost", GIT_COMMITTER_NAME: "Capsule", GIT_COMMITTER_EMAIL: "capsule@localhost" };
-
-function safeSession(sessionId: string): string {
-  return sessionId.replace(/[^A-Za-z0-9._-]/g, "-").replace(/^[.-]+/, "") || "session";
-}
 
 export function applyUndoPrefix(sessionId: string): string {
-  return `${REF_ROOT}/${safeSession(sessionId)}`;
+  return `${REF_ROOT}/${refSafe(sessionId, "session")}`;
 }
 
 export function applyUndoRef(sessionId: string, at: number): string {
@@ -47,13 +42,6 @@ interface ChangeSet {
   files: string[];
   /** Every path the patch writes or removes, rename sources included, for undo. */
   paths: string[];
-}
-
-async function absoluteGitDir(cwd: string, which: "--git-dir" | "--git-common-dir"): Promise<string> {
-  const result = await git(cwd, ["rev-parse", which]);
-  if (!result.ok || !result.stdout.trim()) throw new Error("Could not resolve the Git directory.");
-  const dir = result.stdout.trim();
-  return path.isAbsolute(dir) ? dir : path.resolve(cwd, dir);
 }
 
 async function revParse(cwd: string, rev: string): Promise<string | undefined> {
@@ -117,12 +105,15 @@ function strings(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 }
 
-function parseRecord(undoRef: string, message: string): ApplyRecord | undefined {
+/** `appliedTree` is the files right after the apply, missing from a record written before this was kept. */
+interface SavedApply { record: ApplyRecord; appliedTree?: string }
+
+function parseRecord(undoRef: string, message: string): SavedApply | undefined {
   if (!message.startsWith(META_MARKER)) return undefined;
   try {
     const value = JSON.parse(message.slice(META_MARKER.length).trim()) as Record<string, unknown>;
     if (typeof value.at !== "string" || !Array.isArray(value.paths)) return undefined;
-    return {
+    const record = {
       undoRef,
       at: value.at,
       files: strings(value.files),
@@ -130,6 +121,7 @@ function parseRecord(undoRef: string, message: string): ApplyRecord | undefined 
       conflicts: strings(value.conflicts),
       ...(typeof value.branch === "string" ? { branch: value.branch } : {}),
     };
+    return { record, appliedTree: /^[0-9a-f]{40,64}$/.exec(String(value.appliedTree))?.[0] };
   } catch {
     return undefined;
   }
@@ -142,7 +134,7 @@ function parseRecord(undoRef: string, message: string): ApplyRecord | undefined 
  */
 async function restorePaths(checkout: string, tree: string, paths: string[]): Promise<{ ok: boolean; detail: string }> {
   if (paths.length === 0) return { ok: true, detail: "" };
-  const commonDir = await absoluteGitDir(checkout, "--git-common-dir");
+  const commonDir = await gitCommonDir(checkout);
   const tempIndex = path.join(commonDir, `capsule-apply-restore-index-${randomUUID()}`);
   const pathspec = path.join(commonDir, `capsule-apply-paths-${randomUUID()}`);
   try {
@@ -177,7 +169,6 @@ export async function applyWorktreeChanges(input: {
   checkout: string;
   undoRef: string;
   branch?: string;
-  at?: Date;
 }): Promise<ApplyResult> {
   const { worktree, undoRef } = input;
   return inRepository(input.checkout, async () => {
@@ -188,10 +179,10 @@ export async function applyWorktreeChanges(input: {
     const changes = await readChangeSet(worktree, checkout);
     if (changes.files.length === 0) return { applied: false, files: [], conflicts: [], detail: "The worktree has no changes to apply." };
 
-    const commonDir = await absoluteGitDir(checkout, "--git-common-dir");
+    const commonDir = await gitCommonDir(checkout);
     const tempIndex = path.join(commonDir, `capsule-apply-index-${randomUUID()}`);
     const patchFile = path.join(commonDir, `capsule-apply-${randomUUID()}.patch`);
-    const at = (input.at ?? new Date()).toISOString();
+    const at = new Date().toISOString();
     const saveUndo = async (tree: string, more: { appliedTree?: string; conflicts: string[] }) => {
       const message = recordMessage({ at, files: changes.files, paths: changes.paths, ...more, ...(input.branch ? { branch: input.branch } : {}) });
       const commit = await git(checkout, ["commit-tree", tree, "-F", "-"], { ...process.env, ...CAPSULE_IDENTITY }, undefined, message);
@@ -234,11 +225,15 @@ export async function applyWorktreeChanges(input: {
   });
 }
 
-/** One apply's record, or undefined when the ref is gone or is not an undo point. */
-export async function readApplyRecord(checkout: string, undoRef: string): Promise<ApplyRecord | undefined> {
+async function readSavedApply(checkout: string, undoRef: string): Promise<SavedApply | undefined> {
   if (!undoRef.startsWith(`${REF_ROOT}/`) || undoRef.includes("..")) return undefined;
   const message = await git(checkout, ["log", "-1", "--format=%B", `${undoRef}^{commit}`, "--"]);
   return message.ok ? parseRecord(undoRef, message.stdout) : undefined;
+}
+
+/** One apply's record, or undefined when the ref is gone or is not an undo point. */
+export async function readApplyRecord(checkout: string, undoRef: string): Promise<ApplyRecord | undefined> {
+  return (await readSavedApply(checkout, undoRef))?.record;
 }
 
 /** The newest apply for a session whose undo point still exists. */
@@ -250,20 +245,13 @@ export async function latestApplyRecord(checkout: string, sessionId: string): Pr
   return newest ? readApplyRecord(checkout, newest) : undefined;
 }
 
-/** The files right after an apply, or undefined for a record written before this was kept. */
-async function readAppliedTree(checkout: string, undoRef: string): Promise<string | undefined> {
-  const message = await git(checkout, ["log", "-1", "--format=%B", `${undoRef}^{commit}`, "--"]);
-  const tree = /"appliedTree":"([0-9a-f]{40,64})"/.exec(message.stdout)?.[1];
-  return tree ? revParse(checkout, `${tree}^{tree}`) : undefined;
-}
-
 /**
  * Keep a copy of applied files edited since the apply. Returns its ref, or
  * undefined when none were. Throws when it cannot tell or cannot save.
  */
-async function saveEditsSinceApply(checkout: string, undoRef: string, paths: string[]): Promise<string | undefined> {
+async function saveEditsSinceApply(checkout: string, { record: { undoRef, paths }, appliedTree }: SavedApply): Promise<string | undefined> {
   const current = await readWorktreeRevision(checkout, paths);
-  const applied = await readAppliedTree(checkout, undoRef);
+  const applied = appliedTree && await revParse(checkout, `${appliedTree}^{tree}`);
   if (applied) {
     const changed = await git(checkout, ["diff-tree", "-r", "-z", "--no-renames", "--name-only", applied, current.tree]);
     if (!changed.ok) throw new Error(changed.stderr || "Could not compare the project folder.");
@@ -285,11 +273,12 @@ async function saveEditsSinceApply(checkout: string, undoRef: string, paths: str
 export async function undoWorktreeApply(folder: string, undoRef: string): Promise<{ ok: boolean; detail: string; files: string[] }> {
   return inRepository(folder, async () => {
     const checkout = await repositoryRoot(folder);
-    const record = await readApplyRecord(checkout, undoRef);
-    const tree = record ? await revParse(checkout, `${undoRef}^{tree}`) : undefined;
-    if (!record || !tree) return { ok: false, detail: "That apply can no longer be undone.", files: [] };
+    const saved = await readSavedApply(checkout, undoRef);
+    const tree = saved ? await revParse(checkout, `${undoRef}^{tree}`) : undefined;
+    if (!saved || !tree) return { ok: false, detail: "That apply can no longer be undone.", files: [] };
+    const { record } = saved;
     let edits: string | undefined;
-    try { edits = await saveEditsSinceApply(checkout, undoRef, record.paths); }
+    try { edits = await saveEditsSinceApply(checkout, saved); }
     catch (error) { return { ok: false, detail: `Nothing was undone. ${error instanceof Error ? error.message : String(error)}`, files: [] }; }
     const restored = await restorePaths(checkout, tree, record.paths);
     if (!restored.ok) return { ok: false, detail: restored.detail || "Could not restore the project folder.", files: [] };

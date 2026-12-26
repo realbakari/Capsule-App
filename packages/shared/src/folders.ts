@@ -46,22 +46,11 @@ export function conversationFolderRoots(project: ProjectFolderSource, sessionWor
     : projectRoots;
 }
 
-export function isAttachedFolder(project: ProjectFolderSource, path: string): boolean {
-  const needle = normalizeFolderPath(path).toLowerCase();
-  return projectFolderList(project).some((item) => item.toLowerCase() === needle);
-}
-
 export function addFolderToProject(
   project: ProjectFolderSource,
   path: string,
 ): { workingDirectory?: string; extraFolders: string[] } {
   const next = normalizeFolderPath(path.trim());
-  if (!next) {
-    return {
-      workingDirectory: project.workingDirectory,
-      extraFolders: project.extraFolders ?? [],
-    };
-  }
   const folders = projectFolderList({
     workingDirectory: project.workingDirectory,
     extraFolders: [...(project.extraFolders ?? []), next],
@@ -85,12 +74,6 @@ export function makePrimaryFolder(
   path: string,
 ): { workingDirectory?: string; extraFolders: string[] } {
   const next = normalizeFolderPath(path.trim());
-  if (!next) {
-    return {
-      workingDirectory: project.workingDirectory,
-      extraFolders: project.extraFolders ?? [],
-    };
-  }
   const others = projectFolderList(project).filter((item) => item.toLowerCase() !== next.toLowerCase());
   return { workingDirectory: next, extraFolders: others };
 }

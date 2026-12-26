@@ -6,7 +6,7 @@ import {
   explainAcpFailure,
   extractAcpSessionKey,
   extractGatewayText,
-  isGatewayTurnDone,
+  gatewayTurnOutcome,
   isAcpFailureText,
   isRuntimeFrame,
 } from "./events.js";
@@ -23,9 +23,9 @@ describe("gateway chat extraction", () => {
   });
 
   it("treats final and aborted states as done", () => {
-    expect(isGatewayTurnDone({ state: "delta" })).toBe(false);
-    expect(isGatewayTurnDone({ state: "final" })).toBe(true);
-    expect(isGatewayTurnDone({ state: "aborted" })).toBe(true);
+    expect(gatewayTurnOutcome({ state: "delta" })).toBeUndefined();
+    expect(gatewayTurnOutcome({ state: "final" })).toBe("completed");
+    expect(gatewayTurnOutcome({ state: "aborted" })).toBe("cancelled");
   });
 
   it("flags ACP spawn failures", () => {

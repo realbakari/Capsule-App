@@ -59,18 +59,6 @@ export function parseMessage(line: string): JsonRpcMessage | undefined {
   }
 }
 
-/**
- * Split a stdout chunk into whole lines, returning what is left over.
- *
- * A write can land mid-message, so the tail has to be carried into the next
- * chunk rather than parsed and dropped.
- */
-export function splitLines(buffered: string): { lines: string[]; rest: string } {
-  const parts = buffered.split("\n");
-  const rest = parts.pop() ?? "";
-  return { lines: parts, rest };
-}
-
 export function encodeMessage(message: JsonRpcMessage): string {
   return `${JSON.stringify(message)}\n`;
 }
@@ -188,12 +176,8 @@ export interface TurnOutcome {
 /*
  * A turn that stopped early is not a turn that finished.
  *
- * The protocol says how a turn ended, and Capsule used to read that field and
- * throw it away: every prompt whose promise resolved was recorded as
- * "completed". A refusal, an output limit and an ordinary silent reply were
- * indistinguishable, so the conversation could only fall back to "No reply was
- * received for this turn" without ever saying why — while the answer had been
- * on the wire the whole time.
+ * A refusal or an output limit resolves the prompt exactly like a finished
+ * turn; only the reason tells them apart.
  *
  * An unknown reason is still a reason the turn did not finish, so it fails
  * rather than passing as success. The text is echoed back to the person, and

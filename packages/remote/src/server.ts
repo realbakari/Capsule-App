@@ -145,9 +145,7 @@ export function lanAddresses(interfaces: ReturnType<typeof networkInterfaces> = 
   const unlikely: string[] = [];
   for (const [name, entries] of Object.entries(interfaces)) {
     for (const entry of entries ?? []) {
-      // Node types this as a string; older runtimes reported the number 4.
-      const family = entry.family as string | number;
-      if (entry.internal || (family !== "IPv4" && family !== 4)) continue;
+      if (entry.internal || entry.family !== "IPv4") continue;
       // Self-assigned when a network gave none: nothing else can reach it.
       if (entry.address.startsWith("169.254.")) continue;
       (VIRTUAL_INTERFACE.test(name) ? unlikely : addresses).push(entry.address);
@@ -316,7 +314,7 @@ export async function startRemoteServer(
             ? ownGrants : ownGrants.filter((grant) => !grant.scopes.includes("control"));
           const result = exchangeGrant({
             grants: pruneExpired(eligibleGrants),
-            token: String(payload.token ?? ""),
+            token: payload.token,
             label: String(payload.label ?? "Paired device"),
             hosted,
           });
@@ -378,7 +376,7 @@ export async function startRemoteServer(
      * one is a bearer credential.
      */
     const authTimer = setTimeout(() => {
-      if (!session && !shareViewers.has(socket)) socket.close(4401, "unauthenticated");
+      if (!session) socket.close(4401, "unauthenticated");
     }, 3_000);
 
     let unsubscribe: (() => void) | undefined;
@@ -433,7 +431,7 @@ export async function startRemoteServer(
 
       if (!session) {
         const candidate = typeof frame.token === "string"
-          ? resolveSession(pruneExpired(sessions), frame.token) : undefined;
+          ? resolveSession(sessions, frame.token) : undefined;
         // A session is used on the listener it was paired through, and
         // nowhere else: a phone's control token never crosses plain HTTP. The
         // same holds for the page it was paired from, in both directions.

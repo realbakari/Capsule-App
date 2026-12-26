@@ -692,11 +692,11 @@ export class CapsuleRepositories {
     phrase?: string;
     projectIds?: readonly string[];
     excludeSession?: (sessionId: string) => boolean;
-    perSession?: number;
-    limit?: number;
   } = {}): SearchResults["messages"] {
     if (!terms.length) return [];
-    const { phrase, projectIds = [], excludeSession, perSession = 3, limit = 30 } = options;
+    const { phrase, projectIds = [], excludeSession } = options;
+    const perSession = 3;
+    const limit = 30;
     /*
      * SQLite's lower() folds ASCII only, which is all most messages and words
      * are. The slower fold runs for a word or a message with anything else in it.
@@ -724,7 +724,7 @@ export class CapsuleRepositories {
     ).iterate(...projectIds, ...(narrowed ? [narrowed] : values)) as IterableIterator<{ number: number; id: string; sessionId: string }>;
     const room = new Map<string, number>();
     const ranked: string[] = [];
-    if (limit > 0) for (const row of newest) {
+    for (const row of newest) {
       const left = room.get(row.sessionId) ?? (excludeSession?.(row.sessionId) ? 0 : perSession);
       room.set(row.sessionId, left);
       if (left <= 0 || (narrowed && !holds.get(row.number, ...values))) continue;
@@ -939,15 +939,7 @@ export class CapsuleRepositories {
   }
 
   getRun(id: string): Run | undefined {
-    const row = this.db.sqlite.prepare(
-      `SELECT id, session_id AS sessionId, project_id AS projectId, agent_id AS agentId,
-              skill_id AS skillId, contract_id AS contractId, status, prompt, result, error,
-              openclaw_run_id AS openclawRunId, checkpoint_ref AS checkpointRef, turn_mode AS turnMode,
-              working_directory AS workingDirectory, revision, verification,
-              created_at AS createdAt, updated_at AS updatedAt, completed_at AS completedAt
-       FROM runs WHERE id = ?`,
-    ).get(id) as (Omit<Run, "revision" | "verification"> & { revision: string | null; verification: string | null }) | undefined;
-    return row ? { ...row, turnMode: runTurnMode(row.turnMode), revision: row.revision ? JSON.parse(row.revision) : undefined, verification: row.verification ? JSON.parse(row.verification) : undefined } : undefined;
+    return this.selectRuns("WHERE id = ?", id)[0];
   }
 
   getRunProgress(id: string): Partial<Run> | undefined {
@@ -1240,16 +1232,10 @@ export class CapsuleRepositories {
   }
 
   listApprovals(status?: ApprovalRequest["status"]): ApprovalRequest[] {
-    const sql = status
-      ? `SELECT id, run_id AS runId, agent_id AS agentId, agent_name AS agentName, action, target,
+    const rows = this.db.sqlite.prepare(`SELECT id, run_id AS runId, agent_id AS agentId, agent_name AS agentName, action, target,
                 reason, status, created_at AS createdAt, resolved_at AS resolvedAt, details
-         FROM approvals WHERE status = ? ORDER BY created_at DESC`
-      : `SELECT id, run_id AS runId, agent_id AS agentId, agent_name AS agentName, action, target,
-                reason, status, created_at AS createdAt, resolved_at AS resolvedAt, details
-         FROM approvals ORDER BY created_at DESC`;
-    const rows = (status
-      ? this.db.sqlite.prepare(sql).all(status)
-      : this.db.sqlite.prepare(sql).all()) as Array<Omit<ApprovalRequest, "details"> & { details: string | null }>;
+         FROM approvals ${status ? "WHERE status = ?" : ""} ORDER BY created_at DESC`)
+      .all(...(status ? [status] : [])) as Array<Omit<ApprovalRequest, "details"> & { details: string | null }>;
     return rows.map(({ details, ...row }) => ({ ...row, ...(details ? { details: JSON.parse(details) as ApprovalRequest["details"] } : {}) }));
   }
 

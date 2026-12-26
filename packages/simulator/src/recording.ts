@@ -12,7 +12,6 @@ import { assertUdid } from "./simctl.js";
 interface Recording {
   child: ChildProcess;
   file: string;
-  startedAt: number;
   exited: Promise<number | null>;
 }
 
@@ -32,7 +31,7 @@ export async function startRecording(udid: string, file: string, start: typeof s
   let said = "";
   child.stderr?.on("data", (chunk: Buffer) => { said = `${said}${String(chunk)}`.slice(-2_000); });
   const exited = new Promise<number | null>((resolve) => { child.on("exit", (code) => resolve(code)); child.on("error", () => resolve(null)); });
-  recordings.set(id, { child, file, startedAt: Date.now(), exited });
+  recordings.set(id, { child, file, exited });
   void exited.then(() => { if (recordings.get(id)?.child === child) recordings.delete(id); });
   const ended = await Promise.race([exited.then(() => true), new Promise<false>((resolve) => { setTimeout(() => resolve(false), SETTLE_MS); })]);
   if (ended) throw new Error(`The recording could not start${said.trim() ? `: ${said.trim().split("\n").at(-1)}` : ". Check that the simulator is booted."}`);

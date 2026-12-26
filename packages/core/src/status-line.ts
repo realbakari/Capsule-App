@@ -69,7 +69,7 @@ export class StatusLineRunner {
 
   constructor(
     private readonly host: StatusLineHost,
-    private readonly options: { gapMs?: number; timeoutMs?: number; now?: () => number; run?: typeof runWithInput } = {},
+    private readonly options: { gapMs?: number; now?: () => number; run?: typeof runWithInput } = {},
   ) {}
 
   private get now(): number { return this.options.now?.() ?? Date.now(); }
@@ -118,7 +118,7 @@ export class StatusLineRunner {
     const command = this.host.command();
     if (!command) return;
     const startedAt = new Date(this.now).toISOString();
-    const result = await runStatusLineCommand(command.command, job, { timeoutMs: this.options.timeoutMs, run: this.options.run, ...(command.env ? { env: command.env } : {}) });
+    const result = await runStatusLineCommand(command.command, job, { run: this.options.run, ...(command.env ? { env: command.env } : {}) });
     if (this.stopped) return;
     const previous = this.renders.get(job.key);
     const render: StatusLineRender = result.ok

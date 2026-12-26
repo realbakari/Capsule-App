@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   enrichPullRequestsWithStacks,
-  expectedHeadsFromLayers,
   githubRepoFromPullRequestUrl,
   githubRepoFromRemote,
   headsMatch,
@@ -13,7 +12,6 @@ import {
   parsePullRequestStacksJson,
   parseStackMembershipsJson,
   sameGithubRepo,
-  stackLayerLabel,
   stackMembershipQuery,
 } from "./github-stacks.js";
 import type { ReadCommand } from "./github-read.js";
@@ -109,14 +107,11 @@ describe("GitHub stack actions", () => {
     }, 2)).toBeUndefined();
     expect(isTopStackLayer(stack, 3)).toBe(true);
     expect(isTopStackLayer(stack, 1)).toBe(false);
-    expect(stackLayerLabel({ number: 9, size: 16, position: 3, base: "main" })).toBe("3/16");
   });
 
   it("requires the shown head revisions before merging", () => {
     const open = stack.layers.filter((layer) => layer.number === 1);
-    const heads = expectedHeadsFromLayers(open);
-    expect(heads).toEqual([{ number: 1, headSha: "a".repeat(40) }]);
-    expect(headsMatch(heads!, open)).toBe(true);
+    expect(headsMatch([{ number: 1, headSha: "a".repeat(40) }], open)).toBe(true);
     expect(headsMatch([{ number: 1, headSha: "d".repeat(40) }], open)).toBe(false);
   });
 

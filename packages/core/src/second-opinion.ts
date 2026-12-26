@@ -10,7 +10,7 @@ export interface SecondOpinionHost {
   agentName(harnessId: string | undefined): string;
   isBusy(sessionId: string): boolean;
   /** The branch this conversation's own branch was cut from. */
-  baseOf(session: Session): Promise<string | undefined>;
+  baseOf(session: Session): string | undefined;
   send(sessionId: string, content: string): Promise<unknown>;
   followUp(sessionId: string, content: string): void;
   deleteSession(id: string): Promise<void>;
@@ -44,7 +44,7 @@ export class SecondOpinion {
     review.turnMode = "plan";
     if (input.model) review.modelOverride = input.model;
     review.origin = { kind: "review", sessionId: source.id };
-    const base = await this.host.baseOf(source);
+    const base = this.host.baseOf(source);
     this.host.repos.insertSession(review);
     this.host.emit();
     try {

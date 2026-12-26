@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import type {
   GitPullRequest,
   GitPullRequestStack,
@@ -26,21 +27,16 @@ export function githubRepoFromPullRequestUrl(url?: string): GithubRepoRef | unde
   if (!url) return undefined;
   const match = url.trim().match(/^https:\/\/([^/]+)\/([^/]+)\/([^/]+)\/pull\/\d+(?:\/|$)/i);
   if (!match) return undefined;
-  const host = match[1]!.toLowerCase().replace(/^www\./, "");
-  const owner = match[2]!;
-  const repo = match[3]!.replace(/\.git$/i, "");
-  if (!GITHUB_NAME.test(owner) || !GITHUB_NAME.test(repo) || owner === "." || owner === "..") {
-    return undefined;
-  }
-  return { host, owner, repo };
+  return repoRef(match[1]!.toLowerCase().replace(/^www\./, ""), match[2]!, match[3]!);
+}
+
+function repoRef(host: string, owner: string, name: string): GithubRepoRef | undefined {
+  const repo = name.replace(/\.git$/i, "");
+  return GITHUB_NAME.test(owner) && GITHUB_NAME.test(repo) && owner !== "." && owner !== ".." ? { host, owner, repo } : undefined;
 }
 
 export function isGithubDotCom(host: string): boolean {
   return host === "github.com";
-}
-
-export function stackLayerLabel(stack: GitPullRequestStackMembership): string {
-  return `${stack.position}/${stack.size}`;
 }
 
 /** Open layers from the base through `number`, which is what a stack merge lands. */
@@ -60,27 +56,10 @@ export function mergeLayersThrough(
 export function githubRepoFromRemote(stdout: string): GithubRepoRef | undefined {
   for (const line of stdout.split("\n")) {
     const https = line.match(/https:\/\/([^/]+)\/([^/]+)\/([^/\s]+?)(?:\.git)?(?:\s|$)/i);
-    if (https) {
-      const ref = {
-        host: https[1]!.toLowerCase().replace(/^www\./, ""),
-        owner: https[2]!,
-        repo: https[3]!.replace(/\.git$/i, ""),
-      };
-      if (GITHUB_NAME.test(ref.owner) && GITHUB_NAME.test(ref.repo) && ref.owner !== "." && ref.owner !== "..") {
-        return ref;
-      }
-    }
     const ssh = line.match(/(?:ssh:\/\/git@|git@)([^:/]+)(?::\d+\/|[:/])([^/]+)\/([^/\s]+?)(?:\.git)?(?:\s|$)/i);
-    if (ssh) {
-      const ref = {
-        host: ssh[1]!.toLowerCase(),
-        owner: ssh[2]!,
-        repo: ssh[3]!.replace(/\.git$/i, ""),
-      };
-      if (GITHUB_NAME.test(ref.owner) && GITHUB_NAME.test(ref.repo) && ref.owner !== "." && ref.owner !== "..") {
-        return ref;
-      }
-    }
+    const ref = (https && repoRef(https[1]!.toLowerCase().replace(/^www\./, ""), https[2]!, https[3]!))
+      ?? (ssh && repoRef(ssh[1]!.toLowerCase(), ssh[2]!, ssh[3]!));
+    if (ref) return ref;
   }
   return undefined;
 }
@@ -141,18 +120,6 @@ async function stackWriteRepo(
 export function isTopStackLayer(stack: GitPullRequestStack, number: number): boolean {
   const top = stack.layers.at(-1);
   return top?.number === number;
-}
-
-export function expectedHeadsFromLayers(
-  layers: readonly GitPullRequestStackLayer[],
-): GitPullRequestStackHead[] | undefined {
-  const heads: GitPullRequestStackHead[] = [];
-  for (const layer of layers) {
-    if (normalizeLayerState(layer.state) !== "open") continue;
-    if (!layer.headSha || !HEAD_SHA.test(layer.headSha)) return undefined;
-    heads.push({ number: layer.number, headSha: layer.headSha });
-  }
-  return heads.length > 0 ? heads : undefined;
 }
 
 export function headsMatch(
@@ -268,32 +235,28 @@ export async function enrichPullRequestsWithStacks(
   const repo = githubRepoFromPullRequestUrl(items[0]?.url);
   if (!repo || !isGithubDotCom(repo.host) || items.length === 0) return items;
   if (items.some((item) => githubRepoFromPullRequestUrl(item.url)?.repo !== repo.repo)) return items;
-  try {
-    const memberships = new Map<number, GitPullRequestStackMembership>();
-    for (let start = 0; start < items.length; start += MEMBERSHIP_CHUNK) {
-      const chunk = items.slice(start, start + MEMBERSHIP_CHUNK);
-      const numbers = chunk.map((item) => item.number);
-      const query = stackMembershipQuery(repo, numbers);
-      if (!query) return items;
-      const result = await run(
-        "gh",
-        ["api", "--hostname", repo.host, "graphql", "-f", `query=${query}`],
-        cwd,
-        STACK_READ_TIMEOUT_MS,
-      );
-      if (!result.ok) continue;
-      for (const [number, membership] of parseStackMembershipsJson(result.stdout, numbers)) {
-        memberships.set(number, membership);
-      }
+  const memberships = new Map<number, GitPullRequestStackMembership>();
+  for (let start = 0; start < items.length; start += MEMBERSHIP_CHUNK) {
+    const chunk = items.slice(start, start + MEMBERSHIP_CHUNK);
+    const numbers = chunk.map((item) => item.number);
+    const query = stackMembershipQuery(repo, numbers);
+    if (!query) return items;
+    const result = await run(
+      "gh",
+      ["api", "--hostname", repo.host, "graphql", "-f", `query=${query}`],
+      cwd,
+      STACK_READ_TIMEOUT_MS,
+    );
+    if (!result.ok) continue;
+    for (const [number, membership] of parseStackMembershipsJson(result.stdout, numbers)) {
+      memberships.set(number, membership);
     }
-    if (memberships.size === 0) return items;
-    return items.map((item) => {
-      const stack = memberships.get(item.number);
-      return stack && stack.size >= 2 ? { ...item, stack } : item;
-    });
-  } catch {
-    return items;
   }
+  if (memberships.size === 0) return items;
+  return items.map((item) => {
+    const stack = memberships.get(item.number);
+    return stack && stack.size >= 2 ? { ...item, stack } : item;
+  });
 }
 
 export async function readPullRequestStack(
@@ -304,27 +267,23 @@ export async function readPullRequestStack(
 ): Promise<GitPullRequestStack | undefined> {
   const repo = githubRepoFromPullRequestUrl(url);
   if (!repo || !isGithubDotCom(repo.host) || !Number.isInteger(number) || number < 1) return undefined;
-  try {
-    const listed = await run(
-      "gh",
-      ["api", "--hostname", repo.host, `repos/${repo.owner}/${repo.repo}/stacks?pull_request=${number}`],
-      cwd,
-      STACK_READ_TIMEOUT_MS,
-    );
-    if (!listed.ok) return undefined;
-    const summary = parsePullRequestStacksJson(listed.stdout);
-    if (!summary || summary.layers.length < 2) return undefined;
-    const detailed = await run(
-      "gh",
-      ["api", "--hostname", repo.host, `repos/${repo.owner}/${repo.repo}/stacks/${summary.number}`],
-      cwd,
-      STACK_READ_TIMEOUT_MS,
-    );
-    if (!detailed.ok) return summary;
-    return parsePullRequestStacksJson(detailed.stdout) ?? summary;
-  } catch {
-    return undefined;
-  }
+  const listed = await run(
+    "gh",
+    ["api", "--hostname", repo.host, `repos/${repo.owner}/${repo.repo}/stacks?pull_request=${number}`],
+    cwd,
+    STACK_READ_TIMEOUT_MS,
+  );
+  if (!listed.ok) return undefined;
+  const summary = parsePullRequestStacksJson(listed.stdout);
+  if (!summary || summary.layers.length < 2) return undefined;
+  const detailed = await run(
+    "gh",
+    ["api", "--hostname", repo.host, `repos/${repo.owner}/${repo.repo}/stacks/${summary.number}`],
+    cwd,
+    STACK_READ_TIMEOUT_MS,
+  );
+  if (!detailed.ok) return summary;
+  return parsePullRequestStacksJson(detailed.stdout) ?? summary;
 }
 
 export async function mergePullRequestStack(
@@ -343,16 +302,8 @@ export async function mergePullRequestStack(
   if (stack.number !== action.stackNumber || !headsMatch(action.heads, layers)) {
     return { ok: false, detail: "The stack changed. Refresh it before merging." };
   }
-  const target = layers.find((layer) => layer.number === action.number);
-  if (!target?.headSha) {
-    return { ok: false, detail: "GitHub did not report a head revision for this stack layer." };
-  }
-  let request: { ok: boolean; stdout: string; stderr: string; };
-  try {
-    request = await run("gh", mergeStackArgs(repo, action.number, method, target.headSha), cwd, MERGE_POLL_TIMEOUT_MS);
-  } catch (error) {
-    return { ok: false, detail: error instanceof Error ? error.message : "Could not merge the stack." };
-  }
+  // `headsMatch` found a head revision on every layer, and the last one is this pull request.
+  const request = await run("gh", mergeStackArgs(repo, action.number, method, layers.at(-1)!.headSha!), cwd, MERGE_POLL_TIMEOUT_MS);
   if (!request.ok) {
     return { ok: false, detail: mergeFailureReason(request.stderr || request.stdout) };
   }
@@ -361,7 +312,7 @@ export async function mergePullRequestStack(
   const deadline = Date.now() + MERGE_DEADLINE_MS;
   for (let attempt = 0; status.status === "pending" && Date.now() < deadline; attempt += 1) {
     if (!status.uuid) return { ok: false, detail: "GitHub did not return a merge identifier." };
-    await sleep(Math.min(1_000 * 2 ** attempt, 10_000));
+    await sleep(Math.min(1_000 * 2 ** attempt, 10_000), undefined, { ref: false });
     const poll = await run("gh", mergeStackPollArgs(repo, action.number, status.uuid), cwd, MERGE_POLL_TIMEOUT_MS);
     if (!poll.ok) return { ok: false, detail: mergeFailureReason(poll.stderr || poll.stdout) };
     status = parseMergeAsync(poll.stdout);
@@ -636,11 +587,4 @@ async function readLayerForRebase(
   } catch {
     return { ok: false, detail: "GitHub returned an unreadable stack layer." };
   }
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    timer.unref?.();
-  });
 }

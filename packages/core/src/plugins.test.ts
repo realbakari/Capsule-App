@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -154,7 +154,6 @@ describe("PluginManager", () => {
     const { keychain, manager } = setup();
     const source = temp();
     writeGate(source);
-    chmodSync(path.join(source, "allow.sh"), 0o755);
     await manager.install((await manager.inspect({ kind: "folder", path: source })).token!, { token: "x" });
     await manager.uninstall("gate");
     expect(keychain.store.size).toBe(0);

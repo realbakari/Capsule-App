@@ -1,15 +1,28 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { DirectAcpSession } from "./session.js";
 import { PRESET_HARNESSES, readAgentCapabilities, type DirectSessionIdentity } from "@capsule/shared";
 import path from "node:path";
 
 import {
   DirectAcpHost,
-  directCapableHarnesses,
   directSessionKey,
   isDirectSessionKey,
   supportsDirectMode,
 } from "./host.js";
+
+afterEach(() => vi.restoreAllMocks());
+
+const MODEL_OPTION = { id: "provider-model", category: "model", name: "Model", type: "select", currentValue: "default", options: [{ value: "default" }, { value: "reported-model" }] };
+
+/** An ACP session that starts and closes at once and reports `options`. */
+function stubSession(options: unknown[] = [], setConfig: DirectAcpSession["setConfig"] = async () => {}) {
+  vi.spyOn(DirectAcpSession.prototype, "reportedCapabilities", "get").mockReturnValue(readAgentCapabilities({}, options));
+  return {
+    start: vi.spyOn(DirectAcpSession.prototype, "start").mockResolvedValue("fixture"),
+    configure: vi.spyOn(DirectAcpSession.prototype, "setConfig").mockImplementation(setConfig),
+    close: vi.spyOn(DirectAcpSession.prototype, "close").mockResolvedValue(),
+  };
+}
 
 describe("which harnesses direct mode can drive", () => {
   it("is the ones that speak ACP on their own", () => {
@@ -26,12 +39,6 @@ describe("which harnesses direct mode can drive", () => {
       expect(preset.directCommand).toBeDefined();
       expect(preset.acpxCommand).toBeUndefined();
     }
-  });
-
-  it("names them for a settings screen rather than making one up", () => {
-    const capable = directCapableHarnesses();
-    expect(capable).toContain("grok");
-    expect(capable).toContain("claude");
   });
 });
 
@@ -61,13 +68,8 @@ describe("session keys", () => {
 
 it.each(PRESET_HARNESSES.filter((preset) => !preset.nativeCommand && (preset.directCommand || preset.acpxCommand)).map((preset) => preset.id))(
   "discovers %s through its reported options without a prompt or MCP access", async (harnessId) => {
-    const start = vi.spyOn(DirectAcpSession.prototype, "start").mockResolvedValue("probe");
-    const configure = vi.spyOn(DirectAcpSession.prototype, "setConfig").mockResolvedValue();
+    const { start, configure, close } = stubSession([MODEL_OPTION]);
     const prompt = vi.spyOn(DirectAcpSession.prototype, "prompt");
-    const capabilities = vi.spyOn(DirectAcpSession.prototype, "reportedCapabilities", "get").mockReturnValue(readAgentCapabilities({}, [
-      { id: "provider-model", category: "model", name: "Model", type: "select", currentValue: "default", options: [{ value: "default" }, { value: "reported-model" }] },
-    ]));
-    const close = vi.spyOn(DirectAcpSession.prototype, "close").mockResolvedValue();
     const offer = vi.fn(() => ({ servers: [], dispose: () => {} }));
     const host = new DirectAcpHost(); host.offerMcpServers(offer);
     try {
@@ -76,7 +78,7 @@ it.each(PRESET_HARNESSES.filter((preset) => !preset.nativeCommand && (preset.dir
       expect(configure).toHaveBeenCalledWith("provider-model", "reported-model");
       expect(start).toHaveBeenCalledOnce(); expect(close).toHaveBeenCalledOnce();
       expect(prompt).not.toHaveBeenCalled(); expect(offer).not.toHaveBeenCalled();
-    } finally { await host.closeAll(); start.mockRestore(); configure.mockRestore(); prompt.mockRestore(); capabilities.mockRestore(); close.mockRestore(); }
+    } finally { await host.closeAll(); }
   },
 );
 
@@ -93,7 +95,7 @@ describe("spawning an agent that has no ACP mode", () => {
       expect(native).not.toHaveBeenCalled();
       expect(start).toHaveBeenCalledOnce();
       expect(close).toHaveBeenCalledOnce();
-    } finally { await host.closeAll(); start.mockRestore(); close.mockRestore(); }
+    } finally { await host.closeAll(); }
   });
   it("says so instead of starting something that cannot answer", async () => {
     const host = new DirectAcpHost();
@@ -104,12 +106,7 @@ describe("spawning an agent that has no ACP mode", () => {
 });
 
 it.each(["claude", "codex"] as const)("keeps an existing %s ACP thread on its adapter and sets its model", async (harnessId) => {
-  const start = vi.spyOn(DirectAcpSession.prototype, "start").mockResolvedValue("fixture");
-  const configure = vi.spyOn(DirectAcpSession.prototype, "setConfig").mockResolvedValue();
-  const capabilities = vi.spyOn(DirectAcpSession.prototype, "reportedCapabilities", "get").mockReturnValue(readAgentCapabilities({}, [
-    { id: "provider-model", category: "model", name: "Model", type: "select", currentValue: "default", options: [{ value: "default" }, { value: "reported-model" }] },
-  ]));
-  const close = vi.spyOn(DirectAcpSession.prototype, "close").mockResolvedValue();
+  const { start, configure } = stubSession([MODEL_OPTION]);
   const host = new DirectAcpHost();
   try {
     const result = await host.spawnAcpSession({ harnessId, sessionKey: `direct:acp:${harnessId}:old`, model: "reported-model", cwd: process.cwd() });
@@ -117,20 +114,17 @@ it.each(["claude", "codex"] as const)("keeps an existing %s ACP thread on its ad
     expect(result.sessionKey).toMatch(new RegExp(`^direct:acp:${harnessId}:`));
     expect(configure).toHaveBeenCalledWith("provider-model", "reported-model");
     expect(start).toHaveBeenCalledOnce();
-  } finally { await host.closeAll(); start.mockRestore(); configure.mockRestore(); capabilities.mockRestore(); close.mockRestore(); }
+  } finally { await host.closeAll(); }
 });
 
 it("closes an adapter without a reported model control instead of silently ignoring a requested model", async () => {
-  const start = vi.spyOn(DirectAcpSession.prototype, "start").mockResolvedValue("fixture");
-  const configure = vi.spyOn(DirectAcpSession.prototype, "setConfig").mockResolvedValue();
-  const capabilities = vi.spyOn(DirectAcpSession.prototype, "reportedCapabilities", "get").mockReturnValue(readAgentCapabilities({}, []));
-  const close = vi.spyOn(DirectAcpSession.prototype, "close").mockResolvedValue();
+  const { configure, close } = stubSession();
   const host = new DirectAcpHost();
   try {
     await expect(host.spawnAcpSession({ harnessId: "claude", sessionKey: "direct:acp:claude:old", model: "requested-model" })).rejects.toThrow("does not report a mutable model option");
     expect(configure).not.toHaveBeenCalled();
     expect(close).toHaveBeenCalledOnce();
-  } finally { await host.closeAll(); start.mockRestore(); configure.mockRestore(); capabilities.mockRestore(); close.mockRestore(); }
+  } finally { await host.closeAll(); }
 });
 
 it("closes a failed handshake without retaining the session or sending a turn", async () => {
@@ -235,12 +229,9 @@ describe("the models a direct session offers", () => {
 
 it("resumes past a saved setting the agent no longer accepts and forgets it", async () => {
   // A CLI upgrade that drops a saved model used to fail every resume of the thread.
-  const start = vi.spyOn(DirectAcpSession.prototype, "start").mockResolvedValue("saved");
-  const configure = vi.spyOn(DirectAcpSession.prototype, "setConfig").mockImplementation(async (id: string) => {
+  const { configure, close } = stubSession([], async (id) => {
     if (id === "model") throw new Error("Choose a value reported by this agent.");
   });
-  const capabilities = vi.spyOn(DirectAcpSession.prototype, "reportedCapabilities", "get").mockReturnValue(readAgentCapabilities({}, []));
-  const close = vi.spyOn(DirectAcpSession.prototype, "close").mockResolvedValue();
   const host = new DirectAcpHost();
   const cwd = path.resolve(".");
   const resume: DirectSessionIdentity = {
@@ -254,28 +245,23 @@ it("resumes past a saved setting the agent no longer accepts and forgets it", as
     expect(configure).toHaveBeenCalledWith("effort", "high");
     expect(close).not.toHaveBeenCalled();
     expect(result.directSession?.configuration).toEqual({ effort: "high" });
-  } finally { await host.closeAll(); start.mockRestore(); configure.mockRestore(); capabilities.mockRestore(); close.mockRestore(); }
+  } finally { await host.closeAll(); }
 });
 
 it("puts saved controls on a fresh session model first and drops what it rejects", async () => {
-  const start = vi.spyOn(DirectAcpSession.prototype, "start").mockResolvedValue("fresh");
   const order: string[] = [];
-  const configure = vi.spyOn(DirectAcpSession.prototype, "setConfig").mockImplementation(async (id: string) => {
+  stubSession([MODEL_OPTION], async (id) => {
     order.push(id);
     if (id === "mode") throw new Error("no longer reported");
   });
-  const capabilities = vi.spyOn(DirectAcpSession.prototype, "reportedCapabilities", "get").mockReturnValue(readAgentCapabilities({}, [
-    { id: "provider-model", category: "model", name: "Model", type: "select", currentValue: "a", options: [{ value: "a" }, { value: "b" }] },
-  ]));
-  const close = vi.spyOn(DirectAcpSession.prototype, "close").mockResolvedValue();
   const host = new DirectAcpHost();
   try {
     const { sessionKey } = await host.spawnAcpSession({ harnessId: "grok", cwd: path.resolve(".") });
     order.length = 0;
-    const kept = await host.reapplyConfiguration(sessionKey, { effort: "high", mode: "plan", "provider-model": "b" });
+    const kept = await host.reapplyConfiguration(sessionKey, { effort: "high", mode: "plan", "provider-model": "reported-model" });
     expect(order[0]).toBe("provider-model");
-    expect(kept).toEqual({ "provider-model": "b", effort: "high" });
-  } finally { await host.closeAll(); start.mockRestore(); configure.mockRestore(); capabilities.mockRestore(); close.mockRestore(); }
+    expect(kept).toEqual({ "provider-model": "reported-model", effort: "high" });
+  } finally { await host.closeAll(); }
 });
 
 it("offers MCP servers to a native session too, and releases them when it closes", async () => {
@@ -335,14 +321,12 @@ describe("signing an agent in through the host", () => {
       ],
     });
     expect(close).toHaveBeenCalled();
-    vi.restoreAllMocks();
   });
 
   it("never offers terminal sign-in through a Windows script shim", async () => {
     fakeHandshake();
     const host = new DirectAcpHost(undefined, (command) => `C:\\agents\\${command}.cmd`);
     expect((await host.signInOptions("gemini")).methods.map((method) => method.kind)).toEqual(["agent"]);
-    vi.restoreAllMocks();
   });
 
   it("gives a native preset no ACP handshake, and refuses authenticate for it", async () => {
@@ -351,7 +335,6 @@ describe("signing an agent in through the host", () => {
     expect(await host.signInOptions("claude")).toEqual({ methods: [], canSignOut: false });
     await expect(host.authenticate("claude", "oauth")).rejects.toThrow("its own login command");
     expect(handshake).not.toHaveBeenCalled();
-    vi.restoreAllMocks();
   });
 
   it("starts nothing for a sign-in cancelled while the one before it was still ending", async () => {
@@ -378,7 +361,6 @@ describe("signing an agent in through the host", () => {
     ended();
     await Promise.all([first, second, closing]);
     expect(handshake).toHaveBeenCalledTimes(1);
-    vi.restoreAllMocks();
   });
 
   it("ends a sign-in that was cancelled or asked for again, and never counts one against quick checks", async () => {
@@ -404,7 +386,6 @@ describe("signing an agent in through the host", () => {
     await host.closeAll();
     await Promise.all(pending);
     expect(close).toHaveBeenCalled();
-    vi.restoreAllMocks();
   });
 
   it("authenticates and signs out on a fresh process each time, closing it after", async () => {
@@ -417,7 +398,6 @@ describe("signing an agent in through the host", () => {
     expect(authenticate).toHaveBeenCalledWith("oauth");
     expect(logout).toHaveBeenCalledTimes(1);
     expect(close).toHaveBeenCalledTimes(2);
-    vi.restoreAllMocks();
   });
 });
 

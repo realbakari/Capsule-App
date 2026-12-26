@@ -4,9 +4,7 @@ import { normalizePromptTemplates, type PromptTemplate } from "./prompt-template
 /**
  * `capsule.json` — the project's own configuration, checked in beside the code.
  *
- * Actions used to live only in one machine's database, so a command everyone
- * on a repository needs was something everyone had to add by hand. A file in
- * the repository is the same command for whoever clones it.
+ * A command kept here is the same command for whoever clones the repository.
  */
 export const PROJECT_FILE_NAME = "capsule.json";
 

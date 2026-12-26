@@ -160,25 +160,16 @@ export function defaultGlobalSkillRoots(
 }
 
 /**
- * YAML 1.1 booleans, which is what these files are written in: `no`, `off` and
- * `0` all mean false. Reading only `false` would offer a skill the agent
- * itself refuses to run.
- */
-function frontmatterBoolean(markdown: string, key: string): boolean | undefined {
-  const value = frontmatterValue(markdown, key)?.toLowerCase();
-  if (value === undefined) return undefined;
-  if (["true", "yes", "on", "1"].includes(value)) return true;
-  if (["false", "no", "off", "0"].includes(value)) return false;
-  return undefined;
-}
-
-/**
  * Whether a person can invoke this skill at all. A skill marked otherwise is
  * for the agent to reach on its own, and listing it in the picker offers
  * something that will come back as an unknown command.
+ *
+ * These files are written in YAML 1.1, where `no`, `off` and `0` all mean
+ * false. Reading only `false` would offer a skill the agent itself refuses to
+ * run.
  */
 export function isUserInvocable(markdown: string): boolean {
-  return frontmatterBoolean(markdown, "user-invocable") ?? true;
+  return !["false", "no", "off", "0"].includes(frontmatterValue(markdown, "user-invocable")?.toLowerCase() ?? "");
 }
 
 function frontmatterValue(markdown: string, key: string): string | undefined {
