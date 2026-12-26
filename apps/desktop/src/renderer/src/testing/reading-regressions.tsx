@@ -89,10 +89,10 @@ async function stepsThroughTerminals(host: HTMLElement) {
     host.querySelector<HTMLButtonElement>('[aria-label="New terminal"]')!.click();
     await until(() => active() === "Terminal 2", "No second terminal");
     const dock = host.querySelector(".terminal-dock")!;
-    stepTerminalTab(dock, 1); await settle();
-    assert(active() === "Terminal 1", `Next went to ${active()}`);
-    stepTerminalTab(dock, -1); await settle();
-    assert(active() === "Terminal 2", `Previous went to ${active()}`);
+    stepTerminalTab(dock, 1);
+    await until(() => active() === "Terminal 1", "Next did not go to Terminal 1");
+    stepTerminalTab(dock, -1);
+    await until(() => active() === "Terminal 2", "Previous did not go to Terminal 2");
     data.at(-1)!({ id: "t2", data: "first error\r\nok\r\nsecond Error\r\n" }); await settle();
     findInPane(dock); await settle();
     fill(await until(() => find("Find in terminal"), "The terminal has no find"), "error");
