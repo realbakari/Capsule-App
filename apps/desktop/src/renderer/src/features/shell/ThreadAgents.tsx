@@ -44,7 +44,7 @@ function DelegatedTaskCard({ task, turnActive }: { task: DelegatedTask; turnActi
 export function ThreadAgents() {
   const {
     api, session, projectId, runs, activeRun, events: liveEvents, eventLoad, loadSession,
-    setNotice, harnesses, agents, stoppingRunIds, setView,
+    setNotice, harnesses, agents, stoppingRunIds, openAgents, harnessStatuses,
   } = useWorkspace();
   const candidates = [...new Map([activeRun, ...runs].filter((item) => item && item.sessionId === session?.id && item.projectId === projectId).map((item) => [item!.id, item!])).values()];
   const [selected, setSelected] = useState<{ thread: string; id: string }>();
@@ -84,6 +84,9 @@ export function ThreadAgents() {
     }
     return undefined;
   }, [events, run?.id, session?.id]);
+  /* What the agent says is still going, whichever turn began it. This turn's own tasks have their cards. */
+  const own = new Set(tasks.flatMap((task) => [task.title, task.role]));
+  const background = historical || !session ? [] : (harnessStatuses?.[session.id]?.parsed?.background ?? []).filter((title) => !own.has(title));
   const earlier = currentHistory?.partial || events.some((event) => event.runId === run?.id && event.data?.earlierEvents);
   const emptyHeading = report?.state === "loading" ? "Loading activity…"
     : report?.state === "error" ? "Activity unavailable" : "No subagents in this turn";
@@ -110,7 +113,11 @@ export function ThreadAgents() {
           {" "}<button type="button" className="ghost" onClick={retryActivity}>Retry</button>
         </p>
       )}
-      {tasks.length === 0 ? (
+      {background.length > 0 && <section className="thread-agent-card" aria-label="Still running">
+        <div className="thread-agent-heading"><strong>Still running from an earlier turn</strong></div>
+        <ul className="thread-agent-background">{background.map((title, index) => <li key={index}>{sanitizeUntrusted(title, { maxChars: 160, singleLine: true })}</li>)}</ul>
+      </section>}
+      {tasks.length === 0 && !background.length ? (
         <div className="thread-agents-empty">
           <CpuIcon size={20} />
           <div>
@@ -134,7 +141,7 @@ export function ThreadAgents() {
         </section>
       )}
       <footer>
-        <button type="button" className="ghost" onClick={() => setView("runtimes")}>Manage agents</button>
+        <button type="button" className="ghost" onClick={openAgents}>Manage agents</button>
       </footer>
     </div>
   );

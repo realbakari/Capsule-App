@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { CapsuleSettings, RemoteAccessStatus } from "@capsule/shared";
+import { httpsAddress, type CapsuleSettings, type RemoteAccessStatus, type TerminalCommandStatus } from "@capsule/shared";
 import { encode } from "uqr";
 
 import { deviceLabel } from "../../lib/device-label";
 import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
-import { SettingRow } from "./controls";
+import { SettingRow, Switch } from "./controls";
 import { ShareSettings } from "../share/ShareSettings";
+import "./remote-access.css";
 
 type PairedDevice = RemoteAccessStatus["devices"][number];
 
@@ -25,7 +26,7 @@ function ago(timestamp: number, now = Date.now()): string {
 /** What a device can do, in the words the pairing controls use. */
 export function deviceSummary(device: PairedDevice, now = Date.now()): string {
   const access = device.scopes.includes("control") ? "Conversation control" : "Read only";
-  const parts = [device.transport === "phone" ? `Phone, encrypted · ${access}` : access, `last active ${ago(device.lastSeenAt, now)}`];
+  const parts = [device.transport === "phone" ? `Phone, encrypted · ${access}` : device.hosted ? `Web app at cpcl.dev · ${access}` : access, `last active ${ago(device.lastSeenAt, now)}`];
   /* Phones stay paired until revoked; a browser link lasts twelve hours. */
   if (device.expiresAt - now < 7 * 86_400_000) parts.push(device.expiresAt <= now ? "expired" : `expires in ${span(device.expiresAt - now)}`);
   return parts.join(" · ");
@@ -62,7 +63,7 @@ export function RemoteAccessSettings({
       );
   }, [api]);
 
-  useEffect(load, [load, settings.remoteAccess]);
+  useEffect(load, [load, settings.remoteAccess, settings.remoteHostedApp, settings.remotePublicUrl]);
   /* Control chosen on This computer is not on offer once the reach is This network: fall back to read. */
   const controlAvailable = Boolean(status?.controlAvailable);
   useEffect(() => { if (!controlAvailable) setAccess("read"); }, [controlAvailable]);
@@ -75,6 +76,7 @@ export function RemoteAccessSettings({
 
   /* The host says which link still works; this remembers one made here, to say what became of it. */
   const [link, setLink] = useState<{ url: string; copied: boolean }>();
+  const [hostedCopied, setHostedCopied] = useState<string>();
   const [linkExpired, setLinkExpired] = useState(false);
   const pairingUrl = status?.pairingUrl;
   const pairingExpiresAt = status?.pairingExpiresAt;
@@ -120,9 +122,22 @@ export function RemoteAccessSettings({
       {status?.error && <p className="settings-keybind-error" role="alert">{status.error}</p>}
       {error && <p className="settings-keybind-error" role="alert">{error}</p>}
 
+      <SettingRow
+        label="Allow the web app at cpcl.dev" setting="remoteHostedApp"
+        hint="Opens this workspace at www.cpcl.dev/app. The page’s code then comes from cpcl.dev instead of this computer, and your work still goes straight between the browser and this computer. Turning it off ends its sessions at once."
+      >
+        <Switch label="Allow the web app at cpcl.dev" checked={settings.remoteHostedApp}
+          onChange={(remoteHostedApp) => void patch({ remoteHostedApp })} />
+      </SettingRow>
+      {(settings.remoteAccess !== "off" || status?.url || settings.remotePublicUrl) && (
+        <HttpsAddress saved={settings.remotePublicUrl} fixed={status?.fixedPublicUrl}
+          network={(status?.heldByLaunch ? status.reach : settings.remoteAccess) === "network"}
+          save={(remotePublicUrl) => patch({ remotePublicUrl })} />
+      )}
+
       {status?.url && (
         <>
-          <SettingRow label="Address" hint="Open this on the other device, then pair.">
+          <SettingRow label="Address" hint={/^http:\/\/127\.0\.0\.1[:/]/u.test(status.url) ? "Opens in a browser on this computer." : "Open this on the other device, then pair."}>
             <span className="mono">{status.url}</span>
           </SettingRow>
           <SettingRow
@@ -173,6 +188,15 @@ export function RemoteAccessSettings({
               <span role="status">{link?.url === pairingUrl ? link.copied ? "Copied. " : "Copy it by hand. " : ""}It works once, for five minutes. Create another for a second device.</span>
             </p>
           )}
+          {pairingUrl && !linkExpired && settings.remoteHostedApp && (status.hostedPairingUrl ? (
+            <p className="faint remote-pairing-url remote-hosted-url">
+              Or open the same link in the web app: <span className="mono">{status.hostedPairingUrl}</span>{" "}
+              <button className="chip" type="button" onClick={() => {
+                const url = status.hostedPairingUrl!;
+                void navigator.clipboard.writeText(url).then(() => setHostedCopied(url), () => setError("The link could not be copied. Select it and copy it by hand."));
+              }}>{hostedCopied === status.hostedPairingUrl ? "Copied" : "Copy web app link"}</button>
+            </p>
+          ) : <p className="faint">The web app cannot use this link: browsers block a secure page from plain HTTP on a network. Choose This computer, with an HTTPS address for other devices.</p>)}
           {!creating && link && (linkExpired || !pairingUrl) && (
             <p className="faint" role="status">{linkExpired ? "That link has expired. Create another to pair a device." : "That link has been used. The device is under Paired devices below."}</p>
           )}
@@ -190,7 +214,80 @@ export function RemoteAccessSettings({
       ) : <p className="faint">Turn on remote access above to pair a device. Turning it off signs every device out.</p>}
       <div className="remote-connections"><ShareSettings /></div>
     </div>
+    <TerminalCommand on={settings.terminalCommand} change={(terminalCommand) => patch({ terminalCommand })} />
     </>
+  );
+}
+
+/** The `capsule` command: where it went, and what stands between the person and typing it. */
+function TerminalCommand({ on, change }: { on: boolean; change: (on: boolean) => Promise<void> }) {
+  const { api } = useWorkspace();
+  const [status, setStatus] = useState<TerminalCommandStatus>({});
+  useEffect(() => {
+    let current = true;
+    const load = () => void api.terminalCommandStatus().then((next) => { if (current) setStatus(next); }, () => undefined);
+    load();
+    const off = api.on("state", (event) => {
+      if (event && typeof event === "object" && "command" in event && event.command === "terminal-command") load();
+    });
+    return () => { current = false; off(); };
+  }, [api]);
+  const folder = status.path?.replace(/\/[^/]+$/u, "");
+  return (
+    <div className="card">
+      <h3>Terminal</h3>
+      <SettingRow label="Terminal command" setting="terminalCommand"
+        hint={status.unavailable ? "Not available on Windows yet."
+          : "Adds the capsule command, so you can start, follow and answer conversations from a terminal on this computer. Any program running under your account could use it too, including to answer an approval."}>
+        <Switch label="Terminal command" checked={on && !status.unavailable} disabled={status.unavailable} onChange={(next) => void change(next)} />
+      </SettingRow>
+      {on && status.error && <p className="settings-keybind-error" role="alert">{status.error}</p>}
+      {on && status.path && (
+        <p className="faint terminal-command-status" role="status">
+          {status.hiddenBy ? <>Your terminal finds another program with the same name first, at <span className="mono">{status.hiddenBy}</span>. Use Capsule’s with its full path, <span className="mono">{status.path}</span>, or put its folder first in your PATH.</>
+            : status.onPath ? <>Ready. Open a terminal in a project’s folder and type <span className="mono">capsule</span>. It is at <span className="mono">{status.path}</span>.</>
+              : <>Installed at <span className="mono">{status.path}</span>, where your terminal does not look yet. Add <span className="mono">{folder}</span> to your PATH, then open a new terminal.</>}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/*
+ * The address of an HTTPS proxy on this computer. Saving one restarts the
+ * listener, so it waits for Save rather than following each keystroke.
+ */
+function HttpsAddress({ saved, fixed, network, save }: {
+  saved?: string;
+  /** Set by the launch environment, which wins. */
+  fixed?: string;
+  network: boolean;
+  save: (value: string | undefined) => Promise<void>;
+}) {
+  const [text, setText] = useState(saved ?? "");
+  const [problem, setProblem] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { setText(saved ?? ""); }, [saved]);
+  const value = text.trim();
+  const submit = () => {
+    const address = value ? httpsAddress(value) : undefined;
+    if (value && !address) { setProblem("Enter an address such as https://capsule.example.com, with no path or sign-in."); return; }
+    setProblem(undefined); setBusy(true);
+    void save(address).catch((caught: unknown) => setProblem(formatUserError(caught))).finally(() => setBusy(false));
+  };
+  return (
+    <SettingRow label="HTTPS address" setting="remotePublicUrl"
+      hint={fixed ? "Set by CAPSULE_REMOTE_PUBLIC_URL when Capsule started, which wins over this setting."
+        : <>For other devices, through an HTTPS proxy or private tunnel that you run on this computer. It needs Who can reach it set to This computer.{" "}
+          {network && saved ? "On This network, Capsule will not start listening while it is set. " : ""}While it is set, phones cannot pair or connect. Changing it signs out paired browsers.</>}>
+      <form className="remote-address" onSubmit={(event) => { event.preventDefault(); submit(); }}>
+        <input type="text" inputMode="url" aria-label="HTTPS address" placeholder="https://capsule.example.com" spellCheck={false} autoComplete="off"
+          value={fixed ?? text} disabled={Boolean(fixed) || busy || network && !saved} aria-invalid={problem ? true : undefined}
+          onChange={(event) => { setText(event.target.value); setProblem(undefined); }} />
+        {!fixed && value !== (saved ?? "") && <button className="chip" type="submit" disabled={busy}>{value ? "Save" : "Remove"}</button>}
+        {problem && <p className="settings-keybind-error" role="alert">{problem}</p>}
+      </form>
+    </SettingRow>
   );
 }
 

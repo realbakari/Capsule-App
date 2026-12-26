@@ -1,6 +1,5 @@
 import { AgentGlyph } from "../shell/AgentGlyph";
-import { useState } from "react";
-import { FeatureGrid, FeatureTour } from "./FeatureTour";
+import { SceneSections } from "./SceneSections";
 import { Arrow, SiteShell } from "./SiteShell";
 import { AGENTS, guidePath, GUIDES, MAC_DOWNLOAD, PUBLIC_PAGES, RELEASE, RELEASE_DATE, RELEASE_URL, REPO, type PublicPageSlug } from "./site-content";
 
@@ -20,58 +19,50 @@ function Chevron() {
   return <svg className="site-chevron" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 }
 
-function SiteQuestions({ compact = false }: { compact?: boolean }) {
-  const groups = compact ? ["Getting started"] : ["Getting started", "Your work", "Other devices"];
-  return <div className="site-faq-groups">{groups.map((group) => <section key={group}>{!compact && <h2>{group}</h2>}<div className="site-question-list">{QUESTIONS.filter((item) => item.group === group).map((item) => <details key={item.question}><summary className="site-summary"><span>{item.question}</span><Chevron /></summary><div className="site-answer"><p>{item.answer}</p><a className="site-text-link" href={"file" in item ? guidePath(item.file) : item.href}>Read more<Arrow /></a></div></details>)}</div></section>)}</div>;
+function SiteQuestions() {
+  const groups = ["Getting started", "Your work", "Other devices"];
+  return <div className="site-faq-groups">{groups.map((group) => <section key={group}><h2>{group}</h2><div className="site-question-list">{QUESTIONS.filter((item) => item.group === group).map((item) => <details key={item.question}><summary className="site-summary"><span>{item.question}</span><Chevron /></summary><div className="site-answer"><p>{item.answer}</p><a className="site-text-link" href={"file" in item ? guidePath(item.file) : item.href}>Read more<Arrow /></a></div></details>)}</div></section>)}</div>;
 }
 
-const CATEGORIES = ["All guides", "Getting started", "Workflow", "Connections"] as const;
+const CATEGORIES = ["Getting started", "Workflow", "Connections"] as const;
 
 function Resources() {
-  const [category, setCategory] = useState<(typeof CATEGORIES)[number]>("All guides");
-  const [query, setQuery] = useState("");
-  const visible = GUIDES.filter((guide) => (category === "All guides" || guide.category === category) && `${guide.title} ${guide.description}`.toLowerCase().includes(query.trim().toLowerCase()));
   return <>
-    <div className="site-resource-controls">
-      <div className="site-filter-group" role="group" aria-label="Guide categories">{CATEGORIES.map((name) => <button type="button" key={name} aria-pressed={category === name} onClick={() => setCategory(name)}>{name}</button>)}</div>
-      <label className="site-search"><span className="sr-only">Search guides</span><input type="search" placeholder="Search guides" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-    </div>
-    <p className="site-fine site-result-count" role="status">{visible.length} {visible.length === 1 ? "guide" : "guides"}</p>
-    <div className="site-resource-grid">{visible.map((guide) => <a className="site-resource-card" href={guidePath(guide.file)} key={guide.file}><span className="site-eyebrow">{guide.category}</span><h2>{guide.title}<Arrow /></h2><p>{guide.description}</p></a>)}</div>
-    {!visible.length && <div className="site-empty"><h2>No matching guides</h2><p>Try a different search or clear the filters.</p><button type="button" className="site-btn site-btn-secondary" onClick={() => { setQuery(""); setCategory("All guides"); }}>Show all guides</button></div>}
-    <div className="site-callout"><div><h2>Can’t find it?</h2><p>Search the full documentation for commands, settings, and troubleshooting.</p></div><a className="site-btn site-btn-secondary" href="/docs">Open docs</a></div>
+    <div className="site-guides">{CATEGORIES.map((category) => <section key={category} aria-labelledby={`guides-${category.toLowerCase().replace(/ /gu, "-")}`}>
+      <h2 id={`guides-${category.toLowerCase().replace(/ /gu, "-")}`}>{category}</h2>
+      <ul>{GUIDES.filter((guide) => guide.category === category).map((guide) => <li key={guide.file}><a href={guidePath(guide.file)}><strong>{guide.title}<Arrow /></strong><span>{guide.description}</span></a></li>)}</ul>
+    </section>)}</div>
+    <p className="site-guides-more">Commands, settings and troubleshooting are in the <a href="/docs">full documentation</a>.</p>
   </>;
 }
 
 function About() {
   return <div className="site-prose">
-    <p className="site-prose-lead">A week after a code change, you can still see what you asked for, how the agent solved it, and which tests passed.</p>
-    <p>Each task has its own thread, with the conversation, code changes, and test results together. Reopen it to pick up where you left off.</p>
-    <h2>How Capsule works</h2>
-    <h3>Keep your existing tools</h3>
-    <p>Connect the agents you already use with their own accounts and models. Each project opens directly from a folder on your computer.</p>
-    <h3>Work in your own repository</h3>
-    <p>Capsule uses ordinary Git branches and worktrees. You can open the same code in your editor, run your own tests, and keep working outside Capsule.</p>
-    <h3>Go back to an earlier decision</h3>
-    <p>In a Git project, Capsule saves a checkpoint after each turn. Compare the code with an earlier version before you decide what to restore.</p>
-    <h3>Open source</h3>
-    <p>Capsule is available under the MIT license. Explore the <a href={REPO}>source code, issues, and releases</a>.</p>
+    <p className="site-prose-lead">Capsule keeps what you asked for, what the agent did and what changed in one place, so you can still follow a change weeks later.</p>
+    <h2>Your agents and accounts</h2>
+    <p>Capsule runs coding agents installed on your computer and signed in to your own accounts. It does not sell model access.</p>
+    <h2>Your repository</h2>
+    <p>Work happens in ordinary folders, branches and worktrees. You can open the same code in your editor and keep working outside Capsule.</p>
+    <h2>Your history</h2>
+    <p>In a Git project, Capsule saves a checkpoint after each turn. You can compare your files with an earlier turn and restore them.</p>
+    <h2>Open source</h2>
+    <p>Capsule is free under the MIT license. The <a href={REPO}>source code, issues and releases</a> are public.</p>
   </div>;
 }
 
 function Updates() {
   return <div className="site-changelog">
     <article className="site-release">
-      <aside><span className="site-release-version">{RELEASE}</span><time dateTime={RELEASE_DATE}>December 25, 2026</time></aside>
+      <aside><span className="site-release-version">{RELEASE}</span><time dateTime={RELEASE_DATE}>December 26, 2026</time></aside>
       <div>
-        <h2>Clearer steps, fewer approvals, and follow-ups that land</h2>
+        <h2>More from paired devices, pull requests, and safer Git</h2>
         <ul>
-          <li>See what each step was for and the lines it changed, with one live line for the current step.</li>
-          <li>Let Auto run everyday commands in the conversation’s folder. It still asks about the rest.</li>
-          <li>Send a message while Claude Code or Codex works on your computer. The agent reads it at its next step.</li>
-          <li>Use your permission rules with Claude Code, Codex, and Muse, including in worktrees.</li>
-          <li>Answer an agent’s open question from the message box.</li>
-          <li>Scroll back through open turns, and open sent images full size.</li>
+          <li>Commit, push, choose the model, and steer a running turn from a paired browser that has conversation control.</li>
+          <li>Merge or close a pull request, or run its failed checks again. Capsule asks first.</li>
+          <li>Select several conversations to settle, snooze, tag, archive, or delete them together.</li>
+          <li>See what an agent left running after its reply, and stop it.</li>
+          <li>Find text in Review, open files, and the terminal.</li>
+          <li>Quit without losing unsent messages, and cancel a commit, push, or pull.</li>
         </ul>
         <p className="site-fine">Your projects, conversations, and settings carry over when you update. The macOS app is signed and notarized. The Windows preview is unsigned.</p>
         <div className="site-release-links"><a className="site-text-link" href={RELEASE_URL}>Full release notes and checksums<Arrow external /></a><a className="site-text-link" href="/docs/updating">Updating Capsule<Arrow /></a></div>
@@ -83,50 +74,26 @@ function Updates() {
 
 function Roadmap() {
   const rows = [
-    { status: "Available", title: "Capsule for macOS", text: "Run agents on Apple Silicon, test your app locally, and review changes before you commit.", href: "/features", label: "Features" },
-    { status: "Preview", title: "Capsule for Windows", text: "Try Capsule on Windows 10 or 11 with an x64 processor. The preview is unsigned and agent support varies.", href: "/docs/windows", label: "Preview notes" },
-    { status: "In development", title: "iPhone and iPad", text: "Follow a conversation and approve requests from a paired device while your agents work on your computer.", href: "/docs/mobile-app", label: "How pairing works" },
-    { status: "Ongoing", title: "Agent coverage", text: "Check which agents support model selection, permissions, and other controls in your setup.", href: "/docs/compatibility", label: "Compatibility" },
+    { status: "Available", title: "Capsule for macOS", text: "Runs on Apple Silicon. Signed and notarized.", href: "/features", label: "Features" },
+    { status: "Preview", title: "Capsule for Windows", text: "Runs on Windows 10 and 11, x64. The preview is unsigned, and agent support varies.", href: "/docs/windows", label: "Preview notes" },
+    { status: "In development", title: "iPhone and iPad", text: "Follow conversations and answer requests from a paired device. Agents keep running on your computer.", href: "/docs/mobile-app", label: "How pairing works" },
+    { status: "Ongoing", title: "Agent support", text: "Which agents support model choice, permissions and other controls.", href: "/docs/compatibility", label: "Compatibility" },
   ];
   return <div className="site-roadmap">
     <ol>{rows.map((row) => <li key={row.title}><span className={`site-status site-status-${row.status.toLowerCase().replace(/\s+/g, "-")}`}>{row.status}</span><div><h2>{row.title}</h2><p>{row.text}</p><a className="site-text-link" href={row.href}>{row.label}<Arrow external={row.href.startsWith("http")} /></a></div></li>)}</ol>
-    <div className="site-callout"><div><h2>Something missing?</h2><p>Tell us what you’d like to build with Capsule.</p></div><a className="site-btn site-btn-secondary" href={`${REPO}/issues/new/choose`}>Open an issue</a></div>
+    <div className="site-callout"><div><h2>Something missing?</h2><p>Tell us what you need.</p></div><a className="site-btn site-btn-secondary" href={`${REPO}/issues/new/choose`}>Open an issue</a></div>
   </div>;
-}
-
-function Pricing() {
-  return <>
-    <div className="site-cost-grid">
-      <section>
-        <p className="site-eyebrow">Capsule</p>
-        <h2>Free</h2>
-        <p>Every feature is included. You can start without a Capsule account.</p>
-        <a className="site-btn site-btn-primary" href={MAC_DOWNLOAD}>Download for macOS</a>
-        <ul><li>Unlimited local projects</li><li>All supported agents</li><li>Open source under the MIT license</li></ul>
-        <a className="site-text-link" href={`${REPO}/blob/main/LICENSE`}>Read the license<Arrow external /></a>
-      </section>
-      <section>
-        <p className="site-eyebrow">Your agent</p>
-        <h2>Your existing plan</h2>
-        <p>Sign in to your coding agent with the account you already use.</p>
-        <a className="site-btn site-btn-secondary" href="/docs/providers">Check agent requirements</a>
-        <ul><li>Models included in your plan</li><li>Subscription or API billing</li><li>Usage limits set by your provider</li></ul>
-        <a className="site-text-link" href="/docs/compatibility">Compare agent support<Arrow /></a>
-      </section>
-    </div>
-    <section className="site-page-faq" aria-labelledby="pricing-questions"><h2 id="pricing-questions">Before you download</h2><SiteQuestions compact /></section>
-  </>;
 }
 
 function Support() {
   const routes = [
-    { href: "/docs", label: "Docs", title: "Read the guides", text: "Find setup instructions and troubleshooting steps." },
-    { href: `${REPO}/issues/new/choose`, label: "Bug", title: "Report a bug", text: "Share the steps to reproduce a problem." },
-    { href: `${REPO}/issues`, label: "Known issues", title: "Search existing issues", text: "See if there’s a fix or add details to an existing report." },
-    { href: "/security", label: "Security", title: "Report a vulnerability", text: "Use the private reporting process to protect affected users." },
+    { href: "/docs", title: "Read the guides", text: "Setup and troubleshooting." },
+    { href: `${REPO}/issues/new/choose`, title: "Report a bug", text: "Tell us the steps that cause the problem." },
+    { href: `${REPO}/issues`, title: "Search existing issues", text: "Check for a fix, or add details to a report." },
+    { href: "/security", title: "Report a vulnerability", text: "Report it in private, not in a public issue." },
   ];
   return <>
-    <div className="site-support-grid">{routes.map((route) => <a key={route.title} href={route.href}><span className="site-eyebrow">{route.label}</span><h2>{route.title}<Arrow external={route.href.startsWith("http")} /></h2><p>{route.text}</p></a>)}</div>
+    <div className="site-support-grid">{routes.map((route) => <a key={route.title} href={route.href}><h2>{route.title}<Arrow external={route.href.startsWith("http")} /></h2><p>{route.text}</p></a>)}</div>
     <section className="site-prose site-checklist" aria-labelledby="report-title">
       <h2 id="report-title">What to include in a bug report</h2>
       <ol><li>Your Capsule version and operating system.</li><li>The agent, and whether the thread runs directly or through a Gateway.</li><li>The steps that reproduce the problem.</li><li>What you expected, and what happened instead.</li></ol>
@@ -136,23 +103,38 @@ function Support() {
   </>;
 }
 
+const MORE = [
+  { title: "Terminal, browser and files", text: "Run your project, open it in a browser panel and edit its files beside the conversation.", file: "projects-and-previews.md" },
+  { title: "Checkpoints", text: "Restore your files, the conversation or both to an earlier turn.", file: "checkpoints.md" },
+  { title: "Automations", text: "Send a prompt or a command on a schedule. Each run starts a new conversation.", file: "automations.md" },
+  { title: "Skills", text: "Attach written instructions to a message so the agent follows them.", file: "skills.md" },
+  { title: "Commands and hooks", text: "Save prompts as commands, and run scripts when something happens in a conversation.", file: "commands.md" },
+  { title: "Shared channels", text: "Talk with people and agents on a relay your team hosts.", file: "channels.md" },
+  { title: "Simulator", text: "Run your iOS app in Simulator beside the conversation. Needs a Mac with Xcode.", file: "simulator.md" },
+  { title: "Paired browsers", text: "Follow a conversation from another browser. It is read-only until you allow replies.", file: "reading-from-another-device.md" },
+  { title: "Settings files", text: "Keep project settings in Git and your own on your computer.", file: "settings-files.md" },
+] as const;
+
 function Features() {
   return <>
-    <FeatureTour showIntroduction={false} />
-    <section className="site-agents site-agents-page" aria-labelledby="features-agents-title">
-      <h2 id="features-agents-title">Supported coding agents</h2>
-      <ul>{AGENTS.map(({ id, name }) => <li key={id}><AgentGlyph id={id} name={name} size={20} />{name}</li>)}<li className="site-agents-more">and other ACP agents</li></ul>
+    <SceneSections detailed />
+    <section className="site-section" aria-labelledby="features-more">
+      <div className="site-section-head"><h2 id="features-more">Also in Capsule</h2></div>
+      <ul className="site-more">{MORE.map((item) => <li key={item.file}><a href={guidePath(item.file)}><strong>{item.title}<Arrow /></strong><span>{item.text}</span></a></li>)}</ul>
     </section>
-    <FeatureGrid />
+    <section className="site-section" aria-labelledby="features-agents-title">
+      <div className="site-section-head"><h2 id="features-agents-title">Supported agents</h2></div>
+      <ul className="site-agent-list">{AGENTS.map(({ id, name }) => <li key={id}><AgentGlyph id={id} name={name} size={20} />{name}</li>)}</ul>
+    </section>
   </>;
 }
 
 export function PublicPage({ slug }: { slug: PublicPageSlug }) {
   const page = PUBLIC_PAGES.find((item) => item.slug === slug)!;
-  const content = slug === "features" ? <Features /> : slug === "about" ? <About /> : slug === "updates" ? <Updates /> : slug === "roadmap" ? <Roadmap /> : slug === "pricing" ? <Pricing /> : slug === "resources" ? <Resources /> : slug === "faq" ? <SiteQuestions /> : <Support />;
+  const content = slug === "features" ? <Features /> : slug === "about" ? <About /> : slug === "updates" ? <Updates /> : slug === "roadmap" ? <Roadmap /> : slug === "resources" ? <Resources /> : slug === "faq" ? <SiteQuestions /> : <Support />;
   return <SiteShell current={`/${slug}`}>
     <header className="site-page-heading"><h1>{page.title}</h1><p>{page.description}</p></header>
     <div className={`site-page-content site-page-${slug}`}>{content}</div>
-    {slug !== "pricing" && <section className="site-closing" aria-labelledby="closing-title"><h2 id="closing-title">Download Capsule {RELEASE}</h2><p>Free for macOS on Apple Silicon, with a Windows preview.</p><div className="site-cta"><a className="site-btn site-btn-primary" href={MAC_DOWNLOAD}>Download for macOS</a><a className="site-btn site-btn-secondary" href="/#download">Other platforms</a></div></section>}
+    {slug === "features" || slug === "updates" ? <section className="site-closing" aria-labelledby="closing-title"><h2 id="closing-title">Download Capsule {RELEASE}</h2><p>Free for macOS on Apple Silicon, with a Windows preview.</p><div className="site-cta"><a className="site-btn site-btn-primary" href={MAC_DOWNLOAD}>Download for macOS</a><a className="site-btn site-btn-secondary" href="/#download">Other platforms</a></div></section> : null}
   </SiteShell>;
 }

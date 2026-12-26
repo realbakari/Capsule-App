@@ -100,7 +100,9 @@ export async function runSidebarNavigationRegressions(host: HTMLElement, base: R
     }
     type(search, "payload"); await wait(400); await settle();
     assert(!document.querySelector('[data-message-hit="hit"]'), "Message search returned an excluded project");
-    document.querySelector<HTMLButtonElement>('[aria-label="Clear project filter"]')!.click(); await settle();
+    document.querySelector<HTMLButtonElement>('[aria-label="Clear project filter"]')!.click();
+    // The filter is part of the question, so the search runs again before it answers.
+    await wait(400); await settle();
     assert(document.querySelector('[data-message-hit="hit"]') && String(search.value) === "payload", "Clearing the project filter lost the conversation query");
     press(search, "Escape"); await settle();
     await groupOption("Filter projects…");

@@ -1,0 +1,113 @@
+import type { ApprovalRequest, ChatMessage, Project, Run, RunEvent, Session } from "@capsule/shared";
+import { readToolStep, toolLabel } from "@capsule/shared";
+import { UsageError } from "./args.js";
+import type { Client } from "./client.js";
+import { shortId, type AgentChoice } from "./folder.js";
+import { clean, cleanLine, reveal } from "./text.js";
+
+export const EXIT = { done: 0, failed: 1, usage: 2, waiting: 3, interrupted: 130 } as const;
+
+export interface RunOptions { client: Client; project: Project; session?: Session; agent: AgentChoice; model?: string; worktree: boolean; prompt: string; json: boolean; wait: boolean }
+interface Output { answer(text: string): void; note(text: string): void }
+
+/**
+ * One turn, for scripts. The answer is the only thing on standard output;
+ * progress and questions go to standard error. It never answers a request
+ * itself: it says what is asked and where to answer, and waits or leaves.
+ */
+export async function runOnce(options: RunOptions, output: Output, interrupted: (stop: () => void) => void): Promise<number> {
+  const { client, json } = options;
+  const line = (value: Record<string, unknown>) => { if (json) output.answer(`${JSON.stringify(value)}\n`); };
+  const note = (text: string) => { if (!json) output.note(`${text}\n`); };
+  let session = options.session;
+  let run: Run | undefined = undefined;
+  let closed = false;
+  let stopped = false;
+  let answers = 0;
+  const told = new Set<string>();
+  const said = new Set<string>();
+  const early: Array<[string, unknown]> = [];
+  let settle: (code: number) => void = () => {};
+  const over = new Promise<number>((resolve) => { settle = resolve; });
+
+  const asked = (approval: ApprovalRequest) => {
+    if (approval.status !== "pending" || approval.runId !== run?.id || told.has(approval.id)) return;
+    told.add(approval.id);
+    const question = approval.details?.questions?.[0]?.question;
+    const what = cleanLine(reveal(question ?? approval.details?.command ?? approval.target));
+    line({ type: "waiting", kind: question ? "question" : "permission", text: reveal(question ?? approval.details?.command ?? approval.target), session: session!.id });
+    note(`${question ? "The agent asks" : `${cleanLine(approval.agentName)} asks to use ${cleanLine(approval.action)}`}: ${what}`);
+    if (options.wait) note(`Answer in Capsule, on your phone, or with: capsule -s ${shortId(session!.id)}`);
+    else settle(EXIT.waiting);
+  };
+  const ended = (next: Run) => {
+    if (next.status === "queued" || next.status === "running" || next.status === "waiting" || next.status === "approval_required" || closed) return;
+    closed = true;
+    // The reply is saved a moment before or after the turn closes; reading it back settles which.
+    void client.call<ChatMessage[]>("listMessages", next.sessionId).then((messages) => { for (const message of messages) wrote(message); }, () => undefined).then(() => {
+      if (!answers && next.result?.trim() && !json) output.answer(`${clean(next.result).trim()}\n`);
+      const ok = next.status === "completed";
+      line({ type: "end", status: next.status, session: next.sessionId, ...(next.error ? { error: next.error } : {}) });
+      if (!ok) note(next.status === "cancelled" ? "Stopped." : cleanLine(next.error ?? "") || "The turn did not finish.");
+      settle(ok ? EXIT.done : stopped ? EXIT.interrupted : EXIT.failed);
+    });
+  };
+  const wrote = (message: ChatMessage) => {
+    if (message.role !== "assistant" || message.runId !== run?.id || said.has(message.id)) return;
+    said.add(message.id);
+    if (json) line({ type: "answer", text: message.content });
+    else output.answer(`${answers ? "\n" : ""}${clean(message.content).trim()}\n`);
+    answers++;
+  };
+  const steps = new Map<string, string>();
+  const heard = (event: string, payload: unknown) => {
+    if (!payload || typeof payload !== "object") return;
+    // Events that arrive before the app has named this turn are read once it has.
+    if (!run) { early.push([event, payload]); return; }
+    if (event === "message") wrote(payload as ChatMessage);
+    else if (event === "approval") asked(payload as ApprovalRequest);
+    else if (event === "run") {
+      if ("prompt" in payload) { const next = payload as Run; if (next.id === run.id) ended(next); return; }
+      const item = payload as RunEvent;
+      const id = item.data?.toolCallId;
+      if (item.runId !== run.id || item.type !== "tool" || typeof id !== "string") return;
+      const step = readToolStep(item.data!, { id, type: item.type, timestamp: item.timestamp, message: item.message });
+      if (step.status === "running" || steps.get(id) === step.status) return;
+      steps.set(id, step.status);
+      if (!["completed", "failed", "denied"].includes(step.status)) return;
+      line({ type: "step", text: toolLabel(step), status: step.status, kind: step.kind });
+      note(`${step.status === "completed" ? "·" : "✕"} ${cleanLine(toolLabel(step))}`);
+    }
+  };
+  client.onEvent = (event, payload) => heard(event.replace("capsule:event:", ""), payload);
+  client.onClose = () => { note("Capsule closed before the turn finished."); line({ type: "error", error: "Capsule closed before the turn finished." }); settle(EXIT.failed); };
+  interrupted(() => {
+    if (stopped || !run) { settle(EXIT.interrupted); return; }
+    stopped = true;
+    note("Stopping.");
+    void client.call("stopRun", run.id).catch(() => settle(EXIT.interrupted));
+  });
+
+  if (!session) {
+    session = await client.call<Session>("createSession", { projectId: options.project.id, agentId: options.agent.id, title: "New conversation", ...(options.worktree ? { workspaceMode: "worktree" } : {}) });
+  }
+  if (options.model) await client.call("setSessionModel", session.id, options.model);
+  line({ type: "start", session: session.id, project: options.project.name, agent: options.agent.id });
+  const sent = await client.call<{ run: Run }>("sendMessage", { sessionId: session.id, content: options.prompt });
+  run = sent.run;
+  for (const [event, payload] of early.splice(0)) heard(event, payload);
+  for (const approval of await client.call<ApprovalRequest[]>("listApprovals", "pending")) asked(approval);
+  // It may have ended while those were read.
+  const now = await client.call<Run | undefined>("getRun", run.id);
+  if (now) ended(now);
+  const code = await over;
+  if (code === EXIT.done || code === EXIT.waiting) note(`capsule -s ${shortId(session.id)} continues this conversation.`);
+  return code;
+}
+
+/** What to send: the words given, then whatever was piped in. */
+export function fullPrompt(words: string | undefined, piped: string): string {
+  const text = [words?.trim() ?? "", piped.trim() ? piped.trimEnd() : ""].filter(Boolean).join("\n\n");
+  if (!text) throw new UsageError('Say what to do, such as: capsule run "Fix the failing test"');
+  return text;
+}

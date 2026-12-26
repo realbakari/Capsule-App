@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { nowIso } from "@capsule/shared";
+import { MessageSearchBacklog, registerSearchFunctions } from "./message-search.js";
 import { MIGRATIONS } from "./schema.js";
 
 /** The file is there but Capsule will not open it. The message says what to do, and nothing was written. */
@@ -67,6 +68,7 @@ function refuseNewer(db: Database.Database): void {
 
 export class CapsuleDatabase {
   readonly sqlite: Database.Database;
+  readonly searchBacklog: MessageSearchBacklog;
 
   constructor(filePath: string) {
     const dir = path.dirname(filePath);
@@ -79,7 +81,9 @@ export class CapsuleDatabase {
       refuseNewer(this.sqlite);
       this.sqlite.pragma("journal_mode = WAL");
       this.sqlite.pragma("foreign_keys = ON");
+      registerSearchFunctions(this.sqlite);
       this.migrate(filePath);
+      this.searchBacklog = new MessageSearchBacklog(this.sqlite);
     } catch (error) {
       this.sqlite.close();
       throw isDamage(error) ? damaged(filePath, error) : error;
@@ -144,11 +148,14 @@ export class CapsuleDatabase {
     if (this.sqlite.memory) return;
     const room = fs.statfsSync(path.dirname(this.sqlite.name));
     if (room.bavail * room.bsize < 2 * this.storageUse().database) throw new Error("There is not enough free space on this disk to do that. Make some room first.");
+    // Lets go of what the search index still holds of deleted messages.
+    this.sqlite.exec("INSERT INTO message_search(message_search) VALUES ('optimize')");
     this.sqlite.exec("VACUUM");
     this.sqlite.pragma("wal_checkpoint(TRUNCATE)");
   }
 
   close(): void {
+    this.searchBacklog.stop();
     this.sqlite.close();
   }
 }

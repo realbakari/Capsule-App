@@ -81,21 +81,66 @@ export function readNavigableUrl(raw: unknown): { url?: string; detail: string }
   return { url: parsed.toString(), detail: "" };
 }
 
-export async function boundedBrowserOperation<T>(operation: Promise<T>, timeoutMs = SCRIPT_TIMEOUT_MS): Promise<T> {
+class PageMessageError extends Error {}
+interface PageMessage { open?: Error; waiting: Set<(message: Error) => void> }
+const pageMessages = new WeakMap<WebContents, PageMessage>();
+/** Long enough for one that is dismissed unseen, as every prompt() is here, to have gone again. */
+const MESSAGE_SETTLES_MS = 100;
+
+/**
+ * Notices when a page's own alert or confirm is waiting for the person. The
+ * page runs nothing until they answer, so every tool would wait with it.
+ */
+export function watchPageMessages(contents: WebContents): void {
+  const state: PageMessage = { waiting: new Set() };
+  pageMessages.set(contents, state);
+  let latest = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const gone = () => { latest++; clearTimeout(timer); state.open = undefined; };
+  // Electron raises this for its own use. Should it ever stop, the time limit below still answers.
+  (contents as unknown as NodeJS.EventEmitter).on("-run-dialog", (info?: { dialogType?: unknown }) => {
+    const own = ++latest;
+    const kind = info?.dialogType === "alert" ? "an alert" : info?.dialogType === "confirm" ? "a confirm message" : "a message";
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      state.open = new PageMessageError(`The page is showing ${kind} that waits for the person. Only they can answer it: ask them to, in Capsule's window, then take a new snapshot.`);
+      for (const tell of state.waiting) tell(state.open);
+    }, MESSAGE_SETTLES_MS);
+    // Nothing says when it is answered, but the page can only run this once it is.
+    const answered = () => { if (own === latest) gone(); };
+    contents.executeJavaScriptInIsolatedWorld(BROWSER_WORLD, [{ code: "0" }]).then(answered, answered);
+  });
+  contents.on("did-navigate", gone);
+  contents.on("render-process-gone", gone);
+}
+
+/** Refuses before anything is sent: what a waiting page is sent, it would run after the person answers. */
+function refuseWhileShowingMessage(contents: WebContents): void {
+  const open = pageMessages.get(contents)?.open;
+  if (open) throw open;
+}
+
+/** Waits for the page, but not past `timeoutMs`, nor for a message that `contents` starts to show. */
+export async function boundedBrowserOperation<T>(operation: Promise<T>, timeoutMs = SCRIPT_TIMEOUT_MS, contents?: WebContents): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const messages = contents && pageMessages.get(contents);
+  let tell: ((message: Error) => void) | undefined;
   try {
     return await Promise.race([
       operation,
       new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new Error("The page did not answer in time. It may be showing a message that waits for the person: ask them to look at the Browser panel, then take a new snapshot.")), timeoutMs);
+        tell = reject;
+        messages?.waiting.add(reject);
+        timer = setTimeout(() => reject(new Error("The page did not answer in time. Take a new snapshot, or ask the person to look at the Browser panel.")), timeoutMs);
       }),
     ]);
-  } finally { clearTimeout(timer); }
+  } finally { clearTimeout(timer); if (tell) messages?.waiting.delete(tell); }
 }
 
 
-export function runBrowserScript(contents: WebContents, script: string): Promise<unknown> {
-  return boundedBrowserOperation(contents.executeJavaScriptInIsolatedWorld(BROWSER_WORLD, [{ code: script }]));
+export async function runBrowserScript(contents: WebContents, script: string): Promise<unknown> {
+  refuseWhileShowingMessage(contents);
+  return boundedBrowserOperation(contents.executeJavaScriptInIsolatedWorld(BROWSER_WORLD, [{ code: script }]), SCRIPT_TIMEOUT_MS, contents);
 }
 
 /** What is on screen, without pretending to know more than the page says. */
@@ -105,9 +150,10 @@ export async function browserStatus(target: BrowserTarget): Promise<ToolResult> 
   if (!contents) return noBrowser();
   const url = contents.getURL().slice(0, 2048);
   const title = contents.getTitle().slice(0, 512);
+  const message = pageMessages.get(contents)?.open?.message;
   return {
     ok: true,
-    detail: url ? `Showing ${title || "an untitled page"} at ${url}.` : "The browser is open with no page loaded.",
+    detail: `${url ? `Showing ${title || "an untitled page"} at ${url}.` : "The browser is open with no page loaded."}${message ? ` ${message}` : ""}`,
     data: { url, title, loading: contents.isLoading() },
   };
 }
@@ -115,14 +161,18 @@ export async function browserStatus(target: BrowserTarget): Promise<ToolResult> 
 export async function browserNavigate(target: BrowserTarget, raw: unknown): Promise<ToolResult> {
   const { url, detail } = readNavigableUrl(raw);
   if (!url) return { ok: false, detail };
+  let leaving = false;
   try {
     target = target.acquire?.() ?? target;
     const existing = target.contents();
+    // Leaving would dismiss the message, which is an answer the person did not give.
+    if (existing) refuseWhileShowingMessage(existing);
     const contents = existing ?? await target.open?.(url);
     if (!contents) return { ok: false, detail: "Could not open the embedded browser. Open Capsule’s Browser panel, then retry navigation." };
     // Opening the first guest already navigates it. Do not reload that page
     // after dom-ready (which would repeat page-start side effects).
-    if (existing) await boundedBrowserOperation(contents.loadURL(url));
+    leaving = Boolean(existing);
+    if (existing) await boundedBrowserOperation(contents.loadURL(url), SCRIPT_TIMEOUT_MS, contents);
     target.check?.();
     const failure = browserLoadFailure(contents);
     if (failure) throw new Error(failure);
@@ -132,9 +182,11 @@ export async function browserNavigate(target: BrowserTarget, raw: unknown): Prom
      * A failed load is the page's answer, not a broken tool: a 404 or a
      * refused connection is something the agent should read and act on.
      */
+    // A page that shows a message as it loads has opened, though not finished.
+    const stopped = leaving && error instanceof PageMessageError;
     return {
       ok: false,
-      detail: `Could not open ${url}: ${error instanceof Error ? error.message : String(error)}`,
+      detail: `${stopped ? `${url} has not finished loading` : `Could not open ${url}`}: ${error instanceof Error ? error.message : String(error)}`,
     };
   }
 }
@@ -228,13 +280,14 @@ export async function browserPress(target: BrowserTarget, args: { snapshotId: st
   if (!contents) return noBrowser();
   let valid = true;
   try {
+    refuseWhileShowingMessage(contents);
     await boundedBrowserOperation(pressBrowserKey(contents, args.key, async () => {
       const result = await browserInteract(target, { ...args, action: "focus" });
       if (!result.ok) throw new Error(result.detail);
     }, () => {
       if (!valid) throw new Error("The key operation expired. Take a new snapshot.");
       if (target.contents() !== contents) throw new Error("The browser page changed before the key could be sent. Take a new snapshot.");
-    }));
+    }), SCRIPT_TIMEOUT_MS, contents);
   } catch (error) { return { ok: false, detail: error instanceof Error ? error.message : String(error) }; }
   finally { valid = false; }
   return { ok: true, detail: `Pressed ${args.key}. Take a snapshot to check the result.` };
@@ -244,7 +297,8 @@ export async function browserScreenshot(target: BrowserTarget): Promise<ToolResu
   target = target.acquire?.() ?? target;
   const contents = target.contents();
   if (!contents) return noBrowser();
-  let image = await boundedBrowserOperation(contents.capturePage());
+  refuseWhileShowingMessage(contents);
+  let image = await boundedBrowserOperation(contents.capturePage(), SCRIPT_TIMEOUT_MS, contents);
   target.check?.();
   if (image.isEmpty()) return { ok: false, detail: "The browser has no visible pixels to capture yet." };
   const size = image.getSize();

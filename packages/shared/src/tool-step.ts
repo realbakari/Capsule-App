@@ -1,0 +1,96 @@
+import { readToolActivityDetails, type ToolActivityDetails } from "./tool-activity.js";
+import { toolKindFrom, type ToolKind } from "./tool-run-summary.js";
+
+/**
+ * The readable part of a frame's text.
+ *
+ * Harnesses narrate their own plumbing: "Read File (pending)", "tool call
+ * (completed): ```console …", a fenced block where a filename was expected.
+ * Printed verbatim under a row that already says "Read 1 file", that is noise
+ * at best and a contradiction at worst — a completed row is not pending.
+ */
+export function cleanActivityDetail(message: string | undefined): string | undefined {
+  let text = (message ?? "").trim().split("\n")[0]?.trim() ?? "";
+  if (!text) return undefined;
+  // "tool call (completed): …", "tool call: …"
+  text = text.replace(/^tool[_\s-]?call\s*(\([a-z]+\))?\s*:\s*/iu, "");
+  // A fence, with or without a language, wherever it starts.
+  text = text.replace(/```+\s*[a-z0-9]*\s*/giu, " ");
+  // The status a frame carries about itself; the row's own glyph says this.
+  text = text.replace(/\s*\((pending|completed|running|failed|done)\)\s*/giu, " ");
+  // "Execute `cmd`" under a row that already says "Ran 3 commands": the verb repeats the row.
+  text = text.replace(/^(execute|run|bash|shell)\s+(?=`)/iu, "");
+  // Backticks are the agent's Markdown; cut to one line they are often left unbalanced.
+  text = text.replace(/`+/gu, "");
+  text = text.replace(/\s+/gu, " ").trim();
+  if (!text || text.length < 2) return undefined;
+  // 120 is the width these rows were already cut to; a row is one line.
+  return text.slice(0, 120);
+}
+
+/** One tool call as a transcript shows it, in the window and in a terminal. */
+export interface ToolObservation {
+  id: string;
+  timestamp: string;
+  title: string;
+  command: boolean;
+  kind: ToolKind;
+  status: "running" | "waiting" | "completed" | "failed" | "denied" | "reported";
+  details?: ToolActivityDetails;
+  /** A person let this one run: once, or for the rest of the conversation. */
+  allowed?: "once" | "session";
+}
+
+/** Tools whose own name reads as code. */
+const PLAIN_TITLE: Record<string, string> = { WebSearch: "Search", WebFetch: "Fetch", NotebookEdit: "Edit", MultiEdit: "Edit", fileChange: "Edit", Grep: "Search for", Glob: "Find", TodoWrite: "Update the plan" };
+
+/** What a step is doing, and what it did. One that failed or was refused keeps the plain word: it did not happen. */
+const TENSES: Record<string, [doing: string, done: string]> = {
+  Read: ["Reading", "Read"], Edit: ["Editing", "Edited"], Write: ["Writing", "Wrote"], Search: ["Searching", "Searched"],
+  "Search for": ["Searching for", "Searched for"], Find: ["Looking for", "Looked for"], Fetch: ["Fetching", "Fetched"], "Update the plan": ["Updating the plan", "Updated the plan"],
+};
+
+/** Titles that only name the tool that ran a command. */
+const SHELL_TITLE = /^(?:bash|shell|terminal|execute|exec|run|command)$/iu;
+
+/** What a row says: what the agent said it was for, else the command itself, or the tool with the file, page or words it was given. */
+export function toolLabel({ title, details, status }: Pick<ToolObservation, "title" | "details"> & { status?: ToolObservation["status"] }): string {
+  if (details?.purpose) return details.purpose;
+  const given = details?.input?.split("\n").find((line) => line.trim())?.trim();
+  // Where it ran is the same for every step of a turn, so the row starts at what it did.
+  if (SHELL_TITLE.test(title)) return given?.replace(/^cd\s+(?:"[^"]*"|'[^']*'|\S+?)\s*(?:&&|;)\s*(?=\S)/u, "") ?? title;
+  const server = /^mcp__(.+?)__(.+)$/u.exec(title);
+  if (server) return `${server[1]!.replace(/_/gu, " ")}: ${server[2]!.replace(/[_-]+/gu, " ")}`;
+  // Any longer title already says what it is about.
+  if (!/^[\w-]+$/u.test(title)) return title;
+  const files = new Set(details?.changes?.map((change) => change.path) ?? details?.locations).size;
+  const subject = given ?? (files > 1 ? `${files} files` : (details?.changes?.[0]?.path ?? details?.locations?.[0])?.split(/[\\/]/u).filter(Boolean).at(-1));
+  const plain = PLAIN_TITLE[title] ?? title;
+  const tense = TENSES[plain];
+  const name = (status === "running" ? tense?.[0] : status === "completed" ? tense?.[1] : undefined) ?? plain;
+  return subject ? `${name} ${subject}` : name;
+}
+
+/** One event about a call, read over what was known of it. New output replaces the old whole. */
+export function readToolStep(data: Record<string, unknown>, event: { id: string; type: string; timestamp: string; message?: string }, previous?: ToolObservation): ToolObservation {
+  const stream = String(data.streamKind ?? event.type);
+  const text = typeof data.title === "string" ? data.title : previous?.title || event.message || (typeof data.text === "string" ? data.text : "");
+  const title = cleanActivityDetail(text) ?? previous?.title ?? "Tool activity";
+  const status = String(data.status ?? event.type.split(".")[1] ?? "");
+  const reported = status === "failed" ? "failed"
+    : /^(completed|done)$/u.test(status) ? "completed"
+      : /^(in_progress|running)$/u.test(status) ? "running"
+        : status === "pending" ? "waiting" : previous?.status ?? "reported";
+  const command = data.kind === "execute" || stream === "command" || previous?.command === true
+    || /^(execute|run|ran|exec|bash|shell|sh|git|gh|ls|rg|grep)\b/iu.test(title);
+  const inferred = toolKindFrom(data.kind, title, command);
+  const next = readToolActivityDetails(data);
+  // A tail from an earlier snapshot must not hang off a later head.
+  const kept = next.output === undefined ? previous?.details : { ...previous?.details, outputTail: undefined, omittedLines: undefined };
+  return {
+    id: event.id, timestamp: previous?.timestamp ?? event.timestamp, title, command,
+    kind: inferred !== "other" ? inferred : previous?.kind ?? inferred,
+    status: reported,
+    details: { ...kept, ...next },
+  };
+}

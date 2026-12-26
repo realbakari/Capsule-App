@@ -1,6 +1,6 @@
 # Security
 
-**Applies to Capsule for macOS · Last updated 5 September 2026**
+**Applies to Capsule for macOS · Last updated 26 December 2026**
 
 ## Reporting a vulnerability
 
@@ -63,6 +63,17 @@ permissions. Control requires an approved browser Origin and a loopback peer;
 forwarded-protocol headers are not trusted. Cross-origin requests and upgrades
 are rejected. Do not expose the proxy's upstream HTTP listener to the network.
 Revoking a browser blocks further requests, but does not stop an accepted run.
+
+**The web app at cpcl.dev is a separate choice, off by default.** With it on,
+Capsule also accepts pairing and connections from exactly `https://www.cpcl.dev`.
+Previews, other subdomains and plain HTTP are refused, and the site gets no other
+answer from your computer. Pairing, permissions and expiry are the same, and are
+enforced on your computer. A session paired there works only there, and one from
+your computer's own page does not work there. Control needs loopback or your HTTPS
+address. Turning the setting off ends its sessions at once. The difference is
+where the page's code comes from: whoever controls cpcl.dev could change it, and a
+changed page could use a session that is open in it. If you do not want to rely on
+that, leave the setting off and use the page your computer serves itself.
 
 **Filesystem access is scoped.** File operations refuse paths outside the
 project folders you added. Attachment, skill discovery, transcript and

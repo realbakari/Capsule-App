@@ -42,3 +42,14 @@
 .review-foot > .panel-review-header:first-child { margin-top: 0; }
 /* A focused control never comes to rest under the pinned foot. */
 .panel-tool-pane:has(> .review-foot) { scroll-padding-bottom: 8rem; }
+
+/* Which files a commit takes while nothing is staged. Folded: every file is the usual answer. */
+.commit-files { margin-top: 0.375rem; }
+.commit-files > div { padding: 0.125rem 0 0.25rem 1.4375rem; }
+.commit-files ul { max-height: 12rem; margin: 0.375rem 0 0; padding: 0; overflow: auto; list-style: none; }
+.commit-files label { display: flex; align-items: center; gap: 0.5rem; min-height: 1.625rem; min-width: 0; font-size: var(--text-xs); cursor: pointer; }
+.commit-files label:hover { background: var(--bg-hover); border-radius: var(--radius-sm); }
+.commit-files input { flex: none; margin: 0 0 0 0.25rem; }
+.commit-files .mono { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.commit-files-new { flex: none; padding-right: 0.25rem; color: var(--text-muted); font-size: var(--text-2xs); }
+.review-foot .review-commit-note[role="alert"] { max-height: 10rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }

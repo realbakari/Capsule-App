@@ -98,3 +98,16 @@ export async function collectLocalFiles(worktree: string, names: readonly string
   } catch (error) { await undo(); throw error; }
   return { folder, undo };
 }
+
+/** A disk with no room even for the folder `collectLocalFiles` makes. */
+export const diskIsFull = (error: unknown): boolean => /^(?:ENOSPC|EDQUOT)$/.test(String((error as NodeJS.ErrnoException | null)?.code));
+
+/** Moves files to the Trash each on its own, which needs no folder. Stops at the first it will not take, and names it. */
+export async function trashOneByOne(worktree: string, names: readonly string[], trash: MoveToTrash): Promise<{ moved: number; refused?: string }> {
+  let moved = 0;
+  for (const name of names) {
+    if (!(await trash(path.resolve(worktree, name)).then(() => true, () => false))) return { moved, refused: name };
+    moved += 1;
+  }
+  return { moved };
+}

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { APPROVAL_PRESETS, approvalOptionDetail, approvalPreset, type ApprovalRoute, type HarnessPermissionProfile } from "@capsule/shared";
-import { ChevronUpIcon, LockIcon, ShieldCheckIcon, ShieldIcon, ShieldOffIcon } from "../shell/icons";
+import { LockIcon, ShieldCheckIcon, ShieldIcon, ShieldOffIcon } from "../shell/icons";
 import { useAnchoredPopover } from "../../lib/anchored-popover";
 
 export const APPROVAL_ICONS: Record<HarnessPermissionProfile, ComponentType<{ size?: number }>> = {
@@ -20,7 +20,7 @@ export type ApprovalChoice = {
  * presets as an icon toggle with the shown one described below, then the
  * agent's own permission settings when it reports them.
  */
-export function PermissionsMenu(props: { approval?: ApprovalChoice; agentSettings?: ReactNode; className?: string; chevron?: boolean }) {
+export function PermissionsMenu(props: { approval?: ApprovalChoice; agentSettings?: ReactNode; changed?: boolean }) {
   const [open, setOpen] = useState(false);
   const [preview, setPreview] = useState<HarnessPermissionProfile>();
   const anchor = useRef<HTMLDivElement>(null);
@@ -50,14 +50,14 @@ export function PermissionsMenu(props: { approval?: ApprovalChoice; agentSetting
   }, [open]);
   if (!props.approval && !props.agentSettings) return null;
   const label = current?.label ?? "Permissions";
-  return <div className={`permissions-menu${props.className ? ` ${props.className}` : ""}`} ref={anchor}>
-    <button ref={trigger} type="button" className="permissions-trigger" data-setting="Permissions" aria-label={`Permissions: ${label}`}
+  return <div className="permissions-menu" ref={anchor}>
+    <button ref={trigger} type="button" className="permissions-trigger" data-changed={props.changed || undefined} data-setting="Permissions" aria-label={`Permissions: ${label}`}
       aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
-      <CurrentIcon size={14} /><span>{label}</span>{props.chevron ? <ChevronUpIcon size={12} /> : null}
+      <CurrentIcon size={14} /><span>{label}</span>
     </button>
     {open && createPortal(<div ref={panel} className="permissions-pop" style={position} role="dialog" aria-label="Permissions"
       onKeyDown={(event) => {
-        /* Its own keys: the picker it may sit in never sees them. */
+        /* Its own keys: the composer around it never sees them. */
         event.stopPropagation();
         if (event.key === "Escape") { event.preventDefault(); close(); return; }
         if (event.key === "Tab") {

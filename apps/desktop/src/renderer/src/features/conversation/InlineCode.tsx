@@ -11,6 +11,12 @@ const PRODUCT = /^[A-Z][a-z]+\.js$/;
 /** A version ("v1.2", "1.2.3") is not a file name. */
 const VERSION = /^v?\d+(\.\d+)+$/i;
 
+/** `src/**` and `{a,b}.ts` name many files. Square brackets stay: a route is a file called `[id].tsx`. */
+const PATTERN = /[*?]|\{[^}]*,[^}]*\}/;
+/** `anthropic/claude-3.5-sonnet` and `bin/python3.12` end in a version, not an extension. */
+const ENDS_IN_VERSION = /\d\.\d+(?:[-_][\w-]+)?$/;
+const FULL_PATH = /^(?:[/\\~]|[A-Za-z]:[/\\])/;
+
 /** Names a project repeats in many folders; the folder is what tells them apart. */
 const REPEATED = /^(index|page|layout|route|mod|main|types|styles|package|README|__init__)\./i;
 
@@ -28,10 +34,10 @@ export function readFileRef(value: string): FileRef | undefined {
   const match = /^(.*?)(?::(\d+)(?::\d+)?)?$/.exec(value);
   const path = match?.[1] ?? value;
   const line = match?.[2];
-  if (path.endsWith("/") || path.endsWith("\\")) return undefined;
+  if (path.endsWith("/") || path.endsWith("\\") || PATTERN.test(path)) return undefined;
   const segments = path.split(/[/\\]/);
   const name = segments.at(-1) ?? path;
-  if (!name || VERSION.test(name)) return undefined;
+  if (!name || VERSION.test(name) || (!FULL_PATH.test(path) && ENDS_IN_VERSION.test(name))) return undefined;
   if (segments.length > 1) {
     if (HOST.test(segments[0]!)) return undefined;
     return ANY_EXTENSION.test(name) || KNOWN_NAMES.test(name) ? { path, line, name } : undefined;

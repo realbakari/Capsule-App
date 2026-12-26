@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { userGuides } from "./user-guides.mjs";
+import { WEB_APP_DOCUMENT_POLICY } from "./web-app-policy.mjs";
 import { build } from "esbuild";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -48,6 +49,22 @@ try {
     await mkdir(directory, { recursive: true });
     await writeFile(path.join(directory, "index.html"), html);
   }
+  /*
+   * The web app. The marker is what makes this document the hosted page: the
+   * desktop serves the same build, and answers /app with its own index.html.
+   * Its policy is sent as a header too, and repeated in the document.
+   */
+  const app = shell.replace(/<title>[^<]*<\/title>/, "<title>Connect your computer · Capsule</title>")
+    // Unlike the rest of the site, it follows the reader's light or dark from the first paint.
+    .replace('data-theme="dark">', 'data-theme="system">').replace(/\s*<meta name="theme-color"[^>]*>/, "")
+    .replace(/content="default-src[^"]*"/, () => `content="${WEB_APP_DOCUMENT_POLICY}"`)
+    .replace(/(<meta name="description" content=")[^"]*("\s*\/?>)/, "$1Open the Capsule on your own computer from this browser.$2")
+    .replace(/\s*<(?:meta (?:property="og:|name="twitter:)|link rel="canonical")[^>]*>/g, "")
+    .replace("</head>", '  <meta name="robots" content="noindex" />\n    <meta name="capsule-page" content="hosted" />\n  </head>')
+    .replace(/<noscript>[\s\S]*?<\/noscript>/, '<noscript>The web app needs JavaScript. <a href="/docs/reading-from-another-device">Read the setup guide</a>.</noscript>');
+  if (!app.includes("connect-src 'self' https:") || !app.includes('content="hosted"')) throw new Error("The web app page lost its policy or its marker.");
+  await mkdir(path.join(out, "app"), { recursive: true });
+  await writeFile(path.join(out, "app", "index.html"), app);
   // Search engines find every page on the site's own domain.
   const urls = [`${SITE}/`, ...pages.map((page) => `${SITE}/${page.slug}`)];
   await writeFile(path.join(out, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((url) => `  <url><loc>${escape(url)}</loc></url>`).join("\n")}\n</urlset>\n`);

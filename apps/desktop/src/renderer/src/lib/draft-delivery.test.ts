@@ -83,3 +83,11 @@ it("replaces only words that are still where they were", () => {
   expect(replaceTyped("so /review", 0, "/review", "Look")).toBeUndefined();
   expect(replaceTyped("keep that", 5, "this", "")).toBeUndefined();
 });
+
+it("puts a file that took longer to prepare where it was added", () => {
+  const order = new Map([["/work/slow.png", 1], ["/work/quick.txt", 2], ["/work/last.txt", 3]]);
+  const draft = { prompt: "", attachments: [file("older.txt"), file("quick.txt")] };
+  const names = withFiles(draft, [file("slow.png")], order)!.attachments.map((item) => item.name);
+  expect(names).toEqual(["older.txt", "slow.png", "quick.txt"]);
+  expect(withFiles(draft, [file("last.txt")], order)!.attachments.at(-1)!.name).toBe("last.txt");
+});

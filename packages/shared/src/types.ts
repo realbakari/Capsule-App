@@ -383,6 +383,11 @@ export interface ProjectAction {
   openPreview?: boolean;
   /** The project's check command: what `@diagnostics` runs and attaches. */
   check?: boolean;
+  /**
+   * With `check`: run it when a turn has changed files, and give a failure back
+   * to the agent. Chosen on this computer; a project file cannot set it.
+   */
+  checkAfterTurn?: boolean;
 }
 
 export interface ProjectActionRun {
@@ -1266,6 +1271,10 @@ export interface RemoteAccessStatus {
   /** The last browser link made, while it can still be used. */
   pairingUrl?: string;
   pairingExpiresAt?: number;
+  /** The same link for the web app at cpcl.dev, when it is allowed and can reach this address. */
+  hostedPairingUrl?: string;
+  /** The HTTPS address set by the launch environment, which wins over the setting. */
+  fixedPublicUrl?: string;
   controlAvailable?: boolean;
   /** Whether the encrypted phone listener is running, so a phone code can be made. */
   phoneAvailable?: boolean;
@@ -1274,6 +1283,8 @@ export interface RemoteAccessStatus {
     label: string;
     /** "phone" for a device paired with a phone code. */
     transport?: "browser" | "phone";
+    /** Paired from the web app at cpcl.dev. */
+    hosted?: boolean;
     scopes: string[];
     createdAt: number;
     lastSeenAt: number;

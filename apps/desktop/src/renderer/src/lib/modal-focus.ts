@@ -3,8 +3,23 @@ import { captureOpener, floatingLayerAbove, returnFocus } from "./focus-return";
 
 const FOCUSABLE = 'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
+interface Modal {
+  /** Closes it for ⌘W. A dialog waiting for an answer has none: the key does nothing there. */
+  close?: () => void;
+  /** The shortcut that opened it, which closes it again. */
+  toggle?: string;
+}
+
 /** Open modals, the topmost last. Only that one answers the keyboard. */
-const stack: object[] = [];
+const stack: Modal[] = [];
+
+/** Puts a modal on top, for one that handles its own keys. Call the result when it closes. */
+export function enterModal(modal: Modal): () => void {
+  stack.push(modal);
+  return () => { stack.splice(stack.indexOf(modal), 1); };
+}
+
+export const topModal = (): Modal | undefined => stack.at(-1);
 
 /** Whether a dialog is open, so keys meant for the workspace behind it do nothing. */
 export const modalOpen = () => stack.length > 0;
@@ -22,8 +37,8 @@ export function useModalFocus(ref: RefObject<HTMLElement | null>, open: boolean,
     if (!open) return;
     const node = ref.current;
     const opener = captureOpener(node);
-    const entry = {};
-    stack.push(entry);
+    const entry: Modal = {};
+    const leave = enterModal(entry);
     const first = (initial && node?.querySelector<HTMLElement>(initial)) || node?.querySelector<HTMLElement>(FOCUSABLE);
     (first ?? node)?.focus();
     const onKey = (event: KeyboardEvent) => {
@@ -44,7 +59,7 @@ export function useModalFocus(ref: RefObject<HTMLElement | null>, open: boolean,
     document.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("keydown", onKey, true);
-      stack.splice(stack.indexOf(entry), 1);
+      leave();
       returnFocus(opener, node);
     };
   }, [open, ref, initial]);

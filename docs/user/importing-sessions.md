@@ -1,51 +1,22 @@
 # Importing sessions from Claude Code and Codex
 
-Work you started in a terminal does not have to stay there. Capsule reads the
-session history Claude Code and Codex keep on this computer and lists the
-sessions that ran in a project's folder. Importing one creates a thread whose
-transcript is that session's prompts and final replies.
+Bring a session that you ran in a terminal into Capsule, with its prompts and final replies.
 
-## Finding sessions
+1. Open the project's menu in the sidebar and choose **Import sessions…**. The command palette has it too.
+2. Find the session. The list shows those that ran in the project's folder, newest first. You can filter by agent.
+3. Choose **Import**. If you imported it before, choose **Open**.
 
-There are two ways in:
+If a session is missing, check that the project has the folder it ran in. The dialog says how many files it could not read.
 
-- The project's menu in the sidebar: **Import sessions…**.
-- The command palette: **Import sessions from Claude Code or Codex…**.
+## What your next message does
 
-The dialog lists the newest sessions first, each with its title or first
-prompt, the agent, how many turns it has and when it was last active. Filter
-by agent with the chips above the list. A session you already imported shows
-**Open** instead of **Import**, and opens the thread you made the first time.
+The dialog tells you which applies before you import:
 
-Sessions Codex has compressed or archived are listed too. One Codex archived
-opens as history, since it cannot be reopened. If a session's file cannot be
-read, the dialog says how many were left out.
-
-Sessions are matched to the project's folder. A project without a folder has
-nothing to match, so attach one first.
-
-## What happens to your next message
-
-An imported thread is marked at the top with where it came from and what your
-next message does:
-
-- **Resumes the agent's own session.** On direct mode, Capsule reopens the
-  Claude Code or Codex session by its id. The agent has everything it
-  remembered, including tool results the transcript does not show.
-- **Read-only history.** Through the OpenClaw Gateway, the Gateway runs its own
-  agent sessions and cannot reopen one started on this computer. Your next
-  message starts a fresh agent session that is given the transcript as
-  context, once.
-
-The dialog says which applies before you import.
+- **Resumes the agent's own session.** On this computer, Capsule reopens the session, so the agent remembers everything in it.
+- **Read-only history.** Through a Gateway, or for a session that Codex archived, the original cannot be reopened. Through a Gateway, your next message starts a new session that gets the transcript as context.
 
 ## What is copied
 
-Only prompts you typed and the reply that ended each turn. Tool calls, tool
-output, reasoning, slash commands and subagent work stay in the agent's own
-history. Capsule only reads those files; it never changes or deletes them.
+Capsule copies the prompts you typed and the reply that ended each turn. Tool calls, output, reasoning and subagent work stay in the agent's own files. Capsule only reads those files and never changes them.
 
-## Other agents
-
-Other agents keep no documented session history on disk, so their sessions
-cannot be imported yet.
+You can import only from Claude Code and Codex.

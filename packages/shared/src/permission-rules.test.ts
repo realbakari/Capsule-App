@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  broadAllowRule,
   decidePermission,
   describeDecision,
   parsePermissionRule,
@@ -278,4 +279,10 @@ describe("suggestAllowRule", () => {
     expect(suggestAllowRule(run("echo *"))).toBeUndefined();
     expect(suggestAllowRule(subject({ kind: "think", title: "Plan" }))).toBeUndefined();
   });
+});
+
+it("says what an allow rule gives up only when it covers far more than one task", () => {
+  const says = (text: string) => { const parsed = parsePermissionRule(text); return parsed.ok ? broadAllowRule(parsed.rule) : "invalid"; };
+  for (const text of ["execute", "execute(*)", "execute(bash *)", "execute(/bin/sh *)", "execute(python3 *)", "execute(sudo*)", "delete", "delete(**)", "mcp"]) expect(says(text), text).toBeTruthy();
+  for (const text of ["execute(pnpm test *)", "execute(git status)", "execute(python3 scripts/check.py)", "edit(src/**)", "edit", "read", "delete(build/**)", "mcp(browser:*)", "fetch(domain:example.com)"]) expect(says(text), text).toBeUndefined();
 });

@@ -94,17 +94,23 @@ export function readPromptDraft(storage: PromptStorage, key: string): PromptDraf
 }
 
 const QUEUED_EDIT_PREFIX = "capsule.queuedEdit.v1";
+const UNSENT_PREFIX = "capsule.unsent.v1";
 
 /** Where the edit of a queued message is kept while it is open, apart from the draft it set aside. */
 export function queuedEditKey(draftKey: string): string {
   return `${QUEUED_EDIT_PREFIX}${draftKey.slice(PROMPT_DRAFT_PREFIX.length)}`;
 }
 
+/** Where a message is kept from the moment it leaves the composer until the agent has it, so closing Capsule in between does not lose it. */
+export function unsentKey(draftKey: string): string {
+  return `${UNSENT_PREFIX}${draftKey.slice(PROMPT_DRAFT_PREFIX.length)}`;
+}
+
 export type DraftOwner = { projectId: string } | { sessionIds: readonly string[] };
 
 /** Whether a storage key holds unsent text, or an open edit, of these conversations or of anything in this project. */
 export function isDraftOf(key: string, of: DraftOwner): boolean {
-  const prefix = [PROMPT_DRAFT_PREFIX, QUEUED_EDIT_PREFIX].find((item) => key.startsWith(`${item}:`));
+  const prefix = [PROMPT_DRAFT_PREFIX, QUEUED_EDIT_PREFIX, UNSENT_PREFIX].find((item) => key.startsWith(`${item}:`));
   if (!prefix) return false;
   const [projectId, sessionId] = key.slice(prefix.length + 1).split(":");
   return "projectId" in of ? projectId === of.projectId : of.sessionIds.includes(sessionId ?? "");

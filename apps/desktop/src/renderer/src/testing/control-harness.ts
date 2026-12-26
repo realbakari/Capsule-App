@@ -30,7 +30,7 @@ type Values = Record<string, unknown>;
 /** The least a control needs from the workspace; each check adds what it reads. */
 export function workspace(values: Values = {}, api: Values = {}) {
   return {
-    settings: DEFAULT_CAPSULE_SETTINGS, projectSettings: DEFAULT_CAPSULE_SETTINGS, projects: [], sessions: [], approvals: [], harnesses: [], projectRuns: [], events: [], runs: [], harnessStatuses: {},
+    settings: DEFAULT_CAPSULE_SETTINGS, projectSettings: DEFAULT_CAPSULE_SETTINGS, projects: [], sessions: [], approvals: [], harnesses: [], projectRuns: [], events: [], runs: [], allHarnesses: [], harnessSessions: [], doctors: {}, harnessStatuses: {},
     setNotice: () => {}, setView: () => {}, setProjectId: () => {}, setConfirm: () => {},
     ...values, api: { isDesktop: true, on: () => () => {}, ...api },
   } as never;

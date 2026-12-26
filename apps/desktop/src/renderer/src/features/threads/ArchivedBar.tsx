@@ -17,7 +17,8 @@ export function ArchivedBar() {
     <div>
       <p role="status">This conversation is archived.{readOnly ? "" : " Restore it to continue."}</p>
       {readOnly ? null : <>
-        <button type="button" className="chip" onClick={() => deleteSession(session.id)}>Delete…</button>
+        {/* Deleting stays on the computer; a paired device is always refused. */}
+        {api.isDesktop !== false && <button type="button" className="chip" onClick={() => deleteSession(session.id)}>Delete…</button>}
         <button type="button" className="chip" disabled={restoring} onClick={() => void restore()}>Restore</button>
       </>}
     </div>

@@ -20,6 +20,8 @@ function contentSecurityPolicy(): Plugin {
 
 export default defineConfig({
   main: {
+    // The app, and the program behind the `capsule` command, which the app's executable runs as plain Node.
+    build: { rollupOptions: { input: { index: resolve(import.meta.dirname, "src/main/index.ts"), cli: resolve(import.meta.dirname, "src/cli/index.ts") } } },
     plugins: [
       externalizeDepsPlugin({
         exclude: [

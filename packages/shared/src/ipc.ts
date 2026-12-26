@@ -77,6 +77,8 @@ export const IPC_CHANNELS = {
   storageUse: "capsule:storageUse",
   compactStorage: "capsule:compactStorage",
   remoteStatus: "capsule:remoteStatus",
+  /** Whether the capsule command is installed, and where. This computer only. */
+  terminalCommandStatus: "capsule:terminalCommandStatus",
   analyticsStatus: "capsule:analyticsStatus",
   remotePair: "capsule:remotePair",
   remoteRevoke: "capsule:remoteRevoke",

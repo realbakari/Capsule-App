@@ -44,8 +44,10 @@ import "./review-panel.css";
 import { GitPullRequestDetail as PullRequestDetailView } from "./PullRequestDetail";
 import { PullRequestList } from "./PullRequestList";
 import { PullRequestCheckoutDialog } from "../worktree-base/PullRequestCheckoutDialog";
+import { ReviewCheck } from "./ReviewCheck";
 import { ReviewCommitForm } from "./ReviewCommitForm";
 import { ReviewGitActions } from "./ReviewGitActions";
+import { commitRequested, onCommitRequest } from "../../lib/commit-draft";
 import { RequestScope } from "../../lib/request-scope";
 import { useScopedState } from "../../lib/scoped-state";
 import { ReviewScopeBar, useReviewTargets, useReviewTurns } from "../review/ReviewScopeBar";
@@ -276,6 +278,16 @@ export function Inspector() {
   const reviewTargets = useReviewTargets(projectId, session?.id, reviewBase(projectId), Boolean(git?.isRepo));
   const diffScope = reviewSelection(reviewKind, reviewThread, reviewTurnList.turns, reviewTurnList.loading, projectId, reviewTargets);
   const diffTurn = diffScope.kind === "turn" ? reviewTurnList.turns.find((turn) => turn.runId === diffScope.runId) : undefined;
+  /* "Commit…" elsewhere means the working tree, so it leaves a pull request or a past turn that Review was showing. */
+  const showWorkingTree = useRef(() => {});
+  showWorkingTree.current = () => {
+    setSelectedPullRequest(undefined);
+    if (projectId && diffScope.kind === "turn") chooseReview(projectId, reviewThread, "uncommitted");
+  };
+  useEffect(() => {
+    if (commitRequested()) showWorkingTree.current();
+    return onCommitRequest(() => showWorkingTree.current());
+  }, []);
   const ignoreWhitespace = ignoreWhitespaceFor(reviewThread, settings?.diffIgnoreWhitespace ?? false);
   const directoryCache = useMemo(() => new DirectoryListings(async (path) => {
     if (!projectId || !activeRoot) return [];
@@ -641,7 +653,8 @@ export function Inspector() {
     setPreviewLine(line > 0 ? { path: relative, line } : undefined);
     clearRequestedFile();
     followAgent.pause();
-    void previewFile(relative);
+    // A full path names one file. A relative one may be from a folder the agent worked in.
+    void previewFile(relative, false, { line: line > 0 ? line : undefined, elsewhere: owner === undefined });
     // The request is the trigger; folder ownership is checked inside previewFile.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestedFile, projectId, activeRoot]);
@@ -686,15 +699,31 @@ export function Inspector() {
     void directoryCache.refresh(["", ...expanded]).finally(() => setRefreshingFiles(false));
   }, [directoryCache, expanded, fileSearch, retryFileSearch]);
 
-  const previewFile = useCallback(async (relative: string, again = false) => {
+  const previewFile = useCallback(async (asked: string, again = false, link?: { line?: number; elsewhere: boolean }) => {
     if (!projectId || !activeRoot) return;
     const request = ++fileRequest.current;
     const requestedScope = fileScope.current;
     fileAskedIn.current = requestedScope;
     const current = () => request === fileRequest.current && requestedScope === fileScope.current;
+    let relative = asked;
+    let looked = "";
     try {
-      const doc = await api.previewFile(projectId, relative, activeRoot);
+      const doc = await api.previewFile(projectId, asked, activeRoot).catch(async (missing: unknown) => {
+        if (!link?.elsewhere || !current()) throw missing;
+        const matches = (await api.searchFiles(projectId, asked, activeRoot).catch(() => [])).map((file: FileEntry) => file.path)
+          .filter((path: string) => path === asked || path.endsWith(`/${asked}`));
+        // Listed at that very path, it is there but could not be read.
+        if (!current() || matches.includes(asked)) throw missing;
+        if (matches.length !== 1) {
+          looked = matches.length ? `Several files here end in ${asked}. Choose one in the file search.` : `No other folder here has ${asked} either.`;
+          if (matches.length) setFileSearch(asked);
+          throw missing;
+        }
+        relative = matches[0]!;
+        return api.previewFile(projectId, relative, activeRoot);
+      });
       if (!current()) return;
+      if (link?.line && relative !== asked) setPreviewLine({ path: relative, line: link.line });
       const recovered = fileDrafts.get({ projectId, root: activeRoot, path: relative });
       lastFiles.set(requestedScope, relative);
       setPreviewDoc(doc);
@@ -724,7 +753,7 @@ export function Inspector() {
         kind: "binary",
         truncated: false,
         size: 0,
-        detail: formatUserError(error),
+        detail: looked ? `${formatUserError(error).replace(/\.$/, "")}. ${looked}` : formatUserError(error),
       });
       setEditing(undefined);
       setSaveState("idle");
@@ -1281,11 +1310,11 @@ export function Inspector() {
 
             {/* Pinned to the pane's foot, so committing never waits for the end of a long diff. */}
             {!readOnlyPeer && git?.isRepo !== false && <div className="review-foot">
-              {git?.isRepo && <ReviewCommitForm key={`${projectId}/${session?.id ?? ""}/${session?.workingDirectory ?? project?.workingDirectory ?? ""}`}
-                files={git.files ?? []} folder={session?.workingDirectory ?? project?.workingDirectory ?? ""} onCommit={gitCommit} failure={gitFailure} operation={Boolean(git.operation)} />}
-              <div className="panel-review-header">
-                <ReviewGitActions />
-              </div>
+              {git?.isRepo && git.files?.length ? <ReviewCheck key={`check:${session?.id ?? ""}`} /> : null}
+              {git?.isRepo ? <ReviewCommitForm key={`${projectId}/${session?.id ?? ""}/${session?.workingDirectory ?? project?.workingDirectory ?? ""}`}
+                files={git.files ?? []} folder={session?.workingDirectory ?? project?.workingDirectory ?? ""} onCommit={gitCommit} failure={gitFailure} operation={Boolean(git.operation)}
+                footer={(commitAndPush, busy) => <div className="panel-review-header"><ReviewGitActions lead={commitAndPush} disabled={busy} /></div>} />
+                : <div className="panel-review-header"><ReviewGitActions /></div>}
             </div>}
               </>
             )}

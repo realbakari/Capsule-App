@@ -23,7 +23,7 @@ function describe(update: PendingUpdate, name: string) {
  * their command and left to the person.
  */
 export function AgentUpdatesPill() {
-  const { harnesses, setConfirm, setView } = useWorkspace();
+  const { harnesses, setConfirm, openAgents } = useWorkspace();
   const store = useAgentStore({ autoload: false });
   const { enabled, ensureLoaded } = store;
   useEffect(() => {
@@ -40,7 +40,7 @@ export function AgentUpdatesPill() {
 
   const open = () => {
     if (!runnable.length) {
-      setView("runtimes");
+      openAgents();
       return;
     }
     const manual = store.updates.filter((item) => !runnable.includes(item));
@@ -58,7 +58,7 @@ export function AgentUpdatesPill() {
           }
         })();
       },
-      secondary: { label: "Open Agents", onConfirm: () => { setConfirm(undefined); setView("runtimes"); } },
+      secondary: { label: "Open Agents", onConfirm: () => { setConfirm(undefined); openAgents(); } },
     });
   };
 

@@ -1,10 +1,12 @@
 import { createRoot } from "react-dom/client";
-import { DEFAULT_CAPSULE_SETTINGS, type CapsuleSettings, type RemoteAccessStatus } from "@capsule/shared";
+import { DEFAULT_CAPSULE_SETTINGS, type CapsuleSettings, type RemoteAccessStatus, type TerminalCommandStatus } from "@capsule/shared";
 import { RemoteAccessSettings } from "../features/settings/RemoteAccessSettings";
 import { AnalyticsSettings } from "../features/settings/AnalyticsSettings";
 import { RemoteSessionBanner } from "../features/shell/RemoteSessionBanner";
 import { Troubleshooting } from "../features/settings/Troubleshooting";
 import { VoiceSettings } from "../features/settings/VoiceSettings";
+import { HostedApp, HostedInFrame } from "../features/hosted/HostedApp";
+import { forgetHostedSession, readHostedSession } from "../features/hosted/hosted-link";
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
 async function until<T>(read: () => T | null | undefined, message: string): Promise<T> {
@@ -21,6 +23,7 @@ export async function runWebAccessRegressions(host: HTMLElement) {
   const patches: Partial<CapsuleSettings>[] = [];
   let copied = "";
   let status: RemoteAccessStatus = { reach: "loopback", url: "http://127.0.0.1:5000", controlAvailable: true, devices: [] };
+  let terminal: TerminalCommandStatus = {};
   const revoked: string[] = [];
   const revokedDevices: string[] = [];
   let confirmOpen = false;
@@ -30,13 +33,170 @@ export async function runWebAccessRegressions(host: HTMLElement) {
     revokeShareLink: async (id: string) => { revoked.push(id); links = []; },
     threadPresence: async () => [{ sessionId: "s1", viewers: [{ kind: "phone", label: "iPhone", since: Date.now() }] }],
     remoteStatus: async () => status,
+    terminalCommandStatus: async () => terminal,
     remotePair: async (access: string) => { pairings.push(access); return "http://127.0.0.1:5000/#pair=test"; },
     remoteRevoke: async (id: string) => { revokedDevices.push(id); status = { ...status, devices: status.devices.filter((device) => device.id !== id) }; return true; },
     analyticsStatus: async () => ({ enabled: false, configured: true, pending: 0, host: "https://us.i.posthog.com" }),
     getDiagnostics: async () => ({ capsuleVersion: "9.9.9", electronVersion: "43.0.0", gatewayStatus: "disconnected", databaseStatus: "connected", connectionLogs: ["Engine started.", "Removed 2 checkpoints for a deleted conversation."] }),
   };
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (value: string) => { copied = value; } } });
+  const field = (label: string) => host.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;
+  const button = (name: string) => Array.from(host.querySelectorAll("button")).find((item) => item.textContent === name);
+  const type = async (input: HTMLInputElement, value: string) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true })); await settle();
+  };
+  /** The capsule command: off until asked for, then where it is and what is in its way. */
+  async function runTerminalSettings() {
+    const show = async (terminalCommand: boolean, next: TerminalCommandStatus) => {
+      terminal = next; root.render(null); await settle();
+      root.render(<RemoteAccessSettings settings={{ ...DEFAULT_CAPSULE_SETTINGS, terminalCommand }} patch={async (value) => { patches.push(value); }} />);
+      await settle(); await settle();
+      return host.querySelector(".terminal-command-status")?.textContent ?? "";
+    };
+    const command = "/Users/sam/.local/bin/capsule";
+    assert(!await show(false, {}) && !field("Terminal command").checked && host.textContent?.includes("including to answer an approval"), "The terminal command was on by default, or did not say what it lets a program do");
+    field("Terminal command").click(); await settle();
+    assert(patches.at(-1)?.terminalCommand === true, "Turning on the terminal command did not save");
+    assert((await show(true, { path: command, onPath: true })).startsWith("Ready."), "An installed command did not say it is ready");
+    assert((await show(true, { path: command, onPath: false })).includes("Add /Users/sam/.local/bin to your PATH"), "A folder the terminal does not search was not explained");
+    const hidden = await show(true, { path: command, onPath: true, hiddenBy: "/opt/other/bin/capsule" });
+    assert(hidden.includes("/opt/other/bin/capsule") && hidden.includes(command) && !hidden.includes("Ready"), "Another program of the same name was not mentioned");
+    await show(true, { error: "There is already another command." });
+    assert(host.querySelector('[role="alert"]')?.textContent === "There is already another command.", "A command that could not be installed gave no reason");
+    await show(true, { unavailable: true });
+    assert(field("Terminal command").disabled && !field("Terminal command").checked, "The terminal command could be turned on where it does not work");
+  }
+  /** The switch for the web app, its link, and the address other devices need. */
+  async function runHostedSettings() {
+    const patch = async (value: Partial<CapsuleSettings>) => { patches.push(value); };
+    const show = async (settings: Partial<CapsuleSettings>, next: RemoteAccessStatus) => {
+      status = next; root.render(null); await settle();
+      root.render(<RemoteAccessSettings settings={{ ...DEFAULT_CAPSULE_SETTINGS, ...settings }} patch={patch} />); await settle(); await settle();
+    };
+    const listening: RemoteAccessStatus = { reach: "loopback", url: "http://127.0.0.1:5000", controlAvailable: true, devices: [] };
+    const pairing = { pairingUrl: "http://127.0.0.1:5000/#pair=test", pairingExpiresAt: Date.now() + 60_000 };
+    const hostedPairingUrl = "https://www.cpcl.dev/app#pair=test&host=http://127.0.0.1:5000";
+    await show({}, { reach: "off", devices: [] });
+    const allow = field("Allow the web app at cpcl.dev");
+    assert(!allow.checked && host.textContent?.includes("code then comes from cpcl.dev instead of this computer"), "The web app was on, or did not say where its code comes from");
+    allow.click(); await settle();
+    assert(patches.at(-1)?.remoteHostedApp === true, "Allowing the web app did not save an explicit choice");
+    await show({ remoteAccess: "loopback" }, { ...listening, ...pairing });
+    await until(() => host.querySelector(".remote-pairing-url"), "The pairing link never showed");
+    assert(!host.querySelector(".remote-hosted-url") && !host.textContent?.includes("web app cannot use"), "A web app link was offered while it is off");
+    await show({ remoteAccess: "loopback", remoteHostedApp: true }, { ...listening, ...pairing, hostedPairingUrl, devices: [{ id: "h", label: "Browser", hosted: true, scopes: ["read"], createdAt: Date.now(), lastSeenAt: Date.now(), expiresAt: Date.now() + 3_600_000 }] });
+    const hostedLink = await until(() => host.querySelector(".remote-hosted-url"), "The web app link was not offered");
+    assert(hostedLink.textContent?.includes(hostedPairingUrl), "The web app link was not shown in full");
+    button("Copy web app link")!.click(); await until(() => button("Copied"), "Copying the web app link did not confirm");
+    assert(copied === hostedPairingUrl && host.textContent?.includes("Web app at cpcl.dev · Read only"), "The web app link was not copied, or its session not named");
+    await show({ remoteAccess: "network", remoteHostedApp: true }, { ...listening, ...pairing, reach: "network", controlAvailable: false });
+    await until(() => host.textContent?.includes("The web app cannot use this link"), "A link browsers block was not explained");
+    assert(field("HTTPS address").disabled, "The HTTPS address could be set for This network");
+    await show({ remoteAccess: "loopback" }, listening);
+    const saved = patches.length;
+    await type(field("HTTPS address"), "http://capsule.example"); button("Save")!.click();
+    await until(() => host.querySelector('[role="alert"]')?.textContent?.includes("https://capsule.example.com"), "An address without TLS was not refused in words");
+    await type(field("HTTPS address"), "https://www.cpcl.dev"); button("Save")!.click(); await settle();
+    assert(patches.length === saved && host.querySelector('[role="alert"]'), "An unusable address was saved");
+    await type(field("HTTPS address"), "https://capsule.example/"); button("Save")!.click(); await settle();
+    assert(patches.at(-1)?.remotePublicUrl === "https://capsule.example", "The HTTPS address was not saved as an origin");
+    await show({ remoteAccess: "loopback", remotePublicUrl: "https://capsule.example" }, { ...listening, fixedPublicUrl: "https://launch.example" });
+    await until(() => field("HTTPS address").disabled && field("HTTPS address").value === "https://launch.example", "The launch environment did not win over the setting");
+  }
+  /** The page at cpcl.dev/app: nothing sent before Connect, and an answer for each way it can fail. */
+  async function runHostedPage() {
+    const [fetchBefore, socketBefore, bridgeBefore] = [window.fetch, window.WebSocket, window.capsule];
+    const link = { token: "one-time-token", origin: "https://capsule.example" };
+    const requests: string[] = [];
+    let answer: () => Promise<Response> = async () => new Response(JSON.stringify({ token: "session" }), { status: 200 });
+    let ready: Record<string, unknown> = { type: "ready", scopes: ["read"], protocol: 3 };
+    let sockets: FakeSocket[] = [];
+    class FakeSocket extends EventTarget {
+      static OPEN = 1;
+      readyState = 0;
+      constructor(readonly url: string) {
+        super(); requests.push(url); sockets.push(this);
+        setTimeout(() => { if (this.readyState) return; this.readyState = 1; this.dispatchEvent(new Event("open")); });
+      }
+      send(text: string) { if ("token" in (JSON.parse(text) as object)) setTimeout(() => this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(ready) }))); }
+      close(code = 1000) { this.readyState = 3; this.dispatchEvent(new CloseEvent("close", { code })); }
+    }
+    const title = () => host.querySelector("h1")?.textContent;
+    const show = async (props: { link?: typeof link; unreadable?: boolean }) => {
+      root.render(null); await settle(); requests.length = 0; sockets = [];
+      root.render(<HostedApp {...props} workspace={<p>Workspace open</p>} />); await settle();
+    };
+    try {
+      window.fetch = async (input) => { requests.push(String(input)); return answer(); };
+      window.WebSocket = FakeSocket as never;
+      forgetHostedSession();
+      await show({});
+      assert(title() === "Connect your computer" && host.querySelectorAll("ol li").length === 3 && host.querySelector('a[href="/docs/reading-from-another-device"]'), "The empty page did not explain how to connect");
+      await type(host.querySelector<HTMLInputElement>("#hosted-link")!, "nonsense"); button("Continue")!.click(); await settle();
+      assert(host.querySelector('[role="alert"]')?.textContent?.includes("not a pairing link") && host.querySelector("#hosted-link")?.getAttribute("aria-invalid") === "true", "A wrong link was not refused in words");
+      await type(host.querySelector<HTMLInputElement>("#hosted-link")!, "https://www.cpcl.dev/app#pair=one-time-token&host=https://capsule.example"); button("Continue")!.click(); await settle();
+      assert(title() === "Connect to this computer?" && document.activeElement === host.querySelector("h1"), "A pasted link did not ask first, or its heading did not take focus");
+      await show({ unreadable: true });
+      assert(host.textContent?.includes("That link is not complete"), "A broken link looked like no link");
+
+      await show({ link });
+      assert(host.querySelector("code")?.textContent === link.origin && requests.length === 0, "A link did not name its computer, or sent something before Connect");
+      button("Connect")!.click(); await until(() => host.textContent === "Workspace open", "The workspace never opened");
+      assert(requests.join() === "https://capsule.example/pair,wss://capsule.example/rpc", `Connect asked for ${requests.join()}`);
+      assert(readHostedSession()?.origin === link.origin && window.capsule.remoteMode === "read", "The session was not kept with its address");
+      sockets[0]!.close(1006); await settle();
+      assert(host.textContent === "Workspace open", "A dropped connection threw away the open workspace");
+
+      // The same tab again: its session is used without a link.
+      await show({}); await until(() => host.textContent === "Workspace open", "A reload lost the session");
+      assert(requests.join() === "wss://capsule.example/rpc", "A reload paired again");
+      sockets[0]!.close(4401); await until(() => title() === "This browser is no longer paired", "Revoking left the page looking connected");
+      assert(!readHostedSession(), "A revoked session was kept");
+
+      answer = async () => new Response("{}", { status: 401 });
+      await show({ link }); button("Connect")!.click();
+      await until(() => title() === "This link has expired", "An expired link was not named");
+
+      answer = async () => { throw new TypeError("Failed to fetch"); };
+      await show({ link }); button("Connect")!.click();
+      await until(() => title() === "Could not reach that computer", "A silent computer was not named");
+      assert(["asleep", "network", "Allow the web app at cpcl.dev"].every((cause) => host.querySelector("ul")?.textContent?.includes(cause)), "The likely causes were not listed");
+      assert(host.querySelector<HTMLAnchorElement>("a.hosted-button")?.href === "https://capsule.example/#pair=one-time-token", "The unused link was not offered for the computer's own page");
+      answer = async () => new Response(JSON.stringify({ token: "session" }), { status: 200 });
+      button("Try again")!.click(); await until(() => host.textContent === "Workspace open", "Trying again did not use the same link");
+
+      forgetHostedSession(); ready = { ...ready, protocol: 4, version: "9.9.9" };
+      await show({ link }); button("Connect")!.click();
+      await until(() => title() === "This page does not match that Capsule", "Another protocol was not named");
+      assert(host.textContent?.includes("Capsule 9.9.9") && host.querySelector<HTMLAnchorElement>("a.hosted-button")?.href === "https://capsule.example/", "Another version did not lead to the computer's own page");
+
+      await show({ link: { ...link, origin: "http://192.0.2.10:5000" } });
+      assert(title() === "This page cannot reach that address" && !button("Connect"), "An address browsers block was offered for connecting");
+      assert(host.querySelector<HTMLAnchorElement>("a.hosted-button")?.href === "http://192.0.2.10:5000/#pair=one-time-token" && requests.length === 0, "The computer's own page was not offered with the same link");
+      button("Use another link")!.click(); await settle();
+      assert(title() === "Connect your computer", "There was no way back to the start");
+
+      // A refused network permission is named, not guessed at, and the unused link is kept.
+      const query = navigator.permissions.query;
+      navigator.permissions.query = async () => ({ state: "denied" }) as PermissionStatus;
+      try {
+        answer = async () => { throw new TypeError("Failed to fetch"); };
+        await show({ link }); button("Connect")!.click();
+        await until(() => title() === "Your browser blocked the connection", "A refused network permission was not named");
+        assert(button("Try again") && host.querySelector<HTMLAnchorElement>("a.hosted-button")?.href.endsWith("#pair=one-time-token"), "The refusal lost the unused link");
+      } finally { navigator.permissions.query = query; }
+
+      root.render(<HostedInFrame />); await settle();
+      const own = host.querySelector<HTMLAnchorElement>("a.hosted-button");
+      assert(!button("Connect") && !host.querySelector("#hosted-link") && own?.target === "_blank" && own.getAttribute("href") === "/app", "Another site's page could frame Connect");
+    } finally {
+      root.render(null); await settle(); forgetHostedSession();
+      window.fetch = fetchBefore; window.WebSocket = socketBefore; window.capsule = bridgeBefore; document.title = "";
+    }
+  }
   try {
+    await runHostedPage();
     window.testWorkspace = { api, sessions: [{ id: "s1", projectId: "p1", title: "Fix the login form" }], setProjectId: () => {}, setView: () => {},
       setConfirm: (confirm?: { title: string; onConfirm: () => void }) => { confirmOpen = Boolean(confirm); if (confirm?.title.startsWith("Revoke all 2")) confirm.onConfirm(); } };
     const patch = async (value: Partial<CapsuleSettings>) => { patches.push(value); };
@@ -75,6 +235,8 @@ export async function runWebAccessRegressions(host: HTMLElement) {
     root.render(<RemoteAccessSettings settings={{ ...DEFAULT_CAPSULE_SETTINGS, remoteAccess: "network" }} patch={patch} />); await settle(); await settle();
     assert(host.querySelector<HTMLSelectElement>('[aria-label="Browser link permission"]')?.value === "read", "An unavailable Conversation control stayed selected");
     assert(host.querySelector<HTMLOptionElement>('option[value="control"]')?.disabled && host.textContent?.includes("HTTP is read-only"), "Plaintext network offered control");
+    await runTerminalSettings();
+    await runHostedSettings();
     root.render(<AnalyticsSettings settings={DEFAULT_CAPSULE_SETTINGS} patch={patch} />); await settle();
     const consent = host.querySelector<HTMLInputElement>('[aria-label="Share usage reports"]')!;
     assert(!consent.checked, "Analytics was implicitly enabled");

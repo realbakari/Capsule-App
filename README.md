@@ -25,202 +25,120 @@
 </picture>
 
 Plan a release on the project board, delegate work to agents on your computer,
-and review the changes before you open a pull request. Pair a browser to follow
-the work from your phone.
+and review the changes before you open a pull request. Pair a phone to follow
+the work when you are away from your desk.
 
-Capsule works with Claude Code, Codex, Gemini
-CLI, Grok Build, GitHub Copilot, Cursor, OpenCode, Qwen Code, Kiro and any other
-agent that speaks the [Agent Client Protocol](https://agentclientprotocol.com).
+Capsule has presets for Claude Code, Codex, Gemini CLI, Grok Build, Muse Code,
+GitHub Copilot, Cursor, OpenCode, Qwen Code, Kiro and
+[more](docs/user/providers.md). Most connect through the
+[Agent Client Protocol](https://agentclientprotocol.com).
 
 ## What you get
 
-- **Your own subscriptions.** Capsule never resells tokens. It drives the agents
-  you are signed in to, and can install and sign them in for you.
-- **Every turn on the record.** Each turn saves a checkpoint. See exactly what it
-  changed, then keep it or put the files back the way they were.
-- **Review where you work.** Diffs, changed files and open pull requests sit
-  beside the chat. Hand failing checks or review comments back to the agent in
-  one click.
-- **Proof, not "done".** Save the checks that matter for a project. A turn shows
-  them passing only when they ran on that exact revision.
-- **Approve from your phone.** Pair a phone with a QR code to follow threads,
-  send messages and answer approvals while the agents keep running on your
+- **Your own subscriptions.** Capsule never resells tokens. It runs the agents
+  you are signed in to, and can install most of them and sign you in.
+- **A checkpoint for each turn.** In a Git project, see what a turn changed, then
+  keep it or put the files back.
+- **Review beside the chat.** Read diffs, commit, and hand failing checks or
+  review comments back to the agent.
+- **Recorded checks.** Save a test or build command. A turn shows it as passed
+  only when it ran on that exact revision.
+- **Phone approvals.** Pair a phone with a QR code to send messages and answer
+  approvals while agents keep running on your computer.
+- **Worktrees and several agents.** Give a conversation its own worktree, or send
+  one prompt to several agents and keep the best result.
+- **Local storage.** Projects and conversations stay in a database on your
   computer.
-- **Worktrees and many agents.** Give a thread its own worktree, switch agents
-  mid-thread, or send one prompt to several agents and keep the best result.
-- **Local-first and open.** Your projects and threads stay in a local database.
-  MIT licensed.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/review-dark.png" />
   <img src="assets/screenshots/review-light.png" alt="The Review panel beside a conversation, showing the diff of a new file with Keep and Reject, and the commit message, push and pull request controls below it" />
 </picture>
 
----
+## Install
 
-## Installation
+[Download the latest release](https://github.com/realbakari/Capsule-App/releases/latest).
 
-Download the Apple Silicon DMG or Windows 10/11 x64 installer from GitHub Releases:
+- **macOS (Apple Silicon).** Open the `.dmg` and drag **Capsule** to
+  **Applications**. Releases are signed and notarized.
+- **Windows 10 and 11 (x64), preview.** Run `Capsule-<version>-x64-setup.exe`.
+  The installer is **unsigned**, so Windows may warn about an unknown publisher.
+  Its SHA-256 checksum verifies the file, not the publisher. Do not turn off
+  security protections to install it. Read [Windows preview](docs/user/windows.md)
+  first.
 
-**[Download the latest release](https://github.com/realbakari/Capsule-App/releases/latest)**
+Capsule downloads updates in the app and asks before it restarts. See
+[Updating Capsule](docs/user/updating.md).
 
-1. Open the downloaded `.dmg`.
-2. Drag **Capsule** into your **Applications** folder.
-3. Launch Capsule.
+Then follow the [quickstart](docs/user/quickstart.md), and check
+[supported behavior and limits](docs/user/compatibility.md) for your agent.
 
-On Windows, run the `Capsule-<version>-x64-setup.exe` installer. This first
-Windows preview is **unsigned**: Windows may show an unknown-publisher or
-SmartScreen warning. Download only from this repository's releases and review
-the release notes. Do not disable system security protections. Windows ARM and
-WSL-hosted agents are not covered. See [Windows preview](docs/user/windows.md).
+## Privacy
 
-After installation, compatible updates download inside the app and offer
-**Restart & install**. Save your work before restarting. Unsigned or incompatible
-builds may require a manual download; see [Updating Capsule](docs/user/updating.md).
-
-## Start with one small task
-
-Pick an agent (Capsule can install it and sign you in), add a project folder
-you don't mind changing, and ask for a small change. Review the diff, run a
-saved check, then decide whether to keep it. The
-[first-conversation guide](docs/user/getting-started.md) walks through the flow;
-[providers and credentials](docs/user/providers.md) explains route prerequisites.
-
-## Compatibility and limits
-
-Capsule is an ACP **client**, not an implementation of an agent's coding loop.
-Direct mode uses ACP v1 over stdio; the Gateway route uses OpenClaw's operator
-connection. Support depends on the installed harness, negotiated capabilities
-and selected route—not simply on an agent appearing in a directory.
-
-- Direct conversations resume the agent's saved session when it advertises
-  resume or load support. Agent-reported settings can be changed in place;
-  unsupported restores and settings fail explicitly.
-- Browser interaction requires a direct agent with HTTP MCP support and your
-  explicit grant. The Browser panel can also start a temporary background page
-  and separately share read-only snapshots with paired viewers.
-- The Agents panel shows reported delegation, not independently controlled
-  child processes. Missing activity or token data stays unknown.
-- Paired devices start read-only. A **Conversation control** pairing can send
-  messages, stop runs and answer approvals.
-- Downloads target macOS Apple Silicon and an unsigned Windows 10/11 x64
-  preview. Native protocol fixtures are tested, not every signed-in provider on
-  Windows.
-- Agents run directly by default, with no Gateway. OpenClaw remains an optional
-  route for Gateway-only agents and messaging channels.
-- Muse Code uses its own local session connection and needs a Muse CLI build
-  with session SDK support; see [setup and limits](docs/user/providers.md#muse-code).
-  It is covered by protocol fixtures, not a signed-in provider certification.
-
-See [supported behavior and current limits](docs/user/compatibility.md),
-[browser controls](docs/user/projects-and-previews.md) and the contributor-facing
-[ACP compatibility map](docs/internals/acp-compatibility.md) for specifics.
-
-### Privacy and downloads
-
-Projects, threads and run history live in a local SQLite database. Tokens are
-encrypted with the operating system's credential protection when it is
-available, and usage reports are off by default. [PRIVACY.md](PRIVACY.md) covers
-browser, provider, catalog and remote-access data flows.
-
-macOS releases are signed with a Developer ID and notarized. The Windows preview
-is unsigned and ships a SHA-256 checksum, which verifies the file, not the
-publisher.
+Projects, conversations and run history live in a local SQLite database. Capsule
+encrypts tokens with the operating system's credential protection when it is
+available. Usage reports are off by default. Your agents still send prompts and
+code to their own providers. [PRIVACY.md](PRIVACY.md) covers every data flow.
 
 ## Report a problem
 
-Use the [bug report form](https://github.com/realbakari/Capsule-App/issues/new?template=bug_report.yml)
-with **About → Copy version info**, the selected agent and runtime route,
-reproduction steps, and a redacted screenshot when useful. For freezes, include
-the operation and repository size plus the relevant
-[local diagnostics](docs/user/diagnostics.md). Review exports for private paths
-before sharing. Report security issues through [SECURITY.md](SECURITY.md).
+Use the [bug report form](https://github.com/realbakari/Capsule-App/issues/new?template=bug_report.yml).
+Include **About → Copy version info**, the agent, and the steps to reproduce.
+[Diagnostics](docs/user/diagnostics.md) can name folders on your computer, so read
+them before you share them. Report security issues through [SECURITY.md](SECURITY.md).
 
 ---
 
-## Developing Capsule
+## Develop Capsule
 
-Capsule is built as a pnpm monorepo using Electron, Vite, React, and TypeScript.
-
-### Prerequisites
-- macOS (Apple Silicon arm64 recommended)
-- **Node.js**: `22+`
-- **pnpm**: `10+`
-
-### Setup & Run Locally
+Capsule is a pnpm monorepo that uses Electron, Vite, React and TypeScript. You
+need macOS on Apple Silicon or Windows 10/11 x64, **Node.js 22+** and **pnpm 10+**.
 
 ```bash
-# Clone the repository
 git clone https://github.com/realbakari/Capsule-App.git
 cd Capsule-App
-
-# Install dependencies (automatically sets up Electron & native modules)
 pnpm install
-
-# Start the desktop app in development mode
 pnpm dev
 ```
 
-### Quality Gates & Testing
-
-```bash
-pnpm test         # Run Vitest test suite under Electron
-pnpm lint         # Run ESLint across packages
-pnpm typecheck    # Run TypeScript checks
-pnpm build        # Build all packages and desktop renderer
-pnpm package:mac  # Package macOS; signing/notarization require credentials
-```
-
 If `pnpm dev` warns about Electron or native modules:
+
 ```bash
-node scripts/ensure-electron.mjs  # Downloads Electron binary if skipped
-node scripts/ensure-native.mjs    # Compiles SQLite for Electron
+node scripts/ensure-electron.mjs  # Download the Electron binary
+node scripts/ensure-native.mjs    # Compile SQLite for Electron
 ```
 
----
+Run the checks before you open a pull request:
 
-## Architecture
-
-```
-┌─────────────────────────────────────────────────────────┐
-│                      Capsule UI                         │
-│   (Collapsible Sidebar · Composer · Run Inspector)       │
-└────────────────────────────┬────────────────────────────┘
-                             │ IPC (Strict Allowlist)
-┌────────────────────────────▼────────────────────────────┐
-│                    Capsule Core                         │
-│  (Projects · Sessions · Run Events · Keychain Storage)  │
-└──────────────┬───────────────────────────┬──────────────┘
-               │                           │
-┌──────────────▼────────────┐ ┌────────────▼──────────────┐
-│     OpenClaw Adapter      │ │      Direct ACP host       │
-│ (Protocol 4 Gateway RPC)  │ │  (native ACP CLIs)         │
-└───────────────────────────┘ └───────────────────────────┘
+```bash
+pnpm test         # Vitest under Electron
+pnpm typecheck
+pnpm lint
+pnpm build        # All packages and the desktop renderer
+pnpm package:mac  # Signing and notarization need credentials
 ```
 
-Capsule enforces clean architectural separation:
-- Adapters own all I/O.
-- The UI renderer only imports `@capsule/shared` and `@capsule/ui`.
-- SQLite, filesystem operations, and Keychain are isolated in the Electron main process via `@capsule/core`.
+### Architecture
 
----
+```
+Capsule UI          renderer, imports only @capsule/shared and @capsule/ui
+    │ IPC allowlist
+Capsule Core        main process: projects, sessions, runs, SQLite, Keychain
+    ├── OpenClaw adapter    Gateway agents and messaging channels, protocol 4
+    └── Direct host         agent CLIs on this computer, over stdio
+```
 
-## Contributing
+Agents run directly by default. The OpenClaw Gateway is optional. Capsule is a
+client: each agent keeps its own coding loop. Read
+[ARCHITECTURE.md](ARCHITECTURE.md) for the boundaries and the
+[ACP compatibility map](docs/internals/acp-compatibility.md) for protocol support.
+
+### Contribute
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) first, and [AGENTS.md](AGENTS.md) if an
-agent is doing the work.
+agent does the work.
 
-1. Fork the repo & create your feature branch: `git checkout -b feat/my-feature`
-2. Ensure tests and lint pass: `pnpm test && pnpm lint && pnpm typecheck`
-3. Commit your changes: `git commit -m "feat: my new feature"`
-4. Push the branch and open a pull request.
+## License
 
----
-
-## Licence and policies
-
-MIT © Bakari Mustafa — see [LICENSE](LICENSE).
-
-- [Privacy](PRIVACY.md) — local storage and network activity.
-- [Security](SECURITY.md) — reporting a vulnerability, and what Capsule does and does not defend against.
-- [Terms of use](TERMS.md) — how the software is offered.
+MIT © Bakari Mustafa. See [LICENSE](LICENSE), [Privacy](PRIVACY.md),
+[Security](SECURITY.md) and [Terms of use](TERMS.md).

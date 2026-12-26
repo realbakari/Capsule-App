@@ -1,10 +1,25 @@
 {
   "outputDirectory": "out/renderer",
+  "redirects": [{ "source": "/pricing", "destination": "/faq", "permanent": true }],
+  "headers": [
+    {
+      "source": "/app/:path*",
+      "headers": [
+        { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https: wss: http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:*; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" },
+        { "key": "Referrer-Policy", "value": "no-referrer" },
+        { "key": "Cache-Control", "value": "no-store" },
+        { "key": "X-Robots-Tag", "value": "noindex" },
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "X-Frame-Options", "value": "DENY" }
+      ]
+    }
+  ],
   "rewrites": [
+    { "source": "/app", "destination": "/app/index.html" },
     { "source": "/docs", "destination": "/docs/index.html" },
     { "source": "/docs/:slug([a-z0-9-]+)", "destination": "/docs/:slug/index.html" },
     {
-      "source": "/(privacy|security|terms|features|about|updates|roadmap|pricing|resources|faq|support)",
+      "source": "/(privacy|security|terms|features|about|updates|roadmap|resources|faq|support)",
       "destination": "/$1/index.html"
     }
   ]

@@ -1,6 +1,6 @@
 # Privacy
 
-**Last updated: 23 December 2026 · Describes the accompanying desktop build**
+**Last updated: 26 December 2026 · Describes the accompanying desktop build**
 
 Capsule runs on your computer and keeps your work there. This page describes exactly
 what the app stores, what it sends, and when. It describes the software's real
@@ -96,6 +96,15 @@ access. Turning remote access off stops the server and revokes devices.
 Paired sessions expire twelve hours after pairing. Revoke immediately closes
 live connections. Network mode uses plain HTTP/WebSocket, not end-to-end
 encryption; use only a trusted network or a tunnel you manage.
+
+A separate setting, off by default, lets you open the same workspace at
+`www.cpcl.dev/app`. The website sends your browser the page and its host sees the
+usual connection information for that request. Your pairing link, prompts, files
+and conversations then travel directly between the browser and your computer, not
+through the website. The link is carried in the part of the address that browsers
+do not send. The tab keeps its session until you disconnect or close it. Drafts
+and display preferences stay in that browser's storage for cpcl.dev until you
+clear the site's data.
 
 **6. Browser pages and previews.** Embedded pages connect to their sites and
 subresources and store cookies or site data in Capsule's browser partition.

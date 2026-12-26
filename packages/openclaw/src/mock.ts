@@ -206,7 +206,7 @@ export class MockAgentRuntime implements AgentRuntime {
   }
 
   /** A realistic run of reads, commands and edits with file paths, one failing, slow enough to watch. */
-  private async simulateToolRun(runId: string, stopped: () => boolean = () => false, round = 0): Promise<void> {
+  private async simulateToolRun(runId: string, stopped: () => boolean = () => false, round = 0, planned = false): Promise<void> {
     const steps: Array<{ kind: string; title: string; path?: string; command?: string; fails?: boolean }> = [
       { kind: "read", title: "Read README.md", path: "README.md" },
       { kind: "read", title: "Read package.json", path: "package.json" },
@@ -218,6 +218,7 @@ export class MockAgentRuntime implements AgentRuntime {
     ];
     for (const [index, step] of steps.entries()) {
       if (stopped()) return;
+      if (planned) this.reportPlan(runId, index);
       const toolCallId = `mock-tool-${round * steps.length + index}`;
       const base = {
         toolCallId, kind: step.kind, title: step.title,
@@ -227,6 +228,15 @@ export class MockAgentRuntime implements AgentRuntime {
       await sleep(700);
       this.emit(runId, "tool", step.title, { ...base, status: step.fails ? "failed" : "completed", ...(step.command ? { rawOutput: step.fails ? "1 test failed" : "" } : {}) });
     }
+    if (planned) this.reportPlan(runId, Infinity);
+  }
+
+  /** The agent's own task list, sent whole each time one of its tasks begins and once they are all done. */
+  private reportPlan(runId: string, step: number): void {
+    const tasks = [{ content: "Read how the project is set up", from: 0 }, { content: "Make the change", from: 3 }, { content: "Run the tests and update the README", from: 5 }];
+    if (step !== Infinity && !tasks.some((task) => task.from === step)) return;
+    const entries = tasks.map((task, index) => ({ content: task.content, status: (tasks[index + 1]?.from ?? Infinity) <= step ? "completed" : task.from <= step ? "in_progress" : "pending" }));
+    this.emit(runId, "plan", "Plan", { streamKind: "plan", entries });
   }
 
   /** A goal checked twice before it is met, or given up on when it holds [blocked]. */
@@ -319,7 +329,7 @@ export class MockAgentRuntime implements AgentRuntime {
     if (scenario === "visual_reply") { await this.finishSuccess(run.id, MOCK_VISUAL_REPLY); return; }
 
     if (scenario === "tool_run") {
-      await this.simulateToolRun(run.id);
+      await this.simulateToolRun(run.id, undefined, 0, true);
       await this.finishSuccess(run.id, await this.describeMockReply());
       return;
     }

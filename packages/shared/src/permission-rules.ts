@@ -471,3 +471,25 @@ export function folderMatchesGlob(folder: string, glob: string, home: string): b
   const context: PermissionContext = { root: "/", home };
   return pathPattern(glob, context, false).test(resolvePath(folder, context));
 }
+
+/**
+ * What an allow rule gives up when it covers far more than one task, in a
+ * sentence for the person who wrote it, or undefined for an ordinary rule.
+ */
+export function broadAllowRule(rule: PermissionRule): string | undefined {
+  const { kind, target } = rule;
+  if (kind === "execute") {
+    const pattern = target.type === "command" ? target.pattern : "*";
+    if (/^\*+$/u.test(pattern)) return "Every command runs without asking.";
+    const program = /^(\S+)\s*\*+$/u.exec(pattern)?.[1]?.split("/").at(-1);
+    if (program && RUNS_ANYTHING.has(program)) return `${program} can run anything, so this allows every command.`;
+    return undefined;
+  }
+  const everywhere = target.type === "any" || (target.type === "path" && /^(?:\/|~\/|\*\*\/)?\*{1,2}$/u.test(target.pattern));
+  if (kind === "delete" && everywhere) return "Files are deleted without asking.";
+  if (kind === "mcp" && target.type === "any") return "Every tool of every connected server runs without asking.";
+  return undefined;
+}
+
+/** Programs that run whatever they are given, so allowing any arguments allows any command. */
+const RUNS_ANYTHING = new Set(["sh", "bash", "zsh", "fish", "sudo", "env", "xargs", "eval", "python", "python3", "node", "ruby", "perl", "osascript", "npx", "powershell", "pwsh", "cmd"]);

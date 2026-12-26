@@ -5,14 +5,14 @@ import { applyBranchPrefix, favoriteOpenInApp, folderBasename } from "@capsule/s
 import { OpenInControl } from "../open-in/OpenInPicker";
 import { useOpenIn } from "../open-in/useOpenIn";
 import { OPEN_IN_EVENT } from "../../lib/shortcuts-event";
-import { OPEN_GIT_MENU_EVENT, type GitMenu } from "../../lib/git-palette";
+import { OPEN_BRANCH_MENU_EVENT } from "../../lib/git-palette";
+import { gitStanding } from "../../lib/git-plan";
 import { formatUserError } from "../../lib/errors";
 import { formatProjectRoot, sameFolder } from "../../lib/paths";
 import { useWorkspace } from "../../lib/workspace";
 import { withShortcut } from "../../lib/keybindings";
 import { BackgroundTasks } from "./BackgroundTasks";
 import { ApplyToLocalRow } from "../apply/ApplyToLocal";
-import { CommitControl } from "./CommitControl";
 import { ProjectActionsControl } from "./ProjectActionsControl";
 import { HeaderPopover } from "./HeaderPopover";
 import { AlertTriangleIcon, CheckIcon, ChevronDownIcon, DiffSquareIcon, FolderIcon, FolderOpenIcon, GitBranchIcon, ListIcon, LaptopIcon, PanelRightIcon, PlusIcon, TerminalIcon } from "./icons";
@@ -27,8 +27,8 @@ export function SurfaceBar() {
   const [details, setDetails] = useState(false);
   /* Bumped by the Open in shortcut when there is no favorite: details opens with the app list showing. */
   const [pickApp, setPickApp] = useState(0);
-  /* Set by the palette's Commit… and Switch branch… rows: details opens with that menu showing. */
-  const [gitMenu, setGitMenu] = useState<{ menu: GitMenu; count: number; }>();
+  /* Bumped by the palette's Switch branch… row: details opens with the branch menu showing. */
+  const [pickBranch, setPickBranch] = useState(0);
   const detailsAnchor = useRef<HTMLDivElement>(null);
   const openIn = useOpenIn();
   const desktop = api.isDesktop !== false;
@@ -51,24 +51,23 @@ export function SurfaceBar() {
   }, [api, project, session?.id, terminalCwd, openIn, setNotice]);
 
   useEffect(() => {
-    const onGitMenu = (event: Event) => {
-      const menu = (event as CustomEvent<GitMenu>).detail;
-      setGitMenu((current) => ({ menu, count: (current?.count ?? 0) + 1 }));
+    const onBranchMenu = () => {
+      setPickBranch((value) => value + 1);
       setDetails(true);
     };
-    window.addEventListener(OPEN_GIT_MENU_EVENT, onGitMenu);
-    return () => window.removeEventListener(OPEN_GIT_MENU_EVENT, onGitMenu);
+    window.addEventListener(OPEN_BRANCH_MENU_EVENT, onBranchMenu);
+    return () => window.removeEventListener(OPEN_BRANCH_MENU_EVENT, onBranchMenu);
   }, []);
 
   return (
     <div className="surface-bar" role="toolbar" aria-label="Panels">
       <div ref={detailsAnchor} className="surface-bar-details">
-        <button type="button" className={`icon-btn${details ? " active" : ""}${gitError ? " has-notice" : ""}`} title={gitError ? "Conversation details · Git status could not be read" : "Conversation details"} aria-label={gitError ? "Conversation details, Git status could not be read" : "Conversation details"} aria-expanded={details} onClick={() => { setPickApp(0); setGitMenu(undefined); setDetails((open) => !open); }}>
+        <button type="button" className={`icon-btn${details ? " active" : ""}${gitError ? " has-notice" : ""}`} title={gitError ? "Conversation details · Git status could not be read" : "Conversation details"} aria-label={gitError ? "Conversation details, Git status could not be read" : "Conversation details"} aria-expanded={details} onClick={() => { setPickApp(0); setPickBranch(0); setDetails((open) => !open); }}>
           <ListIcon size={16} /><span>Details</span>
         </button>
         {details && (
           <HeaderPopover anchor={detailsAnchor} label="Conversation details" className="session-details" onClose={() => setDetails(false)}>
-            <SessionDetails key={`${pickApp}/${gitMenu?.count ?? 0}`} pickApp={pickApp > 0} gitMenu={gitMenu?.menu} onReview={() => { setDetails(false); openInspector("changes"); }} onClose={() => setDetails(false)} />
+            <SessionDetails key={`${pickApp}/${pickBranch}`} pickApp={pickApp > 0} pickBranch={pickBranch > 0} onReview={() => { setDetails(false); openInspector("changes"); }} onClose={() => setDetails(false)} />
           </HeaderPopover>
         )}
       </div>
@@ -101,7 +100,7 @@ export function SurfaceBar() {
 }
 
 /** Where this conversation runs, what changed, and what is running. */
-function SessionDetails({ onReview, onClose, pickApp, gitMenu }: { onReview: () => void; onClose: () => void; pickApp: boolean; gitMenu?: GitMenu }) {
+function SessionDetails({ onReview, onClose, pickApp, pickBranch }: { onReview: () => void; onClose: () => void; pickApp: boolean; pickBranch: boolean }) {
   const { api, project, session, git, gitError, openTerminal, initializeGit, setNotice } = useWorkspace();
   const folder = session?.workingDirectory ?? project?.workingDirectory;
   const reveal = async () => {
@@ -125,7 +124,7 @@ function SessionDetails({ onReview, onClose, pickApp, gitMenu }: { onReview: () 
         {folder && project && api.isDesktop !== false ? (
           <OpenInControl target={{ projectId: project.id, sessionId: session?.id }} what="folder" variant="row" startOpen={pickApp} onTerminal={() => void openTerminal()} />
         ) : null}
-        <BranchRow startOpen={gitMenu === "branch"} />
+        <BranchRow startOpen={pickBranch} />
         <ApplyToLocalRow onApply={onClose} />
       </section>
       {gitError ? (
@@ -133,25 +132,23 @@ function SessionDetails({ onReview, onClose, pickApp, gitMenu }: { onReview: () 
           <p className="session-details-note" role="status"><AlertTriangleIcon size={14} /><span>{gitError}</span></p>
         </section>
       ) : git?.isRepo && (
-        <section className="session-details-line session-details-changes-row" aria-label="Changes">
-          <DiffSquareIcon size={14} />
-          <span>Changes</span>
-          <span className="session-details-changes">
-            {git.dirty ? (
-              <button type="button" className="session-details-review" title="Open Review" onClick={onReview}
-                aria-label={`Review changes, ${git.added ?? 0} added and ${git.removed ?? 0} removed lines`}>
-                <span className="added">+{git.added ?? 0}</span> <span className="removed">−{git.removed ?? 0}</span>
-              </button>
-            ) : <span className="faint">None</span>}
-          </span>
+        <section className="session-details-changes-row" aria-label="Changes">
+          {/* One row to Review, where committing, pushing and pulling are. */}
+          <button type="button" className="session-details-action" title="Open Review" onClick={onReview}>
+            <DiffSquareIcon size={14} />
+            <span>Changes</span>
+            <span className="session-details-changes">
+              {git.dirty ? <span><span className="sr-only">{git.added ?? 0} lines added, {git.removed ?? 0} removed</span><span aria-hidden><span className="added">+{git.added ?? 0}</span> <span className="removed">−{git.removed ?? 0}</span></span></span> : null}
+              {gitStanding(git) ? <span className="faint">{gitStanding(git)}</span> : git.dirty ? null : <span className="faint">None</span>}
+            </span>
+          </button>
         </section>
       )}
-      {/* What the titlebar used to carry: run an action, commit and push, or start Git. */}
-      {folder && (api.isDesktop !== false || (api.remoteMode === "control" && git?.isRepo)) && (
+      {/* What the titlebar used to carry: run an action, or start Git. */}
+      {folder && api.isDesktop !== false && (
         <section className="session-details-actions" aria-label="Workspace actions">
-          {api.isDesktop !== false && <ProjectActionsControl onRun={onClose} />}
-          <CommitControl startOpen={gitMenu === "commit"} />
-          {api.isDesktop !== false && git?.available && !git.isRepo ? (
+          <ProjectActionsControl onRun={onClose} />
+          {git?.available && !git.isRepo ? (
             <button type="button" className="session-details-action" onClick={() => void initializeGit()}>
               <GitBranchIcon size={14} /><span>Initialize Git in this folder</span>
             </button>
@@ -263,7 +260,7 @@ function BranchRow({ startOpen = false }: { startOpen?: boolean }) {
               <span>Create branch <span className="mono">{created}</span></span>
             </button>
           ) : null}
-          {!local.length && !remote.length && !canCreate ? <p className="commit-menu-note">No branch matches.</p> : null}
+          {!local.length && !remote.length && !canCreate ? <p className="branch-menu-empty">No branch matches.</p> : null}
         </HeaderPopover>
       )}
     </div>

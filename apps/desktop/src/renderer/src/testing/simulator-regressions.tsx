@@ -149,9 +149,10 @@ export async function runSimulatorRegressions(host: HTMLElement, base: Record<st
     assert(actions.length === 0, "A view-only screen dispatched a tap");
 
     // Pausing stops the stream; capturing one frame is the way to get a new picture.
-    const streamed = frames;
     await choose("View", "Pause the live screen");
     await until(() => document.querySelector(".simulator-banner.paused")?.textContent?.includes("The live screen is paused."));
+    // Counted from the pause: the screen is still live while the menu opens, which can take several frames on a busy machine.
+    const streamed = frames;
     await new Promise((resolve) => setTimeout(resolve, 600));
     const paused = frames;
     await new Promise((resolve) => setTimeout(resolve, 500));

@@ -4,10 +4,10 @@ import { createServer as createTlsServer } from "node:https";
 import { hostname, networkInterfaces } from "node:os";
 import path from "node:path";
 
-import { isChannelAllowed, type IpcScope, type RemoteViewerRecord } from "@capsule/shared";
+import { HOSTED_APP_URL, isChannelAllowed, type IpcScope, type RemoteViewerRecord } from "@capsule/shared";
 import { WebSocketServer, type WebSocket } from "ws";
 import { MAX_OUTBOUND_BYTES, outboundFrame } from "./outbound.js";
-import { publicOrigin, secureControl, trustedOrigin } from "./origin.js";
+import { hostedControl, hostedOrigin, publicOrigin, secureControl, trustedOrigin } from "./origin.js";
 import { attachShareViewer, type ShareAccess, type ShareViewerHandle } from "./share.js";
 import type { TlsIdentity } from "./tls.js";
 
@@ -39,6 +39,8 @@ export interface RemoteServerOptions {
   port?: number;
   /** Explicit HTTPS reverse-proxy origin. The listener must remain loopback. */
   publicUrl?: string;
+  /** Lets the web app at cpcl.dev pair and connect. Off unless someone turned it on. */
+  hostedApp?: boolean;
   /**
    * This computer's own certificate. When present, a second listener serves
    * the same protocol over TLS for paired phones, which pin the certificate
@@ -100,6 +102,10 @@ export interface RemoteServerHandle {
   pair: (scopes: IpcScope[], transport?: RemoteTransport) => string;
   /** When a link or code made here stops working, or nothing once it was used or has run out. */
   pairingOpenUntil: (url: string) => number | undefined;
+  /** The same link for the web app at cpcl.dev, or nothing while it is off or could not reach this address. */
+  hostedLink: (url: string) => string | undefined;
+  /** Turning the web app off ends every session paired from it, at once. */
+  setHostedApp: (allowed: boolean) => void;
   sessions: () => RemoteSession[];
   revoke: (id: string) => void;
   /** Every live connection, paired or by share link, and the thread it is reading. */
@@ -210,6 +216,7 @@ export async function startRemoteServer(
   const shareViewers = new Map<WebSocket, ShareViewerHandle>();
   const viewers = new Map<WebSocket, RemoteViewerRecord>();
   let viewerCount = 0;
+  let hostedApp = options.hostedApp === true;
 
   const host = options.reach === "network" ? "0.0.0.0" : "127.0.0.1";
 
@@ -250,11 +257,37 @@ export async function startRemoteServer(
     return local !== "" && trustedOrigin(request.headers.origin, local, external);
   };
 
+  /*
+   * The web app at cpcl.dev, while it is allowed. The Host check is the same
+   * as for this computer's own page, so a name pointed here is still refused.
+   */
+  const fromHostedApp = (request: IncomingMessage): boolean => {
+    if (!hostedApp || !hostedOrigin(request.headers.origin)) return false;
+    return Boolean(external) && request.headers.host === new URL(external!).host || localOriginOf(request) !== "";
+  };
+  const mayControl = (request: IncomingMessage, hosted: boolean): boolean => hosted
+    ? hostedControl(request.headers.host, external, request.socket.remoteAddress)
+    : secureControl(request.headers.origin, localOriginOf(request) || browserOrigin(), external, request.socket.remoteAddress);
+
   const handleRequest = (transport: RemoteTransport): RequestListener => (request, response) => {
     response.setHeader("referrer-policy", "no-referrer");
     response.setHeader("x-content-type-options", "nosniff");
     response.setHeader("x-frame-options", "DENY");
-    if (!admitted(request, transport)) {
+    // The web app may pair and nothing else here: its files come from the site.
+    const hosted = transport === "browser" && request.url === "/pair" && (request.method === "POST" || request.method === "OPTIONS") && fromHostedApp(request);
+    if (hosted) {
+      response.setHeader("access-control-allow-origin", request.headers.origin!);
+      response.setHeader("vary", "Origin");
+      if (request.method === "OPTIONS") {
+        response.setHeader("access-control-allow-methods", "POST");
+        response.setHeader("access-control-allow-headers", "content-type");
+        // A public page asking for a private address must be told yes twice.
+        if (request.headers["access-control-request-private-network"] === "true") response.setHeader("access-control-allow-private-network", "true");
+        response.writeHead(204).end();
+        return;
+      }
+    }
+    if (!hosted && !admitted(request, transport)) {
       // Someone typed this computer's name, or an address it no longer has. The page never repeats what they asked for.
       if (transport === "browser" && request.method === "GET" && request.headers.origin === undefined && request.headers.accept?.includes("text/html")) {
         response.writeHead(403, { "content-type": "text/html; charset=utf-8" }).end(WRONG_ADDRESS_PAGE);
@@ -271,16 +304,21 @@ export async function startRemoteServer(
               (payload.label !== undefined && typeof payload.label !== "string")) {
             throw new Error("Invalid pairing request");
           }
+          // Turned off while the request was arriving.
+          if (hosted && !fromHostedApp(request)) {
+            sendJson(response, 403, { error: "untrusted-origin" });
+            return;
+          }
           // Each listener redeems only its own grants. On the plain one,
           // control additionally needs loopback or the HTTPS proxy.
           const ownGrants = grants.filter((grant) => (grant.transport ?? "browser") === transport);
-          const eligibleGrants = transport === "phone" ||
-            secureControl(request.headers.origin, localOriginOf(request) || browserOrigin(), external, request.socket.remoteAddress)
+          const eligibleGrants = transport === "phone" || mayControl(request, hosted)
             ? ownGrants : ownGrants.filter((grant) => !grant.scopes.includes("control"));
           const result = exchangeGrant({
             grants: pruneExpired(eligibleGrants),
             token: String(payload.token ?? ""),
             label: String(payload.label ?? "Paired device"),
+            hosted,
           });
           if ("error" in result) {
             sendJson(response, 401, { error: result.error });
@@ -324,7 +362,7 @@ export async function startRemoteServer(
   const attachSockets = (target: Server, transport: RemoteTransport) => {
   // A phone may upload a photo (≤ 3 MB, base64 in one frame); a browser never uploads.
   const wss = new WebSocketServer({ server: target, path: "/rpc", maxPayload: transport === "phone" ? 4 * 1024 * 1024 : 64 * 1024,
-    verifyClient: ({ req }: { req: IncomingMessage }) => admitted(req, transport),
+    verifyClient: ({ req }: { req: IncomingMessage }) => admitted(req, transport) || transport === "browser" && fromHostedApp(req),
   });
   // The HTTP listener owns startup errors. ws also re-emits them; leaving its
   // error event unhandled would crash instead of rejecting startRemoteServer.
@@ -333,6 +371,7 @@ export async function startRemoteServer(
   wss.on("connection", (socket, request) => {
     let inFlight = 0;
     let session: RemoteSession | undefined;
+    const hosted = transport === "browser" && hostedOrigin(request.headers.origin);
     /*
      * The token arrives in the first frame rather than the URL: a query string
      * is written to every log and history the request passes through, and this
@@ -382,7 +421,7 @@ export async function startRemoteServer(
         shared.handle(frame);
         return;
       }
-      if (!session && options.share && typeof frame.share === "string") {
+      if (!session && !hosted && options.share && typeof frame.share === "string") {
         clearTimeout(authTimer);
         const viewer = attachShareViewer({ socket, token: frame.share, access: options.share, subscribe: options.subscribe });
         if (!viewer) return;
@@ -396,10 +435,10 @@ export async function startRemoteServer(
         const candidate = typeof frame.token === "string"
           ? resolveSession(pruneExpired(sessions), frame.token) : undefined;
         // A session is used on the listener it was paired through, and
-        // nowhere else: a phone's control token never crosses plain HTTP.
-        if (!candidate || (candidate.transport ?? "browser") !== transport ||
-            transport === "browser" && candidate.scopes.includes("control") &&
-            !secureControl(request.headers.origin, localOriginOf(request) || browserOrigin(), external, request.socket.remoteAddress)) {
+        // nowhere else: a phone's control token never crosses plain HTTP. The
+        // same holds for the page it was paired from, in both directions.
+        if (!candidate || (candidate.transport ?? "browser") !== transport || Boolean(candidate.hosted) !== hosted ||
+            transport === "browser" && candidate.scopes.includes("control") && !mayControl(request, hosted)) {
           socket.close(4401, "unauthenticated");
           return;
         }
@@ -557,8 +596,26 @@ export async function startRemoteServer(
       // server, so it stays out of logs and out of any proxy in between.
       return `${external ?? browserOrigin()}/#pair=${token}`;
     },
+    hostedLink: (url) => {
+      const token = linkToken(url);
+      // From the site, a browser reaches loopback or HTTPS and refuses plain HTTP to anywhere else.
+      if (!hostedApp || !token || !external && options.reach !== "loopback") return undefined;
+      return `${HOSTED_APP_URL}#pair=${token}&host=${external ?? browserOrigin()}`;
+    },
+    setHostedApp: (allowed) => {
+      if (hostedApp === allowed) return;
+      hostedApp = allowed;
+      if (!allowed) {
+        const ended = new Set(sessions.filter((session) => session.hosted).map((session) => session.id));
+        sessions = sessions.filter((session) => !session.hosted);
+        for (const connection of [...disconnectBySocket.values()]) {
+          if (ended.has(connection.sessionId)) connection.disconnect();
+        }
+      }
+      options.onChange?.();
+    },
     pairingOpenUntil: (url) => {
-      const token = /[#?&](?:pair|token)=([^&]+)/u.exec(url)?.[1];
+      const token = linkToken(url);
       const grant = token ? pruneExpired(grants).find((candidate) => !candidate.consumedAt && tokenMatches(token, candidate.tokenHash)) : undefined;
       return grant?.expiresAt;
     },
@@ -599,6 +656,11 @@ export const REMOTE_PROTOCOL = 3;
 
 /** The longest delay setTimeout accepts (2^31 − 1 ms). */
 const MAX_TIMER_MS = 2_147_483_647;
+
+/** The one-time secret a pairing link or code carries. */
+function linkToken(url: string): string | undefined {
+  return /[#?&](?:pair|token)=([^&]+)/u.exec(url)?.[1];
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);

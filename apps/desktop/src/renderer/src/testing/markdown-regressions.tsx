@@ -141,6 +141,24 @@ export async function runMarkdownRegressions(host: HTMLElement) {
     host.querySelector<HTMLButtonElement>(".md-file-link")!.click();
     assert(openedLines.join() === "src/app.ts:42,src/parse.ts:7", `A file reference dropped its line: ${openedLines.join()}`);
 
+    // A selected task list is copied with its boxes, each on its task's own line, and draws as it did.
+    const selected = async (content: string, ready: string) => {
+      root.render(<div style={{ width: 320 }}><MarkdownBody content={content} /></div>);
+      await until(() => host.querySelector(".body")?.textContent?.includes(ready));
+      const selection = window.getSelection()!;
+      selection.selectAllChildren(host.querySelector(".body")!);
+      const text = selection.toString().split("\n").map((line) => line.trimEnd()).filter(Boolean).join("|");
+      selection.removeAllRanges();
+      return text;
+    };
+    const tight = await selected("Before\n\n- [x] Parsing verified\n- [ ] Ready for `review`\n- [ ] **Bold**\n- Plain", "Ready for");
+    assert(tight === "Before|[x] Parsing verified|[ ] Ready for review|[ ] Bold|Plain", `A tight task list was copied as ${tight}`);
+    const mark = host.querySelector<HTMLElement>('.md-task [aria-hidden="true"]')!;
+    assert(mark.getBoundingClientRect().width === 0, "The copied box takes up room on screen");
+    const loose = await selected("- [x] First\n\n  More\n\n- [ ] Second", "Second");
+    assert(loose === "[x] First|More|[ ] Second", `A spaced task list was copied as ${loose}`);
+    assert(await selected("- One\n- Two\n\n[x] prose", "prose") === "One|Two|[x] prose", "Copying an ordinary list changed");
+
     const typed: string[] = [];
     const commandReply = "```sh\npnpm test\n```\n\n```sh\ncd app\npnpm test\n```\n\n```ts\nconst long = 'a';\n```";
     root.render(<div style={{ width: 320 }}><MarkdownBody content={commandReply} onTypeCommand={(command) => typed.push(command)} /></div>);

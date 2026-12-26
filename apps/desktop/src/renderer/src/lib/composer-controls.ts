@@ -1,10 +1,9 @@
 /**
  * ⇧⌘P, ⇧⌘M and ⇧⌘E open the composer's own permissions, model and effort
  * controls, found by the names they already carry, so a shortcut does exactly
- * what a click would on either runtime route. A control drawn in the composer
- * (the model picker, a Permissions chip or the row under a new conversation)
- * is pressed directly; the rest sit inside the model picker, whose trigger
- * lists them so the answer is known before it opens.
+ * what a click would on either runtime route. The model picker and Permissions
+ * are drawn in the composer and pressed directly; effort sits inside the
+ * picker, whose trigger lists it so the answer is known before it opens.
  */
 export const COMPOSER_CONTROLS = {
   mode: { labels: ["Permissions"], name: "permissions" },
@@ -31,12 +30,9 @@ export function openComposerControl(kind: ComposerControl, root: ParentNode = do
     const reason = press(picker, name);
     if (reason) return reason;
   }
-  /* The picker renders its settings once it opens; reach in after that frame. A popover trigger opens; a column of rows takes focus on its current row. */
+  /* The picker renders its settings once it opens; reach in after that frame, to the current row. */
   requestAnimationFrame(() => requestAnimationFrame(() => {
-    const setting = document.querySelector<HTMLElement>(`.agent-model-picker [data-setting="${label}"]`);
-    if (!(setting instanceof HTMLButtonElement)) { setting?.querySelector<HTMLElement>('[tabindex="0"]')?.focus(); return; }
-    setting.focus();
-    if (setting.getAttribute("aria-disabled") !== "true" && setting.getAttribute("aria-expanded") !== "true") setting.click();
+    document.querySelector<HTMLElement>(`.agent-model-picker [data-setting="${label}"] [tabindex="0"]`)?.focus();
   }));
   return undefined;
 }

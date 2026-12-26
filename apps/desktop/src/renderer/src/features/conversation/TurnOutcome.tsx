@@ -7,6 +7,7 @@ import { SavedTurnDiff } from "./SavedTurnDiff";
 import { formatUserError } from "../../lib/errors";
 import { ChangedFilesCard } from "./ChangedFilesCard";
 import { latestTurn } from "../../lib/review-scope";
+import { useOpened } from "../../lib/opened";
 
 const SETTLED = new Set<Run["status"]>(["completed", "failed", "cancelled", "blocked"]);
 
@@ -15,13 +16,20 @@ const SETTLED = new Set<Run["status"]>(["completed", "failed", "cancelled", "blo
 export function TurnOutcome({ run, cwd, onRestore }: { run: Run; cwd?: string; onRestore?: () => void }) {
   const { api, runs, session } = useWorkspace();
   const [loaded, setLoaded] = useState<{ key: string; files: TouchedFile[]; patch?: string; partial?: boolean; saved?: boolean; filesTruncated?: boolean }>();
-  const [showDiff, setShowDiff] = useState(false);
+  const [showDiff, setShowDiff] = useOpened(`diff:${run.id}`);
   const [selectedPath, setSelectedPath] = useState<string>();
   const diffSection = useRef<HTMLElement>(null);
+  /* Only a press moves the view to the diff, not coming back to a turn where it was left open. */
+  const pressed = useRef(false);
   const [error, setError] = useState<string>();
   const [retry, setRetry] = useState(0);
   const key = `${run.sessionId}:${run.id}:${run.checkpointRef ?? "events"}`;
-  useEffect(() => { setShowDiff(false); setSelectedPath(undefined); }, [key]);
+  const shownKey = useRef(key);
+  useEffect(() => {
+    if (shownKey.current === key) return;
+    shownKey.current = key;
+    setShowDiff(false); setSelectedPath(undefined);
+  }, [key, setShowDiff]);
   useEffect(() => {
     let disposed = false;
     setError(undefined);
@@ -39,7 +47,8 @@ export function TurnOutcome({ run, cwd, onRestore }: { run: Run; cwd?: string; o
   const outcome = loaded?.key === key ? loaded : undefined;
   const readPatch = useCallback((path: string) => api.turnDiff(run.id, { relative: path }), [api, run.id]);
   useEffect(() => {
-    if (showDiff) {
+    if (showDiff && pressed.current) {
+      pressed.current = false;
       diffSection.current?.focus({ preventScroll: true });
       diffSection.current?.scrollIntoView({ block: "nearest" });
     }
@@ -57,14 +66,14 @@ export function TurnOutcome({ run, cwd, onRestore }: { run: Run; cwd?: string; o
         diffOpen={showDiff}
         loadPatch={outcome.saved ? readPatch : undefined}
         filesTruncated={outcome.filesTruncated}
-        onOpenDiff={outcome.saved || outcome.patch ? (path) => { setSelectedPath(path); setShowDiff(true); } : undefined}
+        onOpenDiff={outcome.saved || outcome.patch ? (path) => { pressed.current = true; setSelectedPath(path); setShowDiff(true); } : undefined}
         onRestore={run.checkpointRef ? onRestore : undefined}
       />}
       {showDiff && (outcome?.saved || outcome?.patch) && (
         <section ref={diffSection} tabIndex={-1} className="turn-saved-diff" aria-label="This turn's saved changes">
           <div className="turn-saved-diff-heading">
             <span>{selectedPath ? "This file’s saved changes" : "This turn’s changes"}</span>
-            {selectedPath && <button type="button" className="ghost" onClick={() => setSelectedPath(undefined)}>All changed files</button>}
+            {selectedPath && <button type="button" className="ghost" onClick={() => { pressed.current = true; setSelectedPath(undefined); }}>All changed files</button>}
             <button type="button" className="ghost" onClick={() => setShowDiff(false)}>Hide diff</button>
           </div>
           <SavedTurnDiff runId={run.id} path={selectedPath} initialPatch={outcome?.patch || undefined}

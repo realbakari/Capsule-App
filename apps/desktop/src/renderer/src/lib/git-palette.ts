@@ -3,7 +3,7 @@ import { plural, pushBlocked, syncState } from "./git-plan";
 import { openPullRequest } from "./pull-requests";
 
 /** What a git palette row does; the palette maps each to its handler. */
-export type GitPaletteAction = "commit-menu" | "push" | "pull" | "rebase" | "pull-request" | "branch-menu";
+export type GitPaletteAction = "commit" | "push" | "pull" | "rebase" | "pull-request" | "branch-menu";
 
 export interface GitPaletteRow {
   id: string;
@@ -14,9 +14,8 @@ export interface GitPaletteRow {
   disabledReason?: string;
 }
 
-/** Fired by the palette; the titlebar opens Conversation details with that menu showing. */
-export const OPEN_GIT_MENU_EVENT = "capsule:open-git-menu";
-export type GitMenu = "commit" | "branch";
+/** Fired by the palette; the titlebar opens Conversation details with the branch menu showing. */
+export const OPEN_BRANCH_MENU_EVENT = "capsule:open-branch-menu";
 
 /**
  * The palette's git rows for the open project, each disabled with the reason
@@ -40,7 +39,7 @@ export function gitPaletteRows(git: GitStatus | undefined, context: { hasProject
           : sync?.kind === "detached" ? "Check out a branch before pulling."
             : sync ? `Nothing to pull: this branch has every commit on ${"upstream" in sync ? sync.upstream : "its upstream"}.` : undefined };
   return [
-    { id: "git-commit", label: "Commit…", detail: git?.dirty ? plural(git.changed, "changed file") : undefined, keywords: "git commit stage changes", action: "commit-menu",
+    { id: "git-commit", label: "Commit…", detail: git?.dirty ? plural(git.changed, "changed file") : undefined, keywords: "git commit stage changes", action: "commit",
       disabledReason: commitBlocked ?? (git?.dirty ? undefined : "Nothing to commit. The working tree is clean.") },
     { id: "git-push", label: sync?.kind === "publish" ? "Publish branch" : sync?.kind === "ahead" ? `Push ${plural(sync.ahead, "commit")}` : "Push", keywords: "git push publish upload remote", action: "push",
       disabledReason: commitBlocked ?? (sync ? pushBlocked(sync) : undefined) },

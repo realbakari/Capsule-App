@@ -62,6 +62,7 @@ import { isTurnMode, modeModelFor, planPrompt, type TurnMode } from "@capsule/sh
 import { cliLoginArgv, type AgentSignInMethod, type AgentSignInOptions } from "@capsule/shared";
 import { findCommandCall, prepareCommand, readInvocation, runCommandShell, summarizeCommand, type CommandCall, type CommandShellContext } from "./commands.js";
 import { FollowUpLoopGuard, followUpsFrom, HookRunner, hookSource, PromptBlockedError, promptVerdict, type HookPayload } from "./hooks.js";
+import { AfterTurnCheck } from "./after-turn-check.js";
 import { decideRequest, type PermissionAnswer } from "./request-policy.js";
 import { mcpServerViews, offeredMcpServers, type McpContext } from "./mcp-servers.js";
 import { probeMcpServer } from "./mcp-probe.js";
@@ -637,6 +638,17 @@ export class CapsuleEngine {
     env: (source) => this.pluginManager.environment(source),
   });
   private readonly hookFollowUps = new FollowUpLoopGuard();
+  private readonly afterTurnCheck = new AfterTurnCheck({
+    session: (id) => this.repos.getSession(id),
+    project: (id) => { const project = this.repos.getProject(id); return project && this.withProjectIcon(project); },
+    snapshot: async (run) => { if (run.workingDirectory) await this.checkpointPending.get(run.workingDirectory); },
+    changedFiles: async (run) => (await this.turnDiff(run.id)).files.length > 0,
+    busy: (run) => this.stopped || this.repos.listActiveRuns().some((item) => item.workingDirectory === run.workingDirectory),
+    verify: (runId, actionId) => this.verifyRun(runId, actionId),
+    followUp: (sessionId, content) => { this.followUps.apply(sessionId, { type: "add", prompt: { content, attachments: [] } }); },
+    record: (runId, message, data) => { this.appendEvent(runId, "check.follow-up", message, data); },
+    log: (message) => this.log(message),
+  });
   /* Automations on their schedules, and the status line command: automations.ts and status-line.ts. */
   private readonly automations = new AutomationScheduler({
     entries: () => this.automationEntries(),
@@ -917,6 +929,7 @@ export class CapsuleEngine {
       if (this.stopped || !TERMINAL_RUN_STATUSES.has(run.status) || this.unsavedEnds.has(run.id)) return;
       this.followUps.runEnded(run);
       this.runTurnEndHooks(run);
+      void this.afterTurnCheck.runEnded(run);
       this.automations.runEnded(run.id, run.status, run.error);
     });
     this.continueInterruptedTurns();
@@ -1942,6 +1955,7 @@ export class CapsuleEngine {
           // before this was a choice, and that stays the default.
           ...(action.openPreview === false ? { openPreview: false } : {}),
           ...(action.check ? { check: true } : {}),
+          ...(action.check && action.checkAfterTurn ? { checkAfterTurn: true } : {}),
         }))
         .filter((action) => action.id && action.name && action.command)
         .slice(0, 24);
@@ -3243,6 +3257,7 @@ export class CapsuleEngine {
     });
     // Before anything is recorded: a blocked prompt, perhaps one holding a secret, never enters the thread.
     this.hookFollowUps.sent(session.id, input.content);
+    this.afterTurnCheck.sent(session.id, input.content);
     const hookContext = await this.submitPromptHooks(session, project, input.content);
     /*
      * A Capsule command is expanded here, so every way a message arrives
@@ -3413,7 +3428,7 @@ export class CapsuleEngine {
         isLiveHarnessState(session.harnessState) && session.harnessId === harnessId;
       if (!alreadyLive) {
         this.appendEvent(run.id, "lifecycle", `Starting ${harnessName}`, {
-          step: "harness",
+          step: "harness", starting: true,
           streamKind: "lifecycle",
         });
       }
@@ -3904,7 +3919,8 @@ export class CapsuleEngine {
     if (!contract) throw new Error("Run has no contract");
     if (run.status !== "completed") throw new Error("Only a completed turn can be checked.");
     if (actionId && this.projectPolicy(this.requireProject(run.projectId)).sandbox === "strict") throw new Error("Shell checks are disabled by strict sandbox mode.");
-    const action = actionId ? this.requireProject(run.projectId).actions?.find((item) => item.id === actionId) : undefined;
+    // The repository's own file can declare the check, so its actions count too.
+    const action = actionId ? this.withProjectIcon(this.requireProject(run.projectId)).actions?.find((item) => item.id === actionId) : undefined;
     if (actionId && !action) throw new Error("That saved project action no longer exists.");
     const controller = new AbortController();
     const persist = (verification: VerificationResult) => {

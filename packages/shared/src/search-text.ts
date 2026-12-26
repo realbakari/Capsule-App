@@ -5,9 +5,14 @@
  * the same words find the same conversation everywhere.
  */
 
-/** Text with case and accents folded away. Marks that change a letter in other scripts are kept. */
+/**
+ * Text with case and accents folded away. Marks that change a letter in other
+ * scripts are kept. Curly quotes and apostrophes read as straight ones, since
+ * a phone or a document types the curly kind by itself.
+ */
 export function foldText(text: string): string {
-  return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC").toLowerCase();
+  return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC").toLowerCase()
+    .replace(/[\u2018-\u201b]/g, "'").replace(/[\u201c-\u201f]/g, '"');
 }
 
 const MAX_TERMS = 12;
@@ -15,7 +20,7 @@ const MAX_TERMS = 12;
 /** The folded words and quoted phrases of a query, each once. An unfinished quote is a phrase in the making. */
 export function searchTerms(query: string): string[] {
   const terms: string[] = [];
-  for (const match of query.replace(/[“”„]/g, '"').matchAll(/"([^"]*)"?|([^\s"]+)/g)) {
+  for (const match of query.replace(/[\u201c-\u201f]/g, '"').matchAll(/"([^"]*)"?|([^\s"]+)/g)) {
     const term = foldText(match[1] ?? match[2] ?? "").replace(/\s+/g, " ").trim();
     if (term && !terms.includes(term)) terms.push(term);
   }

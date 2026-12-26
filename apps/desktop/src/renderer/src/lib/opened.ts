@@ -27,12 +27,21 @@ export class OpenedRows {
 
 export const openedRows = new OpenedRows();
 
-/** `useState` for a disclosure that keeps its place while its turn is unmounted. */
+/**
+ * `useState` for a disclosure that keeps its place while its turn is unmounted.
+ * One that goes on to show something else, as the live line does with each
+ * step, starts from what is known about the new one.
+ */
 export function useOpened(key: string | undefined, initial = false): [boolean, Dispatch<SetStateAction<boolean>>] {
-  const [start] = useState(() => (key ? openedRows.get(key) : undefined) ?? initial);
-  const [open, setOpen] = useState(start);
+  const known = () => (key ? openedRows.get(key) : undefined) ?? initial;
+  const [start, setStart] = useState(() => ({ key, open: known() }));
+  const [open, setOpen] = useState(start.open);
+  const moved = start.key !== undefined && start.key !== key;
+  const shown = moved ? known() : open;
+  if (moved) { setStart({ key, open: shown }); setOpen(shown); }
+  else if (start.key !== key) setStart({ key, open: start.open });
   useEffect(() => {
-    if (key && (open !== start || openedRows.get(key) !== undefined)) openedRows.set(key, open);
-  }, [key, open, start]);
-  return [open, setOpen];
+    if (key && start.key === key && (shown !== start.open || openedRows.get(key) !== undefined)) openedRows.set(key, shown);
+  }, [key, shown, start]);
+  return [shown, setOpen];
 }

@@ -58,11 +58,12 @@ import type { CapsuleEngine } from "@capsule/core";
 import { isDirectSessionKey } from "@capsule/acp";
 import { mergePath, readLoginShellEnvironment, SHELL_FIRST } from "@capsule/harness";
 import electronUpdater from "electron-updater";
-import type { BrowserTarget } from "./browser-tools";
+import { watchPageMessages, type BrowserTarget } from "./browser-tools";
 import { appMenuTemplate } from "./app-menu";
 import { externalLinkTarget, isAppDocument } from "./app-navigation";
 import { BrowserAccess } from "./browser-access";
 import { RunNotifications } from "./run-notifications";
+import { folderArgument, installCommand, removeCommand, TerminalAccess } from "./terminal-command";
 import { DesktopNotices } from "./desktop-notices";
 import { observeBrowser } from "./browser-diagnostics";
 import { browserPopups, isWebAddress } from "./browser-popups";
@@ -140,9 +141,10 @@ import {
   parseStartPullRequestInput,
   type AgentLoginTerminal,
   MAX_THEME_FILE_BYTES,
+  LOCAL_SOCKET_NAME,
 } from "@capsule/shared";
 import { readAgentProcesses } from "@capsule/filesystem";
-import { loadOrCreateTlsIdentity, phonePortFile, phoneSessionFile, startRemoteServer, type RemoteServerHandle } from "@capsule/remote";
+import { loadOrCreateTlsIdentity, phonePortFile, phoneSessionFile, startLocalAccess, startRemoteServer, type RemoteServerHandle } from "@capsule/remote";
 import { startPty, TerminalOutputFlow, type PtySession } from "@capsule/terminal";
 import { registerAgentStore } from "./agent-store";
 import { registerAgentSignIn } from "./agent-sign-in";
@@ -263,6 +265,7 @@ async function augmentPath(): Promise<void> {
   ].filter((dir) => existsSync(dir));
 
   const shellEnv = await readLoginShellEnvironment();
+  terminalSearchPath = shellEnv.PATH ?? process.env.PATH ?? "";
   process.env.PATH = mergePath(shellEnv.PATH, process.env.PATH, extras.join(path.delimiter));
   // The rest only fills gaps, bar the few macOS sets for every app: an explicit
   // value in this process was set on purpose and outranks the shell's.
@@ -725,6 +728,7 @@ function createWindow(): BrowserWindow {
 
   window.webContents.on("did-attach-webview", (_event, contents) => {
     observeBrowser(contents);
+    watchPageMessages(contents);
     // Sites never acquire camera, microphone, clipboard-read, geolocation or
     // filesystem privileges through a preview. These rules cover redirects too.
     secureBrowserSession(contents.session, (guest, name) => desktopWindow.send(IPC_EVENTS.state, { command: "browser-download-blocked", webContentsId: guest.id, name }));
@@ -1268,10 +1272,60 @@ async function applyDesktopSettings(settings?: CapsuleSettings): Promise<void> {
   applyNativeTheme(settings?.appearanceTheme);
   applyMenuBar(settings);
   applyKeepAwake(settings);
+  void terminalAccess.follow(settings?.terminalCommand === true);
   // A reach asked for at launch holds for that launch; a settings change,
   // including an edit to the settings file, must not close it.
-  await remoteAccess.follow(remoteReachFromArgs(process.argv, process.env) ?? settings?.remoteAccess ?? "off");
+  // Off ends the web app's sessions now, before anything that takes time.
+  hostedAppAllowed = settings?.remoteHostedApp === true;
+  remoteAccess.handle?.setHostedApp(hostedAppAllowed);
+  await remoteAccess.follow(remoteReachFromArgs(process.argv, process.env) ?? settings?.remoteAccess ?? "off",
+    process.env.CAPSULE_REMOTE_PUBLIC_URL || settings?.remotePublicUrl);
+  // A listener that was starting meanwhile took the value from before.
+  remoteAccess.handle?.setHostedApp(hostedAppAllowed);
 }
+
+/** Whether the web app at cpcl.dev may reach this computer, as last saved. */
+let hostedAppAllowed = false;
+
+/** Where the person's own shell looks for commands, without the folders Capsule adds for itself. */
+let terminalSearchPath = "";
+
+/*
+ * The `capsule` command. It reaches this app through a private socket in its
+ * data folder, and its calls are narrowed the way a paired device's are.
+ */
+const terminalAccess = new TerminalAccess({
+  // A Windows pipe is open to other accounts unless its access list says otherwise, which Node cannot set.
+  supported: process.platform !== "win32",
+  start: () => startLocalAccess({
+    socketPath: path.join(app.getPath("userData"), LOCAL_SOCKET_NAME),
+    version: APP_VERSION,
+    invoke: async (channel, args) => {
+      if (engineStarted) await engineStarted;
+      if (channel === "addFolder") {
+        const folder = folderArgument(args[0]);
+        const projects = await forwardToHandler("listProjects", []) as Array<{ workingDirectory?: string }>;
+        return projects.find((project) => project.workingDirectory === folder.workingDirectory) ?? forwardToHandler("createProject", [folder]);
+      }
+      if (channel === "showInApp") {
+        const sessionId = typeof args[0] === "string" ? args[0] : undefined;
+        if (sessionId) handleDeepLink(`${APP_SCHEME}://thread/${encodeURIComponent(sessionId)}`);
+        else revealWindow();
+        return true;
+      }
+      // The handler checks its input, and a project's own commands still wait for the folder to be trusted.
+      if (channel === "commandsExpand") return forwardToHandler(channel, [args[0]]);
+      return forwardToHandler(channel, remoteControlArgs(channel, args, { transport: "terminal" }));
+    },
+    subscribe: subscribeRemote,
+  }),
+  install: async () => installCommand(
+    { executable: process.execPath, program: path.join(__dirname, "cli.js"), profile: app.getPath("userData") },
+    { home: os.homedir(), searchPath: terminalSearchPath },
+  ),
+  remove: () => removeCommand({ home: os.homedir() }),
+  changed: () => desktopEvents.toWindow(IPC_EVENTS.state, { command: "terminal-command" }),
+});
 
 /*
  * Reading Capsule from another device.
@@ -1282,17 +1336,18 @@ async function applyDesktopSettings(settings?: CapsuleSettings): Promise<void> {
  * a shell.
  */
 const remoteAccess = new RemoteAccessLifecycle<RemoteServerHandle>(
-  (reach) => {
+  (reach, publicUrl) => {
     const start = (port: number | undefined) => startRemoteServer({
       serveDir: path.join(__dirname, "../renderer"), reach,
-      publicUrl: process.env.CAPSULE_REMOTE_PUBLIC_URL,
+      publicUrl,
+      hostedApp: hostedAppAllowed,
+      appVersion: APP_VERSION,
       port,
       // The phone listener needs a certificate; behind an HTTPS proxy the
       // proxy is the secure path and no second listener is opened.
-      ...(process.env.CAPSULE_REMOTE_PUBLIC_URL ? {} : {
+      ...(publicUrl ? {} : {
         tls: loadOrCreateTlsIdentity(path.join(app.getPath("userData"), "remote")),
         hostName: computerName(),
-        appVersion: APP_VERSION,
         phoneSessions: phoneSessionFile(path.join(app.getPath("userData"), "remote")),
         phonePortStore: phonePortFile(path.join(app.getPath("userData"), "remote")),
         advertise: advertisePhoneListener,
@@ -2365,6 +2420,7 @@ function registerIpc(): void {
     }
     return true;
   });
+  handle(IPC_CHANNELS.terminalCommandStatus, () => terminalAccess.status);
   handle(IPC_CHANNELS.remoteStatus, () => {
     const pairingUrl = remoteAccess.pairingUrl;
     // A link used or run out is no longer something to offer.
@@ -2375,12 +2431,14 @@ function registerIpc(): void {
     controlAvailable: remoteAccess.handle?.controlAvailable ?? false,
     phoneAvailable: remoteAccess.handle?.phoneAvailable ?? false,
     ...(remoteAccess.handle ? { url: remoteAccess.handle.url } : {}),
-    ...(pairingExpiresAt ? { pairingUrl, pairingExpiresAt } : {}),
+    ...(pairingUrl && pairingExpiresAt ? { pairingUrl, pairingExpiresAt, hostedPairingUrl: remoteAccess.handle?.hostedLink(pairingUrl) } : {}),
+    ...(process.env.CAPSULE_REMOTE_PUBLIC_URL ? { fixedPublicUrl: process.env.CAPSULE_REMOTE_PUBLIC_URL } : {}),
     ...(remoteAccess.error ? { error: remoteAccess.error } : {}),
     devices: (remoteAccess.handle?.sessions() ?? []).map((session) => ({
       id: session.id,
       label: session.label,
       ...(session.transport ? { transport: session.transport } : {}),
+      ...(session.hosted ? { hosted: true } : {}),
       scopes: session.scopes,
       createdAt: session.createdAt,
       lastSeenAt: session.lastSeenAt,
@@ -3110,7 +3168,7 @@ const shutdown = new Shutdown(async () => {
   stopAllTerminals();
   backgroundBrowsers.closeAll();
   const results = await Promise.allSettled([
-    engine?.stop(), browserMcp?.close(), simulatorMcp?.close(), tasksMcp?.close(), remoteAccess.set("off"), import("./simulator.js").then((m) => m.stopSimulatorBridges()),
+    engine?.stop(), browserMcp?.close(), simulatorMcp?.close(), tasksMcp?.close(), remoteAccess.set("off"), terminalAccess.stop(), import("./simulator.js").then((m) => m.stopSimulatorBridges()),
   ]);
   for (const result of results) {
     if (result.status === "rejected") console.error("Capsule shutdown cleanup failed", result.reason);

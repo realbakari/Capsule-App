@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { parsePermissionRule, type PermissionList, type Provenance } from "@capsule/shared";
+import { broadAllowRule, parsePermissionRule, type PermissionList, type Provenance } from "@capsule/shared";
 import { shortConfigPath } from "../../lib/config-view";
 import { useToasts } from "../../lib/toasts";
 import { formatUserError } from "../../lib/errors";
@@ -22,6 +22,11 @@ const SCOPE_LABELS: Record<Provenance["scope"], string> = {
   default: "Built in",
 };
 
+function broadText(text: string): string | undefined {
+  const parsed = parsePermissionRule(text);
+  return parsed.ok ? broadAllowRule(parsed.rule) : undefined;
+}
+
 /**
  * Settings → Agents → Permission rules. Behind an expansion: it is
  * governance, not something a new conversation needs. Each rule shows its
@@ -43,6 +48,8 @@ export function PermissionRulesCard() {
   const held = (diagnostics?.trust?.pending ?? []).filter((item) => item.kind === "permission-allow");
   const total = permissions ? permissions.allow.length + permissions.ask.length + permissions.deny.length : 0;
   const parsed = text.trim() ? parsePermissionRule(text) : undefined;
+
+  const adding = parsed?.ok && list === "allow" ? broadAllowRule(parsed.rule) : undefined;
 
   function act(work: () => Promise<unknown>) {
     setError(undefined);
@@ -77,6 +84,7 @@ export function PermissionRulesCard() {
                 <ul className="doctor-list">
                   {rules.map((entry, index) => {
                     const own = entry.source.scope === "user" || entry.source.scope === "local";
+                    const broad = name === "allow" ? broadText(entry.value) : undefined;
                     return (
                       <li key={`${entry.value}:${entry.source.path}:${index}`} className="permission-rule">
                         <code>{entry.value}</code>
@@ -94,6 +102,7 @@ export function PermissionRulesCard() {
                             Remove
                           </button>
                         ) : <span className="permission-rule-file">{entry.source.path ? shortConfigPath(entry.source.path, home) : ""}</span>}
+                        {broad ? <p className="permission-rule-broad">{broad}</p> : null}
                       </li>
                     );
                   })}
@@ -124,8 +133,8 @@ export function PermissionRulesCard() {
               </select>
               <button type="submit" className="chip" disabled={busy || !parsed?.ok}>Add</button>
             </div>
-            <p className={parsed && !parsed.ok ? "doctor-error" : "doctor-keys"}>
-              {parsed && !parsed.ok ? parsed.message : "A kind and what it covers: execute(git status), edit(**/.env*), fetch(domain:github.com), mcp(browser:*)."}
+            <p className={parsed && !parsed.ok ? "doctor-error" : adding ? "permission-rule-broad" : "doctor-keys"}>
+              {parsed && !parsed.ok ? parsed.message : adding ?? "A kind and what it covers: execute(git status), edit(**/.env*), fetch(domain:github.com), mcp(browser:*)."}
             </p>
           </form>
         )}

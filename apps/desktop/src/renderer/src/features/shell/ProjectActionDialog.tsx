@@ -43,6 +43,7 @@ export function ProjectActionDialog({
   // action that has never been told otherwise keeps doing that.
   const [openPreview, setOpenPreview] = useState(action.openPreview !== false);
   const [check, setCheck] = useState(Boolean(action.check));
+  const [checkAfterTurn, setCheckAfterTurn] = useState(Boolean(action.checkAfterTurn));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const pending = useRef(false);
@@ -74,7 +75,7 @@ export function ProjectActionDialog({
         ...(previewUrl ? { previewUrl } : {}),
         ...(runOnWorktreeCreate ? { runOnWorktreeCreate: true, ...(waitBeforeFirstTurn ? { waitBeforeFirstTurn: true } : {}) } : {}),
         ...(previewUrl && !openPreview ? { openPreview: false } : {}),
-        ...(check ? { check: true } : {}),
+        ...(check ? { check: true, ...(checkAfterTurn ? { checkAfterTurn: true } : {}) } : {}),
       });
       if (result.saved) onClose();
       else setError(result.error);
@@ -176,12 +177,23 @@ export function ProjectActionDialog({
         <div className="setting">
           <div className="setting-copy">
             <div>Use as the project's check</div>
-            <p>@diagnostics in the composer runs this and attaches what fails.</p>
+            <p>Review and each turn offer to run it, and @diagnostics attaches what fails.</p>
           </div>
           <div className="setting-control">
             <Switch checked={check} onChange={setCheck} label="Use as the project's check" />
           </div>
         </div>
+        {check ? (
+          <div className="setting">
+            <div className="setting-copy">
+              <div>Run it after each turn that changes files</div>
+              <p>If it fails, the agent gets the output and tries again, up to three times. Then it is left to you.</p>
+            </div>
+            <div className="setting-control">
+              <Switch checked={checkAfterTurn} onChange={setCheckAfterTurn} label="Run it after each turn that changes files" />
+            </div>
+          </div>
+        ) : null}
         {previewUrl ? (
           <div className="setting">
             <div className="setting-copy">

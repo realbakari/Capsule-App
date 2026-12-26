@@ -6,7 +6,7 @@ import { FOLDER_WRITE_TIMEOUT, WITHOUT_HOOKS, git, repositoryRoot } from "./git-
 import { captureCheckpoint, deleteCheckpointRef, hasCheckpoint, keepCheckpointSeparately, nestedRepositories, readWorktreeRevision, restoreCheckpoint } from "./checkpoints.js";
 import { remoteCommandFailure } from "./remote-errors.js";
 import { fillSubmodules, isPlainSubmodule, presentSubmodules } from "./submodules.js";
-import { collectLocalFiles, FULL_STATUS, localFiles, readRemovalState, type MoveToTrash } from "./worktree-removal.js";
+import { collectLocalFiles, diskIsFull, FULL_STATUS, localFiles, readRemovalState, trashOneByOne, type MoveToTrash } from "./worktree-removal.js";
 
 export interface WorktreeResult {
   ok: boolean;
@@ -259,6 +259,12 @@ async function isRegistered(repository: string, destination: string): Promise<bo
   return listed.stdout.split("\n").some((line) => line.startsWith("worktree ") && real(line.slice("worktree ".length)) === own);
 }
 
+/** A locked worktree is one Git will not remove. */
+async function isLocked(destination: string): Promise<boolean> {
+  const lock = await git(destination, ["rev-parse", "--git-path", "locked"]);
+  return !lock.ok || fs.existsSync(path.resolve(destination, lock.stdout.trim()));
+}
+
 /** What Git left of a folder it no longer counts as a worktree. It may hold something written since, so it is never deleted. */
 async function clearLeftovers(destination: string, trash: MoveToTrash | undefined): Promise<boolean> {
   if (!fs.existsSync(destination)) return true;
@@ -276,24 +282,35 @@ async function takeAway(repository: string, destination: string, local: readonly
   const force = Boolean(savedAt);
   const submodules = (await presentSubmodules(destination)).length > 0;
   let held: Awaited<ReturnType<typeof collectLocalFiles>>;
+  let alreadyInTrash = false;
   try { held = await collectLocalFiles(destination, local, force ? "Files from a set-aside conversation" : undefined); }
-  catch (error) { return { ok: false, detail: `The worktree was kept at ${destination}. Its local files could not be moved: ${error instanceof Error ? error.message : String(error)}` }; }
+  catch (error) {
+    const kept = `The worktree was kept at ${destination}.`;
+    if (!trash || !diskIsFull(error)) return { ok: false, detail: `${kept} Its local files could not be moved: ${error instanceof Error ? error.message : String(error)}` };
+    // Deleting is how a person makes room, so a full disk must not stop it. These cannot be put back, so ask first what Git would refuse.
+    if (await isLocked(destination)) return { ok: false, detail: `${kept} It is locked in Git.` };
+    const { moved, refused } = await trashOneByOne(destination, local, trash);
+    if (refused !== undefined) return { ok: false, detail: `${kept} The disk is full, and ${refused} could not be moved to the Trash.${moved ? ` ${moved} of its local files ${moved === 1 ? "is" : "are"} there already.` : ""}` };
+    alreadyInTrash = true;
+  }
+  const putBack = async () => { await held?.undo(); return alreadyInTrash ? " Its local files are in the Trash." : ""; };
   // Git never removes a worktree with submodules unless forced; the caller has already checked theirs.
   if (submodules && !force) {
     const dirty = await git(destination, FULL_STATUS);
-    if (!dirty.ok || dirty.stdout) { await held?.undo(); return { ok: false, detail: `The worktree changed while it was being removed, so it was kept at ${destination}.` }; }
+    if (!dirty.ok || dirty.stdout) return { ok: false, detail: `The worktree changed while it was being removed, so it was kept at ${destination}.${await putBack()}` };
   }
   const removed = await git(repository, ["-c", "status.showUntrackedFiles=all", "worktree", "remove", ...(submodules || force ? ["--force"] : []), destination], process.env, FOLDER_WRITE_TIMEOUT);
   let done = `${verb} worktree ${destination}.`;
   if (!removed.ok) {
     const letGo = !(await isRegistered(repository, destination));
     if (!letGo || !(await clearLeftovers(destination, trash))) {
-      await held?.undo();
+      const files = await putBack();
       const why = letGo ? `Git could not empty ${destination}, and only part of the worktree is left there.` : removed.stderr || "Could not remove worktree.";
-      return { ok: false, detail: savedAt ? `${why} A complete copy is saved at ${savedAt}.` : why };
+      return { ok: false, detail: `${why}${savedAt ? ` A complete copy is saved at ${savedAt}.` : ""}${files}` };
     }
     done += " Git could not empty its folder, so what was left is in the Trash.";
   }
+  if (alreadyInTrash) return { ok: true, detail: `${done} Its local files are in the Trash.`, localFiles: { count: local.length } };
   if (!held) return { ok: true, detail: done };
   const trashed = trash ? await trash(held.folder).then(() => true, () => false) : false;
   return { ok: true, detail: `${done} Its local files are ${trashed ? "in the Trash" : `at ${held.folder}`}.`, localFiles: { count: local.length, ...(trashed ? {} : { folder: held.folder }) } };

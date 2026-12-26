@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { formatUserError } from "../../lib/errors";
 import { captureOpener, returnFocus } from "../../lib/focus-return";
+import { enterModal } from "../../lib/modal-focus";
 import { highlightRuns } from "../../lib/palette";
 import { ArrowLeftIcon, ChevronRightIcon, SearchIcon, XIcon } from "./icons";
 
@@ -22,6 +23,9 @@ export interface SearchDialogItem {
   name?: string;
   onSelect: () => unknown;
 }
+
+/** The dialogs with a shortcut of their own, by title. Pressed again, it closes the dialog. */
+const TOGGLES: Partial<Record<string, string>> = { "Search files": "search-files", "Search in files": "search-in-files" };
 
 /** Shared keyboard, focus and result geometry for command and file discovery. */
 export function SearchDialog({ title, placeholder, query, onQueryChange, items, status, error, onRetry, empty, onClose, selectLabel = "Open", className, onBack, summary, tools }: {
@@ -49,6 +53,8 @@ export function SearchDialog({ title, placeholder, query, onQueryChange, items, 
   const input = useRef<HTMLInputElement>(null);
   const alive = useRef(false);
   const selecting = useRef(false);
+  const close = useRef(onClose);
+  close.current = onClose;
   const [selection, setSelection] = useState<{ query: string; id: string }>();
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string>();
@@ -67,6 +73,9 @@ export function SearchDialog({ title, placeholder, query, onQueryChange, items, 
       returnFocus(opener, node);
     };
   }, []);
+
+  /* It handles its own keys, and takes the workspace's while it is open. */
+  useEffect(() => enterModal({ close: () => close.current(), toggle: TOGGLES[title] }), [title]);
 
   useLayoutEffect(() => {
     const selected = activeId ? document.getElementById(activeId) : undefined;
@@ -126,7 +135,11 @@ export function SearchDialog({ title, placeholder, query, onQueryChange, items, 
               setSelection({ query, id: items[next]!.id });
             }
             if (event.key === "Enter" && items[index]) { event.preventDefault(); void select(items[index]!); }
-            if (event.key === "Backspace" && !query && onBack) { event.preventDefault(); onBack(); }
+            if (event.key === "Backspace" && !query && onBack) {
+              event.preventDefault();
+              // Held down to clear the text, it stops there: leaving the page takes another press.
+              if (!event.repeat) onBack();
+            }
           }} />
         {tools}
         <button type="button" className="search-dialog-close" aria-label={`Close ${title.toLowerCase()}`} onClick={onClose}><XIcon size={16} /></button>

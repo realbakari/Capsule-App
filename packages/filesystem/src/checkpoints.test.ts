@@ -104,6 +104,32 @@ describe("captureCheckpoint", () => {
     expect(leftovers).toEqual([]);
   });
 
+  it.each(["with a commit", "before the first commit"])("keeps a staged executable bit where Git ignores the one on disk, %s", async (when) => {
+    const dir = repo(when === "with a commit");
+    git(dir, ["config", "core.filemode", "false"]);
+    fs.writeFileSync(path.join(dir, "new [1].sh"), "echo new\n");
+    fs.writeFileSync(path.join(dir, "plain.txt"), "plain\n");
+    git(dir, ["add", "-A"]);
+    git(dir, ["update-index", "--chmod=+x", "new [1].sh"]);
+    if (when === "with a commit") git(dir, ["update-index", "--chmod=+x", "kept.txt"]);
+    const index = git(dir, ["ls-files", "--stage"]).stdout;
+    // An edit after staging is still what is saved.
+    fs.writeFileSync(path.join(dir, "new [1].sh"), "echo newer\n");
+    const mode = (ref: string, name: string) => git(dir, ["ls-tree", ref, "--", `:(literal)${name}`]).stdout.slice(0, 6);
+    const ref = checkpointRef("modes", 1);
+    expect((await captureCheckpoint(dir, ref)).ok).toBe(true);
+    expect(mode(ref, "new [1].sh")).toBe("100755");
+    expect(mode(ref, "plain.txt")).toBe("100644");
+    expect(git(dir, ["show", `${ref}:new [1].sh`]).stdout).toBe("echo newer\n");
+    if (when === "with a commit") {
+      expect(mode(ref, "kept.txt")).toBe("100755");
+      git(dir, ["commit", "-qam", "scripts"]);
+      git(dir, ["update-index", "--chmod=-x", "kept.txt"]);
+      expect((await captureCheckpoint(dir, checkpointRef("modes", 2))).ok).toBe(true);
+      expect(mode(checkpointRef("modes", 2), "kept.txt")).toBe("100644");
+    } else expect(git(dir, ["ls-files", "--stage"]).stdout).toBe(index);
+  });
+
   it("works before the first commit", async () => {
     const dir = repo(false);
     fs.writeFileSync(path.join(dir, "first.txt"), "1\n");

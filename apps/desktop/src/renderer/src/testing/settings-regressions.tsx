@@ -8,7 +8,7 @@ import { CustomizationNotices } from "../features/customization/CustomizationNot
 import { AgentLaunchSettings } from "../features/harness/AgentLaunchSettings";
 import { AgentStoreControls } from "../features/harness/AgentStoreControls";
 import { resetAgentStore } from "../features/harness/agent-store";
-import { RuntimesView } from "../features/harness/RuntimesView";
+import { InstalledAgents } from "../features/harness/InstalledAgents";
 import { ToastProvider, useToasts } from "../lib/toasts";
 import { McpServersSettings } from "../features/customization/McpServersSettings";
 import { ProviderQuota } from "../features/library/ProviderQuota";
@@ -150,7 +150,7 @@ export async function runSettingsRegressions(host: HTMLElement) {
     assert(JSON.stringify(saved) === '[{"followAgent":true}]', `Follow agent saved ${JSON.stringify(saved)}`);
     await render(<SettingsView key="agents" />, values("agents"), api);
     folded("Plan mode", "Starts in Plan"); folded("Profiles", "None"); folded("Response style", "Concise"); folded("Permission rules", "None");
-    assert(!scope.textContent?.includes("Installed agents") && button(scope, "Open Agents"), "Agents still has its pointer card, or no way to Agents");
+    assert(scope.querySelector('.installed-agents [aria-label="Available agents"]') && !button(scope, "Open Agents"), "the installed agents are not in Settings, or it still points to another page for them");
     await render(<SettingsView key="appearance" />, values("appearance"), api);
     folded("Customize colours", "Light: default"); folded("Customize colours", "Dark: 2 changes");
     assert(scope.querySelectorAll(".appearance-editor").length === 2 && !scope.querySelector('[aria-label="Follow agent in Files"]'), "Appearance lost an editor or kept Follow agent");
@@ -340,11 +340,11 @@ export async function runSettingsRegressions(host: HTMLElement) {
     resetAgentStore();
     const notices: string[] = [];
     const view = { allHarnesses: [ready], harnesses: [ready], harnessSessions: [], harnessStatuses: {}, doctors: {}, connected: false, setNotice: (text: string) => notices.push(text), dedicateHarness: reject("Refused") };
-    await render(<RuntimesView />, { ...view, project: shop, projectId: "shop" }, { agentStoreList: async () => [] });
+    await render(<InstalledAgents />, { ...view, project: shop, projectId: "shop" }, { agentStoreList: async () => [] });
     const use = () => scope.querySelector<HTMLInputElement>('[aria-label^="Use "]')!;
     use().click();
     await until(() => notices.join().includes("Refused"), "Use for this project failed silently");
-    await render(<RuntimesView key="none" />, view, { agentStoreList: async () => [] });
+    await render(<InstalledAgents key="none" />, view, { agentStoreList: async () => [] });
     assert(use().disabled, "Use for this project works with no project");
     await render(<SourceControlTools />, {}, { sourceControlTools: reject("git would not start") });
     await alert(scope, "git would not start");

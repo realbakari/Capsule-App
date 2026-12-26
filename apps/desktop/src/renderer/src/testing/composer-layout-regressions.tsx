@@ -198,9 +198,11 @@ export async function runModelPickerRegressions(host: HTMLElement, base: Record<
     assert(options.includes("model=model-two") && !picker(), "⌘2 did not pick the second model and close");
     assert(document.activeElement === trigger(), "Jump key lost the trigger focus");
 
-    trigger().click(); await settle();
-    const permissions = picker()!.querySelector<HTMLButtonElement>('.agent-model-picker-footer [data-setting="Permissions"]')!;
-    assert(permissions.getAttribute("aria-label") === "Permissions: Auto", "Footer does not name the approval mode");
+    /* One Permissions control, in the row under the composer, once the conversation has started as before it. */
+    const permissionControls = () => Array.from(document.querySelectorAll<HTMLButtonElement>('[data-setting="Permissions"]'));
+    const permissions = permissionControls()[0]!;
+    assert(permissionControls().length === 1 && permissions.closest(".composer-context"), "A started conversation offers Permissions twice, or away from the row under the composer");
+    assert(permissions.getAttribute("aria-label") === "Permissions: Auto", "Permissions does not name the approval mode");
     permissions.click(); await settle();
     const pop = document.querySelector<HTMLElement>(".permissions-pop")!;
     const segments = Array.from(pop.querySelectorAll<HTMLButtonElement>('[aria-label="Approvals"] [role="radio"]'));
@@ -225,10 +227,12 @@ export async function runModelPickerRegressions(host: HTMLElement, base: Record<
     key(segments[1]!, { key: "ArrowRight" }); await settle();
     assert(document.activeElement === segments[2] && shownLabel() === "Full", "Arrow keys do not move along the toggle and preview the mode");
     segments[2]!.click(); await settle();
-    assert(approvals[0] === "approve-all" && !document.querySelector(".permissions-pop") && picker(), "Picking a mode did not save it and close only the popover");
+    assert(approvals[0] === "approve-all" && !document.querySelector(".permissions-pop") && document.activeElement === permissions, "Picking a mode did not save it, close the popover and keep focus");
     permissions.click(); await settle();
     key(document.querySelector(".permissions-pop")!, { key: "Escape" }); await settle();
-    assert(!document.querySelector(".permissions-pop") && picker() && document.activeElement === permissions, "Escape in Permissions closed the picker or lost focus");
+    assert(!document.querySelector(".permissions-pop") && document.activeElement === permissions, "Escape in Permissions lost focus");
+    trigger().click(); await settle();
+    assert(permissionControls().length === 1, "The model picker brings a second Permissions control");
     key(picker()!, { key: "Escape" }); await settle();
     assert(!picker() && document.activeElement === trigger(), "Escape did not close the picker back to its trigger");
 
@@ -256,7 +260,7 @@ export async function runModelPickerRegressions(host: HTMLElement, base: Record<
     assert(find() && picker()!.querySelectorAll("[data-model-choice]").length === 2, "The picker reopened on the agent list");
     key(picker()!, { key: "Escape" }); await settle();
 
-    /* Before the first message the choice is in the row under the composer, and only there. */
+    /* The same place before the first message. */
     render("direct:codex:codex:picker", {}, false); await settle();
     trigger().click(); await settle();
     assert(picker() && !picker()!.querySelector('[data-setting="Permissions"]') && host.querySelector('.composer-context [data-setting="Permissions"]'), "A new conversation offers Permissions twice, or not at all");
@@ -268,7 +272,7 @@ export async function runModelPickerRegressions(host: HTMLElement, base: Record<
     render("agent:codex:acp:picker"); await settle();
     trigger().click(); await settle();
     assert(picker()?.querySelector(".agent-model-reasoning-note")?.textContent === "Effort isn't adjustable on the Gateway route.", "Gateway route hides why there is no effort");
-    assert(picker()?.querySelector('.agent-model-picker-footer [data-setting="Permissions"]'), "Gateway route lost Permissions");
+    assert(host.querySelector('.composer-context [data-setting="Permissions"]'), "Gateway route lost Permissions");
     key(picker()!, { key: "Escape" }); await settle();
 
     let statusReads = 0;
@@ -287,7 +291,8 @@ export async function runModelPickerRegressions(host: HTMLElement, base: Record<
     effort("Low").click();
     assert(writes.length === before && effort("Low").getAttribute("aria-disabled") === "true", "A read-only viewer changed effort");
     assert(Array.from(picker()!.querySelectorAll<HTMLButtonElement>("[data-model-choice]")).every((row) => row.disabled), "A read-only viewer can pick a model");
-    picker()!.querySelector<HTMLButtonElement>('[data-setting="Permissions"]')!.click(); await settle();
+    key(picker()!, { key: "Escape" }); await settle();
+    host.querySelector<HTMLButtonElement>('.composer-context [data-setting="Permissions"]')!.click(); await settle();
     const viewerSegments = Array.from(document.querySelectorAll<HTMLButtonElement>('.permissions-pop [role="radio"]'));
     viewerSegments[0]!.click(); await settle();
     assert(viewerSegments.every((item) => item.getAttribute("aria-disabled") === "true") && approvals.length === 1, "A read-only viewer changed approvals");

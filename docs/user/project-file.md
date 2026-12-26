@@ -1,30 +1,15 @@
 # capsule.json
 
-A project can carry its own configuration in the repository. Put `capsule.json`
-at the root of the project folder and everyone who opens it in Capsule gets the
-same actions, the same icon, and the same default for where new conversations
-run — without adding anything by hand.
+Put `capsule.json` at the root of a project to give everyone who opens it the same actions, prompts, icon and default workspace.
 
 ```json
 {
   "iconPath": "assets/logo.svg",
   "defaultWorkspaceMode": "worktree",
   "actions": [
-    {
-      "name": "Setup",
-      "command": "pnpm install",
-      "runOnWorktreeCreate": true
-    },
-    {
-      "name": "Dev server",
-      "command": "pnpm dev",
-      "previewUrl": "localhost:5173"
-    },
-    {
-      "name": "Check",
-      "command": "pnpm typecheck && pnpm lint",
-      "check": true
-    }
+    { "name": "Setup", "command": "pnpm install", "runOnWorktreeCreate": true },
+    { "name": "Dev server", "command": "pnpm dev", "previewUrl": "localhost:5173" },
+    { "name": "Check", "command": "pnpm typecheck && pnpm lint", "check": true }
   ],
   "prompts": [
     {
@@ -36,39 +21,39 @@ run — without adding anything by hand.
 }
 ```
 
-## What it can set
+Shared actions are commands that someone else wrote, so Capsule runs them only after you [trust the project](settings-files.md#trusting-a-project). Everything else works without trust.
+
+## Fields
 
 | Field | Meaning |
 | --- | --- |
-| `iconPath` | A workspace-relative image used as the project icon. Checked before Capsule's own guesses. |
-| `defaultWorkspaceMode` | `"local"` to run new conversations in the project folder, `"worktree"` to give each one an isolated checkout. |
-| `actions` | Commands available from the top bar, up to 50. |
-| `prompts` | Saved prompts for the composer's `/` menu, up to 50. |
+| `iconPath` | An image inside the project to use as its icon |
+| `defaultWorkspaceMode` | `"local"` to work in the project folder, or `"worktree"` for a separate checkout |
+| `actions` | Commands to run from **Details**, up to 50 |
+| `prompts` | Saved prompts for the `/` menu, up to 50 |
 
-Each action takes:
+### Actions
 
 | Field | Meaning |
 | --- | --- |
-| `name` | What it is called. Required. |
-| `command` | What it runs, from the project root. Required. |
-| `previewUrl` | Opened in Capsule's browser panel when the action runs. |
-| `runOnWorktreeCreate` | Runs once, automatically, when a conversation gets its own worktree. For the install step a fresh checkout needs. |
-| `waitBeforeFirstTurn` | Set to `true`, with `runOnWorktreeCreate`, to hold the first message until this has finished. Off unless you set it. |
-| `openPreview` | Set to `false` to keep the preview from opening by itself. |
-| `check` | Set to `true` to make this the project's check: `@diagnostics` in the composer runs it and attaches the output. |
+| `name` | Required. What it is called. |
+| `command` | Required. What it runs, from the project root. |
+| `previewUrl` | Opens in Capsule's browser when the action runs |
+| `openPreview` | `false` keeps the preview from opening by itself |
+| `runOnWorktreeCreate` | Runs once when a conversation gets its own worktree |
+| `waitBeforeFirstTurn` | With `runOnWorktreeCreate`, holds the first message until the action finishes |
+| `check` | Makes this the project's check, which `@diagnostics` runs |
 
 ### Preparing a worktree
 
-A new worktree has only what Git tracks. An action can reach the rest through two
-variables Capsule sets for it:
+A new worktree has only the files that Git tracks. Use these variables to reach the rest:
 
 | Variable | Folder |
 | --- | --- |
-| `CAPSULE_PROJECT_DIR` | The project folder you added to Capsule. |
-| `CAPSULE_WORKTREE_DIR` | The conversation's own folder. Not set when it works in the project folder. |
+| `CAPSULE_PROJECT_DIR` | The project folder you added to Capsule |
+| `CAPSULE_WORKTREE_DIR` | The conversation's worktree. Not set when it works in the project folder. |
 
-For example, this copies a local settings file and installs before the agent
-starts:
+This copies a local settings file and installs packages before the agent starts:
 
 ```json
 {
@@ -79,53 +64,25 @@ starts:
 }
 ```
 
-While it runs, the conversation says what it is waiting for. If it fails, your
-message is not sent. Capsule asks whether to run it again or go on without it.
+If the action fails, Capsule does not send your message. It asks whether to run the action again or continue without it.
 
-Each prompt takes:
+### Prompts
 
 | Field | Meaning |
 | --- | --- |
-| `name` | What it is called. Typing `/` and the name in the composer finds it. Required. |
-| `prompt` | The text. `{{name}}` is a blank to fill in; `{{name:one|two}}` is a choice. Required. |
-| `description` | A short line shown in the `/` menu. |
+| `name` | Required. Type `/` and the name to find it. |
+| `prompt` | Required. `{{name}}` is a blank to fill in, and `{{name:one\|two}}` is a choice. |
+| `description` | A short line in the `/` menu |
 
-Choosing a prompt with blanks opens a small form for them, then puts the
-filled-in text in the composer for you to read and send.
+A prompt with blanks opens a form. The result goes in the message box for you to read and send.
 
-## Who wins
+## Which value wins
 
-Settings you choose in Capsule outrank the file, and the file outranks the
-app-wide default:
-
-- **Workspace** — the conversation's own choice, then the project's setting,
-  then `capsule.json`, then Settings.
-- **Icon** — a picture you chose for the project, then `iconPath`, then
-  whatever Capsule finds in the folder.
-- **Actions** — the file's actions are listed first, marked `shared`. An action
-  you add on this machine with the same name replaces the shared one, so you
-  can change a command locally without editing the repository.
-- **Prompts** — the file's prompts are listed first, marked **Project**. Your
-  own saved prompts from **Settings › General › Saved prompts** follow, marked
-  **Personal**; one with the same name as a project prompt is hidden.
-
-Shared actions are commands someone else wrote, so they run only after you trust
-the project, whether you press one, `@diagnostics` calls it or a new worktree
-would start it. Everything else in the file works without trust.
-
-A shared action cannot be edited or deleted from the project screen. It comes
-from the file; change it there and everyone gets the change.
+- **Workspace.** The conversation's choice wins, then the project's setting in Capsule, then `capsule.json`, then your settings.
+- **Icon.** A picture you chose wins over `iconPath`.
+- **Actions.** Your own action replaces a shared one of the same name, on this computer only. To change a shared action for everyone, edit the file.
+- **Prompts.** A project prompt hides your own prompt of the same name.
 
 ## When it is wrong
 
-A `capsule.json` that is present but unreadable is reported on the project
-screen, with the parser's complaint, and everything it declares is ignored
-until it is fixed. Capsule does not silently skip it.
-
-The file must be a regular file no larger than 256 KiB. Pipes, devices and links
-that leave the project are rejected. File previews and project-scoped reads
-also refuse links outside the project; they do not expand Capsule's workspace
-access to the rest of the machine.
-
-An entry that is missing a name or a command is skipped on its own — one typo
-does not throw away the rest of the file.
+If the file cannot be read, the project screen shows the error and Capsule ignores the whole file. An action or prompt without a required field is skipped alone. The file must be a regular file of up to 256 KiB, and links that leave the project are refused.

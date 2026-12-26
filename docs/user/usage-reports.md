@@ -1,33 +1,19 @@
 # Optional usage reports
 
-In **Settings → General → Help improve Capsule**, choose **Share usage reports**
-to help the maintainers understand reliability and performance. This is off for
-new and existing installations until you turn it on. Browser clients cannot
-change this preference on your behalf.
+Usage reports help the maintainers understand reliability and performance. They are **off** until you turn on **Share usage reports** in **Settings → General → Help improve Capsule**.
 
-Reports contain a random installation identifier, app version, operating system,
-app starts, daily activity on startup or running work, harness category, runtime
-route, run outcomes and duration. Capsule's aggregate CPU and memory are sampled
-at most once per ten minutes. A missing harness or route is reported as unknown
-or other, not guessed. Other applications' process details are not sent.
+| Reports contain | Reports never contain |
+| --- | --- |
+| A random installation identifier | Prompts, replies, code, titles or paths |
+| App version and operating system | Account names or credentials |
+| App starts and daily activity | Raw error text, transcripts, or token and cost figures |
+| Kind of agent, route, run result and duration | Other apps' processes |
+| Capsule's own CPU and memory use, at most every ten minutes | Clicks or screen recordings |
 
-Reports do not contain prompts, responses, code, titles, paths, account names,
-credentials, raw errors, transcripts, or token/cost estimates. There is no click
-tracking or session recording. Reports go to the maintainers' US analytics
-service over HTTPS; that service sees your network address. Geographic lookup
-and person-profile processing are disabled for these events.
+Reports go over HTTPS to the maintainers' analytics service in the US. That service sees your network address. Location lookup and personal profiles are off for these events.
 
-The setting shows whether collection is on, queued report count, delivery errors
-and the last successful delivery. When the status is unavailable, Capsule
-tries again automatically. If saving your choice fails, use the switch again.
-Capsule discards failed reports. An analytics outage never retries a coding task.
-Unsent reports stay in memory and are lost
-when Capsule closes. No old history is uploaded in bulk.
+Turning the switch off stops collection, discards waiting reports and deletes the identifier. If you turn it on again, you get a new one. Reports that were already received are not deleted automatically. See [Privacy](../../PRIVACY.md).
 
-Turning the switch off stops collection, aborts an in-progress delivery and
-discards queued reports. An already received report cannot be recalled. The
-local identifier is removed; enabling later creates a different one. Reports
-already received are not automatically deleted. See [Privacy](../../PRIVACY.md).
+Unsent reports stay in memory and are lost when Capsule closes. A paired browser cannot change this setting.
 
-Local Usage and Diagnostics pages work without enabling these reports. Their
-figures describe your machine, not a global analytics dashboard.
+The **Usage** and **Diagnostics** pages work without reports and describe only your computer.

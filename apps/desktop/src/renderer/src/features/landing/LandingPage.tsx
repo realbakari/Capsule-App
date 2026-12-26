@@ -1,16 +1,23 @@
 import { useLayoutEffect, useState } from "react";
 import { CheckIcon, CopyIcon } from "../shell/icons";
+import { AgentGlyph } from "../shell/AgentGlyph";
 import { Arrow, SiteShell } from "./SiteShell";
-import { CompareSample } from "./CompareSample";
-import { Workflow } from "./Workflow";
-import { WorkspaceTour } from "./WorkspaceTour";
-import { AgentStrip, UseCases, ReleaseHighlights } from "./HomeSections";
-import { MAC_DOWNLOAD, RELEASE, RELEASE_URL, REPO, WINDOWS_DOWNLOAD } from "./site-content";
+import { SceneSections } from "./SceneSections";
+import { HeroScene } from "./scenes/HeroScene";
+import { AGENTS, MAC_DOWNLOAD, RELEASE, RELEASE_URL, REPO, WINDOWS_DOWNLOAD } from "./site-content";
 import "./landing.css";
 
 const CLONE_COMMAND = "git clone https://github.com/realbakari/Capsule-App.git && cd Capsule-App && pnpm install && pnpm dev";
 
-export function LandingPage({ demo = true }: { demo?: boolean }) {
+function AgentStrip() {
+  return <section className="agent-strip" aria-label="Supported agents">
+    <p>Uses the agents and accounts you already have.</p>
+    <ul>{AGENTS.slice(0, 6).map(({ id, name }) => <li key={id}><AgentGlyph id={id} name={name} size={18} />{name}</li>)}</ul>
+    <a className="site-text-link" href="/docs/providers">All agents<Arrow /></a>
+  </section>;
+}
+
+export function LandingPage() {
   const [copyState, setCopyState] = useState<"ready" | "copied" | "failed">("ready");
   // A download link from another page can arrive before React creates its target.
   useLayoutEffect(() => {
@@ -27,8 +34,7 @@ export function LandingPage({ demo = true }: { demo?: boolean }) {
     <section className="site-hero" aria-labelledby="site-title">
       <h1 id="site-title">One workspace for<br /> you and your agents.</h1>
       <div className="site-hero-detail">
-        <p><strong>Build software from idea to pull request.</strong> Plan with your team, run coding agents on your machine, and review changes from your desk or phone.</p>
-        <a className="site-text-link" href="/updates">What’s new in {RELEASE}<Arrow /></a>
+        <p>Capsule is a desktop app for running coding agents such as Claude Code and Codex. Each task gets its own conversation. You see what the agent does, answer when it asks, and commit the result.</p>
       </div>
       <div className="site-cta">
         <a className="site-btn site-btn-primary" href="#download"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M8 1v10m-4-4 4 4 4-4M2 12v2h12v-2"/></svg>Download Capsule</a>
@@ -36,12 +42,9 @@ export function LandingPage({ demo = true }: { demo?: boolean }) {
       </div>
     </section>
 
-    <WorkspaceTour wide={demo} />
+    <div className="site-shot"><HeroScene /></div>
     <AgentStrip />
-    <CompareSample />
-    <Workflow />
-    <UseCases />
-    <ReleaseHighlights />
+    <SceneSections />
 
     <section id="download" className="site-section site-download" aria-labelledby="download-title">
       <div className="site-section-head"><h2 id="download-title">Download Capsule {RELEASE}</h2><p>Free and open source. Agent usage is billed separately. <a href={RELEASE_URL}>Release notes and checksums</a></p></div>

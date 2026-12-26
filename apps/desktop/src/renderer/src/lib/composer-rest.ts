@@ -32,6 +32,15 @@ export function shouldFollowLatest(input: {
   return input.scrollDelta > 1 && input.distanceFromBottom < JOIN_LATEST_PX;
 }
 
+/** Lines the field draws, counting the ones a long line wraps onto. */
+export function visualLines(field: HTMLTextAreaElement): number {
+  const style = getComputedStyle(field);
+  // At its least height the field has room left under one line.
+  if (field.scrollHeight <= Number.parseFloat(style.minHeight) + 1) return 1;
+  const line = Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) * 1.5;
+  return Math.round((field.scrollHeight - Number.parseFloat(style.paddingTop) - Number.parseFloat(style.paddingBottom)) / line);
+}
+
 /** What the empty field asks for: the work, what follows it, or what a message would do to the turn that is running. */
 export function composerPlaceholder(input: { running: boolean; asked?: boolean; steer?: boolean; started?: boolean }): string {
   if (input.asked) return "Answer the question, or say what to do instead";

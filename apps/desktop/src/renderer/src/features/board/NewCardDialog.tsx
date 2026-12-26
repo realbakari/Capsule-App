@@ -95,7 +95,7 @@ export function NewCardDialog({ projectId: initialProject, cards, onClose: close
         </label>
         <label>
           <span>Prompt</span>
-          <textarea rows={5} value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="What should the agent do?"
+          <textarea className="field" rows={5} value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="What should the agent do?"
             onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void submit(dependsOn.length === 0); } }} />
         </label>
         <div className="board-dialog-row">

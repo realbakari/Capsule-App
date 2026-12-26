@@ -9,7 +9,7 @@ import { usePanelResize } from "../lib/panel-resize";
 import { SIDEBAR_FOLDED_KEY, SIDEBAR_GROUPING_KEY, SIDEBAR_SHOW_MORE_KEY } from "../lib/sidebar";
 import type { ProviderUsageSnapshot } from "@capsule/shared";
 import { ProviderQuota } from "../features/library/ProviderQuota";
-import { RuntimesView } from "../features/harness/RuntimesView";
+import { InstalledAgents } from "../features/harness/InstalledAgents";
 import { PRESET_HARNESSES } from "@capsule/shared";
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
@@ -242,7 +242,7 @@ export async function runPanelRegressions(host: HTMLElement, base: Record<string
       harnesses: [localHarness], allHarnesses: [localHarness], harnessSessions: [], harnessStatuses: {}, doctors: {}, busy: false,
     };
     window.testWorkspace = runtimeBase;
-    root.render(<RuntimesView />); await settle();
+    root.render(<InstalledAgents />); await settle();
     assert(!document.querySelector('.gateway-recovery'), "Local agent setup demanded an optional Gateway connection");
     const start = Array.from(document.querySelectorAll('button')).find((button) => button.textContent === "Start a session");
     assert(start && !start.disabled, "Ready local agent was blocked by a disconnected Gateway");
@@ -250,14 +250,14 @@ export async function runPanelRegressions(host: HTMLElement, base: Record<string
     assert(document.querySelector(".harness-advanced > summary")?.textContent === "Advanced", "Protocol detail is not behind Advanced");
     assert(document.querySelector('input[aria-label="Claude Code binary path"]') && document.querySelector('[aria-label="Show Claude Code"]'), "Agent detail lacks its launch options or its on/off switch");
     window.testWorkspace = { ...runtimeBase, harnesses: [], allHarnesses: [] };
-    root.render(<RuntimesView />); await settle();
+    root.render(<InstalledAgents />); await settle();
     assert(document.querySelector(".harness-empty")?.textContent === "No agents found on this computer yet.", "Direct mode's empty Agents list blamed the Gateway");
     window.testWorkspace = { ...runtimeBase, harnesses: [], allHarnesses: [{ ...localHarness }], settings: { runtimeMode: "direct", agentOverrides: { claude: { enabled: false } } } };
-    root.render(<RuntimesView />); await settle();
+    root.render(<InstalledAgents />); await settle();
     assert(document.querySelector(".harness-catalog-row small")?.textContent === "Turned off", "A turned-off agent left Agents or did not say it is off");
     const gatewayHarness = { ...localHarness, runtimeRoute: "gateway" };
     window.testWorkspace = { ...runtimeBase, harnesses: [gatewayHarness], allHarnesses: [gatewayHarness] };
-    root.render(<RuntimesView />); await settle();
+    root.render(<InstalledAgents />); await settle();
     assert(document.querySelector('.gateway-recovery'), "Gateway agent lost its connection recovery control");
 
     window.testWorkspace = { ...base, project: undefined, projectId: undefined, session: undefined,

@@ -72,7 +72,7 @@ struct NewThreadView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     place
-                    Text("Supervised permissions. Change them on your computer.")
+                    Text("The agent asks before it acts. Change that on your computer.")
                         .font(.footnote)
                         .foregroundStyle(Color.textMuted)
                         .padding(.horizontal, 16)

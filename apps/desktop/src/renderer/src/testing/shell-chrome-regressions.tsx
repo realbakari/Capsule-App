@@ -141,7 +141,7 @@ function bar(values: Values = {}, api: Values = {}) {
   return workspace({
     view: "chat", project: { id: "p", name: "Alpha", workingDirectory: "/tmp/alpha" }, projectId: "p", session: { id: "open", projectId: "p", title: "Open" },
     files: [], git: { isRepo: true, available: true, branch: "main", branches: ["main"], dirty: true, added: 3, removed: 2, files: [] }, keyBindings: [],
-    inspectorOpen: false, inspectorTab: "launcher", openInspector: () => {}, setInspectorOpen: () => {}, setTerminalOpen: () => {}, openTerminal: async () => {}, ...values,
+    inspectorOpen: false, inspectorTab: "launcher", openInspector: () => {}, setInspectorOpen: () => {}, setTerminalOpen: () => {}, openTerminal: async () => {}, gitFetch: async () => {}, gitPull: async () => true, runProjectAction: () => {}, ...values,
   }, { platform: "darwin", redoPoint: async () => null, listProjectActionRuns: async () => [], listOpenInApps: async () => ({ apps: [], discovery: "system" }), ...api });
 }
 
@@ -170,8 +170,8 @@ async function panelBar(root: Root) {
       const details = await until(() => query(".session-details"), "details");
       await settle();
       assert(!button(details, "Review"), "a Review button repeats the bar's");
-      const counts = details.querySelector<HTMLButtonElement>(".session-details-changes button");
-      assert(counts?.getAttribute("aria-label") === "Review changes, 3 added and 2 removed lines", "the counts do not open Review by name");
+      const counts = details.querySelector<HTMLButtonElement>(".session-details-changes-row button");
+      assert(/Changes/.test(counts?.textContent ?? "") && /3/.test(counts?.textContent ?? "") && /2/.test(counts?.textContent ?? ""), `the Changes row does not say what changed: ${counts?.textContent}`);
       assert(!details.textContent?.includes("Background tasks") && !details.textContent?.includes("Nothing running"), "an empty section says nothing is running");
       assert(!details.querySelector('.session-details-row-actions [aria-label="Open in Terminal"]'), "two terminal icons sit close together");
       counts!.click(); await settle();

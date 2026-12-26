@@ -18,7 +18,6 @@ import { ArrowLeftIcon, ArrowRightIcon } from "./icons";
 const VIEW_TITLE: Record<string, string> = {
   channels: "Channels",
   project: "Project",
-  runtimes: "Agents",
   skills: "Skills",
   usage: "Usage",
   settings: "Settings",

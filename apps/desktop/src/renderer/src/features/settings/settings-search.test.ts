@@ -131,6 +131,7 @@ describe("the catalog against the panels", () => {
     "../open-in/OpenInSettings.tsx",
     "CommandsCard.tsx",
     "RuntimeModeRow.tsx",
+    "../harness/InstalledAgents.tsx",
     "../customization/ProfilesCard.tsx",
     "../customization/PermissionRulesCard.tsx",
     "../customization/McpServersSettings.tsx",

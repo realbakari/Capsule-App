@@ -24,6 +24,9 @@ function isWordStart(text: string, index: number): boolean {
   return previous === previous.toLowerCase() && current !== current.toLowerCase();
 }
 
+/** A curly apostrophe read as the straight one a keyboard types. Same length, so positions still fit the text. */
+const straight = (text: string) => text.replace(/[\u2018-\u201b]/g, "'");
+
 /**
  * Scores `text` against `query`, or returns undefined when it is not a
  * subsequence. Matches at word starts and runs of consecutive characters score
@@ -35,9 +38,9 @@ function isWordStart(text: string, index: number): boolean {
  * ignored, so "new conv" still matches.
  */
 export function fuzzyScore(query: string, text: string): FuzzyMatch | undefined {
-  const needle = query.toLowerCase().replace(/\s+/g, "");
+  const needle = straight(query.toLowerCase()).replace(/\s+/g, "");
   if (!needle) return { score: 0, positions: [] };
-  const haystack = text.toLowerCase();
+  const haystack = straight(text.toLowerCase());
   const m = needle.length;
   const n = haystack.length;
   if (m > n) return undefined;

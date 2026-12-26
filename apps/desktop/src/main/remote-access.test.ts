@@ -112,3 +112,30 @@ it("forgets only once the listener has stopped, and says when it could not", asy
   expect(forget).toHaveBeenCalledTimes(2);
   expect(lifecycle.error).toBeUndefined();
 });
+
+it("restarts for a new HTTPS address, and for nothing else in the settings", async () => {
+  const stop = vi.fn(async () => {});
+  const start = vi.fn(async () => ({ stop }));
+  const lifecycle = new RemoteAccessLifecycle(start, vi.fn());
+  await lifecycle.follow("loopback");
+  await lifecycle.follow("loopback");
+  expect(start.mock.calls).toEqual([["loopback", undefined]]);
+  await lifecycle.follow("loopback", "https://capsule.example");
+  await lifecycle.follow("loopback", "https://capsule.example");
+  expect(stop).toHaveBeenCalledOnce();
+  expect(start.mock.calls.slice(1)).toEqual([["loopback", "https://capsule.example"]]);
+  await lifecycle.follow("loopback");
+  expect(start).toHaveBeenCalledTimes(3);
+  // The command line asks again for what is already running.
+  await lifecycle.set("loopback");
+  expect(start).toHaveBeenCalledTimes(3);
+  expect(lifecycle.reach).toBe("loopback");
+});
+
+it("does not forget paired phones when only the address changes", async () => {
+  const forget = vi.fn();
+  const lifecycle = new RemoteAccessLifecycle(async () => ({ stop: async () => {} }), vi.fn(), forget);
+  await lifecycle.follow("loopback");
+  await lifecycle.follow("loopback", "https://capsule.example");
+  expect(forget).not.toHaveBeenCalled();
+});

@@ -7,6 +7,7 @@ import {
   parseKeybindingsFile,
   resolveKeymap,
   type ConfigProblem,
+  type EffectiveBinding,
   type KeybindingEdit,
   type KeybindingEntry,
 } from "@capsule/shared";
@@ -54,6 +55,10 @@ function set(text: string, path: Array<string | number>, value: unknown, insert 
   return applyEdits(text, modify(text, path, value, { formattingOptions: FORMAT, ...(insert ? { isArrayInsertion: true } : {}) }));
 }
 
+function effective(text: string): EffectiveBinding[] {
+  return resolveKeymap(defaultBindings(), parseKeybindingsFile(parse(text, [], { allowTrailingComma: true })).entries);
+}
+
 /** Remove every binding in `context` that `drop` matches. */
 function removeWhere(text: string, context: string, drop: (key: string | undefined, action: unknown) => boolean): string {
   let next = text;
@@ -90,8 +95,13 @@ export function editKeybindingsText(text: string, edit: KeybindingEdit): string 
     const cleared = removeWhere(start, edit.context, (key, action) => key === sequence || action === edit.action);
     return setBinding(cleared, edit.context, sequence, edit.action);
   }
-  const cleared = removeWhere(start, edit.context, (key) => key === sequence);
-  const { entries } = parseKeybindingsFile(parse(cleared, [], { allowTrailingComma: true }));
-  const stillHeld = resolveKeymap(defaultBindings(), entries).some((binding) => binding.context === edit.context && formatChordSequence(binding.sequence) === sequence);
-  return stillHeld ? setBinding(cleared, edit.context, sequence, null) : cleared;
+  const here = (binding: EffectiveBinding) => binding.context === edit.context && formatChordSequence(binding.sequence) === sequence;
+  const same = (one: EffectiveBinding, other: EffectiveBinding) => one.action === other.action && one.context === other.context && formatChordSequence(one.sequence) === formatChordSequence(other.sequence);
+  const before = effective(start);
+  const held = before.filter(here).map((binding) => binding.action);
+  let next = removeWhere(start, edit.context, (key) => key === sequence);
+  // The line just removed also kept the action's default away. Unbinding asked for no keys, so that default is turned off too.
+  const off = effective(next).filter((binding) => here(binding) || (binding.source === "default" && held.includes(binding.action) && !before.some((item) => same(item, binding))));
+  for (const binding of off) next = setBinding(next, binding.context, formatChordSequence(binding.sequence), null);
+  return next;
 }

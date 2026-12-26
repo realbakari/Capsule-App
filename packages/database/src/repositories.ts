@@ -18,10 +18,11 @@ import type {
   Skill,
   Workspace,
 } from "@capsule/shared";
-import { findTerm, foldText, isHarnessId, isTurnMode, readPendingStart, TextBudget, REPLY_BYTE_LIMIT } from "@capsule/shared";
+import { findTerm, isHarnessId, isTurnMode, readPendingStart, TextBudget, REPLY_BYTE_LIMIT } from "@capsule/shared";
 
 const runTurnMode = (value: unknown) => isTurnMode(value) ? value : undefined;
 import type { CapsuleDatabase } from "./database.js";
+import { indexQuery } from "./message-search.js";
 import { copyTranscript, parkRows, splitTranscript, unparkRows, type CopyTranscriptOptions, type TranscriptRows, type TranscriptSplit } from "./transcript-rows.js";
 
 /** A restore as stored: what Redo needs to put the thread back. */
@@ -154,8 +155,6 @@ const SESSION_COLUMNS = `id, workspace_id AS workspaceId, project_id AS projectI
 const SESSION_ORDER = "ORDER BY pinned DESC, COALESCE(pin_order, 2147483647) ASC, updated_at DESC";
 
 export class CapsuleRepositories {
-  private foldRegistered = false;
-
   constructor(private readonly db: CapsuleDatabase) {}
 
   getSetting(key: string): string | undefined {
@@ -642,10 +641,6 @@ export class CapsuleRepositories {
   } = {}): SearchResults["messages"] {
     if (!terms.length) return [];
     const { phrase, projectIds = [], excludeSession, perSession = 3, limit = 30 } = options;
-    if (!this.foldRegistered) {
-      this.db.sqlite.function("capsule_fold", { deterministic: true }, (text) => foldText(String(text ?? "")));
-      this.foldRegistered = true;
-    }
     /*
      * SQLite's lower() folds ASCII only, which is all most messages and words
      * are. The slower fold runs for a word or a message with anything else in it.
@@ -654,28 +649,40 @@ export class CapsuleRepositories {
       ? "(instr(lower(m.content), ?) > 0 OR (length(CAST(m.content AS BLOB)) <> length(m.content) AND instr(capsule_fold(m.content), ?) > 0))"
       : "instr(capsule_fold(m.content), ?) > 0");
     const values = terms.flatMap((term) => /^[\x20-\x7e]+$/.test(term) ? [term, term] : [term]);
-    // Ids first, so sorting and counting never carry the text of every match.
-    const ranked = this.db.sqlite
-      .prepare(
-        `SELECT id, sessionId FROM (
-           SELECT m.id AS id, m.session_id AS sessionId, m.created_at AS createdAt,
-                  ROW_NUMBER() OVER (PARTITION BY m.session_id ORDER BY m.created_at DESC, m.id DESC) AS place
-           FROM messages m
-           JOIN sessions s ON s.id = m.session_id
-           WHERE s.state <> 'archived'
-             ${projectIds.length ? `AND s.project_id IN (${projectIds.map(() => "?").join(", ")})` : ""}
-             AND ${matching.join(" AND ")}
-         ) WHERE place <= ? ORDER BY createdAt DESC, id DESC`,
-      )
-      .all(...projectIds, ...values, perSession) as Array<{ id: string; sessionId: string }>;
+    const narrowed = this.db.searchBacklog.finished ? indexQuery(terms) : undefined;
+    /*
+     * Newest first from an index, so the walk stops at the last hit. Narrowed,
+     * a message is read only when its conversation still has room for a hit.
+     * The + keeps SQLite from starting at the narrowed rows, which would read
+     * each one to sort them. A term too short for the index reads as it goes.
+     */
+    const holds = this.db.sqlite.prepare(`SELECT 1 FROM messages m WHERE m.rowid = ? AND ${matching.join(" AND ")}`).pluck();
+    const newest = this.db.sqlite.prepare(
+      `SELECT m.rowid AS number, m.id AS id, m.session_id AS sessionId
+       FROM messages m INDEXED BY idx_messages_newest
+       CROSS JOIN sessions s ON s.id = m.session_id
+       WHERE s.state <> 'archived'
+         ${projectIds.length ? `AND s.project_id IN (${projectIds.map(() => "?").join(", ")})` : ""}
+         AND ${narrowed ? "+m.rowid IN (SELECT rowid FROM message_search WHERE message_search MATCH ?)" : matching.join(" AND ")}
+       ORDER BY m.created_at DESC, m.id DESC`,
+    ).iterate(...projectIds, ...(narrowed ? [narrowed] : values)) as IterableIterator<{ number: number; id: string; sessionId: string }>;
+    const room = new Map<string, number>();
+    const ranked: string[] = [];
+    if (limit > 0) for (const row of newest) {
+      const left = room.get(row.sessionId) ?? (excludeSession?.(row.sessionId) ? 0 : perSession);
+      room.set(row.sessionId, left);
+      if (left <= 0 || (narrowed && !holds.get(row.number, ...values))) continue;
+      room.set(row.sessionId, left - 1);
+      if (ranked.push(row.id) >= limit) break;
+    }
     const read = this.db.sqlite.prepare(
       `SELECT m.id AS id, m.session_id AS sessionId, m.role AS role, m.content AS content,
               s.project_id AS projectId, s.title AS sessionTitle
        FROM messages m JOIN sessions s ON s.id = m.session_id WHERE m.id = ?`,
     );
     const preferred = [...(phrase ? [phrase] : []), ...[...terms].sort((a, b) => b.length - a.length)];
-    return ranked.filter((row) => !excludeSession?.(row.sessionId)).slice(0, limit).map((row) => {
-      const { content, ...hit } = read.get(row.id) as Omit<SearchResults["messages"][number], "excerpt"> & { content: string };
+    return ranked.map((id) => {
+      const { content, ...hit } = read.get(id) as Omit<SearchResults["messages"][number], "excerpt"> & { content: string };
       let found: { start: number; end: number } | undefined;
       for (const term of preferred) if ((found = findTerm(content, term))) break;
       const near = Math.max(0, (found?.start ?? 0) - 24);

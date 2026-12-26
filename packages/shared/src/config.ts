@@ -205,7 +205,7 @@ export interface ThemeState {
 export type KeybindingEdit =
   /** Give an action this sequence in this context, replacing its other keys there. */
   | { op: "bind"; action: string; context: KeymapContext; sequence: string }
-  /** Make this sequence do nothing in this context, whatever held it. */
+  /** Make this sequence do nothing in this context. What held it is left with no keys, not its default. */
   | { op: "unbind"; context: KeymapContext; sequence: string }
   /** Drop every line of the file about this action in this context, so its default returns. */
   | { op: "reset"; action: string; context: KeymapContext };

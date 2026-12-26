@@ -7,6 +7,7 @@ import {
 } from "./appearance.js";
 import { normalizeAgentOverrides, type AgentOverrides } from "./agent-overrides.js";
 import type { HarnessPermissionProfile } from "./harness.js";
+import { httpsAddress } from "./web-app.js";
 import { normalizeFavoriteModels, normalizeModeModels, type ModeModels } from "./plan-mode.js";
 import { normalizePromptTemplates, type PromptTemplate } from "./prompt-templates.js";
 import type {
@@ -121,6 +122,9 @@ export const DEFAULT_CAPSULE_SETTINGS: CapsuleSettings = {
   // Reading Capsule from another device is off until someone says otherwise,
   // and reaching it from the network is a second, separate choice.
   remoteAccess: "off",
+  // The page would then come from the website instead of this computer.
+  remoteHostedApp: false,
+  terminalCommand: false,
   analyticsEnabled: false,
   appearanceTheme: "system",
   appearanceLight: DEFAULT_LIGHT_PALETTE,
@@ -299,6 +303,12 @@ export interface CapsuleSettings {
   /** Root folder for Inbox / tasks started without opening a project. */
   projectlessFolder?: string;
   remoteAccess: RemoteAccess;
+  /** Whether the web app at cpcl.dev may reach this computer. */
+  remoteHostedApp: boolean;
+  /** The `capsule` command may open this workspace from a terminal on this computer. */
+  terminalCommand: boolean;
+  /** The origin of an HTTPS proxy on this computer. */
+  remotePublicUrl?: string;
   analyticsEnabled: boolean;
   appearanceTheme: AppearanceTheme;
   appearanceLight: AppearancePalette;
@@ -588,6 +598,9 @@ export function normalizeCapsuleSettings(input: Partial<CapsuleSettings> = {}): 
     defaultAgentId: defaultAgentId || undefined,
     projectlessFolder: input.projectlessFolder?.trim() || undefined,
     remoteAccess: pick(input.remoteAccess, REMOTE_ACCESS, DEFAULT_CAPSULE_SETTINGS.remoteAccess),
+    remoteHostedApp: input.remoteHostedApp === true,
+    terminalCommand: input.terminalCommand === true,
+    remotePublicUrl: httpsAddress(input.remotePublicUrl),
     analyticsEnabled: input.analyticsEnabled === true,
     appearanceTheme: pick(input.appearanceTheme, THEMES, DEFAULT_CAPSULE_SETTINGS.appearanceTheme),
     appearanceLight: normalizeAppearancePalette(input.appearanceLight, DEFAULT_LIGHT_PALETTE),

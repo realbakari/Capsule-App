@@ -32,7 +32,9 @@ export function PullRequestList({ items, loading, error, onRefresh, onSelect, on
   const shown = useMemo(() => visiblePullRequests(items ?? [], long ? query : "", long ? sort : "updated"), [items, long, query, sort]);
   // No remote is a state of the folder, not a failure to retry.
   const noRemote = Boolean(error && /no GitHub remote/.test(error));
-  const failed = Boolean(error) && !noRemote;
+  // Neither is a GitHub account nobody has signed in to: most local work never needs one.
+  const signedOut = Boolean(error && /not signed in to GitHub/.test(error));
+  const failed = Boolean(error) && !noRemote && !signedOut;
   const refresh = <button className="chip" type="button" disabled={loading} onClick={onRefresh}>
     <RefreshIcon size={13} /> {loading ? "Refreshing…" : failed ? "Retry" : "Refresh"}
   </button>;
@@ -46,8 +48,8 @@ export function PullRequestList({ items, loading, error, onRefresh, onSelect, on
       <details className="panel-pr-fold" open={open} onToggle={(event) => { keptOpen = event.currentTarget.open; setOpen(keptOpen); }}>
       <summary className="panel-pr-list-head">
         <ChevronRightIcon size={13} />
-        <h4>Open pull requests{items && !noRemote ? ` (${items.length})` : ""}</h4>
-        {noRemote || (loading && !items) ? <span className="faint">{noRemote ? "No GitHub remote" : "Loading…"}</span> : null}
+        <h4>Open pull requests{items && !noRemote && !signedOut ? ` (${items.length})` : ""}</h4>
+        {noRemote || signedOut || (loading && !items) ? <span className="faint">{noRemote ? "No GitHub remote" : signedOut ? "Not signed in" : "Loading…"}</span> : null}
       </summary>
       <div className="pr-list-filters">
         {long ? <>
@@ -62,7 +64,7 @@ export function PullRequestList({ items, loading, error, onRefresh, onSelect, on
         </> : null}
         {failed ? null : refresh}
       </div>
-      {noRemote ? <p className="faint">{error}</p> : null}
+      {noRemote || signedOut ? <p className="faint">{error}</p> : null}
       {!loading && items?.length === 0 && !error ? <p className="faint">No open pull requests were found for this repository.</p> : null}
       {items && items.length > 0 && shown.length === 0 ? <p className="faint">No loaded pull requests match this filter.</p> : null}
       {shown.map((item) => (
