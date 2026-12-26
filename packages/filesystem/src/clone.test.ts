@@ -54,6 +54,15 @@ describe("cloning", () => {
     expect(readCloneProgress("remote: Compressing objects: 100% (9/9), done.\n")).toBeUndefined();
   });
 
+  it("asks for the language it reads progress in, and leaves the rest of the person's locale", async () => {
+    Object.assign(process.env, { LC_ALL: "de_DE.UTF-8", LANGUAGE: "de" });
+    const parent = folder(), seen: CloneProgress[] = [];
+    fakeGit(`[ "\${LC_ALL:-$LC_MESSAGES}$LANGUAGE" = C ] && step="Receiving objects" || step="Empfange Objekte"; echo "$step:  10% (1/10)" >&2; mkdir "$5"; echo "$LC_CTYPE" > "$5/ctype"`);
+    expect(await cloneRepository(parent, "https://example.test/octo/app.git", undefined, { onProgress: (progress) => seen.push(progress) })).toMatchObject({ ok: true });
+    expect(seen).toEqual([{ step: "downloading", percent: 10 }]);
+    expect(readFileSync(path.join(parent, "app/ctype"), "utf8")).toBe("de_DE.UTF-8\n");
+  });
+
   it("stops Git and everything it started when cancelled", async () => {
     const parent = folder(), stop = new AbortController();
     fakeGit(`mkdir "$5"; trap 'rm -rf "$5"; exit 1' TERM; sleep 30 & sleep 0.2; echo "Receiving objects:  10% (1/10)" >&2; wait`);

@@ -317,6 +317,8 @@ export async function mergePullRequestStack(
   return { ok: false, detail: `GitHub reported an unexpected merge status (${status.status}).` };
 }
 
+const updatedLayers = (count: number) => `after updating ${count} ${count === 1 ? "layer" : "layers"}`;
+
 export async function rebasePullRequestStack(
   cwd: string,
   action: GitPullRequestStackAction,
@@ -348,21 +350,18 @@ export async function rebasePullRequestStack(
   if (!access.ok || !viewerCanRebase(access.stdout, open)) {
     return { ok: false, detail: "You cannot update every branch in this stack. Check write access, then retry." };
   }
-  let completed = 0;
+  let updates = 0;
   for (const layer of open) {
     const prepared = await readLayerForRebase(cwd, repo, layer, run);
     if (!prepared.ok) {
       return {
         ok: false,
-        detail: completed > 0
-          ? `Stack rebase stopped at PR #${layer.number} after ${completed} layers. Earlier updates remain on GitHub.`
+        detail: updates > 0
+          ? `Stack rebase stopped at PR #${layer.number} ${updatedLayers(updates)}. Earlier updates remain on GitHub.`
           : prepared.detail,
       };
     }
-    if (prepared.behindBy === 0) {
-      completed += 1;
-      continue;
-    }
+    if (prepared.behindBy === 0) continue;
     const updated = await run(
       "gh",
       [
@@ -383,10 +382,12 @@ export async function rebasePullRequestStack(
     if (!updated.ok) {
       return {
         ok: false,
-        detail: `Stack rebase stopped at PR #${layer.number} after ${completed} layers. Earlier updates remain on GitHub; resolve that layer before retrying.`,
+        detail: updates > 0
+          ? `Stack rebase stopped at PR #${layer.number} ${updatedLayers(updates)}. Earlier updates remain on GitHub; resolve that layer before retrying.`
+          : `Stack rebase stopped at PR #${layer.number}. No other branch was updated. Resolve that layer before retrying.`,
       };
     }
-    completed += 1;
+    updates += 1;
   }
   return { ok: true, detail: "Stack rebase started." };
 }

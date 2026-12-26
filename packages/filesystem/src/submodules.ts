@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { isPathContained } from "./contained-path.js";
 import { git } from "./git-process.js";
 
 /** Submodules are fetched from their own servers, so this gets longer than a status and less than a clone. */
@@ -11,8 +12,8 @@ async function modulePaths(root: string): Promise<string[]> {
   const listed = await git(root, ["config", "--file", ".gitmodules", "-z", "--get-regexp", "^submodule\\..*\\.path$"]);
   // Each entry is the key, a line ending, then the value.
   return listed.ok ? listed.stdout.split("\0").filter(Boolean).map((entry) => entry.slice(entry.indexOf("\n") + 1)).filter((name) => {
-    const inside = path.relative(root, path.resolve(root, name));
-    return Boolean(inside) && !inside.startsWith("..") && !path.isAbsolute(inside);
+    const inside = path.resolve(root, name);
+    return inside !== path.resolve(root) && isPathContained(root, inside);
   }) : [];
 }
 
@@ -28,6 +29,17 @@ export async function presentSubmodules(root: string): Promise<string[]> {
   return found;
 }
 
+const lastLine = (stderr: string) => stderr.split("\n").map((line) => line.trim()).filter(Boolean).at(-1) ?? "Git did not say why.";
+
+/** Put the submodules a worktree holds at the commits its branch now records, which moving the branch leaves alone. Returns what to say when that failed. */
+export async function moveSubmodules(worktree: string): Promise<string | undefined> {
+  const here = (await modulePaths(worktree)).filter((name) => present(worktree, name));
+  if (here.length === 0) return undefined;
+  const moved = await git(worktree, ["submodule", "update", "--recursive", "--", ...here], process.env, SUBMODULE_TIMEOUT);
+  if (moved.ok) return undefined;
+  return `${here.length === 1 ? `The submodule ${here[0]}` : `One of the submodules ${here.join(", ")}`} could not be moved to the commit this base uses. Run “git submodule update --recursive” in this conversation's terminal to try again. ${lastLine(moved.stderr)}`;
+}
+
 /**
  * Bring the submodules the project folder has into a new worktree, which Git
  * leaves as empty folders. One the person never fetched is not fetched here.
@@ -38,7 +50,7 @@ export async function fillSubmodules(repositoryRoot: string, worktree: string): 
   if (wanted.length === 0) return undefined;
   const filled = await git(worktree, ["submodule", "update", "--init", "--recursive", "--", ...wanted], process.env, SUBMODULE_TIMEOUT);
   if (filled.ok) return undefined;
-  const reason = filled.stderr.split("\n").map((line) => line.trim()).filter(Boolean).at(-1) ?? "Git did not say why.";
+  const reason = lastLine(filled.stderr);
   return `The files of ${wanted.length === 1 ? `the submodule ${wanted[0]}` : `${wanted.length} submodules`} could not be fetched, so ${wanted.length === 1 ? "its folder is" : "their folders are"} empty. Run “git submodule update --init --recursive” in this conversation's terminal to try again. ${reason}`;
 }
 

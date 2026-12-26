@@ -2,9 +2,14 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { GitRefName } from "@capsule/shared";
 import { createWorktree, rebaseFreshWorktree, removeWorktree, restoreWorktree, setAsideWorktree } from "./worktrees.js";
+
+const roots: string[] = [];
+afterEach(() => {
+  for (const root of roots.splice(0)) for (const made of [root, `${root}-thread`, `${root}-other`]) fs.rmSync(made, { recursive: true, force: true });
+});
 
 function git(cwd: string, ...args: string[]) {
   return execFileSync("git", args, { cwd, encoding: "utf8" });
@@ -26,6 +31,7 @@ describe("Git worktrees", () => {
 
   async function threadWorktree() {
     const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "capsule-worktree-")));
+    roots.push(root);
     git(root, "init", "-q", "-b", "main");
     git(root, "config", "user.email", "capsule@example.test");
     git(root, "config", "user.name", "Capsule Test");

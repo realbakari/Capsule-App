@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { appleGit } from "./apple-git.js";
 import { git } from "./git-process.js";
 import { FILE_INDEX_TTL_MS, UNINDEXED_DIRECTORIES } from "./file-index.js";
 
@@ -17,7 +18,8 @@ import { FILE_INDEX_TTL_MS, UNINDEXED_DIRECTORIES } from "./file-index.js";
 const TIMEOUT_MS = 5_000;
 const cache = new Map<string, { ignored: ReadonlySet<string>; at: number }>();
 
-function checkIgnore(root: string, paths: readonly string[]): Promise<Set<string> | undefined> {
+async function checkIgnore(root: string, paths: readonly string[]): Promise<Set<string> | undefined> {
+  if (await appleGit.missing()) return undefined;
   return new Promise((resolve) => {
     const child = execFile(
       "git",

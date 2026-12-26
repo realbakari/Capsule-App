@@ -22,11 +22,14 @@ const TIMEOUT_MS = 4000;
  * someone's new photograph arrives tomorrow.
  */
 const TTL_MS = 86_400_000;
+/** A failure that may pass is asked about again after this, not on every open: a dead connection takes the whole timeout. */
+const RETRY_MS = 60_000;
 
 interface CachedAvatar {
-  /** A data URI, or undefined when the fetch failed. */
+  /** A data URI, or undefined when there is none. */
   value?: string;
-  at: number;
+  /** When to ask again. */
+  until: number;
 }
 
 const cache = new Map<string, CachedAvatar>();
@@ -50,34 +53,33 @@ function contentType(response: { headers: { get(name: string): string | null } }
     : "";
 }
 
+/** Throws when asking again later may answer differently. */
 async function fetchAvatar(login: string): Promise<string | undefined> {
-  try {
-    const response = await fetch(`https://github.com/${login}.png?size=${AVATAR_SIZE}`, {
-      redirect: "follow",
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-    if (!response.ok) return undefined;
-    const type = contentType(response);
-    if (!type) return undefined;
-    const buffer = await response.arrayBuffer();
-    if (buffer.byteLength === 0 || buffer.byteLength > MAX_BYTES) return undefined;
-    return `data:${type};base64,${Buffer.from(buffer).toString("base64")}`;
-  } catch {
-    // Offline, refused, timed out: all the same answer, which is initials.
-    return undefined;
-  }
+  const response = await fetch(`https://github.com/${login}.png?size=${AVATAR_SIZE}`, {
+    redirect: "follow",
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (response.status === 404) return undefined;
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const type = contentType(response);
+  if (!type) return undefined;
+  const buffer = await response.arrayBuffer();
+  if (buffer.byteLength === 0 || buffer.byteLength > MAX_BYTES) return undefined;
+  return `data:${type};base64,${Buffer.from(buffer).toString("base64")}`;
 }
 
 async function avatarFor(login: string): Promise<string | undefined> {
   const cached = cache.get(login);
-  if (cached && Date.now() - cached.at < TTL_MS) return cached.value;
+  if (cached && Date.now() < cached.until) return cached.value;
   const existing = inFlight.get(login);
   if (existing) return existing;
-  const started = fetchAvatar(login).then((value) => {
+  const keep = (value: string | undefined, ms: number) => {
     inFlight.delete(login);
-    cache.set(login, { value, at: Date.now() });
+    cache.set(login, { value, until: Date.now() + ms });
     return value;
-  });
+  };
+  // Offline, refused, timed out: all the same answer, which is initials.
+  const started = fetchAvatar(login).then((value) => keep(value, TTL_MS), () => keep(undefined, RETRY_MS));
   inFlight.set(login, started);
   return started;
 }

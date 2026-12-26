@@ -116,6 +116,21 @@ describe("worktree base branch", { timeout: 30_000 }, () => {
     expect(refused.detail).toContain("own commits");
   });
 
+  it("refuses a new base without the project's subfolder and leaves the worktree alone", async () => {
+    const { top, seed } = fixture();
+    git(seed, "branch", "before");
+    const project = path.join(seed, "apps", "new");
+    fs.mkdirSync(project, { recursive: true });
+    commit(seed, "apps/new/index.ts", "export {}\n");
+    const worktree = path.join(top, "wt-subfolder");
+    const created = await createWorktree(project, worktree, "capsule/six", { baseRef: ref("main") });
+    expect(created).toMatchObject({ ok: true, folder: path.join(worktree, "apps/new") });
+    expect(await rebaseFreshWorktree(project, worktree, "capsule/six", ref("before"))).toMatchObject({ ok: false, detail: expect.stringContaining("apps/new is not in before") });
+    expect(fs.existsSync(path.join(worktree, "apps/new/index.ts"))).toBe(true);
+    git(seed, "branch", "after");
+    expect(await rebaseFreshWorktree(project, worktree, "capsule/six", ref("after"))).toMatchObject({ ok: true });
+  });
+
   it("builds fetch commands as plain arguments", () => {
     expect(fetchBranchArgs("origin", "feature/x")).toEqual(["fetch", "--no-tags", "origin", "+refs/heads/feature/x:refs/remotes/origin/feature/x"]);
     expect(fetchPullRequestArgs("origin", 12)).toEqual(["fetch", "--no-tags", "origin", "+refs/pull/12/head:refs/capsule/pull/12"]);

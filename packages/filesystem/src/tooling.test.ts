@@ -60,7 +60,7 @@ describe("detectSourceControlTools with stand-in tools", () => {
    * A PATH holding only stand-in git and gh. Each invocation is logged to
    * `calls`, waits `delay` seconds, and gh reports signed in or out.
    */
-  function standIns({ delay = 0, signedIn = true, gh = true } = {}): string {
+  function standIns({ delay = 0, signedIn = true, gh = true, auth = "" } = {}): string {
     const dir = mkdtempSync(path.join(tmpdir(), "capsule-tools-"));
     dirs.push(dir);
     const calls = path.join(dir, "calls");
@@ -74,7 +74,7 @@ describe("detectSourceControlTools with stand-in tools", () => {
     if (gh) {
       write(
         "gh",
-        signedIn
+        auth ? `if [ "$1" = auth ]; then ${auth}; fi\necho "gh version 2.95.0 (2026-06-17)"` : signedIn
           ? 'if [ "$1" = auth ]; then echo "  ✓ Logged in to github.com account octocat (keyring)" >&2; exit 0; fi\necho "gh version 2.95.0 (2026-06-17)"'
           : 'if [ "$1" = auth ]; then echo "You are not logged into any GitHub hosts." >&2; exit 1; fi\necho "gh version 2.95.0 (2026-06-17)"',
       );
@@ -102,6 +102,15 @@ describe("detectSourceControlTools with stand-in tools", () => {
       version: "2.95.0",
       guidance: "Signed out. Run gh auth login in a terminal to open pull requests from Capsule.",
     });
+  });
+
+  it("does not call someone signed out when GitHub does not answer in time", async () => {
+    standIns({ auth: "/bin/sleep 5" });
+    const [, slow] = await detectSourceControlTools();
+    expect(slow).toMatchObject({ installed: true, guidance: "Could not check the GitHub sign-in. Check your connection, then choose Check again." });
+    standIns({ auth: 'echo "  X Timeout trying to log in to github.com account octocat (keyring)" >&2; exit 1' });
+    const [, timedOut] = await detectSourceControlTools();
+    expect(timedOut?.guidance).toBe(slow?.guidance);
   });
 
   it("gives install guidance for a missing tool, and never asks a missing gh who is signed in", async () => {

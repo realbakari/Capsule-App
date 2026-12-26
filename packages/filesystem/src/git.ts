@@ -7,6 +7,7 @@ import { hookFailure, readClientHooks, readTracking } from "./git-sync.js";
 import { operationName, readGitOperation } from "./git-operation.js";
 import { parsePorcelain, parseNumstat } from "./git-output.js";
 import { readBoundedFile } from "./bounded-read.js";
+import { isPathContained } from "./contained-path.js";
 import type { MoveToTrash } from "./worktree-removal.js";
 
 export async function readGitStatus(workingDirectory?: string): Promise<GitStatus> {
@@ -267,8 +268,9 @@ export async function discardFile(workingDirectory: string, relative: string, op
     if (!committed && untracked.ok && untracked.stdout.split("\0").includes(relative)) {
       const target = path.join(root, relative);
       const parent = await realpath(path.dirname(target));
-      const within = path.relative(await realpath(root), path.join(parent, path.basename(target)));
-      if (!within || within.startsWith("..") || path.isAbsolute(within)) return { ok: false, detail: "Discard failed." };
+      const top = await realpath(root);
+      const actual = path.join(parent, path.basename(target));
+      if (actual === top || !isPathContained(top, actual)) return { ok: false, detail: "Discard failed." };
       if (!options.trash) { await unlink(target); return { ok: true, detail: `Removed ${relative}.` }; }
       return await toTrash(target, options.trash) ? { ok: true, detail: `Moved ${relative} to the Trash.` } : { ok: false, detail: `${relative} could not be moved to the Trash, so it was left in place.` };
     }
@@ -346,8 +348,7 @@ export async function commitChanges(
     const operation = await readGitOperation(workingDirectory);
     if (operation) return { ok: false, detail: `A ${operationName(operation)} is in progress. Continue or abort it before you commit.` };
     const root = await repositoryRoot(workingDirectory);
-    const before = await git(root, ["diff", "--cached", "--name-only", "-z"]);
-    const alreadyStaged = new Set(before.stdout.split("\0").filter(Boolean));
+    const alreadyStaged = await stagedEntries(root);
     const named = (command: string[], names: string[]) => git(root, ["--literal-pathspecs", ...command, ...PATHS_FROM_INPUT], process.env, FOLDER_WRITE_TIMEOUT, names.join("\0"));
     const added = await named(["add", "-A"], paths);
     if (!added.ok) return { ok: false, detail: added.stderr || "Stage failed; nothing committed." };
@@ -362,10 +363,26 @@ export async function commitChanges(
     // Leave the index as it was, so a retry after fixing what a hook flagged takes the fix too.
     const unstage = paths.filter((item) => !alreadyStaged.has(item));
     if (unstage.length) await named(["reset", "-q"], unstage);
+    // `add -A` took later edits to files that were partly staged, so what was staged of them goes back.
+    const restage = [...alreadyStaged].filter(([name, entry]) => entry && paths.some((item) => name === item || name.startsWith(`${item.replace(/\/$/, "")}/`)));
+    if (restage.length) await git(root, ["update-index", "-z", "--index-info"], process.env, FOLDER_WRITE_TIMEOUT, restage.map(([name, entry]) => `${entry}\t${name}\0`).join(""));
     if (result.cancelled) return cancelledCommit(false);
     return { ok: false, detail: commitFailure(result, hook) };
 
   });
+}
+
+/** What is staged, as `update-index --index-info` takes it back. A path in conflict has no single entry. */
+async function stagedEntries(root: string): Promise<Map<string, string | undefined>> {
+  const listed = await git(root, ["diff", "--cached", "--raw", "--no-renames", "--no-abbrev", "-z"]);
+  const fields = listed.stdout.split("\0");
+  const entries = new Map<string, string | undefined>();
+  for (let at = 0; at + 1 < fields.length; at += 2) {
+    const [, mode, , object, status] = fields[at]!.split(" ");
+    const name = fields[at + 1]!;
+    entries.set(name, status === "U" || (entries.has(name) && !entries.get(name)) ? undefined : `${mode} ${object}`);
+  }
+  return entries;
 }
 
 const headCommit = async (cwd: string) => (await git(cwd, ["rev-parse", "--verify", "--quiet", "HEAD"])).stdout.trim();
