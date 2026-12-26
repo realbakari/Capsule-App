@@ -305,10 +305,6 @@
       "type": "boolean",
       "description": "Download updates in the background. User settings only."
     },
-    "autoClassifySessions": {
-      "type": "boolean",
-      "description": "Mark conversations as blocked or done from their last turn. User settings only."
-    },
     "archiveInactiveAfter": {
       "type": "string",
       "enum": [

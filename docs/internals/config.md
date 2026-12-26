@@ -239,9 +239,14 @@ rule, or no rule, goes to hooks and then to the person.
 - **A hook may deny a request an ask rule holds, but not allow it.** The ask
   rule is a person saying they want to decide. Among hooks, deny beats ask and
   ask beats allow.
+- **Deny and ask rules also read inside groups.** `splitCommand` gives them the
+  commands within brackets or after a word such as `then`. An allow rule still
+  has to match each segment as written, and never matches one whose quoting is
+  a guess.
 - **Always allow is a desktop-only write.** A paired device approves one
   request. `suggestAllowRule` offers a command's first two words and ` *`, one
-  exact path, a host, or an MCP tool. An allow rule for an untrusted project's
+  exact path, a host, or an MCP tool, and nothing when that rule would not cover
+  the whole command. An allow rule for an untrusted project's
   local file is refused, because it would wait there unused.
 
 `packages/core/src/hooks.ts` owns `HookRunner`. A hook has 30 seconds by default
@@ -422,13 +427,16 @@ manager is `core/plugins.ts`.
 - **Secrets live in the Keychain** (`plugin.<name>.<key>`) and are cached in
   memory, because hook environments and MCP expansion are built synchronously.
 - **Plugin hooks may not approve without an opt-in.** Until
-  `plugins.<name>.mayApprove`, their allow is read as ask.
+  `plugins.<name>.mayApprove`, their allow is read as ask. A first install
+  clears one left by an earlier plugin of the same name.
 - **A plugin cannot replace a bundled theme or use a name that passes for
   Capsule's or an agent's.** The user's own files may replace a bundled theme.
 - **A first install turns the plugin on; an update keeps its state.** An empty
   required option keeps it off.
 - **Uninstall removes data and secrets.** Removing a development folder only
   forgets it.
+- **Installing and uninstalling write the settings file first**, so one that
+  cannot be written leaves the plugin's folders as they were.
 
 Project actions from plugins are not read, and there are no interface
 extensions. Plugins stay declarative: none can run code inside Capsule. If

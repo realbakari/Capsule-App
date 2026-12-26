@@ -254,7 +254,8 @@ export class ConfigService {
     problems.push(...this.profiles(root).problems, ...this.styles(root).problems);
     for (const plugin of this.enabledPlugins()) {
       sources.push({ kind: "plugin", scope: "plugin", path: plugin.reading.manifestPath, state: plugin.reading.manifest ? "ok" : "broken" });
-      problems.push(...plugin.reading.problems);
+      // Its commands, profiles and styles were read with everyone else's above.
+      problems.push(...plugin.reading.problems.filter((problem) => !problems.some((listed) => isDeepStrictEqual(listed, problem))));
     }
     const personal = this.personalInstructions();
     if (personal?.problem) problems.push({ severity: "warning", path: this.paths.userSettings, key: "personalInstructions", message: personal.problem });
@@ -669,6 +670,9 @@ export class ConfigService {
     if (existing?.dev) throw new Error(`${name} is loaded from ${existing.root} for development. Remove it before installing a copy.`);
     mkdirSync(this.pluginsDir, { recursive: true });
     const target = path.join(this.pluginsDir, name);
+    // First, so a settings file that cannot be written installs nothing. An entry left from an
+    // earlier plugin of this name does not let this one approve requests.
+    if (!existing) this.writePluginSetting(name, { enabled: false, mayApprove: undefined });
     const incoming = path.join(this.pluginsDir, `.incoming-${name}-${process.pid}`);
     const outgoing = path.join(this.pluginsDir, `.outgoing-${name}-${process.pid}`);
     rmSync(incoming, { recursive: true, force: true });
@@ -677,8 +681,7 @@ export class ConfigService {
     if (existsSync(target)) renameSync(target, outgoing);
     renameSync(incoming, target);
     rmSync(outgoing, { recursive: true, force: true });
-    if (!existing) this.writePluginSetting(name, { enabled: false });
-    else this.readPlugins();
+    this.readPlugins();
     return this.requirePlugin(name);
   }
 
@@ -738,11 +741,13 @@ export class ConfigService {
   uninstallPlugin(name: string): void {
     if (this.safeMode) throw new Error(SAFE_MODE_WRITE_ERROR);
     const plugin = this.requirePlugin(name);
-    if (!plugin.dev) rmSync(plugin.root, { recursive: true, force: true });
-    rmSync(this.pluginDataDir(name), { recursive: true, force: true });
+    // First, so a settings file that cannot be written deletes nothing.
     const current = this.userPluginSettings();
     const { [name]: _removed, ...rest } = current;
     this.setValues("user", { plugins: Object.keys(rest).length ? rest : undefined });
+    if (!plugin.dev) rmSync(plugin.root, { recursive: true, force: true });
+    rmSync(this.pluginDataDir(name), { recursive: true, force: true });
+    this.readPlugins();
   }
 
   private enabledPlugins(): KnownPlugin[] {

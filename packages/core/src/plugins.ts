@@ -172,12 +172,13 @@ export class PluginManager {
   }
 
   async uninstall(name: string): Promise<void> {
-    const plugin = this.require(name);
-    for (const option of plugin.reading.manifest?.userConfig ?? []) {
+    const options = this.require(name).reading.manifest?.userConfig ?? [];
+    // First, so an uninstall that fails leaves the plugin with its secrets.
+    this.host.config.uninstallPlugin(name);
+    for (const option of options) {
       if (option.type === "secret") await this.host.keychain.delete(CAPSULE_KEYCHAIN_SERVICE, secretAccount(name, option.key)).catch(() => undefined);
     }
     this.secrets.delete(name);
-    this.host.config.uninstallPlugin(name);
   }
 
   /** The environment a plugin's hook or status line command runs with: its folders and every option, secrets included. */

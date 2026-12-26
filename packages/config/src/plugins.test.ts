@@ -168,6 +168,57 @@ describe("ConfigService plugins", () => {
     expect(JSON.parse(readFileSync(config.paths.userSettings, "utf8")).plugins).toBeUndefined();
   });
 
+  it("asks again before a newly installed plugin may approve, whatever an old entry of its name says", () => {
+    const source = temp();
+    writePlugin(source);
+    const { open, userFile } = configFixture({ appVersion: "0.11.0" });
+    write(userFile, JSON.stringify({ plugins: { "acme-dev": { enabled: true, mayApprove: true } } }));
+    const config = open();
+    expect(config.installPlugin(source)).toMatchObject({ enabled: false, mayApprove: false });
+    config.setPluginEnabled("acme-dev", true);
+    expect(config.mayApprove(config.extended().hooks.PermissionRequest![0]!.source)).toBe(false);
+  });
+
+  it("installs and uninstalls nothing while the settings file cannot be written", () => {
+    const source = temp();
+    writePlugin(source);
+    const { open, userFile } = configFixture({ appVersion: "0.11.0" });
+    const config = open();
+    config.installPlugin(source);
+    config.setPluginEnabled("acme-dev", true);
+    config.setPluginValues("acme-dev", { region: "us" });
+    const other = temp();
+    writePlugin(other, { name: "other-tools" });
+    const good = readFileSync(userFile, "utf8");
+    write(userFile, "{ broken");
+    config.reload();
+    expect(() => config.uninstallPlugin("acme-dev")).toThrow(/has an error at line/);
+    expect(existsSync(path.join(config.pluginsDir, "acme-dev", "capsule-plugin.json"))).toBe(true);
+    expect(existsSync(config.pluginDataDir("acme-dev"))).toBe(true);
+    expect(() => config.installPlugin(other)).toThrow(/has an error at line/);
+    expect(existsSync(path.join(config.pluginsDir, "other-tools"))).toBe(false);
+    // Once the file is fixed, uninstalling works.
+    write(userFile, good);
+    config.reload();
+    config.uninstallPlugin("acme-dev");
+    expect(config.plugins()).toEqual([]);
+    expect(existsSync(path.join(config.pluginsDir, "acme-dev"))).toBe(false);
+  });
+
+  it("lists each problem in a plugin's files once", () => {
+    const source = temp();
+    writePlugin(source);
+    write(path.join(source, "commands", "later.md"), "---\nsend: later\n---\nGo\n");
+    write(path.join(source, "styles", "odd.md"), "---\nname: Odd\nsurprise: yes\n---\nBe odd.\n");
+    const config = service();
+    config.installPlugin(source);
+    config.setPluginEnabled("acme-dev", true);
+    const { problems } = config.diagnostics();
+    const lines = problems.map((problem) => `${problem.path} ${problem.message}`);
+    expect(lines.filter((line) => line.includes("send must be"))).toHaveLength(1);
+    expect(new Set(lines).size).toBe(lines.length);
+  });
+
   it("refuses to install a folder with errors", () => {
     const source = temp();
     writePlugin(source, { name: "capsule-tools" });

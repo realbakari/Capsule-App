@@ -48,7 +48,7 @@ const PRECEDENCE: Record<LayerScope, number> = { plugin: -1, user: 0, legacy: 1,
 
 const SECRET_KEYS = new Set(["gatewayToken", "skillsShToken"]);
 /** Settings Capsule once had. A file that still names one is not a mistake to report. */
-const RETIRED_KEYS = new Set(["openWith"]);
+const RETIRED_KEYS = new Set(["openWith", "autoClassifySessions"]);
 
 /**
  * Validate one file against the key registry. Every rejected key or entry

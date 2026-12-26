@@ -239,6 +239,19 @@ describe("settings files", () => {
     expect(execFileSync("git", ["status", "--porcelain", "--untracked-files=all"], { cwd: project, encoding: "utf8" })).toBe("");
   });
 
+  it("keeps the personal file out of Git in a folder whose name Git would read as a pattern", () => {
+    const { home, open } = fixture();
+    execFileSync("git", ["init", "-q"], { cwd: home });
+    const service = open();
+    const web = path.join(home, "apps", "[web]");
+    mkdirSync(web, { recursive: true });
+    service.setValue({ key: "diffLayout", value: "unified", scope: "local", root: web });
+    service.setValue({ key: "outputDetail", value: "verbose", scope: "local", root: web });
+    expect(execFileSync("git", ["status", "--porcelain", "--untracked-files=all", "--", "apps"], { cwd: home, encoding: "utf8" })).toBe("");
+    const exclude = readFileSync(path.join(home, ".git", "info", "exclude"), "utf8");
+    expect(exclude.split("\n").filter((line) => line.includes("settings.local.json"))).toHaveLength(1);
+  });
+
   it("reads nothing and refuses every write in safe mode", () => {
     const { open, write, userFile, projectFile, project } = fixture({ safeMode: true });
     write(userFile, JSON.stringify({ transcriptSize: "l" }));
