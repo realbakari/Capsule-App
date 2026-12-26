@@ -1,5 +1,6 @@
 import type { AcpConfigOption } from "./harness.js";
 import type { PermissionSubject } from "./permission-rules.js";
+import { sanitizeUntrusted } from "./untrusted.js";
 
 /** Agent-reported facts. Reporting a feature never grants permission to use it. */
 export interface AgentCapabilityReport {
@@ -31,11 +32,18 @@ export interface ReportedTurnUsage {
   cachedWriteTokens?: number;
 }
 
+/** Why an agent says it asks, short enough to sit under what it asks for. */
+export function readRequestReason(value: unknown): string | undefined {
+  return typeof value === "string" ? sanitizeUntrusted(value, { maxChars: 300, singleLine: true }).trim() || undefined : undefined;
+}
+
 export interface ApprovalToolDetails {
   toolCallId?: string;
   kind?: string;
   locations: string[];
   preview?: string;
+  /** Why the agent asks, in its own words. Kept out of the preview, which is what will run. */
+  reason?: string;
   truncated: boolean;
   canApproveOnce: boolean;
   /** Set when the request is a question with choices rather than a permission. */

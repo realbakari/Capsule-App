@@ -17,7 +17,7 @@ export type ApprovalChoice = {
 
 /**
  * The approval mode, named with its icon, opening one small popover: the
- * presets as an icon toggle with the shown one described below, then the
+ * presets as a named toggle with the shown one described below, then the
  * agent's own permission settings when it reports them.
  */
 export function PermissionsMenu(props: { approval?: ApprovalChoice; agentSettings?: ReactNode; changed?: boolean }) {
@@ -89,13 +89,12 @@ export function PermissionsMenu(props: { approval?: ApprovalChoice; agentSetting
                 if (props.approval!.unavailableReason) return;
                 if (!checked) props.approval!.onPick(preset.id);
                 close();
-              }}><Icon size={14} /></button>;
+              }}><Icon size={14} />{preset.label}</button>;
           })}
         </div>
         {/* Every mode's description is laid out in one cell, so previewing one never changes the popover's height. */}
         <div className="permissions-shown" aria-hidden="true">
-          {APPROVAL_PRESETS.map((preset) => <div key={preset.id} data-shown={preset.id === shown.id || undefined}>
-            <span className={preset.id === props.approval!.current ? "is-current" : undefined}>{preset.label}</span>
+          {APPROVAL_PRESETS.map((preset) => <div key={preset.id} data-preset={preset.label} data-shown={preset.id === shown.id || undefined}>
             <small>{props.approval!.unavailableReason && preset.id === props.approval!.current ? props.approval!.unavailableReason : approvalOptionDetail(preset.id, props.approval!)}</small>
           </div>)}
         </div>

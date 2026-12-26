@@ -1,0 +1,84 @@
+import { describe, expect, it } from "vitest";
+import { TEAM_WAKE_LIMIT, type Run, type Session, type Team, type TeamMessage } from "@capsule/shared";
+import { Teams, type TeamHost } from "./teams.js";
+
+/** A team of three with a board and queues in memory. `held` is a queue left behind by a turn that failed. */
+function board(change: Partial<Team> = {}) {
+  let clock = 0;
+  const now = () => new Date(Date.UTC(2026, 0, 1) + (clock += 1_000)).toISOString();
+  const member = (name: "claude" | "codex" | "grok") => ({ sessionId: name, name, harnessId: name, readTo: 0 });
+  let team: Team = { id: "t", projectId: "p", goal: "Go", wakes: 0, createdAt: now(), members: [member("claude"), member("codex"), member("grok")], ...change };
+  const messages: TeamMessage[] = [];
+  const queues = new Map<string, string>(), held = new Set<string>(), full = new Set<string>(), sent: string[] = [];
+  const host: TeamHost = {
+    list: () => [team], save: (next) => { team = next; },
+    append: (message) => { const added = { ...message, seq: messages.length + 1 }; messages.push(added); return added; },
+    messages: (_team, after = 0) => messages.filter((message) => message.seq > after),
+    assertWorkAllowed: () => undefined, requireProject: () => { throw new Error("unused"); }, refusal: () => undefined,
+    createLead: () => { throw new Error("unused"); }, createMember: () => { throw new Error("unused"); }, deleteSession: async () => undefined,
+    session: (id) => ({ id }) as Session, latestRun: () => undefined, replyOf: () => "Added the tests.", send: async () => undefined,
+    queueWake: (id, content, release) => {
+      if (full.has(id)) throw new Error("The queue is full.");
+      queues.set(id, content);
+      if (release) held.delete(id);
+      if (held.has(id)) return false;
+      sent.push(id);
+      return true;
+    },
+    dropWake: (id) => { queues.delete(id); }, wakeWaiting: (id) => queues.has(id), personWroteAt: () => undefined,
+    stopped: () => false, emit: () => undefined, log: () => undefined, now,
+  };
+  const teams = new Teams(host);
+  return { teams, messages, held, full, sent, now, team: () => team, say: (from: string, text: string) => teams.call(from, "post_message", { text }).detail };
+}
+const run = (sessionId: string, createdAt: string, status: Run["status"] = "completed") => ({ id: `run-${sessionId}`, sessionId, projectId: "p", status, createdAt }) as Run;
+
+describe("team hand-offs", () => {
+  it("reports finished work to the lead when the member's posts named nobody", () => {
+    const { teams, messages, now, say, sent } = board();
+    const startedAt = now();
+    expect(say("codex", "Changing a.ts")).toContain("Nobody was named");
+    teams.runEnded(run("codex", startedAt));
+    expect(messages.at(-1)).toMatchObject({ from: "codex", mentions: ["claude"], text: "@claude Added the tests." });
+    expect(sent).toEqual(["claude"]);
+  });
+
+  it("does not repeat a report the member gave itself", () => {
+    const { teams, messages, now, say } = board();
+    const startedAt = now();
+    say("codex", "@claude the tests pass");
+    teams.runEnded(run("codex", startedAt));
+    expect(messages).toHaveLength(1);
+  });
+
+  it("says who gets no turn, to the agent and on the board", () => {
+    const { messages, held, full, say, sent } = board();
+    held.add("codex");
+    full.add("grok");
+    const answer = say("claude", "@codex try again, @grok write the docs");
+    expect(answer).not.toContain("will get a turn");
+    expect(answer).toMatch(/@codex gets no turn.*@grok gets no turn/);
+    expect(messages.at(-1)).toMatchObject({ from: "capsule", mentions: [] });
+    expect(messages.at(-1)!.text).toContain("@codex gets no turn");
+    expect(sent).toEqual([]);
+    held.clear();
+    expect(say("claude", "@codex now")).toContain("@codex will get a turn.");
+  });
+
+  it("lets a held member go when the person presses Continue", () => {
+    const { teams, held, say, sent } = board();
+    held.add("codex");
+    say("claude", "@codex try again");
+    teams.apply("t", { type: "continue" });
+    expect(sent).toEqual(["codex"]);
+  });
+
+  it("gives everyone who was waiting a turn when the person writes to a paused team", () => {
+    const { teams, team, say, sent } = board({ wakes: TEAM_WAKE_LIMIT });
+    expect(say("claude", "@codex tests, @grok docs")).toContain("waits for the person");
+    expect(sent).toEqual([]);
+    teams.apply("t", { type: "post", text: "@codex carry on" });
+    expect(sent).toEqual(["codex", "grok"]);
+    expect(team().paused).toBeUndefined();
+  });
+});

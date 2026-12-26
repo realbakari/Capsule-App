@@ -189,7 +189,6 @@
 }
 
 /* Settings › General › Saved prompts. */
-.saved-prompt-row { gap: 0.75rem; }
 .saved-prompt-copy { display: flex; min-width: 0; flex: 1; gap: 0.6rem; align-items: baseline; }
 .saved-prompt-copy > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui); }
 .saved-prompt-form { display: grid; gap: 0.6rem; margin-top: 0.5rem; padding-top: 0.6rem; border-top: 1px solid var(--border-color); }

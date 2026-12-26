@@ -132,6 +132,17 @@ export async function runBoardRegressions(host: HTMLElement, base: Record<string
     await until(() => host.textContent?.includes("Read only on this device"));
     assert(!host.querySelector(".board-card-actions") && !Array.from(host.querySelectorAll("button")).some((node) => node.textContent?.includes("New card")), "A read-only viewer is offered board writes");
 
+    // Empty columns give their room up, so the cards are not pushed off the window.
+    window.testWorkspace = { ...workspace, sessions: sessions.filter((item) => item.id === "d") } as never;
+    root.render(<BoardView key="mostly-empty" />);
+    await until(() => host.querySelector(".column-review .board-card") && !host.querySelector(".column-draft .board-card"));
+    const styles = document.querySelector<HTMLStyleElement>("#composer-test-styles")!;
+    const media = styles.media;
+    styles.media = "all";
+    const width = (id: string) => host.querySelector<HTMLElement>(`.board-column.column-${id}`)!.getBoundingClientRect().width;
+    assert(width("draft") < 120 && width("done") < 120 && width("review") >= 192, `An empty column is ${width("draft")}px wide beside one with a card at ${width("review")}px`);
+    styles.media = media;
+
     window.testWorkspace = { ...workspace, sessions: [] } as never;
     root.render(<BoardView key="empty" />);
     await until(() => host.textContent?.includes("No cards in Board project yet"));

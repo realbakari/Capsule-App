@@ -10,20 +10,22 @@ import { rankPalette, type PaletteEntry } from "../../lib/palette";
 import { OPEN_IN_EVENT, SHOW_SHORTCUTS_EVENT } from "../../lib/shortcuts-event";
 import { TOGGLE_DICTATION_EVENT } from "../../lib/dictation";
 import { CYCLE_FAVORITE_MODEL_EVENT } from "../../lib/turn-mode";
+import { requestClone } from "../../lib/clone-request";
 import { requestNewBoardCard } from "../../lib/board";
 import { requestRunOn } from "../../lib/best-of-n";
 import { currentSelection, NO_SELECTION, selectionContext } from "../../lib/selection-share";
 import { useThreadTriage } from "../../lib/thread-triage";
 import { useToasts } from "../../lib/toasts";
 import { updateOutcomeToast, useUpdates } from "../../lib/updates";
-import { compactRelativeTime, latestSidebarRuns, matchesThreadTags, threadActivityAt, threadSearchText } from "../../lib/sidebar";
+import { compactRelativeTime, latestSidebarRuns, matchesThreadTags, threadActivityAt, threadSearchText, threadStatusText } from "../../lib/sidebar";
 import { useMessageSearch } from "../../lib/message-search";
 import { SETTINGS_SEARCH_ITEMS, SETTINGS_SECTION_LABELS } from "../settings/settings-search";
 import { revealSetting } from "../settings/reveal";
+import { useTeams } from "../teams/Teams";
 import { useSessionActions } from "../triage/session-actions";
 import { REOPEN_PANEL_EVENT } from "../triage/useReopenPanel";
 import { ACTION_ICONS } from "./ActionMenu";
-import { ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, ChartIcon, ColumnsIcon, CompareIcon, CpuIcon, DiffIcon, FileIcon, FolderIcon, GitBranchIcon, GitCommitIcon, GitPullRequestIcon, GlobeIcon, HistoryIcon, InfoIcon, LaptopIcon, ListIcon, ListTodoIcon, MessageSquareIcon, MessageSquarePlusIcon, MoonIcon, MousePointerClickIcon, PanelLeftIcon, PanelRightIcon, PlusIcon, RedoIcon, RefreshIcon, KeyboardIcon, LinkIcon, SearchIcon, SettingsIcon, ShieldIcon, SmartphoneIcon, SparkIcon, StarIcon, StopIcon, SunIcon, TerminalIcon } from "./icons";
+import { ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, ChartIcon, ColumnsIcon, CompareIcon, CpuIcon, DiffIcon, FileIcon, FolderIcon, GitBranchIcon, GitCommitIcon, GitPullRequestIcon, GlobeIcon, HistoryIcon, InfoIcon, LaptopIcon, ListIcon, ListTodoIcon, MessageSquareIcon, MessageSquarePlusIcon, MoonIcon, MousePointerClickIcon, PanelLeftIcon, PanelRightIcon, PlusIcon, RedoIcon, RefreshIcon, KeyboardIcon, LinkIcon, SearchIcon, SettingsIcon, ShieldIcon, SmartphoneIcon, SparkIcon, StarIcon, StopIcon, SunIcon, TerminalIcon, UsersIcon } from "./icons";
 import { SearchDialog, type SearchDialogItem } from "./SearchDialog";
 import { useGitActions } from "./use-git-actions";
 import { requestCommit } from "../../lib/commit-draft";
@@ -139,6 +141,7 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
     .filter((run) => run.sessionId === session?.id && !["queued", "running", "waiting", "approval_required"].includes(run.status))
     .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0], [runs, session?.id]);
   const threadActions = useThreadActions();
+  const teams = useTeams();
   const gitActions = useGitActions();
   const importSessions = useImportSessions();
   const sessionActions = useSessionActions();
@@ -266,14 +269,15 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
         disabledReason: noProject, run: () => void createTask(undefined, undefined, { temporary: true }) }]),
       ...(threadActions.writable ? [{ id: "new-from-issue", label: "New conversation from a GitHub issue…", detail: "Its own worktree on a branch named after the issue", group: "Actions", icon: icon(GitBranchIcon),
         disabledReason: !project ? "Open a project first." : undefined, run: () => { setPalette(false); threadActions.openIssuePicker(project?.id); } }] : []),
-      { id: "run-on-several", label: "Run on several agents…", detail: "One prompt, two to four agents, each in its own worktree", group: "Actions", icon: icon(CompareIcon), keywords: "best of compare",
+      { id: "run-on-several", label: "Run on several agents…", detail: "Compare their answers, or have them work as a team", group: "Actions", icon: icon(CompareIcon), keywords: "best of compare team",
         disabledReason: desktopOnly ?? noProject,
         run: () => {
           setView("chat");
           requestRunOn();
           /* An untouched new conversation is where the prompt goes; anything else gets a fresh one. */
-          if (!session || runs.some((run) => run.sessionId === session.id)) void createTask();
+          if (!session || session.temporary || runs.some((run) => run.sessionId === session.id)) void createTask();
         } },
+      ...(teams.of(session?.id) ? [{ id: "team", label: "Team board", group: "Workspace", icon: icon(UsersIcon), run: () => { setView("chat"); openInspector("team"); } }] : []),
       ...(session?.groupId ? [{ id: "compare", label: "Compare candidates", group: "Workspace", icon: icon(CompareIcon), run: () => { setView("chat"); openInspector("compare"); } }] : []),
       { id: "new-board-card", label: "New board card", group: "Actions", icon: icon(ColumnsIcon), keywords: "task", disabledReason: desktopOnly ?? noProject, run: () => { setView("board"); requestNewBoardCard(); } },
       turnMode === "plan"
@@ -391,9 +395,9 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
         disabledReason: readOnly ?? (target ? undefined : "Add a project first."), run: () => createTask() },
       { id: "new-in", label: "New conversation in…", group: "Actions", icon: icon(MessageSquarePlusIcon), keywords: "project", keepOpen: true,
         disabledReason: readOnly ?? (projects.length ? undefined : "Add a project first."), run: () => openPage("new-in") },
-      { id: "new-project", label: "New project from folder", group: "Actions", icon: icon(FolderIcon), disabledReason: desktopOnly, run: createProjectFromFolder },
+      { id: "clone", label: "Clone a repository…", detail: "Download it and open it as a project", group: "Actions", icon: icon(GitBranchIcon), keywords: "git github url new project", disabledReason: desktopOnly, run: () => requestClone() },
       { id: "set-up-capsule", label: "Set up Capsule", detail: "Choose an agent and a folder", group: "Actions", icon: icon(SparkIcon), keywords: "onboarding first run welcome install sign in", disabledReason: desktopOnly, run: () => requestFirstRun() },
-      { id: "open-folder", label: "Open folder", detail: "Open it as a project", group: "Actions", icon: icon(FolderIcon), command: "open-folder",
+      { id: "open-folder", label: "Open folder", detail: "Open it as a project", keywords: "new add project from folder", group: "Actions", icon: icon(FolderIcon), command: "open-folder",
         disabledReason: desktopOnly, run: () => openFolder() },
       { id: "open-files", label: "Open files", group: "Actions", icon: icon(FolderIcon), command: "open-files", disabledReason: desktopOnly, run: pickFilesToMention },
       { id: "go-to-file", label: "Go to file…", group: "Go to", icon: icon(FileIcon), command: "search-files", keywords: "open search find",
@@ -443,7 +447,7 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
       { id: "shortcuts", label: "Keyboard shortcuts", group: "Go to", icon: icon(KeyboardIcon), command: "show-shortcuts", keywords: "keys", run: () => window.dispatchEvent(new CustomEvent(SHOW_SHORTCUTS_EVENT)) },
       { id: "archived", label: "Archived conversations…", group: "Go to", icon: icon(HistoryIcon), keywords: "restore unarchive", keepOpen: true,
         disabledReason: archived.length ? undefined : "Nothing is archived.", run: () => openPage("archived") },
-      { id: "thread-agents", label: "Conversation agents", group: "Go to", icon: icon(CpuIcon), run: () => openInspector("agents") },
+      { id: "thread-agents", label: "Subagents", group: "Go to", icon: icon(CpuIcon), keywords: "conversation agents delegated tasks", run: () => openInspector("agents") },
       { id: "agent-commands", label: "Agent commands", group: "Go to", icon: icon(TerminalIcon), disabledReason: !session?.harnessId ? "Start an agent conversation first." : undefined, run: () => { setView("chat");
         // The message box may only now be drawn, and the palette gives focus back as it closes.
         requestAnimationFrame(() => requestAnimationFrame(() => window.dispatchEvent(new CustomEvent(INSERT_COMMAND_EVENT, { detail: { text: "/" } })))); } },
@@ -469,7 +473,7 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
       .map((item) => ({ item, active: threadActivityAt(item, latestRuns.get(item.id)) }))
       .sort((a, b) => b.active.localeCompare(a.active))
       .map(({ item, active }) => ({
-        id: `session-${item.id}`, label: item.title, detail: projectNames.get(item.projectId), meta: compactRelativeTime(active),
+        id: `session-${item.id}`, label: item.title, detail: projectNames.get(item.projectId), meta: threadStatusText(item, latestRuns.get(item.id)) ?? compactRelativeTime(active),
         // "#42" and "42" both find a pull request.
         keywords: [...threadSearchText(item, projectNames.get(item.projectId)).slice(1), item.pullRequest?.number].filter(Boolean).join(" "), recency: Date.parse(active) || undefined,
         group: query ? "Conversations" : "Recent conversations", icon: icon(MessageSquareIcon),

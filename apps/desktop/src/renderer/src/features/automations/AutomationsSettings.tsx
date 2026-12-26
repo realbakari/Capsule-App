@@ -3,7 +3,7 @@ import { automationFromDraft, automationMessage, describeRRule, nextOccurrence, 
 import { PENDING_KIND_LABELS, pendingTrust, settingsFileTarget, sourceChip, sourceFileTarget } from "../../lib/config-view";
 import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
-import { Switch } from "../settings/controls";
+import { SettingRow, Switch } from "../settings/controls";
 import "../conversation/commands.css";
 import "./automations.css";
 
@@ -73,22 +73,13 @@ export function AutomationsSettings() {
 
   return (
     <div className="card commands-card automations-card">
-      <p className="muted">
-        A prompt or command Capsule sends on a schedule while it is open. Each run starts a new conversation, marked unread until you open it.
-        Yours go to the Inbox; a project's go to that project.
-      </p>
-      <div className="commands-card-actions">
+      <p className="muted">A prompt or command Capsule sends on a schedule while it is open. Each run is a new conversation, unread until you open it.</p>
+      <SettingRow label="Schedule a prompt" hint={automations.length || pending.length ? "Runs go to the Inbox, or to the project you choose." : "No automations yet. Runs go to the Inbox, or to the project you choose."}>
         <button type="button" className="chip" disabled={!desktop || form !== undefined} title={desktop ? undefined : DESKTOP_ONLY} onClick={() => setForm("")}>New automation</button>
-        <button type="button" className="ghost" disabled={api.isDesktop !== true} onClick={() => run("open", () => api.configOpenFile(settingsFileTarget("user")))}>Open settings.json</button>
-      </div>
+      </SettingRow>
       {writing && <AutomationForm projectName={here?.name} projectId={here ? projectId : undefined} onClose={() => setForm(undefined)} />}
       {failure && <p className="commands-card-error" role="alert">{failure}</p>}
       {config?.safeMode && <p className="muted">Safe mode is on, so no automation runs.</p>}
-      {automations.length === 0 && pending.length === 0 && !writing && (
-        <div className="commands-card-empty">
-          <p>No automations yet. Choose <strong>New automation</strong> to send a prompt or command on a schedule.</p>
-        </div>
-      )}
       {automations.length > 0 && (
         <ul className="commands-card-list" aria-label="Automations">
           {automations.map((view) => {

@@ -28,6 +28,8 @@
 .settings-fold[open] { margin-bottom: 1.25rem; }
 .settings-body .settings-fold + .card { margin-top: 1.75rem; }
 .settings-body .settings-fold > .card { margin-top: 0.9rem; }
+/* The first of several sections stands as clear of the row as the next one does of it. */
+.settings-body .settings-fold.has-sections > summary + * { margin-top: 1.5rem; }
 /* The row above already names a section folded on its own. */
 .settings-fold:not(.has-sections) > .card h3 {
   position: absolute;

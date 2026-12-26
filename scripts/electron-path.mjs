@@ -84,3 +84,10 @@ export function resolveElectronBinary(dir = electronPackageDir()) {
   }
   return path.join(dir, "dist", executableName(dir));
 }
+
+/**
+ * Goes after the app path of every Electron a check starts. Once one has been
+ * killed, macOS asks on each later start whether to reopen its windows, and the
+ * app is not ready until someone answers.
+ */
+export const UNATTENDED = process.platform === "darwin" ? ["-ApplePersistenceIgnoreState", "YES"] : [];

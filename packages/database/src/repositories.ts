@@ -1,4 +1,7 @@
 import type {
+  ProjectNote,
+  Team,
+  TeamMessage,
   ThreadGroup,
   Agent,
   ApprovalRequest,
@@ -390,6 +393,56 @@ export class CapsuleRepositories {
       .run(winnerSessionId ?? null, decidedAt ?? null, id);
   }
 
+  listProjectNotes(projectId: string): ProjectNote[] {
+    const rows = this.db.sqlite
+      .prepare("SELECT id, project_id AS projectId, text, state, source, created_at AS createdAt, updated_at AS updatedAt FROM project_notes WHERE project_id = ? ORDER BY updated_at DESC, id")
+      .all(projectId) as Array<Record<string, string | null>>;
+    return rows.map((row) => {
+      const from = parseJson<ProjectNote["from"]>(row.source, undefined);
+      return {
+        id: row.id!, projectId: row.projectId!, text: row.text!, state: row.state === "kept" ? "kept" : "suggested",
+        ...(from ? { from } : {}), createdAt: row.createdAt!, updatedAt: row.updatedAt!,
+      };
+    });
+  }
+
+  saveProjectNote(note: ProjectNote): void {
+    this.db.sqlite
+      .prepare(`INSERT INTO project_notes (id, project_id, text, state, source, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET text = excluded.text, state = excluded.state, updated_at = excluded.updated_at`)
+      .run(note.id, note.projectId, note.text, note.state, note.from ? JSON.stringify(note.from) : null, note.createdAt, note.updatedAt);
+  }
+
+  deleteProjectNote(id: string): void {
+    this.db.sqlite.prepare("DELETE FROM project_notes WHERE id = ?").run(id);
+  }
+
+  listTeams(): Team[] {
+    const rows = this.db.sqlite.prepare("SELECT body FROM teams ORDER BY created_at DESC, id").all() as Array<{ body: string }>;
+    return rows.map((row) => parseJson<Team | undefined>(row.body, undefined)).filter((team): team is Team => Boolean(team));
+  }
+
+  saveTeam(team: Team): void {
+    this.db.sqlite
+      .prepare("INSERT INTO teams (id, project_id, body, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET body = excluded.body")
+      .run(team.id, team.projectId, JSON.stringify(team), team.createdAt);
+  }
+
+  appendTeamMessage(message: Omit<TeamMessage, "seq">): TeamMessage {
+    const { lastInsertRowid } = this.db.sqlite
+      .prepare("INSERT INTO team_messages (team_id, author, text, mentions, created_at) VALUES (?, ?, ?, ?, ?)")
+      .run(message.teamId, message.from, message.text, JSON.stringify(message.mentions), message.createdAt);
+    return { ...message, seq: Number(lastInsertRowid) };
+  }
+
+  /** The newest `limit` messages after `after`, oldest first. */
+  listTeamMessages(teamId: string, after = 0, limit = 500): TeamMessage[] {
+    const rows = this.db.sqlite
+      .prepare("SELECT seq, author, text, mentions, created_at AS createdAt FROM team_messages WHERE team_id = ? AND seq > ? ORDER BY seq DESC LIMIT ?")
+      .all(teamId, after, limit) as Array<{ seq: number; author: string; text: string; mentions: string; createdAt: string }>;
+    return rows.reverse().map((row) => ({ seq: row.seq, teamId, from: row.author, text: row.text, mentions: parseJson<string[]>(row.mentions, []), createdAt: row.createdAt }));
+  }
+
   /** All of it or none: a quit half way must not leave messages with no conversation to delete them from. */
   deleteSession(id: string): void {
     this.transaction(() => this.deleteSessionRows(id));
@@ -475,6 +528,9 @@ export class CapsuleRepositories {
   deleteProject(id: string): void {
     const sessions = this.listSessions(id);
     for (const session of sessions) this.deleteSession(session.id);
+    this.db.sqlite.prepare("DELETE FROM project_notes WHERE project_id = ?").run(id);
+    this.db.sqlite.prepare("DELETE FROM team_messages WHERE team_id IN (SELECT id FROM teams WHERE project_id = ?)").run(id);
+    this.db.sqlite.prepare("DELETE FROM teams WHERE project_id = ?").run(id);
     this.db.sqlite.prepare("DELETE FROM projects WHERE id = ?").run(id);
   }
 

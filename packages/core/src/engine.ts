@@ -3,7 +3,7 @@ import { homedir, tmpdir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
 import { checkRun } from "./run-verification.js";
 import { FolderActivity, foldersOverlap } from "./folder-activity.js";
-import type { VerificationResult } from "@capsule/shared";
+import { mcpDelivery, notesForAgent, TEAM_WAKE_OPEN, type McpAddInput, type ProjectNote, type ProjectNoteOp, type SecondOpinionInput, type StartTeamInput, type TeamOp, type TeamView, type VerificationResult } from "@capsule/shared";
 import { requestedTool, requestOperation, TARGET_NOT_REPORTED } from "@capsule/shared";
 import { localTimings, TextBudget, OUTPUT_LIMIT_ERROR, foldText, searchSessionTitles, searchTerms } from "@capsule/shared";
 import type { FollowUpOp, FollowUps, RunStatus } from "@capsule/shared";
@@ -19,6 +19,9 @@ import { Branching, carryOverFor, transcriptContext } from "./branching.js";
 import { HistoryImport } from "./history-import.js";
 import { recentSessionSightings, repositoryRoot, suggestProjects, SUGGESTION_WINDOW_DAYS } from "./project-suggestions.js";
 import { Handoff } from "./handoff.js";
+import { ProjectMemory } from "./project-memory.js";
+import { SecondOpinion } from "./second-opinion.js";
+import { Teams } from "./teams.js";
 import { SideChats } from "./side-chats.js";
 import { ThreadPauses } from "./thread-pause.js";
 import { Goals } from "./goals.js";
@@ -516,6 +519,18 @@ export class CapsuleEngine {
     return this.getConfigSnapshot(input.projectId);
   }
 
+  addMcpServer(input: McpAddInput): ConfigSnapshot {
+    this.config.addMcpServer(input.name, input.server);
+    this.applyConfigChange();
+    return this.getConfigSnapshot();
+  }
+
+  removeMcpServer(name: string): ConfigSnapshot {
+    this.config.removeMcpServer(name);
+    this.applyConfigChange();
+    return this.getConfigSnapshot();
+  }
+
   /** Write a profile file from the template, or as a copy of `from`, and return its path. */
   createProfile(input: { scope: "user" | "project"; projectId?: string; from?: string }): string {
     const path = this.config.createProfile({ scope: input.scope, root: this.configRoot(input.projectId), from: input.from });
@@ -751,6 +766,9 @@ export class CapsuleEngine {
   private readonly goals: Goals;
   private readonly temporary: TemporaryThreads;
   private readonly sideChats: SideChats;
+  private readonly projectMemory: ProjectMemory;
+  private readonly teams: Teams;
+  private readonly secondOpinion: SecondOpinion;
 
   private branchingHost(): import("./branching.js").BranchingHost {
     return {
@@ -835,6 +853,28 @@ export class CapsuleEngine {
     this.sideChats = new SideChats({
       repos: this.repos, assertWorkAllowed: () => this.assertWorkAllowed(), requireProject: (id) => this.requireProject(id),
       deleteSession: async (id) => { await this.deleteSession(id); }, emit: emitState, log: (message) => this.log(message),
+    });
+    this.projectMemory = new ProjectMemory({
+      list: (projectId) => this.repos.listProjectNotes(projectId),
+      save: (note) => this.repos.saveProjectNote(note),
+      remove: (id) => this.repos.deleteProjectNote(id),
+      session: (id) => this.repos.getSession(id),
+      changed: () => this.events.emit("state", { command: "notes-updated" }),
+      now: nowIso,
+    });
+    this.teams = new Teams(this.teamHost());
+    this.secondOpinion = new SecondOpinion({
+      repos: this.repos,
+      assertWorkAllowed: () => this.assertWorkAllowed(),
+      requireProject: (id) => this.requireProject(id),
+      refusal: (id) => this.usingMock ? undefined : this.harnessStartRefusal(undefined, id, this.useDirectMode(id)),
+      agentName: (id) => (id ? presetFor(id)?.name ?? id : "Another agent"),
+      isBusy: (id) => this.sessionBusy(id),
+      baseOf: async (session) => session.workspaceMode === "worktree" ? session.worktreeBaseRef ?? "the branch it started from" : undefined,
+      send: (sessionId, content) => this.sendMessage({ sessionId, content }),
+      followUp: (sessionId, content) => { this.followUps.apply(sessionId, { type: "add", prompt: { content, attachments: [] } }); },
+      deleteSession: async (id) => { await this.deleteSession(id); },
+      emit: () => emitState("sessions-updated"),
     });
     this.goals = new Goals({
       repos: this.repos,
@@ -931,6 +971,7 @@ export class CapsuleEngine {
       this.runTurnEndHooks(run);
       void this.afterTurnCheck.runEnded(run);
       this.automations.runEnded(run.id, run.status, run.error);
+      this.teams.runEnded(run);
     });
     this.continueInterruptedTurns();
     this.followUps.start();
@@ -2617,6 +2658,110 @@ export class CapsuleEngine {
     return this.goals.clear(sessionId);
   }
 
+  listProjectNotes(projectId: string): ProjectNote[] {
+    return this.projectMemory.list(projectId);
+  }
+
+  updateProjectNotes(projectId: string, op: ProjectNoteOp): ProjectNote[] {
+    this.requireProject(projectId);
+    return this.projectMemory.apply(projectId, op);
+  }
+
+  listTeams(): TeamView[] {
+    return this.teams.list();
+  }
+
+  startTeam(input: StartTeamInput): Promise<TeamView> {
+    return this.teams.start(input);
+  }
+
+  updateTeam(teamId: string, op: TeamOp): TeamView {
+    return this.teams.apply(teamId, op);
+  }
+
+  onTeam(sessionId: string): boolean {
+    return Boolean(this.teams.of(sessionId));
+  }
+
+  /** The notes and board tools, called by an agent for the thread it runs in. Never reachable from the renderer. */
+  async callTeamTool(threadId: string, name: string, args: Record<string, unknown>): Promise<{ ok: boolean; detail: string; data?: unknown }> {
+    if (name === "remember") return this.projectMemory.suggest(threadId, args.note);
+    if (name === "read_notes") return this.projectMemory.read(threadId);
+    return this.teams.call(threadId, name, args);
+  }
+
+  startSecondOpinion(input: SecondOpinionInput): Promise<Session> {
+    return this.secondOpinion.start(input);
+  }
+
+  returnSecondOpinion(reviewId: string): Session {
+    return this.secondOpinion.giveBack(reviewId);
+  }
+
+  private sessionBusy(sessionId: string): boolean {
+    return this.admittingSessions.has(sessionId) || this.repos.listRuns(sessionId).some((run) => ACTIVE_RUN_STATUSES.has(run.status));
+  }
+
+  private teamHost(): import("./teams.js").TeamHost {
+    const waiting = (sessionId: string) => this.followUps.get(sessionId).queue.find((item) => item.content.startsWith(TEAM_WAKE_OPEN));
+    return {
+      list: () => this.repos.listTeams(),
+      save: (team) => this.repos.saveTeam(team),
+      append: (message) => this.repos.appendTeamMessage(message),
+      messages: (teamId, after, limit) => this.repos.listTeamMessages(teamId, after, limit),
+      assertWorkAllowed: () => this.assertWorkAllowed(),
+      requireProject: (id) => this.requireProject(id),
+      refusal: (harnessId) => {
+        if (this.usingMock) return undefined;
+        const name = presetFor(harnessId)?.name ?? harnessId;
+        // The board is reached with Capsule's own tools, which only this computer's agents can be given.
+        if (!this.useDirectMode(harnessId) || mcpDelivery(harnessId, "direct").http === "not-carried") return `${name} can’t use the team board, so it can’t join a team.`;
+        return this.harnessStartRefusal(undefined, harnessId, true);
+      },
+      createLead: async ({ project, candidate, title, worktree }) => {
+        const session = await this.createSession({ projectId: project.id, agentId: candidate.harnessId, mode: "code", title, workspaceMode: worktree ? "worktree" : "local" });
+        return candidate.model ? this.patchSession(session, { modelOverride: candidate.model }) : session;
+      },
+      createMember: (lead, candidate, title) => {
+        const project = this.requireProject(lead.projectId);
+        const member = createSessionRecord(project, { projectId: project.id, title, mode: "code", workingDirectory: lead.workingDirectory, workspaceMode: lead.workspaceMode }, candidate.harnessId);
+        member.harnessId = candidate.harnessId;
+        member.worktreeBranch = lead.worktreeBranch;
+        member.worktreeBaseRef = lead.worktreeBaseRef;
+        member.permissionProfile = lead.permissionProfile;
+        if (lead.turnMode) member.turnMode = lead.turnMode;
+        member.origin = { kind: "team", sessionId: lead.id };
+        if (candidate.model) member.modelOverride = candidate.model;
+        this.repos.insertSession(member);
+        this.events.emit("state", { command: "sessions-updated" });
+        return this.repos.getSession(member.id) ?? member;
+      },
+      deleteSession: async (id) => { await this.deleteSession(id); },
+      session: (id) => this.repos.getSession(id),
+      latestRun: (sessionId) => this.repos.listRuns(sessionId).reduce<Run | undefined>((last, run) => (!last || run.createdAt > last.createdAt ? run : last), undefined),
+      replyOf: (run) => this.repos.listMessages(run.sessionId).filter((message) => message.runId === run.id && message.role === "assistant" && message.content.trim()).at(-1)?.content,
+      send: (sessionId, content) => this.sendMessage({ sessionId, content }),
+      queueWake: (sessionId, content, release) => {
+        const prompt = { content, attachments: [] };
+        const item = waiting(sessionId);
+        this.followUps.apply(sessionId, item ? { type: "replace", id: item.id, prompt } : { type: "add", prompt });
+        if (!this.followUps.get(sessionId).held) return true;
+        if (release) this.followUps.apply(sessionId, { type: "release" });
+        return release;
+      },
+      dropWake: (sessionId) => {
+        const item = waiting(sessionId);
+        if (item) this.followUps.apply(sessionId, { type: "remove", id: item.id });
+      },
+      wakeWaiting: (sessionId) => Boolean(waiting(sessionId)),
+      personWroteAt: (sessionId) => this.repos.listMessages(sessionId).filter((message) => message.role === "user" && !message.content.includes(TEAM_WAKE_OPEN)).at(-1)?.createdAt,
+      stopped: () => this.stopped,
+      emit: () => this.events.emit("state", { command: "teams-updated" }),
+      log: (message) => this.log(message),
+      now: nowIso,
+    };
+  }
+
   startSideChat(sessionId: string): Session {
     return this.sideChats.start(sessionId);
   }
@@ -2832,6 +2977,7 @@ export class CapsuleEngine {
     const files = this.attachmentFiles.usedBy([id]);
     this.repos.deleteSession(id);
     this.board.forget(id);
+    this.teams.forget(id);
     this.setupWaits.forget(id);
     await this.attachmentFiles.removeUnused(files);
     return outcome;
@@ -5072,7 +5218,7 @@ export class CapsuleEngine {
       id: createId("approval"), runId: run.id, agentId: run.agentId,
       agentName: session?.harnessId ?? run.agentId, action: request.title,
       target: asked?.length ? asked[0]!.question : request.details?.locations.join("\n") || TARGET_NOT_REPORTED,
-      reason: note ?? (asked?.length ? "The agent is waiting for your answer." : "The agent is waiting for your approval."),
+      reason: note ?? request.details?.reason ?? (asked?.length ? "The agent is waiting for your answer." : "The agent is waiting for your approval."),
       details: request.details,
       status: "pending", createdAt: nowIso(),
     };
@@ -5741,16 +5887,19 @@ export class CapsuleEngine {
   private continueInterruptedTurns(): void {
     const turns = this.interruptedTurns;
     this.interruptedTurns = [];
-    if (!this.settings.continueAfterRestart || turns.length === 0) return;
-    const plan = continuationsAfterRestart(turns, this.repos.listSessions(), (runId) =>
+    if (turns.length === 0) return;
+    const continued = new Set<string>();
+    const plan = !this.settings.continueAfterRestart ? [] : continuationsAfterRestart(turns, this.repos.listSessions(), (runId) =>
       this.repos.listMessages(this.repos.getRun(runId)?.sessionId ?? "").find((message) => message.runId === runId && message.role === "user")?.attachments ?? []);
     for (const item of plan) {
       try {
         this.followUps.continueTurn(item.sessionId, item.prompt, item.runId);
+        continued.add(item.sessionId);
       } catch (error) {
         this.log(`Could not queue the interrupted turn for ${item.sessionId}: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
+    for (const { run } of turns) if (!continued.has(run.sessionId)) this.teams.interrupted(run);
   }
 
   /*
@@ -6598,12 +6747,13 @@ export class CapsuleEngine {
       else problems.push(`The skill ${id} is not installed, so the profile's copy of it was not sent.`);
     }
     const visuals = this.projectSettings(project).visualReplies;
-    const text = standingPreamble({ style, ...(visuals ? { visuals: VISUAL_REPLIES_GUIDE } : {}), personal: personal?.text, ...(profile ? { profile: { name: profile.name, instructions: profile.instructions } } : {}), skills });
+    const notes = notesForAgent(this.repos.listProjectNotes(project.id));
+    const text = standingPreamble({ style, notes, team: this.teams.brief(session.id), ...(visuals ? { visuals: VISUAL_REPLIES_GUIDE } : {}), personal: personal?.text, ...(profile ? { profile: { name: profile.name, instructions: profile.instructions } } : {}), skills });
     if (text || problems.length) {
       this.appendEvent(runId, "standing.instructions", !text ? "No standing instructions sent"
         : held ? "Standing instructions wait for the next message, because a command goes to the agent on its own" : "Standing instructions sent with the first turn", {
         style: styleId, ...(profile ? { profile: profile.id } : {}), ...(personal?.text ? { personal: personal.path } : {}),
-        skills: skills.map((skill) => skill.name), visuals, problems, ...(held ? { held } : {}),
+        skills: skills.map((skill) => skill.name), visuals, notes: Boolean(notes), problems, ...(held ? { held } : {}),
       });
     }
     return held ? undefined : text;

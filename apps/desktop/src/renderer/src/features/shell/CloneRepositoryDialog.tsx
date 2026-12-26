@@ -20,14 +20,17 @@ const stepText = (progress?: CloneProgress) => progress ? `${STEPS[progress.step
 export function CloneRepositoryDialog({
   onClose,
   source = "git-url",
+  address = "",
 }: {
   onClose: () => void;
   /** Which row of the source picker opened it, for the copy and the example. */
   source?: "git-url" | "github";
+  /** Typed already, where the dialog was asked for. */
+  address?: string;
 }) {
   const { api, cloneRepository, setProjectId } = useWorkspace();
   const toasts = useToasts();
-  const [url, setUrl] = useState("");
+  const [url, setUrl] = useState(address);
   const [name, setName] = useState("");
   const [parentDirectory, setParentDirectory] = useState(lastDestination);
   const [busy, setBusy] = useState(false);

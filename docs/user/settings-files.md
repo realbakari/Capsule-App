@@ -94,6 +94,10 @@ You can also save a rule from an approval. Open **More options** on the card and
 
 Add a server once, and Capsule gives it to agents that it starts on this computer. **Settings → Tools (MCP)** lists your servers.
 
+To add one without writing a file, choose **Add server** there. Give it a name, then the command that starts it or its web address. If the address needs a token, enter the name of the environment variable that holds it. Capsule saves the name, never the token. **Remove** takes a server out of your file.
+
+To write one by hand, use this form:
+
 ```jsonc
 {
   "mcpServers": {

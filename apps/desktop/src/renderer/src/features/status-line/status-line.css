@@ -99,3 +99,12 @@
 }
 .status-line-command input[type="text"] { flex: 1; min-width: 0; font-family: var(--mono); }
 .status-line-command input[type="number"] { flex: 0 0 7rem; width: 7rem; }
+
+/* In Settings the items, the preview and the command each sit in a box like the other cards' rows. */
+.settings-body .status-line-card > :is(.status-line-items, .status-line-preview, .status-line-command) {
+  margin: 0 calc(-1 * var(--settings-edge)) 0.6rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--text) 2.5%, transparent);
+}

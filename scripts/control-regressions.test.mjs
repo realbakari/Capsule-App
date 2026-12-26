@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { build } from "esbuild";
 import { expect, it } from "vitest";
-import { resolveElectronBinary } from "./electron-path.mjs";
+import { resolveElectronBinary, UNATTENDED } from "./electron-path.mjs";
 
 const source = "apps/desktop/src/renderer/src";
 
@@ -28,7 +28,7 @@ it("keeps approval, question and settings controls safe and recoverable", { time
     const env = { ...process.env };
     delete env.ELECTRON_RUN_AS_NODE;
     const result = await new Promise((resolve, reject) => {
-      const child = spawn(resolveElectronBinary(), [`--user-data-dir=${path.join(directory, "profile")}`, path.resolve("scripts/control-regressions.cjs"), `--renderer-test-bundle=${script}`], { env, stdio: ["ignore", "pipe", "pipe"] });
+      const child = spawn(resolveElectronBinary(), [`--user-data-dir=${path.join(directory, "profile")}`, path.resolve("scripts/control-regressions.cjs"), `--renderer-test-bundle=${script}`, ...UNATTENDED], { env, stdio: ["ignore", "pipe", "pipe"] });
       let output = "";
       child.stdout.on("data", (data) => { output += data; });
       child.stderr.on("data", (data) => { output += data; });

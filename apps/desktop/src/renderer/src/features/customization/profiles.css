@@ -77,7 +77,6 @@
   color: var(--text-muted);
   font-size: var(--text-xs);
 }
-.mcp-status[data-state="offered"] { color: var(--text); }
 .mcp-status[data-state="needs-env"] { color: var(--text); font-weight: 500; }
 .mcp-test {
   margin: 0.35rem 0 0;
@@ -90,8 +89,9 @@
   overflow: auto;
   white-space: pre-wrap;
 }
+/* As wide as the fold less its insets: a table keeps its margins outside its width. */
+.advanced > .mcp-reach { width: calc(100% - 2rem); }
 .mcp-reach {
-  width: 100%;
   border-collapse: collapse;
   font-size: var(--text-xs);
 }
@@ -117,3 +117,20 @@
 .mcp-link:hover { text-decoration-color: currentColor; }
 .mcp-link:disabled { color: var(--text-faint); cursor: default; }
 .mcp-link:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+
+/* A short form opened from a settings row, in the same box as the rows. */
+.setting-form {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0.6rem calc(-1 * var(--settings-edge, 0px)) 0;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--text) 2.5%, transparent);
+}
+.setting-form label { display: grid; gap: 0.3rem; color: var(--text-muted); font-size: var(--text-xs); }
+.setting-form input { width: 100%; box-sizing: border-box; color: var(--text); font-size: var(--text-sm); }
+.setting-form input.mono { font-family: var(--mono); }
+.setting-form input[aria-invalid="true"] { border-color: var(--red); }
+.setting-form p { margin: 0; font-size: var(--text-xs); line-height: 1.45; }
+.setting-form-actions { display: flex; justify-content: flex-end; gap: 0.5rem; }

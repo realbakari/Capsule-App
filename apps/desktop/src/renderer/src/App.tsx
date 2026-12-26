@@ -33,6 +33,7 @@ import { ImportSessionsProvider } from "./features/import/ImportSessions";
 import { HandoffProvider } from "./features/handoff/Handoff";
 import { ThreadActionsProvider } from "./features/threads/ThreadActions";
 import { BestOfNProvider } from "./features/best-of-n/BestOfN";
+import { TeamsProvider } from "./features/teams/Teams";
 import { reopenWorkspace, StartupScreen, useAppClosing } from "./features/shell/StartupScreen";
 
 /** Hands a conversation's attached simulator to main as it opens. The panel does so too, but it may never be opened. */
@@ -143,6 +144,7 @@ export default function App() {
         <ApplyToLocalProvider>
           <ThreadShareProvider>
             <BestOfNProvider>
+              <TeamsProvider>
               <ImportSessionsProvider>
                 <HandoffProvider>
                   <ThreadActionsProvider>
@@ -150,6 +152,7 @@ export default function App() {
                   </ThreadActionsProvider>
                 </HandoffProvider>
               </ImportSessionsProvider>
+              </TeamsProvider>
             </BestOfNProvider>
           </ThreadShareProvider>
         </ApplyToLocalProvider>

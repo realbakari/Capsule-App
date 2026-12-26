@@ -55,15 +55,15 @@ export function ProjectInstructions({ projectId }: { projectId: string }) {
       </p>
       {found === undefined ? <p className="faint" role="status">Looking for instruction files…</p> : found.length === 0 ? (
         <p className="faint">None yet. An AGENTS.md at the project root is read by most coding agents.</p>
-      ) : found.map((file) => (
-        <div className="row project-instruction-row" key={file.path}>
+      ) : <ul className="setting-list" aria-label="Instruction files">{found.map((file) => (
+        <li className="project-instruction-row" key={file.path}>
           <span className="inline-icon"><FileIcon size={12} /><code className="mono">{file.path}</code></span>
           <span className={file.lines > INSTRUCTION_LINE_BUDGET ? "project-instruction-lines over" : "project-instruction-lines"}>
             {file.lines} {file.lines === 1 ? "line" : "lines"}{file.lines > INSTRUCTION_LINE_BUDGET ? " · worth trimming" : ""}
           </span>
           <button type="button" className="chip" onClick={() => openFile(file.path)}>Open</button>
-        </div>
-      ))}
+        </li>
+      ))}</ul>}
     </div>
   );
 }

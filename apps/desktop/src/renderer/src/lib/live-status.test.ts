@@ -16,11 +16,14 @@ it("counts steps and says which failed", () => {
 it("keeps only subagents still at work", () => {
   const task = (id: string, status: "running" | "completed" | "unknown") => ({ id, title: id, status });
   expect(workingAgents([task("a", "running"), task("b", "completed"), task("c", "unknown")]).map((item) => item.id)).toEqual(["a"]);
+  // Its call ends as soon as it is launched; only a report that it finished ends the work.
+  expect(workingAgents([{ ...task("d", "completed"), background: true }, { ...task("e", "completed"), background: true, finished: true }]).map((item) => item.id)).toEqual(["d"]);
 });
-it("names the one task left running, and counts several", () => {
+it("names what is left running, and counts only what does not fit", () => {
   expect(backgroundLabel([])).toBeUndefined();
   expect(backgroundLabel(["Watch the build"])).toBe("Running in the background: Watch the build");
-  expect(backgroundLabel(["Watch the build", "Review the diff"])).toBe("2 tasks running in the background");
+  expect(backgroundLabel(["Watch the build", "Review the diff"])).toBe("Running in the background: Watch the build, Review the diff");
+  expect(backgroundLabel(["a", "b", "c", "d", "e"])).toBe("Running in the background: a, b, c and 2 more");
 });
 it("times a subagent to its end, or to now while it still works, and never guesses", () => {
   const startedAt = "2026-05-01T10:00:00.000Z"; const now = Date.parse(startedAt) + 90_000;

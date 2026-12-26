@@ -1,11 +1,13 @@
 import { useWorkspace } from "../../lib/workspace";
 import { latestPlanRun } from "../../lib/turn-mode";
+import { FindingsHandoff } from "../review/FindingsHandoff";
 
 /** Act on, or keep refining, the plan the latest turn produced. */
 export function PlanHandoff() {
   const { runs, session, activeRun, busy, api, actOnPlan, keepPlanning, sendBlockReason } = useWorkspace();
   const plan = latestPlanRun(runs, session?.id);
   if (!plan || activeRun) return null;
+  if (session?.origin?.kind === "review") return <FindingsHandoff sourceId={session.origin.sessionId} />;
   /* A read-only viewer sees the plan, not controls it cannot use. */
   if (api.isDesktop === false && api.remoteMode !== "control") return null;
   return (

@@ -568,4 +568,35 @@ export const MIGRATIONS: Migration[] = [
     version: 145,
     sql: MESSAGE_SEARCH_SCHEMA,
   },
+  {
+    // Notes every agent in a project is given, and teams of conversations with a shared board.
+    version: 146,
+    sql: `
+      CREATE TABLE IF NOT EXISTS project_notes (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        text TEXT NOT NULL,
+        state TEXT NOT NULL,
+        source TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_project_notes ON project_notes(project_id, updated_at);
+      CREATE TABLE IF NOT EXISTS teams (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        body TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS team_messages (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        team_id TEXT NOT NULL,
+        author TEXT NOT NULL,
+        text TEXT NOT NULL,
+        mentions TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_team_messages ON team_messages(team_id, seq);
+    `,
+  },
 ];

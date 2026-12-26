@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 const MarkdownIt = createRequire(new URL("../apps/desktop/package.json", import.meta.url))("markdown-it");
 const groups = {
   "Get started": ["quickstart", "getting-started", "providers", "windows", "importing-sessions", "updating"],
-  "Workspace": ["composer", "projects-and-previews", "organizing-conversations", "board", "best-of-n", "staying-on-top", "exporting-conversations"],
+  "Workspace": ["composer", "projects-and-previews", "organizing-conversations", "board", "best-of-n", "teams", "memory", "staying-on-top", "exporting-conversations"],
   "Review and test": ["review", "verification", "checkpoints", "simulator"],
   "Customize": ["skills", "profiles", "plugins", "themes", "hooks", "automations"],
   "Connect": ["mobile-app", "reading-from-another-device", "terminal", "channels"],

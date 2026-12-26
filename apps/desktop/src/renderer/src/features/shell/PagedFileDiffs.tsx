@@ -50,13 +50,14 @@ export function PagedFileDiffs({ files, split, wrap = true, onAddComment, lineNo
   const viewedCount = viewed ? files.filter((file) => viewed.isViewed(file)).length : 0;
   const expand = (keys: string[], open: boolean) => setFolds((previous) => new Map([...previous, ...keys.map((key) => [key, open] as const)]));
   return <div className="pr-file-diffs">
-    <div className="diff-list-controls">
+    {/* One file folds from its own header, so it needs no controls for the list. */}
+    {files.length > 1 || viewed ? <div className="diff-list-controls">
       <DiffPager page={page} pages={Math.ceil(files.length / DIFF_PAGE_FILES)} label="Files" onChange={setAsked} />
       {viewed ? <span className="diff-viewed-count" role="status">{viewedCount} of {files.length} viewed</span> : null}
-      <button type="button" className="chip" onClick={() => expand(visible.map(({ key }) => key), !allOpen)}>
+      {files.length > 1 ? <button type="button" className="chip" onClick={() => expand(visible.map(({ key }) => key), !allOpen)}>
         {allOpen ? "Collapse" : "Expand"} {files.length > DIFF_PAGE_FILES ? "page" : "all"}
-      </button>
-    </div>
+      </button> : null}
+    </div> : null}
     {visible.map(({ file, key }) => <FileDiff key={key} file={file} split={split} wrap={wrap}
       expanded={isOpen(key)} onExpandedChange={(open) => expand([key], open)} onAddComment={onAddComment ? (_path, line, side) => onAddComment(file, line, side) : undefined} lineNote={lineNote?.(file)} hunkSlot={hunkSlot?.(file)}
       viewed={viewed?.isViewed(file)}

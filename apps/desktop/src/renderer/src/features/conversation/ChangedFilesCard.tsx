@@ -83,8 +83,8 @@ export function ChangedFilesCard({ files, patch, loadPatch, filesTruncated, diff
               when files did change. Showing nothing beats showing a fake 0. */}
           {totals.counted && (
             <span className="diffstat">
-              <span className="added">+{totals.added}</span>
-              <span className="removed">−{totals.removed}</span>
+              {totals.added ? <span className="added">+{totals.added}</span> : null}
+              {totals.removed ? <span className="removed">−{totals.removed}</span> : null}
             </span>
           )}
         </summary>
@@ -102,8 +102,8 @@ export function ChangedFilesCard({ files, patch, loadPatch, filesTruncated, diff
                 </span>
                 {typeof file.added === "number" && (
                   <span className="diffstat">
-                    <span className="added">+{file.added}</span>
-                    <span className="removed">−{file.removed ?? 0}</span>
+                    {file.added ? <span className="added">+{file.added}</span> : null}
+                    {file.removed ? <span className="removed">−{file.removed}</span> : null}
                   </span>
                 )}
               </FileControl>

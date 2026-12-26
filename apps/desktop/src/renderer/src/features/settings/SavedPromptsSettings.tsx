@@ -56,8 +56,8 @@ export function SavedPromptsSettings({ settings, editable, onPatch, onSave }: {
         </button>
       </div>
       {prompts.length === 0 && !editing ? <p className="faint">No saved prompts yet.</p> : null}
-      {prompts.map((item, index) => editing?.index === index ? null : (
-        <div className="row saved-prompt-row" key={item.name}>
+      {prompts.some((_, index) => index !== editing?.index) && <ul className="setting-list" aria-label="Saved prompts">{prompts.map((item, index) => editing?.index === index ? null : (
+        <li key={item.name}>
           <span className="saved-prompt-copy">
             <code className="mono">{templateCommand(item)}</code>
             <span className="faint">{item.description ?? item.prompt.replace(/\s+/gu, " ")}</span>
@@ -67,13 +67,13 @@ export function SavedPromptsSettings({ settings, editable, onPatch, onSave }: {
             <button type="button" className="ghost" disabled={!editable || Boolean(editing)} onClick={() => { setError(undefined); setEditing({ index, draft: item }); }}>Edit</button>
             <button type="button" className="danger" disabled={!editable || Boolean(editing)} onClick={() => onPatch({ composerPrompts: prompts.filter((_, other) => other !== index) })}>Remove</button>
           </div>
-        </div>
-      ))}
+        </li>
+      ))}</ul>}
       {editing && (
         <form className="saved-prompt-form" onSubmit={(event) => { event.preventDefault(); void save(); }}>
           <label>
             <span>Name</span>
-            <input autoFocus value={editing.draft.name} maxLength={60} placeholder="Review a file"
+            <input type="text" autoFocus value={editing.draft.name} maxLength={60} placeholder="Review a file"
               onChange={(event) => setEditing({ ...editing, draft: { ...editing.draft, name: event.target.value } })} />
           </label>
           <label>
@@ -84,7 +84,7 @@ export function SavedPromptsSettings({ settings, editable, onPatch, onSave }: {
           </label>
           <label>
             <span>Description <small>optional</small></span>
-            <input value={editing.draft.description ?? ""} maxLength={200}
+            <input type="text" value={editing.draft.description ?? ""} maxLength={200}
               onChange={(event) => setEditing({ ...editing, draft: { ...editing.draft, description: event.target.value || undefined } })} />
           </label>
           {error && <p className="project-action-error" role="alert">{error}</p>}

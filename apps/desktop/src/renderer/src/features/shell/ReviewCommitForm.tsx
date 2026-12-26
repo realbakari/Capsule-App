@@ -154,7 +154,7 @@ export function ReviewCommitForm({ files, folder, onCommit, failure, operation, 
       {plan.kind === "choose" && files.length > 1 ? <CommitFiles files={[...plan.tracked, ...plan.untracked]} chosen={chosen.length} excluded={excluded} disabled={Boolean(busy)}
         onToggle={toggle} onAll={() => setExcluded(chosen.length ? new Set(files.map((file) => file.path)) : new Set())} /> : null}
     </> : null}
-    {footer?.(shown ? <button className="chip" type="button" disabled={Boolean(reason || pushReason || busy) || writer.busy} title={pushReason ?? reason} onClick={commitAndPush}>
+    {footer?.(shown && sync?.kind !== "no-remote" ? <button className="chip" type="button" disabled={Boolean(reason || pushReason || busy) || writer.busy} title={pushReason ?? reason} onClick={commitAndPush}>
       <CloudUploadIcon size={13} />{busy === "push" ? hooks.length ? "Running hooks, then pushing…" : "Committing and pushing…" : sync?.kind === "publish" ? "Commit and publish" : "Commit and push"}
     </button> : null, Boolean(busy))}
   </div>;

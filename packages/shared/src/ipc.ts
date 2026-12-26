@@ -267,6 +267,16 @@ export const IPC_CHANNELS = {
   compareThreadGroup: "capsule:compareThreadGroup",
   keepCandidate: "capsule:keepCandidate",
   setAsideCandidates: "capsule:setAsideCandidates",
+  /* What a project's agents should know, shared by all of them. */
+  listProjectNotes: "capsule:listProjectNotes",
+  updateProjectNotes: "capsule:updateProjectNotes",
+  /* Teams: a few agents in one folder with a shared board. */
+  listTeams: "capsule:listTeams",
+  startTeam: "capsule:startTeam",
+  updateTeam: "capsule:updateTeam",
+  /* Another agent's review of a conversation's changes, and its findings going back. */
+  startSecondOpinion: "capsule:startSecondOpinion",
+  returnSecondOpinion: "capsule:returnSecondOpinion",
   /* Read, unread, settle, snooze: a thread's triage state. */
   triageSession: "capsule:triageSession",
   /* Answers to a question the agent asked; conversation control, like approvals. */
@@ -316,6 +326,9 @@ export const IPC_CHANNELS = {
   mcpTest: "capsule:mcp:test",
   /* Turn one MCP server on or off everywhere, or in one project. */
   mcpSetEnabled: "capsule:mcp:setEnabled",
+  /* Add an MCP server to your settings file, or take one out. Agents then run its command. */
+  mcpAdd: "capsule:mcp:add",
+  mcpRemove: "capsule:mcp:remove",
   /* Write a new profile file, or a copy of one, and open it. */
   profilesCreate: "capsule:profiles:create",
   /* Run a status line command for one thread. It runs the person's command, so it is a write. */

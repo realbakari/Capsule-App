@@ -51,14 +51,10 @@ export function Troubleshooting() {
       {error && <p role="alert" className="settings-keybind-error">{error}</p>}
       {!snapshot && !error && <p role="status" className="muted">Reading diagnostics…</p>}
       {snapshot && <>
-        <SettingRow label="Version" hint={versions}>{null}</SettingRow>
-        <SettingRow
-          label="Gateway"
-          hint={snapshot.gatewayStatus === "connected" ? "Connected." : "Not connected. It is optional: agents on this computer run without it."}
-        >{null}</SettingRow>
+        <p className="muted">{versions}<br />Gateway: {snapshot.gatewayStatus === "connected" ? "Connected." : "Not connected. It is optional: agents on this computer run without it."}</p>
         <SettingRow
           label="Diagnostics"
-          hint="Versions, connection state, timings and Capsule’s last 200 log lines, for a bug report. The log can name folders on this computer, so read it before you share it."
+          hint="These, timings and the last 200 log lines, for a bug report. The log can name your folders, so read it before you share it."
         >
           <div className="setting-inline settings-inline-tight">
             <button className="chip" type="button" onClick={() => void copy()}>Copy diagnostics</button>
@@ -66,7 +62,7 @@ export function Troubleshooting() {
           </div>
         </SettingRow>
         <StorageRow />
-        <details className="troubleshooting-log">
+        <details className="advanced troubleshooting-log">
           <summary>Recent log{log.length ? ` · ${log.length} ${log.length === 1 ? "line" : "lines"}` : ""}</summary>
           {log.length
             ? <pre className="mono">{log.join("\n")}</pre>
@@ -95,7 +91,7 @@ function StorageRow() {
     finally { setWorking(false); }
   }
   return (
-    <SettingRow label="Storage" hint={`Conversations take ${formatBytes(use.database)} and attached files ${formatBytes(use.attachments)} on this computer.${use.reclaimable >= WORTH_FREEING ? " Deleted conversations left space that can be given back." : ""}`}>
+    <SettingRow label="Storage" hint={`Conversations take ${formatBytes(use.database)} ${use.attachments ? `and attached files ${formatBytes(use.attachments)} ` : ""}on this computer.${use.reclaimable >= WORTH_FREEING ? " Deleted conversations left space that can be given back." : ""}`}>
       <div className="setting-inline settings-inline-tight">
         {error && <span role="alert" className="faint">{error}</span>}
         {use.reclaimable >= WORTH_FREEING && <button className="chip" type="button" disabled={working} onClick={() => void free()}>{working ? "Freeing up…" : `Free up ${formatBytes(use.reclaimable)}`}</button>}

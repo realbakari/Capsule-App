@@ -106,6 +106,18 @@ Colours, type, corners, control heights, layers and motion all come from
   The transcript fades out under it instead.
 - All popovers and menus share one rule at the top of `styles.css`, and a
   regression checks it across themes.
+- `hunk-place.ts` words a hunk's heading (**Lines 20–22**, then the function Git
+  found). Git's own `@@` line is only its tooltip. A hunk at the top of a file has
+  no heading unless it has controls, and a file's `+0` or `−0` is left out.
+- A switch that is off is an outline with a quiet knob. A blocked icon button
+  fades, and its tooltip gives the reason.
+- **What a fold opens on stays inside its box.** `.advanced > :not(summary)` gives every
+  child the summary's own inset and the last one a bottom margin. A log that runs edge
+  to edge opts out by name. Check a new fold open, not only closed.
+- A checkbox, radio or slider has no outer margin of its own, so it lines up with the
+  text above it. The chosen one in a group is the filled one, in both themes.
+- Row actions that wait for the pointer take the place of the row's counts. They hold
+  no empty space while hidden.
 - `.file-diff` uses `overflow: clip`, because `hidden` stops its header from
   sticking.
 
@@ -562,6 +574,8 @@ own.
   someone presses Start.
 - Links that would make a loop are refused. A card whose links are all deleted waits
   for a person.
+- **An empty column is narrow**, so the ones with cards fit. A board with no cards
+  keeps equal columns.
 - **Cards cannot be dragged between columns.** The column follows the
   conversation's state, so a drag would have nothing to change.
 - **A card an agent makes is a draft**, unless `agentTaskAutoStart` lists the
@@ -583,6 +597,13 @@ desktop.
   It is refused while one is working.
 - The table `run_ratings` is no longer used.
 
+**Run on…** also starts a team (`features/teams/`), which needs no Git project. The
+Team panel holds the roster, the board and a field. A turn started by the board is
+labelled **From the team board**, because the person did not write it.
+
+A review conversation (`origin.kind === "review"`) ends with **Send findings to…** in
+place of **Act on this plan**, so a reviewer is never asked to make the change itself.
+
 ## Other kinds of conversation
 
 - **Side chat.** One per conversation, in memory, ended with its parent.
@@ -597,9 +618,9 @@ desktop.
 ## Side panel
 
 `features/shell/surfaces.ts` lists what the panel can show, with one key each:
-Review `r`, Browser `b`, Simulator `m`, Files `f`, Side chat `s`, Agents `a` and
-Compare `c`. Agents and Compare open from their conversation and are not in the
-launcher's list. One that cannot open is disabled with its reason, and one that does not
+Review `r`, Browser `b`, Simulator `m`, Files `f`, Side chat `s`, Agents `a`,
+Compare `c` and Team `t`. Agents and Compare open from their conversation and are not
+in the launcher's list. Team is offered only to a conversation on one. One that cannot open is disabled with its reason, and one that does not
 apply is left out. The workspace's `inspectorTab` is the only record of what is open.
 
 **There is no command runner.** `execInProject` exists only on the engine, and no
@@ -741,6 +762,8 @@ Installed agents are the first section of Settings, Agents
 `openAgents()` opens that section. Installing and signing in are covered in
 [harness.md](./harness.md#installing-and-signing-in-agents).
 
+- Capabilities with the same answer for the same reason share one row in an agent's
+  Advanced section.
 - **First run needs only a folder.** A missing agent never blocks it. It appears on
   the desktop when there are no projects and `firstRunDone` is unset.
 - It saves `defaultAgentId`. Otherwise the next start could fall back to an agent that
@@ -751,8 +774,10 @@ Installed agents are the first section of Settings, Agents
   component drawn twice would otherwise sign in twice. It carries
   `data-keyboard-passthrough`, so Tab and Escape reach the program.
 - Capsule never reads or stores an agent's credentials.
-- The Agents panel lists only tasks the agent reported, up to 100. A value that was not
-  reported is left out. "Started in the background" does not mean finished.
+- The Subagents panel lists only tasks the agent reported, up to 100 a turn, grouped by
+  the turn that started them. Turns without any are left out. It reads the last ten
+  earlier turns by itself, and further back when asked. A value that was not reported is
+  left out. "Started in the background" does not mean finished.
 
 ## Skills and customization
 

@@ -47,6 +47,11 @@ describe("delegation telemetry", () => {
     // The Gateway keeps the call apart from its output.
     expect(delegatedTasks(run, [event({ delegationTool: start }, at(1)), event({ delegationTool: { toolCallId: "task", status: "failed" }, details: { output: "No access" } }, at(2))])[0]).toMatchObject({ error: "No access" });
   });
+  it("takes a name that comes after the first report, and keeps a title once there is one", () => {
+    const report = (delegation: Record<string, unknown>) => event({ toolCallId: "agent:1", status: "in_progress", delegation });
+    expect(delegatedTasks(run, [report({ role: "Subagent" }), report({ role: "Euler" }), report({ role: "Euler", step: "ls" })])[0]).toMatchObject({ role: "Euler", title: "Euler" });
+    expect(delegatedTasks(run, [report({ role: "Subagent", title: "Check the callers" }), report({ role: "Euler" })])[0]).toMatchObject({ role: "Euler", title: "Check the callers" });
+  });
   it("does not take a background launch for the end of the task", () => {
     const at = (second: number) => ({ timestamp: `2026-01-01T00:00:0${second}.000Z` });
     const launched = [event({ ...start, rawInput: { ...start.rawInput, run_in_background: true } }, at(1)), event({ toolCallId: "task", status: "completed" }, at(2))];

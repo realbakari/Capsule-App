@@ -12,14 +12,13 @@ const tool = (kind: ToolObservation["kind"], title: string): ToolObservation => 
 });
 
 describe("inline activity icons", () => {
-  it("shows a distinct icon per tool kind instead of one wrench", () => {
-    const html = renderToStaticMarkup(createElement(InlineActivity, {
-      tools: [tool("read", "Read README.md"), tool("execute", "git status")],
-      run,
-    }));
-    expect(html).toContain('data-kind="read"');
-    expect(html).toContain('data-kind="execute"');
-    expect(html).toContain("Read 1 file, ran 1 command");
+  it("shows one icon per row, for the kind of work there was most of, instead of one wrench", () => {
+    const draw = (...tools: ToolObservation[]) => renderToStaticMarkup(createElement(InlineActivity, { tools, run }));
+    const icons = (html: string) => html.match(/data-kind="[^"]+"/g);
+    const reading = draw(tool("read", "Read README.md"), tool("execute", "git status"));
+    expect(icons(reading)).toEqual(['data-kind="read"']);
+    expect(reading).toContain("Read 1 file, ran 1 command");
+    expect(icons(draw(tool("read", "Read README.md"), tool("execute", "git status"), tool("execute", "git diff")))).toEqual(['data-kind="execute"']);
   });
 
   it("folds a run of calls into one row that names failures", () => {
@@ -51,9 +50,10 @@ describe("inline activity icons", () => {
     expect(told).not.toContain('data-kind="move"');
     const html = draw();
     expect(html).toContain('data-state="Running"');
-    expect(html).toContain('data-kind="move"');
+    expect(html.match(/data-kind=/g)).toHaveLength(1);
     expect(html).toContain("1 failed");
-    expect(html).toContain(">+1</span>");
+    expect(html).toContain("moved 1 file");
+    expect(told).not.toContain("moved 1 file");
   });
 
   it("does not display a live tool after cancellation", () => {

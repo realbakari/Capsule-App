@@ -219,6 +219,11 @@ until the goal is met. Claude Code and Codex on this computer support goals.
 - If Capsule quits, the goal pauses.
 - A goal is text only, up to 4,000 characters, and does not run in Plan mode.
 
+## Keep a note for every agent
+
+Type `/remember` and a short note to give it to every agent that starts in this
+project. See [What agents remember about a project](memory.md).
+
 ## Ask beside a conversation
 
 Press `⇧⌘K`, or type `/side` and a question, to ask about the work without
@@ -255,9 +260,10 @@ A finished turn is not a checked one. See [Checking a turn](verification.md).
 
 ## See what subagents did
 
-Choose **Conversation agents** in the command palette, or **Agents** in the
-panel's title menu, to see the tasks an agent handed to subagents. The list has
-only what the agent reports.
+Choose **Subagents** in the command palette, or in the panel's title menu. The
+panel lists each task the agent handed to a subagent, with what it is doing, how
+long it took and why it failed. Tasks are grouped by turn, newest first. Click a
+turn to go to it in the conversation. The list has only what the agent reports.
 
 A Claude Code subagent can keep asking for approval after the reply ends. A
 Codex subagent's request is declined at that point, and the turn says so.

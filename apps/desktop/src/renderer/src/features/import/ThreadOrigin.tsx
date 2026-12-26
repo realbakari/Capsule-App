@@ -42,6 +42,26 @@ export function ThreadOrigin({ session }: { session: Session }) {
       </div>
     );
   }
+  if (origin.kind === "team") {
+    return (
+      <div className="thread-origin" role="note">
+        <div className="thread-origin-text">
+          <strong>On a team led by {openFrom ?? "a conversation that no longer exists"}</strong>
+          <span>It works in the same folder and starts a turn when a teammate or you name it on the team board.</span>
+        </div>
+      </div>
+    );
+  }
+  if (origin.kind === "review") {
+    return (
+      <div className="thread-origin" role="note">
+        <div className="thread-origin-text">
+          <strong>Second opinion on {openFrom ?? "a conversation that no longer exists"}</strong>
+          <span>It works in Plan and asks before it changes anything.</span>
+        </div>
+      </div>
+    );
+  }
   const brief = session.carryOver?.brief;
   return (
     <div className="thread-origin" role="note">

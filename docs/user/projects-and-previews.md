@@ -15,7 +15,7 @@ For a clone, pick the parent folder and choose **Clone and open**.
 A clone can **Continue in background**. If it fails and leaves a folder behind,
 Capsule names the folder and does not delete it.
 
-To give a project another icon, use **Settings > Projects > Choose icon**.
+To give a project another name or icon, open it in **Settings > Projects**.
 
 ## Choose where a conversation works
 
@@ -186,7 +186,8 @@ Capsule asks before it closes a tab, a window or the app while a command is
 running. Windows cannot tell Capsule that a command is running, so there it may
 close without asking.
 
-- You can keep eight tabs per folder. Each keeps 10,000 lines.
+- You can keep eight tabs per folder. At eight, **+** is off until you close one.
+  Each keeps 10,000 lines.
 - A shell that prints faster than Capsule can show may be stopped with an error.
 - Strict sandbox blocks new commands and input. It does not stop commands that
   are already running, and it does not sandbox the agent.

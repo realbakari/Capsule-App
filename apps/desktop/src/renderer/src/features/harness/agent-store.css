@@ -169,4 +169,7 @@
 }
 .agent-store-manual .icon-btn { width: 1.5rem; height: 1.5rem; flex-shrink: 0; }
 
-.harness-detail-head + .agent-store { margin-top: 0.5rem; }
+/* Under the name and path, past the agent's 24px mark and its gap. */
+.harness-detail-head + .agent-store { margin-top: 0.5rem; margin-left: calc(24px + 0.6rem); }
+/* Two rows in a row share one line and its spacing. */
+.harness-dedication + .harness-dedication { margin-top: 0; }

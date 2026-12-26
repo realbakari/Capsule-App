@@ -29,13 +29,13 @@ describe("turn transcript", () => {
     if (activity?.kind !== "activity") throw new Error("Expected activity");
     expect(activity.tools.map((tool) => tool.status)).toEqual(["completed", "running"]);
   });
-  it("filters other runs and reasoning, and reads legacy nested tool metadata", () => {
+  it("filters other runs, never takes reasoning for a tool, and reads legacy nested tool metadata", () => {
     const result = turnTranscript([], [
       { ...event("foreign", 1), runId: "other" },
       { ...event("thought", 1), type: "thinking" },
       { ...event("legacy", 2), message: "", data: { streamKind: "tool", data: { toolCallId: "legacy", text: "Read files", status: "failed" } } },
     ], run);
-    expect(result.rows).toMatchObject([{ kind: "activity", tools: [{ id: "legacy", title: "Read files", status: "failed" }] }]);
+    expect(result.rows.filter((row) => row.kind === "activity")).toMatchObject([{ kind: "activity", tools: [{ id: "legacy", title: "Read files", status: "failed" }] }]);
   });
   it("never infers successful tool completion from a successful turn", () => {
     const result = turnTranscript([], [event("a", 1)], run);
@@ -97,9 +97,11 @@ describe("work log notes", () => {
     ]);
   });
 
-  it("leaves reasoning to the live card while the turn runs, and out entirely when hidden", () => {
+  it("leaves reasoning to the live card until the first step, then keeps it in the log, and out entirely when hidden", () => {
     const events = [note("t", 1, "thinking", { streamKind: "thinking" }, "Hmm"), event("a", 2)];
-    expect(turnTranscript([], events, run).rows.map((row) => row.kind)).toEqual(["activity"]);
+    expect(turnTranscript([], events.slice(0, 1), run).rows).toEqual([]);
+    expect(turnTranscript([], events, run).rows.map((row) => row.kind)).toEqual(["note", "activity"]);
+    expect(turnTranscript([], events, run, { reasoning: "hidden" }).rows.map((row) => row.kind)).toEqual(["activity"]);
     expect(turnTranscript([], events, settled, { reasoning: "hidden" }).rows.map((row) => row.kind)).toEqual(["activity"]);
   });
 

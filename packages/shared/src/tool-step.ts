@@ -1,3 +1,4 @@
+import { mergeDelegation, type DelegationDetails } from "./delegation.js";
 import { readToolActivityDetails, type ToolActivityDetails } from "./tool-activity.js";
 import { toolKindFrom, type ToolKind } from "./tool-run-summary.js";
 
@@ -37,24 +38,31 @@ export interface ToolObservation {
   kind: ToolKind;
   status: "running" | "waiting" | "completed" | "failed" | "denied" | "reported";
   details?: ToolActivityDetails;
+  /** Set when the step handed work to a subagent. */
+  delegation?: DelegationDetails;
   /** A person let this one run: once, or for the rest of the conversation. */
   allowed?: "once" | "session";
 }
 
 /** Tools whose own name reads as code. */
-const PLAIN_TITLE: Record<string, string> = { WebSearch: "Search", WebFetch: "Fetch", NotebookEdit: "Edit", MultiEdit: "Edit", fileChange: "Edit", Grep: "Search for", Glob: "Find", TodoWrite: "Update the plan" };
+const PLAIN_TITLE: Record<string, string> = { WebSearch: "Search", WebFetch: "Fetch", NotebookEdit: "Edit", MultiEdit: "Edit", fileChange: "Edit", Grep: "Search for", Glob: "Find", TodoWrite: "Update the plan",
+  TaskCreate: "Add to the plan:", TaskUpdate: "Update the plan", TaskList: "Read the plan", TaskGet: "Read the plan", Skill: "Use skill" };
 
 /** What a step is doing, and what it did. One that failed or was refused keeps the plain word: it did not happen. */
 const TENSES: Record<string, [doing: string, done: string]> = {
   Read: ["Reading", "Read"], Edit: ["Editing", "Edited"], Write: ["Writing", "Wrote"], Search: ["Searching", "Searched"],
-  "Search for": ["Searching for", "Searched for"], Find: ["Looking for", "Looked for"], Fetch: ["Fetching", "Fetched"], "Update the plan": ["Updating the plan", "Updated the plan"],
+  "Search for": ["Searching for", "Searched for"], Find: ["Looking for", "Looked for"], Fetch: ["Fetching", "Fetched"], "Update the plan": ["Updating the plan", "Updated the plan"], "Add to the plan:": ["Adding to the plan:", "Added to the plan:"], "Read the plan": ["Reading the plan", "Read the plan"], "Use skill": ["Using skill", "Used skill"],
 };
 
 /** Titles that only name the tool that ran a command. */
 const SHELL_TITLE = /^(?:bash|shell|terminal|execute|exec|run|command)$/iu;
 
 /** What a row says: what the agent said it was for, else the command itself, or the tool with the file, page or words it was given. */
-export function toolLabel({ title, details, status }: Pick<ToolObservation, "title" | "details"> & { status?: ToolObservation["status"] }): string {
+export function toolLabel({ title, details, status, delegation }: Pick<ToolObservation, "title" | "details" | "delegation"> & { status?: ToolObservation["status"] }): string {
+  if (delegation) {
+    const name = delegation.title ?? delegation.role ?? title;
+    return status === "failed" && delegation.error ? `${name}: ${delegation.error}` : name;
+  }
   if (details?.purpose) return details.purpose;
   const given = details?.input?.split("\n").find((line) => line.trim())?.trim();
   // Where it ran is the same for every step of a turn, so the row starts at what it did.
@@ -85,12 +93,15 @@ export function readToolStep(data: Record<string, unknown>, event: { id: string;
     || /^(execute|run|ran|exec|bash|shell|sh|git|gh|ls|rg|grep)\b/iu.test(title);
   const inferred = toolKindFrom(data.kind, title, command);
   const next = readToolActivityDetails(data);
+  const delegation = mergeDelegation(previous?.delegation, data.delegation);
   // A tail from an earlier snapshot must not hang off a later head.
   const kept = next.output === undefined ? previous?.details : { ...previous?.details, outputTail: undefined, omittedLines: undefined };
   return {
     id: event.id, timestamp: previous?.timestamp ?? event.timestamp, title, command,
-    kind: inferred !== "other" ? inferred : previous?.kind ?? inferred,
-    status: reported,
+    kind: delegation ? "delegate" : inferred !== "other" ? inferred : previous?.kind ?? inferred,
+    // Launching one into the background ends the call, not the work.
+    status: reported === "completed" && delegation?.background && !delegation.finished ? "running" : reported,
+    ...(delegation ? { delegation } : {}),
     details: { ...kept, ...next },
   };
 }

@@ -44,22 +44,15 @@ export function CommandsCard() {
       <h3>Commands</h3>
       <p className="muted">
         A command is a Markdown file whose text becomes your message. Type <code>/name</code> in any conversation, with any
-        agent, and Capsule expands it first. A paired device can run them too; their shell commands run on this computer.
+        agent. Its shell commands run on this computer, even when a paired device sends it.
       </p>
-      <div className="commands-card-actions">
-        <button type="button" className="ghost" disabled={!desktop} onClick={() => openFolder("user")}>Open your commands folder</button>
-        <button type="button" className="ghost" disabled={!desktop || !project?.workingDirectory} title={project?.workingDirectory ? undefined : "Open a project with a folder first."}
-          onClick={() => openFolder("project")}>
-          Open {project?.name ?? "project"} commands folder
-        </button>
-      </div>
+      <SettingRow label="Your commands" hint={list?.commands.length === 0 ? <>None yet. A file named <code>review.md</code> that says “Review pull request #$ARGUMENTS” runs with <code>/review 123</code>.</> : "For every project."}>
+        <button type="button" className="ghost" disabled={!desktop} onClick={() => openFolder("user")}>Open folder</button>
+      </SettingRow>
+      {project?.workingDirectory && <SettingRow label={`${project.name}'s commands`} hint="Kept with the project, for everyone who works on it.">
+        <button type="button" className="ghost" disabled={!desktop} onClick={() => openFolder("project")}>Open folder</button>
+      </SettingRow>}
       {(commands?.error || failure) && <p className="commands-card-error" role="alert">{failure ?? commands?.error}</p>}
-      {list && list.commands.length === 0 && (
-        <div className="commands-card-empty">
-          <p>No commands yet. Add <code>review.md</code> to your commands folder, then type <code>/review 123</code>:</p>
-          <pre>Review pull request #$ARGUMENTS and list the risks before style.</pre>
-        </div>
-      )}
       {list && list.commands.length > 0 && (
         <ul className="commands-card-list" aria-label="Commands">
           {list.commands.map((command) => (

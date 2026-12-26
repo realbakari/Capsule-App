@@ -117,7 +117,7 @@ it.each(["approval", "file-approval"])("surfaces %s and accepts only one action"
   let request: Parameters<DirectAcpEvents["permission"]>[0] | undefined;
   session.on("permission", (event) => { request = event; event.allow(); event.allow(); });
   expect(await session.prompt("Work")).toEqual({ stopReason: "end_turn" });
-  expect(request?.details).toMatchObject({ preview: "pwd\nInspect the working folder", canApproveOnce: true });
+  expect(request?.details).toMatchObject({ preview: "pwd", reason: "Inspect the working folder", canApproveOnce: true });
   await request?.settled;
 });
 
@@ -353,7 +353,7 @@ it("puts an MCP server's form to the person as questions", async () => {
 
 it("asks for more access by naming all of it, and grants only that, for this turn", async () => {
   const { request, heard } = await asked("permissions");
-  expect(request).toMatchObject({ title: "Allow more access?", details: { insists: true, locations: ["/tmp/cache"], preview: "Write the cache\nWrite /tmp/cache\nUse the network" } });
+  expect(request).toMatchObject({ title: "Allow more access?", details: { insists: true, locations: ["/tmp/cache"], preview: "Write /tmp/cache\nUse the network", reason: "Write the cache" } });
   expect(request?.details?.parts?.map((part) => [part.kind, part.paths])).toEqual([["edit", ["/tmp/cache"]], ["other", []]]);
   expect(heard).toEqual({ permissions: { fileSystem: { write: ["/tmp/cache"], read: null }, network: { enabled: true } }, scope: "turn" });
   expect((await asked("permissions", (item) => item.deny())).heard).toEqual({ permissions: {}, scope: "turn" });
@@ -485,6 +485,14 @@ it("says why a subagent failed", async () => {
   session.on("tool", (tool) => { if (tool.delegation) tools.push(tool); });
   await session.start(); await session.prompt("Look into it");
   await vi.waitFor(() => expect(tools.at(-1)).toMatchObject({ status: "failed", delegation: { role: "Euler", error: "The model is overloaded." } }));
+});
+
+it("names a subagent's row after what it was asked, and shows no row for the call that started it", async () => {
+  const session = create("called-child-approval");
+  const tools: Array<Parameters<DirectAcpEvents["tool"]>[0]> = [];
+  session.on("tool", (tool) => tools.push(tool)); session.on("permission", (request) => request.allow());
+  await session.start(); await session.prompt("Look into it");
+  expect(tools).toEqual([{ toolCallId: "agent:child-thread", title: "Subagent", kind: "other", status: "in_progress", delegation: { role: "Subagent", title: "Look around" } }]);
 });
 
 it("shows each subagent's step on a row of its own, and its end after the reply", async () => {

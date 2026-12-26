@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
-import { resolveElectronBinary } from "./electron-path.mjs";
+import { resolveElectronBinary, UNATTENDED } from "./electron-path.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const { build } = createRequire(import.meta.url)("esbuild");
@@ -55,7 +55,7 @@ it("reads and uses web components and same-site frames, and names the frames it 
       });`);
     const environment = { ...process.env };
     delete environment.ELECTRON_RUN_AS_NODE;
-    const child = spawn(resolveElectronBinary(), [`--user-data-dir=${path.join(directory, "profile")}`, path.join(directory, "main.cjs")], { env: environment, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(resolveElectronBinary(), [`--user-data-dir=${path.join(directory, "profile")}`, path.join(directory, "main.cjs"), ...UNATTENDED], { env: environment, stdio: ["ignore", "pipe", "pipe"] });
     let output = "";
     child.stdout.on("data", (chunk) => { output += chunk; });
     child.stderr.on("data", (chunk) => { output += chunk; });

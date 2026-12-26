@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import { readProjectFile, writeFileAtomic } from "@capsule/filesystem";
 import { readProfileCatalog, readStyleCatalog, type ProfileEntry, type StyleEntry } from "./profiles.js";
 import {
+  type McpServerConfig,
   BACKDROP_IMAGE_EXTENSIONS,
   decodeThemeShareString,
   DEFAULT_CAPSULE_SETTINGS,
@@ -439,6 +440,29 @@ export class ConfigService {
     if (this.resolve(input.root).merged.extended.mcpServers[input.name]?.value.enabled === false) {
       this.setValues("local", { mcpServers: { ...read(), [input.name]: { enabled: true } } }, input.root);
     }
+  }
+
+  /** Your user file's servers exactly as it holds them, placeholders for tokens included. */
+  private userMcpServers(): Record<string, Record<string, unknown>> {
+    const file = this.paths.settingsFile("user");
+    const current = readJsonc(file);
+    if (current.state === "broken") throw new Error(`${file} has an error at line ${current.error.line}, column ${current.error.column}. Fix it before Capsule writes to it.`);
+    const value = current.state === "ok" && isPlainObject(current.value) ? current.value : {};
+    return isPlainObject(value.mcpServers) ? (value.mcpServers as Record<string, Record<string, unknown>>) : {};
+  }
+
+  /** Add a server to your user file. One of that name already there is never replaced. */
+  addMcpServer(name: string, server: McpServerConfig): void {
+    const servers = this.userMcpServers();
+    if (Object.hasOwn(servers, name)) throw new Error(`You already have a server named ${name}.`);
+    this.setValues("user", { mcpServers: { ...servers, [name]: { ...server } } });
+  }
+
+  /** Take a server out of your user file. One a project or a plugin defines is theirs to remove. */
+  removeMcpServer(name: string): void {
+    const { [name]: entry, ...rest } = this.userMcpServers();
+    if (!entry) throw new Error(`${name} is not defined in ${this.paths.settingsFile("user")}.`);
+    this.setValues("user", { mcpServers: Object.keys(rest).length ? rest : undefined });
   }
 
   /** The `automations` array exactly as one file holds it, entries the schema would drop included. */

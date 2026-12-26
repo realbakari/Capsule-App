@@ -100,6 +100,22 @@ describe("MCP servers per project", () => {
     expect(service.extended(project).mcpServers.docs?.value.enabled).toBe(true);
   });
 
+  it("adds a server to the user file beside what is there, and takes out only one of its own", () => {
+    const { service, write, userFile } = fixture();
+    write(userFile, `{\n  // Mine\n  "mcpServers": { "docs": { "command": "docs-mcp", "env": { "T": "\${env:T}" } } }\n}`);
+    service.reload();
+    service.addMcpServer("tracker", { url: "https://mcp.example.com/mcp", headers: { Authorization: "Bearer ${env:TRACKER_TOKEN}" } });
+    const text = readFileSync(userFile, "utf8");
+    expect(text).toContain("// Mine");
+    expect(text).toContain("${env:T}");
+    expect(text).toContain("Bearer ${env:TRACKER_TOKEN}");
+    expect(Object.keys(service.extended().mcpServers)).toEqual(["docs", "tracker"]);
+    expect(() => service.addMcpServer("docs", { command: "other" })).toThrow(/already have a server named docs/);
+    service.removeMcpServer("docs"); service.removeMcpServer("tracker");
+    expect(service.extended().mcpServers).toEqual({});
+    expect(() => service.removeMcpServer("docs")).toThrow(/not defined/);
+  });
+
   it("turns a user server off everywhere in the user file", () => {
     const { service, write, userFile } = fixture();
     write(userFile, JSON.stringify({ mcpServers: { docs: { command: "docs-mcp" } } }));

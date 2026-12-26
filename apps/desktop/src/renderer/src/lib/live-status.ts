@@ -13,7 +13,8 @@ export function quietMinutes(lastEventAt: string | undefined, now: number): numb
 
 /** Subagents still at work, for the status line; a finished one is already in the turn's log. */
 export function workingAgents(tasks: readonly DelegatedTask[]): DelegatedTask[] {
-  return tasks.filter((task) => task.status === "running" || task.status === "pending");
+  // One sent to the background is reported done as soon as it starts.
+  return tasks.filter((task) => task.status === "running" || task.status === "pending" || (task.status === "completed" && task.background && !task.finished));
 }
 
 /** "14 steps, 2 failed" beside how long a finished turn worked. */
@@ -28,7 +29,7 @@ export function stepSummary(tools: readonly { status: string }[]): string | unde
 /** What an agent left running after its reply. */
 export function backgroundLabel(tasks: readonly string[]): string | undefined {
   if (!tasks.length) return undefined;
-  return tasks.length === 1 ? `Running in the background: ${tasks[0]}` : `${tasks.length} tasks running in the background`;
+  return `Running in the background: ${tasks.slice(0, 3).join(", ")}${tasks.length > 3 ? ` and ${tasks.length - 3} more` : ""}`;
 }
 
 /** How long a subagent took, or has been going while its turn is live. */

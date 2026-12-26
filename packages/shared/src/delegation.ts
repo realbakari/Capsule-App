@@ -30,11 +30,29 @@ export function subagentTitle(title: string, name?: string): string {
   return `${title.replace(/\?$/u, "")} for ${asker ? `the subagent ${asker}` : "a subagent"}?`;
 }
 
+/** What is known of a delegated call after one more report about it. Only a report that names a subagent makes a call one. */
+export function mergeDelegation(previous: DelegationDetails | undefined, value: unknown): DelegationDetails | undefined {
+  const details = record(value);
+  const role = label(details.role);
+  if (!previous && !role) return undefined;
+  const title = label(details.title), model = label(details.model), step = label(details.step), error = label(firstLine(details.error));
+  return {
+    ...previous,
+    ...(role ? { role } : {}), ...(title ? { title } : {}), ...(model ? { model } : {}), ...(step ? { step } : {}), ...(error ? { error } : {}),
+    ...(typeof details.background === "boolean" ? { background: details.background } : {}),
+    ...(details.finished === true ? { finished: true } : {}),
+  };
+}
+
+const STEP_LIMIT = 50;
+
 export interface DelegatedTask extends DelegationDetails {
   id: string;
   title: string;
   status: "pending" | "running" | "completed" | "failed" | "unknown";
   activity?: string;
+  /** The last steps it reported, oldest first. */
+  steps?: string[];
   /** When it was first reported, unless that report was already past its start. */
   startedAt?: string;
   /** When it was reported over. A launch into the background is not an end. */
@@ -57,7 +75,9 @@ export function delegatedTasks(run: Run, events: RunEvent[]): DelegatedTask[] {
     const previous = tasks.get(id);
     if (!previous && (!parsed?.role || tasks.size >= 100)) continue;
     const begins = !previous && !step && tool.status !== "completed" && tool.status !== "failed";
-    const task: DelegatedTask = { id, title: parsed?.title ?? parsed?.role ?? "Delegated task", status: "unknown", ...(begins ? { startedAt: event.timestamp } : {}), ...previous, ...parsed, ...(step ? { step } : {}), ...(details.finished === true ? { finished: true } : {}) };
+    const task: DelegatedTask = { id, title: "", status: "unknown", ...(begins ? { startedAt: event.timestamp } : {}), ...previous, ...parsed, ...(step ? { step } : {}), ...(details.finished === true ? { finished: true } : {}) };
+    // A role stands in for a title, and some agents name the role only in a later report.
+    task.title = parsed?.title ?? (previous && previous.title !== previous.role ? previous.title : parsed?.role ?? previous?.title) ?? "Delegated task";
     if (tool.status === "pending") task.status = "pending";
     if (tool.status === "in_progress") task.status = "running";
     if (tool.status === "completed") task.status = "completed";
@@ -74,6 +94,8 @@ export function delegatedTasks(run: Run, events: RunEvent[]): DelegatedTask[] {
     }
     if (task.status === "running" || task.status === "pending") delete task.finished;
     task.activity = task.step ?? label(tool.title) ?? task.activity;
+    if (typeof details.background === "boolean") task.background = details.background;
+    if (task.step && task.step !== previous?.step) task.steps = [...previous?.steps ?? [], task.step].slice(-STEP_LIMIT);
     tasks.set(id, task);
   }
   return [...tasks.values()];

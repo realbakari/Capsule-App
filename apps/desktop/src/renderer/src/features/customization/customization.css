@@ -104,8 +104,9 @@ button.setting-source-chip:hover { border-color: var(--border-strong); color: va
 
 .customization-doctor .doctor-head {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 0.6rem;
+  margin-bottom: 0.6rem;
 }
 .customization-doctor .doctor-head h3 { margin: 0; }
 .doctor-summary { flex: 1; color: var(--text-faint); font-size: var(--text-xs); }
@@ -116,6 +117,8 @@ button.setting-source-chip:hover { border-color: var(--border-strong); color: va
   font-size: var(--text-xs);
   font-weight: 600;
 }
+/* Parts of a settings section share one heading. */
+.customization-doctor .doctor-heading { margin: 1.25rem 0 0.35rem; font-size: var(--text-ui); }
 .doctor-list { display: grid; gap: 0.15rem; margin: 0; padding: 0; list-style: none; }
 .doctor-list > li { padding: 0.4rem 0; border-top: 1px solid var(--border-color); font-size: var(--text-xs); }
 .doctor-list > li:first-child { border-top: 0; }

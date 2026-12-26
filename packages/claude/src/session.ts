@@ -6,7 +6,7 @@ import path from "node:path";
 import { query, type Query, type ModelInfo, type SDKMessage, type SDKResultMessage, type SDKUserMessage, type CanUseTool, type PermissionResult, type PermissionMode, type OnElicitation, type ElicitationResult, type ModelUsage, type SDKAPIRetryMessage, type SDKModelRefusalFallbackMessage, type SDKRateLimitInfo } from "@anthropic-ai/claude-agent-sdk";
 import { spawnCommand, stopChild } from "@capsule/process";
 import { AgentAuthRequiredError, AgentTimeoutError, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
-import { changeBetween, changeFromHunks, formatResetTime, mcpElicitationRefusal, permissionSubject, readDelegationDetails, readMcpElicitation, subagentTitle, type PermissionSubject, type ToolFileChange, readToolQuestions, toolAnswerPayload, type AgentQuestionAnswers, readClaudeSubscriptionUsage, readPlanEntries, readReportedContextUsage, readReportedTurnUsage, readToolActivityDetails, type AcpModelCatalog, type AgentCapabilityReport, type AgentCommand, type AgentPromptBlock, type ProviderSubscriptionUsage, type ReportedContextUsage } from "@capsule/shared";
+import { changeBetween, changeFromHunks, formatResetTime, mcpElicitationRefusal, permissionSubject, readDelegationDetails, readMcpElicitation, readRequestReason, subagentTitle, type PermissionSubject, type ToolFileChange, readToolQuestions, toolAnswerPayload, type AgentQuestionAnswers, readClaudeSubscriptionUsage, readPlanEntries, readReportedContextUsage, readReportedTurnUsage, readToolActivityDetails, type AcpModelCatalog, type AgentCapabilityReport, type AgentCommand, type AgentPromptBlock, type ProviderSubscriptionUsage, type ReportedContextUsage } from "@capsule/shared";
 import { confirmsGoal, goalProgress, localReply, reportedGoal, savedOutcome, type ClaudeGoal } from "./goal.js";
 import { ClaudeInput } from "./input.js";
 import { isClaudeEffort, isClaudePermission, isClaudeTurnMode, MODE_CHOICES, permissionChoices, type ClaudeTurnMode } from "./configuration.js";
@@ -425,6 +425,8 @@ export class DirectClaudeSession implements DirectAgentSession {
       if (message.subagent_type || message.task_type === "local_agent") {
         this.helped = true;
         if (this.helpers.size < 256) this.helpers.set(message.task_id, { name: message.subagent_type, call: message.tool_use_id });
+        // Claude can put one in the background without being asked to; its call then ends before it does.
+        if (message.is_backgrounded) this.helperStep(message.tool_use_id, { background: true });
       }
       return;
     }
@@ -629,8 +631,9 @@ export class DirectClaudeSession implements DirectAgentSession {
         return;
       }
       const preview = readableInput(input);
+      const reason = readRequestReason(input.description);
       present({ title: asks(options.title ?? `Allow ${name}?`), canApproveOnce: true,
-        details: { toolCallId: options.toolUseID, kind: REQUEST_KINDS[name] ?? "other", locations: [...new Set([...(options.blockedPath ? [options.blockedPath] : []), ...namedFiles(input)])], ...exactOperation(name, input), subject: ruleSubject(name, input, options.blockedPath), insists: mustAsk(input, options), preview: preview.slice(0, 8000), truncated: preview.length > 8000, canApproveOnce: true },
+        details: { toolCallId: options.toolUseID, kind: REQUEST_KINDS[name] ?? "other", locations: [...new Set([...(options.blockedPath ? [options.blockedPath] : []), ...namedFiles(input)])], ...exactOperation(name, input), subject: ruleSubject(name, input, options.blockedPath), insists: mustAsk(input, options), preview: preview.slice(0, 8000), truncated: preview.length > 8000, canApproveOnce: true, ...(reason ? { reason } : {}) },
         allow: () => answer(true), deny: () => answer(false),
       });
     });
@@ -672,11 +675,11 @@ export class DirectClaudeSession implements DirectAgentSession {
   };
 
   /** Where a subagent is, on the row of the call that started it. */
-  private helperStep(call: string | undefined, { step, totalTokens, error, finished }: { step?: string; totalTokens?: number; error?: string; finished?: boolean }, status?: "completed" | "failed"): void {
+  private helperStep(call: string | undefined, { step, totalTokens, error, finished, background }: { step?: string; totalTokens?: number; error?: string; finished?: boolean; background?: boolean }, status?: "completed" | "failed"): void {
     const title = call && this.tools.get(call);
-    if (!title || (!step && totalTokens === undefined && !status)) return;
+    if (!title || (!step && totalTokens === undefined && !status && !background)) return;
     this.emitter.emit("tool", { toolCallId: call, title, ...(status ? { status } : {}),
-      delegation: { ...(step ? { step } : {}), ...(totalTokens !== undefined ? { totalTokens } : {}), ...(error ? { error: error.slice(0, 300) } : {}), ...(finished ? { finished } : {}) } });
+      delegation: { ...(step ? { step } : {}), ...(totalTokens !== undefined ? { totalTokens } : {}), ...(error ? { error: error.slice(0, 300) } : {}), ...(finished ? { finished } : {}), ...(background ? { background } : {}) } });
   }
 
   /** A limit that stops Claude now. One it is only near, or that paid extra usage covers, does not. */

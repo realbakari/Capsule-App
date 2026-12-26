@@ -12,7 +12,7 @@ export function harnessCapabilities(input: { harness?: HarnessStatus; session?: 
   const unavailable = (detail: string): FeatureAvailability => ({ state: "unavailable", detail });
   const available = (detail: string): FeatureAvailability => ({ state: "available", detail });
   const limited = (detail: string): FeatureAvailability => ({ state: "limited", detail });
-  const noSession = unavailable(harness ? "Start this agent in a thread to inspect its live capabilities." : "Select a harness to see what it supports.");
+  const noSession = unavailable(harness ? "Start this agent in a conversation to see what it can change." : "Select a harness to see what it supports.");
   const currentStatus = live && status?.session.id === session?.id
     && status?.session.openclawSessionKey === session?.openclawSessionKey ? status : undefined;
   const models = currentStatus?.parsed?.models?.availableModels ?? [];

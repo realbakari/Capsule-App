@@ -1,5 +1,5 @@
 /** What a tool call did, as ACP names it. Anything else is "other". */
-export type ToolKind = "read" | "edit" | "delete" | "move" | "switch_mode" | "search" | "execute" | "think" | "fetch" | "todo" | "other";
+export type ToolKind = "read" | "edit" | "delete" | "move" | "switch_mode" | "search" | "execute" | "think" | "fetch" | "todo" | "delegate" | "other";
 
 /** The part of a tool call a run summary needs. A transcript's own observations fit this shape. */
 export interface ToolRunStep {
@@ -23,6 +23,7 @@ const PHRASES: Record<ToolKind, { counts: "files" | "calls"; say: (count: number
   fetch: { counts: "calls", say: (n) => `fetched ${n} page${n === 1 ? "" : "s"}` },
   think: { counts: "calls", say: (n) => n === 1 ? "thought it through" : `thought ${n} times` },
   todo: { counts: "calls", say: (n) => n === 1 ? "updated the plan" : `updated the plan ${n} times` },
+  delegate: { counts: "calls", say: (n) => `handed ${n === 1 ? "a task to a subagent" : `${n} tasks to subagents`}` },
   switch_mode: { counts: "calls", say: (n) => n === 1 ? "switched mode" : `switched mode ${n} times` },
   other: { counts: "calls", say: (n) => `used ${n} tool${n === 1 ? "" : "s"}` },
 };
@@ -69,7 +70,7 @@ export function toolKindFrom(kind: unknown, title: string, command: boolean): To
   if (reported === "fetch") return "fetch";
   if (command) return "execute";
   const text = title.toLowerCase();
-  if (text.includes("todo") || /\bplan\b/.test(text)) return "todo";
+  if (text.includes("todo") || /^task(create|update|list|get)$/.test(text) || /\bplan\b/.test(text)) return "todo";
   if (/^read\b|\bread_file\b|\bfileread\b/.test(text)) return "read";
   if (/\b(edit|write|patch|strreplace|apply_patch)\b/.test(text)) return "edit";
   if (/\b(grep|glob|search|find|websearch)\b/.test(text)) return "search";

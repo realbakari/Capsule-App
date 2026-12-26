@@ -1,5 +1,5 @@
 import { IpcArgumentError, type ArgParser } from "@capsule/contracts";
-import { type PluginOptionValue, type PluginsConfigureInput, type PluginsInspectInput, type PluginsInstallInput, type AutomationCreateInput, type AutomationEnabledInput, type AutomationKeyInput, AutomationUpdateInput, type StatusLineRequest, KEYMAP_CONTEXTS, MAX_THEME_FILE_BYTES, MAX_THEME_SHARE_BYTES, WRITABLE_SCOPES, type CommandExpandInput, type ConfigFileTarget, type McpEnabledInput, type McpTestInput, type ProfileCreateInput, type KeybindingEdit, type KeymapContext, type PermissionRuleEdit, type SetConfigValueInput, type ThemeImportInput, type WritableScope } from "@capsule/shared";
+import { type PluginOptionValue, type PluginsConfigureInput, type PluginsInspectInput, type PluginsInstallInput, type AutomationCreateInput, type AutomationEnabledInput, type AutomationKeyInput, AutomationUpdateInput, type StatusLineRequest, KEYMAP_CONTEXTS, MAX_THEME_FILE_BYTES, MAX_THEME_SHARE_BYTES, WRITABLE_SCOPES, type CommandExpandInput, type ConfigFileTarget, type McpAddInput, type McpEnabledInput, type McpTestInput, type ProfileCreateInput, type KeybindingEdit, type KeymapContext, type PermissionRuleEdit, type SetConfigValueInput, type ThemeImportInput, type WritableScope } from "@capsule/shared";
 
 /*
  * Shapes for the settings-file channels, checked where they cross from the
@@ -59,6 +59,34 @@ export const mcpEnabledInput: ArgParser<McpEnabledInput> = (value, channel, inde
   if (input.where !== "everywhere" && input.where !== "project") throw new IpcArgumentError(channel, index, "where must be everywhere or project");
   if (input.where === "project" && input.projectId === undefined) throw new IpcArgumentError(channel, index, "a project switch needs a projectId");
   return { name: input.name, enabled: input.enabled, where: input.where, ...projectId(input.projectId, channel, index) };
+};
+
+export const mcpServerName: ArgParser<string> = (value, channel, index) => {
+  if (typeof value !== "string" || !MCP_NAME.test(value)) throw new IpcArgumentError(channel, index, "must be an MCP server name");
+  return value;
+};
+
+const isText = (value: unknown, max: number): value is string => typeof value === "string" && value.length <= max && !value.includes("\0");
+const isTextMap = (value: unknown): value is Record<string, string> =>
+  Boolean(value) && typeof value === "object" && !Array.isArray(value) && Object.entries(value as object).length <= 32 && Object.entries(value as object).every(([key, item]) => isText(key, 128) && isText(item, 4096));
+
+/** Only what the form writes: a command with its words, or an address, and the variables or headers that carry a token. */
+export const mcpAddInput: ArgParser<McpAddInput> = (value, channel, index) => {
+  const input = record(value, channel, index);
+  const name = mcpServerName(input.name, channel, index);
+  const server = record(input.server, channel, index);
+  if ((server.command === undefined) === (server.url === undefined)) throw new IpcArgumentError(channel, index, "a server needs a command or an address, not both");
+  if (server.command !== undefined) {
+    const { command, args, env } = server;
+    if (!isText(command, 4096) || !command.trim()) throw new IpcArgumentError(channel, index, "command must be text");
+    if (args !== undefined && !(Array.isArray(args) && args.length <= 128 && args.every((item) => isText(item, 4096)))) throw new IpcArgumentError(channel, index, "args must be a list of text");
+    if (env !== undefined && !isTextMap(env)) throw new IpcArgumentError(channel, index, "env must be text by name");
+    return { name, server: { command, ...(args === undefined ? {} : { args: args as string[] }), ...(env === undefined ? {} : { env }) } };
+  }
+  const { url, headers } = server;
+  if (!isText(url, 4096) || !/^https?:\/\//iu.test(url)) throw new IpcArgumentError(channel, index, "url must be an http address");
+  if (headers !== undefined && !isTextMap(headers)) throw new IpcArgumentError(channel, index, "headers must be text by name");
+  return { name, server: { url, ...(headers === undefined ? {} : { headers }) } };
 };
 
 export const profileCreateInput: ArgParser<ProfileCreateInput> = (value, channel, index) => {

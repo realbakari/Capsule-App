@@ -1,0 +1,18 @@
+.memory-row { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: 2.25rem; }
+.memory-text { display: grid; flex: 1; gap: 0.125rem; min-width: 0; color: var(--text); line-height: 1.45; overflow-wrap: anywhere; }
+.memory-text small { color: var(--text-muted); font-size: var(--text-xs); }
+.memory-actions { display: flex; flex: none; gap: 0.375rem; }
+.memory-form { display: flex; flex: 1; align-items: center; gap: 0.5rem; min-width: 0; }
+.memory-form input { flex: 1; min-width: 0; }
+.project-memory > .memory-form { margin-top: 0.625rem; }
+
+/* Over the message field: the goal's card, with one question on it. */
+.note-suggestion {
+  position: relative; z-index: 1; display: flex; align-items: center; gap: 0.5rem; max-width: var(--chat-max); margin: 0 auto 0.55rem; padding: 0.4rem 0.4rem 0.4rem 0.7rem;
+  border: 1px solid var(--border-color); border-radius: var(--control-radius); background: var(--surface-0); color: var(--text-muted); font-size: var(--text-xs); line-height: 1.45;
+}
+.note-suggestion > svg { flex: none; }
+.note-suggestion-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.note-suggestion-text strong { color: var(--text); font-weight: var(--weight-medium); }
+.note-suggestion .chip, .note-suggestion .faint { flex: none; }
+.note-suggestion .chip { font-size: var(--text-xs); }

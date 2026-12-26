@@ -47,3 +47,6 @@ To bring one back, restore its conversation from the
 
 A paired device can view a comparison but cannot start one, keep a result or set
 the others aside.
+
+To have several agents share one task, see [Working with a team of
+agents](teams.md).

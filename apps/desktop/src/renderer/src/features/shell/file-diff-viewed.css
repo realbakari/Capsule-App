@@ -29,6 +29,11 @@
 }
 .file-diff-viewed:hover { color: var(--text); }
 .file-diff-viewed input { margin: 0; accent-color: var(--accent); cursor: pointer; }
+/* In a narrow panel the file's name needs the room more: the box keeps its name for a screen reader and its tooltip. */
+@container (max-width: 24rem) {
+  .file-diff-viewed > span { display: none; }
+  .file-diff-head { gap: 0.4rem; }
+}
 .file-diff.is-viewed .file-diff-name { color: var(--text-muted); }
 .diff-viewed-count {
   margin-left: auto;

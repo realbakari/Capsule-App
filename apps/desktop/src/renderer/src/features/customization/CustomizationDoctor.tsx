@@ -4,6 +4,7 @@ import { PENDING_KIND_LABELS, asSentence, shortConfigPath, sourceFileTarget, sou
 import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
 import { RefreshIcon } from "../shell/icons";
+import { SettingRow } from "../settings/controls";
 import { HooksList } from "./HooksList";
 import { isUnifiedDiff } from "../../lib/run-output";
 import { DiffView } from "../shell/DiffView";
@@ -85,18 +86,15 @@ export function CustomizationDoctor() {
         The files that customize Capsule, strongest first. A file that stops parsing keeps its last good copy.
       </p>
 
-      <div className={`doctor-safe-mode${diagnostics.safeMode ? " is-on" : ""}`}>
-        <span>
-          {diagnostics.safeMode
-            ? "Safe mode is on. No settings file, command, hook, theme, key binding or MCP server is loaded."
-            : "Safe mode is off."}
-        </span>
+      <SettingRow label="Safe mode" hint={diagnostics.safeMode
+        ? "On. No settings file, command, hook, theme, key binding or MCP server is loaded."
+        : "Off. Restart without your customizations to see whether one of them causes a problem."}>
         {canWrite && (
           <button type="button" className="ghost" onClick={() => run(() => api.appRestart({ safeMode: !diagnostics.safeMode }))}>
-            {diagnostics.safeMode ? "Restart normally" : "Restart without customizations"}
+            {diagnostics.safeMode ? "Restart normally" : "Restart in safe mode"}
           </button>
         )}
-      </div>
+      </SettingRow>
 
       <h4 className="doctor-heading">Files</h4>
       <ul className="doctor-list">
@@ -123,10 +121,8 @@ export function CustomizationDoctor() {
         ))}
       </ul>
 
-      <h4 className="doctor-heading">Problems</h4>
-      {problems.length === 0 ? (
-        <p className="doctor-empty">No problems. Every file parsed and every entry applied.</p>
-      ) : (
+      {problems.length > 0 && <>
+        <h4 className="doctor-heading">Problems</h4>
         <ul className="doctor-list">
           {problems.map((problem, index) => {
             const source = known(problem.path);
@@ -147,9 +143,9 @@ export function CustomizationDoctor() {
             );
           })}
         </ul>
-      )}
+      </>}
 
-      {trust && projectId && (
+      {trust && projectId && (trust.trusted || trust.pending.length > 0) && (
         <>
           <h4 className="doctor-heading">Trust</h4>
           {trust.trusted ? (
@@ -159,8 +155,6 @@ export function CustomizationDoctor() {
               </span>
               {canWrite && <button type="button" className="ghost" onClick={() => run(() => api.configTrust(projectId, false))}>Revoke trust</button>}
             </div>
-          ) : trust.pending.length === 0 ? (
-            <p className="doctor-empty">Nothing in this project's files waits for trust.</p>
           ) : (
             <div className="doctor-trust is-pending">
               <span>This project's files want to run {trust.pending.length === 1 ? "one thing" : `${trust.pending.length} things`}. Nothing runs until you trust the folder.</span>
@@ -181,10 +175,8 @@ export function CustomizationDoctor() {
 
       <HooksList diagnostics={diagnostics} home={home} />
 
-      <h4 className="doctor-heading">Recent runs</h4>
-      {runs.length === 0 ? (
-        <p className="doctor-empty">No hook, status line or command has run yet.</p>
-      ) : (
+      {runs.length > 0 && <>
+        <h4 className="doctor-heading">Recent runs</h4>
         <ul className="doctor-list">
           {[...runs].reverse().map((record) => (
             <li key={record.id}>
@@ -208,7 +200,7 @@ export function CustomizationDoctor() {
             </li>
           ))}
         </ul>
-      )}
+      </>}
 
       {error && <div className="notice" role="alert">{error}</div>}
     </div>

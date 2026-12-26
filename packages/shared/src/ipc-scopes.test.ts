@@ -198,7 +198,7 @@ describe("theme and keybinding channels", () => {
 
 describe("MCP and profile channels", () => {
   it("keeps testing a server, which runs its command, switching one, and writing a profile on the desktop", () => {
-    for (const channel of ["mcpTest", "mcpSetEnabled", "profilesCreate"]) {
+    for (const channel of ["mcpTest", "mcpSetEnabled", "mcpAdd", "mcpRemove", "profilesCreate"]) {
       expect(scopeForChannel(channel)).toBe("write");
       expect(isChannelAllowed(channel, ["read"])).toBe(false);
       expect(isChannelAllowed(channel, ["control"])).toBe(false);

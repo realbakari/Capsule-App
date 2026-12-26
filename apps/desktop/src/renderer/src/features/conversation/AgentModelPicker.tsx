@@ -190,7 +190,7 @@ export function AgentModelPicker(props: {
               <button type="button" data-model-choice aria-pressed={selected} disabled={modelsLocked}
                 title={model.modelId !== model.name ? model.modelId : undefined}
                 onClick={() => pick(model.modelId)}>
-                {agent && <AgentGlyph id={agent.id} name={agent.name} />}<span>{model.name}</span>{selected ? <CheckIcon size={14} /> : null}
+                <span>{model.name}</span>{selected ? <CheckIcon size={14} /> : null}
               </button>
               {(["plan", "act"] as const).filter((mode) => props.modeModels?.[mode] === model.modelId)
                 .map((mode) => <span key={mode} className="model-mode-mark" title={`Used for ${MODE_LABELS[mode]} mode`}>{MODE_LABELS[mode]}</span>)}

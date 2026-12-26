@@ -14,14 +14,14 @@ import { canReadAloud, readAloud, stopReading, useReading } from "../../lib/read
 import { dayBreaks, dayLabel } from "../../lib/day-dividers";
 import { delegatedTasks, type DelegatedTask } from "@capsule/shared";
 import { quietMinutes, workingAgents } from "../../lib/live-status";
-import { AlertTriangleIcon, ChevronDownIcon, ChevronRightIcon, DiffIcon, FileIcon, GoalIcon, HistoryIcon, SparkIcon, TerminalIcon, VolumeIcon, XIcon } from "../shell/icons";
+import { AlertTriangleIcon, ChevronDownIcon, ChevronRightIcon, CpuIcon, DiffIcon, FileIcon, GoalIcon, HistoryIcon, SparkIcon, TerminalIcon, UsersIcon, VolumeIcon, XIcon } from "../shell/icons";
 import { RunElapsed } from "./RunElapsed";
 import { ThreadFind } from "./ThreadFind";
 import type { FindMatch } from "./thread-find";
 import { PromptJump } from "./PromptJump";
 import { hasToolDetails, ToolBody, toolRowKey } from "./InlineActivity";
 import { TurnMinimap } from "./TurnMinimap";
-import { goalCommand, detectUsageLimit, formatResetTime, tasksFromRunEvents } from "@capsule/shared";
+import { goalCommand, TEAM_WAKE_OPEN, detectUsageLimit, formatResetTime, tasksFromRunEvents } from "@capsule/shared";
 import { useWorkspace } from "../../lib/workspace";
 import { BackgroundWork } from "./BackgroundWork";
 import { useScopedState } from "../../lib/scoped-state";
@@ -122,6 +122,8 @@ const MessageRow = memo(function MessageRow({
   const reading = useReading(message.id);
   const command = message.role === "user" ? goalCommand(message.content) : undefined;
   const goal = command?.type === "set" || command?.type === "resume" ? command : undefined;
+  /* Teammates wrote this turn, so it must not read as the person's own words. */
+  const board = message.role === "user" && shown.startsWith(TEAM_WAKE_OPEN) ? shown.slice(TEAM_WAKE_OPEN.length).trim() : undefined;
   const reply = message.role === "assistant" && message.content ? {
     quote: onQuote ? () => void withText(onQuote, "Couldn’t quote the reply. Try again.") : undefined,
     copyPlain: () => void Promise.resolve(withText((text) => navigator.clipboard.writeText(plainText(text)), "Couldn’t copy the reply.")).catch(() => onNotice("Couldn’t copy the reply.")),
@@ -131,11 +133,12 @@ const MessageRow = memo(function MessageRow({
   return (
     <div className={`msg ${message.role}${isNew ? " motion-enter-conversation" : ""}`} data-message-id={message.id}>
       <h2 className="sr-only">
-        {message.role === "user" ? (message.kind === "steer" ? "You, steering" : "You") : "Agent"}
+        {message.role === "user" ? (message.kind === "steer" ? "You, steering" : board !== undefined ? "Team board" : "You") : "Agent"}
       </h2>
       {message.content ? message.role === "user"
         ? <LongPrompt messageId={message.id}>{goal
           ? <div className="goal-prompt"><span className="goal-prompt-label"><GoalIcon size={13} aria-hidden />{goal.type === "set" ? "Goal" : "Resumed the goal"}</span>{goal.type === "set" ? <MessageBody content={goal.objective} threadImages asTyped /> : null}</div>
+          : board !== undefined ? <div className="goal-prompt"><span className="goal-prompt-label"><UsersIcon size={13} aria-hidden />From the team board</span><MessageBody content={board} threadImages /></div>
           : <MessageBody content={shown} threadImages asTyped />}</LongPrompt>
         : <MessageBody content={shown} threadImages /> : null}
       {cut ? <p className="faint">This message is long, so only the start is shown. <button type="button" className="chip" disabled={loading} onClick={showAll}>{loading ? "Loading…" : "Show all"}</button></p> : null}
@@ -201,7 +204,7 @@ function TurnStatusLine({
 }) {
   // The agent's own most recent step when there is one; otherwise the honest
   // answer, which is that nothing has come back yet.
-  const { pendingApproval, session, forceStopRun } = useWorkspace();
+  const { pendingApproval, session, forceStopRun, openInspector } = useWorkspace();
   const asking = Boolean(pendingApproval?.runId === run.id && pendingApproval.details?.questions?.length);
   /* Stop is pending on this device only where it was pressed, which is also where Force stop is allowed. */
   const [unanswered, setUnanswered] = useState(false);
@@ -225,7 +228,7 @@ function TurnStatusLine({
   const [open, setOpen] = useOpened(tool && toolRowKey(run, tool), false);
   const opens = Boolean(tool && !stopping && !waiting && hasToolDetails(tool));
   const label = stuck ? "Not responding to Stop" : stopping ? "Stopping" : asking || run.status === "approval_required" ? runActivityLabel(run, false, asking)
-    : waiting ? waiting : tool ? toolLabel(tool) : activity?.trim() || `Waiting for ${agentName}`;
+    : waiting ? waiting : tool ? toolLabel(tool) : helpers.length ? `Waiting for ${helpers.length === 1 ? "a subagent" : `${helpers.length} subagents`}` : activity?.trim() || `Waiting for ${agentName}`;
   const line = <>
     <span className="turn-status-pulse" aria-hidden />
     <span className={stuck ? "turn-status-state turn-status-stuck" : "turn-status-state"} title={label}>{label}</span>
@@ -244,8 +247,13 @@ function TurnStatusLine({
     </div>
     {opens && open && <ToolBody tool={tool!} root={run.workingDirectory} onOpenFile={onOpenFile} />}
     {helpers.length > 0 && !stopping && <ul className="turn-status-agents" aria-label={`${helpers.length} ${helpers.length === 1 ? "subagent" : "subagents"} working`}>
-      {helpers.slice(0, 4).map((task) => <li key={task.id}><b>{task.role ?? "Subagent"}</b><span title={task.title}>{task.title === task.role ? "Working" : task.title}</span></li>)}
-      {helpers.length > 4 && <li>{helpers.length - 4} more</li>}
+      {helpers.slice(0, 4).map((task) => <li key={task.id}><button type="button" title={`Show in Subagents: ${task.title}`} onClick={() => openInspector("agents")}>
+        <CpuIcon size={14} aria-hidden />
+        <b>{task.title}</b>
+        {task.step && <span>{task.step}</span>}
+        {task.startedAt && <RunElapsed startedAt={task.startedAt} />}
+      </button></li>)}
+      {helpers.length > 4 && <li><button type="button" onClick={() => openInspector("agents")}><CpuIcon size={14} aria-hidden /><b>{helpers.length - 4} more</b></button></li>}
     </ul>}
   </>;
 }
@@ -317,6 +325,7 @@ export function Conversation() {
     threadFindMessage,
     promptJump,
     setPromptJump,
+    shownMessage,
     pendingResume,
     scheduleResume,
     cancelResume,
@@ -450,7 +459,9 @@ export function Conversation() {
   const lastEventAt = useMemo(() => activeRun && events.reduce<string | undefined>((latest, event) => event.runId === activeRun.id && (!latest || event.timestamp > latest) ? event.timestamp : latest, undefined), [activeRun?.id, events]);
   const waiting = useMemo(() => activeRun && waitingNotice(activeRun, events), [activeRun?.id, events]);
   const helpers = useMemo(() => activeRun ? workingAgents(delegatedTasks(activeRun, events)) : [], [activeRun, events]);
-  const liveActivity = useMemo(() => steps.at(-1)?.label || startingAgent(events, activeRun?.id), [activeRun?.id, events, steps]);
+  /* A counted label such as "Ran 1 command" is about work that has ended, which its own row already says. */
+  const lastStep = steps.at(-1);
+  const liveActivity = useMemo(() => (lastStep?.id.startsWith("work:") ? "Working" : lastStep?.label) || startingAgent(events, activeRun?.id), [activeRun?.id, events, lastStep?.id, lastStep?.label]);
 
   // A failed run owns its error; the send rejection is only a fallback until
   // that run arrives. Remember dismissals per attempt, not per error string.
@@ -492,6 +503,13 @@ export function Conversation() {
     setFocusTurn((current) => ({ id: turn.id, nonce: (current?.nonce ?? 0) + 1, flash }));
   }, [setStick, turns]);
   const jumpToPrompt = useCallback((messageId: string) => locateMessage(messageId, true), [locateMessage]);
+  /* Another surface asked for a message, once per ask: the turns change as the agent works. */
+  const shown = useRef(shownMessage?.nonce);
+  useEffect(() => {
+    if (!shownMessage || shown.current === shownMessage.nonce) return;
+    shown.current = shownMessage.nonce;
+    jumpToPrompt(shownMessage.id);
+  }, [jumpToPrompt, shownMessage]);
   /* Find's current match: its turn's folded work opens, and an unmounted message is scrolled to so find can highlight it. */
   const [findReveal, setFindReveal] = useState<FindMatch>();
   const revealMatch = useCallback((match: FindMatch | undefined) => {
@@ -575,7 +593,7 @@ export function Conversation() {
   // A pending card already explains the pause. Stop recovery must remain reachable.
   const showClock = activeRun && (stoppingRunIds?.includes(activeRun.id) || !threadRequests.some(request => request.runId === activeRun.id));
   const currentTool = useMemo(() => activeRun && activeTurnId && !stoppingRunIds?.includes(activeRun.id)
-    ? transcripts.get(activeTurnId)?.rows.flatMap((row) => row.kind === "activity" ? row.tools : []).findLast((tool) => toolObservationState(tool, activeRun) === "Running")
+    ? transcripts.get(activeTurnId)?.rows.flatMap((row) => row.kind === "activity" ? row.tools : []).findLast((tool) => tool.kind !== "delegate" && toolObservationState(tool, activeRun) === "Running")
     : undefined, [activeRun, activeTurnId, stoppingRunIds, transcripts]);
   const inlineTools = !!activeTurnId && transcripts.get(activeTurnId)?.hasActivity;
   // The rows in the reply already show the turn's work, so live activity has one
@@ -810,7 +828,7 @@ export function Conversation() {
                       {/* The log of a normal turn sits inside its "Worked for" fold. It
                           stays its own row only where the turn went wrong or left no
                           answer, which is when someone needs it. */}
-                      {(run.status === "failed" || run.status === "blocked" || (run.status === "completed" && !answered && !worked)) && run.id !== activeRun?.id && <RunSummary run={run} label="Turn details">
+                      {(run.status === "failed" || run.status === "blocked" || (run.status === "completed" && !answered && !worked)) && run.id !== activeRun?.id && <RunSummary run={run} label="Turn details" told={Boolean(stoppedEarly(run))}>
                         <RunEventLog runId={run.id} />
                         <TurnVerification run={run} />
                       </RunSummary>}
@@ -840,11 +858,12 @@ export function Conversation() {
               ) : null}
               {showLog && <RunSummary
                 key={activeRun.id}
-                label={inlineTools ? "Files and problems" : `${events.some((event) => event.data?.earlierEvents) ? "Recent activity · " : ""}${summariseWork(steps).label}`}
+                label={inlineTools ? [touchedFiles.length ? `${touchedFiles.length} ${touchedFiles.length === 1 ? "file" : "files"} changed so far` : "", logSteps.length ? `${logSteps.length} ${logSteps.length === 1 ? "problem" : "problems"}` : ""].filter(Boolean).join(", ") : `${events.some((event) => event.data?.earlierEvents) ? "Recent activity · " : ""}${summariseWork(steps).label}`}
                 run={activeRun}
                 stopping={Boolean(activeRun && stoppingRunIds?.includes(activeRun.id))}
                 asking={Boolean(pendingApproval?.runId === activeRun.id && pendingApproval?.details?.questions?.length)}
-                touchedFiles={touchedFiles}
+                files={Boolean(inlineTools && touchedFiles.length)}
+                touchedFiles={inlineTools ? undefined : touchedFiles}
                 onOpenFile={openTurnFile}
               >
                 {touchedFiles.length > 0 && (
