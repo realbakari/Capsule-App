@@ -95,14 +95,11 @@ describe("ipc scopes", () => {
       "controlBackgroundBrowser",
       "inspectBackgroundBrowser",
       "setHarnessConfig",
-      "discoverHarness",
       "verifyRun",
       "cancelVerification",
       "writeFile",
       "pickDirectory",
       "spawnHarness",
-      "gitCommit",
-      "gitPush",
       "gitSubmitPullRequestReview",
       "writeGitText",
       "cancelGitText",
@@ -251,5 +248,21 @@ describe("plan mode channel", () => {
   it("lets conversation control switch Plan and Act, but not a read-only device", () => {
     expect(isChannelAllowed("setSessionTurnMode", ["read"])).toBe(false);
     expect(isChannelAllowed("setSessionTurnMode", ["control"])).toBe(true);
+  });
+});
+
+describe("what conversation control adds", () => {
+  it("lets a trusted device settle, choose a model, steer, commit and push, and a read-only one none of them", () => {
+    for (const channel of ["triageSession", "discoverHarness", "setSessionModel", "steerHarness", "gitCommit", "gitPush"]) {
+      expect(isChannelAllowed(channel, ["read"]), channel).toBe(false);
+      expect(isChannelAllowed(channel, ["control"]), channel).toBe(true);
+    }
+  });
+  it("keeps discarding, pulling, branches, pull requests and other agent settings on the computer", () => {
+    for (const channel of ["gitDiscard", "gitPull", "gitStage", "gitApplyHunk", "gitCreateBranch", "gitOperation", "gitCreatePullRequest", "gitMergePullRequest",
+      "setHarnessOption", "setHarnessConfig", "spawnHarness", "deleteSession", "updateSettings"]) {
+      expect(Object.keys(IPC_CHANNELS), channel).toContain(channel);
+      expect(isChannelAllowed(channel, ["control"]), channel).toBe(false);
+    }
   });
 });

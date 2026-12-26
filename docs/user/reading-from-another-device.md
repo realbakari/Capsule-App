@@ -25,12 +25,16 @@ content on the desktop instead.
 A paired device can **read** by default. Existing pairings stay read-only.
 To send prompts, create a new **Conversation control** pairing on the host.
 Control also permits new threads in existing projects, stopping runs (and
-force-stopping one whose agent ignores Stop), and
-once-only approval decisions. New threads are Supervised and use the project's
+force-stopping one whose agent ignores Stop), sending a message into a running
+turn, choosing the model, settling, snoozing and marking conversations read or
+unread, committing and pushing what changed, and
+once-only approval decisions. Pushing to the default branch asks first there,
+as it does here. New threads are Supervised and use the project's
 local folder. Existing threads keep their permissions and runtime route.
 Your installed agents still own execution; no agent runs inside the browser.
 
-Control does not include terminals, direct file writes, local attachments,
+Control does not include terminals, direct file writes, discarding changes,
+pulling, switching branches, pull requests, local attachments,
 opening new project folders, shared channels, or changing host settings. Agents
 may still edit files and run commands under their thread's permissions. Only
 give control to a device you trust. Supervised agents may refuse tools; adjust
@@ -110,8 +114,8 @@ elapsed time since pairing, then has to pair again, even if it stayed connected.
 The Capsule mobile app pairs with a **phone code** instead of a link. Under
 **Phone**, choose **Pair a phone** and scan the code with the app. The
 connection is encrypted and tied to this computer, so a phone can send
-messages, stop runs and answer approvals even on **This network**. This is
-the way to control conversations from a phone: a phone's browser on This
+messages, stop runs, answer approvals, and commit and push even on **This
+network**. This is the way to control conversations from a phone: a phone's browser on This
 network stays read-only, and the permission hint says so. On **This
 computer** the code only reaches a simulator on the same Mac, and the Phone
 row says to choose This network for a real device. See

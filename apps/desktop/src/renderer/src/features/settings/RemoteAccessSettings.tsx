@@ -93,7 +93,7 @@ export function RemoteAccessSettings({
       <h3>Remote access</h3>
       <p className="muted">
         Use this workspace from a browser or the Capsule mobile app. Read-only access is the default. Conversation control
-        can send work to this computer’s agents and answer approvals. This computer must stay awake with Capsule running.
+        can send work to this computer’s agents, answer approvals, and commit and push what they changed. This computer must stay awake with Capsule running.
       </p>
 
       <SettingRow
@@ -128,7 +128,7 @@ export function RemoteAccessSettings({
           <SettingRow
             label="Browser link permission"
             hint={status.controlAvailable
-              ? "Conversation control can cause agents to edit files and run commands under the conversation’s permissions. Only pair a device you trust."
+              ? "Conversation control can cause agents to edit files and run commands under the conversation’s permissions, and can commit and push. Only pair a device you trust."
               : status.phoneAvailable && status.reach === "network"
                 ? "For the pairing link below. A browser on this network is read-only, because plain HTTP can be read by anyone on it. A phone paired with Pair a phone always gets conversation control: the mobile app connects encrypted."
                 : "Network HTTP is read-only. For control from another device, use This computer behind a trusted HTTPS proxy."}
@@ -262,7 +262,7 @@ function PhonePairing({ local, devices, create }: { local: boolean; devices: Pai
       hint={local
         /* The phone listener answers only 127.0.0.1 here, which a real phone cannot reach. */
         ? "On This computer, only a simulator on this Mac can use the code. To pair a real phone or tablet, choose This network above."
-        : "Scan with the Capsule mobile app, or the camera, to pair a phone or tablet. The connection is encrypted and can send messages, stop runs, and answer approvals once. Single use, valid for five minutes."}
+        : "Scan with the Capsule mobile app, or the camera, to pair a phone or tablet. The connection is encrypted and can send messages, stop runs, answer approvals once, and commit and push. Single use, valid for five minutes."}
     >
       <div className="remote-phone-pairing">
         <div className="actions" style={{ marginTop: 0 }}>

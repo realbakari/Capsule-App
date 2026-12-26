@@ -108,3 +108,31 @@ it("rebuilds the files a phone puts with an answer from what it uploaded to that
   expect(() => remoteControlArgs("answerAgentQuestion", ["a", { q0: [] }, { sessionId: "s", files: { q0: [{ path: "/Users/me/.ssh/id_rsa" }] } }], caller)).toThrow("desktop");
   expect(() => remoteControlArgs("answerAgentQuestion", ["a", { q0: [] }, { sessionId: "other", files: { q0: [{ path: "/cap/attachments/remote/s/1-shot.png" }] } }], caller)).toThrow("desktop");
 });
+it("rebuilds triage from the few actions there are", () => {
+  expect(remoteControlArgs("triageSession", ["s", { kind: "settle", projectId: "other" }, "extra"])).toEqual(["s", { kind: "settle" }]);
+  expect(remoteControlArgs("triageSession", ["s", { kind: "snooze", until: "2030-01-01T09:00:00.000Z" }])).toEqual(["s", { kind: "snooze", until: "2030-01-01T09:00:00.000Z" }]);
+  expect(() => remoteControlArgs("triageSession", ["s", { kind: "delete" }])).toThrow();
+});
+it("lets a paired device name a model, and no other setting", () => {
+  expect(remoteControlArgs("setSessionModel", ["s", " model-b "])).toEqual(["s", "model-b", undefined]);
+  expect(remoteControlArgs("setSessionModel", ["s", "model-b", "codex", "approve-all"])).toEqual(["s", "model-b", "codex"]);
+  expect(() => remoteControlArgs("setSessionModel", ["s", " "])).toThrow("Choose one of the models");
+  expect(() => remoteControlArgs("setSessionModel", ["s", { key: "permissions" }])).toThrow();
+  expect(remoteControlArgs("discoverHarness", ["p", "codex"])).toEqual(["p", "codex", undefined, undefined]);
+  expect(remoteControlArgs("discoverHarness", ["p", "codex", null, "s", "/elsewhere"])).toEqual(["p", "codex", undefined, "s"]);
+});
+it("steers with words only", () => {
+  expect(remoteControlArgs("steerHarness", ["s", "Use the other file", [{ path: "/private" }]])).toEqual(["s", "Use the other file"]);
+  expect(() => remoteControlArgs("steerHarness", ["s", "  "])).toThrow("Write a message");
+});
+it("commits what was named, and pushes to the default branch only when told to", () => {
+  expect(remoteControlArgs("gitCommit", ["p", " Fix it ", "s", { paths: ["src/a.ts"] }, "--amend"])).toEqual(["p", "Fix it", "s", { paths: ["src/a.ts"] }]);
+  expect(remoteControlArgs("gitCommit", ["p", "Fix it", null, { staged: true }])).toEqual(["p", "Fix it", undefined, { staged: true }]);
+  expect(() => remoteControlArgs("gitCommit", ["p", " ", "s", { staged: true }])).toThrow("commit message");
+  expect(() => remoteControlArgs("gitCommit", ["p", "Fix it", "s", { paths: "all" }])).toThrow();
+  expect(remoteControlArgs("gitPush", ["p", "s", true, "--force"])).toEqual(["p", "s", true]);
+  // What was left out arrives as null.
+  expect(remoteControlArgs("gitPush", ["p", null, null])).toEqual(["p", undefined, false]);
+  expect(remoteControlArgs("gitCommit", ["p", "Fix it", null, null])).toEqual(["p", "Fix it", undefined, { staged: true }]);
+  expect(() => remoteControlArgs("gitPush", ["p", "s", "yes"])).toThrow();
+});

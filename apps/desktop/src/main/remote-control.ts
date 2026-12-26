@@ -1,5 +1,6 @@
-import { id, optStr, str } from "@capsule/contracts";
-import { CONTROL_CHANNELS, isTurnMode, readFollowUpOp, type AgentQuestionAnswers, type AgentQuestionExtras, type MessageAttachment } from "@capsule/shared";
+import { id, optBool, optStr, str } from "@capsule/contracts";
+import { CONTROL_CHANNELS, isTurnMode, parseThreadTriageAction, readFollowUpOp, type AgentQuestionAnswers, type AgentQuestionExtras, type MessageAttachment } from "@capsule/shared";
+import { commitScope } from "./git-args";
 
 const NO_ATTACHMENTS = "Attach local files from the desktop app.";
 
@@ -79,6 +80,25 @@ export function remoteControlArgs(channel: string, args: unknown[], caller: Remo
     if (typeof args[1] !== "boolean") throw new Error("Pin or unpin a conversation.");
     return [id(args[0], channel, 0), args[1]];
   }
+  if (channel === "triageSession") return [id(args[0], channel, 0), parseThreadTriageAction(args[1])];
+  if (channel === "setSessionModel") return [id(args[0], channel, 0), modelName(args[1], channel, 1), optStr(args[2], channel, 2) || undefined];
+  if (channel === "discoverHarness") {
+    const model = optStr(args[2], channel, 2);
+    const sessionId = optStr(args[3], channel, 3);
+    return [id(args[0], channel, 0), id(args[1], channel, 1), model ? modelName(model, channel, 2) : undefined, sessionId || undefined];
+  }
+  if (channel === "steerHarness") {
+    const text = str(args[1], channel, 1);
+    if (!text.trim()) throw new Error("Write a message first.");
+    return [id(args[0], channel, 0), text];
+  }
+  if (channel === "gitCommit") {
+    const message = str(args[1], channel, 1).trim();
+    if (!message || message.length > 20_000) throw new Error("Write a commit message first.");
+    return [id(args[0], channel, 0), message, optStr(args[2], channel, 2) || undefined, commitScope(args[3] ?? undefined, channel, 3)];
+  }
+  // The default branch still needs its own yes, which the computer checks.
+  if (channel === "gitPush") return [id(args[0], channel, 0), optStr(args[1], channel, 1) || undefined, optBool(args[2] ?? undefined, channel, 2)];
   if (channel === "renameSession") {
     const title = str(args[1], channel, 1).trim();
     if (!title || title.length > 200) throw new Error("A conversation title is 1 to 200 characters.");
@@ -106,6 +126,12 @@ export function remoteControlArgs(channel: string, args: unknown[], caller: Remo
   const attachments = uploadedAttachments(field("attachments"), sessionId, uploads);
   return [{ ...common, sessionId, content: str(field("content"), channel, 0),
     skillId: optStr(field("skillId"), channel, 0), ...(attachments.length ? { attachments } : {}) }];
+}
+
+function modelName(value: unknown, channel: string, index: number): string {
+  const model = str(value, channel, index).trim();
+  if (!model || model.length > 4096) throw new Error("Choose one of the models this agent offers.");
+  return model;
 }
 
 /*
