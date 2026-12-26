@@ -302,6 +302,31 @@ describe("OpenClawAdapter ACP lifecycle", () => {
   });
 });
 
+describe("when the Gateway refuses", () => {
+  const refusing = (answers: Record<string, string>) => {
+    const adapter = new OpenClawAdapter();
+    const request = vi.fn(async (method: string) => { throw new Error(answers[method] ?? `unknown method: ${method}`); });
+    (adapter as unknown as { client: { request: typeof request } }).client = { request };
+    return { adapter, request };
+  };
+
+  it("does not take unread acpx settings for missing ones, or write the looser mode over them", async () => {
+    const { adapter, request } = refusing({ "config.get": "config.get timed out" });
+    await expect(adapter.readAcpxHarnessPolicy()).rejects.toThrow("config.get timed out");
+    await expect(adapter.ensureAcpxPermissionMode("approve-all")).resolves.toEqual({ already: false, applied: false, error: "config.get timed out" });
+    expect(request.mock.calls.every(([method]) => method === "config.get")).toBe(true);
+    // Asking is always safe to turn on.
+    await adapter.ensureAcpxPermissionMode("deny-all");
+    expect(request.mock.calls.some(([method]) => method === "config.patch")).toBe(true);
+  });
+
+  it("gives the Gateway's own reason an answer was refused, not that it lacks another way to answer", async () => {
+    await expect(refusing({ "exec.approval.resolve": "approval expired" }).adapter.resolveApproval("apr-1", "denied")).rejects.toThrow("approval expired");
+    await expect(refusing({ "approvals.resolve": "approval expired" }).adapter.resolveApproval("apr-1", "denied")).rejects.toThrow("approval expired");
+    await expect(refusing({}).adapter.resolveApproval("apr-1", "denied")).rejects.toThrow("unknown method: exec.approval.resolve");
+  });
+});
+
 describe("control command replies stay out of the conversation", () => {
   function frames(adapter: OpenClawAdapter) {
     const seen: Array<{ text?: string; control?: boolean }> = [];

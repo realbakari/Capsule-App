@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import path from "node:path";
 
 /*
  * The PATH the user actually has.
@@ -71,14 +72,14 @@ export function mergePath(...paths: Array<string | undefined>): string {
   const seen = new Set<string>();
   const parts: string[] = [];
   for (const value of paths) {
-    for (const entry of (value ?? "").split(":")) {
+    for (const entry of (value ?? "").split(path.delimiter)) {
       const trimmed = entry.trim();
       if (!trimmed || seen.has(trimmed)) continue;
       seen.add(trimmed);
       parts.push(trimmed);
     }
   }
-  return parts.join(":");
+  return parts.join(path.delimiter);
 }
 
 /**

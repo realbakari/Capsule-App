@@ -275,6 +275,8 @@ export function readAcpPermissionRequest(payload: Record<string, unknown>): {
 } {
   const params = asRecord(payload.params);
   const toolCall = asRecord(params.toolCall ?? payload.toolCall);
+  // A host approval can carry what was asked for inside `request`.
+  const request = asRecord(payload.request);
   const id =
     asString(payload.id) ||
     asString(payload.requestId) ||
@@ -287,10 +289,11 @@ export function readAcpPermissionRequest(payload: Record<string, unknown>): {
     asString(payload.sessionKey) ||
     asString(payload.key) ||
     asString(params.sessionId) ||
-    asString(payload.sessionId);
-  const runId = asString(payload.runId, asString(params.runId));
-  const agentId = asString(payload.agentId, asString(params.agentId));
-  const action = asString(payload.action, asString(payload.command, tool || title));
+    asString(payload.sessionId) ||
+    asString(request.sessionKey);
+  const runId = asString(payload.runId, asString(params.runId, asString(request.runId)));
+  const agentId = asString(payload.agentId, asString(params.agentId, asString(request.agentId)));
+  const action = asString(payload.action, asString(payload.command, asString(request.command, tool || title)));
   return {
     id: id || undefined,
     tool: tool || undefined,

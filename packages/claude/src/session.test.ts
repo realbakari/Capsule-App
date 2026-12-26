@@ -152,6 +152,15 @@ it("adds offered MCP servers to a real session, beside the agent's own", async (
   } finally { await f.cleanup(); }
 });
 
+it("says it takes the browser tools it was offered over HTTP", async () => {
+  const f = setup("normal", { mcpServers: [{ type: "http", name: "browser", url: "http://127.0.0.1:4100/mcp", headers: [] }] });
+  try {
+    await f.session.start();
+    expect(f.wire()).toContain("http://127.0.0.1:4100/mcp");
+    expect(f.session.reportedCapabilities.httpMcp).toBe(true);
+  } finally { await f.cleanup(); }
+});
+
 it("reports a failed command's exit code apart from its output, and an automatic compaction", async () => {
   const f = setup("work");
   try {

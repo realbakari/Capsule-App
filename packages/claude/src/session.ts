@@ -122,7 +122,7 @@ export class DirectClaudeSession implements DirectAgentSession {
   }
   private get model() { return this.modelRows.find((row) => row.value === this.selectedModel || row.resolvedModel === this.selectedModel); }
   get reportedCapabilities(): AgentCapabilityReport {
-    return { name: "Claude Code", version: this.version, images: true, embeddedContext: true, httpMcp: false, resumeSession: true,
+    return { name: "Claude Code", version: this.version, images: true, embeddedContext: true, httpMcp: true, resumeSession: true,
       configOptions: [
         ...(this.modelRows.length ? [{ id: "model", category: "model", name: "Model", currentValue: this.selectedModel,
           choices: this.modelRows.map((row) => ({ value: row.value, name: row.displayName })) }] : []),

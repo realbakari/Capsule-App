@@ -74,6 +74,14 @@ asked, or its row does not report `hasActiveRun`, the run is aborted there
 (`sessions.abort`) and settled as cancelled with a message saying Capsule could
 not confirm how it ended, rather than left running and blocking the thread.
 
+An approval names the Gateway's run, or only its session, at the top of the
+event or inside `request`. The adapter gives it the id of the Capsule run it
+belongs to before anything hears it. When no way of answering works, the reason
+kept is the first refusal that is not an unknown method.
+
+When `config.get` fails, the acpx `permissionMode` is unknown, not missing.
+Doctor says it could not read it, and `approve-all` is not written over it.
+
 Answering a Gateway approval puts the run back to `running` once no other
 request on it is pending, as the direct route does. Deleting a thread force
 stops its running turn first (`sessions.abort`, then `/acp close` for a harness

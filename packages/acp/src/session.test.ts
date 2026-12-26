@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DirectAcpSession, MAX_CACHED_TOOL_TITLES, sessionMcpServers } from "./session.js";
 import { AgentAuthRequiredError } from "./errors.js";
@@ -14,8 +14,11 @@ import { DirectAcpHost } from "./host.js";
  * on stdin and stdout, an initialize handshake, a session, and a turn that
  * streams before it finishes.
  */
+const agentFolders: string[] = [];
+afterEach(() => { for (const dir of agentFolders.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 function fakeAgent(body: string): string {
   const dir = mkdtempSync(path.join(tmpdir(), "acp-agent-"));
+  agentFolders.push(dir);
   const file = path.join(dir, "agent.mjs");
   writeFileSync(
     file,

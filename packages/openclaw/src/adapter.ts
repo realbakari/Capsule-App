@@ -91,6 +91,8 @@ import {
  * short enough that a prompt sent straight afterwards is not swallowed.
  */
 const CONTROL_TAIL_MS = 1_500;
+/** What a Gateway says to a method it does not have. */
+const UNKNOWN_METHOD = /unknown method|method not found|unsupported method/i;
 
 const CAPSULE_SCOPES = [
   "operator.read",
@@ -415,8 +417,7 @@ export class OpenClawAdapter implements AgentRuntime {
   }
 
   async readAcpxHarnessPolicy(): Promise<AcpxHarnessPolicy> {
-    const config = await this.request("config.get", {}).catch(() => undefined);
-    return readAcpxHarnessPolicy(config);
+    return readAcpxHarnessPolicy(await this.request("config.get", {}));
   }
 
   /** The snapshot a write has to quote back, read fresh. */
@@ -502,7 +503,8 @@ export class OpenClawAdapter implements AgentRuntime {
     try {
       policy = await this.readAcpxHarnessPolicy();
     } catch (error) {
-      return { already: false, applied: false, error: error instanceof Error ? error.message : String(error) };
+      // What is there may be a deliberate deny-all, so only the stricter mode is written over it unread.
+      if (mode !== "deny-all") return { already: false, applied: false, error: error instanceof Error ? error.message : String(error) };
     }
     if (policy.permissionMode === mode) return { already: true, applied: false };
     const pluginId = policy.pluginId ?? "acpx";
@@ -668,7 +670,7 @@ export class OpenClawAdapter implements AgentRuntime {
       });
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
-      if (/unknown method|method not found|unsupported method/i.test(detail)) return;
+      if (UNKNOWN_METHOD.test(detail)) return;
       throw new Error(`Could not subscribe to Gateway replies: ${detail}`);
     }
   }
@@ -947,16 +949,17 @@ export class OpenClawAdapter implements AgentRuntime {
         params: { requestId: approvalId, outcome: hyphen },
       },
     ];
-    let lastError: unknown;
+    const errors: Error[] = [];
     for (const attempt of attempts) {
       try {
         await this.request(attempt.method, attempt.params);
         return;
       } catch (error) {
-        lastError = error;
+        errors.push(error instanceof Error ? error : new Error(String(error)));
       }
     }
-    throw lastError instanceof Error ? lastError : new Error(String(lastError ?? "approval resolve failed"));
+    // Most Gateways lack some of these methods. Why the one it has refused is the reason worth giving.
+    throw errors.find((error) => !UNKNOWN_METHOD.test(error.message)) ?? errors[0]!;
   }
 
   private async refreshAgentMap(): Promise<void> {
@@ -1198,18 +1201,18 @@ export class OpenClawAdapter implements AgentRuntime {
     const fields = readAcpPermissionRequest(record);
     const subject = readAcpPermissionSubject(record);
     const tool = fields.tool ?? asString(record.tool);
+    // The Gateway names its own run. The run listening for this has Capsule's id.
     const runId =
-      fields.runId ||
-      fallbackRunId ||
-      (fields.sessionKey ? this.sessionRuns.get(fields.sessionKey) : undefined) ||
-      "";
+      (fields.runId ? this.runSessions.get(fields.runId) : undefined) ??
+      (fields.sessionKey ? this.sessionRuns.get(fields.sessionKey) : undefined) ??
+      (fields.runId || fallbackRunId);
     return {
       id: fields.id ?? asString(record.id, createId("apr")),
       runId,
       agentId: fields.agentId ?? asString(record.agentId, "main"),
       agentName: asString(record.agentName, "Agent"),
       action: fields.action ?? asString(record.action, asString(record.command, tool || "Execute")),
-      target: asString(record.target, asString(record.command, fields.title ?? "")),
+      target: asString(record.target, asString(record.command, asString(asRecord(record.request).command, fields.title ?? ""))),
       reason: asString(
         record.reason,
         tool ? `ACP asked to ${tool}.` : "OpenClaw requested host execution approval.",
