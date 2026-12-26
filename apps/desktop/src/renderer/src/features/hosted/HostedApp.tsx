@@ -25,6 +25,19 @@ type Phase =
   /** `link` is there while it has not been used. */
   | { at: "failed"; why: "unreachable" | "expired" | "revoked" | "protocol" | "unfinished"; origin: string; link?: HostedLink; version?: string };
 
+/** Inside another site's page, that site could place its own words around Connect. The host's headers refuse a frame too. */
+export function HostedInFrame() {
+  return (
+    <main className="hosted-page">
+      <section className="hosted-card" aria-labelledby="hosted-title">
+        <Title>Open the web app on its own</Title>
+        <p>Another page is showing this one inside it. To keep your computer safe, the web app connects only from its own tab.</p>
+        <div className="hosted-actions"><a className="hosted-button primary" href="/app" target="_blank" rel="noopener noreferrer">Open the web app</a></div>
+      </section>
+    </main>
+  );
+}
+
 export interface HostedAppProps {
   /** The link that was in the address, already taken out of it. */
   link?: HostedLink;

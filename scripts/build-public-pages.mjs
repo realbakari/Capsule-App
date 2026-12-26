@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { userGuides } from "./user-guides.mjs";
+import { WEB_APP_DOCUMENT_POLICY } from "./web-app-policy.mjs";
 import { build } from "esbuild";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -51,14 +52,12 @@ try {
   /*
    * The web app. The marker is what makes this document the hosted page: the
    * desktop serves the same build, and answers /app with its own index.html.
-   * One policy, in vercel.json, sent as a header and repeated in the document.
+   * Its policy is sent as a header too, and repeated in the document.
    */
-  const vercel = JSON.parse(await readFile(path.join(root, "vercel.json"), "utf8"));
-  const policy = vercel.headers.find((rule) => rule.source === "/app/:path*").headers.find((header) => header.key === "Content-Security-Policy").value;
   const app = shell.replace(/<title>[^<]*<\/title>/, "<title>Connect your computer · Capsule</title>")
     // Unlike the rest of the site, it follows the reader's light or dark from the first paint.
     .replace('data-theme="dark">', 'data-theme="system">').replace(/\s*<meta name="theme-color"[^>]*>/, "")
-    .replace(/content="default-src[^"]*"/, () => `content="${policy.replace(/;\s*frame-ancestors[^;]*/, "")}"`)
+    .replace(/content="default-src[^"]*"/, () => `content="${WEB_APP_DOCUMENT_POLICY}"`)
     .replace(/(<meta name="description" content=")[^"]*("\s*\/?>)/, "$1Open the Capsule on your own computer from this browser.$2")
     .replace(/\s*<(?:meta (?:property="og:|name="twitter:)|link rel="canonical")[^>]*>/g, "")
     .replace("</head>", '  <meta name="robots" content="noindex" />\n    <meta name="capsule-page" content="hosted" />\n  </head>')

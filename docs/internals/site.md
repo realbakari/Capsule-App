@@ -88,7 +88,8 @@ server of ours in the path.
 - Control needs loopback or the HTTPS address. An address on the network is
   plain HTTP, which a secure page cannot reach.
 - **Whoever can publish the site can change this page's code.** Treat a deploy
-  as a security change. The page's content policy is in `vercel.json`.
+  as a security change. The page's content policy is in
+  `scripts/web-app-policy.mjs`, and `vercel.json` sends the same text.
 - The page and the computer can be different versions. They compare
   `HOSTED_PROTOCOL`, and a mismatch sends the person to the computer's own page.
 

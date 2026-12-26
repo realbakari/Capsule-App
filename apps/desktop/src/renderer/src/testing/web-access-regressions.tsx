@@ -5,7 +5,7 @@ import { AnalyticsSettings } from "../features/settings/AnalyticsSettings";
 import { RemoteSessionBanner } from "../features/shell/RemoteSessionBanner";
 import { Troubleshooting } from "../features/settings/Troubleshooting";
 import { VoiceSettings } from "../features/settings/VoiceSettings";
-import { HostedApp } from "../features/hosted/HostedApp";
+import { HostedApp, HostedInFrame } from "../features/hosted/HostedApp";
 import { forgetHostedSession, readHostedSession } from "../features/hosted/hosted-link";
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
@@ -153,6 +153,10 @@ export async function runWebAccessRegressions(host: HTMLElement) {
       assert(host.querySelector<HTMLAnchorElement>("a.hosted-button")?.href === "http://192.0.2.10:5000/#pair=one-time-token" && requests.length === 0, "The computer's own page was not offered with the same link");
       button("Use another link")!.click(); await settle();
       assert(title() === "Connect your computer", "There was no way back to the start");
+
+      root.render(<HostedInFrame />); await settle();
+      const own = host.querySelector<HTMLAnchorElement>("a.hosted-button");
+      assert(!button("Connect") && !host.querySelector("#hosted-link") && own?.target === "_blank" && own.getAttribute("href") === "/app", "Another site's page could frame Connect");
     } finally {
       root.render(null); await settle(); forgetHostedSession();
       window.fetch = fetchBefore; window.WebSocket = socketBefore; window.capsule = bridgeBefore; document.title = "";

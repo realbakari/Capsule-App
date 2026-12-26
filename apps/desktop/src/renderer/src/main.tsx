@@ -6,7 +6,7 @@ import { applyStoredTheme } from "./lib/appearance";
 import { createDemoBridge } from "./features/landing/demoBridge";
 import { createRemoteBridge, PairingUnreachableError, readShareToken, resolveRemoteToken, retryPairing } from "./lib/remote-bridge";
 import { WebRoot } from "./features/landing/WebRoot";
-import { HostedApp } from "./features/hosted/HostedApp";
+import { HostedApp, HostedInFrame } from "./features/hosted/HostedApp";
 import { isHostedPage, isPublicSite, takeHostedLink } from "./features/hosted/hosted-link";
 import { PolicyPage, policyForPath } from "./features/landing/PolicyPage";
 import "@xterm/xterm/css/xterm.css";
@@ -84,7 +84,8 @@ const policy = isDesktop ? undefined : policyForPath(window.location.pathname);
 
 createRoot(root).render(
   <React.StrictMode>
-    {hosted ? <HostedApp link={hostedLink?.link} unreadable={hostedLink?.found && !hostedLink.link}
+    {hosted && window.top !== window.self ? <HostedInFrame />
+      : hosted ? <HostedApp link={hostedLink?.link} unreadable={hostedLink?.found && !hostedLink.link}
         workspace={<ViewErrorBoundary label="Workspace"><App /></ViewErrorBoundary>} />
       : policy ? <PolicyPage slug={policy.slug} />
       : pairingError ? <main className="workspace-startup"><section className="workspace-startup-card">

@@ -122,8 +122,12 @@ equal `REMOTE_PROTOCOL`; a test compares them. When they differ, for example aft
 the site is updated before the computer, the page stops and offers the computer's
 own page.
 
-The page's policy is in `vercel.json` under `/app/:path*`; the build copies it into
-the document. It is noindex and absent from the sitemap.
+The page's policy is in `scripts/web-app-policy.mjs`. The build writes it into the
+document, and `vercel.json` sends the same text as a header; a test compares them.
+The build must not read `vercel.json`, because on the host that file has no headers
+during the build.
+Inside a frame the page only offers to open itself in a tab, even without the
+header. It is noindex and absent from the sitemap.
 
 ## HTTPS deployment
 
