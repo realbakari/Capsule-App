@@ -40,7 +40,7 @@ each point, fixes the ones that are right and says which it leaves.
 
 ## Keep or reject changes
 
-Each block of changes has its own buttons:
+Each block of changes says which lines it covers and has its own buttons:
 
 - **Keep** stages it for the next commit.
 - **Unstage** takes it out of the next commit and leaves the file alone.

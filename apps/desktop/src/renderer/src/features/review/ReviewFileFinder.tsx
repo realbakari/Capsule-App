@@ -82,8 +82,8 @@ export function ReviewFileFinder({ files, isViewed, onSelect, onClose }: {
           </span>
           {isViewed(file) ? <span className="review-finder-viewed"><CheckIcon size={14} /><span className="sr-only">Viewed</span></span> : null}
           <span className="review-diff-stat">{file.binary ? "Binary" : <>
-            <span className="review-diff-add">+{file.additions}</span>{" "}
-            <span className="review-diff-del">−{file.deletions}</span>
+            {file.additions ? <span className="review-diff-add">+{file.additions}</span> : null}{" "}
+            {file.deletions ? <span className="review-diff-del">−{file.deletions}</span> : null}
           </>}</span>
         </button>;
       })}

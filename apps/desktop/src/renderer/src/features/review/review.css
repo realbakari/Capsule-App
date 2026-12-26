@@ -1,37 +1,4 @@
-/*
- * Review's per-hunk controls. A hunk heading that can be acted on is one
- * focusable row across every column of the file's grid: the @@ line on the
- * left, its controls on the right, and git's refusal underneath when an
- * action failed.
- */
-.diff-row--hunk > .diff-hunk-head,
-.diff-split-row--hunk > .diff-hunk-head {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem 0.5rem;
-  min-width: 0;
-  padding: 0.2rem 0.4rem 0.2rem 0;
-  background: var(--code-header);
-  color: var(--code-muted);
-  font-size: var(--text-xs);
-  outline: none;
-}
-/* Beats the wrapped-diff rule: a heading truncates rather than stacking up. */
-.file-diff-body .diff-hunk-head > code.diff-text {
-  flex: 1 1 0;
-  display: flex;
-  white-space: nowrap;
-  padding: 0.15rem 0.6rem;
-}
-.diff-hunk-range { flex: none; }
-.diff-hunk-section { white-space: pre; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.diff-hunk-head:focus-visible {
-  box-shadow: inset 2px 0 0 var(--ring), inset 0 0 0 1px color-mix(in srgb, var(--ring) 45%, transparent);
-}
-.diff-hunk-head:focus-within { background: color-mix(in srgb, var(--code-header) 70%, var(--bg-hover)); }
-
+/* Review's per-hunk controls, at the end of a hunk's heading. */
 .hunk-tools {
   display: inline-flex;
   align-items: center;
@@ -196,7 +163,7 @@
 }
 .review-diff-error p { flex: 1 1 14rem; min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .review-diff-note { margin: 0.25rem 0 0.5rem; font-size: var(--text-xs); }
-.review-diff-files { display: flex; flex-direction: column; }
+.review-diff-files { display: flex; flex-direction: column; gap: 0.5rem; }
 /* Review: what is compared, and the diff for it. */
 .review-scope-bar {
   display: flex;

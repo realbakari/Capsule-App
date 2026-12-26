@@ -134,7 +134,7 @@ export function useSavedDiffPreview(patch: string | undefined, onOpenDiff?: (pat
           <span className="saved-diff-preview-dir">{shown.file.path.slice(0, shown.file.path.lastIndexOf("/") + 1)}</span>
           <span className="saved-diff-preview-name">{shown.file.path.slice(shown.file.path.lastIndexOf("/") + 1)}</span>
         </span>
-        {typeof shown.file.added === "number" && <span className="diffstat"><span className="added">+{shown.file.added}</span><span className="removed">−{shown.file.removed ?? 0}</span></span>}
+        {typeof shown.file.added === "number" && <span className="diffstat">{shown.file.added ? <span className="added">+{shown.file.added}</span> : null}{shown.file.removed ? <span className="removed">−{shown.file.removed}</span> : null}</span>}
       </header>
       {/* A different file starts at its first column and hunk. Re-entering the
           same file keeps its scroll position, loaded text and focused node. */}

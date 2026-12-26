@@ -3804,6 +3804,7 @@ select:focus,
   flex: 1;
   min-width: 0;
   min-height: 2.25rem;
+  position: relative;
   font-size: var(--text-ui);
   line-height: 1.35;
   background: var(--surface-0);
@@ -4882,7 +4883,7 @@ label.field input {
   width: 100%;
   border: 0;
   background: transparent;
-  padding: 0.25rem 0.75rem;
+  padding: 0.25rem 0.875rem 0.25rem 0.75rem;
   color: var(--text-muted);
   font-size: var(--text-xs);
   text-align: left;
@@ -6897,7 +6898,7 @@ body:has(> #root .palette-backdrop > [role="alertdialog"]) > :is(.header-popover
   justify-content: space-between;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.3rem 0.5rem 0.45rem;
+  padding: 0.4rem 0.875rem 0.5rem 0.625rem;
   border-top: 1px solid var(--border-color);
 }
 .changed-files-actions .ghost {
@@ -8302,7 +8303,8 @@ button.turn-status-step:hover { color: var(--text); }
 .activity-changes .file-diff { margin: 0; border: 0; border-radius: var(--radius-md); }
 .activity-changes .file-diff-body { max-height: 24rem; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--border-color); border-radius: var(--radius-md); }
 /* Line numbers already say where; between two places a hairline is enough. */
-.activity-changes .diff-row--hunk > .diff-text { height: 1px; padding: 0; overflow: hidden; color: transparent; background: var(--border-color); }
+.activity-changes .diff-row--hunk > .diff-hunk-head { min-height: 0; height: 1px; margin: 0; padding: 0; border: 0; background: var(--border-color); }
+.activity-changes .diff-hunk-place { display: none; }
 .activity-changes .diff-row--hunk:first-child { display: none; }
 /* A step on its own sits on the text's edge, like the row a group folds to. */
 .inline-activity > .activity-step > .activity-step-toggle { padding-inline: 0; }
@@ -8556,12 +8558,12 @@ a.pr-check:hover { background: var(--bg-hover); }
 .pr-check-glyph--pending, .pr-check-state--pending { color: var(--text-faint); }
 .pr-check-glyph--skipped, .pr-check-glyph--neutral, .pr-check-glyph--cancelled { color: var(--text-faint); }
 
-.pr-file-diffs { display: flex; flex-direction: column; gap: 0; }
+.pr-file-diffs { display: flex; flex-direction: column; gap: 0.5rem; }
 .file-diff {
   min-width: 0;
-  border: 0;
-  border-bottom: 1px solid var(--border-color);
-  border-radius: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  container-type: inline-size;
   /* Clip, not hidden: hidden would make this the scroll box and the header below would never stick. */
   overflow: clip;
   background: transparent;
@@ -8634,7 +8636,7 @@ a.pr-check:hover { background: var(--bg-hover); }
   background: var(--code-bg);
   line-height: 1.65;
   display: grid;
-  padding-bottom: 0.75rem;
+  padding-block: 0.25rem;
   tab-size: 2;
 }
 .file-diff-body.is-unified {
@@ -8671,7 +8673,9 @@ a.pr-check:hover { background: var(--bg-hover); }
   white-space: nowrap;
 }
 .diff-text { white-space: pre; padding: 0 0.6rem; font: inherit; }
-.diff-marker { display: inline-block; width: 1ch; color: var(--code-muted); user-select: none; }
+/* The sign has a column of its own, so a line that wraps comes back under its code and not under the sign. */
+.diff-row > .diff-text { padding-left: calc(0.35rem + 2ch); text-indent: -2ch; }
+.diff-marker { display: inline-block; width: 2ch; text-indent: 0; color: var(--code-muted); user-select: none; }
 /* A copy from one column of a side-by-side diff leaves the other out. */
 .file-diff-body[data-selecting="left"] .diff-text[data-side="right"],
 .file-diff-body[data-selecting="right"] .diff-text[data-side="left"] { user-select: none; }
@@ -8685,17 +8689,6 @@ a.pr-check:hover { background: var(--bg-hover); }
 .diff-half--del { background: var(--diff-removed-bg); }
 .diff-cell--edge { border-right: 1px solid var(--border-color); }
 
-/* A hunk heading is one line across every column. */
-.diff-row--hunk > .diff-text,
-.diff-split-row--hunk > .diff-text {
-  grid-column: 1 / -1;
-  background: var(--code-header);
-  color: var(--code-muted);
-  padding: 0.35rem 0.6rem;
-  font-size: var(--text-xs);
-}
-.diff-row--hunk > .diff-gutter,
-.diff-split-row--hunk > .diff-gutter { display: none; }
 
 .pr-nodiff { display: flex; flex-direction: column; gap: 0.6rem; }
 
@@ -8713,7 +8706,7 @@ a.pr-check:hover { background: var(--bg-hover); }
 }
 
 /* The file's type icon, as in Files. */
-.file-diff-head .file-type-icon { margin-right: 0.25rem; }
+.file-diff-head .file-type-icon { margin-right: 0; }
 
 /* Diff chips on file headers */
 .file-diff-chip {
@@ -9151,7 +9144,7 @@ details[open] > summary > .pr-disclosure-caret { transform: none; }
   padding: 0.5rem;
   font-size: var(--text-ui);
 }
-.diff-list-controls { justify-content: space-between; }
+.diff-list-controls { justify-content: space-between; padding-inline: 0; }
 .diff-pager input { width: 4rem; padding: 0.25rem; font: inherit; }
 
 /* Secondary detail stays one disclosure away from the task. */
@@ -9957,11 +9950,14 @@ details[open] > summary > .pr-disclosure-caret { transform: none; }
 
 /* Row actions in the changed-files list wait for the row: shown on hover or
    when focus is inside, so a long list reads as files, not as buttons. */
-.change-row-actions { display: inline-flex; gap: 0.15rem; flex-shrink: 0; opacity: 0; transition: opacity var(--motion-fast) var(--ease-in-out); }
+.change-row-actions { position: absolute; right: 0; display: inline-flex; gap: 0.15rem; opacity: 0; transition: opacity var(--motion-fast) var(--ease-in-out); }
 .change-row:hover .change-row-actions,
 .change-row:focus-within .change-row-actions { opacity: 1; }
 .change-row-discard:hover { color: var(--red); }
-@media (hover: none) { .change-row-actions { opacity: 1; } }
+@media (hover: none) {
+  .change-row-actions { position: static; flex-shrink: 0; opacity: 1; }
+  .change-row:is(:hover, :focus-within):has(.change-row-actions) :is(.change-row-stat, .meta) { opacity: 1; }
+}
 
 /* The conversation name in the titlebar opens its actions. */
 .thread-title-trigger {
@@ -10023,6 +10019,8 @@ details[open] > summary > .pr-disclosure-caret { transform: none; }
 /* A popover that takes focus itself (nothing focusable inside) is not a control; no ring around the whole panel. */
 .header-popover:focus,
 .header-popover:focus-visible { outline: none; }
+/* They take the place of the counts, which would otherwise hold back from the edge for buttons nobody sees. */
+.change-row:is(:hover, :focus-within):has(.change-row-actions) :is(.change-row-stat, .meta) { opacity: 0; }
 
 /* ⌘/ — every shortcut on one sheet. */
 .shortcuts-sheet { width: min(34rem, calc(100vw - 2rem)); max-height: min(40rem, calc(100vh - 6rem)); display: flex; flex-direction: column; }

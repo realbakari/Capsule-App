@@ -919,7 +919,7 @@ export function Inspector() {
                 </span>
               ) : null}
               {previewDoc?.path ? (
-                <span className="panel-breadcrumb-file">/{folderBasename(previewDoc.path)}</span>
+                <span className="panel-breadcrumb-file" title={previewDoc.path}>/{folderBasename(previewDoc.path)}</span>
               ) : null}
             </>
           ) : activeTool === "review" ? (
@@ -1264,7 +1264,7 @@ export function Inspector() {
                       <DiffIcon size={12} />
                       <span className="truncate">{entry.path}</span>
                       {entry.added !== undefined || entry.removed !== undefined ? (
-                        <span className="change-row-stat"><span className="review-diff-add">+{entry.added ?? 0}</span> <span className="review-diff-del">−{entry.removed ?? 0}</span></span>
+                        <span className="change-row-stat">{entry.added ? <span className="review-diff-add">+{entry.added}</span> : null} {entry.removed ? <span className="review-diff-del">−{entry.removed}</span> : null}</span>
                       ) : null}
                       <span className="meta" title={changeStatus(entry.code).title}>{changeStatus(entry.code).letter}</span>
                     </button>

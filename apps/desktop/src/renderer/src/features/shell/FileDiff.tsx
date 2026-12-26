@@ -4,6 +4,8 @@ import { splitRows, type DiffFile, type DiffHunk, type DiffLine } from "@capsule
 import { highlight } from "../../lib/highlight";
 import { DIFF_PAGE_ROWS, DiffPager } from "./DiffPager";
 import { FileTypeIcon } from "./FileTypeIcon";
+import { hunkPlace, hunkSection } from "./hunk-place";
+import "./diff-hunk.css";
 import "./file-diff-viewed.css";
 
 /*
@@ -62,16 +64,22 @@ function moveNoteButton(event: KeyboardEvent<HTMLButtonElement>) {
   buttons[buttons.indexOf(event.currentTarget) + step]?.focus();
 }
 
+/** A diff that starts at the top of its file needs no heading to say so; one with controls always has them somewhere to sit. */
+const hasHeading = (hunk: DiffHunk, slot?: HunkSlot) => Boolean(slot) || Math.max(hunk.oldStart, hunk.newStart) > 1;
+
 function HunkHeading({ hunk, index, slot }: { hunk: DiffHunk; index: number; slot?: HunkSlot }) {
-  if (!slot) return <code className="diff-text">{hunk.header}</code>;
-  // The line range stays whole; only the section heading after it gives way.
-  const range = /^@@+ .*? @@+/.exec(hunk.header)?.[0] ?? hunk.header;
+  const section = hunkSection(hunk);
+  // The line range stays whole; only the section after it gives way.
+  const place = (
+    <span className="diff-hunk-place" title={hunk.header}>
+      <span className="diff-hunk-range">{hunkPlace(hunk) || hunk.header}</span>
+      {section ? <code className="diff-hunk-section">{section}</code> : null}
+    </span>
+  );
+  if (!slot) return <div className="diff-hunk-head">{place}</div>;
   return (
     <div className="diff-hunk-head" data-hunk={index} tabIndex={0} role="group" aria-label={slot.label(index)}>
-      <code className="diff-text" title={hunk.header}>
-        <span className="diff-hunk-range">{range}</span>
-        <span className="diff-hunk-section">{hunk.header.slice(range.length)}</span>
-      </code>
+      {place}
       {slot.render(index)}
     </div>
   );
@@ -96,11 +104,7 @@ function UnifiedHunk({
 }) {
   return (
     <>
-      <div className="diff-row diff-row--hunk">
-        <span className="diff-gutter" aria-hidden />
-        <span className="diff-gutter" aria-hidden />
-        <HunkHeading hunk={hunk} index={index} slot={slot} />
-      </div>
+      {hasHeading(hunk, slot) ? <div className="diff-row diff-row--hunk"><HunkHeading hunk={hunk} index={index} slot={slot} /></div> : null}
       {hunk.lines.map((line, index) => {
         const lineNum = line.newLine ?? line.oldLine;
         const note = lineNum && lineNote ? lineNote(lineNum, line.kind === "del" ? "left" : "right") : null;
@@ -215,9 +219,7 @@ function SplitHunk({
 }) {
   return (
     <>
-      <div className="diff-split-row diff-split-row--hunk">
-        <HunkHeading hunk={hunk} index={index} slot={slot} />
-      </div>
+      {hasHeading(hunk, slot) ? <div className="diff-split-row diff-split-row--hunk"><HunkHeading hunk={hunk} index={index} slot={slot} /></div> : null}
       {rows.map((row, index) => {
         const left = row.left?.oldLine && lineNote ? lineNote(row.left.oldLine, "left") : null;
         const right = row.right?.newLine && lineNote ? lineNote(row.right.newLine, "right") : null;
@@ -379,8 +381,8 @@ export function FileDiff({
         ) : null}
         {file.binary ? <span className="file-diff-status file-diff-status--binary">Binary</span> : (
           <span className="pr-diff-stat">
-            <span className="file-diff-chip file-diff-chip--add">+{file.additions}</span>
-            <span className="file-diff-chip file-diff-chip--del">−{file.deletions}</span>
+            {file.additions ? <span className="file-diff-chip file-diff-chip--add">+{file.additions}</span> : null}
+            {file.deletions ? <span className="file-diff-chip file-diff-chip--del">−{file.deletions}</span> : null}
           </span>
         )}
       </button>

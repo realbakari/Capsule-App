@@ -702,7 +702,7 @@ export function GitPullRequestDetail({
                           <span className="pr-file-name">{nameOf(file.path)}</span>
                         </span>
                         <span className="pr-diff-stat">
-                          <i>+{file.additions}</i> <b>−{file.deletions}</b>
+                          {file.additions ? <i>+{file.additions}</i> : null} {file.deletions ? <b>−{file.deletions}</b> : null}
                         </span>
                       </div>
                     ))}

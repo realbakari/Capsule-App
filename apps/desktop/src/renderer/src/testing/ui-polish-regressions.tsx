@@ -204,6 +204,22 @@ export async function runUiPolishRegressions(host: HTMLElement) {
     for (const add of Array.from(row.querySelectorAll<HTMLButtonElement>(".diff-gutter-add-btn"))) add.click();
     assert(JSON.stringify(noted) === JSON.stringify([["a.ts", 2, "right"], ["a.ts", 2, "right"]]), `An unchanged line was noted as ${JSON.stringify(noted)}`);
 
+    // A hunk says which lines it is in words. Git's own heading stays in the tooltip, and a count of nothing is left out.
+    const placed = parseUnifiedDiff("diff --git a/b.ts b/b.ts\n--- a/b.ts\n+++ b/b.ts\n@@ -20,2 +20,3 @@ function read() {\n keep\n+added\n last\n")[0]!;
+    for (const split of [false, true]) {
+      root.render(<FileDiff key={String(split)} file={placed} split={split} expanded />);
+      const heading = `.file-diff-body${split ? ".is-split" : ":not(.is-split)"} .diff-hunk-place`;
+      await until(() => document.querySelector(heading));
+      const place = document.querySelector<HTMLElement>(heading)!;
+      assert(place.querySelector(".diff-hunk-range")?.textContent === "Lines 20–22" && place.querySelector(".diff-hunk-section")?.textContent === "function read() {", `A hunk is headed ${place.textContent}`);
+      assert(place.title === "@@ -20,2 +20,3 @@ function read() {", `A hunk's tooltip says ${place.title}`);
+      assert(document.querySelector(".file-diff-chip--add")?.textContent === "+1" && !document.querySelector(".file-diff-chip--del"), "A file with nothing removed still counts it");
+    }
+    // Without controls, a hunk at the top of its file has nothing to say.
+    root.render(<FileDiff key="top" file={file} split={false} expanded />);
+    await until(() => document.querySelector(".file-diff-body:not(.is-split) .diff-row"));
+    assert(!document.querySelector(".diff-hunk-head"), "A hunk at the top of a file is headed for no reason");
+
     // The sidebar's list reads no reviews or checks, so it cannot call a pull request ready.
     const workspace = (window as unknown as { testWorkspace?: unknown }).testWorkspace;
     try {

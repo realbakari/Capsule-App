@@ -35,7 +35,7 @@ export function pushBlocked(state: SyncState): string | undefined {
   switch (state.kind) {
     case "operation": return `Continue or abort the ${operationName(state.operation)} first.`;
     case "detached": return "Check out a branch before pushing.";
-    case "no-remote": return "This repository has no remote to push to, or several and none is chosen.";
+    case "no-remote": return "No remote is set for this branch, so its commits stay on this computer.";
     case "synced": return `Nothing to push: ${state.upstream} has every commit.`;
     case "behind": return `Pull first: ${state.upstream} has ${plural(state.behind, "commit")} this branch lacks.`;
     case "diverged": return `Pull first: ${state.upstream} has ${plural(state.behind, "commit")} this branch lacks.`;

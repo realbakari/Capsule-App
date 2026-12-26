@@ -167,7 +167,7 @@ export async function runCommitControlRegressions(host: HTMLElement) {
       typeInto("[data-commit-fixture] textarea", "Stays here");
       await until(() => !menuButton("Commit 1 staged")?.disabled);
       if (nowhere.branch) assert(menuButton("Commit and push")!.disabled && menuButton("Commit and push")!.title, "A detached head offers a push, or does not say why not");
-      else assert(!menuButton("Commit and push") && !menuButton("Push") && !menuButton("Pull request") && document.body.textContent!.includes("no remote to push to"), "A repository with no remote offers a push, or does not say why not");
+      else assert(!menuButton("Commit and push") && !menuButton("Push") && !menuButton("Pull request") && document.body.textContent!.includes("No remote is set for this branch"), "A repository with no remote offers a push, or does not say why not");
       assert(gitStanding({ ...base, ...nowhere }) === undefined, "A branch that cannot be pushed is said to need something");
       typeInto("[data-commit-fixture] textarea", "");
       root.unmount();
