@@ -58,7 +58,7 @@ import type { CapsuleEngine } from "@capsule/core";
 import { isDirectSessionKey } from "@capsule/acp";
 import { mergePath, readLoginShellEnvironment, SHELL_FIRST } from "@capsule/harness";
 import electronUpdater from "electron-updater";
-import type { BrowserTarget } from "./browser-tools";
+import { watchPageMessages, type BrowserTarget } from "./browser-tools";
 import { appMenuTemplate } from "./app-menu";
 import { externalLinkTarget, isAppDocument } from "./app-navigation";
 import { BrowserAccess } from "./browser-access";
@@ -725,6 +725,7 @@ function createWindow(): BrowserWindow {
 
   window.webContents.on("did-attach-webview", (_event, contents) => {
     observeBrowser(contents);
+    watchPageMessages(contents);
     // Sites never acquire camera, microphone, clipboard-read, geolocation or
     // filesystem privileges through a preview. These rules cover redirects too.
     secureBrowserSession(contents.session, (guest, name) => desktopWindow.send(IPC_EVENTS.state, { command: "browser-download-blocked", webContentsId: guest.id, name }));

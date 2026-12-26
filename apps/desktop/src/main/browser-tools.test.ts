@@ -1,13 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { EventEmitter } from "node:events";
 import {
+  browserInteract,
   browserNavigate,
   browserPress,
+  browserScreenshot,
   browserSnapshot,
   boundedBrowserSnapshot,
   browserStatus,
   noBrowser,
   readNavigableUrl,
+  watchPageMessages,
   type BrowserTarget,
 } from "./browser-tools";
 
@@ -166,4 +170,77 @@ describe("reading the page", () => {
     expect(result.ok).toBe(false);
     expect(result.detail).toMatch(/ERR_CONNECTION_REFUSED/);
   });
+});
+
+describe("while the page shows a message", () => {
+  /** A page that runs nothing until its message is answered, as a real one does. */
+  function blocking() {
+    const events = new EventEmitter();
+    let release: () => void = () => undefined;
+    let blocked = Promise.resolve();
+    const execute = vi.fn(async () => { await blocked; return { text: "Page", elements: [] }; });
+    const target = page({ on: events.on.bind(events), executeJavaScriptInIsolatedWorld: execute, loadURL: vi.fn(async () => { await blocked; }), capturePage: vi.fn(async () => { await blocked; }) });
+    const contents = target.contents()!;
+    watchPageMessages(contents);
+    return { target, contents, execute, events, answer: () => release(),
+      show: (dialogType: string) => { blocked = new Promise((resolve) => { release = resolve; }); events.emit("-run-dialog", { dialogType, messageText: "Sure?" }, vi.fn()); } };
+  }
+  const timed = async (work: () => Promise<void>) => { vi.useFakeTimers(); try { await work(); } finally { vi.useRealTimers(); } };
+
+  it("answers at once, with the kind, instead of after the time limit", () => timed(async () => {
+    const fixture = blocking();
+    fixture.show("confirm");
+    const waiting = browserSnapshot(fixture.target);
+    await vi.advanceTimersByTimeAsync(150);
+    for (const result of [await waiting, await browserSnapshot(fixture.target)]) {
+      expect(result.ok).toBe(false);
+      expect(result.detail).toMatch(/showing a confirm message that waits for the person/);
+    }
+    expect((await browserStatus(fixture.target)).detail).toMatch(/Showing Example at .*showing a confirm message/);
+  }));
+
+  it("sends nothing the page would run after the person answers, and does not leave the page", () => timed(async () => {
+    const fixture = blocking();
+    fixture.show("alert");
+    await vi.advanceTimersByTimeAsync(150);
+    fixture.execute.mockClear();
+    await expect(browserInteract(fixture.target, { snapshotId: "a", ref: 1, action: "click" })).rejects.toThrow(/showing an alert/);
+    expect((await browserPress(fixture.target, { snapshotId: "a", ref: 1, key: "Enter" })).detail).toMatch(/showing an alert/);
+    await expect(browserScreenshot(fixture.target)).rejects.toThrow(/showing an alert/);
+    expect((await browserNavigate(fixture.target, "https://example.com/next")).detail).toMatch(/showing an alert/);
+    expect(fixture.execute).not.toHaveBeenCalled();
+    expect(fixture.contents.loadURL).not.toHaveBeenCalled();
+  }));
+
+  it("works again once the message is answered, and never mentions one that was gone at once", () => timed(async () => {
+    const fixture = blocking();
+    fixture.show("alert");
+    await vi.advanceTimersByTimeAsync(150);
+    fixture.answer();
+    await vi.advanceTimersByTimeAsync(0);
+    expect((await browserSnapshot(fixture.target)).ok).toBe(true);
+    fixture.show("prompt");
+    const waiting = browserSnapshot(fixture.target);
+    fixture.answer();
+    await vi.advanceTimersByTimeAsync(150);
+    expect((await waiting).ok).toBe(true);
+    expect((await browserSnapshot(fixture.target)).ok).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  }));
+
+  it("says a page that shows one while loading has not finished", () => timed(async () => {
+    const fixture = blocking();
+    vi.mocked(fixture.contents.loadURL).mockReturnValue(new Promise(() => undefined));
+    const opening = browserNavigate(fixture.target, "https://example.com/next");
+    fixture.show("alert");
+    await vi.advanceTimersByTimeAsync(150);
+    expect(await opening).toMatchObject({ ok: false, detail: expect.stringMatching(/next has not finished loading: The page is showing an alert/) });
+  }));
+
+  it("does not guess about a message when a page is only slow", () => timed(async () => {
+    const slow = browserSnapshot(page({ executeJavaScriptInIsolatedWorld: () => new Promise(() => undefined) }));
+    await vi.advanceTimersByTimeAsync(10_001);
+    expect((await slow).detail).toMatch(/did not answer in time/);
+    expect((await slow).detail).not.toMatch(/message/);
+  }));
 });
