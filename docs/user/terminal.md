@@ -10,6 +10,8 @@ The `capsule` command opens your projects and conversations in a terminal on the
 
 If Capsule says your terminal does not look in that folder, add the folder to your `PATH`. If another program is also named `capsule`, your terminal runs whichever it finds first. Capsule tells you when that is the other one.
 
+A new conversation starts with the project's default agent, or the one in **Settings → Agents**. If that agent is not ready, Capsule uses another and says so. `/agent` and `/model` change them.
+
 The app does the work, so the command opens Capsule if it is not running. An agent keeps working after you leave the terminal.
 
 ## Have a conversation

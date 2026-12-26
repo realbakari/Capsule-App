@@ -1,7 +1,7 @@
 import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import type { Agent, HarnessStatus, Project, RunStatus, Session } from "@capsule/shared";
+import { agentEnabled, harnessCanStart, type Agent, type AgentOverrides, type HarnessStatus, type Project, type RunStatus, type Session } from "@capsule/shared";
 import { CommandError } from "./client.js";
 
 const real = (folder: string) => { try { return realpathSync(folder); } catch { return path.resolve(folder); } };
@@ -44,10 +44,10 @@ export interface AgentChoice { id: string; name: string; ready: boolean; why?: s
 export const isReady = (agent: AgentChoice) => agent.ready;
 
 /** Coding agents first, then the others the app knows. */
-export function agentChoices(coding: readonly HarnessStatus[], others: readonly Pick<Agent, "id" | "name">[]): AgentChoice[] {
+export function agentChoices(coding: readonly HarnessStatus[], others: readonly Pick<Agent, "id" | "name">[], overrides?: AgentOverrides): AgentChoice[] {
   const known = new Set(coding.map((agent) => agent.id as string));
   return [
-    ...coding.map((agent) => ({ id: agent.id, name: agent.name, ready: agent.readiness === "ready" || agent.readiness === "running", why: agent.readiness === "needs_login" ? "Sign in first" : agent.readiness === "gateway_offline" ? "Gateway is offline" : "Not set up" })),
+    ...coding.map((agent) => ({ id: agent.id, name: agent.name, ready: harnessCanStart(agent) && agentEnabled(overrides, agent.id), why: !agentEnabled(overrides, agent.id) ? "Turned off in Settings" : agent.readiness === "needs_login" ? "Sign in first" : agent.readiness === "gateway_offline" ? "Gateway is offline" : "Not set up" })),
     ...others.filter((agent) => !known.has(agent.id)).map((agent) => ({ id: agent.id, name: agent.name, ready: true })),
   ];
 }
@@ -73,6 +73,12 @@ export function usualAgent(agents: readonly AgentChoice[], project: Project, ses
     if (found) return found;
   }
   return ready[0];
+}
+
+/** What to say when a new conversation does not start with the agent chosen for this project, or in Settings. */
+export function passedOver(agents: readonly AgentChoice[], project: Project, used: AgentChoice, standard?: string): string | undefined {
+  const wanted = agents.find((agent) => agent.id === (project.defaultAgentId ?? standard));
+  return wanted && wanted.id !== used.id && !isReady(wanted) ? `${wanted.name} is not ready: ${(wanted.why ?? "not set up").toLowerCase()}. Using ${used.name}` : undefined;
 }
 
 const WORKING: ReadonlySet<RunStatus> = new Set<RunStatus>(["queued", "running", "waiting", "approval_required"]);

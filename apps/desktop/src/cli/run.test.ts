@@ -4,7 +4,7 @@ import path from "node:path";
 import type { ApprovalRequest, ChatMessage, Project, Run, Session } from "@capsule/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Client } from "./client.js";
-import { agentChoices, findAgent, findSession, projectFor, shortId, usualAgent } from "./folder.js";
+import { agentChoices, findAgent, findSession, passedOver, projectFor, shortId, usualAgent } from "./folder.js";
 import { EXIT, fullPrompt, runOnce } from "./run.js";
 
 const session = { id: "sess_ab12cd34-0000", projectId: "p", agentId: "claude", title: "T", state: "active", updatedAt: "2026-01-01T00:00:00Z" } as unknown as Session;
@@ -103,5 +103,20 @@ describe("where a command runs", () => {
     expect(usualAgent(agents, {} as Project, [], "general")?.id).toBe("general");
     expect(findAgent(agents, "Codex").id).toBe("codex");
     expect(() => findAgent(agents, "claude")).toThrow(/sign in first/u);
+  });
+  it("starts with the agent chosen for a project, which the app reports as dedicated", () => {
+    const agents = agentChoices(["gemini-flash:ready", "grok:dedicated", "claude:running"].map((item) => { const [id, readiness] = item.split(":"); return { id, name: id, readiness }; }) as unknown as Parameters<typeof agentChoices>[0], []);
+    expect(agents.every((agent) => agent.ready)).toBe(true);
+    expect(usualAgent(agents, { defaultAgentId: "grok" } as Project, [])?.id).toBe("grok");
+    expect(findAgent(agents, "grok").id).toBe("grok");
+  });
+  it("does not start with an agent turned off in Settings, and says which agent it uses instead", () => {
+    const agents = agentChoices([{ id: "grok", name: "Grok", readiness: "dedicated" }, { id: "codex", name: "Codex", readiness: "ready" }] as unknown as Parameters<typeof agentChoices>[0], [], { grok: { enabled: false } });
+    const project = { defaultAgentId: "grok" } as Project;
+    const used = usualAgent(agents, project, [])!;
+    expect(used.id).toBe("codex");
+    expect(passedOver(agents, project, used)).toBe("Grok is not ready: turned off in settings. Using Codex");
+    expect(passedOver(agents, { defaultAgentId: "codex" } as Project, used)).toBeUndefined();
+    expect(passedOver(agents, {} as Project, used)).toBeUndefined();
   });
 });

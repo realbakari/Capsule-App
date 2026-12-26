@@ -6,7 +6,7 @@ import { useAgentStore } from "./agent-store";
 import { SignInDialog } from "./SignInDialog";
 import { AgentLaunchSettings } from "./AgentLaunchSettings";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { agentEnabled, type HarnessLiveStatus, type HarnessStatus } from "@capsule/shared";
+import { agentEnabled, harnessCanStart, type HarnessLiveStatus, type HarnessStatus } from "@capsule/shared";
 import { AgentGlyph } from "../shell/AgentGlyph";
 import { GatewayBanner } from "../shell/GatewayBanner";
 import { Switch } from "../settings/controls";
@@ -21,10 +21,6 @@ function emptyAgentsCopy(runtimeMode: string | undefined, connected: boolean): s
   if (runtimeMode === "direct") return "No agents found on this computer yet.";
   if (!connected) return "No agents yet. Connect the Gateway, or choose On this computer under Where agents run.";
   return "The Gateway reported no agents.";
-}
-
-function canSpawn(readiness: string): boolean {
-  return readiness === "ready" || readiness === "dedicated" || readiness === "running";
 }
 
 function spawnBlockReason(connected: boolean, projectId?: string, folder?: string): string | undefined {
@@ -49,9 +45,7 @@ function listReadiness(harness: HarnessStatus, isProjectDefault?: boolean): stri
 function isInstalled(harness: HarnessStatus): boolean {
   return Boolean(
     harness.binaryPath ||
-      harness.readiness === "ready" ||
-      harness.readiness === "dedicated" ||
-      harness.readiness === "running" ||
+      harnessCanStart(harness) ||
       harness.dedicatedProjectIds.length > 0,
   );
 }
@@ -182,7 +176,7 @@ export function InstalledAgents() {
               activeSessionId={configuredSession?.id}
               status={configuredStatus}
               canSpawnNow={
-                !blockReason && !busy && canSpawn(selectedHarness.readiness)
+                !blockReason && !busy && harnessCanStart(selectedHarness)
               }
               connected={connected}
               onDoctor={() => void doctorHarness(selectedHarness.id)}

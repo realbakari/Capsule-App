@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { CapsuleSettings, HarnessStatus, Project } from "@capsule/shared";
+import { harnessCanStart, type CapsuleSettings, type HarnessStatus, type Project } from "@capsule/shared";
 
 /*
  * How far a new user is through setup. `firstRunDone` in settings says the
@@ -15,10 +15,8 @@ export interface SetupMarks {
 export type SetupItemId = "agent" | "folder";
 export interface SetupItem { id: SetupItemId; label: string; done: boolean }
 
-const READY = new Set<HarnessStatus["readiness"]>(["ready", "dedicated", "running"]);
-
 export function agentIsReady(harness: HarnessStatus): boolean {
-  return READY.has(harness.readiness);
+  return harnessCanStart(harness);
 }
 
 /** The person's own projects. Every profile has the Inbox, so it says nothing about setup. */

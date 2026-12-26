@@ -34,6 +34,11 @@ export type HarnessReadiness =
   | "dedicated"
   | "running";
 
+/** Whether a conversation can start with it now. `dedicated` is a ready agent that some project has as its default. */
+export function harnessCanStart(harness: { readiness: HarnessReadiness }): boolean {
+  return harness.readiness === "ready" || harness.readiness === "dedicated" || harness.readiness === "running";
+}
+
 /**
  * Result of asking a harness CLI whether it is signed in. Capsule never sees
  * the credentials themselves — only the CLI's own verdict.

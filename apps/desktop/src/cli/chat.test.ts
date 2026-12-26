@@ -240,6 +240,26 @@ describe("a conversation in the terminal", () => {
     expect(it_.page.text).toContain("Claude did not list its models");
     expect(it_.page.text).not.toContain("harnesses");
   });
+  it("says when an agent has no models because it is not signed in", async () => {
+    const it_ = start({ discoverHarness: () => { throw new Error("Claude is not signed in. Sign in to it from Capsule's agent setup, then try again."); } });
+    await it_.settle();
+    await it_.type("/model"); await it_.type("\r");
+    expect(it_.page.text).toContain("Claude is not signed in");
+    expect(it_.page.text).toContain("or use /agent");
+  });
+  it("chooses a model for the next conversation, and for the open one", async () => {
+    const models = { models: { currentModelId: "opus", availableModels: [{ modelId: "opus", name: "Opus" }, { modelId: "haiku", name: "Haiku" }] } };
+    for (const options of [{}, { session }]) {
+      const it_ = start({ discoverHarness: () => models, setSessionModel: () => session, createSession: () => session }, options);
+      await it_.settle();
+      await it_.type("/model"); await it_.type("\r");
+      expect(it_.page.text).toMatch(/Opus +Now/u);
+      await it_.type("\u001b[B"); await it_.type("\r");
+      expect(it_.page.text).toMatch(/Claude {2}haiku/u);
+      if (!options.session) { await it_.type("hello"); await it_.type("\r"); }
+      expect(it_.sent("setSessionModel")).toEqual([[session.id, "haiku"]]);
+    }
+  });
   it("keeps the message when it could not be sent", async () => {
     const it_ = start({ sendMessage: () => { throw new Error("The agent is busy."); } });
     await it_.settle();

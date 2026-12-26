@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { HarnessId } from "@capsule/shared";
+import { harnessCanStart, type HarnessId } from "@capsule/shared";
 import { formatUserError } from "../../lib/errors";
 import { harnessReadinessLabel } from "../../lib/harness";
 import { useModalFocus } from "../../lib/modal-focus";
@@ -49,7 +49,7 @@ function HandoffDialog({ sessionId, otherAgent, onClose }: { sessionId: string; 
   const source = sessions.find((item) => item.id === sessionId);
   const dialog = useRef<HTMLDivElement>(null);
   const [agent, setAgent] = useState<string>(() => {
-    const ready = harnesses.filter((item) => item.readiness === "ready" || item.readiness === "dedicated" || item.readiness === "running");
+    const ready = harnesses.filter(harnessCanStart);
     if (otherAgent) { const other = ready.find((item) => item.id !== source?.harnessId); if (other) return other.id; }
     return source?.harnessId ?? ready[0]?.id ?? "claude";
   });

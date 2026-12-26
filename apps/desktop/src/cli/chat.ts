@@ -23,6 +23,8 @@ export interface ChatStart {
   folder: string;
   agents: AgentChoice[];
   agent: AgentChoice;
+  /** Why it is not the agent someone would expect. */
+  note?: string;
   model?: string;
   worktree: boolean;
   session?: Session;
@@ -137,6 +139,7 @@ export class Chat {
     this.title();
     this.draw();
     void this.lookAround();
+    if (this.start.note) this.flash(`${this.start.note}. /agent changes it`, 15_000);
     if (this.start.prompt) void this.send(this.start.prompt);
     return done;
   }
@@ -815,9 +818,13 @@ export class Chat {
 
   private async chooseModel(): Promise<void> {
     this.flash(`Asking ${this.agent.name} which models it has`, 15_000);
-    const found = await this.client.call<HarnessDiscovery>("discoverHarness", this.start.project.id, this.agent.id, undefined, this.session?.id).catch(() => undefined);
+    let why = `${this.agent.name} did not list its models. Try again`;
+    const found = await this.client.call<HarnessDiscovery>("discoverHarness", this.start.project.id, this.agent.id, undefined, this.session?.id).catch((error: unknown) => {
+      if (error instanceof Error && /not signed in|auth|log.?in/iu.test(error.message)) why = `${this.agent.name} is not signed in. Sign in from the Capsule app`;
+      return undefined;
+    });
     this.hint = undefined;
-    if (!found) { this.flash(`${this.agent.name} did not list its models`); return; }
+    if (!found) { this.flash(`${why}, or use /agent`, 10_000); return; }
     const models = found.models?.availableModels ?? [];
     const now = this.model ?? found.models?.currentModelId;
     const model = await this.pick("Choose a model", models.map((item) => ({ value: item.modelId, label: item.name, search: item.modelId, note: item.modelId === now ? "Now" : "" })), `${this.agent.name} does not list its models.`, now);

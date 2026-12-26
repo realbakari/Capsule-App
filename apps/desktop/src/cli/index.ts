@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { Agent, HarnessStatus, Project, Session } from "@capsule/shared";
+import type { Agent, CapsuleSettings, HarnessStatus, Project, Session } from "@capsule/shared";
 import { HELP, parseArgs, UsageError, type Command } from "./args.js";
 import { Chat } from "./chat.js";
 import { CommandError, reach, type Client } from "./client.js";
 import { layout, panel } from "./conversation.js";
-import { agentChoices, chosenFolder, findAgent, findSession, isFolder, projectFor, tilde, usualAgent, type AgentChoice } from "./folder.js";
+import { agentChoices, chosenFolder, findAgent, findSession, isFolder, passedOver, projectFor, tilde, usualAgent, type AgentChoice } from "./folder.js";
 import { KeyReader, type Key } from "./keys.js";
 import { list, status } from "./lists.js";
 import { flow, FLOW_MS } from "./mark.js";
@@ -42,15 +42,15 @@ async function pipedIn(): Promise<string> {
   return text;
 }
 
-/** The person's own standard agent, from settings. */
-const standardAgent = async (client: Client) => (await client.call<{ defaultAgentId?: string } | undefined>("getSettings").catch(() => undefined))?.defaultAgentId;
+/** The person's own standard agent and the agents they turned off, from settings. */
+const agentSettings = async (client: Client) => (await client.call<Pick<CapsuleSettings, "defaultAgentId" | "agentOverrides"> | undefined>("getSettings").catch(() => undefined)) ?? {};
 
-interface Where { project: Project; folder: string; session?: Session; agents: AgentChoice[]; agent: AgentChoice }
+interface Where { project: Project; folder: string; session?: Session; agents: AgentChoice[]; agent: AgentChoice; note?: string }
 
 /** Which conversation, or which project and agent a new one starts with. `add` decides what to do in a folder Capsule does not know. */
 async function where(client: Client, options: Extract<Command, { kind: "chat" | "run" }>, add: (folder: string) => Promise<Project>): Promise<Where> {
-  const [projects, coding, others] = await Promise.all([client.call<Project[]>("listProjects"), client.call<HarnessStatus[]>("listHarnesses"), client.call<Agent[]>("listAgents")]);
-  const agents = agentChoices(coding, others);
+  const [projects, coding, others, settings] = await Promise.all([client.call<Project[]>("listProjects"), client.call<HarnessStatus[]>("listHarnesses"), client.call<Agent[]>("listAgents"), agentSettings(client)]);
+  const agents = agentChoices(coding, others, settings.agentOverrides);
   const folder = chosenFolder(options.folder);
   let session = options.session ? findSession(await client.call<Session[]>("listSessions"), options.session) : undefined;
   const project = session ? projects.find((item) => item.id === session!.projectId) : projectFor(projects, folder) ?? await add(folder);
@@ -62,9 +62,9 @@ async function where(client: Client, options: Extract<Command, { kind: "chat" | 
   }
   if (session && options.agent && findAgent(agents, options.agent).id !== (session.harnessId ?? session.agentId)) throw new CommandError("A conversation keeps its agent. Start a new one to use another.");
   const agent = session ? agents.find((item) => item.id === (session!.harnessId ?? session!.agentId)) ?? agents[0]
-    : options.agent ? findAgent(agents, options.agent) : usualAgent(agents, project, sessions, await standardAgent(client));
+    : options.agent ? findAgent(agents, options.agent) : usualAgent(agents, project, sessions, settings.defaultAgentId);
   if (!agent) throw new CommandError("No agent is ready yet. Open Capsule and set one up under Settings, Agents.");
-  return { project, folder: session?.workingDirectory ?? folder, session, agents, agent };
+  return { project, folder: session?.workingDirectory ?? folder, session, agents, agent, note: session || options.agent ? undefined : passedOver(agents, project, agent, settings.defaultAgentId) };
 }
 
 async function chat(command: Extract<Command, { kind: "chat" }>): Promise<number> {
@@ -107,7 +107,7 @@ async function chat(command: Extract<Command, { kind: "chat" }>): Promise<number
     clearInterval(waiting);
     const connected = client;
     const place = await where(connected, command, (folder) => askToAdd(connected, folder, screen, paint, (next) => { press = next; }));
-    const conversation = new Chat({ client, project: place.project, folder: place.folder, agents: place.agents, agent: place.agent, model: command.model, worktree: command.worktree, session: place.session, prompt: command.prompt },
+    const conversation = new Chat({ client, project: place.project, folder: place.folder, agents: place.agents, agent: place.agent, note: place.note, model: command.model, worktree: command.worktree, session: place.session, prompt: command.prompt },
       screen, paint, { still, reconnect: () => reach(profile, { events: true }) });
     stdout.on("resize", () => conversation.resized());
     const over = conversation.open();
@@ -169,6 +169,7 @@ async function main(): Promise<number> {
       const prompt = fullPrompt(command.prompt, await pipedIn());
       return quick(async (client) => {
         const place = await where(client, command, () => Promise.reject(new UsageError("This folder is not a project in Capsule yet. Add it with: capsule add")));
+        if (place.note) stderr.write(`${place.note}.\n`);
         return runOnce({ client, ...place, model: command.model, worktree: command.worktree, prompt, json: command.json, wait: command.wait },
           { answer: (text) => stdout.write(text), note: (text) => stderr.write(text) }, (stop) => { process.on("SIGINT", stop); process.on("SIGTERM", stop); });
       }, true);

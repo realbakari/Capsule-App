@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { BEST_OF_N_MAX, BEST_OF_N_MIN, PRIMARY_HARNESS_IDS, type BestOfNCandidate, type HarnessReadiness, type HarnessStatus } from "@capsule/shared";
+import { BEST_OF_N_MAX, BEST_OF_N_MIN, PRIMARY_HARNESS_IDS, harnessCanStart, type BestOfNCandidate, type HarnessReadiness, type HarnessStatus } from "@capsule/shared";
 import { useAnchoredPopover } from "../../lib/anchored-popover";
 import { RUN_ON_EVENT, takeRunOnRequest } from "../../lib/best-of-n";
 import { isFeaturedHarness } from "../../lib/harness";
@@ -10,7 +10,6 @@ import { CompareIcon, PlusIcon, XIcon } from "../shell/icons";
 import { useBestOfN } from "./BestOfN";
 import "./best-of-n.css";
 
-const READY = new Set<HarnessReadiness>(["ready", "dedicated", "running"]);
 const NOT_READY: Partial<Record<HarnessReadiness, string>> = {
   missing_cli: "Not installed",
   needs_login: "Needs sign-in",
@@ -54,7 +53,7 @@ export function useRunOn(): RunOnState {
 }
 
 function rowOrder(a: HarnessStatus, b: HarnessStatus): number {
-  return Number(READY.has(b.readiness)) - Number(READY.has(a.readiness))
+  return Number(harnessCanStart(b)) - Number(harnessCanStart(a))
     || Number(isFeaturedHarness(b)) - Number(isFeaturedHarness(a))
     || Number(PRIMARY_HARNESS_IDS.includes(b.id)) - Number(PRIMARY_HARNESS_IDS.includes(a.id))
     || a.name.localeCompare(b.name);
@@ -145,7 +144,7 @@ export function RunOnControl({ runOn }: { runOn: RunOnState }) {
           </section>
           <section className="run-on-agents" aria-label="Agents">
             {agents.map((agent) => {
-              const ready = READY.has(agent.readiness) || (mock && agent.readiness === "gateway_offline");
+              const ready = harnessCanStart(agent) || (mock && agent.readiness === "gateway_offline");
               const reason = !ready ? NOT_READY[agent.readiness] ?? agent.detail : full ? `At most ${BEST_OF_N_MAX} agents` : undefined;
               return (
                 <button type="button" key={agent.id} className="run-on-agent" data-run-on-choice disabled={Boolean(reason)}
