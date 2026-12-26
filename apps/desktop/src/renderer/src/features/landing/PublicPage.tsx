@@ -55,14 +55,13 @@ function Updates() {
     <article className="site-release">
       <aside><span className="site-release-version">{RELEASE}</span><time dateTime={RELEASE_DATE}>December 26, 2026</time></aside>
       <div>
-        <h2>Capsule in your terminal and browser, and faster search</h2>
+        <h2>A terminal view that fills the window</h2>
         <ul>
-          <li>Type <code>capsule</code> in a Mac terminal to start, follow, and answer the same conversations. Off until you turn it on.</li>
-          <li>Connect a browser straight to the Capsule on your computer from cpcl.dev/app. Off until you turn it on.</li>
-          <li>Run your project’s check after each turn that changes files, and hand a failure back to the agent.</li>
-          <li>Search every message in a moment, even in a large workspace.</li>
-          <li>Find agents and plugins in Settings, and commit, push, and pull in Review.</li>
-          <li>Get a refused or unsent message back in the message box.</li>
+          <li>The <code>capsule</code> command uses your whole terminal window and follows its size.</li>
+          <li>Open a recent conversation from the first page.</li>
+          <li>See the agent’s tasks and changed files beside the conversation in a wide window.</li>
+          <li>Requests that a Codex subagent makes as a turn starts are shown, not refused.</li>
+          <li>New in 0.20: Capsule in your terminal and browser, checks after each turn, and faster search.</li>
         </ul>
         <p className="site-fine">Your projects, conversations, and settings carry over when you update. The macOS app is signed and notarized. The Windows preview is unsigned.</p>
         <div className="site-release-links"><a className="site-text-link" href={RELEASE_URL}>Full release notes and checksums<Arrow external /></a><a className="site-text-link" href="/docs/updating">Updating Capsule<Arrow /></a></div>
