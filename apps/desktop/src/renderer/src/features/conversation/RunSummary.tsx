@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { TouchedFile } from "../../lib/activity";
-import { ChevronRightIcon, TerminalIcon } from "../shell/icons";
+import { ChevronRightIcon, DiffIcon, TerminalIcon } from "../shell/icons";
 import { runActivityLabel, type Run } from "@capsule/shared";
 import { useOpened } from "../../lib/opened";
 
@@ -12,6 +12,10 @@ interface RunSummaryProps {
   stopping?: boolean;
   /** The pending request on this run is a question for the person. */
   asking?: boolean;
+  /** What went wrong is said above this row already. */
+  told?: boolean;
+  /** The row is about files, not a log. */
+  files?: boolean;
   touchedFiles?: TouchedFile[];
   onOpenFile?: (path: string) => void;
   children?: React.ReactNode;
@@ -23,6 +27,8 @@ export function RunSummary({
   run,
   stopping,
   asking,
+  told,
+  files,
   touchedFiles,
   onOpenFile,
   children,
@@ -32,7 +38,7 @@ export function RunSummary({
   const [visited, setVisited] = useState(expanded);
   const activity = runActivityLabel(run, stopping, asking);
   // The live clock already labels work in progress. Keep results and failures.
-  const showActivity = run && ["failed", "blocked", "cancelled", "completed"].includes(run.status)
+  const showActivity = run && !told && ["failed", "blocked", "cancelled", "completed"].includes(run.status)
     && activity !== "Completed · not verified";
 
   if (!run && !label && !duration && (!touchedFiles || touchedFiles.length === 0)) return null;
@@ -47,7 +53,7 @@ export function RunSummary({
         title={activity}
       >
         <span className="run-summary-lead">
-          <TerminalIcon size={14} className="run-summary-icon" />
+          {files ? <DiffIcon size={14} className="run-summary-icon" /> : <TerminalIcon size={14} className="run-summary-icon" />}
           <span className="run-summary-label">{label || "Turn details"}</span>
           {duration && <span className="run-summary-duration">· {duration}</span>}
           {showActivity && <span className="run-summary-state" data-state={run?.status} title={run?.verification?.summary}>{activity}</span>}

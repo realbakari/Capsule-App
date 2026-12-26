@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { DEFAULT_CAPSULE_SETTINGS, PRESET_HARNESSES, type AgentStoreEntry, type CapsuleSettings, type HarnessStatus, type PluginView } from "@capsule/shared";
+import { BACKDROP_SCENES, DEFAULT_CAPSULE_SETTINGS, PRESET_HARNESSES, type AgentStoreEntry, type CapsuleSettings, type HarnessStatus, type PluginView } from "@capsule/shared";
 import { BackdropCard } from "../features/appearance/BackdropCard";
 import { AutomationsSettings } from "../features/automations/AutomationsSettings";
 import { customizationCommands } from "../features/customization/customization-commands";
@@ -23,6 +23,7 @@ import { KeybindingsSettings } from "../features/settings/KeybindingsSettings";
 import { revealSetting } from "../features/settings/reveal";
 import { SETTINGS_SEARCH_ITEMS, SETTINGS_SECTION_LABELS } from "../features/settings/settings-search";
 import { SettingsView } from "../features/settings/SettingsView";
+import { ProjectView } from "../features/project/ProjectView";
 import { SourceControlTools } from "../features/settings/SourceControlTools";
 import { StatusLineSettings } from "../features/status-line/StatusLineSettings";
 import { effectiveKeymap } from "../lib/keybindings";
@@ -183,10 +184,19 @@ export async function runSettingsRegressions(host: HTMLElement) {
     const rows = Array.from(scope.querySelectorAll<HTMLElement>(".project-settings-row"));
     assert(rows.length === 1 && rows[0]!.textContent!.includes(shop.name) && button(rows[0]!, "Delete…"), "Settings lists the Inbox as a project that can be deleted, or offers no Delete on a real one");
     assert(button(scope, "Create")!.disabled, "A project can be created without a name");
-    button(rows[0]!, "Automatic icon")!.click();
-    await alert(scope, "Icon not saved");
-    button(scope, "Show in folder")!.click();
+    (button(scope, "Reveal in Finder") ?? button(scope, "Reveal in file manager"))!.click();
     await alert(scope, "That folder is missing");
+    let went = "", chosen = "";
+    await render(<SettingsView />, settingsPage("projects", { projects: [inbox, shop], setProjectId: (id: string) => { chosen = id; }, setView: (view: string) => { went = view; } }));
+    scope.querySelector<HTMLButtonElement>(".project-settings-name")!.click();
+    assert(went === "project" && chosen === shop.id, "A project's name does not open its settings");
+  });
+
+  await check("a project's own page changes its icon, and says when it cannot", async (scope, render) => {
+    let notice = "";
+    await render(<ProjectView />, { project: { ...shop, workingDirectory: undefined, iconPath: "/x.png" }, projects: [inbox, shop], projectId: shop.id, agents: [], harnesses: [], sessions: [], refresh: async () => {}, setNotice: (value: string) => { notice = value; } }, { updateProject: reject("Icon not saved") });
+    button(scope, "Automatic")!.click(); await settle();
+    assert(notice.includes("Icon not saved"), `A refused icon said ${notice || "nothing"}`);
   });
 
   const plugin = (name: string): PluginView => ({ name, enabled: true, problems: [], missing: [], root: `/plugins/${name}`, dev: false, mayApprove: false,
@@ -380,7 +390,9 @@ export async function runSettingsRegressions(host: HTMLElement) {
 
   await check("two quick theme changes both stay", async (scope, render) => {
     const writes: Array<{ value: { backdrop?: Record<string, unknown> } }> = []; const finish: Array<() => void> = [];
-    const themes = { themes: [], selection: {}, overrides: {}, light: "capsule-light", dark: "capsule-dark", backdrop: { light: { opacity: 1, dim: 0, blur: 0 }, dark: { opacity: 1, dim: 0, blur: 0 } } };
+    // A scene is in use, since None has nothing to dim.
+    const drawn = { scene: BACKDROP_SCENES[1], opacity: 1, dim: 0, blur: 0 };
+    const themes = { themes: [], selection: {}, overrides: {}, light: "capsule-light", dark: "capsule-dark", backdrop: { light: drawn, dark: drawn } };
     await render(<BackdropCard />, { config: { themes }, setConfigValue: (input: { value: { backdrop?: Record<string, unknown> } }) => { writes.push(input); return new Promise<void>((resolve) => { finish.push(resolve); }); } });
     const slide = async (name: string, value: string) => { const node = scope.querySelector<HTMLInputElement>(`[aria-label="Backdrop ${name}"]`)!; fill(node, value); await settle(); node.dispatchEvent(new PointerEvent("pointerup", { bubbles: true })); await settle(); };
     scope.querySelectorAll<HTMLButtonElement>(".backdrop-tile")[1]!.click(); await settle();
@@ -532,6 +544,32 @@ export async function runSettingsRegressions(host: HTMLElement) {
       await until(() => button(scope, "Copied"), "Nothing says it was copied");
       assert(copied.startsWith('"mcpServers"'), "The wrong text was copied");
     } finally { if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard); else delete (navigator as { clipboard?: unknown }).clipboard; }
+  });
+
+  await check("a server is added from the form, tested, and removed only after asking", async (scope, render) => {
+    const added: unknown[] = [], tested: string[] = [], removed: string[] = [];
+    let confirm: { onConfirm: () => void } | undefined;
+    const mine = { name: "docs", transport: "stdio", detail: "docs-mcp", source: { scope: "user" }, enabled: true, status: { state: "offered" } };
+    const shared = { ...mine, name: "team", source: { scope: "project" } };
+    await render(<McpServersSettings />, { config: { mcpServers: [mine, shared] }, setConfirm: (next: typeof confirm) => { confirm = next; } },
+      { mcpAdd: async (input: unknown) => { added.push(input); }, mcpRemove: async (name: string) => { removed.push(name); },
+        mcpTest: async ({ name }: { name: string }) => { tested.push(name); return { ok: true, tools: [], durationMs: 1 }; } });
+    button(scope, "Add server")!.click(); await settle();
+    const form = scope.querySelector<HTMLFormElement>(".setting-form")!;
+    const [name, target, variable] = Array.from(form.querySelectorAll("input"));
+    assert(document.activeElement === name, "The form opens without its first field focused");
+    fill(name!, "docs"); fill(target!, "npx -y tracker-mcp"); await settle();
+    form.requestSubmit(); await settle();
+    assert(!added.length && name!.getAttribute("aria-invalid") === "true", "A name already used was accepted");
+    fill(name!, "tracker"); fill(variable!, "TRACKER_TOKEN"); await settle();
+    form.requestSubmit();
+    await until(() => tested.includes("tracker"), "A new server is not tested");
+    assert(JSON.stringify(added) === JSON.stringify([{ name: "tracker", server: { command: "npx", args: ["-y", "tracker-mcp"], env: { TRACKER_TOKEN: "${env:TRACKER_TOKEN}" } } }]), `The form wrote ${JSON.stringify(added)}`);
+    assert(!scope.querySelector('[aria-label="Remove team"]'), "A project's server can be removed from your settings");
+    scope.querySelector<HTMLButtonElement>('[aria-label="Remove docs"]')!.click(); await settle();
+    assert(!removed.length && confirm, "A server was removed without asking");
+    confirm!.onConfirm(); await settle();
+    assert(removed.join() === "docs", "Confirming did not remove the server");
   });
 
   if (failures.length) throw new Error(`${failures.length} settings checks failed:\n- ${failures.join("\n- ")}`);

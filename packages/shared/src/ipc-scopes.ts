@@ -95,6 +95,9 @@ const READ_CHANNELS: ChannelName[] = [
   // Best-of-N reads: the groups, one group's comparison (git diffs of each worktree).
   "listThreadGroups",
   "compareThreadGroup",
+  // A project's notes and a team's board: words a reader already sees in the conversations they came from.
+  "listProjectNotes",
+  "listTeams",
   "rendererReady",
   "windowBackground",
   // Names and icons of installed apps the system reports; opening one is a write.

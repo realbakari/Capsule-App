@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { CapsuleSettings } from "@capsule/shared";
 import { formatUserError } from "../../lib/errors";
+import { formatProjectRoot } from "../../lib/paths";
 import { SettingRow } from "./controls";
 
 export function WorktreeStorage({ settings, chooseFolder, save, editable }: {
@@ -21,18 +22,16 @@ export function WorktreeStorage({ settings, chooseFolder, save, editable }: {
       setError(formatUserError(caught));
     } finally { setBusy(false); }
   }
-  return <div className="card worktree-storage">
+  const hint = <>
+    New worktrees go to {settings.worktreesDirectory ? <code title={settings.worktreesDirectory}>{formatProjectRoot(settings.worktreesDirectory, { home: window.capsule?.homeDir })}</code> : "Capsule's own folder"}. Conversations you already have stay where they are.
+    {!editable && " Change this in Capsule on the host computer."}
+  </>;
+  return <div className="card">
     <h3>Worktrees</h3>
-    <SettingRow label="Worktree location" setting="worktreesDirectory" hint="New worktrees are created in this folder on the host computer. Existing conversations stay where they are.">
-      <div className="setting-stack">
-        <div className="mono setting-path">{settings.worktreesDirectory || "Default · Capsule application data"}</div>
-        <div className="actions" style={{ marginTop: 0 }}>
-          <button type="button" className="ghost" disabled={busy || !editable} onClick={() => void change(false)}>Choose worktree folder</button>
-          {settings.worktreesDirectory && <button type="button" className="ghost" disabled={busy || !editable} onClick={() => void change(true)}>Use default</button>}
-        </div>
-        {!editable && <p>Change this location in Capsule on the host computer.</p>}
-        {error && <p role="alert">{error}</p>}
-      </div>
+    <SettingRow label="Worktree location" setting="worktreesDirectory" hint={hint}>
+      <button type="button" className="ghost" disabled={busy || !editable} onClick={() => void change(false)}>Choose folder</button>
+      {settings.worktreesDirectory && <button type="button" className="ghost" disabled={busy || !editable} onClick={() => void change(true)}>Use default</button>}
     </SettingRow>
+    {error && <p className="commands-card-error" role="alert">{error}</p>}
   </div>;
 }

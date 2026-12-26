@@ -100,7 +100,6 @@
 .session-details-tags { display: grid; gap: 0.35rem; }
 /* The empty field starts where the heading above it does. */
 .session-details-tags .tag-editor-input:first-child { margin-left: -0.4rem; }
-.tags-settings-list { display: grid; gap: 0.35rem; margin: 0.6rem 0 0; padding: 0; list-style: none; }
 .tags-settings-row { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
 .tags-settings-count { font-size: var(--text-xs); white-space: nowrap; }
 .tags-settings-actions { display: inline-flex; gap: 0.3rem; margin-left: auto; }

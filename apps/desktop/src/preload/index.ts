@@ -120,6 +120,13 @@ const api = {
   updateBoardCard: (sessionId: string, op: import("@capsule/shared").BoardCardOp): Promise<import("@capsule/shared").Session> => ipcRenderer.invoke(IPC_CHANNELS.updateBoardCard, sessionId, op),
   fetchSkillDetail: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.fetchSkillDetail, id),
   startBestOfN: (input: import("@capsule/shared").StartBestOfNInput): Promise<import("@capsule/shared").StartBestOfNResult> => ipcRenderer.invoke(IPC_CHANNELS.startBestOfN, input),
+  listProjectNotes: (projectId: string): Promise<import("@capsule/shared").ProjectNote[]> => ipcRenderer.invoke(IPC_CHANNELS.listProjectNotes, projectId),
+  updateProjectNotes: (projectId: string, op: import("@capsule/shared").ProjectNoteOp): Promise<import("@capsule/shared").ProjectNote[]> => ipcRenderer.invoke(IPC_CHANNELS.updateProjectNotes, projectId, op),
+  listTeams: (): Promise<import("@capsule/shared").TeamView[]> => ipcRenderer.invoke(IPC_CHANNELS.listTeams),
+  startTeam: (input: import("@capsule/shared").StartTeamInput): Promise<import("@capsule/shared").TeamView> => ipcRenderer.invoke(IPC_CHANNELS.startTeam, input),
+  updateTeam: (teamId: string, op: import("@capsule/shared").TeamOp): Promise<import("@capsule/shared").TeamView> => ipcRenderer.invoke(IPC_CHANNELS.updateTeam, teamId, op),
+  startSecondOpinion: (input: import("@capsule/shared").SecondOpinionInput): Promise<import("@capsule/shared").Session> => ipcRenderer.invoke(IPC_CHANNELS.startSecondOpinion, input),
+  returnSecondOpinion: (sessionId: string): Promise<import("@capsule/shared").Session> => ipcRenderer.invoke(IPC_CHANNELS.returnSecondOpinion, sessionId),
   listThreadGroups: (): Promise<import("@capsule/shared").ThreadGroup[]> => ipcRenderer.invoke(IPC_CHANNELS.listThreadGroups),
   compareThreadGroup: (groupId: string): Promise<import("@capsule/shared").GroupComparison> => ipcRenderer.invoke(IPC_CHANNELS.compareThreadGroup, groupId),
   keepCandidate: (groupId: string, sessionId: string): Promise<import("@capsule/shared").ApplyResult> => ipcRenderer.invoke(IPC_CHANNELS.keepCandidate, groupId, sessionId),
@@ -252,6 +259,8 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.keybindingsSet, edit),
   mcpTest: (input: import("@capsule/shared").McpTestInput): Promise<import("@capsule/shared").McpTestResult> =>
     ipcRenderer.invoke(IPC_CHANNELS.mcpTest, input),
+  mcpAdd: (input: import("@capsule/shared").McpAddInput): Promise<import("@capsule/shared").ConfigSnapshot> => ipcRenderer.invoke(IPC_CHANNELS.mcpAdd, input),
+  mcpRemove: (name: string): Promise<import("@capsule/shared").ConfigSnapshot> => ipcRenderer.invoke(IPC_CHANNELS.mcpRemove, name),
   mcpSetEnabled: (input: import("@capsule/shared").McpEnabledInput): Promise<import("@capsule/shared").ConfigSnapshot> =>
     ipcRenderer.invoke(IPC_CHANNELS.mcpSetEnabled, input),
   profilesCreate: (input: import("@capsule/shared").ProfileCreateInput): Promise<string> =>

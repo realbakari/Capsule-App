@@ -142,7 +142,8 @@ export type InspectorTab =
   | "side"
   | "browser"
   | "simulator"
-  | "compare";
+  | "compare"
+  | "team";
 
 const SIDEBAR_WIDTH_KEY = "capsule.sidebarWidth";
 const SIDEBAR_COLLAPSED_KEY = "capsule.sidebarCollapsed";
@@ -463,6 +464,9 @@ export interface WorkspaceValue {
   /** The jump list of this conversation's prompts. */
   promptJump: boolean;
   setPromptJump: (open: boolean | ((current: boolean) => boolean)) => void;
+  /** Scrolls the open conversation to one of its loaded messages. */
+  showMessage: (messageId: string) => void;
+  shownMessage?: { id: string; nonce: number };
   setContentSearch: (open: boolean) => void;
   /** Commits the index as staged by default, or the named paths. */
   gitCommit: (message: string, scope?: GitCommitScope) => Promise<boolean>;
@@ -1772,6 +1776,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   };
   const [promptJump, setPromptJump] = useState(false);
   useEffect(() => { setPromptJump(false); }, [sessionId]);
+  const [shownMessage, setShownMessage] = useState<{ id: string; nonce: number }>();
+  useEffect(() => { setShownMessage(undefined); }, [sessionId]);
+  const showMessage = useCallback((id: string) => { setView("chat"); setShownMessage((current) => ({ id, nonce: (current?.nonce ?? 0) + 1 })); }, []);
 
   const pendingResume: PendingResume | undefined = sessionId && followUps.resume ? { sessionId, ...followUps.resume } : undefined;
   // A limit stop's files live on its prompt message, not on the run.
@@ -2291,7 +2298,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         return;
       }
       await api.updateProject(target, { workingDirectory: directory });
-      setView("chat");
+      // Its own page is where this was asked; anywhere else, it was to start working.
+      if (view !== "project") setView("chat");
       setNotice(undefined);
       await refresh();
     } catch (error) {
@@ -2604,7 +2612,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         return;
       }
       await applyFolderPatch(id, addFolderToProject(current, directory));
-      setView("chat");
+      if (view !== "project") setView("chat");
     } catch (error) {
       setNotice(formatUserError(error));
     }
@@ -3706,6 +3714,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       findInThread,
       promptJump,
       setPromptJump,
+      showMessage,
+      shownMessage,
       pendingResume,
       scheduleResume,
       cancelResume,

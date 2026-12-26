@@ -110,7 +110,8 @@ export function BackdropCard() {
           </div>
         )}
       </div>
-      <div className="backdrop-controls">
+      {/* With no backdrop there is nothing to fade, dim or blur. */}
+      {active !== "none" && <div className="backdrop-controls">
         {slider("opacity", "Opacity", 1, "%")}
         {slider("dim", "Dim", 1, "%")}
         {slider("blur", "Blur", 40, "px")}
@@ -124,7 +125,7 @@ export function BackdropCard() {
             </select>
           </label>
         )}
-      </div>
+      </div>}
       <div className="backdrop-actions">
         <button type="button" className="ghost" disabled={!desktop} onClick={() => {
           setError(undefined);

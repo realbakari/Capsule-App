@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { build } from "esbuild";
 import { expect, it } from "vitest";
-import { resolveElectronBinary } from "./electron-path.mjs";
+import { resolveElectronBinary, UNATTENDED } from "./electron-path.mjs";
 
 it("executes browser tools against an isolated Electron page", { timeout: 30_000 }, async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "capsule-browser-regressions-"));
@@ -14,7 +14,7 @@ it("executes browser tools against an isolated Electron page", { timeout: 30_000
     const env = { ...process.env };
     delete env.ELECTRON_RUN_AS_NODE;
     const result = await new Promise((resolve, reject) => {
-      const child = spawn(resolveElectronBinary(), [`--user-data-dir=${path.join(directory, "profile")}`, entry], { env, stdio: ["ignore", "pipe", "pipe"] });
+      const child = spawn(resolveElectronBinary(), [`--user-data-dir=${path.join(directory, "profile")}`, entry, ...UNATTENDED], { env, stdio: ["ignore", "pipe", "pipe"] });
       let output = "";
       const collect = (chunk) => { output = (output + chunk).slice(-20_000); };
       child.stdout.on("data", collect); child.stderr.on("data", collect);

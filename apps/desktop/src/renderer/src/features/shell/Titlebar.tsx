@@ -17,7 +17,6 @@ import { ArrowLeftIcon, ArrowRightIcon } from "./icons";
  */
 const VIEW_TITLE: Record<string, string> = {
   channels: "Channels",
-  project: "Project",
   skills: "Skills",
   usage: "Usage",
   settings: "Settings",
@@ -83,6 +82,12 @@ export function Titlebar() {
             <div className="topbar-breadcrumb">{view === "channels" && <button className="ghost" onClick={() => setView("chat")}>Back to conversations</button>}{view === "settings" ? <>
               <span className="breadcrumb-segment">Settings</span><span className="breadcrumb-separator">/</span>
               <b>{SETTINGS_SECTION_LABELS[settingsTab]}</b>
+            </> : view === "project" ? <>
+              <span className="breadcrumb-segment project-segment">
+                <span className="breadcrumb-project-mark" aria-hidden><ProjectMark name={projectName} image={project?.iconDataUrl} /></span>
+                <button type="button" className="ghost truncate" title="Back to its conversations" onClick={() => setView("chat")}>{projectName}</button>
+              </span><span className="breadcrumb-separator">/</span>
+              <b>Project settings</b>
             </> : <b>{VIEW_TITLE[view] ?? ""}</b>}</div>
           )}
         </div>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SURFACES, applies, looksLikeMobileApp, offered, type SurfaceState } from "./surfaces.js";
 
-const reasons = (state: { projectId?: string; git?: { isRepo?: boolean }; groupId?: string; started?: boolean }) =>
+const reasons = (state: { projectId?: string; git?: { isRepo?: boolean }; groupId?: string; team?: boolean; started?: boolean }) =>
   Object.fromEntries(SURFACES.map((s) => [s.tool, s.blockedBy(state)]));
 
 describe("inspector surfaces", () => {
@@ -35,8 +35,8 @@ describe("inspector surfaces", () => {
     expect(reasons({ projectId: "p1" }).review).toBeUndefined();
   });
 
-  it("opens everything once there is a project, a repository and a comparison", () => {
-    const blocked = reasons({ projectId: "p1", git: { isRepo: true }, groupId: "g1", started: true });
+  it("opens everything once there is a project, a repository, a comparison and a team", () => {
+    const blocked = reasons({ projectId: "p1", git: { isRepo: true }, groupId: "g1", team: true, started: true });
     expect(Object.values(blocked).every((reason) => reason === undefined)).toBe(true);
   });
 

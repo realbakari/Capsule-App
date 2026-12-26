@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import "./surface-bar.css";
 import { ThreadDetailsRows } from "../threads/ThreadDetails";
-import { applyBranchPrefix, favoriteOpenInApp, folderBasename } from "@capsule/shared";
+import { applyBranchPrefix, favoriteOpenInApp, folderBasename, harnessCapabilities } from "@capsule/shared";
 import { OpenInControl } from "../open-in/OpenInPicker";
 import { useOpenIn } from "../open-in/useOpenIn";
 import { OPEN_IN_EVENT } from "../../lib/shortcuts-event";
@@ -101,7 +101,10 @@ export function SurfaceBar() {
 
 /** Where this conversation runs, what changed, and what is running. */
 function SessionDetails({ onReview, onClose, pickApp, pickBranch }: { onReview: () => void; onClose: () => void; pickApp: boolean; pickBranch: boolean }) {
-  const { api, project, session, git, gitError, openTerminal, initializeGit, setNotice } = useWorkspace();
+  const { api, project, session, git, gitError, openTerminal, initializeGit, setNotice, harnesses } = useWorkspace();
+  /* What it ran on, even once its session is closed. A closed one that recorded none cannot say. */
+  const route = session?.openclawSessionKey ? session.openclawSessionKey.startsWith("direct:") ? "direct" : "openclaw"
+    : !session || session.harnessState === "closed" ? undefined : harnessCapabilities({ harness: harnesses?.find((item) => item.id === session.harnessId), session }).route;
   const folder = session?.workingDirectory ?? project?.workingDirectory;
   const reveal = async () => {
     if (!folder) return;
@@ -110,7 +113,8 @@ function SessionDetails({ onReview, onClose, pickApp, pickBranch }: { onReview: 
   return (
     <div className="session-details-body">
       <section aria-label="Environment">
-        {api.isDesktop === false ? <p className="session-details-row"><LaptopIcon size={14} /><span>{api.remoteMode === "control" ? "Paired device, with conversation control" : "Paired device, reading this computer"}</span></p> : null}
+        {api.isDesktop === false ? <p className="session-details-row"><LaptopIcon size={14} /><span>{api.remoteMode === "control" ? "Paired device, with conversation control" : "Paired device, reading this computer"}</span></p>
+          : route ? <p className="session-details-row"><LaptopIcon size={14} /><span>{route === "direct" ? "Runs on this computer" : "Runs through the Gateway"}</span></p> : null}
         {folder && (
           <div className="session-details-row" title={folder}>
             <FolderIcon size={14} />

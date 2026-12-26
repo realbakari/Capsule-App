@@ -107,7 +107,7 @@ function FirstRun({ onClose }: { onClose: () => void }) {
     : !target
     ? "Choose a folder to start."
     : start
-      ? `Starts with ${start.name}. You can switch in the composer.`
+      ? `Starts with ${start.name}.`
       : "No agent is ready yet. The conversation shows how to finish setting one up.";
 
   return createPortal(
@@ -165,7 +165,7 @@ function AgentsSection({ onSignIn, onOpenAgents }: { onSignIn: (harnessId: strin
     <ul className="first-run-agents">
       {shown.map((harness) => <FirstRunAgent key={harness.id} harness={harness} onSignIn={() => onSignIn(harness.id)} onOpenAgents={onOpenAgents} />)}
     </ul>
-    <button type="button" className="ghost first-run-recheck" disabled={checking} onClick={() => void checkAgain()}>
+    <button type="button" className="chip first-run-recheck" disabled={checking} onClick={() => void checkAgain()}>
       <RefreshIcon size={13} aria-hidden className={checking ? "spinning" : undefined} />{checking ? "Checking…" : "Check again"}
     </button>
   </>;
@@ -182,7 +182,7 @@ function FirstRunAgent({ harness, onSignIn, onOpenAgents }: { harness: HarnessSt
     <AgentGlyph id={harness.id} name={harness.name} size={22} />
     <span className="first-run-agent-copy">
       <b>{harness.name}</b>
-      <small>{ready ? harness.description : harnessReadinessLabel(harness.readiness)}</small>
+      <small>{ready ? harness.loginState === "logged_in" ? "Signed in" : "Installed" : harnessReadinessLabel(harness.readiness)}</small>
     </span>
     <span className="first-run-agent-action">
       {ready
@@ -235,7 +235,7 @@ function FolderSection({ target, others, busy, onStartIn, onPick, onClone, ...ad
           : <b>{target.name}</b>}
         <small className="mono">{formatProjectRoot(target.workingDirectory, { home: api.homeDir })}</small>
       </span>
-      <button type="button" className="ghost first-run-change" disabled={busy} onClick={() => { onPick(); void createProjectFromFolder(); }}>Choose another</button>
+      <button type="button" className="chip first-run-change" disabled={busy} onClick={() => { onPick(); void createProjectFromFolder(); }}>Choose another</button>
     </div>;
   }
   return <>

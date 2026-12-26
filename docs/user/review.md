@@ -27,6 +27,17 @@ patch.
 A very large change lists some files under **files not shown**, so check that
 list before you commit.
 
+## Get a second opinion
+
+After a turn finishes, choose **Second opinion** at the foot of Review and pick
+an agent. It reads the changes in a conversation of its own. It is told what you
+asked for, but not how the first agent explained its work. It works in Plan and
+asks before it changes anything. A review of a temporary conversation is temporary
+too.
+
+When it finishes, choose **Send findings to** the first agent. That agent checks
+each point, fixes the ones that are right and says which it leaves.
+
 ## Keep or reject changes
 
 Each block of changes has its own buttons:

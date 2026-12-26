@@ -131,41 +131,32 @@ export async function runScreenshotRegressions(host: HTMLElement) {
     // Render inside the actual inspector: its global heading styles caused
     // the uppercase empty state, and its switch omitted the Agents surface.
     const base = { project: { id: "p", name: "Fixture" }, projectId: "p", session: { id: "s", harnessState: "closed", openclawSessionKey: "direct:acp:fixture" },
-      runs: [], events: [], agents: [], files: [], steps: [], artifacts: [], harnesses: [], harnessSessions: [], stoppingRunIds: [],
+      runs: [], events: [], messages: [], showMessage: () => {}, agents: [], files: [], steps: [], artifacts: [], harnesses: [], harnessSessions: [], stoppingRunIds: [],
       setInspectorTab: () => {}, inspectorTab: "agents", settings: {}, setInspectorOpen: () => {}, api: {}, setView: () => {} };
     window.testWorkspace = base;
     localStorage.setItem("capsule.inspectorWidth", "360");
     root.render(<Inspector />);
-    await until(() => host.querySelector(".thread-agents-empty h4"));
+    await until(() => host.querySelector(".subagents .panel-empty p"));
+    const quiet = host.querySelector<HTMLElement>(".subagents .panel-empty p")!;
     assert(!host.textContent?.includes("Quick launch"), "Agents still shows launcher context");
-    assert(host.textContent?.includes("Direct"), "Closed direct session lost historical route");
-    const heading = host.querySelector<HTMLElement>(".thread-agents-empty h4")!;
-    assert(getComputedStyle(heading).textTransform === "none", "Inspector overrode Agents empty-state typography");
-    const taskRun = { id: "r", sessionId: "s", projectId: "p", agentId: "fixture", status: "running", prompt: "Inspect changes" } as Run;
+    assert(getComputedStyle(quiet).textTransform === "none", "Inspector overrode Agents empty-state typography");
+    const taskRun = { id: "r", sessionId: "s", projectId: "p", agentId: "fixture", status: "running", prompt: "Inspect changes", createdAt: "2026-05-01T10:00:00.000Z" } as Run;
     window.testWorkspace = { ...base, runs: [taskRun], eventLoad: { runId: "r", state: "loading" } };
     root.render(<Inspector />);
-    await until(() => host.textContent?.includes("Loading activity"));
-    // Only an earlier turn has a card for the agent that ran it.
-    assert(!host.querySelector(".thread-agent-card"), "Agents repeats the latest turn");
+    await until(() => host.textContent?.includes("Looking through this conversation"));
+    assert(!host.querySelector(".subagent-turn"), "Agents repeats the latest turn");
     window.testWorkspace = { ...base, runs: [taskRun, { ...taskRun, id: "r0", status: "completed" }], api: { listRunEventPage: async () => ({ events: [], hasMore: false }) } };
     root.render(<Inspector />);
-    await until(() => host.querySelector('[aria-label="Agent activity turn"]'));
-    const turn = host.querySelector<HTMLSelectElement>('[aria-label="Agent activity turn"]')!;
-    turn.value = "r0"; turn.dispatchEvent(new Event("change", { bubbles: true }));
-    await until(() => host.querySelector(".thread-agent-card"));
-    assert(getComputedStyle(host.querySelector(".thread-agent-card")!).borderTopStyle === "solid", "Agents card border token is invalid");
-    assert(getComputedStyle(host.querySelector(".thread-agent-heading .agent-glyph")!).marginLeft === "0px", "Fallback agent mark pushes its name to the right");
-    turn.value = "latest"; turn.dispatchEvent(new Event("change", { bubbles: true }));
-    await until(() => !host.querySelector(".thread-agent-card"));
+    await until(() => host.textContent?.includes("No subagents yet"));
     window.testWorkspace = { ...base, runs: [taskRun] };
-    window.testWorkspace = { ...window.testWorkspace, eventLoad: { runId: "r", state: "loaded" }, events: [{ runId: "r", type: "tool", data: { toolCallId: "child", status: "completed", delegation: { role: "reviewer", background: true, totalTokens: 0 } } }] };
+    window.testWorkspace = { ...window.testWorkspace, eventLoad: { runId: "r", state: "loaded" }, events: [{ runId: "r", type: "tool", timestamp: "2026-05-01T10:00:00.000Z", data: { toolCallId: "child", status: "completed", delegation: { role: "reviewer", background: true, totalTokens: 0 } } }] };
     root.render(<Inspector />);
     await until(() => host.textContent?.includes("Started in the background"));
     assert(host.textContent?.includes("0 tokens"), "Reported zero usage became unknown");
     for (const size of [16, 20]) {
       document.documentElement.style.fontSize = `${size}px`;
       await new Promise((resolve) => requestAnimationFrame(resolve));
-      const card = host.querySelector<HTMLElement>(".thread-agent-card")!;
+      const card = host.querySelector<HTMLElement>(".subagent-row")!;
       assert(card.scrollWidth <= card.clientWidth + 1, "Agents content overflows at larger text size");
     }
   } finally {

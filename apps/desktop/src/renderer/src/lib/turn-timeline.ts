@@ -32,9 +32,8 @@ function text(value: unknown): string | undefined {
 function workNote(event: RunEvent, data: Record<string, unknown>, stream: string, settled: boolean, reasoning: ReasoningSummary): WorkNote | undefined {
   const base = { id: event.id, timestamp: event.timestamp };
   if (stream === "thinking" || /^(think|thought|reason)/u.test(event.type)) {
-    // The live steps card shows reasoning while the turn runs; the log keeps it after.
     const body = event.message || text(data.text);
-    return settled && reasoning !== "hidden" && body ? { ...base, kind: "reasoning", text: data.segment === true ? `${body.trim()}\n\n` : body } : undefined;
+    return reasoning !== "hidden" && body ? { ...base, kind: "reasoning", text: data.segment === true ? `${body.trim()}\n\n` : body } : undefined;
   }
   if (event.type === "goal") {
     const status = (data.goal as { status?: unknown } | undefined)?.status;
@@ -127,7 +126,8 @@ export function turnTranscript(messages: ChatMessage[], events: RunEvent[], run:
      A refusal always shows somewhere; what was allowed is the ordinary case and
      needs a row only from an agent that reports no tools. */
   const told = new Set(tools.filter((tool) => tool.allowed || tool.status === "denied").map((tool) => answers.get(tool.id)!.note));
-  const shown = notes.filter((note) => !told.has(note) && !(isAnswer(note) && note.outcome !== "denied" && tools.length));
+  // Until the turn takes its first step, the live steps card is where its reasoning shows.
+  const shown = notes.filter((note) => !told.has(note) && (note.kind !== "reasoning" || settled || tools.length > 0) && !(isAnswer(note) && note.outcome !== "denied" && tools.length));
   const entries = [
     ...messages.map((message, order) => ({ kind: "message" as const, message, time: Date.parse(message.createdAt), order })),
     ...tools.map((tool, order) => ({ kind: "tool" as const, tool, time: Date.parse(tool.timestamp), order: messages.length + order })),

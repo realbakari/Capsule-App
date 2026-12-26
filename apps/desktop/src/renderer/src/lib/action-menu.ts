@@ -210,7 +210,7 @@ export function buildProjectActionMenuItems(state: {
     { id: "add-folder", label: "Add folder", icon: "folder" },
     {
       id: "open-folder",
-      label: "Show in folder",
+      label: "Reveal folder",
       icon: "folder",
       enabled: state.hasFolder,
     },

@@ -199,7 +199,7 @@ export async function runMarkdownRegressions(host: HTMLElement) {
 
     const wide = `\`\`\`text\n${"x".repeat(400)}\n\`\`\``;
     root.render(<div style={{ width: 320 }}><MarkdownBody content={wide} /></div>);
-    await until(() => host.querySelector(".msg-code"));
+    await until(() => host.querySelector(".msg-code")?.textContent?.includes("xxxx"));
     const block = host.querySelector<HTMLElement>(".msg-code")!;
     const wrapToggle = Array.from(host.querySelectorAll<HTMLButtonElement>(".msg-code-bar button")).find((button) => button.textContent === "Wrap")!;
     assert(wrapToggle.getAttribute("aria-pressed") === "true" && block.scrollWidth <= block.clientWidth + 1, "Code no longer wraps by default");

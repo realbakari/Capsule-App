@@ -3,3 +3,5 @@
 .session-details-action > .session-details-changes { flex: none; justify-content: flex-end; max-width: 70%; font-variant-numeric: tabular-nums; }
 .session-details-body section:first-child:has(+ .session-details-changes-row) { padding-bottom: 0; }
 .session-details-body .session-details-action .mono { font-family: inherit; font-size: inherit; }
+/* A menu's own button padding would push these rows' icons out of line with the plain rows beside them. */
+.session-details-body .session-details-action { min-height: var(--control-h-md); padding: 0 0.4rem; }

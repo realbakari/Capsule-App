@@ -169,4 +169,5 @@
 }
 .agent-store-manual .icon-btn { width: 1.5rem; height: 1.5rem; flex-shrink: 0; }
 
-.harness-detail-head + .agent-store { margin-top: 0.5rem; }
+/* Under the name and path, past the agent's mark. */
+.harness-detail-head + .agent-store { margin-top: 0.5rem; margin-left: 1.85rem; }

@@ -43,6 +43,16 @@ export type ThreadOrigin =
     kind: "side";
     /** The thread this side chat was opened beside. It is only read. */
     sessionId: string;
+  }
+  | {
+    kind: "team";
+    /** The conversation that leads the team this one was made for. */
+    sessionId: string;
+  }
+  | {
+    kind: "review";
+    /** The conversation whose changes this one was asked to look at. */
+    sessionId: string;
   };
 
 /** One session found in an agent's history, before it is imported. */

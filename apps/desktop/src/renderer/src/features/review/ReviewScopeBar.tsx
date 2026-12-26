@@ -108,7 +108,7 @@ export function ReviewScopeBar({ selection, turns, loadingTurns, targets, onBase
         ) : null}
       </select>
     </label>
-    {comparing && onBase ? (
+    {comparing && onBase && !base && !targets?.loading && !bases.local.length && !bases.remote.length ? <span className="faint">No other branch to compare with</span> : comparing && onBase ? (
       <label className="review-scope-select review-base-select">
         <span className="faint">against</span>
         <select className="field-select" value={base ?? ""} onChange={(event) => onBase(event.target.value || undefined)}

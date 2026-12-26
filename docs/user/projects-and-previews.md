@@ -15,7 +15,7 @@ For a clone, pick the parent folder and choose **Clone and open**.
 A clone can **Continue in background**. If it fails and leaves a folder behind,
 Capsule names the folder and does not delete it.
 
-To give a project another icon, use **Settings > Projects > Choose icon**.
+To give a project another name or icon, open it in **Settings > Projects**.
 
 ## Choose where a conversation works
 

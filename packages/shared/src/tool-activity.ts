@@ -113,7 +113,7 @@ export function readToolActivityDetails(value: unknown): ToolActivityDetails {
   const setOutput = (text: string) => Object.assign(details, splitToolOutput(text));
   const rawInput = tool.rawInput;
   const given = record(rawInput);
-  const input = [saved.input, rawInput, given.command, given.url, given.query, given.pattern].find((item) => typeof item === "string");
+  const input = [saved.input, rawInput, given.command, given.url, given.query, given.pattern, given.skill, given.subject].find((item) => typeof item === "string");
   if (typeof input === "string") details.input = clip(input);
   // Only beside a command or a subagent's brief: elsewhere a field of this name is part of the work itself.
   const purpose = saved.purpose ?? (typeof given.command === "string" || typeof given.subagent_type === "string" ? given.description : undefined);

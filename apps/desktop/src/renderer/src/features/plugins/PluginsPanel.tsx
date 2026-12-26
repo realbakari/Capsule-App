@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 import type { PluginInspection, PluginOptionValue, PluginView } from "@capsule/shared";
 import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
-import { Switch } from "../settings/controls";
+import { SettingRow, Switch } from "../settings/controls";
 import { PluginInstallDialog } from "./PluginInstallDialog";
 import { PluginContentsList, PluginOptionsForm, PluginProblems, type OptionDraft } from "./PluginContents";
 import { onPluginIntent, takePluginIntent, type PluginIntent } from "./plugin-intent";
@@ -52,25 +52,19 @@ export function PluginsPanel() {
 
   return (
     <div className="card commands-card plugins-card">
-      <p className="muted">
-        A plugin brings a whole setup in one folder: commands, profiles, styles, themes, skills, hooks, MCP servers and a status line.
-        Before anything installs you see exactly what it adds, and nothing in it runs until you have seen that list and installed it.
-      </p>
-      <div className="commands-card-actions">
-        <button type="button" className="ghost" disabled={!desktop || Boolean(busy)} title={desktop ? undefined : DESKTOP_ONLY} onClick={() => inspect("folder")}>{busy === "folder" ? "Reading…" : "Install from folder…"}</button>
-        <button type="button" className="ghost" disabled={!desktop || Boolean(busy)} title={desktop ? undefined : DESKTOP_ONLY} onClick={() => inspect("zip")}>{busy === "zip" ? "Opening…" : "Install from zip…"}</button>
-      </div>
-      <form className="plugins-git" onSubmit={(event) => { event.preventDefault(); if (url.trim()) inspect("git"); }}>
-        <input type="text" aria-label="Git repository address" placeholder="https://github.com/team/capsule-setup.git" value={url} spellCheck={false} disabled={!desktop || Boolean(busy)} onChange={(event) => setUrl(event.target.value)} />
-        <button type="submit" className="ghost" disabled={!desktop || Boolean(busy) || !url.trim()} title={desktop ? undefined : DESKTOP_ONLY}>{busy === "git" ? "Cloning…" : "Inspect"}</button>
-      </form>
+      <p className="muted">A plugin is a folder that brings commands, profiles, themes, skills, hooks and servers together. You see all it adds before it installs, and nothing in it runs until then.</p>
+      <SettingRow label="From this computer" hint={plugins.length || config?.safeMode ? "A plugin's folder, or a zip of it." : "No plugins yet. Choose a plugin's folder, or a zip of it."}>
+        <button type="button" className="ghost" disabled={!desktop || Boolean(busy)} title={desktop ? undefined : DESKTOP_ONLY} onClick={() => inspect("folder")}>{busy === "folder" ? "Reading…" : "Folder…"}</button>
+        <button type="button" className="ghost" disabled={!desktop || Boolean(busy)} title={desktop ? undefined : DESKTOP_ONLY} onClick={() => inspect("zip")}>{busy === "zip" ? "Opening…" : "Zip…"}</button>
+      </SettingRow>
+      <SettingRow label="From Git" hint="Reads the repository and shows what it adds.">
+        <form className="plugins-git" onSubmit={(event) => { event.preventDefault(); if (url.trim()) inspect("git"); }}>
+          <input type="text" aria-label="Git repository address" placeholder="https://github.com/team/setup.git" value={url} spellCheck={false} disabled={!desktop || Boolean(busy)} onChange={(event) => setUrl(event.target.value)} />
+          <button type="submit" className="ghost" disabled={!desktop || Boolean(busy) || !url.trim()} title={desktop ? undefined : DESKTOP_ONLY}>{busy === "git" ? "Cloning…" : "Inspect"}</button>
+        </form>
+      </SettingRow>
       {failure && <p className="commands-card-error" role="alert">{failure}</p>}
       {config?.safeMode && <p className="muted">Safe mode is on, so no plugin loads.</p>}
-      {plugins.length === 0 && !config?.safeMode && (
-        <div className="commands-card-empty">
-          <p>No plugins yet. Install one from a folder, a zip or its Git address.</p>
-        </div>
-      )}
       {plugins.length > 0 && (
         <ul className="commands-card-list plugins-list" aria-label="Installed plugins">
           {plugins.map((plugin) => <PluginRow key={plugin.name} plugin={plugin} desktop={desktop} />)}

@@ -16,6 +16,7 @@ import {
   TerminalIcon,
   TrashIcon,
   WrenchIcon,
+  CpuIcon,
 } from "../shell/icons";
 import { FileDiff } from "../shell/FileDiff";
 import { CopyButton } from "./CopyButton";
@@ -34,6 +35,7 @@ const KIND_ICON: Record<ToolKind, Glyph> = {
   think: SparkIcon,
   fetch: GlobeIcon,
   todo: ListTodoIcon,
+  delegate: CpuIcon,
   other: WrenchIcon,
 };
 
@@ -67,7 +69,9 @@ function LineCount({ of: count }: { of: { added: number; removed: number } | und
  * ends, and a step on its own is shown as itself rather than counted.
  */
 export function InlineActivity({ tools: observed, run, stopping, current, onOpenFile }: { tools: ToolObservation[]; run: Run; stopping?: boolean; current?: string; onOpenFile?: (path: string) => void }) {
-  const tools = current ? observed.filter((tool) => tool.id !== current) : observed;
+  const settled = Boolean(run.completedAt) || ["completed", "failed", "cancelled", "blocked"].includes(run.status);
+  // Subagents at work are listed under that line too, with what each is doing.
+  const tools = observed.filter((tool) => tool.id !== current && !(tool.kind === "delegate" && !settled && !stopping && (tool.status === "running" || tool.status === "waiting")));
   /* Settings › Appearance › Tool calls: folded to one line, or listed from the start. */
   const [open, setOpen] = useOpened(observed[0] && `tools:${run.id}:${observed[0].id}`, displayPrefs().toolCallDisplay === "expanded");
   if (!tools.length) return null;
@@ -83,13 +87,11 @@ export function InlineActivity({ tools: observed, run, stopping, current, onOpen
   // whole-row state says Failed only when nothing in the run succeeded.
   const state = active ? toolObservationState(active, run, stopping) : failedCount === tools.length ? "Failed" : pending ? toolObservationState(pending, run, stopping) : "Completed";
   const paused = state === "Waiting" && run.status === "approval_required";
-  const kinds = toolKindOrder(active ? [active, ...tools] : tools);
+  // One icon, for the kind of work there was most of, so every row's text starts on one edge.
+  const kind = toolKindOrder(tools).map((item) => ({ item, count: tools.filter((tool) => tool.kind === item).length })).sort((a, b) => b.count - a.count)[0]!.item;
   return <div className="inline-activity" data-state={state}>
     <button type="button" className="inline-activity-toggle" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
-      <span className="inline-activity-kinds" aria-hidden>
-        {kinds.slice(0, 3).map((kind) => <ToolKindIcon key={kind} kind={kind} />)}
-      </span>
-      {kinds.length > 3 && <span className="inline-activity-overflow" title={`${kinds.length} tool categories`}>+{kinds.length - 3}</span>}
+      <ToolKindIcon kind={kind} />
       <span className="inline-activity-summary">{summarizeToolRun(tools)}</span>
       <LineCount of={changedLines(tools)} />
       {!paused && <StateLabel state={state} />}

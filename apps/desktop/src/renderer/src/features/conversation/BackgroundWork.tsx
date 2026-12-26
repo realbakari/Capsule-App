@@ -17,7 +17,7 @@ export function BackgroundWork({ readOnly }: { readOnly: boolean }) {
       </span>
       {!readOnly && <button type="button" className="chip" disabled={stopping} aria-label="Stop what is running in the background"
         onClick={() => { setStopping(true); void cancelHarness(session.id).finally(() => setStopping(false)); }}>
-        {stopping ? "Stopping…" : "Stop"}
+        {stopping ? "Stopping…" : tasks.length > 1 ? "Stop all" : "Stop"}
       </button>}
     </div>
   );

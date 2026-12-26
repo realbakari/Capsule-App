@@ -71,7 +71,8 @@ import { secureBrowserSession } from "./browser-security";
 import { startBrowserMcpServer, type BrowserMcpServer } from "./browser-mcp";
 import { startSimulatorMcpServer, type SimulatorMcpServer } from "./simulator-mcp";
 import { startTasksMcpServer, type TaskTarget } from "./tasks-mcp";
-import type { LocalMcpServer } from "./local-mcp";
+import { startNotesMcpServer, startTeamMcpServer } from "./team-mcp";
+import type { LocalMcpConnection, LocalMcpServer } from "./local-mcp";
 import { Updater, mergeUpdateStatus, notAppliedVersion, type InstallRecord } from "./updater";
 import { UpdateAdmission } from "./update-admission";
 import { NativeUpdateStager } from "./native-update-stager";
@@ -92,7 +93,11 @@ import {
   readFollowUpOp,
   readBoardCardOp,
   readCreateBoardCard,
+  readProjectNoteOp,
+  readSecondOpinion,
   readStartBestOfN,
+  readStartTeam,
+  readTeamOp,
   isNewerRelease,
   pickReleaseAsset,
   PRESET_HARNESSES,
@@ -151,7 +156,7 @@ import { registerAgentSignIn } from "./agent-sign-in";
 import { popupContextMenu } from "./popup-menu";
 import { attachTextMenu } from "./text-menu";
 import { remoteReachFromArgs } from "./remote-args";
-import { pluginName, pluginToken, pluginsConfigureInput, pluginsEnabledInput, pluginsInspectInput, pluginsInstallInput, appRestartInput, automationCreateInput, automationUpdateInput, automationEnabledInput, automationKeyInput, statusLineRequest, commandExpandInput, configFileTarget, keybindingEdit, mcpEnabledInput, mcpTestInput, permissionRuleEdit, profileCreateInput, setConfigValueInput, themeImportInput } from "./config-args";
+import { pluginName, pluginToken, pluginsConfigureInput, pluginsEnabledInput, pluginsInspectInput, pluginsInstallInput, appRestartInput, automationCreateInput, automationUpdateInput, automationEnabledInput, automationKeyInput, statusLineRequest, commandExpandInput, configFileTarget, keybindingEdit, mcpAddInput, mcpEnabledInput, mcpServerName, mcpTestInput, permissionRuleEdit, profileCreateInput, setConfigValueInput, themeImportInput } from "./config-args";
 import { registerBackdropScheme, serveBackdropImages } from "./backdrop-protocol";
 import { configDirFor, relaunchArgs, safeModeFromArgs } from "./launch-config";
 import { RemoteAccessLifecycle } from "./remote-access";
@@ -285,6 +290,8 @@ const browserReady = new Map<(contents: Electron.WebContents) => void, string | 
 let browserMcp: BrowserMcpServer | undefined;
 let simulatorMcp: SimulatorMcpServer | undefined;
 let tasksMcp: LocalMcpServer<TaskTarget> | undefined;
+let notesMcp: LocalMcpServer<TaskTarget> | undefined;
+let teamMcp: LocalMcpServer<TaskTarget> | undefined;
 const dictation = new DictationHelper(app.isPackaged ? path.join(process.resourcesPath, "capsule-voice") : path.join(__dirname, "../../native/capsule-voice"));
 
 export const browserTarget: BrowserTarget = {
@@ -2308,6 +2315,8 @@ function registerIpc(): void {
   handleArgs(IPC_CHANNELS.appRestart, [appRestartInput], (input: { safeMode: boolean }) => restartWithSafeMode(input.safeMode));
   handleArgs(IPC_CHANNELS.keybindingsSet, [keybindingEdit], (edit: import("@capsule/shared").KeybindingEdit) => requireEngine().editKeybindings(edit));
   handleArgs(IPC_CHANNELS.mcpTest, [mcpTestInput], (input: import("@capsule/shared").McpTestInput) => requireEngine().testMcpServer(input));
+  handleArgs(IPC_CHANNELS.mcpAdd, [mcpAddInput], (input: import("@capsule/shared").McpAddInput) => requireEngine().addMcpServer(input));
+  handleArgs(IPC_CHANNELS.mcpRemove, [mcpServerName], (name: string) => requireEngine().removeMcpServer(name));
   handleArgs(IPC_CHANNELS.mcpSetEnabled, [mcpEnabledInput], (input: import("@capsule/shared").McpEnabledInput) => requireEngine().setMcpServerEnabled(input));
   handleArgs(IPC_CHANNELS.statusLineRun, [statusLineRequest], (input: import("@capsule/shared").StatusLineRequest) => requireEngine().runStatusLine(input));
   handleArgs(IPC_CHANNELS.automationsRunNow, [automationKeyInput], (input: import("@capsule/shared").AutomationKeyInput) => requireEngine().runAutomationNow(input));
@@ -2630,6 +2639,29 @@ function registerIpc(): void {
   handleArgs(IPC_CHANNELS.compareThreadGroup, [id], (groupId: string) => requireEngine().compareThreadGroup(groupId));
   handleArgs(IPC_CHANNELS.keepCandidate, [id, id], (groupId: string, sessionId: string) => requireEngine().keepCandidate(groupId, sessionId));
   handleArgs(IPC_CHANNELS.setAsideCandidates, [id], (groupId: string) => requireEngine().setAsideCandidates(groupId));
+  handleArgs(IPC_CHANNELS.listProjectNotes, [id], (projectId: string) => requireEngine().listProjectNotes(projectId));
+  handle(IPC_CHANNELS.updateProjectNotes, (projectId, op) => {
+    const parsed = readProjectNoteOp(op);
+    if (!parsed) throw new Error("That change to the notes couldn't be made. Try again.");
+    return requireEngine().updateProjectNotes(id(projectId, IPC_CHANNELS.updateProjectNotes, 0), parsed);
+  });
+  handle(IPC_CHANNELS.listTeams, () => requireEngine().listTeams());
+  handle(IPC_CHANNELS.startTeam, (input) => {
+    const parsed = readStartTeam(input);
+    if (!parsed) throw new Error("Pick two to four agents and write what the team should do.");
+    return requireEngine().startTeam(parsed);
+  });
+  handle(IPC_CHANNELS.updateTeam, (teamId, op) => {
+    const parsed = readTeamOp(op);
+    if (!parsed) throw new Error("That didn't reach the team. Try again.");
+    return requireEngine().updateTeam(id(teamId, IPC_CHANNELS.updateTeam, 0), parsed);
+  });
+  handle(IPC_CHANNELS.startSecondOpinion, (input) => {
+    const parsed = readSecondOpinion(input);
+    if (!parsed) throw new Error("Pick an agent to review these changes.");
+    return requireEngine().startSecondOpinion(parsed);
+  });
+  handleArgs(IPC_CHANNELS.returnSecondOpinion, [id], (sessionId: string) => requireEngine().returnSecondOpinion(sessionId));
   handleArgs(IPC_CHANNELS.searchSkillCatalog, [str, optBool], (query: string, refresh: boolean) =>
     requireEngine().searchSkillCatalog(query, refresh),
   );
@@ -2863,9 +2895,9 @@ async function startEngine(): Promise<void> {
 /** Closes what a failed start opened, so the next one is not sharing the file with it. */
 async function discardEngine(): Promise<void> {
   const half = engine;
-  const servers = [browserMcp, simulatorMcp, tasksMcp];
+  const servers = [browserMcp, simulatorMcp, tasksMcp, notesMcp, teamMcp];
   engine = undefined;
-  browserMcp = simulatorMcp = tasksMcp = undefined;
+  browserMcp = simulatorMcp = tasksMcp = notesMcp = teamMcp = undefined;
   for (const result of await Promise.allSettled([half?.stop(), ...servers.map((server) => server?.close())])) {
     if (result.status === "rejected") console.error("Could not close a failed start", result.reason);
   }
@@ -2936,9 +2968,20 @@ async function startEngineOnce(): Promise<void> {
       console.warn("Task tools unavailable:", error instanceof Error ? error.message : error);
       return undefined;
     });
+    /* Notes for every conversation in a project; the team board only for one that is on a team. */
+    const teamCall = (threadId: string, name: string, args: Record<string, unknown>) =>
+      engine ? engine.callTeamTool(threadId, name, args) : Promise.resolve({ ok: false, detail: "Capsule is closing." });
+    const unavailable = (what: string) => (error: unknown) => { console.warn(`${what} unavailable:`, error instanceof Error ? error.message : error); return undefined; };
+    notesMcp = await startNotesMcpServer(teamCall, (operation) => updateAdmission.run(IPC_CHANNELS.updateProjectNotes, operation)).catch(unavailable("Note tools"));
+    teamMcp = await startTeamMcpServer(teamCall, (operation) => updateAdmission.run(IPC_CHANNELS.updateTeam, operation)).catch(unavailable("Team tools"));
     engine.offerDirectMcpServers(({ threadId, harnessId }) => {
       if (!threadId || !browserMcp) return { servers: [], dispose: () => {} };
       const tasks = tasksMcp?.register({ threadId });
+      const notes = notesMcp?.register({ threadId });
+      const team = engine?.onTeam(threadId) ? teamMcp?.register({ threadId }) : undefined;
+      const local = (name: string, connection: LocalMcpConnection | undefined) => connection ? [{
+        type: "http" as const, name, url: connection.url, headers: Object.entries(connection.headers).map(([key, value]) => ({ name: key, value })),
+      }] : [];
       const connection = browserMcp.register(browserAccess.target(threadId, harnessId));
       /*
        * The simulator tools reach only the device the user attached in this
@@ -2964,7 +3007,7 @@ async function startEngineOnce(): Promise<void> {
         name: "capsule-tasks",
         url: tasks.url,
         headers: Object.entries(tasks.headers).map(([name, value]) => ({ name, value })),
-      }] : [])], dispose: () => { connection.dispose(); simulator?.dispose(); tasks?.dispose(); backgroundBrowsers.revokeAgent(threadId); browserAccess.revoke(threadId); } };
+      }] : []), ...local("capsule-notes", notes), ...local("capsule-team", team)], dispose: () => { connection.dispose(); simulator?.dispose(); tasks?.dispose(); notes?.dispose(); team?.dispose(); backgroundBrowsers.revokeAgent(threadId); browserAccess.revoke(threadId); } };
     });
   } catch (error) {
     console.warn("Browser tools unavailable:", error instanceof Error ? error.message : error);
@@ -3071,7 +3114,8 @@ app.whenReady().then(() => startup.run(async () => {
   app.setName("Capsule");
   serveBackdropImages((token) => engine?.config.backdropImage(token));
   if (process.platform === "win32") app.setAppUserModelId("ai.capsule.desktop");
-  app.setAsDefaultProtocolClient(APP_SCHEME);
+  // A build run from source would take the links away from the installed app, and keep them.
+  if (app.isPackaged) app.setAsDefaultProtocolClient(APP_SCHEME);
   loadLocalEnv();
   applyDockIcon();
   registerIpc();
@@ -3168,7 +3212,7 @@ const shutdown = new Shutdown(async () => {
   stopAllTerminals();
   backgroundBrowsers.closeAll();
   const results = await Promise.allSettled([
-    engine?.stop(), browserMcp?.close(), simulatorMcp?.close(), tasksMcp?.close(), remoteAccess.set("off"), terminalAccess.stop(), import("./simulator.js").then((m) => m.stopSimulatorBridges()),
+    engine?.stop(), browserMcp?.close(), simulatorMcp?.close(), tasksMcp?.close(), notesMcp?.close(), teamMcp?.close(), remoteAccess.set("off"), terminalAccess.stop(), import("./simulator.js").then((m) => m.stopSimulatorBridges()),
   ]);
   for (const result of results) {
     if (result.status === "rejected") console.error("Capsule shutdown cleanup failed", result.reason);

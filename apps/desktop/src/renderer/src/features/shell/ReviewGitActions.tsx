@@ -14,6 +14,8 @@ export function ReviewGitActions({ lead, disabled = false }: { lead?: ReactNode;
   const sync = git?.isRepo ? syncState(git) : undefined;
   const blocked = sync ? pushBlocked(sync) : undefined;
   const desktop = api.isDesktop !== false;
+  /* With nowhere to push, a push or a pull request is not a choice; the line below says so once. */
+  const local = sync?.kind === "no-remote";
   const [merging, setMerging] = useState<"asking" | "merging">();
   const [working, setWorking] = useState<"pull" | "push">();
   const busy = disabled || Boolean(working);
@@ -53,7 +55,7 @@ export function ReviewGitActions({ lead, disabled = false }: { lead?: ReactNode;
     : blocked && sync?.kind !== "synced" && sync?.kind !== "operation" ? blocked : undefined;
   return (
     <>
-    <div className="git-actions">
+    <div className="git-actions" hidden={local && !lead}>
       {lead}
       {desktop && sync?.kind === "behind" ? (
         <button className="chip" type="button" disabled={busy} onClick={() => void running("pull")(() => gitPull("ff-only"))}>
@@ -65,15 +67,15 @@ export function ReviewGitActions({ lead, disabled = false }: { lead?: ReactNode;
           <ArrowDownIcon size={13} />{working === "pull" ? "Rebasing…" : `Rebase onto ${sync.upstream}`}
         </button>
       ) : null}
-      <button className="chip" type="button" disabled={Boolean(blocked) || busy} title={blocked} onClick={() => void actions.push(running("push"))}>
+      {local ? null : <button className="chip" type="button" disabled={Boolean(blocked) || busy} title={blocked} onClick={() => void actions.push(running("push"))}>
         <CloudUploadIcon size={13} />{working === "push" ? git?.hooks?.includes("pre-push") ? "Running the pre-push hook…" : "Pushing…" : sync?.kind === "publish" ? "Publish" : sync?.kind === "ahead" ? `Push ${plural(sync.ahead, "commit")}` : "Push"}
-      </button>
+      </button>}
       {working ? <GitCancel className="chip" /> : null}
       {desktop && git?.pullRequest?.state === "OPEN" ? (
         <button className="chip" type="button" disabled={Boolean(merging) || busy} title={git.pullRequest.title} onClick={() => void askToMerge(git.pullRequest!)}>
           <GitMergeIcon size={13} />{merging === "merging" ? "Merging…" : `Merge #${git.pullRequest.number}`}
         </button>
-      ) : desktop ? (
+      ) : desktop && !local ? (
         <button
           className="chip"
           type="button"

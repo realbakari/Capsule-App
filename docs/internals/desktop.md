@@ -583,6 +583,13 @@ desktop.
   It is refused while one is working.
 - The table `run_ratings` is no longer used.
 
+**Run on…** also starts a team (`features/teams/`), which needs no Git project. The
+Team panel holds the roster, the board and a field. A turn started by the board is
+labelled **From the team board**, because the person did not write it.
+
+A review conversation (`origin.kind === "review"`) ends with **Send findings to…** in
+place of **Act on this plan**, so a reviewer is never asked to make the change itself.
+
 ## Other kinds of conversation
 
 - **Side chat.** One per conversation, in memory, ended with its parent.
@@ -597,9 +604,9 @@ desktop.
 ## Side panel
 
 `features/shell/surfaces.ts` lists what the panel can show, with one key each:
-Review `r`, Browser `b`, Simulator `m`, Files `f`, Side chat `s`, Agents `a` and
-Compare `c`. Agents and Compare open from their conversation and are not in the
-launcher's list. One that cannot open is disabled with its reason, and one that does not
+Review `r`, Browser `b`, Simulator `m`, Files `f`, Side chat `s`, Agents `a`,
+Compare `c` and Team `t`. Agents and Compare open from their conversation and are not
+in the launcher's list. Team is offered only to a conversation on one. One that cannot open is disabled with its reason, and one that does not
 apply is left out. The workspace's `inspectorTab` is the only record of what is open.
 
 **There is no command runner.** `execInProject` exists only on the engine, and no
@@ -751,8 +758,10 @@ Installed agents are the first section of Settings, Agents
   component drawn twice would otherwise sign in twice. It carries
   `data-keyboard-passthrough`, so Tab and Escape reach the program.
 - Capsule never reads or stores an agent's credentials.
-- The Agents panel lists only tasks the agent reported, up to 100. A value that was not
-  reported is left out. "Started in the background" does not mean finished.
+- The Subagents panel lists only tasks the agent reported, up to 100 a turn, grouped by
+  the turn that started them. Turns without any are left out. It reads the last ten
+  earlier turns by itself, and further back when asked. A value that was not reported is
+  left out. "Started in the background" does not mean finished.
 
 ## Skills and customization
 

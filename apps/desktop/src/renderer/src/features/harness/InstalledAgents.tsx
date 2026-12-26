@@ -141,14 +141,12 @@ export function InstalledAgents() {
           <SettingSource setting="agentOverrides" />
         </header>
         {needsGateway && <GatewayBanner />}
-        {/* The banner already says the Gateway is missing. */}
-        {blockReason && !(needsGateway && !connected) && <p className="notice">{blockReason}</p>}
 
         <div className="harness-workspace">
           <aside className="harness-catalog" aria-label="Available agents">
             <div className="harness-catalog-heading">
-              <span>Available</span>
-              <small>{available.length}</small>
+              <span>Agents</span>
+              <small>{harnesses.filter(isInstalled).length} installed</small>
             </div>
             {listed.map((harness) => {
               const storeRow = store.row(harness.id);
@@ -162,7 +160,7 @@ export function InstalledAgents() {
             })}
             {uninstalled.length > 0 && (
               <button className="harness-show-all" type="button" onClick={() => setShowAll((value) => !value)}>
-                {showAll ? "Show installed only" : `Show ${uninstalled.length} more`}
+                {showAll ? "Show fewer" : `Show ${uninstalled.length} more`}
               </button>
             )}
           </aside>
@@ -178,6 +176,7 @@ export function InstalledAgents() {
               canSpawnNow={
                 !blockReason && !busy && harnessCanStart(selectedHarness)
               }
+              blockReason={blockReason}
               connected={connected}
               onDoctor={() => void doctorHarness(selectedHarness.id)}
               dedicateBlocked={api.isDesktop === false ? "Change this on the desktop." : !projectId ? "Open a project first." : undefined}
@@ -217,6 +216,7 @@ function HarnessDetail({
   activeSessionId,
   status,
   canSpawnNow,
+  blockReason,
   connected,
   onDoctor,
   dedicateBlocked,
@@ -235,6 +235,8 @@ function HarnessDetail({
   activeSessionId?: string;
   status?: HarnessLiveStatus;
   canSpawnNow: boolean;
+  /** Why a session cannot start, said beside the button it stops. */
+  blockReason?: string;
   connected: boolean;
   onDoctor: () => void;
   /** Why the project's agent cannot be changed here. */
@@ -316,12 +318,12 @@ function HarnessDetail({
             {signedOut ? "Sign in" : "Manage sign-in"}
           </button>
         ) : null}
-        {installed ? (
+        {/* A signed-out agent would start and fail on its first turn, so only Sign in is offered. */}
+        {installed && !(signedOut && onSignIn) ? (
           <button
             className="send"
             disabled={!canSpawnNow || harness.loginState === "logged_out"}
-            /* A signed-out agent would start and fail on its first turn; say what to do instead. */
-            title={harness.loginState === "logged_out" ? `${harness.loginHint ?? "Sign in to this agent in a terminal"} first.` : undefined}
+            title={harness.loginState === "logged_out" ? `${harness.loginHint ?? "Sign in to this agent in a terminal"} first.` : blockReason}
             onClick={onSpawn}
           >
             Start a session
@@ -331,6 +333,7 @@ function HarnessDetail({
             How to install
           </a>
         )}
+        {installed && blockReason && <span className="faint">{blockReason}</span>}
       </div>
 
       {live.length > 0 && (

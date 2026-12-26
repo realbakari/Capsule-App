@@ -70,8 +70,9 @@ import { INSERT_COMMAND_EVENT, KEY_COMMAND_EVENT, isMac, shortcutLabel, keysText
 import { rankGrouped } from "../../lib/composer-rank";
 import { isNarrow } from "../../lib/narrow";
 import { tasksFromRunEvents } from "@capsule/shared";
-import { goalCommand, goalUnavailable, initPrompt, mentionSources, sideChatCommand, parseBangCommand, templateCommand, templateVariables, type PromptTemplate } from "@capsule/shared";
+import { goalCommand, goalUnavailable, initPrompt, mentionSources, rememberCommand, sideChatCommand, parseBangCommand, templateCommand, templateVariables, type PromptTemplate } from "@capsule/shared";
 import { CONTEXT_ICONS, ContextChip, ContextPicker, PendingChip, TemplateForm, useContextResolver, type ContextPickerKind } from "./ComposerContext";
+import { NoteSuggestion } from "../memory/ProjectMemory";
 import { detectInstructionFiles } from "../project/ProjectInstructions";
 import { carriesFileRow, fileRowMention, readFileRowDrag } from "../shell/file-row-actions";
 
@@ -94,6 +95,7 @@ function slashCommands(input: {
   side?: boolean;
   /** Absent when this agent keeps no goal Capsule can follow. */
   goal?: boolean;
+  remember?: boolean;
   /** Absent when the agent offers no compact command. */
   compact?: () => void;
   /** Absent when there is no project folder to write AGENTS.md into. */
@@ -111,6 +113,7 @@ function slashCommands(input: {
     ...(input.side ? [{ id: "side", label: "/side", detail: "Ask a quick question beside the conversation", insert: "/side " }] : []),
     ...(input.goal ? [{ id: "goal", label: "/goal", detail: "Keep working until something is true", insert: "/goal " }] : []),
     ...(input.compact ? [{ id: "compact", label: "/compact", detail: "Ask the agent to summarize its context into less", run: input.compact }] : []),
+    ...(input.remember ? [{ id: "remember", label: "/remember", detail: "Keep a note every agent in this project gets", insert: "/remember " }] : []),
     { id: "stash", label: "/stash", detail: `Find saved drafts. ${isMac() ? "⌘S" : "Ctrl+S"} stashes the current draft` },
     ...input.templates.map(({ template, scope }) => ({
       id: `template-${scope}-${template.name}`,
@@ -510,6 +513,7 @@ export function Composer({
         plan: readOnlyViewer ? undefined : { on: turnMode === "plan", toggle: toggleTurnMode },
         side: canAskOnTheSide,
         goal: canSetGoal,
+        remember: api.isDesktop === true && Boolean(projectId),
         compact: compactCommand && !readOnlyViewer ? () => void runAgentCommand(compactCommand) : undefined,
         init: projectId && folderPath ? () => void runInit() : undefined,
         templates,
@@ -644,6 +648,16 @@ export function Composer({
     if (beside && !commands?.some((command) => draft.trim().split(/\s/u, 1)[0] === `/${command.name}`)) {
       if (attachments.length) { workspace.setNotice("A side chat takes text only. Remove the attachments, or send this in the conversation."); return; }
       if (askOnTheSide(beside.question, { send: true })) setDraft("");
+      return;
+    }
+    const noted = api.isDesktop === true && projectId && !commands?.some((command) => command.name === "remember") ? rememberCommand(draft) : undefined;
+    if (noted) {
+      if (!noted.text) { workspace.setNotice("Say what to remember, such as /remember run the tests with make check."); return; }
+      try {
+        await api.updateProjectNotes(projectId!, { type: "add", text: noted.text });
+        setDraft("");
+        workspace.setNotice("Kept. New conversations in this project get it.");
+      } catch (error) { workspace.setNotice(formatUserError(error)); }
       return;
     }
     const goalAction = goalCommand(draft)?.type;
@@ -1045,6 +1059,7 @@ export function Composer({
 
   return (
     <div ref={composerRef} data-keymap-context="composer" className={`composer composer-dock composer-overlay-corner-masks${busy ? " composer-dock--with-activity" : ""}${resting ? " composer--resting" : ""}`}>
+      <NoteSuggestion key={session?.id} />
       {session?.goal ? <GoalRow sessionId={session.id} goal={session.goal} working={Boolean(activeRun)}
         {...(readOnlyViewer ? {} : {
           ...(activeRun ? {} : { onResume: () => void workspace.resumeGoal() }),
@@ -1489,7 +1504,7 @@ export function Composer({
                     : contextWait ? contextWait
                     : primary.kind === "queue" ? `Queue for when this turn ends${canSteerDraft && otherKeys ? ` · ${otherKeys} sends it into the turn now` : ""} · Esc stops the turn`
                     : primary.kind === "steer" ? `Send into the running turn${otherKeys ? ` · ${otherKeys} queues it instead` : ""} · Esc stops the turn`
-                    : runOn.active ? `Send to ${runOn.picks.length} agents, each in its own worktree`
+                    : runOn.active ? runOn.mode === "team" ? `Start a team of ${runOn.picks.length}` : `Send to ${runOn.picks.length} agents, each in its own worktree`
                     : sendBlockReason || `Send · ${returnSends ? "Enter" : keysText("cmd+enter")} · ${keysText("cmd+shift+enter")} sends and starts another conversation`
                 }
                 onClick={(event) => { if (justSwapped(event)) return; if (bang) runBang(bang); else void submit(); }}

@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { normalizeCloneUrl } from "../../lib/clone-url";
 import { useModalFocus } from "../../lib/modal-focus";
 import { FolderPlusIcon, GitBranchIcon, GlobeIcon, SearchIcon } from "./icons";
 
@@ -21,7 +22,7 @@ interface ProjectSource {
  */
 const SOURCES: ProjectSource[] = [
   { id: "folder", label: "Local folder", detail: "Attach a folder on this computer", icon: FolderPlusIcon },
-  { id: "git-url", label: "Git URL", detail: "Clone from any remote — https or ssh", icon: GlobeIcon },
+  { id: "git-url", label: "Git URL", detail: "Clone from any host over HTTPS or SSH", icon: GlobeIcon },
   {
     id: "github",
     label: "GitHub repository",
@@ -35,7 +36,8 @@ export function AddProjectPicker({
   onPick,
   onClose,
 }: {
-  onPick: (source: ProjectSourceId) => void;
+  /** An address typed in the search field comes with it. */
+  onPick: (source: ProjectSourceId, address?: string) => void;
   onClose: () => void;
 }) {
   const [query, setQuery] = useState("");
@@ -46,11 +48,13 @@ export function AddProjectPicker({
   const matches = useMemo(() => {
     const needle = query.trim().toLowerCase();
     if (!needle) return SOURCES;
+    if (normalizeCloneUrl(query)) return [{ ...SOURCES[1]!, label: `Clone ${query.trim()}`, detail: "Choose where to put it next" }];
     return SOURCES.filter(
       (source) =>
         source.label.toLowerCase().includes(needle) || source.detail.toLowerCase().includes(needle),
     );
   }, [query]);
+  const pick = (id: ProjectSourceId) => onPick(id, normalizeCloneUrl(query) ? query.trim() : undefined);
   const active = Math.min(index, Math.max(0, matches.length - 1));
 
   /*
@@ -66,9 +70,9 @@ export function AddProjectPicker({
         <div className="palette-search-row">
           <SearchIcon size={16} />
           <input
-            aria-label="Search sources"
+            aria-label="Search sources, or paste a repository address"
             type="text"
-            placeholder="Search sources…"
+            placeholder="Search, or paste a repository address"
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
@@ -86,7 +90,7 @@ export function AddProjectPicker({
               }
               if (event.key === "Enter" && matches[active]) {
                 event.preventDefault();
-                onPick(matches[active]!.id);
+                pick(matches[active]!.id);
               }
             }}
           />
@@ -101,7 +105,7 @@ export function AddProjectPicker({
                 key={source.id}
                 className={`palette-source${sourceIndex === active ? " active" : ""}`}
                 onMouseEnter={() => setIndex(sourceIndex)}
-                onClick={() => onPick(source.id)}
+                onClick={() => pick(source.id)}
               >
                 <span className="palette-source-icon">
                   <Icon size={16} />

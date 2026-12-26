@@ -332,7 +332,7 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
   return (
     <div className="panel-diff-section review-diff" ref={root} onKeyDown={onKeyDown}>
       <div className="review-diff-bar">
-        <h4 className={files?.length ? "sr-only" : undefined}>Diff</h4>
+        <h4 className="sr-only">Diff</h4>
         {files?.length ? <>
           <span className="review-diff-stat" aria-label={`${files.length} ${files.length === 1 ? "file" : "files"}, ${totals.additions} added lines, ${totals.deletions} removed lines`}>
             {files.length} {files.length === 1 ? "file" : "files"} <span className="review-diff-add">+{totals.additions}</span> <span className="review-diff-del">−{totals.deletions}</span>
@@ -354,9 +354,9 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
             </button>
           ) : null}
           <button type="button" className="icon-btn" aria-label="Refresh diff" title="Refresh diff" onClick={() => void reloadGit()}><RefreshIcon size={14} /></button>
-          <ReviewViewMenu split={split} onSplit={setLayout} narrow={width < SPLIT_MIN_WIDTH} wrap={wrap} onWrap={setWrap}
+          {files?.length || ignoreWhitespace ? <ReviewViewMenu split={split} onSplit={setLayout} narrow={width < SPLIT_MIN_WIDTH} wrap={wrap} onWrap={setWrap}
             ignoreWhitespace={ignoreWhitespace} onIgnoreWhitespace={(value) => rememberIgnoreWhitespace(thread, value, settings?.diffIgnoreWhitespace ?? false)}
-            tests={path ? 0 : tests} hideTests={hideTests} onHideTests={(value) => rememberHideTests(thread, value)} />
+            tests={path ? 0 : tests} hideTests={hideTests} onHideTests={(value) => rememberHideTests(thread, value)} /> : null}
         </span>
       </div>
       {finding ? <FindBar label="Find in changes" asked={finding} query={query} summary={findSummary({ activeMatchOrdinal: foundAt + 1, matches: found.length }, query)}
@@ -379,7 +379,7 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
         </div>
       ) : !files?.length ? (
         omitted.length ? <OmittedFiles omitted={omitted} path={path} onShow={onShowFile} onOpen={openInEditor} /> : (
-          <p className="faint">{current.value?.note ?? (path ? `No ${DIFF_SCOPES.find((item) => item.id === scope)!.label.toLowerCase()} changes in ${path}.` : ignoreWhitespace ? "No changes besides whitespace." : EMPTY[scope])}</p>
+          <div className="panel-empty" role="status"><p>{current.value?.note ?? (path ? `No ${DIFF_SCOPES.find((item) => item.id === scope)!.label.toLowerCase()} changes in ${path}.` : ignoreWhitespace ? "No changes besides whitespace." : EMPTY[scope])}</p></div>
         )
       ) : (
         <div className="review-diff-files">
