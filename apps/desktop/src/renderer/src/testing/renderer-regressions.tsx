@@ -1025,8 +1025,9 @@ window.runRendererRegressions = async (part) => {
   const late = { ...streamed[0]!, id: "late-event", message: "Late output" };
   emit("run", late);
   holdEvents!([...savedEvents]); deferEvents = false;
-  // The late event shows before the saved ones are merged with it.
-  await until(() => actualWorkspace.events.some((event) => event.id === "late-event") && actualWorkspace.events[0]?.data?.earlierEvents);
+  await until(() => actualWorkspace.events.some((event) => event.id === "late-event"));
+  // The live channel delivers in batches, so the late event arrives a second time after the read.
+  await new Promise((resolve) => setTimeout(resolve, 100));
   assert(actualWorkspace.events.length === 1_000 && actualWorkspace.events[0]?.data?.earlierEvents, "Snapshot did not retain a bounded, disclosed live-event window");
   assert(actualWorkspace.messages.some((message) => message.id === "older") && !actualWorkspace.hasOlderMessages, "Reconnect discarded older pages or reset their cursor");
   assert(actualWorkspace.artifacts.length === 1, "Saved artifacts did not load");
