@@ -32,12 +32,13 @@ interface Props {
 
 const SETTLED: ReadonlyArray<Run["status"]> = ["completed", "failed", "cancelled", "blocked"];
 
-function workLabel(run: Run | undefined, elapsed: number): string {
+function workLabel(run: Run | undefined, elapsed: number, answered: boolean): string {
   const duration = Number.isFinite(elapsed) && elapsed >= 0 ? formatDuration(elapsed) : undefined;
   const stoppedByYou = run?.status === "cancelled" && !run.error?.startsWith("Interrupted");
   if (stoppedByYou) return duration ? `You stopped after ${duration}` : "You stopped this turn";
   if (run?.status === "cancelled") return duration ? `Interrupted after ${duration}` : "Interrupted";
-  if (run?.status === "failed" || run?.status === "blocked") return duration ? `Failed after ${duration}` : "Failed";
+  // After part of a reply, the line under it says that the turn failed, and why.
+  if (!answered && (run?.status === "failed" || run?.status === "blocked")) return duration ? `Failed after ${duration}` : "Failed";
   return duration ? `Worked for ${duration}` : "Worked";
 }
 
@@ -98,7 +99,7 @@ export function TurnTranscript({ rows, run, stopping, current, partial, unread, 
       <button type="button" className="turn-work-toggle"
         title={endedAt && Number.isFinite(Date.parse(endedAt)) ? formatFullStamp(endedAt) : undefined}
         aria-expanded={expanded} onClick={() => { setVisited(true); setExpanded((value) => !value); }}>
-        <span>{workLabel(run, elapsed)}{steps ? ` · ${steps}` : ""}</span>
+        <span>{workLabel(run, elapsed, finalIndex >= 0)}{steps ? ` · ${steps}` : ""}</span>
         <ChevronRightIcon size={13} className={expanded ? "open" : ""} aria-hidden />
       </button>
       {visited && <div className="turn-work-body" hidden={!expanded}>

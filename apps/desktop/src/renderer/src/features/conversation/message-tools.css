@@ -43,7 +43,13 @@
 .msg .who > .msg-reading { opacity: 1; }
 .msg-reading { display: inline-flex; align-items: center; gap: 0.3rem; }
 
-.turn-status-agents { display: grid; gap: 0.125rem; margin: 0.25rem 0 0; padding: 0; list-style: none; color: var(--text-muted); font-size: var(--text-xs); }
-.turn-status-agents li { display: flex; gap: 0.4rem; min-width: 0; }
-.turn-status-agents b { flex: none; color: var(--text); font-weight: var(--weight-medium); }
-.turn-status-agents span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The subagents at work, under the live line and on its text's edge. Each opens the Subagents panel. */
+.turn-status:has(+ .turn-status-agents) { margin-bottom: 0.25rem; }
+.turn-status-agents { display: grid; margin: 0 0 0.75rem; padding: 0; list-style: none; font-size: var(--text-ui); }
+.turn-status-agents button { display: flex; align-items: center; gap: 0.5rem; width: 100%; min-width: 0; padding: 0.15rem 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-muted); font: inherit; text-align: start; }
+.turn-status-agents button:hover b { color: var(--text); }
+.turn-status-agents button:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+.turn-status-agents svg { flex: none; }
+.turn-status-agents b { flex: 0 1 auto; min-width: 4rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-regular); }
+.turn-status-agents button > span:not(.run-elapsed) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-faint); font-size: var(--text-xs); }
+.turn-status-agents .run-elapsed { flex: none; margin: 0; color: var(--text-faint); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }

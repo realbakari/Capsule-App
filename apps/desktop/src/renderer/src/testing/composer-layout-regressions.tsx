@@ -206,13 +206,14 @@ export async function runModelPickerRegressions(host: HTMLElement, base: Record<
     permissions.click(); await settle();
     const pop = document.querySelector<HTMLElement>(".permissions-pop")!;
     const segments = Array.from(pop.querySelectorAll<HTMLButtonElement>('[aria-label="Approvals"] [role="radio"]'));
-    assert(segments.map((item) => item.getAttribute("aria-label")).join("|") === "Ask|Auto|Full" && segments.every((item) => item.querySelector("svg") && !item.textContent), "Approvals are not an icon-only toggle");
-    const shownLabel = () => pop.querySelector(".permissions-shown [data-shown] span")?.textContent;
+    assert(segments.map((item) => item.getAttribute("aria-label")).join("|") === "Ask|Auto|Full" && segments.every((item) => item.querySelector("svg") && item.textContent === item.getAttribute("aria-label")), "Approvals are not a toggle that names each mode");
+    const shownLabel = () => pop.querySelector<HTMLElement>(".permissions-shown [data-shown]")?.dataset.preset;
     assert(document.activeElement === segments[1] && shownLabel() === "Auto", "Permissions popover does not focus and describe the current mode");
     assert(segments.every((item) => item.title === item.getAttribute("aria-label")), "Segments are not titled with their mode");
     for (const item of segments) {
-      const icon = item.querySelector("svg")!.getBoundingClientRect(), box = item.getBoundingClientRect();
-      assert(Math.abs(icon.left + icon.width / 2 - box.left - box.width / 2) < 1.5, `The ${item.getAttribute("aria-label")} icon is not centred in its segment`);
+      const inside = document.createRange(); inside.selectNodeContents(item);
+      const words = inside.getBoundingClientRect(), box = item.getBoundingClientRect();
+      assert(Math.abs(words.left + words.width / 2 - box.left - box.width / 2) < 1.5, `${item.getAttribute("aria-label")} is not centred in its segment`);
     }
     const filled = segments.filter((item) => getComputedStyle(item).backgroundColor !== "rgba(0, 0, 0, 0)");
     assert(filled.length === 1 && filled[0] === segments[1], "A segment other than the selected one is filled");
@@ -265,6 +266,14 @@ export async function runModelPickerRegressions(host: HTMLElement, base: Record<
     trigger().click(); await settle();
     assert(picker() && !picker()!.querySelector('[data-setting="Permissions"]') && host.querySelector('.composer-context [data-setting="Permissions"]'), "A new conversation offers Permissions twice, or not at all");
     key(picker()!, { key: "Escape" }); await settle();
+    for (const control of Array.from(host.querySelectorAll<HTMLElement>(".composer-context button"))) {
+      const box = control.getBoundingClientRect();
+      if (!box.width) continue;
+      for (const part of [0.25, 0.5, 0.8]) {
+        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height * part);
+        assert(hit && control.contains(hit), `${control.getAttribute("aria-label") ?? control.textContent} is covered by ${hit?.className} where a person clicks`);
+      }
+    }
     assert(!openComposerControl("mode"), "⇧⌘M refused to open Permissions"); await settle();
     assert(document.querySelector(".permissions-pop") && host.querySelector('.composer-context [data-setting="Permissions"]')?.getAttribute("aria-expanded") === "true", "⇧⌘M did not open Permissions from the row under a new conversation");
     key(document.querySelector(".permissions-pop")!, { key: "Escape" }); await settle();

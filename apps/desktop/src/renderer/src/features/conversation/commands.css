@@ -4,8 +4,6 @@
   color: var(--text-faint);
   font-size: var(--text-2xs);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 .suggest-group:not(:first-child) {
   margin-top: 0.2rem;
