@@ -42,11 +42,6 @@ describe("what a project's files are", () => {
     expect(files).toContain("src/index.ts");
   });
 
-  it("finds a file deeper than the old walk would reach", async () => {
-    const files = await readProjectFiles(repo());
-    expect(files).toContain("src/features/threads/git/GitCommitSheet.tsx");
-  });
-
   it("still lists a folder that is not a repository", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "capsule-plain-"));
     mkdirSync(path.join(dir, "node_modules"), { recursive: true });

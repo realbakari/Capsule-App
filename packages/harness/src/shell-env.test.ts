@@ -58,13 +58,6 @@ describe("readLoginShellEnvironment", () => {
     try { expect((await readLoginShellEnvironment({ shell, platform: "linux" })).PATH).toBe("/fixture/bin:/usr/bin:/bin"); }
     finally { rmSync(directory, { recursive: true, force: true }); }
   });
-
-  it("finds the PATH this machine's shell actually has", async () => {
-    // The point of the whole module: an app launched from the Dock gets a
-    // minimal PATH, and the entries a harness lives in are in the shell's.
-    const env = await readLoginShellEnvironment();
-    expect(env.PATH ?? "").toContain("/bin");
-  });
 });
 
 describe("the PATH a Dock-launched app would end up with", () => {

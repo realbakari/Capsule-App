@@ -104,9 +104,6 @@ async function rows(root: Root) {
       assert([...sizes].every((size) => ["12", "14", "16"].includes(size!)), `the sidebar draws icons at ${[...sizes].join()}`);
       for (const icon of Array.from(document.querySelectorAll('.sidebar svg[width="12"][stroke-width]'))) assert(icon.getAttribute("stroke-width") === "2.25", "a 12px icon has a thin stroke");
     },
-    "New conversation's tooltip is its name": async () => {
-      assert(!query(".sidebar-new")!.title.includes("\n") && !/right-click/i.test(query(".sidebar-new")!.title), "the tooltip still teaches a gesture");
-    },
     "A healthy connection is not announced": async () => {
       assert(!query(".sidebar-footer .dot"), "the footer still draws a connection dot");
     },

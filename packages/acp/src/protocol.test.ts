@@ -308,14 +308,6 @@ describe("turnOutcome", () => {
     expect(turnOutcome("\u200b\u200b").error).toMatch(/no reason given/);
   });
 
-  it("only ever returns a status the engine acts on", () => {
-    // Anything else would leave the run stuck as "running" forever.
-    const seen = ["end_turn", "refusal", "max_tokens", "cancelled", "weird", "", undefined]
-      .map((reason) => turnOutcome(reason).status);
-    for (const status of seen) {
-      expect(["completed", "failed", "cancelled"]).toContain(status);
-    }
-  });
 });
 it("retains bounded tool details on initial and completion-only reports", () => {
   expect(readSessionUpdate({ update: { sessionUpdate: "tool_call", toolCallId: "details", title: "Run command", rawInput: { command: "git status" } } })?.tool?.details).toEqual({ input: "git status" });

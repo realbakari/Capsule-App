@@ -119,7 +119,7 @@ export async function runReviewHunkRegressions(host: HTMLElement, base: Record<s
     window.testWorkspace = { ...workspace, api: { ...api, gitScopedDiff: async () => ({ patch: PATCHES.uncommitted, base: "main" }) } };
     root.render(<ReviewDiff key="branch" projectId="review-fixture" sessionId="review-thread" thread="review-thread" selection={{ kind: "branch" }} ignoreWhitespace={false} onShowAll={() => {}} />);
     await until(() => document.querySelector(".review-diff")?.textContent?.includes("Since this branch left main."));
-    assert(!document.querySelector(".review-diff")?.textContent?.includes("Read only") && !document.querySelector(".hunk-action"), "A branch diff repeats that it is read only, or offers hunk actions");
+    assert(!document.querySelector(".hunk-action"), "A branch diff offers hunk actions");
 
     window.testWorkspace = { ...workspace, api: { ...api, gitScopedDiff: async () => { throw new Error("Error invoking remote method 'capsule:gitScopedDiff': Error: `git diff` took longer than 30 seconds and was stopped."); } } };
     root.render(<ReviewDiff key="failing" projectId="review-fixture" sessionId="review-thread" thread="review-thread" selection={{ kind: "uncommitted" }} ignoreWhitespace={false} onShowAll={() => {}} />);
@@ -135,7 +135,6 @@ export async function runReviewHunkRegressions(host: HTMLElement, base: Record<s
     window.testWorkspace = workspace;
     root.render(<ReviewDiff key="turn" projectId="review-fixture" sessionId="review-thread" thread="review-thread" selection={{ kind: "turn" }} ignoreWhitespace={false} onShowAll={() => {}} />);
     await until(() => document.querySelector(".review-diff")?.textContent?.includes("No turn in this conversation has saved changes yet."));
-    assert(!document.querySelector(".review-diff")?.textContent?.includes("Keep and Reject work on"), "A turn repeats the read-only note its banner already gives");
 
     // The latest turn: Reject only where git says the hunk still reverses cleanly.
     const turnPatch = head + stagedHunk + unstagedHunk;

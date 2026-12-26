@@ -17,10 +17,12 @@ describe("resolveStaticFile", () => {
   });
 
   it("falls back to the app shell for a client-side route", () => {
-    const file = resolveStaticFile(serveDir, "/some/deep/route");
-    // Either the build exists and we get index.html, or there is nothing to
-    // serve — never a file from outside the folder.
-    if (file) expect(path.basename(file)).toBe("index.html");
+    const folder = mkdtempSync(path.join(tmpdir(), "capsule-shell-"));
+    try {
+      const shell = path.join(folder, "index.html");
+      writeFileSync(shell, "<!doctype html>");
+      expect(resolveStaticFile(folder, "/some/deep/route")).toBe(shell);
+    } finally { rmSync(folder, { recursive: true, force: true }); }
   });
 });
 

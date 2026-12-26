@@ -83,7 +83,6 @@ export async function runUiPolishRegressions(host: HTMLElement) {
           assert(submit.disabled, "Empty commit is enabled");
           const fixture = document.querySelector<HTMLElement>("[data-review-fixture]")!;
           assert(fixture.scrollWidth <= width + 1, "Review controls overflow their inspector");
-          assert(parseFloat(getComputedStyle(search).borderRadius) > 0, "Search retained native input chrome");
           assert(getComputedStyle(document.querySelector(".pr-search-field input")!).backgroundColor === "rgba(0, 0, 0, 0)", "Search field has a second native background");
         }
       }

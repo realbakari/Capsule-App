@@ -490,17 +490,20 @@ export async function runSettingsRegressions(host: HTMLElement) {
 
   await check("the process monitor rests while hidden and is brief", async (scope, render) => {
     let reads = 0; let hidden = false;
+    // It samples every two seconds; a tenth of that shows the same rest.
+    const every = window.setInterval;
+    window.setInterval = ((run: TimerHandler, ms?: number) => every(run, ms === 2000 ? 100 : ms)) as typeof window.setInterval;
     Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
     try {
       await render(<ProcessMonitor />, {}, { processMetrics: async () => { reads += 1; return { sampledAt: Date.now(), app: [], agents: [], inaccessibleCount: 0 }; }, processHistory: async () => [], hostState: async () => ({ onBattery: false, thermalState: "nominal", idleState: "active", idleSeconds: 0 }) });
       await until(() => scope.querySelector(".usage-totals"), "No sample");
       assert(!scope.textContent?.includes("Session") && !scope.textContent?.includes("Sampled"), "Session or Sampled still shows");
       hidden = true; document.dispatchEvent(new Event("visibilitychange"));
-      const before = reads; await pause(2200);
+      const before = reads; await pause(350);
       assert(reads === before, "It kept reading while hidden");
       hidden = false; document.dispatchEvent(new Event("visibilitychange"));
       await until(() => reads > before, "It did not resume");
-    } finally { delete (document as { hidden?: boolean }).hidden; }
+    } finally { window.setInterval = every; delete (document as { hidden?: boolean }).hidden; }
   });
 
   await check("skill tabs take arrow keys and an install is a toast", async (scope, render) => {

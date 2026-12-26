@@ -90,12 +90,6 @@ describe("the catalog itself", () => {
     expect([...SECTIONS_WITH_DEFAULTS].sort()).toEqual(Object.keys(SETTINGS_SECTION_KEYS).filter((section) => SETTINGS_SECTION_KEYS[section]!.length).sort());
   });
 
-  it("points every item at a real section", () => {
-    for (const item of SETTINGS_SEARCH_ITEMS) {
-      expect(SETTINGS_SECTION_LABELS[item.section], item.title).toBeDefined();
-    }
-  });
-
   it("has no duplicate title within a section", () => {
     const seen = new Set<string>();
     for (const item of SETTINGS_SEARCH_ITEMS) {

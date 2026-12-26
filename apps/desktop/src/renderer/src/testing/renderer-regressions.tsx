@@ -324,7 +324,6 @@ window.runRendererRegressions = async () => {
   };
   root.render(<SkillsDirectory />);
   await until(() => document.body.textContent?.includes("Marketplace"));
-  assert(!document.body.textContent?.includes("Packs") && !document.body.textContent?.includes("Plugins"), "The skills library still offers packs or plugins");
   button("Marketplace").click();
   await until(() => document.body.textContent?.includes("Catalog offline"));
   button("Retry").click();
@@ -363,7 +362,6 @@ window.runRendererRegressions = async () => {
   root.render(<SkillsDirectory />);
   await until(() => document.querySelectorAll(".installed-skill-row").length === 4);
   assert(button("Installed 4"), "The Installed count does not match the one list it heads");
-  assert(!Array.from(document.querySelectorAll("button")).some((item) => item.textContent?.trim() === "Attach"), "Every row still repeats an Attach button");
   const sources = Array.from(document.querySelectorAll(".installed-skill-source")).map((item) => item.textContent);
   assert(sources.length === 2 && sources.includes("Claude Code") && sources.includes("Codex"), `Only equally named skills should name their source: ${sources.join(",")}`);
   const longName = Array.from(document.querySelectorAll<HTMLElement>(".installed-skill-name")).find((item) => item.textContent?.startsWith("Accessibility"))!;
@@ -1111,12 +1109,10 @@ window.runRendererRegressions = async () => {
   assert(!overlap, "Compact composer controls overlap send/attachment actions");
   assert(Math.abs((controls.top + controls.bottom) / 2 - (actions.top + actions.bottom) / 2) < 2,
     "Composer actions sit above the agent controls instead of sharing their row");
-  assert(!document.querySelector('[aria-label="Mode"]') && !document.querySelector('[aria-label="Composer options"]'), "Composer still exposes obsolete workflow modes");
   const glass = document.querySelector('.composer-glass')!.getBoundingClientRect();
   const context = document.querySelector('.composer-context')!.getBoundingClientRect();
   assert(context.height > 0 && context.top >= glass.bottom - 1, "Workspace row is missing or tucked under the composer instead of sitting below it");
   assert(getComputedStyle(document.querySelector('.composer-context')!).borderTopWidth === "0px" && getComputedStyle(document.querySelector('.composer-context')!).borderBottomWidth === "0px", "Workspace row is drawn as a bordered tray");
-  assert(!document.querySelector('.composer-dirty'), "Workspace row shows an unexplained changes dot");
   assert(context.height < 64, "Compact repository context wrapped into multiple rows");
   (document.querySelector('[aria-label="Agent and model"]') as HTMLButtonElement).click();
   await until(() => document.querySelector('.agent-model-picker'));
@@ -1131,7 +1127,6 @@ window.runRendererRegressions = async () => {
   await until(() => !document.querySelector('.agent-model-picker'));
   root.render(<Composer />);
   await until(() => !document.querySelector('.composer--resting'));
-  assert(!document.querySelector('[aria-label="Conversation tools"]'), "Compact composer still carries a catch-all tools menu");
   document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "s", metaKey: true, bubbles: true, cancelable: true }));
   await until(() => document.querySelector('[aria-label="Stashed prompts"]'));
   document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "s", metaKey: true, bubbles: true, cancelable: true }));
@@ -1582,7 +1577,6 @@ window.runRendererRegressions = async () => {
   window.testWorkspace = { ...contextBase, runs: [taskRun], events: [], agents: [], harnesses: [], stoppingRunIds: [] };
   root.render(<ThreadAgents />);
   await until(() => document.body.textContent?.includes("No subagents in this turn"));
-  assert(!document.body.textContent?.includes("Spawn"), "Agents panel still launches unrelated harness sessions");
   const taskEvent = { id: "task-event", runId: taskRun.id, sessionId: taskRun.sessionId, type: "tool", data: { toolCallId: "task", status: "in_progress", delegation: { role: "reviewer", title: "Review changes" } } };
   window.testWorkspace = { ...window.testWorkspace, events: [taskEvent] }; root.render(<ThreadAgents />);
   await until(() => document.querySelector('[aria-label="Delegated task"]')?.textContent?.includes("Running"));

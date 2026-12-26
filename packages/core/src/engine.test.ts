@@ -882,8 +882,7 @@ describe("the turn checkpoint", () => {
     capture(stored, session);
     expect(engine.getRun(run.id)?.checkpointRef).toBeFalsy();
 
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-    expect(engine.getRun(run.id)?.checkpointRef).toMatch(/^refs\/capsule\/checkpoints\//);
+    await expect.poll(() => engine.getRun(run.id)?.checkpointRef, { timeout: 5_000 }).toMatch(/^refs\/capsule\/checkpoints\//);
     await engine.stop();
   });
 

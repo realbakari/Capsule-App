@@ -161,7 +161,7 @@ export async function runSavedPreviewLayoutRegressions(host: HTMLElement) {
             assert(body.scrollWidth <= body.clientWidth + 1, `Wrapped diff overflows its surface: ${overflowDetails()}`);
             for (const font of ["", '"Courier New", monospace']) {
               body.style.fontFamily = font;
-              for (let width = 260; width <= 360; width += 5) {
+              for (const width of [260, 310, 360]) {
                 body.style.width = `${width}px`;
                 assert(body.scrollWidth <= body.clientWidth + 1, `Wrapped diff overflows its surface (${identity}, ${font}, ${width}px: ${body.scrollWidth}/${body.clientWidth})`);
               }

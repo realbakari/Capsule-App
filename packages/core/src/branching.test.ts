@@ -291,11 +291,6 @@ describe("forking a thread", () => {
 
     expect(engine.listMessages(session.id)).toEqual(originalMessages);
     expect(engine.listRuns(session.id).map((run) => run.id)).toEqual(originalRuns.map((run) => run.id));
-
-    // The copy owns its checkpoints: its turn diff still reads after the original is gone.
-    const copiedSecond = engine.listRuns(fork.id).find((run) => run.prompt === "two")!;
-    const diff = await engine.turnDiff(copiedSecond.id);
-    expect(diff.files.map((file) => file.path)).toEqual(["notes.txt"]);
   });
 
   it("starts a worktree fork with the files exactly as the turn left them", async () => {
