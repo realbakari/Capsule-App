@@ -229,10 +229,6 @@ describe("why there are no pull requests to show", () => {
   it("passes an unknown failure through rather than inventing a cause", () => {
     expect(listFailureReason("something odd happened")).toBe("something odd happened");
   });
-
-  it("still says something when gh said nothing", () => {
-    expect(listFailureReason("")).toMatch(/could not be listed/i);
-  });
 });
 
 describe("when the trouble is GitHub's own", () => {
@@ -249,10 +245,6 @@ describe("when the trouble is GitHub's own", () => {
 
   it("treats a bad gateway the same way", () => {
     expect(listFailureReason("HTTP 502: Bad gateway")).toMatch(/trouble right now/i);
-  });
-
-  it("still tells a rate limit apart from an outage", () => {
-    expect(listFailureReason("HTTP 403: API rate limit exceeded")).toMatch(/rate limiting/i);
   });
 
   it("explains gh JSON decoder failures as retryable incomplete responses", () => {

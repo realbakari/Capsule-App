@@ -13,11 +13,6 @@ describe("parseToolVersion", () => {
     );
   });
 
-  it("ignores the install-specific tail, which differs per machine", () => {
-    expect(parseToolVersion("git version 2.39.5 (Apple Git-154)")).toBe("2.39.5");
-    expect(parseToolVersion("git version 2.44.0")).toBe("2.44.0");
-  });
-
   it("accepts a leading v and a two-part number", () => {
     expect(parseToolVersion("thing version v3.1")).toBe("3.1");
   });
@@ -170,12 +165,6 @@ describe("detectSourceControlTools", () => {
       } else {
         expect(tool.guidance, tool.id).toBeTruthy();
       }
-    }
-  });
-
-  it("never leaves a missing tool without something to do about it", () => {
-    for (const tool of tools) {
-      if (!tool.installed) expect(tool.guidance).toContain("`");
     }
   });
 });

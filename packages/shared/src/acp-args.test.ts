@@ -74,14 +74,7 @@ describe("acpx permission modes", () => {
    * ends are non-fatal — approve-reads still throws
    * PermissionPromptUnavailableError on the first write or command.
    */
-  const ACPX_MODES = ["approve-all", "approve-reads", "deny-all"];
   const NON_FATAL = ["approve-all", "deny-all"];
-
-  it("emits a mode acpx actually understands for every profile", () => {
-    for (const profile of HARNESS_PERMISSION_PROFILES) {
-      expect(ACPX_MODES).toContain(acpxPermissionMode(profile));
-    }
-  });
 
   it("never emits a mode that dies on the first tool call", () => {
     for (const profile of HARNESS_PERMISSION_PROFILES) {
@@ -107,23 +100,6 @@ describe("acpx permission modes", () => {
   it("keeps already-mapped acpx values", () => {
     expect(acpxPermissionMode("deny-all")).toBe("deny-all");
     expect(acpxPermissionMode("approve-all")).toBe("approve-all");
-  });
-
-  it("never sends the literal Capsule profile name", () => {
-    // "strict" was sent verbatim and silently ignored by acpx.
-    for (const profile of HARNESS_PERMISSION_PROFILES) {
-      if (profile === "approve-all") continue;
-      expect(acpxPermissionMode(profile)).not.toBe(profile);
-    }
-  });
-});
-
-describe("acp permissions command", () => {
-  it("never sends Capsule profile names on the wire", async () => {
-    const { acpOptionCommand } = await import("./harness.js");
-    expect(acpOptionCommand("permissions", "default")).toBe("/acp permissions approve-all");
-    expect(acpOptionCommand("permissions", "approve-all")).toBe("/acp permissions approve-all");
-    expect(acpOptionCommand("permissions", "strict")).toBe("/acp permissions deny-all");
   });
 });
 

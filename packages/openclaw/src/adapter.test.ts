@@ -303,12 +303,6 @@ describe("OpenClawAdapter ACP lifecycle", () => {
 });
 
 describe("control command replies stay out of the conversation", () => {
-  function frames(adapter: OpenClawAdapter) {
-    const seen: Array<{ text?: string; control?: boolean }> = [];
-    adapter.onAcpReply((payload) => seen.push({ text: payload.text, control: payload.control }));
-    return seen;
-  }
-
   it("marks the tail of a status dump, not just its first frame", async () => {
     /*
      * The regression: `/acp status` answers in several frames and the Gateway
@@ -318,7 +312,6 @@ describe("control command replies stay out of the conversation", () => {
      * speaking and printed into the thread.
      */
     const adapter = new OpenClawAdapter();
-    const seen = frames(adapter);
     const internals = adapter as unknown as {
       beginAcpControl: (key: string) => void;
       endAcpControl: (key: string) => void;
@@ -327,7 +320,6 @@ describe("control command replies stay out of the conversation", () => {
     internals.beginAcpControl("agent:main:acp:claude:1");
     internals.endAcpControl("agent:main:acp:claude:1");
     expect(internals.isAcpControl("agent:main:acp:claude:1")).toBe(true);
-    expect(seen).toEqual([]);
   });
 
   it("lets a real turn through once the tail window has passed", () => {

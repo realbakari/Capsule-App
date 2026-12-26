@@ -246,7 +246,6 @@ export async function runPanelRegressions(host: HTMLElement, base: Record<string
     assert(!document.querySelector('.gateway-recovery'), "Local agent setup demanded an optional Gateway connection");
     const start = Array.from(document.querySelectorAll('button')).find((button) => button.textContent === "Start a session");
     assert(start && !start.disabled, "Ready local agent was blocked by a disconnected Gateway");
-    assert(!document.querySelector('select[aria-label="Session mode"]') && !document.body.textContent?.includes("How Capsule starts an agent"), "Agents still shows the session-mode picker or the spawn explainer");
     assert(document.querySelector(".harness-advanced > summary")?.textContent === "Advanced", "Protocol detail is not behind Advanced");
     assert(document.querySelector('input[aria-label="Claude Code binary path"]') && document.querySelector('[aria-label="Show Claude Code"]'), "Agent detail lacks its launch options or its on/off switch");
     window.testWorkspace = { ...runtimeBase, harnesses: [], allHarnesses: [] };

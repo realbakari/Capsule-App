@@ -11,11 +11,6 @@ import { useLayoutEffect, useRef } from "react";
  */
 const offsets = new Map<string, number>();
 
-/** Forgets every remembered position. For a test, or a signed-out workspace. */
-export function clearRememberedScroll(): void {
-  offsets.clear();
-}
-
 /**
  * A ref for the scrolling element, restored to its last offset on mount.
  *
