@@ -50,6 +50,9 @@ export async function runUiPolishRegressions(host: HTMLElement) {
     root.render(<PullRequestList items={[]} loading={false} error="This folder has no GitHub remote." onRefresh={() => {}} onSelect={() => {}} />);
     await until(() => document.querySelector(".panel-pr-fold summary")?.textContent?.includes("No GitHub remote"));
     assert(!document.querySelector('[role="alert"]'), "A folder without a GitHub remote reads as a failure");
+    root.render(<PullRequestList items={undefined} loading={false} error="gh is not signed in to GitHub. Run “gh auth login” in a terminal, then refresh." onRefresh={() => {}} onSelect={() => {}} />);
+    await until(() => document.querySelector(".panel-pr-fold summary")?.textContent?.includes("Not signed in"));
+    assert(!document.querySelector('[role="alert"]'), "Not being signed in to GitHub reads as a failure");
     root.render(<PullRequestList items={pullRequests} loading={false} error="Could not reach GitHub." onRefresh={() => {}} onSelect={() => {}} />);
     await until(() => document.querySelector('.panel-pr-list [role="alert"]'));
     document.querySelector<HTMLElement>(".panel-pr-fold summary")!.click();

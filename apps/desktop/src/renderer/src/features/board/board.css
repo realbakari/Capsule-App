@@ -145,11 +145,14 @@
   transition: border-color var(--motion-instant) var(--ease-in-out), background var(--motion-instant) var(--ease-in-out);
 }
 .board-card:hover { border-color: var(--border-strong); }
-.board-card:has(> .board-card-title:focus-visible) { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); }
+.board-card:has(.board-card-title:focus-visible) { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); }
 .board-card.needs-you { border-left: 2px solid var(--yellow); }
 .board-card.linking { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 
+.board-card-head { display: flex; align-items: baseline; gap: 0.5rem; }
 .board-card-title {
+  flex: 1;
+  min-width: 0;
   padding: 0;
   border: 0;
   background: none;
@@ -199,7 +202,7 @@
 .board-badge > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .board-badge > svg { flex: none; }
 .board-badge.quiet { font-family: var(--font); background: transparent; padding-inline: 0; color: var(--text-faint); }
-.board-elapsed { margin-left: auto; font-variant-numeric: tabular-nums; flex: none; }
+.board-elapsed { flex: none; color: var(--text-faint); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; }
 
 .board-card-step,
 .board-card-alert,

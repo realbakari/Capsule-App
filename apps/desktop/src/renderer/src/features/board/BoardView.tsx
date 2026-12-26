@@ -262,16 +262,18 @@ function Card({
       onClick={onClick}
     >
       {/* The card's one button for opening it; a click anywhere else on the card does the same. */}
-      <button ref={register} type="button" className="board-card-title" tabIndex={tabStop ? 0 : -1} onFocus={onFocus} onKeyDown={onKeyDown}
-        aria-label={`${session.title}, ${state.column === "needs-you" ? "needs you" : state.column}`}>
-        <AgentGlyph id={session.harnessId ?? session.agentId} name={agentName} size={13} />
-        <span>{session.title}</span>
-      </button>
-      <div className="board-card-meta">
-        {branch && <span className="board-badge" title={`Own worktree on ${branch}`}><GitBranchIcon size={11} /><span>{branch}</span></span>}
-        {project && <span className="board-badge quiet"><span>{project}</span></span>}
+      <div className="board-card-head">
+        <button ref={register} type="button" className="board-card-title" tabIndex={tabStop ? 0 : -1} onFocus={onFocus} onKeyDown={onKeyDown}
+          aria-label={`${session.title}, ${state.column === "needs-you" ? "needs you" : state.column}`}>
+          <AgentGlyph id={session.harnessId ?? session.agentId} name={agentName} size={13} />
+          <span>{session.title}</span>
+        </button>
         <time className="board-elapsed" dateTime={state.column === "running" && run ? run.createdAt : threadActivityAt(session, run)}>{elapsed}</time>
       </div>
+      {(branch || project) && <div className="board-card-meta">
+        {branch && <span className="board-badge" title={`Own worktree on ${branch}`}><GitBranchIcon size={11} /><span>{branch}</span></span>}
+        {project && <span className="board-badge quiet"><span>{project}</span></span>}
+      </div>}
       {line ? <p className="board-card-step" title={line}>{line}</p>
         : !pending && STEP_COLUMNS.has(state.column) && step === undefined ? <p className="board-card-step loading" aria-label="Loading the latest step"><span className="skeleton skeleton-line medium" /></p> : null}
       {state.column === "needs-you" && (

@@ -47,7 +47,7 @@ export function RunSummary({
         title={activity}
       >
         <span className="run-summary-lead">
-          <TerminalIcon size={13} className="run-summary-icon" />
+          <TerminalIcon size={14} className="run-summary-icon" />
           <span className="run-summary-label">{label || "Turn details"}</span>
           {duration && <span className="run-summary-duration">· {duration}</span>}
           {showActivity && <span className="run-summary-state" data-state={run?.status} title={run?.verification?.summary}>{activity}</span>}
