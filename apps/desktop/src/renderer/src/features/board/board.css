@@ -88,15 +88,15 @@
 .board-columns {
   flex: 1;
   min-height: 0;
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(12rem, 1fr);
+  display: flex;
   gap: 0.625rem;
   overflow-x: auto;
   overscroll-behavior-x: contain;
 }
 
 .board-column {
+  flex: 1 0 12rem;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -104,6 +104,8 @@
   background: var(--surface-sunken);
   border: 1px solid var(--border-color);
 }
+/* A column with nothing in it gives its room to those that hold cards. */
+.board-columns:has(.board-card) > .board-column:not(:has(.board-card)) { flex: 0 0 6.75rem; }
 .board-column > header {
   display: flex;
   align-items: center;
@@ -308,5 +310,5 @@
 
 @media (max-width: 720px) {
   .board-page { padding: 0.5rem; }
-  .board-columns { grid-auto-columns: minmax(13rem, 82vw); }
+  .board-column { flex: 0 0 max(13rem, 82vw); }
 }

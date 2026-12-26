@@ -567,6 +567,8 @@ own.
   someone presses Start.
 - Links that would make a loop are refused. A card whose links are all deleted waits
   for a person.
+- **An empty column is narrow**, so the ones with cards fit. A board with no cards
+  keeps equal columns.
 - **Cards cannot be dragged between columns.** The column follows the
   conversation's state, so a drag would have nothing to change.
 - **A card an agent makes is a draft**, unless `agentTaskAutoStart` lists the
