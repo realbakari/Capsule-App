@@ -19,55 +19,101 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  checks:
+    name: Types and lint
+    runs-on: ubuntu-latest
+    # A hung runner otherwise burns six hours of the account's minutes.
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Typecheck and lint
+        run: |
+          pnpm lint & lint=$!
+          pnpm typecheck
+          wait $lint
+
+  # Most tests give the same answer on any system. Linux runners are quicker to
+  # start and twenty can run at once; only five Macs can. The Mac jobs below
+  # keep what depends on the system.
+  test:
+    name: Tests ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Run a quarter of the tests
+        run: pnpm test --exclude "scripts/*-regressions.test.mjs" --shard=${{ matrix.shard }}/4
+
+  # Files, programs, terminals and the main process behave differently on a
+  # Mac, and fonts, focus and Command shortcuts are only right there.
+  mac-tests:
+    name: Mac ${{ matrix.name }}
+    runs-on: macos-15
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: interface 1
+            files: scripts/renderer-regressions.test.mjs scripts/browser-page-regressions.test.mjs
+            parts: "1,4"
+          - name: interface 2
+            files: scripts/renderer-regressions.test.mjs scripts/browser-regressions.test.mjs
+            parts: "2,3"
+          - name: files
+            files: packages/filesystem packages/process
+          - name: programs and controls
+            files: packages/terminal packages/harness packages/simulator packages/config apps/desktop/src/main scripts/control-regressions.test.mjs scripts/shell-chrome-regressions.test.mjs scripts/showcase-regressions.test.mjs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Run the tests that need a Mac
+        run: pnpm test ${{ matrix.files }}
+        env:
+          CAPSULE_INTERFACE_PARTS: ${{ matrix.parts || '1,2,3,4' }}
+
+  mac-app:
+    name: Mac app
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Build application
+        run: pnpm build
+      - name: Verify workspace startup
+        run: node scripts/smoke-test.mjs
+
+  # What lands is still tested whole on a Mac, after the merge, where nobody
+  # waits for it. This runs what the Mac jobs above did not.
+  mac-everything:
+    name: The other tests on a Mac
+    if: github.event_name == 'push'
+    needs: [test, mac-tests]
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Run the tests the other Mac jobs leave out
+        run: >-
+          pnpm test
+          --exclude "scripts/*-regressions.test.mjs"
+          --exclude "packages/{filesystem,process,terminal,harness,simulator,config}/**"
+          --exclude "apps/desktop/src/main/**"
+
   windows-renderer:
+    name: Windows interface
     runs-on: windows-2022
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10.33.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup
       - name: Verify renderer on Windows
         run: pnpm test scripts/renderer-regressions.test.mjs
-
-  test-and-build:
-    runs-on: macos-15
-    # A hung runner otherwise burns six hours of the account's minutes.
-    timeout-minutes: 25
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10.33.0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install
-
-      - name: Typecheck
-        run: pnpm typecheck
-
-      - name: Lint
-        run: pnpm lint
-
-      - name: Run test suite
-        run: pnpm test
-
-      - name: Build application
-        run: pnpm build
-
-      - name: Verify workspace startup
-        run: node scripts/smoke-test.mjs

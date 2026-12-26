@@ -15,6 +15,24 @@ The native commands require macOS, Xcode and a booted test iPhone. If several ar
 
 The desktop smoke test uses an isolated profile and checks a painted reload. The browser test pairs over loopback, sends a mock turn, reads a host-inserted artifact fixture and verifies refusal of administrative calls. Neither proves live provider behavior. For an authorized device test, follow the [pairing workflow](../../.agents/skills/capsule-ios/SKILL.md). Report which route, provider, permission decision and filesystem effect were observed.
 
+## On GitHub
+
+A pull request runs its checks on eleven machines at once.
+
+| Job | Machine | Coverage |
+| --- | --- | --- |
+| Types and lint | Linux | Typecheck and lint |
+| Tests 1 to 4 | Linux | Every test except the interface checks, a quarter each |
+| Mac interface 1 and 2 | Mac | Renderer and browser checks in Electron, half each |
+| Mac files | Mac | Git, worktrees, large folders and running programs |
+| Mac programs and controls | Mac | Terminals, agents, the simulator, the main process, and the control, sidebar and showcase checks |
+| Mac app | Mac | Build and the desktop smoke test |
+| Windows interface | Windows | Renderer checks in Electron |
+
+After a merge, `main` also runs the remaining tests on a Mac. A test that depends on macOS belongs in one of the Mac jobs too, or it is first checked there after the merge.
+
+Electron and its compiled native modules are cached by system and locked version. Releases do not use that cache.
+
 ## Verification state
 
 A successful command writes a per-checkout receipt under `~/.cache/capsule-verify`. It records scope by filename, time and a digest of selected project sources. Changed inputs during the check prevent a receipt. Environment files, local settings, build products and symlink targets are excluded. A receipt cannot establish environment equivalence, authorization or a live test result.
