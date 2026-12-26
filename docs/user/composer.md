@@ -219,6 +219,11 @@ until the goal is met. Claude Code and Codex on this computer support goals.
 - If Capsule quits, the goal pauses.
 - A goal is text only, up to 4,000 characters, and does not run in Plan mode.
 
+## Keep a note for every agent
+
+Type `/remember` and a short note to give it to every agent that starts in this
+project. See [What agents remember about a project](memory.md).
+
 ## Ask beside a conversation
 
 Press `⇧⌘K`, or type `/side` and a question, to ask about the work without

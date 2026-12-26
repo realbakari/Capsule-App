@@ -1,5 +1,5 @@
 import type { InspectorTab } from "../../lib/workspace";
-import { CompareIcon, CpuIcon, DiffSquareIcon, FolderIcon, GlobeIcon, MessageSquareIcon, SmartphoneIcon } from "./icons";
+import { CompareIcon, CpuIcon, DiffSquareIcon, FolderIcon, GlobeIcon, MessageSquareIcon, SmartphoneIcon, UsersIcon } from "./icons";
 
 /**
  * The panel beside the conversation shows one surface at a time. The panel's
@@ -7,7 +7,7 @@ import { CompareIcon, CpuIcon, DiffSquareIcon, FolderIcon, GlobeIcon, MessageSqu
  * place that says which surfaces exist, how each is named and drawn, where it
  * sits, and why it cannot open.
  */
-export type InspectorTool = "launcher" | "review" | "browser" | "simulator" | "files" | "side" | "agents" | "compare";
+export type InspectorTool = "launcher" | "review" | "browser" | "simulator" | "files" | "side" | "agents" | "compare" | "team";
 
 export interface SurfaceState {
   projectId?: string;
@@ -18,6 +18,8 @@ export interface SurfaceState {
   started?: boolean;
   /** The comparison the selected thread is a candidate in. */
   groupId?: string;
+  /** The selected conversation is on a team. */
+  team?: boolean;
   platform?: string;
   /** Top-level names in the conversation's folder, for telling an app the simulator can run. */
   folderNames?: readonly string[];
@@ -96,6 +98,14 @@ export const SURFACES: Surface[] = [
     inList: false,
     blockedBy: ({ groupId }) => (groupId ? undefined : "Open a conversation from a comparison."),
   },
+  {
+    tool: "team", key: "t",
+    label: "Team",
+    detail: "Who is on the team, and what they have told each other.",
+    icon: UsersIcon,
+    inList: true,
+    blockedBy: ({ team }) => (team ? undefined : "Open a conversation from a team."),
+  },
 ];
 
 /*
@@ -110,10 +120,11 @@ export function looksLikeMobileApp(names: readonly string[]): boolean {
   return names.some((name) => MOBILE_APP_MARKERS.some((marker) => marker.test(name)));
 }
 
-/** Can exist here at all: a simulator needs the desktop app on a Mac, and Compare a thread from a comparison. */
+/** Can exist here at all: a simulator needs the desktop app on a Mac, Compare a thread from a comparison, and Team one from a team. */
 export function offered(surface: Surface, state: SurfaceState): boolean {
   if (surface.tool === "simulator") return !surface.blockedBy({ desktop: state.desktop, platform: state.platform });
   if (surface.tool === "compare") return Boolean(state.groupId);
+  if (surface.tool === "team") return Boolean(state.team);
   return true;
 }
 
@@ -128,6 +139,7 @@ export function toolFromTab(tab: string): InspectorTool {
   if (tab === "browser") return "browser";
   if (tab === "simulator") return "simulator";
   if (tab === "compare") return "compare";
+  if (tab === "team") return "team";
   if (tab === "side") return "side";
   if (tab === "files" || tab === "preview") return "files";
   return "launcher";

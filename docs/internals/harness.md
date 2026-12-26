@@ -288,7 +288,8 @@ live, and on the Gateway arrive as a thread reply. The new thread carries it as
 ## Capsule's own tools
 
 Main offers each direct session an authenticated MCP server on loopback HTTP:
-`capsule-browser`, `capsule-simulator` (macOS) and `capsule-tasks`. Each process
+`capsule-browser`, `capsule-simulator` (macOS), `capsule-tasks`, `capsule-notes`
+and, for a session on a team, `capsule-team`. Each process
 gets its own revocable token, which resolves only its thread and ends with the
 process. The transport checks the token, Host, Origin, method, path and body
 type. The Gateway route gets none of them.
@@ -600,6 +601,46 @@ Keeping a candidate is [Apply to local](./review.md#apply-to-local), which is Gi
 only and the same on every route. Setting the others aside closes their agents,
 saves each worktree to a hidden ref and removes it. Restoring the thread puts the
 worktree back.
+
+## Teams, project notes and second opinions
+
+All three use ordinary conversations, so approvals, Stop, checkpoints and Review
+need nothing of their own.
+
+**Teams** (`packages/core/src/teams.ts`). Members are sessions that share the
+lead's `workingDirectory`, worktree and permission profile, and start in its
+turn mode. The board is the `team_messages` table.
+
+- A member reaches the board with `list_team`, `read_messages` and
+  `post_message` on the `capsule-team` server. The server is offered only to a
+  session on a team, and its token decides whose words a message is.
+- A mention puts one follow-up in the member's queue. Later messages replace that
+  follow-up instead of adding another, and `read_messages` removes it.
+- `TEAM_WAKE_LIMIT` is 20 turns. Then the team waits for the person, because
+  each turn costs one on somebody's account.
+- A member that finishes without a post naming someone is reported to the lead by
+  the engine.
+- A wake quotes every line of a message, so only Capsule writes an author line.
+- Only the person releases a queue held after a failed or stopped turn. An agent
+  that names such a member is told, and so is the board.
+- A teammate's turn cut off by a quit pauses the team and is posted for the lead,
+  unless Continue after a restart sends it again. Nothing starts on launch
+  without that setting.
+- Gateway routes and agents whose `mcpDelivery` carries no HTTP server are
+  refused, because they cannot reach the board.
+
+**Project notes** (`packages/core/src/project-memory.ts`). Kept notes go into the
+standing instructions, so every route gets them. The `remember` tool saves only a
+suggestion. A note reaches every later conversation, so text an agent read
+somewhere must not become one without the person. Text is stored as the screen
+shows it, with invisible characters removed. A temporary conversation cannot
+suggest a note.
+
+**Second opinion** (`packages/core/src/second-opinion.ts`). The reviewer is a
+session with `permissionProfile: "strict"` and `turnMode: "plan"` in the same
+folder. Its prompt holds what the person asked and the scope of the change, and
+leaves out the author's explanation, so the review is of the change. Its last
+reply goes back as a follow-up. It is temporary when the conversation it reads is.
 
 ## Checking a change
 

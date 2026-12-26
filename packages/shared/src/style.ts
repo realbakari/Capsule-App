@@ -66,6 +66,10 @@ export interface StandingInstructions {
   skills?: Array<{ name: string; content: string }>;
   /** What a reply can show besides text. */
   visuals?: string;
+  /** What the person has kept about this project, for every agent. */
+  notes?: string;
+  /** Who this conversation works with, when it is on a team. */
+  team?: string;
 }
 
 export const STANDING_OPEN = "<capsule-standing-instructions>";
@@ -82,6 +86,8 @@ export function standingPreamble(parts: StandingInstructions): string | undefine
   if (parts.personal?.trim()) sections.push(`## Personal instructions\n${parts.personal.trim()}`);
   if (parts.profile?.instructions.trim()) sections.push(`## Profile: ${parts.profile.name}\n${parts.profile.instructions.trim()}`);
   for (const skill of parts.skills ?? []) if (skill.content.trim()) sections.push(`## Skill: ${skill.name}\n${skill.content.trim()}`);
+  if (parts.notes?.trim()) sections.push(`## Notes about this project\n${parts.notes.trim()}`);
+  if (parts.team?.trim()) sections.push(`## Your team\n${parts.team.trim()}`);
   if (parts.visuals?.trim()) sections.push(`## Charts, diagrams and mockups\n${parts.visuals.trim()}`);
   if (!sections.length) return undefined;
   return [

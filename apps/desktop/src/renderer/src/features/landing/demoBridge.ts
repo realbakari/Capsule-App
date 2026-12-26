@@ -291,6 +291,8 @@ export function createDemoBridge(): CapsuleApi {
         openclawSessionKey: sample.session.openclawSessionKey, state: sample.session.harnessState, parsed: {} });
     },
     listThreadGroups: () => ok([]),
+    listTeams: () => ok([]),
+    listProjectNotes: () => ok([]),
     getSideChat: () => ok(undefined),
     getFollowUps: () => ok({ queue: [] }),
     commandsList: () => ok({ commands: [], problems: [], sources: {} }),

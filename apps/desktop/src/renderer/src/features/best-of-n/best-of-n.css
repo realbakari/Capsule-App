@@ -6,7 +6,7 @@
 .composer-context .run-on-trigger.active { color: var(--text); font-weight: var(--weight-medium); }
 .composer-context .run-on-trigger:focus-visible,
 .composer-context .run-on-clear:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); border-radius: var(--radius-xs); }
-.composer-context .run-on-clear { display: inline-grid; place-items: center; width: 1rem; height: 1rem; border-radius: var(--radius-xs); color: var(--text-faint); }
+.composer-context .run-on-clear { display: inline-grid; place-items: center; width: 1.25rem; height: 1.25rem; padding: 0; border-radius: var(--radius-xs); color: var(--text-faint); }
 .composer-context .run-on-clear:hover { background: var(--bg-hover); color: var(--text); }
 
 .run-on-summary { display: inline-flex; align-items: center; gap: 0.3rem; height: var(--control-h-sm); padding: 0 0.5rem; color: var(--text); font-size: var(--text-ui); }
@@ -29,6 +29,8 @@
 .run-on-empty { margin: 0; padding: 0.25rem; color: var(--text-muted); font-size: var(--text-xs); line-height: 1.45; }
 .run-on-pick { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 9rem) auto; align-items: center; gap: 0.5rem; padding: 0.25rem 0.25rem 0.25rem 0.375rem; border-radius: var(--radius-sm); background: var(--bg-elevated); border: 1px solid var(--border-color); }
 .run-on-pick-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-on-pick-name small { margin-left: 0.375rem; color: var(--text-muted); font-size: var(--text-2xs); }
+.run-on-picker > header .compare-mode + .faint { margin-left: auto; }
 .run-on-agent-name small { display: block; color: var(--text-muted); font-size: var(--text-2xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .run-on-pick input {
   min-width: 0; height: var(--control-h-xs); padding: 0 0.375rem; border: 1px solid var(--border-color); border-radius: var(--radius-xs);

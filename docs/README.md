@@ -19,6 +19,8 @@
 - [Keeping track of conversations](./user/staying-on-top.md)
 - [The board](./user/board.md)
 - [Running one prompt on several agents](./user/best-of-n.md)
+- [Working with a team of agents](./user/teams.md)
+- [What agents remember about a project](./user/memory.md)
 - [Exporting a conversation](./user/exporting-conversations.md)
 
 **Review and test**

@@ -1,0 +1,151 @@
+import { createRoot } from "react-dom/client";
+import type { ProjectNote, ProjectNoteOp, Run, Session, TeamOp, TeamView } from "@capsule/shared";
+import { BestOfNProvider } from "../features/best-of-n/BestOfN";
+import { useRunOn } from "../features/best-of-n/RunOnPicker";
+import { NoteSuggestion, ProjectMemory } from "../features/memory/ProjectMemory";
+import { PlanHandoff } from "../features/conversation/PlanHandoff";
+import { SecondOpinionRow } from "../features/review/SecondOpinionRow";
+import { TeamPane } from "../features/teams/TeamPane";
+import { TeamsProvider } from "../features/teams/Teams";
+
+function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
+async function until(check: () => unknown) {
+  const deadline = Date.now() + 4000;
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error(`Timed out: ${check.toString()}\n${document.body.textContent}`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+function fill(field: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  const type = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement;
+  Object.getOwnPropertyDescriptor(type.prototype, "value")!.set!.call(field, value);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+const at = "2026-11-01T00:00:00Z";
+const thread = (id: string, harnessId: "claude" | "codex", more: Partial<Session> = {}): Session => ({
+  id, title: `Berths ${id}`, workspaceId: "w", projectId: "p", agentId: harnessId, harnessId, mode: "code", state: "active", createdAt: at, updatedAt: at, ...more,
+});
+const note = (id: string, text: string, state: ProjectNote["state"]): ProjectNote => ({
+  id, projectId: "p", text, state, ...(state === "suggested" ? { from: { sessionId: "a", harnessId: "codex" as const } } : {}), createdAt: at, updatedAt: at,
+});
+
+function RunOnProbe() { return <>{useRunOn().offered ? "offered" : "not offered"}</>; }
+
+/** The three features that need agents of different makers: shared memory, teams and a second opinion. */
+export async function runTeamRegressions(host: HTMLElement, base: Record<string, unknown>) {
+  const previous = window.testWorkspace;
+  const sessions = [thread("a", "claude"), thread("b", "codex"), thread("r", "codex", { origin: { kind: "review", sessionId: "a" }, turnMode: "plan" })];
+  let notes = [note("1", "Use tabs", "kept"), note("2", "Run make check", "suggested")];
+  const noteOps: ProjectNoteOp[] = [], teamOps: TeamOp[] = [], calls: string[] = [];
+  let view: TeamView = {
+    team: { id: "t", projectId: "p", goal: "Refuse overlapping berths", wakes: 20, paused: "The team started 20 turns on its own and now waits for the person.", createdAt: at,
+      members: [{ sessionId: "a", name: "claude", harnessId: "claude", readTo: 0 }, { sessionId: "b", name: "codex", harnessId: "codex", role: "Tests", readTo: 0 }] },
+    messages: [{ seq: 1, teamId: "t", from: "claude", text: "@codex please write the tests", mentions: ["codex"], createdAt: at }],
+    states: { a: "working", b: "needs-you" },
+  };
+  const api = {
+    ...(base.api as object), isDesktop: true, on: () => () => undefined,
+    listProjectNotes: async () => notes,
+    updateProjectNotes: async (_project: string, op: ProjectNoteOp) => {
+      noteOps.push(op);
+      if (op.type === "keep") notes = notes.map((item) => item.id === op.id ? { ...item, state: "kept" } : item);
+      if (op.type === "remove") notes = notes.filter((item) => item.id !== op.id);
+      if (op.type === "add") notes = [note("3", op.text, "kept"), ...notes];
+      return notes;
+    },
+    listTeams: async () => [view],
+    updateTeam: async (_id: string, op: TeamOp) => {
+      teamOps.push(op);
+      view = { ...view, team: { ...view.team, paused: undefined }, messages: op.type === "post" ? [...view.messages, { seq: 2, teamId: "t", from: "you", text: op.text, mentions: [], createdAt: at }] : view.messages };
+      return view;
+    },
+    startSecondOpinion: async (input: { sessionId: string; harnessId: string }) => { calls.push(`ask:${input.sessionId}:${input.harnessId}`); return sessions[2]; },
+    returnSecondOpinion: async (id: string) => { calls.push(`return:${id}`); return sessions[0]; },
+  };
+  const run = (sessionId: string, turnMode?: "plan"): Run => ({ id: `run-${sessionId}`, sessionId, projectId: "p", status: "completed", prompt: "", createdAt: at, ...(turnMode ? { turnMode } : {}) } as Run);
+  const harness = (id: string, name: string) => ({ id, name, installed: true, readiness: "ready", runtimeRoute: "direct", detail: "" });
+  const workspace = {
+    ...base, api, sessions, session: sessions[0], project: { id: "p", name: "Harbor" }, projectId: "p", activeRun: undefined, busy: false, sendBlockReason: undefined,
+    runs: [run("a"), run("r", "plan")], harnesses: [harness("claude", "Claude Code"), harness("codex", "Codex")], status: undefined,
+    refresh: async () => undefined, setView: () => undefined, setProjectId: (_project: string, id: string) => calls.push(`open:${id}`), openFile: () => undefined,
+  };
+  window.testWorkspace = workspace as never;
+  const root = createRoot(host);
+  const button = (label: string, scope: ParentNode = host) => Array.from(scope.querySelectorAll<HTMLButtonElement>("button")).find((node) => (node.textContent || node.getAttribute("aria-label"))?.includes(label));
+  try {
+    root.render(<ProjectMemory projectId="p" />);
+    await until(() => host.querySelector('[aria-label="Suggested notes"]'));
+    assert(host.textContent?.includes("Suggested by Codex"), "A suggested note does not say which agent wrote it");
+    button("Keep")!.click();
+    await until(() => !host.querySelector('[aria-label="Suggested notes"]') && host.querySelectorAll('[aria-label="Kept notes"] li').length === 2);
+    fill(host.querySelector<HTMLInputElement>('input[aria-label="New note"]')!, "Dates are UTC");
+    await until(() => button("Add") && !button("Add")!.disabled);
+    button("Add")!.click();
+    await until(() => host.textContent?.includes("Dates are UTC"));
+    assert(noteOps.map((op) => op.type).join() === "keep,add", `Memory sent ${JSON.stringify(noteOps)}`);
+
+    notes = [note("4", "Run make check", "suggested")];
+    root.render(<NoteSuggestion key="suggestion" />);
+    await until(() => host.textContent?.includes("Remember for this project? Run make check"));
+    button("Dismiss")!.click();
+    await until(() => !host.querySelector(".note-suggestion"));
+
+    root.render(<TeamsProvider><TeamPane /></TeamsProvider>);
+    await until(() => host.querySelectorAll(".team-member").length === 2);
+    assert(button("codex")?.textContent?.includes("Tests") && button("codex")?.textContent?.includes("Needs you"), "The team does not show what a member does and that it needs the person");
+    assert(host.querySelector(".team-board")?.textContent?.includes("please write the tests"), "The board does not show its messages");
+    button("Continue")!.click();
+    await until(() => !button("Continue"));
+    fill(host.querySelector<HTMLTextAreaElement>(".team-say textarea")!, "@codex use port 8080");
+    await until(() => host.querySelector('[aria-label="Send to codex"]'));
+    host.querySelector<HTMLTextAreaElement>(".team-say textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await until(() => host.querySelector(".team-message[data-you]")?.textContent?.includes("use port 8080"));
+    assert(teamOps.map((op) => op.type).join() === "continue,post", `The team was sent ${JSON.stringify(teamOps)}`);
+    button("codex")!.click();
+    assert(calls.includes("open:b"), "A member's row does not open its conversation");
+
+    // Above the commit, only a finished review may say that it reviewed the changes.
+    const reviewing = (status: Run["status"]) => { window.testWorkspace = { ...workspace, runs: [run("a"), { ...run("r", "plan"), status }] } as never; root.render(<SecondOpinionRow key={status} />); };
+    reviewing("running");
+    await until(() => button("Codex is reviewing"));
+    reviewing("failed");
+    await until(() => button("The review by Codex did not finish"));
+    assert(!button("Reviewed by"), "A failed review says the changes were reviewed");
+    window.testWorkspace = workspace as never;
+
+    const blank = { ...workspace, runs: [], messages: [], draft: "Go", attachments: [], git: { isRepo: true } };
+    const offers = (temporary: boolean) => { window.testWorkspace = { ...blank, session: thread("n", "claude", { temporary }) } as never; root.render(<BestOfNProvider key={String(temporary)}><TeamsProvider><RunOnProbe /></TeamsProvider></BestOfNProvider>); };
+    offers(false);
+    await until(() => host.textContent === "offered");
+    offers(true);
+    await until(() => host.textContent === "not offered");
+    window.testWorkspace = workspace as never;
+
+    root.render(<SecondOpinionRow />);
+    // One was already asked for, so the row leads to it and offers another.
+    await until(() => button("Reviewed by Codex") && button("Ask again"));
+    button("Ask again")!.click();
+    await until(() => document.querySelectorAll('[role="menuitem"]').length === 2);
+    const choices = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+    assert(choices[0]!.textContent?.includes("Codex") && choices[1]!.textContent?.includes("Wrote these changes"), "The agent that wrote the change is not offered last");
+    choices[0]!.click();
+    await until(() => calls.includes("ask:a:codex"));
+
+    window.testWorkspace = { ...workspace, session: sessions[2] } as never;
+    root.render(<PlanHandoff key="review" />);
+    await until(() => button("Send findings to Claude Code"));
+    assert(!button("Act on this plan"), "A finished review offers to carry itself out");
+    button("Send findings")!.click();
+    await until(() => calls.includes("return:r"));
+
+    window.testWorkspace = { ...workspace, api: { ...api, isDesktop: false, remoteMode: "read" } } as never;
+    root.render(<TeamsProvider key="viewer"><TeamPane /><ProjectMemory projectId="p" /><SecondOpinionRow /></TeamsProvider>);
+    await until(() => host.querySelectorAll(".team-member").length === 2);
+    assert(!host.querySelector(".team-say") && !button("End team") && !button("Add") && !button("Ask again"), "A paired viewer is offered writes");
+    console.log("Team, memory and second opinion regressions passed");
+  } finally {
+    root.unmount();
+    window.testWorkspace = previous;
+  }
+}

@@ -21,10 +21,11 @@ import { compactRelativeTime, latestSidebarRuns, matchesThreadTags, threadActivi
 import { useMessageSearch } from "../../lib/message-search";
 import { SETTINGS_SEARCH_ITEMS, SETTINGS_SECTION_LABELS } from "../settings/settings-search";
 import { revealSetting } from "../settings/reveal";
+import { useTeams } from "../teams/Teams";
 import { useSessionActions } from "../triage/session-actions";
 import { REOPEN_PANEL_EVENT } from "../triage/useReopenPanel";
 import { ACTION_ICONS } from "./ActionMenu";
-import { ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, ChartIcon, ColumnsIcon, CompareIcon, CpuIcon, DiffIcon, FileIcon, FolderIcon, GitBranchIcon, GitCommitIcon, GitPullRequestIcon, GlobeIcon, HistoryIcon, InfoIcon, LaptopIcon, ListIcon, ListTodoIcon, MessageSquareIcon, MessageSquarePlusIcon, MoonIcon, MousePointerClickIcon, PanelLeftIcon, PanelRightIcon, PlusIcon, RedoIcon, RefreshIcon, KeyboardIcon, LinkIcon, SearchIcon, SettingsIcon, ShieldIcon, SmartphoneIcon, SparkIcon, StarIcon, StopIcon, SunIcon, TerminalIcon } from "./icons";
+import { ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, ChartIcon, ColumnsIcon, CompareIcon, CpuIcon, DiffIcon, FileIcon, FolderIcon, GitBranchIcon, GitCommitIcon, GitPullRequestIcon, GlobeIcon, HistoryIcon, InfoIcon, LaptopIcon, ListIcon, ListTodoIcon, MessageSquareIcon, MessageSquarePlusIcon, MoonIcon, MousePointerClickIcon, PanelLeftIcon, PanelRightIcon, PlusIcon, RedoIcon, RefreshIcon, KeyboardIcon, LinkIcon, SearchIcon, SettingsIcon, ShieldIcon, SmartphoneIcon, SparkIcon, StarIcon, StopIcon, SunIcon, TerminalIcon, UsersIcon } from "./icons";
 import { SearchDialog, type SearchDialogItem } from "./SearchDialog";
 import { useGitActions } from "./use-git-actions";
 import { requestCommit } from "../../lib/commit-draft";
@@ -140,6 +141,7 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
     .filter((run) => run.sessionId === session?.id && !["queued", "running", "waiting", "approval_required"].includes(run.status))
     .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0], [runs, session?.id]);
   const threadActions = useThreadActions();
+  const teams = useTeams();
   const gitActions = useGitActions();
   const importSessions = useImportSessions();
   const sessionActions = useSessionActions();
@@ -267,14 +269,15 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
         disabledReason: noProject, run: () => void createTask(undefined, undefined, { temporary: true }) }]),
       ...(threadActions.writable ? [{ id: "new-from-issue", label: "New conversation from a GitHub issue…", detail: "Its own worktree on a branch named after the issue", group: "Actions", icon: icon(GitBranchIcon),
         disabledReason: !project ? "Open a project first." : undefined, run: () => { setPalette(false); threadActions.openIssuePicker(project?.id); } }] : []),
-      { id: "run-on-several", label: "Run on several agents…", detail: "One prompt, two to four agents, each in its own worktree", group: "Actions", icon: icon(CompareIcon), keywords: "best of compare",
+      { id: "run-on-several", label: "Run on several agents…", detail: "Compare their answers, or have them work as a team", group: "Actions", icon: icon(CompareIcon), keywords: "best of compare team",
         disabledReason: desktopOnly ?? noProject,
         run: () => {
           setView("chat");
           requestRunOn();
           /* An untouched new conversation is where the prompt goes; anything else gets a fresh one. */
-          if (!session || runs.some((run) => run.sessionId === session.id)) void createTask();
+          if (!session || session.temporary || runs.some((run) => run.sessionId === session.id)) void createTask();
         } },
+      ...(teams.of(session?.id) ? [{ id: "team", label: "Team board", group: "Workspace", icon: icon(UsersIcon), run: () => { setView("chat"); openInspector("team"); } }] : []),
       ...(session?.groupId ? [{ id: "compare", label: "Compare candidates", group: "Workspace", icon: icon(CompareIcon), run: () => { setView("chat"); openInspector("compare"); } }] : []),
       { id: "new-board-card", label: "New board card", group: "Actions", icon: icon(ColumnsIcon), keywords: "task", disabledReason: desktopOnly ?? noProject, run: () => { setView("board"); requestNewBoardCard(); } },
       turnMode === "plan"

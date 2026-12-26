@@ -142,7 +142,8 @@ export type InspectorTab =
   | "side"
   | "browser"
   | "simulator"
-  | "compare";
+  | "compare"
+  | "team";
 
 const SIDEBAR_WIDTH_KEY = "capsule.sidebarWidth";
 const SIDEBAR_COLLAPSED_KEY = "capsule.sidebarCollapsed";

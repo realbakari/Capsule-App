@@ -14,14 +14,14 @@ import { canReadAloud, readAloud, stopReading, useReading } from "../../lib/read
 import { dayBreaks, dayLabel } from "../../lib/day-dividers";
 import { delegatedTasks, type DelegatedTask } from "@capsule/shared";
 import { quietMinutes, workingAgents } from "../../lib/live-status";
-import { AlertTriangleIcon, ChevronDownIcon, ChevronRightIcon, CpuIcon, DiffIcon, FileIcon, GoalIcon, HistoryIcon, SparkIcon, TerminalIcon, VolumeIcon, XIcon } from "../shell/icons";
+import { AlertTriangleIcon, ChevronDownIcon, ChevronRightIcon, CpuIcon, DiffIcon, FileIcon, GoalIcon, HistoryIcon, SparkIcon, TerminalIcon, UsersIcon, VolumeIcon, XIcon } from "../shell/icons";
 import { RunElapsed } from "./RunElapsed";
 import { ThreadFind } from "./ThreadFind";
 import type { FindMatch } from "./thread-find";
 import { PromptJump } from "./PromptJump";
 import { hasToolDetails, ToolBody, toolRowKey } from "./InlineActivity";
 import { TurnMinimap } from "./TurnMinimap";
-import { goalCommand, detectUsageLimit, formatResetTime, tasksFromRunEvents } from "@capsule/shared";
+import { goalCommand, TEAM_WAKE_OPEN, detectUsageLimit, formatResetTime, tasksFromRunEvents } from "@capsule/shared";
 import { useWorkspace } from "../../lib/workspace";
 import { BackgroundWork } from "./BackgroundWork";
 import { useScopedState } from "../../lib/scoped-state";
@@ -122,6 +122,8 @@ const MessageRow = memo(function MessageRow({
   const reading = useReading(message.id);
   const command = message.role === "user" ? goalCommand(message.content) : undefined;
   const goal = command?.type === "set" || command?.type === "resume" ? command : undefined;
+  /* Teammates wrote this turn, so it must not read as the person's own words. */
+  const board = message.role === "user" && shown.startsWith(TEAM_WAKE_OPEN) ? shown.slice(TEAM_WAKE_OPEN.length).trim() : undefined;
   const reply = message.role === "assistant" && message.content ? {
     quote: onQuote ? () => void withText(onQuote, "Couldn’t quote the reply. Try again.") : undefined,
     copyPlain: () => void Promise.resolve(withText((text) => navigator.clipboard.writeText(plainText(text)), "Couldn’t copy the reply.")).catch(() => onNotice("Couldn’t copy the reply.")),
@@ -131,11 +133,12 @@ const MessageRow = memo(function MessageRow({
   return (
     <div className={`msg ${message.role}${isNew ? " motion-enter-conversation" : ""}`} data-message-id={message.id}>
       <h2 className="sr-only">
-        {message.role === "user" ? (message.kind === "steer" ? "You, steering" : "You") : "Agent"}
+        {message.role === "user" ? (message.kind === "steer" ? "You, steering" : board !== undefined ? "Team board" : "You") : "Agent"}
       </h2>
       {message.content ? message.role === "user"
         ? <LongPrompt messageId={message.id}>{goal
           ? <div className="goal-prompt"><span className="goal-prompt-label"><GoalIcon size={13} aria-hidden />{goal.type === "set" ? "Goal" : "Resumed the goal"}</span>{goal.type === "set" ? <MessageBody content={goal.objective} threadImages asTyped /> : null}</div>
+          : board !== undefined ? <div className="goal-prompt"><span className="goal-prompt-label"><UsersIcon size={13} aria-hidden />From the team board</span><MessageBody content={board} threadImages /></div>
           : <MessageBody content={shown} threadImages asTyped />}</LongPrompt>
         : <MessageBody content={shown} threadImages /> : null}
       {cut ? <p className="faint">This message is long, so only the start is shown. <button type="button" className="chip" disabled={loading} onClick={showAll}>{loading ? "Loading…" : "Show all"}</button></p> : null}

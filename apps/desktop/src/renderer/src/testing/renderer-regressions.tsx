@@ -51,6 +51,7 @@ import { runSimulatorRegressions } from "./simulator-regressions";
 import { runFollowupRegressions } from "./followup-regressions";
 import { runBoardRegressions } from "./board-regressions";
 import { runBestOfNRegressions } from "./best-of-n-regressions";
+import { runTeamRegressions } from "./team-regressions";
 import { runMuseSettingsRegressions } from "./muse-settings-regressions";
 import { runKeybindingsRegressions } from "./keybindings-regressions";
 import { AnalyticsSettings } from "../features/settings/AnalyticsSettings";
@@ -1672,6 +1673,7 @@ window.runRendererRegressions = async () => {
   phase("board");
   await runBoardRegressions(host, contextBase);
   await runBestOfNRegressions(host, contextBase);
+  await runTeamRegressions(host, contextBase);
   phase("activity and startup");
   await runActivityRegressions(host);
   await runNoticeRegressions(host);

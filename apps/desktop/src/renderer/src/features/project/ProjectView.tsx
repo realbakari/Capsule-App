@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ProjectAction, WorkspaceMode } from "@capsule/shared";
 import { ProjectInstructions } from "./ProjectInstructions";
+import { ProjectMemory } from "../memory/ProjectMemory";
 import { isSharedAction, PROJECT_FILE_NAME } from "@capsule/shared";
 
 import { useWorkspace } from "../../lib/workspace";
@@ -297,6 +298,8 @@ export function ProjectView() {
 
         {project.workingDirectory ? <ProjectInstructions projectId={project.id} /> : null}
 
+        <ProjectMemory projectId={project.id} />
+
         <div className="card">
           <div className="row">
             <div>
@@ -381,7 +384,7 @@ export function ProjectView() {
             <h3>Delete</h3>
             <SettingRow
               label="Delete this project"
-              hint="Its conversations, runs and artifacts go with it. The folder on disk is untouched."
+              hint="Its conversations, memory, runs and artifacts go with it. The folder on disk is untouched."
             >
               <button
                 className="danger"

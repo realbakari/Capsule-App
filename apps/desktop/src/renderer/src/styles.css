@@ -3827,6 +3827,9 @@ select:focus,
 .review-commit-note[role="alert"] { color: var(--red); }
 .review-check { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; margin-bottom: .5rem; font-size: var(--text-xs); color: var(--text-muted); }
 .review-check > span { flex: 1; min-width: 0; }
+.review-check > .second-opinion-open { flex: 1; min-width: 0; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-muted); font: inherit; text-align: start; }
+.review-check > .second-opinion-open:hover { color: var(--text); text-decoration: underline; text-underline-offset: 0.2em; }
+.review-check > .second-opinion-open:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
 .review-check[data-state="failed"] > span { color: var(--red); }
 .review-check .review-commit-note { flex-basis: 100%; margin: 0; }
 .review-commit-button:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }

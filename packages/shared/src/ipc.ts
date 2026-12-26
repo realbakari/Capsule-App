@@ -267,6 +267,16 @@ export const IPC_CHANNELS = {
   compareThreadGroup: "capsule:compareThreadGroup",
   keepCandidate: "capsule:keepCandidate",
   setAsideCandidates: "capsule:setAsideCandidates",
+  /* What a project's agents should know, shared by all of them. */
+  listProjectNotes: "capsule:listProjectNotes",
+  updateProjectNotes: "capsule:updateProjectNotes",
+  /* Teams: a few agents in one folder with a shared board. */
+  listTeams: "capsule:listTeams",
+  startTeam: "capsule:startTeam",
+  updateTeam: "capsule:updateTeam",
+  /* Another agent's review of a conversation's changes, and its findings going back. */
+  startSecondOpinion: "capsule:startSecondOpinion",
+  returnSecondOpinion: "capsule:returnSecondOpinion",
   /* Read, unread, settle, snooze: a thread's triage state. */
   triageSession: "capsule:triageSession",
   /* Answers to a question the agent asked; conversation control, like approvals. */

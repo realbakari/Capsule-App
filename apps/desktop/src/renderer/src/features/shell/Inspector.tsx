@@ -34,6 +34,9 @@ import { useFileRowActions } from "./useFileRowActions";
 import { ThreadAgents } from "./ThreadAgents";
 import { SideChatPane } from "../side-chat/SideChatPane";
 import { ComparePane } from "../best-of-n/ComparePane";
+import { SecondOpinionRow } from "../review/SecondOpinionRow";
+import { TeamPane } from "../teams/TeamPane";
+import { useTeams } from "../teams/Teams";
 import { SURFACES, applies, offered, tabForTool, toolFromTab, type InspectorTool } from "./surfaces";
 import { InspectorHeadSlot } from "./inspector-slot";
 import { useFollowAgent } from "./use-follow-agent";
@@ -574,8 +577,9 @@ export function Inspector() {
 
   // Once per listing, not per render: typing in the editor must not walk the tree.
   const folderNames = useMemo(() => files.map((entry) => entry.name), [files]);
+  const teams = useTeams();
   const launcherState = {
-    projectId, git, desktop: api.isDesktop !== false, platform: api.platform, groupId: session?.groupId, started: Boolean(session && (messages.length > 0 || activeRun)),
+    projectId, git, desktop: api.isDesktop !== false, platform: api.platform, groupId: session?.groupId, team: Boolean(teams.of(session?.id)), started: Boolean(session && (messages.length > 0 || activeRun)),
     folderNames, simulatorAttached: api.isDesktop !== false && simulatorAttachedTo(session?.id),
   };
   const PanelMark = SURFACES.find((surface) => surface.tool === activeTool)?.icon ?? PanelRightIcon;
@@ -1307,6 +1311,7 @@ export function Inspector() {
             {/* Pinned to the pane's foot, so committing never waits for the end of a long diff. */}
             {!readOnlyPeer && git?.isRepo !== false && <div className="review-foot">
               {git?.isRepo && git.files?.length ? <ReviewCheck key={`check:${session?.id ?? ""}`} /> : null}
+              {git?.isRepo ? <SecondOpinionRow key={`opinion:${session?.id ?? ""}`} /> : null}
               {git?.isRepo ? <ReviewCommitForm key={`${projectId}/${session?.id ?? ""}/${session?.workingDirectory ?? project?.workingDirectory ?? ""}`}
                 files={git.files ?? []} folder={session?.workingDirectory ?? project?.workingDirectory ?? ""} onCommit={gitCommit} failure={gitFailure} operation={Boolean(git.operation)}
                 footer={(commitAndPush, busy) => <div className="panel-review-header"><ReviewGitActions lead={commitAndPush} disabled={busy} /></div>} />
@@ -1350,6 +1355,8 @@ export function Inspector() {
         {activeTool === "agents" && <div className="panel-tool-pane"><ThreadAgents /></div>}
 
         {activeTool === "compare" && <div className="panel-tool-pane"><ComparePane /></div>}
+
+        {activeTool === "team" && <div className="panel-tool-pane team-tool"><TeamPane /></div>}
 
       </div>
     </aside>
