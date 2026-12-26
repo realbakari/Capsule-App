@@ -653,7 +653,8 @@ export function Inspector() {
     setPreviewLine(line > 0 ? { path: relative, line } : undefined);
     clearRequestedFile();
     followAgent.pause();
-    void previewFile(relative);
+    // A full path names one file. A relative one may be from a folder the agent worked in.
+    void previewFile(relative, false, { line: line > 0 ? line : undefined, elsewhere: owner === undefined });
     // The request is the trigger; folder ownership is checked inside previewFile.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestedFile, projectId, activeRoot]);
@@ -698,15 +699,31 @@ export function Inspector() {
     void directoryCache.refresh(["", ...expanded]).finally(() => setRefreshingFiles(false));
   }, [directoryCache, expanded, fileSearch, retryFileSearch]);
 
-  const previewFile = useCallback(async (relative: string, again = false) => {
+  const previewFile = useCallback(async (asked: string, again = false, link?: { line?: number; elsewhere: boolean }) => {
     if (!projectId || !activeRoot) return;
     const request = ++fileRequest.current;
     const requestedScope = fileScope.current;
     fileAskedIn.current = requestedScope;
     const current = () => request === fileRequest.current && requestedScope === fileScope.current;
+    let relative = asked;
+    let looked = "";
     try {
-      const doc = await api.previewFile(projectId, relative, activeRoot);
+      const doc = await api.previewFile(projectId, asked, activeRoot).catch(async (missing: unknown) => {
+        if (!link?.elsewhere || !current()) throw missing;
+        const matches = (await api.searchFiles(projectId, asked, activeRoot).catch(() => [])).map((file: FileEntry) => file.path)
+          .filter((path: string) => path === asked || path.endsWith(`/${asked}`));
+        // Listed at that very path, it is there but could not be read.
+        if (!current() || matches.includes(asked)) throw missing;
+        if (matches.length !== 1) {
+          looked = matches.length ? `Several files here end in ${asked}. Choose one in the file search.` : `No other folder here has ${asked} either.`;
+          if (matches.length) setFileSearch(asked);
+          throw missing;
+        }
+        relative = matches[0]!;
+        return api.previewFile(projectId, relative, activeRoot);
+      });
       if (!current()) return;
+      if (link?.line && relative !== asked) setPreviewLine({ path: relative, line: link.line });
       const recovered = fileDrafts.get({ projectId, root: activeRoot, path: relative });
       lastFiles.set(requestedScope, relative);
       setPreviewDoc(doc);
@@ -736,7 +753,7 @@ export function Inspector() {
         kind: "binary",
         truncated: false,
         size: 0,
-        detail: formatUserError(error),
+        detail: looked ? `${formatUserError(error).replace(/\.$/, "")}. ${looked}` : formatUserError(error),
       });
       setEditing(undefined);
       setSaveState("idle");

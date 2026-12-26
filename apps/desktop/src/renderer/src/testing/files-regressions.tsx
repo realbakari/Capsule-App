@@ -158,6 +158,48 @@ async function runLineRevealRegressions(host: HTMLElement, fixture: Record<strin
   await until(() => document.querySelectorAll(".code-line").length === 120);
 }
 
+/** A relative link from an agent that worked in a subfolder opens the one file it can mean, and otherwise says what was looked for. */
+async function runElsewhereRegressions(host: HTMLElement, fixture: Record<string, unknown>, remount: () => ReturnType<typeof createRoot>) {
+  const real = ["web/src/app.ts", "web/src/page.ts", "site/src/page.ts", "web/other-src/app.ts"];
+  const read: string[] = [];
+  host.style.width = "800px";
+  const request = (path: string) => ({ path, projectId: "files-fixture", sessionId: "files-thread" });
+  const contents = Array.from({ length: 60 }, (_, index) => `const value${index + 1} = 1;`).join("\n");
+  window.testWorkspace = { ...fixture, requestedFile: request("src/app.ts:12"),
+    clearRequestedFile: () => { window.testWorkspace.requestedFile = undefined; },
+    api: { ...(fixture.api as object),
+      searchFiles: async (_project: string, query: string) => real.filter((path) => path.includes(query)).map((path) => ({ name: path.split("/").at(-1)!, path, type: "file" })),
+      previewFile: async (_project: string, name: string) => {
+        read.push(name);
+        if (!real.includes(name)) throw new Error("ENOENT: no such file");
+        return { path: name, kind: "text", language: "typescript", contents, revision: "fixture", size: contents.length, truncated: false };
+      },
+    } };
+  const root = remount();
+  root.render(<Inspector />);
+  await until(() => document.querySelector('.code-line[data-line="12"]')?.hasAttribute("data-target"));
+  assert(read.join() === "src/app.ts,web/src/app.ts", `A link from a subfolder read ${read.join()}`);
+  const said = () => document.querySelector(".panel-file-preview-pane")?.textContent ?? "";
+  const search = () => document.querySelector<HTMLInputElement>(".panel-tree-search")!.value;
+
+  const ask = (path: string) => { read.length = 0; window.testWorkspace.requestedFile = request(path); root.render(<Inspector />); };
+  ask("src/page.ts");
+  await until(() => said().includes("ENOENT: no such file. Several files here end in src/page.ts. Choose one in the file search."));
+  assert(read.join() === "src/page.ts", "A link two files could mean opened one of them");
+  assert(search() === "src/page.ts", `The file search was not filled in: ${search()}`);
+  await until(() => row("web/src/page.ts") && row("site/src/page.ts"));
+
+  ask("src/none.ts");
+  await until(() => said().includes("ENOENT: no such file. No other folder here has src/none.ts either."));
+  // A full path, or one that leaves the folder, never opens a different file.
+  for (const path of ["/fixture/main/src/app.ts", "../src/app.ts"]) {
+    ask(path);
+    await until(() => read.length > 0 && said().includes("ENOENT"));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert(read.length === 1 && !real.includes(read[0]!), `${path} opened ${read.join()}`);
+  }
+}
+
 /** A row's menu from the pointer and the keyboard, on the desktop and a paired device, and a row dragged out as a mention. */
 async function runRowMenuRegressions(host: HTMLElement, fixture: Record<string, unknown>, remount: () => ReturnType<typeof createRoot>) {
   const listings: Record<string, FileEntry[]> = { "": [folder("src"), entry("package.json")], src: [{ name: "app.tsx", path: "src/app.tsx", type: "file" }] };
@@ -355,6 +397,7 @@ export async function runFilesRegressions(host: HTMLElement, base: Record<string
     await runTreeRegressions(host, fresh("tree"), () => { root.unmount(); root = createRoot(host); return root; });
     await runRowMenuRegressions(host, fresh("menu"), () => { root.unmount(); root = createRoot(host); return root; });
     await runLineRevealRegressions(host, fixture, () => { root.unmount(); root = createRoot(host); return root; });
+    await runElsewhereRegressions(host, fixture, () => { root.unmount(); root = createRoot(host); return root; });
   } finally {
     root.unmount();
     styles.media = previousMedia;
