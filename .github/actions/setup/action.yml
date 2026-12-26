@@ -1,0 +1,42 @@
+name: Set up Capsule
+description: Install dependencies, reusing Electron and the native modules compiled for it.
+
+# Compiling better-sqlite3 and node-pty for Electron took two of the four
+# minutes of a Windows run. The result only depends on the system and the
+# locked versions, so one run compiles it and the rest load it. ensure-native
+# still loads both modules inside Electron, and compiles them again if it cannot.
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v4
+      with:
+        version: 10.33.0
+
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+        cache: pnpm
+
+    - name: Install packages
+      shell: bash
+      run: pnpm install --frozen-lockfile --ignore-scripts
+
+    - name: Name the system image
+      id: image
+      shell: bash
+      run: echo "name=$ImageOS" >> "$GITHUB_OUTPUT"
+
+    - name: Reuse Electron and its native modules
+      uses: actions/cache@v4
+      with:
+        path: |
+          node_modules/.pnpm/electron@*/node_modules/electron/dist
+          node_modules/.pnpm/electron@*/node_modules/electron/path.txt
+          node_modules/.pnpm/electron@*/node_modules/electron/.capsule-native-abi
+          node_modules/.pnpm/better-sqlite3@*/node_modules/better-sqlite3/build/Release/*.node
+          node_modules/.pnpm/node-pty@*/node_modules/node-pty/build/Release
+        key: native-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.name }}-${{ hashFiles('pnpm-lock.yaml', 'scripts/ensure-native.mjs', 'scripts/ensure-electron.mjs', 'patches/**') }}
+
+    - name: Prepare Electron
+      shell: bash
+      run: node scripts/ensure-electron.mjs && node scripts/ensure-native.mjs
