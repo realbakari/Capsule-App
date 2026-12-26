@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import files from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { discardFile } from "./git.js";
 import { restorePausedWorktree, savePausedWorktree } from "./pause-snapshot.js";
 import { readRemovalState } from "./worktree-removal.js";
@@ -81,6 +82,45 @@ describe("removing a worktree that holds files Git ignores", () => {
     expect(await removeWorktree(root, destination, { trash })).toMatchObject({ ok: false });
     expect(fs.readFileSync(path.join(destination, ".env"), "utf8")).toBe("TOKEN=x\n");
     expect(trashed).toEqual([]);
+  });
+
+  describe("on a full disk", () => {
+    const full = () => Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" });
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    it("moves them to the Trash one by one, since there is no room to gather them", async () => {
+      vi.spyOn(files, "mkdtemp").mockRejectedValue(full());
+      expect(await removeWorktree(root, destination, { trash })).toMatchObject({ ok: true, detail: expect.stringContaining("in the Trash"), localFiles: { count: 2 } });
+      expect(fs.existsSync(destination)).toBe(false);
+      expect(trashed.map((item) => path.basename(item))).toEqual([".env", "data"]);
+      expect(fs.readFileSync(path.join(base, "trash/.env"), "utf8")).toBe("TOKEN=x\n");
+      expect(fs.readFileSync(path.join(base, "trash/data/local.db"), "utf8")).toBe("rows\n");
+    });
+
+    it("does the same when the room runs out part way through gathering", async () => {
+      const mkdir = files.mkdir;
+      let made = 0;
+      vi.spyOn(files, "mkdir").mockImplementation((async (...args: Parameters<typeof mkdir>) => { if (++made === 2) throw full(); return mkdir(...args); }) as typeof mkdir);
+      expect(await removeWorktree(root, destination, { trash })).toMatchObject({ ok: true, localFiles: { count: 2 } });
+      expect(trashed.map((item) => path.basename(item))).toEqual([".env", "data"]);
+      expect(fs.readdirSync(path.dirname(destination))).toEqual([]);
+    });
+
+    it("keeps the worktree when the Trash refuses one, and says what is there already", async () => {
+      vi.spyOn(files, "mkdtemp").mockRejectedValue(full());
+      const result = await removeWorktree(root, destination, { trash: async (item) => { if (item.endsWith("data")) throw new Error("no"); await trash(item); } });
+      expect(result.ok).toBe(false);
+      expect(`${result.detail} ${result.reason ?? ""}`).toContain("data/ could not be moved to the Trash. 1 of its local files is there already.");
+      expect(fs.readFileSync(path.join(destination, "data/local.db"), "utf8")).toBe("rows\n");
+    });
+
+    it("moves nothing out of a worktree Git would refuse to remove", async () => {
+      vi.spyOn(files, "mkdtemp").mockRejectedValue(full());
+      git(root, "worktree", "lock", destination);
+      expect(await removeWorktree(root, destination, { trash })).toMatchObject({ ok: false });
+      expect(trashed).toEqual([]);
+      expect(fs.existsSync(path.join(destination, ".env"))).toBe(true);
+    });
   });
 
   it("names uncommitted files and stops nothing when the folder stays", async () => {
