@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { defineConfig, externalizeDepsPlugin } from "electron-vite";
 import react from "@vitejs/plugin-react";
 import type { Plugin } from "vite";
+import { dependencies } from "./package.json";
 
 const DEV_CSP =
   "default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss: http://127.0.0.1:* http://localhost:*; img-src 'self' data: capsule-backdrop:; object-src 'none'; base-uri 'self';";
@@ -24,21 +25,10 @@ export default defineConfig({
     build: { rollupOptions: { input: { index: resolve(import.meta.dirname, "src/main/index.ts"), cli: resolve(import.meta.dirname, "src/cli/index.ts") } } },
     plugins: [
       externalizeDepsPlugin({
-        exclude: [
-          "@capsule/core",
-          "@capsule/shared",
-          "@capsule/contracts",
-          "@capsule/filesystem",
-          "@capsule/terminal",
-          "@capsule/simulator",
-          "@capsule/remote",
-          "@capsule/harness",
-        ],
-        /* This package's own dependencies are external already, and native
-           modules have to be: bundling them rewrites the dynamic require that
-           loads the .node binary, and the app dies at startup. `ws` comes in
-           through @capsule/remote, so it is named here. */
-        include: ["ws"],
+        /* Workspace packages are TypeScript source, so they are bundled. Every other
+           dependency stays outside, and native modules have to: bundling them rewrites
+           the dynamic require that loads the .node binary, and the app dies at startup. */
+        exclude: Object.keys(dependencies).filter((name) => name.startsWith("@capsule/")),
       }),
     ],
   },
