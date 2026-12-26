@@ -77,6 +77,9 @@ const ASKS = {
   "child-approval": { method: "item/commandExecution/requestApproval", child: "child-thread", command: "ls", before: () => spawnChild() },
   "grandchild-approval": { method: "item/commandExecution/requestApproval", child: "grandchild", command: "ls", before: () => { spawnChild(); spawnChild("child-thread", "grandchild", "Noether"); } },
   "called-child-approval": { method: "item/fileChange/requestApproval", child: "child-thread", before: () => notify("item/completed", { item: { type: "collabAgentToolCall", id: "spawn", tool: "spawnAgent", status: "completed", senderThreadId: threadId, receiverThreadIds: ["child-thread"], prompt: "Look around", agentsStates: {} } }) },
+  // The turn is acknowledged only after the subagent has begun, worked and asked.
+  "early-child-approval": { method: "item/fileChange/requestApproval", child: "child-thread", early: true, before: () => { ASKS["called-child-approval"].before(); childSays("turn/started", { turn: { id: "child-turn", status: "inProgress" } }); } },
+  "early-grandchild-approval": { method: "item/commandExecution/requestApproval", child: "grandchild", command: "ls", early: true, before: () => { ASKS["called-child-approval"].before(); spawnChild("child-thread", "grandchild", "Noether"); } },
   "stranger-approval": { method: "item/commandExecution/requestApproval", child: "stranger", command: "ls" },
 };
 createInterface({ input: process.stdin }).on("line", (line) => {
@@ -136,7 +139,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       steps = 0; counter -= 1; reply(id, { turn: { id: `turn-${counter + 1}`, status: "inProgress" } }); step(); return;
     }
     const acknowledge = () => reply(id, { turn: { id: turnId, status: "inProgress" } });
-    if (scenario !== "early") acknowledge();
+    const late = scenario === "early" || ASKS[scenario]?.early;
+    if (!late) acknowledge();
     notify("turn/started", { turn: { id: turnId, status: "inProgress" } });
     if (scenario === "exit") { process.exit(1); return; }
     if (scenario === "fail") { finish("failed", "Model unavailable for this account"); return; }
@@ -152,10 +156,11 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       return;
     }
     if (ASKS[scenario]) {
-      const { method: asked, child, before, ...rest } = ASKS[scenario];
+      const { method: asked, child, before, early, ...rest } = ASKS[scenario];
       before?.();
       approvalId = 900 + counter;
       send({ id: approvalId, method: asked, params: { threadId: child ?? threadId, turnId: child ? "child-turn" : turnId, itemId: "command", ...rest } });
+      if (early) setTimeout(acknowledge, 30);
       return;
     }
     if (scenario === "compaction") {

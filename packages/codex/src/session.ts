@@ -457,10 +457,19 @@ export class DirectCodexSession implements DirectAgentSession {
     else { this.emitter.emit("done", { stopReason }); turn.resolve({ stopReason }); }
   }
 
+  /**
+   * Whether a message is about a thread not known here. While a turn's first messages are held, one of them may be
+   * what says the thread is a subagent, so the message waits behind them instead of being refused as a stranger's.
+   */
+  private fromUnknown(params: Record<string, unknown>): boolean {
+    const thread = id(params.threadId) ?? id(object(params.thread).parentThreadId);
+    return Boolean(thread) && thread !== this.threadId && !this.children.has(thread!);
+  }
+
   private receive(message: Record<string, unknown>): void {
     const method = text(message.method);
     const params = object(message.params);
-    if (this.turn && !this.turn.id && params.threadId === this.threadId) {
+    if (this.turn && !this.turn.id && (params.threadId === this.threadId || (this.turn.early.length && this.fromUnknown(params)))) {
       this.turn.earlyBytes += Buffer.byteLength(JSON.stringify(message));
       if (this.turn.early.length >= 256 || this.turn.earlyBytes > MAX_FRAME_BYTES) {
         this.finish(new Error("The agent sent too much activity before acknowledging the turn.")); void this.close().catch(() => undefined); return;

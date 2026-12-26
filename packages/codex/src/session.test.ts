@@ -380,6 +380,10 @@ it("puts a subagent's request to the person by name, and never answers it by its
   expect((await asked("child-approval", (request) => request.cancel())).heard).toEqual({ decision: "decline" });
   expect((await asked("grandchild-approval")).request?.title).toContain("subagent Noether");
   expect((await asked("called-child-approval")).request?.title).toBe("Allow proposed file changes for a subagent?");
+  // Asked before Codex acknowledged the turn, while what says whose request it is was still held.
+  const early = await asked("early-child-approval");
+  expect([early.request?.title, early.heard, early.notices]).toEqual(["Allow proposed file changes for a subagent?", { decision: "accept" }, []]);
+  expect((await asked("early-grandchild-approval")).request?.title).toContain("subagent Noether");
   const stranger = await asked("stranger-approval");
   expect([stranger.request, stranger.heard, stranger.notices]).toEqual([undefined, { decision: "decline" }, ["Something outside this conversation asked Codex for approval, so it was declined."]]);
 });
