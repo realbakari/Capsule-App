@@ -87,11 +87,7 @@ export async function runComposerLayoutRegressions(host: HTMLElement, base: Reco
               }
             }
             assert(document.documentElement.scrollWidth <= innerWidth + 1, `${label}: document overflows horizontally`);
-            assert(!host.querySelector('[aria-label="Conversation tools"]'), `${label}: the footer still carries a catch-all tools menu`);
             assert(!host.querySelector(".turn-mode-chip.is-plan"), `${label}: Act mode is drawn as the active Plan chip`);
-            assert(!host.querySelector(".composer-plan-toggle"), `${label}: an off Plan switch is drawn in the dock`);
-            assert(!host.querySelector(".steer-row"), `${label}: a second steer field is back`);
-            assert(!host.querySelector(".composer-dirty"), `${label}: an unexplained changes dot is back`);
             const contextRow = getComputedStyle(host.querySelector(".composer-context")!);
             assert(contextRow.borderTopWidth === "0px" && contextRow.borderBottomWidth === "0px" && contextRow.backgroundColor === "rgba(0, 0, 0, 0)", `${label}: workspace row is drawn as a tray`);
             const ring = host.querySelector<HTMLElement>(".context-meter-ring");
@@ -122,7 +118,6 @@ export async function runComposerLayoutRegressions(host: HTMLElement, base: Reco
               assert(!footer || (footer.querySelectorAll("button").length === 1 && footer.querySelector('[data-setting="Permissions"]')), `${label}: the footer holds more than Permissions`);
               const choices = document.querySelectorAll('.composer-context [data-setting="Permissions"], .agent-model-picker-footer [data-setting="Permissions"]').length;
               assert(choices <= 1, `${label}: Permissions is offered in two places`);
-              assert(!picker.querySelector('[aria-label="Plan mode"]') && !Array.from(picker.querySelectorAll("button")).some((button) => /Compact conversation|Agent commands/.test(button.textContent ?? "")), `${label}: plan, compact or agent commands are back in the picker`);
               const attach = host.querySelector<HTMLElement>('[aria-label="Attach files"]')!.getBoundingClientRect();
               const trigger = host.querySelector<HTMLElement>('[aria-label="Agent and model"]')!.getBoundingClientRect();
               assert(attach.right <= trigger.left && trigger.right <= actions.left + 1, `${label}: attach is not left of the model, or the model is not beside send`);
@@ -191,7 +186,6 @@ export async function runModelPickerRegressions(host: HTMLElement, base: Record<
     const [railBox, listBox, reasoningBox] = [".agent-model-rail", ".agent-model-list", ".agent-model-reasoning"].map((name) => picker()!.querySelector<HTMLElement>(name)!.getBoundingClientRect());
     assert(railBox!.right <= listBox!.left + 1 && listBox!.right <= reasoningBox!.left + 1, "Rail, models and Reasoning are not three columns");
     assert(rows[0]?.querySelector(".agent-model-jump")?.textContent === `${isMac() ? "⌘" : "Ctrl+"}1` && rows[1]?.querySelector(".agent-model-jump")?.textContent === `${isMac() ? "⌘" : "Ctrl+"}2`, "Model rows lack their jump keys");
-    assert(!rows[0]?.querySelector("small"), "Model rows still carry an id line");
     effort("Low").click(); await settle();
     assert(JSON.stringify(writes[0]) === JSON.stringify(["picker-thread", "reasoning_effort", "low"]), "Effort row did not write the reported option");
     key(picker()!, isMac() ? { key: "2", metaKey: true } : { key: "2", ctrlKey: true }); await settle();

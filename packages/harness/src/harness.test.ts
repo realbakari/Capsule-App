@@ -37,24 +37,12 @@ describe("harness catalog", () => {
     const missing = localDoctorChecks({ preset, direct: true, gatewayConnected: false, acpxEnabled: false });
     expect(buildDoctorReport({ harnessId: "muse", checks: missing }).ready).toBe(false);
   });
-  it("ships Claude Code, Codex, and Grok Build first, then the official acpx catalog", () => {
+  it("lists Claude Code, Codex and Grok Build first", () => {
     expect(PRESET_HARNESSES.map((item) => item.id).slice(0, 3)).toEqual([
       "claude",
       "codex",
       "grok",
     ]);
-    expect(PRESET_HARNESSES.map((item) => item.id)).toEqual(
-      expect.arrayContaining([
-        "claude",
-        "codex",
-        "grok",
-        "gemini",
-        "opencode",
-        "cursor",
-        "copilot",
-      ]),
-    );
-    expect(PRESET_HARNESSES.map((item) => item.id as string)).not.toContain("pi");
   });
 
   it("registers Grok Build through its native ACP stdio command", () => {

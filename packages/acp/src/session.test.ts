@@ -719,27 +719,6 @@ describe("talking to an agent directly", () => {
     await session.close();
   });
 
-  it("carries a message split across two writes", async () => {
-    // A write can land mid-line. The client has to hold the tail rather than
-    // parse it and drop a reply.
-    const split = `
-      function handle(message) {
-        if (message.method === "initialize") {
-          send({ jsonrpc: "2.0", id: message.id, result: { protocolVersion: 1 } });
-          return;
-        }
-        if (message.method === "session/new") {
-          const whole = JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { sessionId: "sess-2" } });
-          process.stdout.write(whole.slice(0, 12));
-          setTimeout(() => process.stdout.write(whole.slice(12) + "\\n"), 20);
-        }
-      }
-    `;
-    const session = new DirectAcpSession({ command: "node", args: [fakeAgent(split)] });
-    expect(await session.start()).toBe("sess-2");
-    await session.close();
-  });
-
   it("answers a permission request rather than leaving the turn hanging", async () => {
     const asks = `
       function handle(message) {

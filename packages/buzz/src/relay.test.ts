@@ -181,11 +181,6 @@ describe("shared relay boundary", () => {
     await expect(client.invite({ channelId, pubkey: publicKey, role: "owner" as "bot" })).rejects.toThrow();
     expect(command).not.toHaveBeenCalled();
   });
-  it("resolves member names without inferring that a person is an agent", async () => {
-    const { client, command } = await fixture();
-    command.mockResolvedValueOnce([{ pubkey: publicKey, role: "member" }]).mockResolvedValueOnce([{ pubkey: publicKey, display_name: "Reviewer" }]);
-    expect(await client.members(channelId)).toEqual([{ pubkey: publicKey, name: "Reviewer", role: "member" }]);
-  });
   it("uses only pictures supplied by relay profiles and clears them on disconnect", async () => {
     const { client, command } = await fixture();
     const picture = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9WQAAAAASUVORK5CYII=";

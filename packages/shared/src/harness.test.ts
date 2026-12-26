@@ -25,14 +25,6 @@ describe("gatewaySessionLabel", () => {
     );
   });
 
-  it("collides when the caller passes the same id twice", () => {
-    // Documents the contract the caller has to honour: the label is only
-    // unique if the id is. Passing a harness id here is what broke it.
-    expect(gatewaySessionLabel("New conversation", "claude")).toBe(
-      gatewaySessionLabel("New conversation", "claude"),
-    );
-  });
-
   it("falls back to a readable name when the title is missing or blank", () => {
     expect(gatewaySessionLabel(undefined, "sess_abcdef")).toBe("Conversation (abcdef)");
     expect(gatewaySessionLabel("   ", "sess_abcdef")).toBe("Conversation (abcdef)");

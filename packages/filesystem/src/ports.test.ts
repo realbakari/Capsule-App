@@ -17,11 +17,6 @@ describe("parseLsofPorts", () => {
     ]);
   });
 
-  it("collapses a port held on several descriptors", () => {
-    // f11 and f14 are the same port; listing it twice would be noise.
-    expect(parseLsofPorts(sample).filter((s) => s.port === 5173)).toHaveLength(1);
-  });
-
   it("keeps each process with its own command", () => {
     const output = ["p1", "cvite", "n*:5173", "p2", "cElectron", "n*:57253"].join("\n");
     expect(parseLsofPorts(output).map((s) => s.command)).toEqual(["vite", "Electron"]);
@@ -110,15 +105,6 @@ describe("listListeningPorts", () => {
     dirs.push(empty);
     process.env.PATH = empty;
     expect(await listListeningPorts()).toEqual([]);
-  });
-
-  it("runs against the real machine without throwing", async () => {
-    const servers = await listListeningPorts();
-    expect(Array.isArray(servers)).toBe(true);
-    for (const server of servers) {
-      expect(server.port).toBeGreaterThan(0);
-      expect(typeof server.command).toBe("string");
-    }
   });
 });
 

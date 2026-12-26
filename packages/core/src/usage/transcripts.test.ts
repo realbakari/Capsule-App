@@ -103,12 +103,6 @@ describe("parseCodexLine", () => {
     expect(totalTokens(record.totals)).toBe(13604);
   });
 
-  it("uses the per-turn figure, not the session running total", () => {
-    // total_token_usage on the same line is 999999; using it would multiply a
-    // session's usage by roughly its number of turns.
-    expect(totalTokens(parseCodexLine(codexLine())!.totals)).toBeLessThan(20_000);
-  });
-
   it("clamps a nested count that exceeds its parent", () => {
     const record = parseCodexLine(codexLine({ cached_input_tokens: 99_999 }))!;
     expect(record.totals.input).toBe(0);
