@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { encodeThemeShareString, MAX_BACKDROP_IMAGE_BYTES } from "@capsule/shared";
+import { defaultBindings, encodeThemeShareString, formatChordSequence, MAX_BACKDROP_IMAGE_BYTES, parseKeybindingsFile, resolveKeymap } from "@capsule/shared";
 import { editKeybindingsText } from "./keybindings.js";
 import { ConfigService } from "./service.js";
 import { createTrustStore } from "./trust.js";
@@ -173,13 +173,38 @@ describe("keybindings.json", () => {
 
     const composer = editKeybindingsText(dropped, { op: "bind", action: "command:review", context: "composer", sequence: "alt+r" });
     expect(JSON.parse(composer.replace(/\/\/.*$/gm, ""))).toEqual([
-      { context: "global", bindings: { "cmd+shift+l": "toggle-sidebar", "cmd+p": null } },
+      { context: "global", bindings: { "cmd+shift+l": "toggle-sidebar", "cmd+p": null, "cmd+j": null } },
       { context: "composer", bindings: { "alt+r": "command:review" } },
     ]);
 
     const reset = editKeybindingsText(composer, { op: "reset", action: "search-files", context: "global" });
     expect(reset).not.toContain('"cmd+p": null');
     expect(reset).toContain("// My keys.");
+  });
+
+  it("leaves a customised shortcut with no keys after one unbind, and Reset still brings the default back", () => {
+    const keysOf = (text: string, action: string) => resolveKeymap(defaultBindings(), parseKeybindingsFile(JSON.parse(text || "[]")).entries)
+      .filter((binding) => binding.action === action).map((binding) => `${binding.context} ${formatChordSequence(binding.sequence)}`);
+    const moved = editKeybindingsText("", { op: "bind", action: "toggle-terminal", context: "global", sequence: "cmd+alt+9" });
+    const none = editKeybindingsText(moved, { op: "unbind", context: "global", sequence: "cmd+alt+9" });
+    expect(keysOf(none, "toggle-terminal")).toEqual([]);
+    expect(keysOf(editKeybindingsText(none, { op: "reset", action: "toggle-terminal", context: "global" }), "toggle-terminal")).toEqual(["global cmd+j"]);
+
+    // Keys taken from another command: neither the keys nor the old default return.
+    const taken = editKeybindingsText("", { op: "bind", action: "toggle-terminal", context: "global", sequence: "cmd+p" });
+    const dropped = editKeybindingsText(taken, { op: "unbind", context: "global", sequence: "cmd+p" });
+    expect(keysOf(dropped, "toggle-terminal")).toEqual([]);
+    expect(keysOf(dropped, "search-files")).toEqual([]);
+
+    // Moved to another place: its default elsewhere stays off too.
+    const elsewhere = editKeybindingsText("", { op: "bind", action: "toggle-terminal", context: "composer", sequence: "alt+t" });
+    expect(keysOf(editKeybindingsText(elsewhere, { op: "unbind", context: "composer", sequence: "alt+t" }), "toggle-terminal")).toEqual([]);
+
+    // One of two keys: the other one stays.
+    const two = JSON.stringify([{ context: "global", bindings: { "cmd+alt+8": "toggle-terminal", "cmd+alt+9": "toggle-terminal" } }]);
+    const one = editKeybindingsText(two, { op: "unbind", context: "global", sequence: "cmd+alt+8" });
+    expect(keysOf(one, "toggle-terminal")).toEqual(["global cmd+alt+9"]);
+    expect(keysOf(editKeybindingsText(one, { op: "unbind", context: "global", sequence: "cmd+alt+9" }), "toggle-terminal")).toEqual([]);
   });
 
   it("starts an empty file and refuses one that is not a list", () => {

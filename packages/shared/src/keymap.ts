@@ -108,14 +108,20 @@ export function chordMatchesEvent(chord: KeyChord, event: ChordEvent, mac: boole
   return Boolean(chord.meta || chord.ctrl) === event.ctrlKey && !event.metaKey;
 }
 
+/** Letters of a script other than Latin. One key can type two, as Arabic's لا does. A sign such as µ, which Latin layouts type too, belongs to no script. */
+const otherScript = (key: string) => /^[\p{L}\p{M}]+$/u.test(key) && !/[\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u.test(key);
+
 /**
  * The key a chord names. Option changes the character on macOS (⌥O types
  * "ø"), so there the physical letter or digit is the key. Elsewhere Control
  * with Alt is AltGr, which types characters (ó, @, €) that must stay typing,
  * so the character is the key.
+ *
+ * A layout of another script, such as Cyrillic or Hebrew, types no Latin
+ * letter to compare, so its letters go by the place they hold on the keyboard.
  */
 export function chordKey(event: Pick<ChordEvent, "key" | "code" | "altKey">, mac: boolean): string {
-  const physical = mac && event.altKey ? /^(?:Key([A-Z])|Digit([0-9]))$/.exec(event.code ?? "") : null;
+  const physical = (mac && event.altKey) || otherScript(event.key) ? /^(?:Key([A-Z])|Digit([0-9]))$/.exec(event.code ?? "") : null;
   return (physical?.[1] ?? physical?.[2] ?? event.key).toLowerCase();
 }
 

@@ -86,6 +86,28 @@ describe("chordMatchesEvent", () => {
   });
 });
 
+describe("keyboard layouts", () => {
+  it("reads a letter of another script by its place on the keyboard, on every platform", () => {
+    const typed: Array<[string, string, string]> = [["и", "KeyB", "b"], ["И", "KeyB", "b"], ["β", "KeyB", "b"], ["נ", "KeyB", "b"], ["لا", "KeyB", "b"], ["ิ", "KeyB", "b"], ["ㅠ", "KeyB", "b"], ["щ", "KeyO", "o"]];
+    for (const [key, code, letter] of typed) {
+      expect(chordMatchesEvent(seq(`cmd+${letter}`)[0]!, { ...press(key, { cmd: true }), code }, true), key).toBe(true);
+      expect(chordMatchesEvent(seq(`cmd+${letter}`)[0]!, { ...press(key, { ctrl: true }), code }, false), key).toBe(true);
+    }
+    expect(chordMatchesEvent(seq("cmd+alt+o")[0]!, { ...press("щ", { ctrl: true, alt: true }), code: "KeyO" }, false)).toBe(true);
+  });
+
+  it("keeps the letter a Latin layout types, wherever it sits", () => {
+    // AZERTY has A on the Q key; Dvorak has X on the B key.
+    expect(chordMatchesEvent(seq("cmd+a")[0]!, { ...press("a", { cmd: true }), code: "KeyQ" }, true)).toBe(true);
+    expect(chordMatchesEvent(seq("cmd+q")[0]!, { ...press("a", { cmd: true }), code: "KeyQ" }, true)).toBe(false);
+    expect(chordMatchesEvent(seq("cmd+b")[0]!, { ...press("x", { ctrl: true }), code: "KeyB" }, false)).toBe(false);
+    // Typed with AltGr on a Latin layout: neither is a letter of another script.
+    expect(chordMatchesEvent(seq("cmd+alt+m")[0]!, { ...press("µ", { ctrl: true, alt: true }), code: "KeyM" }, false)).toBe(false);
+    expect(chordMatchesEvent(seq("cmd+alt+l")[0]!, { ...press("ł", { ctrl: true, alt: true }), code: "KeyL" }, false)).toBe(false);
+    expect(chordMatchesEvent(seq("cmd+enter")[0]!, { ...press("Enter", { cmd: true }), code: "Enter" }, true)).toBe(true);
+  });
+});
+
 describe("parseKeybindingsFile", () => {
   it("reads blocks, unbinds and namespaced actions", () => {
     const { entries, problems } = parseKeybindingsFile([

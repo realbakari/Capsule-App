@@ -47,6 +47,9 @@ export async function runTerminalKeyRegressions(host: HTMLElement) {
     assert(await hold("Shell") === "false", "Holding Control in a shell numbered the sidebar");
     assert(await hold("Elsewhere") === "true", "Holding Control elsewhere no longer numbers the sidebar");
 
+    const held = { ...ctrl, repeat: true };
+    assert(press("Elsewhere", "b", held) === "", "holding Ctrl+B went on opening and closing the sidebar");
+    assert(press("Elsewhere", "Tab", held) === "next-conversation", "holding Ctrl+Tab stopped after one conversation");
     root.render(null); await settle();
     Object.defineProperty(navigator, "platform", { value: "MacIntel", configurable: true });
     root.render(<Fixture />); await settle();
