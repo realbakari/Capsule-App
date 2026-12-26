@@ -4,10 +4,9 @@ import UniformTypeIdentifiers
 
 /*
  * The message box, floating over the transcript. With a control pairing it
- * sends; while a turn runs, a strip above the field says what the agent is
- * doing and for how long, with Stop beside it — the computer runs one turn
- * per thread, so the send button adds to that turn or queues behind it, as
- * the computer's setting says. The box stays editable while the
+ * sends; while a turn runs, Stop stands beside Send — the computer runs one
+ * turn per thread, so the send button adds to that turn or queues behind it,
+ * as the computer's setting says. The box stays editable while the
  * connection comes back; only Send waits for it, and nothing typed is sent
  * on its own once it returns. Without control it says so plainly instead of
  * offering a box that would fail. Drafts are kept per thread.
@@ -133,7 +132,11 @@ struct ComposerView: View {
                         if !attachments.isEmpty {
                             PendingStrip(items: $model.attachments) { item in Task { await retry(item) } }
                         }
-                        if planning || skill != nil { selectedOptions }
+                        if planning || skill != nil {
+                            SelectedOptions(planning: planning, skill: skill, inset: 12, planLocked: changingPlan) {
+                                Task { await togglePlan() }
+                            } removeSkill: { skill = nil }
+                        }
                     }
                     field
                 }
@@ -304,32 +307,6 @@ struct ComposerView: View {
         .padding(.horizontal, 12)
     }
 
-    private var selectedOptions: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                if planning {
-                    Button { Task { await togglePlan() } } label: {
-                        Chip(symbol: "list.bullet.clipboard", text: Text("Plan"))
-                    }
-                    .disabled(changingPlan)
-                    .accessibilityValue(Text("On"))
-                    .accessibilityHint(Text("Turns off plan mode."))
-                }
-                if let skill {
-                    Button { self.skill = nil } label: {
-                        Chip(symbol: "wand.and.stars", text: Text(skill.name), skill: skill)
-                    }
-                    .accessibilityLabel(Text("Skill: \(skill.name)"))
-                    .accessibilityHint(Text("Removes the skill."))
-                }
-            }
-            .buttonStyle(ComposerButtonStyle())
-            .padding(.horizontal, 12)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .scrollIndicators(.hidden)
-    }
-
     @ViewBuilder private var dictationControls: some View {
         if let live = model.liveRun { stopButton(live) }
         DictationControls(dictation: dictation, discard: { text = dictationBase }, done: { focused = true })
@@ -491,7 +468,7 @@ struct ComposerView: View {
 
     private func upload(_ data: Data, name: String, mimeType: String, preview: UIImage?) async {
         guard room > 0 else { error = String(localized: "A message can carry \(Self.maxFiles) files."); return }
-        guard data.count <= 3 * 1024 * 1024 else { error = String(localized: "That file is over 3 MB."); return }
+        guard data.count <= SharedInbox.maxFileSize else { error = String(localized: "That file is over 3 MB."); return }
         let pending = PendingAttachment(name: name, mimeType: mimeType, data: data, preview: preview)
         attachments.append(pending)
         await upload(pending)
@@ -499,7 +476,7 @@ struct ComposerView: View {
 
     private func upload(_ pending: PendingAttachment) async {
         // Its chip shows a failure, with a retry.
-        guard pending.data.count <= 3 * 1024 * 1024 else { return }
+        guard pending.data.count <= SharedInbox.maxFileSize else { return }
         _ = try? await store(pending)
     }
 
@@ -507,7 +484,6 @@ struct ComposerView: View {
         if let index = attachments.firstIndex(where: { $0.id == id }) { change(&attachments[index]) }
     }
 
-    @discardableResult
     private func store(_ pending: PendingAttachment) async throws -> MessageAttachment {
         updateAttachment(pending.id) { $0.error = nil }
         do {
@@ -529,7 +505,7 @@ struct ComposerView: View {
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(Color.attention)
                     Spacer()
-                    stripButton(title: "Force stop", symbol: "xmark.octagon.fill", busy: stopping) { confirmForceStop = true }
+                    forceStopButton
                         .accessibilityHint(Text("Ends the agent running this turn on your computer."))
                 }
                 .padding(.leading, 16)
@@ -572,11 +548,11 @@ struct ComposerView: View {
         .accessibilityLabel(Text("Stop the running turn"))
     }
 
-    private func stripButton(title: LocalizedStringKey, symbol: String, busy: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private var forceStopButton: some View {
+        Button { confirmForceStop = true } label: {
             HStack(spacing: 5) {
-                if busy { ProgressView().controlSize(.mini) } else { Image(systemName: symbol).font(.caption2).imageScale(.small) }
-                Text(title)
+                if stopping { ProgressView().controlSize(.mini) } else { Image(systemName: "xmark.octagon.fill").font(.caption2).imageScale(.small) }
+                Text("Force stop")
             }
             .font(.subheadline.weight(.semibold))
             .padding(.horizontal, 12)
@@ -588,7 +564,7 @@ struct ComposerView: View {
         .buttonStyle(ComposerButtonStyle())
         .hoverEffect(.highlight)
         .foregroundStyle(Color.textPrimary)
-        .disabled(busy || !workspace.canControl)
+        .disabled(stopping || !workspace.canControl)
     }
 
     /// Stop was sent this long ago and the turn is still running.
@@ -742,6 +718,12 @@ extension View {
     func glassSurface(cornerRadius: CGFloat) -> some View {
         glassEffect(.regular.interactive(), in: .rect(cornerRadius: cornerRadius, style: .continuous))
     }
+
+    /// A resting card: flat, with a hairline edge.
+    func cardSurface() -> some View {
+        background(Color.card, in: .rect(cornerRadius: 26, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(Color.hairline, lineWidth: 0.5))
+    }
 }
 
 /// Messages waiting behind the running turn, in the order they'll be sent.
@@ -873,6 +855,68 @@ struct Chip: View {
     }
 }
 
+/// Plan mode and the chosen skill, each a tap from off. Shared by a reply and a new conversation.
+struct SelectedOptions: View {
+    let planning: Bool
+    let skill: SkillInfo?
+    let inset: CGFloat
+    var planLocked = false
+    let endPlan: () -> Void
+    let removeSkill: () -> Void
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                if planning {
+                    Button(action: endPlan) { Chip(symbol: "list.bullet.clipboard", text: Text("Plan")) }
+                        .disabled(planLocked)
+                        .accessibilityValue(Text("On"))
+                        .accessibilityHint(Text("Turns off plan mode."))
+                }
+                if let skill {
+                    Button(action: removeSkill) { Chip(symbol: "wand.and.stars", text: Text(skill.name), skill: skill) }
+                        .accessibilityLabel(Text("Skill: \(skill.name)"))
+                        .accessibilityHint(Text("Removes the skill."))
+                }
+            }
+            .buttonStyle(ComposerButtonStyle())
+            .padding(.horizontal, inset)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollIndicators(.hidden)
+    }
+}
+
+/// One suggestion: an icon, a name, and a quiet line under it.
+private struct SuggestionRow<Icon: View>: View {
+    let title: Text
+    let detail: String?
+    /// A path keeps both its ends.
+    var isPath = false
+    let pick: () -> Void
+    @ViewBuilder let icon: Icon
+
+    var body: some View {
+        Button(action: pick) {
+            HStack(spacing: 10) {
+                icon
+                VStack(alignment: .leading, spacing: 1) {
+                    title.foregroundStyle(Color.textPrimary).lineLimit(isPath ? 1 : nil)
+                    if let detail {
+                        Text(verbatim: detail).font(.caption).foregroundStyle(Color.textMuted).lineLimit(1).truncationMode(isPath ? .middle : .tail)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .frame(minHeight: 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(RowButtonStyle())
+    }
+}
+
 /// Skills matching what follows "/" in the message box.
 private struct SkillSuggestions: View {
     let skills: [SkillInfo]
@@ -890,43 +934,16 @@ private struct SkillSuggestions: View {
     private var rows: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(commands) { command in
-                Button { pickCommand(command) } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: "chevron.left.forwardslash.chevron.right").font(.caption).foregroundStyle(Color.textMuted).frame(width: 18)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(verbatim: "/\(command.name)").font(.subheadline.weight(.medium).monospaced()).foregroundStyle(Color.textPrimary)
-                            if !command.description.isEmpty {
-                                Text(command.description).font(.caption).foregroundStyle(Color.textMuted).lineLimit(1)
-                            }
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 6)
-                    .frame(minHeight: 44)
-                    .contentShape(.rect)
+                SuggestionRow(title: Text(verbatim: "/\(command.name)").font(.subheadline.weight(.medium).monospaced()),
+                              detail: command.description.isEmpty ? nil : command.description) { pickCommand(command) } icon: {
+                    Image(systemName: "chevron.left.forwardslash.chevron.right").font(.caption).foregroundStyle(Color.textMuted).frame(width: 18)
                 }
-                .buttonStyle(RowButtonStyle())
                 .accessibilityHint(Text("Agent command. Adds it to the message box."))
             }
             ForEach(skills) { skill in
-                Button { pick(skill) } label: {
-                    HStack(spacing: 10) {
-                        SkillBadge(skill: skill, size: 24)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(skill.name).font(.subheadline.weight(.medium)).foregroundStyle(Color.textPrimary)
-                            if let detail = skill.description {
-                                Text(detail).font(.caption).foregroundStyle(Color.textMuted).lineLimit(1)
-                            }
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 6)
-                    .frame(minHeight: 44)
-                    .contentShape(.rect)
+                SuggestionRow(title: Text(skill.name).font(.subheadline.weight(.medium)), detail: skill.description) { pick(skill) } icon: {
+                    SkillBadge(skill: skill, size: 24)
                 }
-                .buttonStyle(RowButtonStyle())
             }
         }
         .padding(.top, 6)
@@ -943,23 +960,10 @@ private struct FileSuggestions: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(files) { file in
-                        Button { pick(file) } label: {
-                            HStack(spacing: 10) {
-                                Image(systemName: FileKind.of(file.name).symbol).font(.subheadline).foregroundStyle(Color.textMuted).frame(width: 24)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(verbatim: file.name).font(.subheadline.weight(.medium)).foregroundStyle(Color.textPrimary).lineLimit(1)
-                                    if file.path != file.name {
-                                        Text(verbatim: file.path).font(.caption).foregroundStyle(Color.textMuted).lineLimit(1).truncationMode(.middle)
-                                    }
-                                }
-                                Spacer(minLength: 0)
-                            }
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 6)
-                            .frame(minHeight: 44)
-                            .contentShape(.rect)
+                        SuggestionRow(title: Text(verbatim: file.name).font(.subheadline.weight(.medium)),
+                                      detail: file.path == file.name ? nil : file.path, isPath: true) { pick(file) } icon: {
+                            Image(systemName: FileKind.of(file.name).symbol).font(.subheadline).foregroundStyle(Color.textMuted).frame(width: 24)
                         }
-                        .buttonStyle(RowButtonStyle())
                         .accessibilityLabel(Text(verbatim: file.path))
                         .accessibilityHint(Text("Adds the file's path to the message."))
                     }
@@ -1051,7 +1055,7 @@ struct PendingAttachment: Identifiable, Equatable {
         }
         data = jpeg
         preview = scaled.scaledDown(toLongSide: 240)
-        error = jpeg.count > 3 * 1024 * 1024 ? String(localized: "That file is over 3 MB.") : nil
+        error = jpeg.count > SharedInbox.maxFileSize ? String(localized: "That file is over 3 MB.") : nil
     }
 }
 
@@ -1183,7 +1187,6 @@ extension UIImage {
     }
 }
 
-/// Five bars that follow the microphone level while dictating.
 /// The meter, and what to do with what was heard. Shared by a reply and a new conversation.
 struct DictationControls: View {
     let dictation: Dictation
@@ -1191,7 +1194,7 @@ struct DictationControls: View {
     let done: () -> Void
 
     var body: some View {
-        // Fetching the speech model can take a while the first time; four still bars don't say so.
+        // Fetching the speech model can take a while the first time; five still bars don't say so.
         if dictation.state == .preparing, dictation.isDownloading {
             Text("Preparing dictation…").font(.footnote).foregroundStyle(Color.textMuted).lineLimit(1).padding(.trailing, 8)
         }
@@ -1216,6 +1219,7 @@ struct DictationControls: View {
     }
 }
 
+/// Five bars that follow the microphone level while dictating.
 private struct DictationMeter: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let level: Float

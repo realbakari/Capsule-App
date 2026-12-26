@@ -892,7 +892,7 @@ struct ThreadRow: View {
 /// "Run `npm test` in weather-app", with the command itself set apart.
 struct RequestSentence: View {
     let summary: RequestSummary
-    var font: Font = .headline
+    let font: Font
 
     var body: some View {
         sentence

@@ -34,29 +34,6 @@ extension Color {
     nonisolated static let brandText = Color("BrandText")
 }
 
-extension ThreadStatus {
-    var label: LocalizedStringResource? {
-        switch self {
-        case .idle: nil
-        case .working: "Working"
-        case .needsApproval: "Needs you"
-        case .failed: "Failed"
-        case .stopped: "Stopped"
-        case .unread: "New"
-        }
-    }
-
-    var tint: Color {
-        switch self {
-        case .idle, .stopped: .textTertiary
-        case .working: .textSecondary
-        case .needsApproval: .attention
-        case .failed: .failure
-        case .unread: .unreadDot
-        }
-    }
-}
-
 // MARK: Icons
 
 /*
@@ -150,9 +127,8 @@ enum ProjectIconCache {
 }
 
 /// Text with a light sweeping across it while something is in progress.
-/// The overlay is always present and only its opacity follows `active`, so
-/// a step finishing keeps the same view (and its text selection) instead of
-/// being swapped for a different one.
+/// Only the overlay comes and goes with `active`, so a step finishing keeps
+/// the same view (and its text selection).
 struct Shimmer: ViewModifier {
     let active: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -208,7 +184,7 @@ extension String {
         return String(format: "%04d-%02d-%02d", y, m, d)
     }
 
-    /// "14:02" today, "Mon 14:02" this week, otherwise the date and time.
+    /// "14:02" today, otherwise the date and time.
     var messageTime: String {
         guard let date = Timestamp.date(self) else { return "" }
         if Calendar.current.isDateInToday(date) { return date.formatted(date: .omitted, time: .shortened) }
@@ -327,7 +303,7 @@ struct CappedHeight: Layout {
     }
 }
 
-/// Applies Settings → Display → Theme to a window.
+/// Applies Settings → Appearance → Theme to a window.
 struct ThemeOverride: ViewModifier {
     @AppStorage("display.theme") private var theme = AppTheme.system.rawValue
     func body(content: Content) -> some View {

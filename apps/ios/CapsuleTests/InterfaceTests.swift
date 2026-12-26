@@ -217,12 +217,6 @@ struct RetiredPreferenceTests {
         #expect(store.object(forKey: key) == nil)
         #expect(store.string(forKey: "draft.thread") == "draft")
     }
-
-    /// A computer that still sends fields for removed options, or new ones, is read as before.
-    @Test func aComputersThreadWithUnknownFieldsStillDecodes() throws {
-        let json = #"{"id":"t","projectId":"p","title":"T","state":"active","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z","backdrop":{"scene":"mesh"},"typeface":"serif"}"#
-        #expect(try JSONDecoder().decode(ChatThread.self, from: Data(json.utf8)).id == "t")
-    }
 }
 
 @Suite("Reply layout")

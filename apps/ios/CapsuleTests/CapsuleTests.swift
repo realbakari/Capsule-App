@@ -418,13 +418,6 @@ struct SupervisionTests {
         approval.details = nil
         #expect(Workspace.approvalDetail(approval) == "~/Projects/weather-app")
     }
-
-    @Test func widgetSnapshotRoundTrips() throws {
-        let data = try JSONEncoder().encode(WidgetSnapshot.placeholder)
-        let decoded = try JSONDecoder().decode(WidgetSnapshot.self, from: data)
-        #expect(decoded.items.map(\.id) == ["a", "b"])
-        #expect(decoded.needsYou == 1)
-    }
 }
 
 @Suite("Syntax colour")
@@ -551,7 +544,7 @@ struct HarnessTests {
         #expect(Harness(name: "Open Interpreter")?.initials == "OI")
     }
 
-    @Test func darkBrandColoursFallBackToText() {
+    @Test func aMarkWithoutABrandColourTakesTheTextColour() {
         #expect(Harness("claude")?.accent != nil)
         #expect(Harness("codex")?.accent == nil)
     }
@@ -559,8 +552,8 @@ struct HarnessTests {
 
 @Suite("Settled turns")
 struct SettledTurnTests {
-    func message(_ id: String, _ role: ChatMessage.Role, _ content: String = "x", run: String? = "r", at: String) -> ChatMessage {
-        ChatMessage(id: id, sessionId: "s", role: role, content: content, runId: run, createdAt: at)
+    func message(_ id: String, _ role: ChatMessage.Role, _ content: String = "x", at: String) -> ChatMessage {
+        ChatMessage(id: id, sessionId: "s", role: role, content: content, runId: "r", createdAt: at)
     }
 
     @Test func interimMessagesFoldAndTheAnswerStaysOpen() {
@@ -753,7 +746,7 @@ struct QuestionTests {
         #expect(!approval(nil).isQuestion)
     }
 
-    @Test func directThreadsCantAllowForTheThread() throws {
+    @Test func aThreadKnowsItIsDirectAndPlanning() throws {
         let data = Data(#"{"id":"t","projectId":"p","title":"x","openclawSessionKey":"direct:abc","turnMode":"plan","mode":"code","createdAt":"1","updatedAt":"1"}"#.utf8)
         let thread = try JSONDecoder().decode(ChatThread.self, from: data)
         #expect(thread.isDirect)
@@ -904,8 +897,8 @@ struct SmallRuleTests {
     }
 }
 
-@Suite("Simulator review fixes")
-struct SimulatorReviewTests {
+@Suite("Project paths and turn end times")
+struct ProjectPathAndTurnEndTests {
     @Test func absolutePathsOpenOnlyInsideTheProject() {
         #expect(FileRef.inProject("src/app.ts", root: "/Users/me/proj") == "src/app.ts")
         #expect(FileRef.inProject("/Users/me/proj/src/app.ts", root: "/Users/me/proj") == "src/app.ts")

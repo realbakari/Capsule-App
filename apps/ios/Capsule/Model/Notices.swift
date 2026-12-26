@@ -112,7 +112,6 @@ nonisolated struct Notice: Equatable, Sendable {
     }
 }
 
-/// "Run a command" reads as "wants to run a command"; "NPM install" keeps its capitals.
 nonisolated struct ThreadNews: Equatable, Sendable {
     enum Kind: Sendable { case operation, question, failure }
     var kind: Kind
@@ -154,6 +153,7 @@ extension String {
     }
 }
 
+/// "Run a command" reads as "wants to run a command"; "NPM install" keeps its capitals.
 nonisolated enum ApprovalWording {
     static func verbPhrase(_ action: String) -> String {
         let chars = Array(action)
@@ -163,9 +163,9 @@ nonisolated enum ApprovalWording {
 }
 
 /*
- * A turn that stopped because the provider is out of allowance. The routes
- * don't carry structured limit windows, so this reads the words the agent
- * used and, when they name a time, when the limit lifts.
+ * A turn that stopped because the provider is out of allowance. Only the
+ * error's text reaches the phone, so this reads its words and, when they
+ * name a time, when the limit lifts.
  */
 nonisolated enum UsageLimit {
     struct Result: Equatable { var limited: Bool; var resetsAt: Date? }

@@ -28,7 +28,7 @@ nonisolated struct PairedHost: Codable, Identifiable, Hashable, Sendable {
     /// Browser-style links are checked against the page origin they name. A
     /// pinned pairing is a native client and sends none.
     var originHeader: String? {
-        fingerprint == nil ? baseURL?.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")) : nil
+        fingerprint == nil ? baseURL?.absoluteString : nil
     }
 
     var security: PairingLink.Security {
@@ -51,14 +51,6 @@ nonisolated struct PairedHost: Codable, Identifiable, Hashable, Sendable {
         case .pinned: "Only this computer can read what this device sends; the pairing code proved it was yours."
         case .systemTLS: "Encrypted with the computer's HTTPS certificate."
         case .plaintext: "Anyone on the network could read this connection, so this device can only read."
-        }
-    }
-
-    var securitySummary: LocalizedStringResource {
-        switch security {
-        case .pinned: "Encrypted, verified by pairing code"
-        case .systemTLS: "Encrypted (HTTPS)"
-        case .plaintext: "Not encrypted — reading only"
         }
     }
 }
@@ -111,8 +103,7 @@ nonisolated enum Pairing {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         if fingerprint == nil {
-            request.setValue(base.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")),
-                             forHTTPHeaderField: "origin")
+            request.setValue(base.absoluteString, forHTTPHeaderField: "origin")
         }
         request.httpBody = try JSONEncoder().encode(Request(token: link.token, label: label))
 

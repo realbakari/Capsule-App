@@ -37,13 +37,15 @@ nonisolated struct CapsuleActivityAttributes: ActivityAttributes, Sendable {
     var hostID: String? = nil
 }
 
-/// `capsule://thread?id=…&host=…`: a thread on one of this phone's paired computers.
+/// `capsule://thread?id=…&host=…`: a thread on one of this phone's paired computers. With `fp`
+/// instead of `host`, on any device paired with the computer that has that certificate.
 nonisolated enum ThreadLink {
-    static func url(threadID: String, hostID: String?) -> URL? {
+    static func url(threadID: String, hostID: String? = nil, fingerprint: String? = nil) -> URL? {
         var components = URLComponents()
         components.scheme = "capsule"
         components.host = "thread"
-        components.queryItems = [URLQueryItem(name: "id", value: threadID)] + (hostID.map { [URLQueryItem(name: "host", value: $0)] } ?? [])
+        let items: [(name: String, value: String?)] = [("id", threadID), ("host", hostID), ("fp", fingerprint)]
+        components.queryItems = items.filter { $0.value != nil }.map { URLQueryItem(name: $0.name, value: $0.value) }
         return components.url
     }
 }

@@ -3,8 +3,8 @@ import Testing
 import UserNotifications
 @testable import Capsule
 
-private func message(_ n: Int, role: ChatMessage.Role = .user) -> ChatMessage {
-    ChatMessage(id: "m\(n)", sessionId: "s", role: role, content: "\(n)", createdAt: String(format: "2026-01-01T10:%02d:00Z", n))
+private func message(_ n: Int) -> ChatMessage {
+    ChatMessage(id: "m\(n)", sessionId: "s", role: .user, content: "\(n)", createdAt: String(format: "2026-01-01T10:%02d:00Z", n))
 }
 private func run(_ status: RunStatus, updated: String = "2026-01-01T10:00:00Z") -> Run {
     Run(id: "r", sessionId: "s", status: status, createdAt: "2026-01-01T10:00:00Z", updatedAt: updated)

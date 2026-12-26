@@ -246,27 +246,15 @@ final class Workspace {
                                              held: "Paused after the turn was stopped."))
             pendingApprovals = []
             if var run = latestRuns[model.threadID] { run.status = .cancelled; run.completedAt = run.updatedAt; latestRuns[model.threadID] = run }
-        case "limit":
-            // The latest turn stopped on the provider's allowance.
+        case "limit", "unanswered", "interrupted":
+            // The latest turn stopped on the provider's allowance, or ended without a reply.
             loadSample(model)
             pendingApprovals = []
             if var run = latestRuns[model.threadID] {
-                run.status = .failed
+                run.status = name == "limit" ? .failed : name == "interrupted" ? .cancelled : .completed
                 run.prompt = "The date tests fail around midnight. Can you fix them?"
-                run.error = "Usage limit reached. Try again in 2 hours."
-                run.completedAt = Date.now.formatted(.iso8601); run.updatedAt = run.completedAt ?? run.updatedAt
-                latestRuns[model.threadID] = run
-                model.apply(run: run)
-            }
-        case "unanswered", "interrupted":
-            // The latest turn ended without a reply.
-            loadSample(model)
-            pendingApprovals = []
-            if var run = latestRuns[model.threadID] {
-                run.status = name == "interrupted" ? .cancelled : .completed
-                run.prompt = "The date tests fail around midnight. Can you fix them?"
-                run.hasResult = false
-                run.error = name == "interrupted" ? "Interrupted when Capsule last quit" : nil
+                if name != "limit" { run.hasResult = false }
+                run.error = name == "limit" ? "Usage limit reached. Try again in 2 hours." : name == "interrupted" ? "Interrupted when Capsule last quit" : nil
                 run.completedAt = Date.now.formatted(.iso8601); run.updatedAt = run.completedAt ?? run.updatedAt
                 latestRuns[model.threadID] = run
                 model.apply(run: run)
@@ -336,7 +324,7 @@ final class Workspace {
         model.replaceMessages(MessagePage(messages: SampleData.messages(for: model.threadID), hasMore: false))
         let runs = SampleData.runs.filter { $0.sessionId == model.threadID }.map { latestRuns[$0.sessionId]?.id == $0.id ? latestRuns[$0.sessionId]! : $0 }
         model.apply(runs: runs)
-        for run in runs { model.setEvents(SampleData.events(for: run.id), for: run.id) }
+        for run in runs { model.setEvents(RunEventPage(events: SampleData.events(for: run.id), hasMore: false), for: run.id) }
     }
 
     func project(_ id: String) -> Project? { projects.first { $0.id == id } }
@@ -924,17 +912,15 @@ final class Workspace {
     /// The files a turn changed, without any patch text: quick even for a big change.
     func turnDiffSummary(runID: String) async throws -> TurnDiff {
         if isSample { return SampleData.diffSummary }
-        guard let connection, isConnected else { throw RemoteError.notConnected }
-        return try await connection.call("turnDiff", [.string(runID), .object(["summaryOnly": .bool(true)])], as: TurnDiff.self)
+        return try await live().call("turnDiff", [.string(runID), .object(["summaryOnly": .bool(true)])], as: TurnDiff.self)
     }
 
     /// One file's patch from a turn, optionally comparing lines with whitespace ignored.
     func turnDiff(runID: String, file: String, ignoreWhitespace: Bool = false) async throws -> TurnDiff {
         if isSample { return TurnDiff(patch: SampleData.patch(for: file), files: [], patchTruncated: false, filesTruncated: false, available: true) }
-        guard let connection, isConnected else { throw RemoteError.notConnected }
         var options: [String: JSONValue] = ["relative": .string(file)]
         if ignoreWhitespace { options["ignoreWhitespace"] = .bool(true) }
-        return try await connection.call("turnDiff", [.string(runID), .object(options)], as: TurnDiff.self, timeout: .seconds(45))
+        return try await live().call("turnDiff", [.string(runID), .object(options)], as: TurnDiff.self, timeout: .seconds(45))
     }
 
     // MARK: Project inspection
@@ -947,7 +933,7 @@ final class Workspace {
     /// Files whose names match, anywhere in the project (the computer searches).
     func searchFiles(projectID: String, query: String, root: String? = nil) async throws -> [FileEntry] {
         if isSample { return SampleProject.search(query) }
-        return try await live().call("searchFiles", [.string(projectID), .string(query)] + Self.rootArgument(root), as: [FileEntry].self)
+        return try await live().call("searchFiles", [.string(projectID), .string(query)] + Self.optionalArgument(root), as: [FileEntry].self)
     }
 
     /// The thread's own folder, when it works in a worktree. The computer checks it belongs to the project.
@@ -957,7 +943,7 @@ final class Workspace {
         return folder
     }
 
-    nonisolated private static func rootArgument(_ root: String?) -> [JSONValue] { root.map { [.string($0)] } ?? [] }
+    nonisolated static func optionalArgument(_ value: String?) -> [JSONValue] { value.map { [.string($0)] } ?? [] }
 
     /// Text to drop into a thread's message box, from elsewhere in the app ("Ask about this file").
     var pendingInsert: (threadID: String, text: String)?
@@ -974,32 +960,32 @@ final class Workspace {
 
     func listFiles(projectID: String, folder: String?, root: String? = nil) async throws -> [FileEntry] {
         if isSample { return SampleProject.files(in: folder) }
-        return try await live().call("listFiles", [.string(projectID), .string(folder ?? ".")] + Self.rootArgument(root), as: [FileEntry].self)
+        return try await live().call("listFiles", [.string(projectID), .string(folder ?? ".")] + Self.optionalArgument(root), as: [FileEntry].self)
     }
 
     func previewFile(projectID: String, path: String, root: String? = nil) async throws -> FilePreview {
         if isSample { return SampleProject.preview(path) }
-        return try await live().call("previewFile", [.string(projectID), .string(path)] + Self.rootArgument(root), as: FilePreview.self)
+        return try await live().call("previewFile", [.string(projectID), .string(path)] + Self.optionalArgument(root), as: FilePreview.self)
     }
 
     func gitStatus(projectID: String, threadID: String?) async throws -> GitStatus {
         if isSample { return sampleGit ?? SampleProject.status }
-        return try await live().call("gitStatus", [.string(projectID)] + (threadID.map { [.string($0)] } ?? []), as: GitStatus.self)
+        return try await live().call("gitStatus", [.string(projectID)] + Self.optionalArgument(threadID), as: GitStatus.self)
     }
 
     func gitDiff(projectID: String, path: String, threadID: String?) async throws -> String {
         if isSample { return SampleData.patch(for: path) }
-        return try await live().call("gitDiff", [.string(projectID), .string(path)] + (threadID.map { [.string($0)] } ?? []), as: String.self, timeout: .seconds(45))
+        return try await live().call("gitDiff", [.string(projectID), .string(path)] + Self.optionalArgument(threadID), as: String.self, timeout: .seconds(45))
     }
 
     func pullRequests(projectID: String, threadID: String?) async throws -> PullRequestList {
         if isSample { return SampleProject.pullRequests }
-        return try await live().call("listPullRequests", [.string(projectID)] + (threadID.map { [.string($0)] } ?? []), as: PullRequestList.self, timeout: .seconds(45))
+        return try await live().call("listPullRequests", [.string(projectID)] + Self.optionalArgument(threadID), as: PullRequestList.self, timeout: .seconds(45))
     }
 
     func pullRequest(projectID: String, number: Int, threadID: String?) async throws -> PullRequestDetail {
         if isSample { return SampleProject.pullRequest }
-        return try await live().call("getPullRequest", [.string(projectID), .number(Double(number))] + (threadID.map { [.string($0)] } ?? []),
+        return try await live().call("getPullRequest", [.string(projectID), .number(Double(number))] + Self.optionalArgument(threadID),
                               as: PullRequestDetail.self, timeout: .seconds(45))
     }
 
@@ -1015,9 +1001,7 @@ final class Workspace {
     func skills(projectID: String, threadID: String?) async -> [SkillInfo]? {
         if isSample { return SampleData.skills }
         guard let connection, isConnected else { return nil }
-        var args: [JSONValue] = [.string(projectID)]
-        if let threadID { args.append(.string(threadID)) }
-        guard let all = try? await connection.call("listSkills", args, as: [SkillInfo].self) else { return nil }
+        guard let all = try? await connection.call("listSkills", [.string(projectID)] + Self.optionalArgument(threadID), as: [SkillInfo].self) else { return nil }
         let list = all
             .filter { $0.status == nil || $0.status == "installed" }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
@@ -1042,8 +1026,7 @@ final class Workspace {
 
     /// A sent image, as the computer's preview of it.
     func messageImage(messageID: String, index: Int) async throws -> String? {
-        guard let connection, isConnected else { throw RemoteError.notConnected }
-        return try await connection.call("messageImage", [.string(messageID), .number(Double(index))], as: String?.self)
+        try await live().call("messageImage", [.string(messageID), .number(Double(index))], as: String?.self)
     }
 
     /// A message to scroll to when its thread next opens (from search).
@@ -1059,8 +1042,7 @@ final class Workspace {
                 }
             }
         }
-        guard let connection, isConnected else { throw RemoteError.notConnected }
-        return try await connection.call("search", [.string(query)], as: SearchResults.self).messages
+        return try await live().call("search", [.string(query)], as: SearchResults.self).messages
     }
 
     /// Loads older pages until a message is present (at most ten pages).
@@ -1075,12 +1057,7 @@ final class Workspace {
 
     /// `capsule://thread?id=…&fp=…`: opens this thread on any device paired with this computer.
     func threadLink(_ threadID: String) -> URL? {
-        var components = URLComponents()
-        components.scheme = "capsule"
-        components.host = "thread"
-        components.queryItems = [URLQueryItem(name: "id", value: threadID)]
-            + (activeHost?.fingerprint.map { [URLQueryItem(name: "fp", value: String($0.prefix(16)))] } ?? [])
-        return components.url
+        ThreadLink.url(threadID: threadID, fingerprint: activeHost?.fingerprint.map { String($0.prefix(16)) })
     }
 
     enum LinkedThread: Equatable { case thread(String), notPaired, notALink }
@@ -1399,13 +1376,10 @@ final class Workspace {
         case deny = "denied"
     }
 
-    /// Whether this pairing may allow for a whole thread (pinned phones only).
-    var canAllowForThread: Bool { mayControl && (isSample || activeHost?.fingerprint != nil) }
-
     /// "Allow for this conversation", where the computer would accept it: a pinned phone,
     /// on a thread whose agent remembers the answer (the direct route asks every time).
     func offersAllowForThread(_ approval: Approval) -> Bool {
-        guard canAllowForThread else { return false }
+        guard mayControl, isSample || activeHost?.fingerprint != nil else { return false }
         return sessionID(forRun: approval.runId).flatMap(thread)?.isDirect != true
     }
 
@@ -1416,10 +1390,10 @@ final class Workspace {
         try await resolve(approvalID: approval.id, decision)
     }
 
-    /// Answers an agent's question: question id to the chosen labels and any typed answer.
     /// Photos in an answer came with the computer's second protocol. An older one would drop them without a word.
     var canAttachToAnswers: Bool { isSample || (canAttach && computerProtocol >= 2) }
 
+    /// Answers an agent's question: question id to the chosen labels and any typed answer.
     func answer(_ approval: Approval, _ answers: [String: [String]], files: [String: [MessageAttachment]] = [:], threadID: String? = nil) async throws {
         if isSample { pendingApprovals.removeAll { $0.id == approval.id }; forgetAnswer(approval.id); return }
         guard let connection, canControl else { throw RemoteError.notConnected }
@@ -1473,7 +1447,7 @@ final class Workspace {
                 threadModels[SampleData.testsThread]?.apply(message: ChatMessage(
                     id: UUID().uuidString, sessionId: SampleData.testsThread, role: .assistant,
                     content: decision == .deny ? SampleData.deniedReply : SampleData.approvedReply,
-                    runId: run.id, createdAt: run.completedAt ?? Date.now.formatted(.iso8601)))
+                    runId: run.id, createdAt: run.updatedAt))
                 sendSampleQueue(SampleData.testsThread)
             }
             return
@@ -1600,11 +1574,11 @@ final class Workspace {
 
     /// Writes the offline copy now. Leaving the app is the last chance to: iOS can end it without a word.
     func saveCopy() async {
-        guard !isSample, let id = activeHostID, lastSynced != nil else { return }
+        guard !isSample, let id = activeHostID, let savedAt = lastSynced else { return }
         // Keep the most recently active threads' recent messages, not every thread ever opened.
         let recent = Set(threads.sorted { $0.updatedAt > $1.updatedAt }.prefix(30).map(\.id))
         let snapshot = Snapshot(projects: projects, threads: threads, latestRuns: latestRuns, pendingApprovals: pendingApprovals,
-                                messages: cachedMessages.filter { recent.contains($0.key) }, savedAt: lastSynced ?? .now)
+                                messages: cachedMessages.filter { recent.contains($0.key) }, savedAt: savedAt)
         await Task.detached { Persistence.saveSnapshot(snapshot, for: id) }.value
     }
 }

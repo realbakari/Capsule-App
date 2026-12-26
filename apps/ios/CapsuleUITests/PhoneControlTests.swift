@@ -1,7 +1,8 @@
 import XCTest
 
-nonisolated final class PhoneControlTests: XCTestCase {
-    @MainActor private func launch(_ arguments: String...) -> XCUIApplication {
+extension XCTestCase {
+    /// Opens the sample workspace, in English.
+    @MainActor func launch(_ arguments: String...) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-CapsuleSample", "YES", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + arguments
@@ -9,10 +10,12 @@ nonisolated final class PhoneControlTests: XCTestCase {
         return app
     }
 
-    @MainActor private func labelled(_ text: String, in app: XCUIApplication) -> XCUIElement {
+    @MainActor func labelled(_ text: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
+}
 
+nonisolated final class PhoneControlTests: XCTestCase {
     @MainActor func testCommitAndPush() {
         let app = launch("-CapsuleOpen", "sample-thread-weather", "-CapsuleSheet", "project")
         XCTAssertTrue(labelled("1 commit to push", in: app).waitForExistence(timeout: 20))

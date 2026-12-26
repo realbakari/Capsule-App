@@ -32,7 +32,7 @@ struct ApprovalCard: View {
     @ScaledMetric(relativeTo: .footnote) private var detailCap: CGFloat = 160
 
     private var summary: RequestSummary {
-        let threadID = workspace.latestRuns.first { $0.value.id == approval.runId }?.key
+        let threadID = workspace.sessionID(forRun: approval.runId)
         return RequestSummary(approval, project: threadID.flatMap(workspace.thread).flatMap { workspace.project($0.projectId) })
     }
 
@@ -197,7 +197,7 @@ struct ApprovalCard: View {
     /// Denies, then opens the message box for what to do instead.
     private func denyAndReply() {
         guard Self.accepts(tapAt: .now, arrived: arrived) else { return }
-        let threadID = workspace.latestRuns.first { $0.value.id == approval.runId }?.key
+        let threadID = workspace.sessionID(forRun: approval.runId)
         decide(.deny)
         if let threadID { workspace.pendingInsert = (threadID, "") }
     }

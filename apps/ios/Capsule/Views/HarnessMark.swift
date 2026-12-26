@@ -17,29 +17,30 @@ struct Harness: Equatable {
     let hex: String?
     let name: String
 
-    private static let marks: [String: (title: String, hex: String?)] = [
-        "claude": ("Claude", "#d97757"),
-        "codex": ("Codex", nil),
-        "grok": ("Grok Build", nil),
-        "copilot": ("Copilot", nil),
-        "cursor": ("Cursor", nil),
-        "gemini": ("Gemini", "#8e75b2"),
-        "kilocode": ("Kilo Code", nil),
-        "kimi": ("Kimi", nil),
-        "kiro": ("Kiro", nil),
-        "opencode": ("opencode", nil),
-        "qoder": ("Qoder", nil),
-        "qwen": ("Qwen", "#6950ef"),
-        "trae": ("TRAE", "#32f08c"),
+    /// The products with a mark, and their brand colour if they have one.
+    private static let marks: [String: String?] = [
+        "claude": "#d97757",
+        "codex": nil,
+        "grok": nil,
+        "copilot": nil,
+        "cursor": nil,
+        "gemini": "#8e75b2",
+        "kilocode": nil,
+        "kimi": nil,
+        "kiro": nil,
+        "opencode": nil,
+        "qoder": nil,
+        "qwen": "#6950ef",
+        "trae": "#32f08c",
     ]
 
     /// From a harness or agent id. A variant (`gemini-flash`, `claude-code`) wears its product's mark.
     init?(_ id: String?) {
-        guard let id = id?.lowercased(), !id.isEmpty else { return nil }
+        guard let id = id?.lowercased(), let name = AgentName.display(id) else { return nil }
         let key = Self.marks[id] != nil ? id : id.split(separator: "-").first.map(String.init).flatMap { Self.marks[$0] != nil ? $0 : nil }
         markKey = key
-        hex = key.flatMap { Self.marks[$0]?.hex }
-        name = AgentName.display(id) ?? id
+        hex = key.flatMap { Self.marks[$0] ?? nil }
+        self.name = name
     }
 
     /// From an approval's agent name ("Claude Code"), when there's no id.
@@ -68,11 +69,10 @@ struct Harness: Equatable {
         return words.prefix(2).map { String($0.prefix(1)).uppercased() }.joined()
     }
 
-    /// The brand colour while it still reads; otherwise nil, and the mark takes the text colour.
+    /// The brand colour, if there is one; otherwise nil, and the mark takes the text colour.
     var accent: Color? {
         guard let hex, hex.count == 7, let value = UInt32(hex.dropFirst(), radix: 16) else { return nil }
         let r = Double((value >> 16) & 0xFF) / 255, g = Double((value >> 8) & 0xFF) / 255, b = Double(value & 0xFF) / 255
-        guard 0.2126 * r + 0.7152 * g + 0.0722 * b >= 0.12 else { return nil }
         return Color(red: r, green: g, blue: b)
     }
 }
@@ -99,7 +99,7 @@ struct HarnessMark: View {
                 Text(harness.initials)
                     .font(.system(size: side * 0.5, weight: .semibold))
                     .tracking(0.2)
-                    .foregroundStyle(harness.accent ?? Color.textMuted)
+                    .foregroundStyle(Color.textMuted)
                     .frame(width: side, height: side)
                     .background(Color.subtle, in: .rect(cornerRadius: side * 0.25, style: .continuous))
             }

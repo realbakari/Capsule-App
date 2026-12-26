@@ -186,8 +186,7 @@ struct NewThreadView: View {
                 .buttonStyle(.plain)
             }
         }
-        .background(Color.card, in: .rect(cornerRadius: 26, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(Color.hairline, lineWidth: 0.5))
+        .cardSurface()
         .disabled(working)
     }
 
@@ -283,7 +282,10 @@ struct NewThreadView: View {
             }
             VStack(spacing: 0) {
                 if !files.isEmpty { fileStrip }
-                if planning || skill != nil { selectedOptions }
+                if planning || skill != nil {
+                    SelectedOptions(planning: planning, skill: skill, inset: 8) { planning = false } removeSkill: { skill = nil }
+                        .disabled(working)
+                }
                 let prompt = agent.map { String(localized: "What should \($0.name) do?") } ?? String(localized: "What should the agent do?")
                 TextField(prompt, text: $message, prompt: Text(prompt).foregroundStyle(Color.textTertiary), axis: .vertical)
                     .font(.body)
@@ -313,28 +315,6 @@ struct NewThreadView: View {
         .padding(.bottom, 8)
         .frame(maxWidth: 760)
         .frame(maxWidth: .infinity)
-    }
-
-    private var selectedOptions: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                if planning {
-                    Button { planning = false } label: { Chip(symbol: "list.bullet.clipboard", text: Text("Plan")) }
-                        .accessibilityValue(Text("On"))
-                        .accessibilityHint(Text("Turns off plan mode."))
-                }
-                if let skill {
-                    Button { self.skill = nil } label: { Chip(symbol: "wand.and.stars", text: Text(skill.name), skill: skill) }
-                        .accessibilityLabel(Text("Skill: \(skill.name)"))
-                        .accessibilityHint(Text("Removes the skill."))
-                }
-            }
-            .buttonStyle(ComposerButtonStyle())
-            .padding(.horizontal, 8)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .scrollIndicators(.hidden)
-        .disabled(working)
     }
 
     private var fileStrip: some View {

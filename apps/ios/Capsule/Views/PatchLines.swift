@@ -24,12 +24,6 @@ struct PatchLines: View {
 
     private var language: SyntaxHighlighter.Language? { SyntaxHighlighter.language(forPath: file.path) }
 
-    /// Wide enough for the largest line number, so short files get a narrow gutter.
-    private var gutterSample: String {
-        let largest = file.lines.reduce(0) { max($0, $1.newNumber ?? 0, $1.oldNumber ?? 0) }
-        return String(repeating: "8", count: max(2, String(largest).count))
-    }
-
     var body: some View {
         Group {
             if wrap {
@@ -86,7 +80,7 @@ struct PatchLines: View {
                 .padding(.horizontal, 12)
                 .padding(.bottom, 6)
             }
-            let anchored = anchored, gutter = gutterSample
+            let anchored = anchored, gutter = file.gutterSample
             ForEach(Array(file.lines.enumerated()), id: \.element.id) { index, line in
                 row(index, line, gutter: gutter)
                 ForEach(anchored[index] ?? []) { comment in
@@ -322,6 +316,14 @@ private struct HunkSeparator: View {
     }
 }
 
+private extension UnifiedDiff.FilePatch {
+    /// Wide enough for the largest line number, so short files get a narrow gutter.
+    var gutterSample: String {
+        let largest = lines.reduce(0) { max($0, $1.newNumber ?? 0, $1.oldNumber ?? 0) }
+        return String(repeating: "8", count: max(2, String(largest).count))
+    }
+}
+
 /// A step's change inline in the transcript: the same lines, without selection or a scroll of its own.
 struct PatchExcerpt: View {
     let file: UnifiedDiff.FilePatch
@@ -331,8 +333,7 @@ struct PatchExcerpt: View {
     var body: some View {
         let lines = file.lines
         let shown = showAll ? lines : Array(lines.prefix(limit))
-        let largest = lines.reduce(0) { max($0, $1.newNumber ?? 0, $1.oldNumber ?? 0) }
-        let gutter = String(repeating: "8", count: max(2, String(largest).count))
+        let gutter = file.gutterSample
         let language = SyntaxHighlighter.language(forPath: file.path)
         VStack(alignment: .leading, spacing: 0) {
             ForEach(shown) { line in

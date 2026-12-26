@@ -20,7 +20,6 @@ struct ThreadView: View {
             workspace.markViewed(threadID)
             await workspace.load(model)
         }
-        .onChange(of: threadID) { old, _ in workspace.hide(old) }
         .onDisappear {
             workspace.hide(threadID)
         }

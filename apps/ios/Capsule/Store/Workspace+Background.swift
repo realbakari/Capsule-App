@@ -25,15 +25,19 @@ extension Workspace {
             // Back on screen, or left again since: that visit has its own timer.
             guard !Task.isCancelled, !isForeground else { return }
             await saveCopy()
-            liveActivities.connectionEnding()
-            await disconnect()
-            await stopWatchers()
-            // The Home Screen says how old its counts are from here on.
-            publishWidget(now: true)
+            await letGo()
         }
         graceTimer = timer
         await timer.value
         grace.end()
+    }
+
+    private func letGo() async {
+        liveActivities.connectionEnding()
+        await disconnect()
+        await stopWatchers()
+        // The Home Screen says how old its counts are from here on.
+        publishWidget(now: true)
     }
 
     func enterForeground() {
@@ -59,14 +63,6 @@ extension Workspace {
 
     func backgroundCheck() async {
         guard activeHost != nil, !isSample else { return }
-        // Opened meanwhile: the connection belongs to what's on screen.
-        func finish() async {
-            guard !isForeground else { return }
-            liveActivities.connectionEnding()
-            await disconnect()
-            await stopWatchers()
-            publishWidget(now: true)
-        }
         connect()
         // Give every computer a moment, whichever one is in view: it may be the one asleep. Background time is short.
         for _ in 0..<40 where !Self.haveAnswered(active: isConnected, others: watchers.values.map { $0.lastRead != nil }) {
@@ -76,7 +72,8 @@ extension Workspace {
         if isConnected { await refresh(); await saveCopy() }
         // Background time may end before the burst timer fires.
         notifier.flushTurns()
-        await finish()
+        // Opened meanwhile: the connection belongs to what's on screen.
+        if !isForeground { await letGo() }
     }
 }
 

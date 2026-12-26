@@ -68,13 +68,7 @@ struct ModelPicker: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .accessibilityElement(children: .combine)
                 case .failed(let reason):
-                    ContentUnavailableView {
-                        Label("Couldn't load models", systemImage: "exclamationmark.triangle")
-                    } description: {
-                        Text(reason)
-                    } actions: {
-                        Button("Try again") { stage = .loading; attempt += 1 }.buttonStyle(.bordered)
-                    }
+                    LoadFailure(title: "Couldn't load models", error: reason) { stage = .loading; attempt += 1 }
                 case .ready(let catalog):
                     if let catalog, !catalog.models.isEmpty { list(catalog) } else {
                         ContentUnavailableView("No models to choose", systemImage: "cpu",
@@ -130,7 +124,7 @@ struct ModelPicker: View {
                 }
             }
         }
-        .modifier(SearchWhenLong(query: $query, count: catalog.models.count))
+        .modifier(SearchWhenLong(count: catalog.models.count, query: $query, prompt: "Search models", display: .always))
     }
 
     private func row(_ model: ModelCatalog.Model?, title: String, detail: String?) -> some View {
@@ -168,20 +162,6 @@ struct ModelPicker: View {
         } catch {
             problem = error.localizedDescription
             Haptics.warning()
-        }
-    }
-}
-
-/// A handful of models needs no search field.
-private struct SearchWhenLong: ViewModifier {
-    @Binding var query: String
-    let count: Int
-
-    func body(content: Content) -> some View {
-        if count > 8 {
-            content.searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search models"))
-        } else {
-            content
         }
     }
 }

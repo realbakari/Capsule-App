@@ -152,7 +152,7 @@ struct DiffView: View {
                 ContentUnavailableView("No file changes", systemImage: "checkmark.circle", description: Text("This turn didn't change any files."))
             } else {
                 ChangesList(diff: diff, actions: actions, query: query, hideViewed: $hideViewed)
-                    .modifier(SearchWhenLong(count: diff.files.count, query: $query))
+                    .modifier(SearchWhenLong(count: diff.files.count, query: $query, prompt: "Filter files", display: .automatic))
             }
         } else {
             ProgressView()
@@ -225,14 +225,16 @@ struct ChangeActions {
     }
 }
 
-/// A search field once a turn changes enough files to look for one.
-private struct SearchWhenLong: ViewModifier {
+/// A search field once a list is long enough to need one.
+struct SearchWhenLong: ViewModifier {
     let count: Int
     @Binding var query: String
+    let prompt: LocalizedStringKey
+    let display: SearchFieldPlacement.NavigationBarDrawerDisplayMode
 
     func body(content: Content) -> some View {
         if count > 8 {
-            content.searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: Text("Filter files"))
+            content.searchable(text: $query, placement: .navigationBarDrawer(displayMode: display), prompt: Text(prompt))
         } else {
             content
         }

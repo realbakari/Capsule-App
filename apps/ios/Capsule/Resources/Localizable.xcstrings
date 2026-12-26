@@ -806,9 +806,6 @@
     "Encrypted with the computer's HTTPS certificate." : {
 
     },
-    "Encrypted, verified by pairing code" : {
-
-    },
     "Ended" : {
 
     },
@@ -1196,9 +1193,6 @@
 
     },
     "Not encrypted" : {
-
-    },
-    "Not encrypted — reading only" : {
 
     },
     "Not finished" : {

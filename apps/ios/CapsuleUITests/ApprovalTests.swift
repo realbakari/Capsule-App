@@ -2,10 +2,7 @@ import XCTest
 
 nonisolated final class ApprovalTests: XCTestCase {
     @MainActor func testSearchAndOpenMessage() {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchArguments = ["-CapsuleSample", "YES", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launch()
+        let app = launch()
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 20))
         let list = XCTAttachment(screenshot: app.screenshot())
@@ -25,10 +22,7 @@ nonisolated final class ApprovalTests: XCTestCase {
     }
 
     @MainActor func testAnswerFromTheList() {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchArguments = ["-CapsuleSample", "YES", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launch()
+        let app = launch()
         let allow = app.buttons["Allow once"]
         XCTAssertTrue(allow.waitForExistence(timeout: 20))
         XCTAssertTrue(app.buttons["Deny"].isHittable)
@@ -85,16 +79,10 @@ nonisolated final class ApprovalTests: XCTestCase {
     }
 
     @MainActor func testBrowseAProject() {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchArguments = ["-CapsuleSample", "YES", "-CapsuleOpen", "sample-thread-weather", "-CapsuleSheet", "project", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launch()
-        func labelled(_ text: String) -> XCUIElement {
-            app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
-        }
-        XCTAssertTrue(labelled("1 commit to push").waitForExistence(timeout: 20))
+        let app = launch("-CapsuleOpen", "sample-thread-weather", "-CapsuleSheet", "project")
+        XCTAssertTrue(labelled("1 commit to push", in: app).waitForExistence(timeout: 20))
         app.buttons["Pull requests"].tap()
-        XCTAssertTrue(labelled("Checks failing").waitForExistence(timeout: 5))
+        XCTAssertTrue(labelled("Checks failing", in: app).waitForExistence(timeout: 5))
         app.buttons["Files"].tap()
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 5))
@@ -108,10 +96,7 @@ nonisolated final class ApprovalTests: XCTestCase {
     }
 
     @MainActor func testStartAConversation() {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchArguments = ["-CapsuleSample", "YES", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launch()
+        let app = launch()
         // The ⌘N shortcut is an invisible button of the same name, earlier in the tree.
         let named = app.buttons.matching(NSPredicate(format: "label == 'New conversation'"))
         XCTAssertTrue(named.firstMatch.waitForExistence(timeout: 20))
@@ -137,10 +122,7 @@ nonisolated final class ApprovalTests: XCTestCase {
     }
 
     @MainActor func testStartAConversationWithAPlanAndASkill() {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchArguments = ["-CapsuleSample", "YES", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launch()
+        let app = launch()
         let named = app.buttons.matching(NSPredicate(format: "label == 'New conversation'"))
         XCTAssertTrue(named.firstMatch.waitForExistence(timeout: 20))
         named.element(boundBy: named.count - 1).tap()
@@ -169,11 +151,7 @@ nonisolated final class ApprovalTests: XCTestCase {
     }
 
     @MainActor func testPreviewAttachAndRemoveSkill() {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchArguments = ["-CapsuleSample", "YES", "-CapsuleOpen", "sample-thread-docs",
-                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launch()
+        let app = launch("-CapsuleOpen", "sample-thread-docs")
         let menu = app.buttons["Add to message"]
         XCTAssertTrue(menu.waitForExistence(timeout: 20))
         menu.tap()
@@ -243,10 +221,7 @@ nonisolated final class ApprovalTests: XCTestCase {
     }
 
     @MainActor func testChangeAQueuedMessage() {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchArguments = ["-CapsuleSample", "YES", "-CapsuleOpen", "sample-thread-tests", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launch()
+        let app = launch("-CapsuleOpen", "sample-thread-tests")
         func box() -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Message' AND (elementType == %d OR elementType == %d)",
                                                                                           XCUIElement.ElementType.textView.rawValue, XCUIElement.ElementType.textField.rawValue)).firstMatch }
         XCTAssertTrue(box().waitForExistence(timeout: 20))
@@ -277,10 +252,7 @@ nonisolated final class ApprovalTests: XCTestCase {
     }
 
     @MainActor func testPointAtAFile() {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchArguments = ["-CapsuleSample", "YES", "-CapsuleOpen", "sample-thread-weather", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launch()
+        let app = launch("-CapsuleOpen", "sample-thread-weather")
         let box = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Message' AND (elementType == %d OR elementType == %d)",
                                                                        XCUIElement.ElementType.textView.rawValue, XCUIElement.ElementType.textField.rawValue)).firstMatch
         XCTAssertTrue(box.waitForExistence(timeout: 20))

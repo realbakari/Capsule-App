@@ -114,7 +114,6 @@ nonisolated struct ToolStep: Identifiable, Equatable {
         return "\(head)\n\(gap)\n\(tail)"
     }
 
-    /// The command without the shell that wraps it: `/bin/zsh -lc "git status"` → `git status`.
     /// The command itself. A step titled only by its tool ("Bash") is named by the command it ran.
     var command: String {
         let named = Self.unwrapShell(title)
@@ -127,6 +126,7 @@ nonisolated struct ToolStep: Identifiable, Equatable {
         return command.count > 80 ? String(command.prefix(79)) + "…" : command
     }
 
+    /// The command without the shell that wraps it: `/bin/zsh -lc "git status"` → `git status`.
     static func unwrapShell(_ text: String) -> String {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         for prefix in ["/bin/zsh -lc ", "/bin/bash -lc ", "/bin/zsh -c ", "/bin/bash -c ", "zsh -lc ", "bash -lc ", "sh -c ", "/bin/sh -c "]
@@ -539,11 +539,9 @@ struct WorkLogView: View {
 
     @ViewBuilder private var statusTile: some View {
         switch run.status {
-        case .queued, .running, .waiting:
-            ProgressView().controlSize(.small).frame(width: 24, height: 24)
-        // The words say it; only trouble and work in progress earn a mark.
+        // The words say it; only trouble earns a mark.
         case .approvalRequired where waitingOnCard: EmptyView()
-        case .completed, .cancelled: EmptyView()
+        case .queued, .running, .waiting, .completed, .cancelled: EmptyView()
         case .approvalRequired:
             IconTile(symbol: "hand.raised.fill", tint: .attention, background: .attentionBackground)
         case .failed, .blocked:

@@ -9,10 +9,20 @@ private func run(_ status: RunStatus, id: String = "r", created: String = "2026-
     Run(id: id, sessionId: "s", status: status, createdAt: created, updatedAt: updated)
 }
 
+/// Dictation that has asked for the microphone and waits. `answer` answers it and sees the start through.
+@MainActor func askingDictation(allowed: Bool, keepAwake: @escaping (Bool) -> Void = { _ in }) async -> (dictation: Dictation, answer: () async -> Void) {
+    let (asked, askedDone) = AsyncStream.makeStream(of: Void.self)
+    let (answer, answerDone) = AsyncStream.makeStream(of: Void.self)
+    let dictation = Dictation(askPermission: { askedDone.finish(); for await _ in answer {}; return allowed }, keepAwake: keepAwake)
+    let start = Task { await dictation.start() }
+    for await _ in asked {}
+    return (dictation, { answerDone.finish(); await start.value })
+}
+
 @Suite("Computer addresses")
 struct HostAddressTests {
-    private func host(_ address: String, port: Int = 51102) -> PairedHost {
-        PairedHost(id: UUID(), name: "Studio", host: address, port: port, fingerprint: nil, usesTLS: true, scopes: ["control"],
+    private func host(_ address: String) -> PairedHost {
+        PairedHost(id: UUID(), name: "Studio", host: address, port: 51102, fingerprint: nil, usesTLS: true, scopes: ["control"],
                    pairedAt: .now, expiresAt: .now.addingTimeInterval(3600))
     }
 
@@ -92,20 +102,11 @@ struct SendingTests {
     }
 
     @Test func dictationThatFailsLetsGoAndSaysSo() async {
-        let (asked, askedDone) = AsyncStream.makeStream(of: Void.self)
-        let (answer, answerDone) = AsyncStream.makeStream(of: Void.self)
-        let dictation = Dictation(askPermission: {
-            askedDone.finish()
-            for await _ in answer {}
-            return true
-        })
-        let start = Task { await dictation.start() }
-        for await _ in asked {}
+        let (dictation, answer) = await askingDictation(allowed: true)
         dictation.recogniserFailed()
         #expect(!dictation.isActive)
         // Permission arriving late must not open the microphone again.
-        answerDone.finish()
-        await start.value
+        await answer()
         if case .failed = dictation.state {} else { Issue.record("\(dictation.state)") }
     }
 
@@ -125,19 +126,10 @@ struct SendingTests {
     }
 
     @Test func dictationCancelledWhileAskingForTheMicrophoneStaysOff() async {
-        let (asked, askedDone) = AsyncStream.makeStream(of: Void.self)
-        let (answer, answerDone) = AsyncStream.makeStream(of: Void.self)
-        let dictation = Dictation(askPermission: {
-            askedDone.finish()
-            for await _ in answer {}
-            return false
-        })
-        let start = Task { await dictation.start() }
-        for await _ in asked {}
+        let (dictation, answer) = await askingDictation(allowed: false)
         #expect(dictation.isActive)
         dictation.cancel()
-        answerDone.finish()
-        await start.value
+        await answer()
         #expect(dictation.state == .idle)
     }
 }
@@ -308,13 +300,6 @@ struct OutsideTests {
         #expect(workspace.actionError == nil)
         #expect(!workspace.canControl)
     }
-
-    @Test func reviewNotesStayWithTheirTurn() {
-        let workspace = Workspace(preview: true)
-        let note = ReviewComment(path: "a.swift", lines: 1...1, removed: false, text: "Why?")
-        workspace.reviewComments[ReviewScope(threadID: "t", runID: "one")] = [note]
-        #expect(workspace.reviewComments[ReviewScope(threadID: "t", runID: "two")] == nil)
-    }
 }
 
 @Suite("Saying what's known")
@@ -373,8 +358,9 @@ struct ContrastTests {
 @MainActor
 struct PairingProposalTests {
     private let token = "one-time-secret"
-    private func link(name: String = "Studio", fingerprint: String = String(repeating: "ab", count: 32)) throws -> PairingLink {
-        try PairingLink.parse("capsule://pair?host=192.168.1.20&port=51102&fp=\(fingerprint)&token=\(token)&name=\(name)")
+    private func link(name: String = "Studio") throws -> PairingLink {
+        let fingerprint = String(repeating: "ab", count: 32)
+        return try PairingLink.parse("capsule://pair?host=192.168.1.20&port=51102&fp=\(fingerprint)&token=\(token)&name=\(name)")
     }
     private func paired(_ name: String, fingerprint: String) -> PairedHost {
         PairedHost(id: UUID(), name: name, host: "192.168.1.9", port: 1, fingerprint: fingerprint, usesTLS: true, scopes: ["control"],

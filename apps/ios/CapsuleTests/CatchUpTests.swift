@@ -3,8 +3,8 @@ import Testing
 import UserNotifications
 @testable import Capsule
 
-private func run(_ status: RunStatus, thread: String = "t", id: String? = nil, created: String = "2026-01-01T10:00:00Z", updated: String = "2026-01-01T10:00:00Z") -> Run {
-    Run(id: id ?? "run-\(thread)", sessionId: thread, status: status, createdAt: created, updatedAt: updated)
+private func run(_ status: RunStatus, thread: String = "t", created: String = "2026-01-01T10:00:00Z", updated: String = "2026-01-01T10:00:00Z") -> Run {
+    Run(id: "run-\(thread)", sessionId: thread, status: status, createdAt: created, updatedAt: updated)
 }
 private func approval(_ id: String, thread: String = "t") -> Approval {
     Approval(id: id, runId: "run-\(thread)", action: "Run a command", target: "npm test", reason: "", status: .pending, createdAt: "2026-01-01T10:00:00Z")
