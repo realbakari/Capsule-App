@@ -1,15 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { earlierPrompts, enqueuePrompt, loadQueue, moveQueued, queueKey, recallablePrompts, removeQueued } from "./prompt-queue.js";
-
-function memoryStorage(): Storage {
-  const map = new Map<string, string>();
-  return {
-    getItem: (key) => map.get(key) ?? null,
-    setItem: (key, value) => { map.set(key, value); },
-    removeItem: (key) => { map.delete(key); },
-    clear: () => map.clear(), key: () => null, length: 0,
-  };
-}
+import { memoryStorage } from "./test-fixture.js";
 
 describe("prompt queue", () => {
   it("keeps follow-ups in order, moves them, and removes one", () => {

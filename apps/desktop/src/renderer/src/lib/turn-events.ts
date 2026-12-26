@@ -32,7 +32,7 @@ export function useTurnEvents(sessionId: string | undefined, live: RunEvent[], r
     const all = new Map(kept.current);
     if (live[0]) all.set(live[0].runId, live);
     return all;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // `version` and `sessionId` stand for changes inside `kept`.
   }, [live, version, sessionId]);
   const load = (runId: string) => {
     if (reads.get(runId)?.state === "loading") return;

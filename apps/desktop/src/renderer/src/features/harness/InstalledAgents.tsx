@@ -1,4 +1,4 @@
-import { harnessReadinessLabel, isFeaturedHarness } from "../../lib/harness";
+import { harnessReadinessLabel } from "../../lib/harness";
 import { CapabilityDetails } from "./CapabilityDetails";
 import { HarnessCatalogRow } from "./HarnessCatalogRow";
 import { AgentStoreControls, useCanInstall } from "./AgentStoreControls";
@@ -6,7 +6,7 @@ import { useAgentStore } from "./agent-store";
 import { SignInDialog } from "./SignInDialog";
 import { AgentLaunchSettings } from "./AgentLaunchSettings";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { agentEnabled, harnessCanStart, type HarnessLiveStatus, type HarnessStatus } from "@capsule/shared";
+import { agentEnabled, harnessCanStart, isFeaturedHarness, type HarnessLiveStatus, type HarnessStatus } from "@capsule/shared";
 import { AgentGlyph } from "../shell/AgentGlyph";
 import { GatewayBanner } from "../shell/GatewayBanner";
 import { Switch } from "../settings/controls";

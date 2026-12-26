@@ -1,3 +1,5 @@
+import { record as asRecord } from "@capsule/shared";
+
 const STORAGE_KEY = "capsule.channelPrefs.v2";
 let activeScope: string | undefined;
 export const CHANNEL_PREFS_EVENT = "capsule-channel-prefs";
@@ -19,12 +21,6 @@ export const DEFAULT_CHANNEL_PREFS: ChannelPrefs = {
   lastActivity: {},
   threadWidth: 380,
 };
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
 
 function stringList(value: unknown): string[] {
   if (!Array.isArray(value)) return [];

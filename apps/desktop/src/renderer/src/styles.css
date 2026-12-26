@@ -6219,11 +6219,6 @@ body:has(> #root .palette-backdrop > [role="alertdialog"]) > :is(.header-popover
   color: var(--text-muted);
 }
 
-.run-summary-duration {
-  color: var(--text-muted);
-  font-size: var(--text-2xs);
-}
-
 .run-summary-chevron {
   display: inline-flex;
   align-items: center;
@@ -6294,18 +6289,6 @@ body:has(> #root .palette-backdrop > [role="alertdialog"]) > :is(.header-popover
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.file-chip-stat {
-  color: var(--green);
-  font-size: var(--text-3xs);
-  font-family: var(--mono);
-}
-
-.file-chip-stat-del {
-  color: var(--red);
-  font-size: var(--text-3xs);
-  font-family: var(--mono);
 }
 
 .run-summary-more-chip {
@@ -6436,22 +6419,6 @@ body:has(> #root .palette-backdrop > [role="alertdialog"]) > :is(.header-popover
   font-size: var(--text-2xs);
 }
 
-.turn-file-dir {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-faint);
-  direction: rtl;
-  unicode-bidi: plaintext;
-  text-align: left;
-}
-
-.turn-file-name {
-  color: var(--text);
-  font-weight: 500;
-  flex-shrink: 0;
-}
-
 .turn-file-row {
   display: flex;
   align-items: center;
@@ -6477,23 +6444,6 @@ body:has(> #root .palette-backdrop > [role="alertdialog"]) > :is(.header-popover
 
 .turn-file-undo:hover {
   color: var(--red);
-}
-
-.turn-files-restore-btn {
-  border: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
-  background: color-mix(in srgb, var(--text) 5%, transparent);
-  border-radius: var(--radius-xs);
-  padding: 0.1rem 0.45rem;
-  color: var(--text-muted);
-  font-size: var(--text-2xs);
-  cursor: pointer;
-  transition: background-color var(--motion-fast) ease, border-color var(--motion-fast) ease, color var(--motion-fast) ease;
-}
-
-.turn-files-restore-btn:hover {
-  background: rgba(255, 69, 58, 0.15);
-  color: var(--red);
-  border-color: rgba(255, 69, 58, 0.3);
 }
 
 .file-mention {
@@ -7875,6 +7825,7 @@ button.turn-status-step:hover { color: var(--text); }
 /* Centred in the width of the icons above it, so every row's text starts on one edge. */
 .turn-status-pulse { flex: none; width: 0.4rem; height: 0.4rem; margin-inline: 0.3rem; border-radius: 50%; background: currentColor; animation: turn-status-pulse 1.6s ease-in-out infinite; }
 @keyframes turn-status-pulse { 50% { opacity: 0.25; } }
+@keyframes soft-pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .turn-status-pulse { animation: none; } }
 
 .workspace-startup { display: grid; place-items: center; min-height: 100dvh; padding: 2rem; background: var(--bg); }
@@ -8774,12 +8725,6 @@ details[open] > summary > .pr-disclosure-caret { transform: none; }
   color: var(--text);
   background: var(--bg-active);
 }
-.capability-details--compact { position: relative; margin: 0; flex-shrink: 0; }
-.capability-details--compact > summary { display: flex; align-items: center; justify-content: center; width: 1.75rem; height: 1.75rem; padding: 0; font-size: .9375rem; list-style: none; border-radius: var(--radius-sm); }
-.capability-details--compact > summary::-webkit-details-marker { display: none; }
-.capability-details--compact > summary:hover, .capability-details--compact[open] > summary { color: var(--text); background: var(--bg-hover); }
-.capability-details--compact > .capability-details-body { position: absolute; z-index: 20; bottom: calc(100% + .5rem); right: 0; width: min(25rem, calc(100vw - 4rem)); max-height: min(26rem, 60vh); overflow-y: auto; background: var(--surface-0); box-shadow: var(--shadow); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: .5rem .75rem; }
-.capability-details--compact > .capability-details-body > dl { border: 0; padding: 0; }
 
 /* Saved-file previews float above the thread without resizing it. */
 .saved-diff-preview {
@@ -9890,7 +9835,7 @@ details[open] > summary > .pr-disclosure-caret { transform: none; }
 .body > :last-child { margin-bottom: 0; }
 
 /* Counts that change in place keep their width. */
-.thread-find-count, .composer-branch-changes, .pr-diff-stat, .file-diff-chip, .context-card-stat, .run-summary-duration, .usage-tile-value { font-variant-numeric: tabular-nums; }
+.thread-find-count, .composer-branch-changes, .pr-diff-stat, .file-diff-chip, .context-card-stat, .usage-tile-value { font-variant-numeric: tabular-nums; }
 
 /* A small remove button keeps its size and gains a wider place to press. */
 :is(.composer-attachment:not(.composer-attachment--image) button, .tag-chip-remove) { position: relative; }

@@ -7,6 +7,23 @@ import { resolveElectronBinary, UNATTENDED } from "./electron-path.mjs";
 
 const source = "apps/desktop/src/renderer/src";
 
+/** Runs Electron with a profile of its own in `directory`, for at most `limit` milliseconds. */
+export function runElectron(directory, args, limit) {
+  const env = { ...process.env };
+  delete env.ELECTRON_RUN_AS_NODE;
+  return new Promise((resolve, reject) => {
+    const child = spawn(resolveElectronBinary(), [`--user-data-dir=${path.join(directory, "profile")}`, ...args, ...UNATTENDED], { env, stdio: ["ignore", "pipe", "pipe"] });
+    let output = "";
+    child.stdout.on("data", (data) => { output += data; });
+    child.stderr.on("data", (data) => { output += data; });
+    // A wedged renderer can prevent graceful Electron shutdown. This PID
+    // belongs to this test and uses its disposable profile.
+    const timer = setTimeout(() => { child.kill("SIGKILL"); }, limit);
+    child.on("error", (error) => { clearTimeout(timer); reject(error); });
+    child.on("exit", (code, signal) => { clearTimeout(timer); resolve({ code, output: `${output}\nExit signal: ${signal ?? "none"}` }); });
+  });
+}
+
 /** Bundles testing/<name>.tsx with these renderer stylesheets and runs it in a hidden Electron. */
 export async function runRegressions(name, styles, { script = "control-regressions.cjs", styleAttributes = "", limit }) {
   const directory = await mkdtemp(path.join(os.tmpdir(), `capsule-${name}-`));
@@ -25,18 +42,6 @@ export async function runRegressions(name, styles, { script = "control-regressio
     await writeFile(bundlePath, bundle.outputFiles[0].text);
     const css = await Promise.all(["packages/ui/src/tokens.css", ...styles.map((file) => `${source}/${file}`)].map((file) => readFile(file, "utf8")));
     await writeFile(path.join(directory, "index.html"), `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:"><style${styleAttributes}>${css.join("\n").replace('@import "@capsule/ui/tokens.css";', "")}</style><div id="root"></div>`);
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    return await new Promise((resolve, reject) => {
-      const child = spawn(resolveElectronBinary(), [`--user-data-dir=${path.join(directory, "profile")}`, path.resolve("scripts", script), `--renderer-test-bundle=${bundlePath}`, ...UNATTENDED], { env, stdio: ["ignore", "pipe", "pipe"] });
-      let output = "";
-      child.stdout.on("data", (data) => { output += data; });
-      child.stderr.on("data", (data) => { output += data; });
-      // A wedged renderer can prevent graceful Electron shutdown. This PID
-      // belongs to this test and uses its disposable profile.
-      const timer = setTimeout(() => { child.kill("SIGKILL"); }, limit);
-      child.on("error", (error) => { clearTimeout(timer); reject(error); });
-      child.on("exit", (code, signal) => { clearTimeout(timer); resolve({ code, output: `${output}\nExit signal: ${signal ?? "none"}` }); });
-    });
+    return await runElectron(directory, [path.resolve("scripts", script), `--renderer-test-bundle=${bundlePath}`], limit);
   } finally { await rm(directory, { recursive: true, force: true }); }
 }

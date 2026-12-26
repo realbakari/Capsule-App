@@ -6,17 +6,8 @@ import {
   readPromptStash,
   stashPrompt,
   writePromptDraft,
-  type PromptStorage,
 } from "./prompt-stash";
-
-function memoryStorage(): PromptStorage {
-  const values = new Map<string, string>();
-  return {
-    getItem: (key) => values.get(key) ?? null,
-    setItem: (key, value) => values.set(key, value),
-    removeItem: (key) => values.delete(key),
-  };
-}
+import { memoryStorage } from "./test-fixture";
 
 describe("prompt stash", () => {
   it("tells a conversation holding unsent text from one with nothing, or only settings, in it", () => {

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { harnessCanStart, type HarnessId, type Run } from "@capsule/shared";
+import { ACTIVE_RUN_STATUSES, harnessCanStart, type HarnessId, type Run } from "@capsule/shared";
 import { copyAnchor, type MenuAnchor } from "../../lib/action-menu";
 import { formatUserError } from "../../lib/errors";
 import { harnessDisplayName } from "../../lib/harness";
@@ -28,7 +28,7 @@ export function SecondOpinionRow() {
   /* The agent that wrote the change is the weakest judge of it, so it is offered last. */
   const choices = [...able.filter((agent) => agent.id !== session.harnessId), ...able.filter((agent) => agent.id === session.harnessId)];
   if (!choices.length) return null;
-  const working = (id: string) => runs.some((run) => run.sessionId === id && ["running", "queued", "waiting", "approval_required"].includes(run.status));
+  const working = (id: string) => runs.some((run) => run.sessionId === id && ACTIVE_RUN_STATUSES.has(run.status));
   const busy = working(session.id);
   const open = (id: string) => { setProjectId(session.projectId, id); setView("chat"); };
   async function ask(harnessId: HarnessId) {

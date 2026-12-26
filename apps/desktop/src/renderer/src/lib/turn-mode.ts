@@ -66,7 +66,7 @@ export function useFavoriteModels(settings: CapsuleSettings | undefined, updateS
     void updateSettings({ favoriteModels: [...settings.favoriteModels, ...legacy.filter((key) => !settings.favoriteModels.includes(key))] })
       .then(() => { try { localStorage.removeItem(LEGACY_FAVORITES_KEY); } catch { /* Storage unavailable. */ } })
       .catch(() => undefined);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // The move happens once, when the settings arrive.
   }, [Boolean(settings), canWrite]);
   function toggleFavorite(agentId: string, modelId: string) {
     const key = modelFavoriteKey(agentId, modelId);

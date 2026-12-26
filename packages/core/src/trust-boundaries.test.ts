@@ -257,6 +257,6 @@ it("refuses every way to run a local command under Strict", async () => {
   await engine.updateSettings({ sandbox: "strict" });
   expect(() => engine.beginLocalCommand(dir)).toThrow("Strict");
   expect(() => engine.assertLocalCommandsAllowed()).toThrow("Strict");
-  await expect(engine.execInProject(project.id, "echo must-not-run")).rejects.toThrow("Strict");
+  await expect(engine.runComposerCommand(project.id, "echo must-not-run")).rejects.toThrow("Strict");
   await expect(engine.openTerminal(project.id)).rejects.toThrow("Strict");
 });

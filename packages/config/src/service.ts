@@ -22,6 +22,7 @@ import {
   type ThemeImportResult,
   type ThemeState,
   isMcpServerPatch,
+  isRecord,
   parsePermissionRule,
   profileTemplate,
   SETTINGS_SCHEMA,
@@ -59,7 +60,7 @@ import { editKeybindingsText, readKeybindings } from "./keybindings.js";
 import { ConfigPaths } from "./paths.js";
 import { BackdropImages, buildThemeState, readThemeCatalog, type ThemeCatalog } from "./themes.js";
 import { listResourceFolder, listResources, type ResourceFile, type ResourceKind } from "./resources.js";
-import { isPlainObject, pruneToSchema, type SchemaIssue } from "./schema-check.js";
+import { pruneToSchema, type SchemaIssue } from "./schema-check.js";
 import type { TrustStore } from "./trust.js";
 import { ConfigWatcher, type ConfigWatcherOptions } from "./watcher.js";
 
@@ -278,7 +279,7 @@ export class ConfigService {
     const rule = parsed.rule.text;
     const file = this.paths.settingsFile(edit.scope, root);
     const { value } = readToEdit(file);
-    const permissions = isPlainObject(value.permissions) ? value.permissions : {};
+    const permissions = isRecord(value.permissions) ? value.permissions : {};
     const list = Array.isArray(permissions[edit.list]) ? (permissions[edit.list] as unknown[]) : [];
     const same = (entry: unknown) => {
       if (typeof entry !== "string") return false;
@@ -401,7 +402,7 @@ export class ConfigService {
   setMcpServerEnabled(input: { name: string; enabled: boolean; scope: "user" | "local"; root?: string }): void {
     const file = this.paths.settingsFile(input.scope, input.root);
     const servers = fileMcpServers(file);
-    const entry = isPlainObject(servers[input.name]) ? servers[input.name] : undefined;
+    const entry = isRecord(servers[input.name]) ? servers[input.name] : undefined;
     if (input.scope === "user") {
       if (!entry || isMcpServerPatch(entry)) throw new Error(`${input.name} is not defined in ${file}.`);
       this.setValues("user", { mcpServers: { ...servers, [input.name]: { ...entry, enabled: input.enabled } } });
@@ -451,7 +452,7 @@ export class ConfigService {
   setAutomationEnabled(input: { automation: AutomationConfig; source: Provenance; enabled: boolean; root?: string }): void {
     const { enabled, ...rest } = input;
     if (enabled && input.source.scope !== "user") {
-      const isThis = (entry: Record<string, unknown>) => isPlainObject(entry) && entry.id === input.automation.id;
+      const isThis = (entry: Record<string, unknown>) => isRecord(entry) && entry.id === input.automation.id;
       const list = this.fileAutomations("local", input.root);
       const index = list.findIndex(isThis);
       const shared = this.fileAutomations("project", input.root).find(isThis);
@@ -474,9 +475,9 @@ export class ConfigService {
     const scope: WritableScope = input.source.scope === "user" ? "user" : "local";
     const root = scope === "user" ? undefined : input.root;
     const list = this.fileAutomations(scope, root);
-    const index = list.findIndex((entry) => isPlainObject(entry) && entry.id === automation.id);
+    const index = list.findIndex((entry) => isRecord(entry) && entry.id === automation.id);
     if (scope === "user" && index === -1) throw new Error(`${automation.name} is not in ${this.paths.settingsFile("user")}.`);
-    const shared = scope === "local" ? this.fileAutomations("project", root).find((entry) => isPlainObject(entry) && entry.id === automation.id) : undefined;
+    const shared = scope === "local" ? this.fileAutomations("project", root).find((entry) => isRecord(entry) && entry.id === automation.id) : undefined;
     const changed = Object.fromEntries(Object.entries({ ...(list[index] ?? shared ?? automation), ...change }).filter(([, value]) => value !== undefined));
     this.setValues(scope, { automations: index === -1 ? [...list, changed] : list.map((entry, at) => (at === index ? changed : entry)) }, root);
   }
@@ -486,7 +487,7 @@ export class ConfigService {
     const { automation, source } = input;
     if (source.scope !== "user" && source.scope !== "local") throw new Error(`${automation.name} is shared by the project. Pause it, or remove it from ${source.path ?? "the project's settings file"}.`);
     const root = source.scope === "user" ? undefined : input.root;
-    const kept = this.fileAutomations(source.scope, root).filter((entry) => !isPlainObject(entry) || entry.id !== automation.id);
+    const kept = this.fileAutomations(source.scope, root).filter((entry) => !isRecord(entry) || entry.id !== automation.id);
     this.setValues(source.scope, { automations: kept.length ? kept : undefined }, root);
   }
 
@@ -762,13 +763,13 @@ export class ConfigService {
 
   private userPluginSettings(): Record<string, PluginSetting> {
     const value = this.user.raw?.plugins;
-    return isPlainObject(value) ? (value as Record<string, PluginSetting>) : {};
+    return isRecord(value) ? (value as Record<string, PluginSetting>) : {};
   }
 
   /** Merge fields into one plugin's entry in the user file; `undefined` removes a field. */
   private writePluginSetting(name: string, patch: Partial<Record<keyof PluginSetting, unknown>>): void {
     const current = this.userPluginSettings();
-    const entry: Record<string, unknown> = { ...(isPlainObject(current[name]) ? current[name] : {}) };
+    const entry: Record<string, unknown> = { ...(isRecord(current[name]) ? current[name] : {}) };
     for (const [key, value] of Object.entries(patch)) {
       if (value === undefined) delete entry[key];
       else entry[key] = value;
@@ -779,7 +780,7 @@ export class ConfigService {
   private storedPluginValues(name: string): Record<string, PluginOptionValue> {
     try {
       const value = JSON.parse(readFileSync(path.join(this.pluginDataDir(name), "config.json"), "utf8")) as unknown;
-      return isPlainObject(value) ? (value as Record<string, PluginOptionValue>) : {};
+      return isRecord(value) ? (value as Record<string, PluginOptionValue>) : {};
     } catch {
       return {};
     }
@@ -819,7 +820,7 @@ export class ConfigService {
       // No plugins folder yet.
     }
     for (const [name, setting] of Object.entries(settings)) {
-      if (isPlainObject(setting) && typeof setting.path === "string" && setting.path.trim()) found.push({ root: this.userPath(setting.path), dev: true, folder: name });
+      if (isRecord(setting) && typeof setting.path === "string" && setting.path.trim()) found.push({ root: this.userPath(setting.path), dev: true, folder: name });
     }
     const known: KnownPlugin[] = [];
     for (const { root, dev, folder } of found) {
@@ -837,7 +838,7 @@ export class ConfigService {
         reading.manifest = undefined;
       }
       if (known.some((plugin) => plugin.name === name)) continue;
-      const setting = isPlainObject(settings[name]) ? settings[name] : {};
+      const setting = isRecord(settings[name]) ? settings[name] : {};
       known.push({
         name, root, dev,
         enabled: setting.enabled === true,
@@ -1005,7 +1006,7 @@ export class ConfigService {
   private readSource(scope: WritableScope, file: string): SettingsSource {
     const read = readJsonc(file);
     if (read.state === "missing") return { scope, path: file, file: read, usingLastGood: false };
-    if (read.state === "ok" && isPlainObject(read.value)) {
+    if (read.state === "ok" && isRecord(read.value)) {
       this.lastGood.remember(file, read.value);
       return { scope, path: file, file: read, raw: read.value, usingLastGood: false };
     }
@@ -1013,7 +1014,7 @@ export class ConfigService {
       ? read
       : { state: "broken", text: read.text, error: { message: "A settings file must hold one JSON object.", line: 1, column: 1 } };
     const kept = this.lastGood.read(file);
-    return isPlainObject(kept)
+    return isRecord(kept)
       ? { scope, path: file, file: broken, raw: kept, usingLastGood: true }
       : { scope, path: file, file: broken, usingLastGood: false };
   }
@@ -1049,13 +1050,13 @@ function readToEdit(file: string): { text?: string; value: Record<string, unknow
   const current = readJsonc(file);
   if (current.state === "missing") return { value: {} };
   if (current.state === "broken") throw new Error(`${file} has an error at line ${current.error.line}, column ${current.error.column}. Fix it before Capsule writes to it.`);
-  return { text: current.text, value: isPlainObject(current.value) ? current.value : {} };
+  return { text: current.text, value: isRecord(current.value) ? current.value : {} };
 }
 
 /** A settings file's servers exactly as it holds them, placeholders for tokens included. */
 function fileMcpServers(file: string): Record<string, Record<string, unknown>> {
   const { mcpServers } = readToEdit(file).value;
-  return isPlainObject(mcpServers) ? (mcpServers as Record<string, Record<string, unknown>>) : {};
+  return isRecord(mcpServers) ? (mcpServers as Record<string, Record<string, unknown>>) : {};
 }
 
 function settingsTemplate(): string {

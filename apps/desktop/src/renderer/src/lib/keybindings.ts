@@ -15,6 +15,7 @@ import {
   KEY_COMMANDS,
   keyCommand,
   KEYMAP_CONTEXTS,
+  MODIFIER_KEYS,
   parseChordSequence,
   parseKeymapAction,
   resolveKeymap,
@@ -132,8 +133,6 @@ export function actionLabel(action: string, commands?: readonly CommandSummary[]
   if (namespace === "action") return `Run ${name}`;
   return keyCommand(name)?.label ?? name;
 }
-
-const MODIFIER_KEYS = new Set(["meta", "control", "shift", "alt", "os", "capslock"]);
 
 /**
  * A key press as a chord, for recording a binding or searching by

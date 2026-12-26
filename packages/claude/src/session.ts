@@ -5,7 +5,7 @@ import { realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { query, type Query, type ModelInfo, type SDKMessage, type SDKResultMessage, type SDKUserMessage, type CanUseTool, type PermissionResult, type PermissionMode, type OnElicitation, type ElicitationResult, type ModelUsage, type SDKAPIRetryMessage, type SDKModelRefusalFallbackMessage, type SDKRateLimitInfo } from "@anthropic-ai/claude-agent-sdk";
 import { spawnCommand, stopChild } from "@capsule/process";
-import { AgentAuthRequiredError, AgentTimeoutError, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
+import { AgentAuthRequiredError, AgentTimeoutError, withDeadline, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
 import { changeBetween, changeFromHunks, formatResetTime, mcpElicitationRefusal, permissionSubject, readDelegationDetails, readMcpElicitation, readRequestReason, subagentTitle, type PermissionSubject, type ToolFileChange, readToolQuestions, toolAnswerPayload, type AgentQuestionAnswers, readClaudeSubscriptionUsage, readPlanEntries, readReportedContextUsage, readReportedTurnUsage, readToolActivityDetails, type AcpModelCatalog, type AgentCapabilityReport, type AgentCommand, type AgentPromptBlock, type ProviderSubscriptionUsage, type ReportedContextUsage } from "@capsule/shared";
 import { confirmsGoal, goalProgress, localReply, reportedGoal, savedOutcome, type ClaudeGoal } from "./goal.js";
 import { ClaudeInput } from "./input.js";
@@ -336,10 +336,8 @@ export class DirectClaudeSession implements DirectAgentSession {
     finally { clearTimeout(force); }
     await this.reading;
   }
-  private async deadline<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try { return await Promise.race([promise, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new AgentTimeoutError(message)), ms); })]); }
-    finally { clearTimeout(timer); }
+  private deadline<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+    return withDeadline(promise, ms, () => new AgentTimeoutError(message));
   }
   private async control<T>(promise: Promise<T>, ms = 25_000): Promise<T> {
     return this.deadline(promise, this.options.timeoutMs ?? ms, "Claude did not confirm the operation in time.").catch((error: unknown) => {

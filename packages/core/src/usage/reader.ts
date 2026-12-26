@@ -4,12 +4,12 @@ import os from "node:os";
 import path from "node:path";
 import { pipeline } from "node:stream";
 import zlib from "node:zlib";
-import { summarise, type ProjectOfFolder, type UsageSkipped, type UsageSummary } from "./aggregate.js";
+import type { UsageProvider, UsageSkipped, UsageSummary } from "@capsule/shared";
+import { summarise, type ProjectOfFolder } from "./aggregate.js";
 import {
   parseClaudeLine,
   parseCodexLine,
   type UsageRecord,
-  type UsageProvider,
   type CodexScanState,
 } from "./transcripts.js";
 import { COMPRESSED } from "../history-lines.js";

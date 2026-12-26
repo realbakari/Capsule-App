@@ -75,12 +75,6 @@ export function formatProjectRoot(
   return normalized.startsWith(`${home}/`) ? `~${normalized.slice(home.length)}` : normalized;
 }
 
-/** The project's own folder name — what a person actually calls the project. */
-export function projectFolderName(path: string | undefined): string | undefined {
-  if (!path?.trim()) return undefined;
-  return basenameOf(trimTrailingSeparators(normalizeSeparators(path.trim()))) || undefined;
-}
-
 /**
  * The folder among `roots` that holds an absolute `path`, deepest first.
  * Undefined for a relative path, which its caller resolves against the

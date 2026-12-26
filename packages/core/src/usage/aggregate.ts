@@ -1,48 +1,11 @@
+import { dayKey, type UsageBucket, type UsageSummary } from "@capsule/shared";
 import {
   addTotals,
   dedupe,
   EMPTY_TOTALS,
   totalTokens,
-  type TokenTotals,
-  type UsageProvider,
   type UsageRecord,
 } from "./transcripts.js";
-
-export interface UsageBucket {
-  key: string;
-  totals: TokenTotals;
-  /** Distinct billed requests, not transcript lines. */
-  requests: number;
-}
-
-export interface UsageSkipped {
-  provider: UsageProvider;
-  /** Lines too long to read, or compressed files this runtime cannot open. */
-  reason: "oversized-lines" | "compressed-files";
-  count: number;
-}
-
-export interface UsageSummary {
-  /** Bounded provider names only; never disclose transcript paths or contents. */
-  unavailableSources?: UsageProvider[];
-  /** What was left out of a source that could otherwise be read. Its provider is in `unavailableSources` too. */
-  skipped?: UsageSkipped[];
-  totals: TokenTotals;
-  requests: number;
-  sessions: number;
-  byDay: UsageBucket[];
-  byProvider: UsageBucket[];
-  byModel: UsageBucket[];
-  /**
-   * Keyed by Capsule project id, with "" for work in folders outside every
-   * project. Present only when the caller says how a folder maps to a project:
-   * folders themselves are never returned.
-   */
-  byProject?: UsageBucket[];
-  /** Bounds of the data actually found, or undefined when there is none. */
-  from?: number;
-  to?: number;
-}
 
 function group(records: UsageRecord[], keyOf: (record: UsageRecord) => string): UsageBucket[] {
   const buckets = new Map<string, UsageBucket>();
@@ -54,14 +17,6 @@ function group(records: UsageRecord[], keyOf: (record: UsageRecord) => string): 
     buckets.set(key, bucket);
   }
   return [...buckets.values()];
-}
-
-/** ISO day in local time, so "today" means the user's today. */
-export function dayKey(at: number): string {
-  const date = new Date(at);
-  const month = `${date.getMonth() + 1}`.padStart(2, "0");
-  const day = `${date.getDate()}`.padStart(2, "0");
-  return `${date.getFullYear()}-${month}-${day}`;
 }
 
 /** Which project a transcript's folder belongs to, or "" for none. */

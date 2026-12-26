@@ -60,6 +60,8 @@ describe("project folders", () => {
 
   it("names a folder", () => {
     expect(folderBasename("/Users/me/Open Source/Capsule")).toBe("Capsule");
+    expect(folderBasename("/Users/me/Downloads/site/")).toBe("site");
+    expect(folderBasename(undefined)).toBeUndefined();
   });
 });
 

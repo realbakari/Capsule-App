@@ -11,8 +11,6 @@ import { useFileRowActions } from "../shell/useFileRowActions";
 import { isFileRowAction, type FileRow } from "../shell/file-row-actions";
 import { splitPathAndPosition, toWorkspaceRelative } from "../../lib/paths";
 
-export { MarkdownBody } from "./MarkdownBody";
-
 /**
  * Workspace actions stay outside the pure renderer used by review and
  * previews. `threadImages` reads a reply's local images from the thread's folder.

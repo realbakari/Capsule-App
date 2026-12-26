@@ -69,6 +69,7 @@ describe("contextUsageFromEvents", () => {
 describe("formatTokens", () => {
   it("keeps the label short", () => {
     expect(formatTokens(200000)).toBe("200k");
+    expect(formatTokens(12900)).toBe("13k");
     expect(formatTokens(1_500_000)).toBe("1.5M");
     expect(formatTokens(842)).toBe("842");
   });

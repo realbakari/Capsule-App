@@ -30,7 +30,7 @@ export async function runWebAccessRegressions(host: HTMLElement) {
     terminalCommandStatus: async () => terminal,
     remotePair: async (access: string) => { pairings.push(access); return "http://127.0.0.1:5000/#pair=test"; },
     remoteRevoke: async (id: string) => { revokedDevices.push(id); status = { ...status, devices: status.devices.filter((device) => device.id !== id) }; return true; },
-    analyticsStatus: async () => ({ enabled: false, configured: true, pending: 0, host: "https://us.i.posthog.com" }),
+    analyticsStatus: async () => ({ enabled: false, pending: 0 }),
     getDiagnostics: async () => ({ capsuleVersion: "9.9.9", electronVersion: "43.0.0", gatewayStatus: "disconnected", databaseStatus: "connected", connectionLogs: ["Engine started.", "Removed 2 checkpoints for a deleted conversation."] }),
   };
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (value: string) => { copied = value; } } });

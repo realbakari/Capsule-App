@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { MarkdownBody } from "./MessageBody";
+import { MarkdownBody } from "./MarkdownBody";
 
 const render = (content: string, githubBaseUrl?: string) =>
   renderToStaticMarkup(createElement(MarkdownBody, { content, githubBaseUrl }));

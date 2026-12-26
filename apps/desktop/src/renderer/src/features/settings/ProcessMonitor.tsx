@@ -1,3 +1,4 @@
+import type { ResourceHistoryPoint, ResourceSample } from "@capsule/shared";
 import { useEffect, useState } from "react";
 import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
@@ -13,8 +14,6 @@ import {
   totals,
   type HostState,
   type ProcessMetric,
-  type ResourceHistoryPoint,
-  type ResourceSample,
 } from "../../lib/process-metrics";
 
 const REFRESH_MS = 2_000;

@@ -14,7 +14,7 @@ import { ProjectMark } from "../shell/ProjectMark";
 import { MenuSelect } from "../shell/MenuSelect";
 import { WorktreeBasePicker } from "../worktree-base/WorktreeBasePicker";
 import { SettingRow } from "../settings/controls";
-import { ProjectActionDialog } from "../shell/ProjectActionDialog";
+import { ProjectActionDialog, useProjectActionEdits } from "../shell/ProjectActionDialog";
 import { CopyIcon, FolderIcon, PlusIcon, TerminalIcon, TrashIcon } from "../shell/icons";
 import { fromProjectFile } from "../../lib/config-view";
 
@@ -33,17 +33,17 @@ export function ProjectView() {
     setNotice,
     renameProject,
     deleteProject,
-    saveProjectActions,
     addProjectFolder,
     removeProjectFolder,
     makePrimaryFolder,
     pickProjectDirectory,
     openPath,
-    setConfirm,
   } = useWorkspace();
   const [name, setName] = useState(project?.name ?? "");
   const projectScope = useMemo(() => ({}), [projectId]);
   const [editing, setEditing] = useScopedState<ProjectAction | undefined>(projectScope, undefined);
+  const actions = project?.actions ?? [];
+  const actionEdits = useProjectActionEdits(actions);
 
   useEffect(() => {
     setName(project?.name ?? "");
@@ -60,7 +60,6 @@ export function ProjectView() {
   }
 
   const isInbox = project.name === "Inbox";
-  const actions = project.actions ?? [];
   const extras = project.extraFolders ?? [];
   const threadCount = sessions.filter((item) => item.projectId === project.id).length;
   const agentName = agents.find((item) => item.id === project.defaultAgentId)?.name;
@@ -78,13 +77,6 @@ export function ProjectView() {
   /* The field shows the saved name again whenever the new one was empty or refused. */
   async function commitName() {
     if (name.trim() === project!.name || !(await renameProject(project!.id, name))) setName(project!.name);
-  }
-
-  async function saveAction(next: ProjectAction) {
-    const updated = actions.some((item) => item.id === next.id)
-      ? actions.map((item) => (item.id === next.id ? next : item))
-      : [...actions, next];
-    return saveProjectActions(updated);
   }
 
   return (
@@ -347,18 +339,7 @@ export function ProjectView() {
                         ? `Remove it from ${PROJECT_FILE_NAME} instead`
                         : undefined
                     }
-                    onClick={() =>
-                      setConfirm({
-                        title: `Delete “${action.name}”?`,
-                        detail: "The saved command is removed from this project. Files are not changed.",
-                        confirmLabel: "Delete action",
-                        danger: true,
-                        onConfirm: () => {
-                          setConfirm(undefined);
-                          void saveProjectActions(actions.filter((item) => item.id !== action.id));
-                        },
-                      })
-                    }
+                    onClick={() => actionEdits.remove(action)}
                   >
                     Delete
                   </button>
@@ -391,7 +372,7 @@ export function ProjectView() {
       {editing ? (
         <ProjectActionDialog
           action={editing}
-          onSave={saveAction}
+          onSave={actionEdits.save}
           onClose={() => setEditing((current) => current === editing ? undefined : current)}
         />
       ) : null}

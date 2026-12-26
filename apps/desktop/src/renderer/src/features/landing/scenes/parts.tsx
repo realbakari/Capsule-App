@@ -48,20 +48,20 @@ export function Titlebar({ project, children, compact, bare }: { project: string
   </div>;
 }
 
-export function Composer({ draft, placeholder, caret, changed, branch, permission = "Auto", working, ready = Boolean(draft) }: {
-  draft: string; placeholder: string; caret?: boolean; changed?: number; branch?: string; permission?: string; working?: boolean; ready?: boolean;
+export function Composer({ draft, placeholder, caret, changed, branch, working }: {
+  draft: string; placeholder: string; caret?: boolean; changed?: number; branch?: string; working?: boolean;
 }) {
   return <div className="sc-composer-area">
     <div className="sc-composer">
       <div className="sc-composer-text">{draft ? <span>{draft}</span> : null}{caret ? <i className="sc-caret" /> : null}{draft ? null : <span className="sc-faint">{placeholder}</span>}</div>
       <div className="sc-composer-tools"><PaperclipIcon size={15} />
         <span className="sc-model"><AgentGlyph id="claude" name="" size={14} />Claude Code</span><MicIcon size={15} />
-        <span className="sc-send" data-target="send" data-ready={ready || undefined} data-working={(working && !ready) || undefined}><ArrowUpIcon size={15} /><i /></span>
+        <span className="sc-send" data-target="send" data-ready={Boolean(draft) || undefined} data-working={(working && !draft) || undefined}><ArrowUpIcon size={15} /><i /></span>
       </div>
     </div>
     <div className="sc-composer-foot">
       <span className="sc-branch" data-target="branch" data-on={branch ? "" : undefined}><GitBranchIcon size={13} />{branch}<b data-on={changed ? "" : undefined}>{changed || 3} changed</b></span>
-      <span className="sc-permission"><ShieldCheckIcon size={13} />{permission}</span>
+      <span className="sc-permission"><ShieldCheckIcon size={13} />Auto</span>
     </div>
   </div>;
 }

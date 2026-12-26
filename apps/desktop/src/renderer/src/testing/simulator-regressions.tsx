@@ -2,7 +2,7 @@ import { createRoot } from "react-dom/client";
 import { Inspector as Panel } from "../features/shell/Inspector";
 import { Toasts } from "../features/toasts/Toasts";
 import { ToastProvider } from "../lib/toasts";
-import { assert, settle, until } from "./control-harness";
+import { assert, click, settle, until } from "./control-harness";
 
 /* The panel with the toast stack beside it, as the app renders it. */
 function Inspector() {
@@ -10,11 +10,6 @@ function Inspector() {
 }
 import type { Simulator, SimulatorAction, SimulatorFrame, SimulatorInventory, SimulatorTouch } from "@capsule/shared";
 
-const click = (label: string) => {
-  const node = Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((item) => item.textContent?.trim() === label || item.getAttribute("aria-label") === label);
-  assert(node, `No control called ${label}`);
-  node.click();
-};
 /** Open one of the pane's header menus and choose an item in it. */
 const choose = async (menu: string, item: string) => {
   const trigger = Array.from(document.querySelectorAll<HTMLButtonElement>(".simulator-menu-trigger")).find((node) => node.textContent?.trim() === menu);

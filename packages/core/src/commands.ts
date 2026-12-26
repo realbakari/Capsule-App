@@ -1,7 +1,7 @@
 import { realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import type { CommandCatalog, CommandEntry } from "@capsule/config";
-import { MAX_MESSAGE_ATTACHMENTS, validateMessageAttachments } from "@capsule/filesystem";
+import { isPathContained, MAX_MESSAGE_ATTACHMENTS, validateMessageAttachments } from "@capsule/filesystem";
 import {
   createId,
   expandCommandTemplate,
@@ -105,8 +105,7 @@ function mentionAttachments(mentions: readonly string[], cwd: string, room: numb
     } catch {
       continue; // Not a path here; it stays as text.
     }
-    const relative = path.relative(root, real);
-    if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    if (!isPathContained(root, real)) {
       problems.push(`@${mention} is outside this conversation's folder, so it was not attached.`);
       continue;
     }

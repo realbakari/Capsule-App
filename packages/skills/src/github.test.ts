@@ -251,14 +251,14 @@ describe("request budget", () => {
       },
     };
 
-    await new SkillCatalogClient(ONE_REPO, fetchImpl, undefined, store).catalog();
+    await new SkillCatalogClient(ONE_REPO, fetchImpl, store).catalog();
     expect(saved.page).toBeDefined();
 
     // A fresh client with a dead network still has the catalog.
     const dead = (async () => {
       throw new Error("offline");
     }) as unknown as typeof fetch;
-    const restarted = new SkillCatalogClient(ONE_REPO, dead, undefined, store);
+    const restarted = new SkillCatalogClient(ONE_REPO, dead, store);
     expect((await restarted.catalog()).entries).toHaveLength(1);
   });
 
@@ -266,7 +266,7 @@ describe("request budget", () => {
     entries: [{ id: "x", name: 42, source: "owner/repo", url: "https://example.com" }],
     errors: [], fetchedAt: 0,
   }, { entries: [], errors: [42], fetchedAt: 0 }])("ignores malformed persisted catalog data: %j", async (data) => {
-    const client = new SkillCatalogClient(ONE_REPO, async () => { throw new Error("offline"); }, undefined, {
+    const client = new SkillCatalogClient(ONE_REPO, async () => { throw new Error("offline"); }, {
       read: () => data,
       write: () => {},
     });

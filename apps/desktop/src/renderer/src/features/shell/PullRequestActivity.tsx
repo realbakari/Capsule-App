@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import type { GitPullRequestActivity, GitPullRequestDetail } from "@capsule/shared";
 import { compactRelativeTime } from "../../lib/sidebar";
 import { activityTime, pullRequestTimeline, reviewStateLabel } from "../../lib/pull-request-activity";
-import { MarkdownBody } from "../conversation/MessageBody";
+import { MarkdownBody } from "../conversation/MarkdownBody";
 import { ChevronDownIcon, GitBranchIcon } from "./icons";
 
 export function ActivityTime({ value }: { value?: string }) {

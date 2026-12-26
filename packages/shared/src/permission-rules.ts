@@ -1,3 +1,5 @@
+import { normalizePath } from "./paths.js";
+
 export const PERMISSION_KINDS = [
   "read",
   "edit",
@@ -311,13 +313,7 @@ function resolvePath(path: string, context: PermissionContext): string {
   const expanded = expandHome(path.replace(/\\/g, "/"), context.home);
   const joined = isAbsolute(expanded) ? expanded : `${context.root}/${expanded}`;
   const drive = /^[A-Za-z]:/.exec(joined)?.[0] ?? "";
-  const parts: string[] = [];
-  for (const part of joined.slice(drive.length).split("/")) {
-    if (part === "" || part === ".") continue;
-    if (part === "..") parts.pop();
-    else parts.push(part);
-  }
-  return `${drive}/${parts.join("/")}`;
+  return drive + normalizePath(joined.slice(drive.length));
 }
 
 function pathPattern(glob: string, context: PermissionContext, ignoreCase: boolean): RegExp {

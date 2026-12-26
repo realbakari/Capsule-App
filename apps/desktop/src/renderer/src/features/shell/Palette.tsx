@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { APPROVAL_PRESETS, approvalPreset, BROWSER_DEVICES, DIFF_SCOPES, initPrompt, parseThreadQuery, threadShelf, type AppearanceTheme, type DiffScope, type Session, type UpdateCheck } from "@capsule/shared";
+import { ACTIVE_RUN_STATUSES, APPROVAL_PRESETS, approvalPreset, BROWSER_DEVICES, DIFF_SCOPES, initPrompt, parseThreadQuery, threadShelf, type AppearanceTheme, type DiffScope, type Session, type UpdateCheck } from "@capsule/shared";
 import { requestBrowserCommand } from "../../lib/browser-commands";
 import { chooseReview } from "../../lib/review-scope";
 import { requestPluginIntent } from "../plugins/plugin-intent";
@@ -138,7 +138,7 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
   } = workspace;
   const branching = useBranching();
   const lastTurn = useMemo(() => runs
-    .filter((run) => run.sessionId === session?.id && !["queued", "running", "waiting", "approval_required"].includes(run.status))
+    .filter((run) => run.sessionId === session?.id && !ACTIVE_RUN_STATUSES.has(run.status))
     .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0], [runs, session?.id]);
   const threadActions = useThreadActions();
   const teams = useTeams();

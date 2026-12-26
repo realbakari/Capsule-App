@@ -5,6 +5,7 @@ import { displayPrefs } from "../../lib/display-prefs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   diffPlace,
+  mergeLayersThrough,
   parseUnifiedDiff,
   sanitizeUntrusted,
   type GitPullRequest,
@@ -21,7 +22,7 @@ import { sameLine, startReviewDraft, useReviewComments, useReviewDrafts } from "
 import { PullRequestReview, type ReviewConfirm } from "../pull-request/PullRequestReview";
 import { usePullRequestActions, type PullRequestActionHost } from "../pull-request/usePullRequestActions";
 import { DraftNote, SavedNote } from "../review/ReviewNotes";
-import { mergeLayersThrough, mergePrompt, rebasePrompt, stackActionFromDetail } from "../../lib/pull-request-stack";
+import { mergePrompt, rebasePrompt, stackActionFromDetail } from "../../lib/pull-request-stack";
 import { MessageBody } from "../conversation/MessageBody";
 import { compactRelativeTime } from "../../lib/sidebar";
 import { formatUserError } from "../../lib/errors";

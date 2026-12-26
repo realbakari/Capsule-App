@@ -1,4 +1,5 @@
 import { isHarnessId, type HarnessId } from "./harness.js";
+import { maybeRecord } from "./values.js";
 
 /*
  * What a person changed about one agent. Every field is optional, and an
@@ -24,12 +25,8 @@ const MAX_ENV = 64;
 const MAX_TEXT = 4096;
 export const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-function record(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
-}
-
 function normalizeOverride(value: unknown): AgentOverride | undefined {
-  const input = record(value);
+  const input = maybeRecord(value);
   if (!input) return undefined;
   const out: AgentOverride = {};
   if (input.enabled === false) out.enabled = false;
@@ -39,7 +36,7 @@ function normalizeOverride(value: unknown): AgentOverride | undefined {
     const args = input.args.filter((arg): arg is string => typeof arg === "string" && arg.length > 0 && arg.length <= MAX_TEXT).slice(0, MAX_ARGS);
     if (args.length) out.args = args;
   }
-  const env = Object.entries(record(input.env) ?? {})
+  const env = Object.entries(maybeRecord(input.env) ?? {})
     .filter((entry): entry is [string, string] => ENV_NAME.test(entry[0]) && typeof entry[1] === "string" && entry[1].length <= MAX_TEXT)
     .slice(0, MAX_ENV);
   if (env.length) out.env = Object.fromEntries(env);
@@ -48,7 +45,7 @@ function normalizeOverride(value: unknown): AgentOverride | undefined {
 
 /** Known agents only, each with only the fields it actually sets. A corrupt file loses the bad parts, not the rest. */
 export function normalizeAgentOverrides(value: unknown): AgentOverrides | undefined {
-  const entries = Object.entries(record(value) ?? {}).flatMap(([id, item]) => {
+  const entries = Object.entries(maybeRecord(value) ?? {}).flatMap(([id, item]) => {
     const override = isHarnessId(id) ? normalizeOverride(item) : undefined;
     return override ? [[id, override] as const] : [];
   });

@@ -70,12 +70,6 @@ export interface HarnessPreset {
   binaries: string[];
   installHint: string;
   installUrl: string;
-  /**
-   * The CLI the ACP adapter drives, when they differ. `binaries` names the
-   * adapter entrypoints Capsule looks for; this names the tool behind it, which
-   * is what the user actually installs and signs into.
-   */
-  underlyingCli?: string;
   /** Where the harness keeps its own configuration, for Doctor and diagnostics. */
   configFilePath?: string;
   /**
@@ -140,7 +134,6 @@ export interface SpawnHarnessInput {
   projectId: string;
   harnessId: HarnessId;
   sessionId?: string;
-  prompt?: string;
   cwd?: string;
   mode?: AcpMode;
   permissionProfile?: HarnessPermissionProfile;
@@ -201,14 +194,8 @@ export interface AcpStatusSnapshot {
   availableCommands?: import("./agent-commands.js").AgentCommand[];
   reported?: import("./agent-reports.js").AgentCapabilityReport;
   contextUsage?: import("./agent-reports.js").ReportedContextUsage;
-  backend?: string;
-  mode?: string;
   state?: string;
   model?: string;
-  cwd?: string;
-  permissions?: string;
-  timeout?: string;
-  thinking?: string;
   /** What this harness says it can be set to, when it says anything. */
   configOptions?: AcpConfigOption[];
   models?: AcpModelCatalog;
@@ -250,7 +237,6 @@ function preset(
   installUrl: string,
   login?: { probeArgs: string[]; hint: string },
   capabilities?: {
-    underlyingCli?: string;
     configFilePath?: string;
     providerLocked?: boolean;
     featured?: boolean;
@@ -292,7 +278,6 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
     "https://claude.ai/code",
     { probeArgs: ["auth", "status"], hint: "Run `claude auth login` in a terminal" },
     {
-      underlyingCli: "claude",
       nativeCommand: { protocol: "claude", command: "claude", args: [] },
       directCommand: { command: "claude-agent-acp" },
       directInstallHint: "Install Claude Code, then sign in. Capsule finds it automatically.",
@@ -309,7 +294,7 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
     "Install and sign in to the Codex CLI on the computer running the agent. New direct conversations use its built-in app-server.",
     "https://developers.openai.com/codex/cli",
     { probeArgs: ["login", "status"], hint: "Run `codex login`" },
-    { underlyingCli: "codex", configFilePath: "~/.codex/config.toml", featured: true,
+    { configFilePath: "~/.codex/config.toml", featured: true,
       nativeCommand: { protocol: "codex", command: "codex", args: ["app-server", "--listen", "stdio://"] },
       directCommand: { command: "codex-acp" },
       directInstallHint: "Install Codex, then sign in. Capsule finds it automatically.",
@@ -324,7 +309,6 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
     "https://github.com/xai-org/grok-build",
     undefined,
     {
-      underlyingCli: "grok",
       configFilePath: "~/.grok/config.toml",
       providerLocked: true,
       featured: true,
@@ -377,7 +361,6 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
     "https://github.com/google-gemini/gemini-cli",
     undefined,
     {
-      underlyingCli: "gemini",
       configFilePath: "~/.gemini/settings.json",
       providerLocked: true,
       featured: true,
@@ -393,7 +376,6 @@ export const PRESET_HARNESSES: HarnessPreset[] = [
     "https://github.com/google-gemini/gemini-cli",
     undefined,
     {
-      underlyingCli: "gemini",
       configFilePath: "~/.gemini/settings.json",
       providerLocked: true,
       acpxCommand: { command: "gemini", args: ["--acp"] },
@@ -507,16 +489,10 @@ export const HARNESS_PERMISSION_PROFILES: HarnessPermissionProfile[] = [
   "approve-all",
 ];
 
-export const ACP_MODES: AcpMode[] = ["persistent", "oneshot"];
-
 const HARNESS_ID_SET = new Set<string>(HARNESS_IDS);
 
 export function isHarnessId(value: string | undefined): value is HarnessId {
   return Boolean(value && HARNESS_ID_SET.has(value));
-}
-
-export function isPrimaryHarness(value: string | undefined): boolean {
-  return value === "claude" || value === "codex" || value === "grok";
 }
 
 export function quoteAcpArg(value: string): string {
@@ -550,29 +526,15 @@ export function acpLabelToken(value: string): string {
 
 export function acpSpawnCommand(
   id: HarnessId,
-  options: { cwd?: string; mode?: AcpMode; bind?: "here" | "off"; label?: string } = {},
+  options: { cwd?: string; mode?: AcpMode; label?: string } = {},
 ): string {
-  const bind = options.bind ?? "off";
   const mode = options.mode ?? "persistent";
-  const parts = [`/acp spawn ${id}`, `--bind ${bind}`, `--mode ${mode}`];
+  const parts = [`/acp spawn ${id}`, "--bind off", `--mode ${mode}`];
   if (options.cwd) {
     parts.push(`--cwd ${acpCwdToken(options.cwd)}`);
   }
   if (options.label) parts.push(`--label ${acpLabelToken(options.label)}`);
   return parts.join(" ");
-}
-
-export function acpCancelCommand(target?: string): string {
-  return target ? `/acp cancel ${quoteAcpArg(target)}` : "/acp cancel";
-}
-
-export function acpSteerCommand(instruction: string, session?: string): string {
-  const target = session ? `--session ${quoteAcpArg(session)} ` : "";
-  return `/acp steer ${target}${instruction}`.trim();
-}
-
-export function acpCloseCommand(target?: string): string {
-  return target ? `/acp close ${quoteAcpArg(target)}` : "/acp close";
 }
 
 export function acpStatusCommand(target?: string): string {
@@ -581,10 +543,6 @@ export function acpStatusCommand(target?: string): string {
 
 export function acpDoctorCommand(): string {
   return "/acp doctor";
-}
-
-export function acpSessionsCommand(): string {
-  return "/acp sessions";
 }
 
 /*
@@ -630,14 +588,6 @@ export function acpSetModeCommand(mode: string, target?: string): string {
 
 export function acpTimeoutCommand(seconds: string | number, target?: string): string {
   return withTarget(`/acp timeout ${seconds}`, target);
-}
-
-export function acpSetCommand(key: string, value: string): string {
-  return `/acp set ${quoteAcpArg(key)} ${quoteAcpArg(value)}`;
-}
-
-export function acpResetOptionsCommand(): string {
-  return "/acp reset-options";
 }
 
 export function acpInstallCommand(): string {
@@ -734,14 +684,8 @@ export function parseAcpStatus(text: string): AcpStatusSnapshot {
     modelCatalogFromUnknown(runtimeDetails?.models) ??
     modelCatalogFromConfigOptions(runtimeDetails?.configOptions);
   return {
-    backend: pick("backend"),
-    mode: pick("sessionMode") ?? pick("mode"),
     state: pick("state") ?? pick("status"),
     model: pick("model") ?? models?.currentModelId,
-    cwd: pick("cwd") ?? pick("working.?directory"),
-    permissions: pick("permissions") ?? pick("permission.?profile") ?? pick("approval.?policy"),
-    timeout: pick("timeoutSeconds") ?? pick("timeout"),
-    thinking: pick("thinking") ?? pick("reasoning.?effort"),
     models,
   };
 }

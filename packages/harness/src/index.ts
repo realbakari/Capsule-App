@@ -17,35 +17,6 @@ import {
   isHarnessId,
 } from "@capsule/shared";
 
-export {
-  ACP_HARNESS_IDS,
-  ACP_MODES,
-  HARNESS_PERMISSION_PROFILES,
-  PRIMARY_HARNESS_IDS,
-  PRESET_HARNESSES,
-  acpCancelCommand,
-  acpCloseCommand,
-  acpCwdCommand,
-  acpDoctorCommand,
-  acpInstallCommand,
-  acpModelCommand,
-  acpOptionCommand,
-  acpPermissionsCommand,
-  acpResetOptionsCommand,
-  acpSessionsCommand,
-  acpSetCommand,
-  acpSetModeCommand,
-  acpSpawnCommand,
-  acpStatusCommand,
-  acpSteerCommand,
-  acpTimeoutCommand,
-  isAcpSessionKey,
-  isHarnessId,
-  isPrimaryHarness,
-  parseAcpStatus,
-  quoteAcpArg,
-} from "@capsule/shared";
-
 export function extraBinDirs(): string[] {
   const home = os.homedir();
   return [
@@ -733,7 +704,6 @@ export function harnessAgentRecord(preset: HarnessPreset) {
     },
     status: "idle" as const,
     kind: "agent" as const,
-    recentRunIds: [],
   };
 }
 
@@ -748,7 +718,6 @@ export function isLiveHarnessState(state: string | undefined): boolean {
 
 export {
   mergePath,
-  parseShellEnvironment,
   readLoginShellEnvironment,
   SHELL_FIRST,
 } from "./shell-env.js";

@@ -1,28 +1,10 @@
-import type {
-  GitPullRequest,
-  GitPullRequestStack,
-  GitPullRequestStackAction,
-  GitPullRequestStackLayer,
+import {
+  mergeLayersThrough,
+  type GitPullRequest,
+  type GitPullRequestStack,
+  type GitPullRequestStackAction,
+  type GitPullRequestStackLayer,
 } from "@capsule/shared";
-
-function layerState(state: string): "open" | "merged" | "closed" {
-  const value = state.trim().toLowerCase();
-  if (value === "merged") return "merged";
-  if (value === "closed") return "closed";
-  return "open";
-}
-
-/** Same rule as the host: every layer from the base through this PR must be open and not a draft. */
-export function mergeLayersThrough(
-  stack: GitPullRequestStack,
-  number: number,
-): GitPullRequestStackLayer[] | undefined {
-  const index = stack.layers.findIndex((layer) => layer.number === number);
-  if (index < 0) return undefined;
-  const slice = stack.layers.slice(0, index + 1);
-  if (slice.some((layer) => layerState(layer.state) !== "open" || layer.isDraft)) return undefined;
-  return slice;
-}
 
 export function stackActionFromDetail(
   url: string,

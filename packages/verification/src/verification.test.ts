@@ -9,7 +9,7 @@ import type { VerificationEvidence, WorkspaceRevision } from "@capsule/shared";
 describe("evidence identity", () => {
   const revision: WorkspaceRevision = { cwd: "/repo", head: "head", tree: "tree" };
   const evidence: VerificationEvidence = { runId: "r", actionId: "test", command: "pnpm test", revision, after: revision, exitCode: 0, output: "", startedAt: "start", completedAt: "end" };
-  const contract = buildContract({ mode: "code", prompt: "change", runId: "r" });
+  const contract = buildContract({ mode: "code", runId: "r" });
   it("rejects another run's evidence", () => {
     expect(verifyContract({ contract, output: "all tests pass", revision, evidence: { ...evidence, runId: "another" } }).status).toBe("unverified");
   });
@@ -20,7 +20,7 @@ describe("evidence identity", () => {
   });
   it("does not award a pass to empty or human-only requirements", () => {
     expect(verifyContract({ contract: { ...contract, required: [] }, output: "done", revision, evidence }).status).toBe("unverified");
-    expect(verifyContract({ contract: buildContract({ mode: "chat", prompt: "hi" }), output: "done" }).status).toBe("unverified");
+    expect(verifyContract({ contract: buildContract({ mode: "chat" }), output: "done" }).status).toBe("unverified");
   });
 });
 
@@ -28,7 +28,6 @@ describe("verifyContract", () => {
   it("does not certify a reply that says tests were not run", () => {
     const contract = buildContract({
       mode: "code",
-      prompt: "Add a route",
       runId: "run_1",
     });
     const result = verifyContract({
@@ -40,7 +39,7 @@ describe("verifyContract", () => {
   });
 
   it("fails when forced", () => {
-    const contract = buildContract({ mode: "chat", prompt: "Hello", runId: "run_2" });
+    const contract = buildContract({ mode: "chat", runId: "run_2" });
     const result = verifyContract({
       contract,
       output: "Hello",
@@ -52,7 +51,7 @@ describe("verifyContract", () => {
 
 describe("advisory checks do not fail a run", () => {
   it("leaves a code-mode run unverified rather than failing on prose", () => {
-    const contract = buildContract({ mode: "code", prompt: "review this readme", runId: "run_1" });
+    const contract = buildContract({ mode: "code", runId: "run_1" });
     const result = verifyContract({
       contract,
       // A genuinely useful answer that never says the word "files".

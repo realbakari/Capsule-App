@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import path from "node:path";
-import { AgentBusyError, MAX_FRAME_BYTES, type AcpMcpServer, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
+import { AgentBusyError, MAX_FRAME_BYTES, withDeadline, type AcpMcpServer, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
 import { mcpElicitationRefusal, readMcpElicitation, readRequestQuestions, requestAnswerPayload, subagentTitle, type AgentQuestionAnswers, type ReportedGoal } from "@capsule/shared";
 import type { AcpModelCatalog, AgentCapabilityReport, ApprovalToolDetails, AgentPromptBlock, ProviderSubscriptionUsage, ReportedContextUsage } from "@capsule/shared";
 import { readCodexSubscriptionUsage, readReportedTurnUsage, readRequestReason, readPlanEntries, permissionSubject, unwrapShell, type PermissionSubject } from "@capsule/shared";
@@ -430,12 +430,7 @@ export class DirectCodexSession implements DirectAgentSession {
         // The step ended by itself just before it was told to stop.
         if (this.turn === turn) throw error;
       });
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      try {
-        await Promise.race([turn.finished, new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error("Codex did not confirm the interrupted turn. The connection was closed before another turn could start.")), this.options.timeoutMs ?? 5000);
-        })]);
-      } finally { clearTimeout(timer); }
+      await withDeadline(turn.finished, this.options.timeoutMs ?? 5000, () => new Error("Codex did not confirm the interrupted turn. The connection was closed before another turn could start."));
     } catch (error) { await this.close(); throw error; }
   }
 

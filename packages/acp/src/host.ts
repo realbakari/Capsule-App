@@ -70,8 +70,6 @@ export interface DirectSpawnInput {
   threadId?: string;
   harnessId: HarnessId;
   cwd?: string;
-  title?: string;
-  prompt?: string;
   sessionKey?: string;
   model?: string;
   resume?: DirectSessionIdentity;
@@ -421,7 +419,6 @@ export class DirectAcpHost {
       throw error;
     }
 
-    if (input.prompt) void this.send(key, input.prompt);
     return {
       sessionKey: key,
       usedSlashCommand: false,

@@ -11,8 +11,6 @@ import {
 
 export function buildContract(input: {
   mode: AgentMode;
-  prompt: string;
-  workingDirectory?: string;
   runId?: string;
   outputDetail?: OutputDetail;
   webAccess?: WebAccess;

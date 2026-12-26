@@ -286,14 +286,12 @@ export function parseChecks(value: unknown): GitPullRequestCheck[] {
   return [...latest.values()].sort((left, right) => left.name.localeCompare(right.name));
 }
 
+/** What every reading of a pull request asks `gh` for. */
+interface PullRequestRow { number?: number; url?: string; title?: string; isDraft?: boolean; state?: string }
+
 export function parsePullRequestList(raw: string): GitPullRequest[] | undefined {
   try {
-    const rows = JSON.parse(raw) as Array<{
-      number?: number;
-      url?: string;
-      title?: string;
-      isDraft?: boolean;
-      state?: string;
+    const rows = JSON.parse(raw) as Array<PullRequestRow & {
       author?: { login?: string; name?: string; };
       headRefName?: string;
       createdAt?: string;
@@ -759,12 +757,7 @@ export async function viewPullRequest(cwd: string, branch?: string): Promise<Git
 
 function parseCurrentPullRequest(raw: string): GitPullRequest | undefined {
   try {
-    const parsed = JSON.parse(raw) as {
-      number?: number;
-      url?: string;
-      title?: string;
-      isDraft?: boolean;
-      state?: string;
+    const parsed = JSON.parse(raw) as PullRequestRow & {
       mergeStateStatus?: string;
       reviewDecision?: string;
       statusCheckRollup?: unknown;

@@ -136,7 +136,7 @@ it("closes a failed handshake without retaining the session or sending a turn", 
   const offer = vi.fn(() => ({ servers: [], dispose }));
   host.offerMcpServers(offer);
   try {
-    await expect(host.spawnAcpSession({ harnessId: "grok", threadId: "thread-a", prompt: "Must not send" })).rejects.toThrow("Unsupported ACP protocol version");
+    await expect(host.spawnAcpSession({ harnessId: "grok", threadId: "thread-a" })).rejects.toThrow("Unsupported ACP protocol version");
     expect(offer).toHaveBeenCalledWith(expect.objectContaining({ threadId: "thread-a" }));
     expect(dispose).toHaveBeenCalledOnce();
     expect(close).toHaveBeenCalledOnce();
@@ -155,7 +155,7 @@ it("owns initializing sessions during shutdown and refuses a late handshake or n
   const host = new DirectAcpHost();
   host.offerMcpServers(() => ({ servers: [], dispose }));
   try {
-    const spawning = host.spawnAcpSession({ harnessId: "grok", prompt: "Do not send" });
+    const spawning = host.spawnAcpSession({ harnessId: "grok" });
     const rejected = expect(spawning).rejects.toThrow("shutting down");
     const stopping = host.closeAll();
     expect(host.closeAll()).toBe(stopping);

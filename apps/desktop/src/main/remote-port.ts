@@ -1,5 +1,5 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import path from "node:path";
+import { readFileSync } from "node:fs";
+import { writeFileAtomic } from "@capsule/filesystem";
 
 /*
  * Share links carry the listener's address, and they outlive a restart (the
@@ -21,10 +21,8 @@ export async function startOnRememberedPort<T extends { port: number }>(
   }
   if (handle.port !== remembered) {
     try {
-      mkdirSync(path.dirname(file), { recursive: true });
       // Whole or not at all: half a number would be another port, and every link already shared would point at it.
-      writeFileSync(`${file}.part`, `${handle.port}\n`);
-      renameSync(`${file}.part`, file);
+      writeFileAtomic(file, `${handle.port}\n`);
     } catch {
       // Unremembered, the next launch picks a new port; this one still works.
     }

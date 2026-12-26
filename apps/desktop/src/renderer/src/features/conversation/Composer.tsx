@@ -1,7 +1,7 @@
 import { SkillMark } from "../library/SkillMark";
 import { contextTone } from "../../lib/context-window";
 import { formatUserError } from "../../lib/errors";
-import { agentControls, reportedAgentControls, harnessCapabilities, nextFavoriteModel, planModeSupport, withoutPlanChoice, type PlanRoute } from "@capsule/shared";
+import { agentControls, folderBasename, reportedAgentControls, harnessCapabilities, nextFavoriteModel, planModeSupport, withoutPlanChoice, type PlanRoute } from "@capsule/shared";
 import { approvalCarrier, approvalPreset, type HarnessPermissionProfile } from "@capsule/shared";
 import { TurnModeChip } from "./TurnModeChip";
 import "./plan-mode.css";
@@ -30,7 +30,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Mous
 import type { AcpConfigOption, ChatMessage, FileEntry, Skill } from "@capsule/shared";
 import { searchProjectFiles } from "../../lib/bridge";
 import { useWorkspace } from "../../lib/workspace";
-import { formatProjectRoot, projectFolderName } from "../../lib/paths";
+import { formatProjectRoot } from "../../lib/paths";
 import { WorktreeBasePicker } from "../worktree-base/WorktreeBasePicker";
 import { MenuSelect } from "../shell/MenuSelect";
 import {
@@ -231,7 +231,6 @@ export function Composer({
     if (!recall) return;
     // Typing over a recalled prompt ends the walk; the draft is the person's again.
     if (draft !== recallable[recall.index]) setRecall(undefined);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft]);
   const inlinePasteUntil = useRef(0);
   const composerRef = useRef<HTMLDivElement>(null);
@@ -354,7 +353,7 @@ export function Composer({
     live: harnessLive,
   });
   const folderPath = session?.workingDirectory || project?.workingDirectory;
-  const folder = projectFolderName(folderPath);
+  const folder = folderBasename(folderPath);
   /* A conversation that has not started yet: where it runs can still change. */
   const newThread = !session || (messages.length === 0 && !activeRun);
   const word = detectTrigger(draft, caret);

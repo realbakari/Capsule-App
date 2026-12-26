@@ -1,17 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { MarkdownBody } from "../features/conversation/MarkdownBody";
-
-function assert(value: unknown, message: string): asserts value {
-  if (!value) throw new Error(message);
-}
-
-async function until(check: () => unknown) {
-  const end = Date.now() + 3000;
-  while (!check()) {
-    if (Date.now() > end) throw new Error(`UI did not settle: ${check.toString()}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
+import { assert, until } from "./control-harness";
 
 const fence = (info: string, body: string) => `\`\`\`${info}\n${body}\n\`\`\``;
 const bars = { type: "bar", title: "Tests by day", x: { values: ["Mon", "Tue", "Wed"] }, series: [{ name: "Passed", values: [4, 6, null] }, { name: "Failed", values: [1, 0, 2] }] };

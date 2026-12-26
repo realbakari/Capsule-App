@@ -107,7 +107,6 @@ def main() -> None:
     master = resize_app_icon(source, 1024)
     master.save(BUILD / "icon.png", format="PNG", optimize=True)
     resize_app_icon(source, 256).save(RENDERER_PUBLIC / "icon.png", format="PNG", optimize=True)
-    resize_app_icon(source, 32).save(RENDERER_PUBLIC / "favicon.png", format="PNG", optimize=True)
 
     tray_template(source, 16).save(BUILD / "trayTemplate.png", format="PNG", optimize=True)
     tray_template(source, 32).save(BUILD / "trayTemplate@2x.png", format="PNG", optimize=True)

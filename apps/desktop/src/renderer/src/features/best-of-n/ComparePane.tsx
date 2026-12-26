@@ -229,7 +229,7 @@ function SameFile({ comparison }: { comparison: GroupComparison }) {
       }
     })).then((entries) => { if (current) setDiffs({ path: chosen, bySession: Object.fromEntries(entries) }); });
     return () => { current = false; };
-  }, [api, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [api, key]); // `key` carries the rest.
 
   if (!files.length) return <p className="compare-empty-inline">No candidate has changed a file yet.</p>;
   const loaded = diffs && diffs.path === chosen ? diffs.bySession : undefined;

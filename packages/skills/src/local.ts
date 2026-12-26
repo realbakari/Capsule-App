@@ -246,7 +246,6 @@ export function discoverGlobalSkills(
         status: "installed",
         requirements: [],
         permissions: { filesystem: "approval" },
-        validation: "passed",
         content,
         tags: ["global", root.id],
         location,

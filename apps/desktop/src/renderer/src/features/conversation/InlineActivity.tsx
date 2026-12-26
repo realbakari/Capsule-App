@@ -1,7 +1,7 @@
 import { useOpened } from "../../lib/opened";
 import { displayPrefs } from "../../lib/display-prefs";
 import { useMemo, type ComponentType, type SVGProps } from "react";
-import { changedLines, parseUnifiedDiff, summarizeToolRun, type DiffFile, type Run, type ToolFileChange } from "@capsule/shared";
+import { changedLines, ENDED_RUN_STATUSES, parseUnifiedDiff, summarizeToolRun, type DiffFile, type Run, type ToolFileChange } from "@capsule/shared";
 import { toolKindOrder, toolLabel, toolObservationState, type ToolKind, type ToolObservation } from "../../lib/turn-timeline";
 import {
   ChevronRightIcon,
@@ -69,7 +69,7 @@ function LineCount({ of: count }: { of: { added: number; removed: number } | und
  * ends, and a step on its own is shown as itself rather than counted.
  */
 export function InlineActivity({ tools: observed, run, stopping, current, onOpenFile }: { tools: ToolObservation[]; run: Run; stopping?: boolean; current?: string; onOpenFile?: (path: string) => void }) {
-  const settled = Boolean(run.completedAt) || ["completed", "failed", "cancelled", "blocked"].includes(run.status);
+  const settled = Boolean(run.completedAt) || ENDED_RUN_STATUSES.has(run.status);
   // Subagents at work are listed under that line too, with what each is doing.
   const tools = observed.filter((tool) => tool.id !== current && !(tool.kind === "delegate" && !settled && !stopping && (tool.status === "running" || tool.status === "waiting")));
   /* Settings › Appearance › Tool calls: folded to one line, or listed from the start. */

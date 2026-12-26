@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import type { ProjectAction } from "@capsule/shared";
 import { formatUserError } from "../../lib/errors";
 import { useModalFocus } from "../../lib/modal-focus";
+import { useWorkspace } from "../../lib/workspace";
 import { Switch } from "../settings/controls";
 import { XIcon } from "./icons";
 import "./project-actions.css";
@@ -13,6 +14,26 @@ function withScheme(value: string): string {
   const hasScheme = /^[a-z][a-z\d+.-]*:/iu.test(trimmed);
   const hostAndPort = /^[^/:?#]+:\d+(?:[/?#]|$)/u.test(trimmed);
   return hasScheme && !hostAndPort ? trimmed : `http://${trimmed}`;
+}
+
+/** Saves one of the open project's `actions`, or deletes it once that is confirmed. */
+export function useProjectActionEdits(actions: readonly ProjectAction[]) {
+  const { saveProjectActions, setConfirm } = useWorkspace();
+  return {
+    save: (next: ProjectAction) => saveProjectActions(actions.some((item) => item.id === next.id)
+      ? actions.map((item) => (item.id === next.id ? next : item))
+      : [...actions, next]),
+    remove: (action: ProjectAction) => setConfirm({
+      title: `Delete “${action.name}”?`,
+      detail: "The saved command is removed from this project. Files are not changed.",
+      confirmLabel: "Delete action",
+      danger: true,
+      onConfirm: () => {
+        setConfirm(undefined);
+        void saveProjectActions(actions.filter((item) => item.id !== action.id));
+      },
+    }),
+  };
 }
 
 /**

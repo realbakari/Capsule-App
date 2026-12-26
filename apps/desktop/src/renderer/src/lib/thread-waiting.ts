@@ -25,8 +25,6 @@ export function waitingBelow(left: ThreadEnd | undefined, now: ThreadEnd): "New 
   return now.reply && now.reply !== left.reply ? "New reply" : undefined;
 }
 
-export { reportsTarget, requestOperation } from "@capsule/shared";
-
 /** What a conversation has waited on longest, and how many more requests wait behind it. */
 export function waitingRequest(requests: readonly ApprovalRequest[]): { request: ApprovalRequest; question?: string; more: number } | undefined {
   const request = [...requests].sort((left, right) => left.createdAt < right.createdAt ? -1 : 1)[0];

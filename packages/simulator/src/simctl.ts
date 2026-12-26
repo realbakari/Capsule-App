@@ -334,7 +334,6 @@ export async function push(udid: string, bundleId: string, title: string, body: 
 }
 
 export const PRIVACY_SERVICES = ["all", "calendar", "contacts-limited", "contacts", "location", "location-always", "photos-add", "photos", "media-library", "microphone", "motion", "reminders", "siri"] as const;
-export type PrivacyService = (typeof PRIVACY_SERVICES)[number];
 
 export async function setPrivacy(udid: string, action: "grant" | "revoke" | "reset", service: string, bundleId?: string): Promise<void> {
   if (action !== "grant" && action !== "revoke" && action !== "reset") throw new Error("Unknown permission action.");

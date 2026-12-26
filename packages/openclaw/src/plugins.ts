@@ -179,11 +179,6 @@ export function acpxAgentPatch(
   };
 }
 
-/** Standard/Full access need this; approve-reads still dies on the first write. */
-export function acpxPolicyAllowsHeadlessWrites(policy: AcpxHarnessPolicy): boolean {
-  return policy.permissionMode === "approve-all";
-}
-
 /** Both ends of acpx's scale are non-fatal. The default (approve-reads) is not. */
 export function acpxModeIsNonFatal(mode: string | undefined): boolean {
   return mode === "approve-all" || mode === "deny-all";
@@ -246,10 +241,6 @@ export function acpxPermissionPatch(
       },
     },
   };
-}
-
-export function acpxHeadlessWritesPatch(pluginId = "acpx"): Record<string, unknown> {
-  return acpxPermissionPatch(pluginId, "approve-all");
 }
 
 /**

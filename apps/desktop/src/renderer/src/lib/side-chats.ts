@@ -1,4 +1,4 @@
-import { boundRunEvents, type ChatMessage, type Run, type RunEvent, type Session } from "@capsule/shared";
+import { ACTIVE_RUN_STATUSES, boundRunEvents, type ChatMessage, type Run, type RunEvent, type Session } from "@capsule/shared";
 import type { CapsuleApi } from "../../../preload/index";
 import { formatUserError } from "./errors";
 import { mergeRunEvents, mergeRuns } from "./run-updates";
@@ -18,10 +18,9 @@ export interface SideChatState {
 }
 
 const EMPTY: SideChatState = { messages: [], runs: [], events: {}, draft: "" };
-const WORKING: ReadonlyArray<Run["status"]> = ["queued", "running", "waiting", "approval_required"];
 
 export function workingRun(state: Pick<SideChatState, "runs">): Run | undefined {
-  return state.runs.find((run) => WORKING.includes(run.status));
+  return state.runs.find((run) => ACTIVE_RUN_STATUSES.has(run.status));
 }
 
 /*

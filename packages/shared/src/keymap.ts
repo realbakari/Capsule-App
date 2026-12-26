@@ -276,7 +276,7 @@ export type ChordMatch =
 
 export const SEQUENCE_TIMEOUT_MS = 1500;
 
-const MODIFIER_KEYS = new Set(["meta", "control", "shift", "alt", "os", "capslock"]);
+export const MODIFIER_KEYS = new Set(["meta", "control", "shift", "alt", "os", "capslock"]);
 
 export interface ChordMatcher {
   /** Feed one keydown. `time` is milliseconds, such as `event.timeStamp`. */

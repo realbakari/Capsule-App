@@ -4,7 +4,6 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { CAPSULE_IDENTITY, FOLDER_WRITE_TIMEOUT, WITHOUT_HOOKS, git, inRepository, repositoryRoot } from "./git-process.js";
 import { ignoredByTree } from "./ignored.js";
-import { CANONICAL_PATCH_FLAGS, parseNumstat } from "./git-output.js";
 import { checkpointGit } from "./checkpoint-retry.js";
 import type { WorkspaceRevision } from "@capsule/shared";
 
@@ -261,52 +260,6 @@ async function throughSymlink(root: string, file: string): Promise<boolean> {
 
 export async function hasCheckpoint(cwd: string, ref: string): Promise<boolean> {
   return (await git(cwd, ["rev-parse", "--verify", `${ref}^{commit}`])).ok;
-}
-
-/**
- * Diff two checkpoints. With only `to`, diffs that checkpoint against the
- * current worktree, which is how "what changed since this turn" is asked.
- */
-export async function diffCheckpoints(
-  cwd: string,
-  to: string,
-  from?: string,
-  options?: { ignoreWhitespace?: boolean; relative?: string; },
-): Promise<string> {
-  return inRepository(cwd, async () => {
-
-    if (!(await hasCheckpoint(cwd, to))) throw new Error("The saved checkpoint is unavailable. Refresh and try again.");
-    const args = ["--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", ...CANONICAL_PATCH_FLAGS];
-    if (options?.ignoreWhitespace) args.push("-w");
-    if (from && !(await hasCheckpoint(cwd, from))) throw new Error("The base checkpoint is unavailable. Refresh and try again.");
-    if (from) args.push(from, to);
-    else args.push(to);
-    if (options?.relative) args.push("--", options.relative);
-    const result = await git(cwd, args);
-    if (!result.ok) throw new Error(`Could not read the saved diff: ${result.stderr || "Git did not complete"}`);
-    return result.stdout;
-
-  }, JSON.stringify(["diffCheckpoints", cwd, to, from, options]));
-}
-
-/** Files touched between two checkpoints, as `git diff --numstat` rows. */
-export async function checkpointNumstat(
-  cwd: string,
-  to: string,
-  from?: string,
-): Promise<Array<{ path: string; added: number; removed: number; }>> {
-  return inRepository(cwd, async () => {
-
-    if (!(await hasCheckpoint(cwd, to))) throw new Error("The saved checkpoint is unavailable. Refresh and try again.");
-    const args = ["diff", "--numstat", "-z"];
-    if (from && !(await hasCheckpoint(cwd, from))) throw new Error("The base checkpoint is unavailable. Refresh and try again.");
-    if (from) args.push(from, to);
-    else args.push(to);
-    const result = await git(cwd, args);
-    if (!result.ok) throw new Error(`Could not read the changed files: ${result.stderr || "Git did not complete"}`);
-    return parseNumstat(result.stdout).map((entry) => ({ path: entry.path, added: entry.added ?? 0, removed: entry.removed ?? 0 }));
-
-  }, JSON.stringify(["checkpointNumstat", cwd, to, from]));
 }
 
 /**

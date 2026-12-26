@@ -35,7 +35,6 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export class MockAgentRuntime implements AgentRuntime {
   readonly kind = "mock" as const;
-  scenario: MockScenario = "successful_run";
   private connected = false;
   private readonly emitter = new EventEmitter();
   private agents: Agent[] = DEFAULT_AGENTS.map((agent) => ({ ...agent }));
@@ -50,9 +49,6 @@ export class MockAgentRuntime implements AgentRuntime {
   }
 
   async connect(): Promise<void> {
-    if (this.scenario === "disconnected_gateway") {
-      throw new Error("Mock Gateway is disconnected");
-    }
     this.connected = true;
   }
 
@@ -161,10 +157,6 @@ export class MockAgentRuntime implements AgentRuntime {
     await this.finishSuccess(approval.runId, `Going with ${chosen}.`);
   }
 
-  async listApprovals(): Promise<ApprovalRequest[]> {
-    return [...this.approvals.values()];
-  }
-
   private detectScenario(content: string): MockScenario {
     if (goalCommand(content)) return "goal";
     const lower = content.toLowerCase();
@@ -178,7 +170,7 @@ export class MockAgentRuntime implements AgentRuntime {
     if (lower.includes("[work]")) return "tool_run";
     if (lower.includes("[visual]")) return "visual_reply";
     if (lower.includes("[question]")) return "agent_question";
-    return this.scenario;
+    return "successful_run";
   }
 
   private emit(runId: string, type: string, message: string, data?: Record<string, unknown>): void {

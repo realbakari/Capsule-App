@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { GitPullRequestStack } from "@capsule/shared";
-import { mergeLayersThrough, mergePrompt, rebasePrompt, stackActionFromDetail, stackSearchText } from "./pull-request-stack";
+import { mergeLayersThrough, type GitPullRequestStack } from "@capsule/shared";
+import { mergePrompt, rebasePrompt, stackActionFromDetail, stackSearchText } from "./pull-request-stack";
 
 const stack: GitPullRequestStack = {
   number: 9,

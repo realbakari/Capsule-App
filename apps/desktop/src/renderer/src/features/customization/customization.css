@@ -180,7 +180,6 @@ button.setting-source-chip:hover { border-color: var(--border-strong); color: va
   cursor: pointer;
 }
 .doctor-link:hover { color: var(--text); }
-.doctor-safe-mode,
 .doctor-trust {
   display: flex;
   align-items: center;
@@ -191,7 +190,6 @@ button.setting-source-chip:hover { border-color: var(--border-strong); color: va
   color: var(--text-muted);
   font-size: var(--text-xs);
 }
-.doctor-safe-mode.is-on { padding: 0.45rem 0.6rem; border-radius: var(--radius-md); background: color-mix(in srgb, var(--yellow) 12%, transparent); color: var(--text); }
 .doctor-trust.is-pending { display: grid; justify-content: stretch; justify-items: start; }
 .doctor-run summary {
   display: grid;

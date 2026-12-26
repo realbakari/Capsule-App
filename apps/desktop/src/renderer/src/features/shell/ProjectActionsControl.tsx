@@ -5,7 +5,7 @@ import { useWorkspace } from "../../lib/workspace";
 import { usePrimaryAction } from "../../lib/project-actions";
 import { ChevronDownIcon, PencilIcon, PlayIcon, PlusIcon, TerminalIcon } from "./icons";
 import { HeaderPopover } from "./HeaderPopover";
-import { ProjectActionDialog } from "./ProjectActionDialog";
+import { ProjectActionDialog, useProjectActionEdits } from "./ProjectActionDialog";
 
 /**
  * A split button: the action this project ran last, one click away, and the
@@ -13,13 +13,14 @@ import { ProjectActionDialog } from "./ProjectActionDialog";
  * output is live and Control-C stops them.
  */
 export function ProjectActionsControl({ onRun }: { onRun?: () => void }) {
-  const { project, session, settings, saveProjectActions, runProjectAction, setConfirm } = useWorkspace();
+  const { project, session, settings, runProjectAction } = useWorkspace();
   const root = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<ProjectAction>();
 
   const actions = project?.actions ?? [];
   const primary = usePrimaryAction(project?.id, actions);
+  const { save, remove } = useProjectActionEdits(actions);
   const blocked = settings?.sandbox === "strict" ? "Strict sandbox blocks terminal commands." : undefined;
 
   // Switching project or thread closes the menu and drops anything half-typed
@@ -31,27 +32,6 @@ export function ProjectActionsControl({ onRun }: { onRun?: () => void }) {
 
   function edit(action?: ProjectAction) {
     setEditing(action ?? { id: "", name: "", command: "" });
-  }
-
-  async function save(next: ProjectAction) {
-    const updated = actions.some((item) => item.id === next.id)
-      ? actions.map((item) => (item.id === next.id ? next : item))
-      : [...actions, next];
-    return saveProjectActions(updated);
-  }
-
-  function remove(action: ProjectAction) {
-    setEditing(undefined);
-    setConfirm({
-      title: `Delete “${action.name}”?`,
-      detail: "The saved command is removed from this project. Files are not changed.",
-      confirmLabel: "Delete action",
-      danger: true,
-      onConfirm: () => {
-        setConfirm(undefined);
-        void saveProjectActions(actions.filter((item) => item.id !== action.id));
-      },
-    });
   }
 
   function run(action: ProjectAction) {
@@ -66,7 +46,7 @@ export function ProjectActionsControl({ onRun }: { onRun?: () => void }) {
     <ProjectActionDialog
       action={editing}
       onSave={save}
-      onDelete={editing.id ? () => remove(editing) : undefined}
+      onDelete={editing.id ? () => { setEditing(undefined); remove(editing); } : undefined}
       onClose={() => setEditing((current) => current === editing ? undefined : current)}
     />
   ) : null;

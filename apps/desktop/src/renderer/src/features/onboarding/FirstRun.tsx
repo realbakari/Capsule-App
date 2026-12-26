@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { harnessCanStart, type HarnessStatus, type SuggestedProject } from "@capsule/shared";
-import { harnessReadinessLabel, isFeaturedHarness } from "../../lib/harness";
+import { harnessCanStart, isFeaturedHarness, type HarnessStatus, type SuggestedProject } from "@capsule/shared";
+import { harnessReadinessLabel } from "../../lib/harness";
 import { useModalFocus } from "../../lib/modal-focus";
 import { formatUserError } from "../../lib/errors";
 import { formatProjectRoot, projectForFolder } from "../../lib/paths";
@@ -266,7 +266,7 @@ function SuggestedProjects({ onProgress, onAdded, onProblems }: AddingProjects) 
   const [bringConversations, setBringConversations] = useState(false);
   const [adding, setAdding] = useState(false);
   useEffect(() => {
-    if (api.isDesktop === false || typeof api.suggestProjects !== "function") return;
+    if (api.isDesktop === false) return;
     let live = true;
     void api.suggestProjects().then((list) => {
       if (!live) return;

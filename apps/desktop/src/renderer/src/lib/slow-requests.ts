@@ -27,7 +27,7 @@ const WAITING_ON: ReadonlyArray<readonly [RegExp, string]> = [
   [/PullRequest|Github/, "GitHub"],
   [/Harness|^sendMessage$|^stopRun$|Approval|AgentQuestion|^listAgents$/, "the agent"],
   [/Session|Message|Run|Artifact|FollowUps|Verification/, "the conversation"],
-  [/Gateway|^getStatus$|Subsystem/, "the Gateway"],
+  [/Gateway|^getStatus$/, "the Gateway"],
   [/Browser/, "the browser"],
   [/Simulator/, "the simulator"],
   [/Channel|Relay/, "the channel"],

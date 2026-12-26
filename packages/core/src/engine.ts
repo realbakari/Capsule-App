@@ -3,8 +3,8 @@ import { homedir, tmpdir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
 import { checkRun } from "./run-verification.js";
 import { FolderActivity, foldersOverlap } from "./folder-activity.js";
-import { mcpDelivery, notesForAgent, TEAM_WAKE_OPEN, type McpAddInput, type ProjectNote, type ProjectNoteOp, type SecondOpinionInput, type StartTeamInput, type TeamOp, type TeamView, type VerificationResult } from "@capsule/shared";
-import { requestedTool, requestOperation, TARGET_NOT_REPORTED } from "@capsule/shared";
+import { mcpDelivery, notesForAgent, TEAM_WAKE_OPEN, type McpAddInput, type ProjectNote, type ProjectNoteOp, type SecondOpinionInput, type StartTeamInput, type TeamOp, type TeamView, type ToolStatus, type VerificationResult } from "@capsule/shared";
+import { ACTIVE_RUN_STATUSES, ENDED_RUN_STATUSES, requestedTool, requestOperation, TARGET_NOT_REPORTED } from "@capsule/shared";
 import { localTimings, TextBudget, OUTPUT_LIMIT_ERROR, foldText, searchSessionTitles, searchTerms } from "@capsule/shared";
 import type { FollowUpOp, FollowUps } from "@capsule/shared";
 import type { ApplyResult, WorktreeApplyStatus } from "@capsule/shared";
@@ -15,7 +15,7 @@ import { BestOfNService } from "./best-of-n.js";
 import type { GroupComparison, StartBestOfNInput, StartBestOfNResult, ThreadGroup } from "@capsule/shared";
 import type { BoardCardOp, CreateBoardCardInput, ThreadOrigin } from "@capsule/shared";
 import { AgentTasks, type AgentTaskResult } from "./agent-tasks.js";
-import { ACTIVE_RUN_STATUSES, Branching, carryOverFor, transcriptContext } from "./branching.js";
+import { Branching, carryOverFor, transcriptContext } from "./branching.js";
 import { HistoryImport } from "./history-import.js";
 import { recentSessionSightings, repositoryRoot, suggestProjects, SUGGESTION_WINDOW_DAYS } from "./project-suggestions.js";
 import { Handoff } from "./handoff.js";
@@ -28,7 +28,7 @@ import { Goals } from "./goals.js";
 import { TemporaryThreads } from "./temporary-threads.js";
 import { goalCommand, withResetTime, type ReportedGoal } from "@capsule/shared";
 import { handoffContext, isSideChat, type HandoffInput, type ImportListing, type ImportSessionInput, type SuggestedProject } from "@capsule/shared";
-import type { CommandResult, DiagnosticsResult } from "@capsule/shared";
+import type { CommandResult, DiagnosticsResult, UsageSummary } from "@capsule/shared";
 import { COMPOSER_COMMAND_TIMEOUT_MS, DIAGNOSTICS_TIMEOUT_MS, findCheckCommand, runContextCommand } from "./context-commands.js";
 import { ThreadTriage } from "./thread-triage.js";
 import { continuationsAfterRestart, type InterruptedTurn } from "./restart-continuation.js";
@@ -67,7 +67,7 @@ import { AfterTurnCheck } from "./after-turn-check.js";
 import { decideRequest, type PermissionAnswer } from "./request-policy.js";
 import { mcpServerViews, offeredMcpServers, type McpContext } from "./mcp-servers.js";
 import { probeMcpServer } from "./mcp-probe.js";
-import { AutomationScheduler, TERMINAL_RUN_STATUSES, type AutomationEntry } from "./automations.js";
+import { AutomationScheduler, type AutomationEntry } from "./automations.js";
 import { StatusLineRunner } from "./status-line.js";
 import { PluginManager, type PluginSource } from "./plugins.js";
 import { automationFromDraft, automationKey, automationMessage, parseStatusLineFacts, statusLineKey, statusLineStdin, type AutomationCreateInput, type AutomationKeyInput, type AutomationUpdateInput, type AutomationView } from "@capsule/shared";
@@ -111,7 +111,6 @@ import {
   setAgentOverrides,
   localDoctorChecks,
   noteAuthRequired,
-  PRESET_HARNESSES,
   probeLoginStateNow,
   setLoginStateListener,
   presetFor,
@@ -122,7 +121,7 @@ import {
 import { createBuzzAdapter, SharedRelayClient } from "@capsule/buzz";
 import { GitWriter, pullRequestBase, writingFolder } from "./git-writer.js";
 import { buildContract } from "@capsule/contracts";
-import { projectOfFolders, sinceDaysAgo, type UsageSummary } from "./usage/aggregate.js";
+import { projectOfFolders, sinceDaysAgo } from "./usage/aggregate.js";
 import { defaultUsageRoots, readUsageSummaryAsync } from "./usage/reader.js";
 import { CapsuleDatabase, CapsuleRepositories } from "@capsule/database";
 import {
@@ -192,7 +191,6 @@ import {
   unstageFile,
   type MoveToTrash,
   restoreCheckpoint,
-  type ToolStatus,
   searchContents,
   stageFile,
   validateMessageAttachments,
@@ -208,7 +206,7 @@ import {
   acpxModeIsNonFatal,
   defaultGatewayEndpoint,
 } from "@capsule/openclaw";
-import { decidePolicy, DEFAULT_POLICIES, policiesFromSettings, recordDecision } from "@capsule/policies";
+import { decidePolicy, DEFAULT_POLICIES, recordDecision } from "@capsule/policies";
 import { createProjectRecord } from "@capsule/projects";
 import { createRunEvent, createRunRecord } from "@capsule/runs";
 import { createSessionRecord, titleFromPrompt } from "@capsule/sessions";
@@ -239,6 +237,7 @@ import {
   ARCHIVE_INACTIVE_MS,
   DEFAULT_CAPSULE_SETTINGS,
   HARNESS_PERMISSION_PROFILES,
+  PRESET_HARNESSES,
   normalizeCapsuleSettings,
   pullRequestWatchEnabled,
   isThreadUnread,
@@ -343,7 +342,6 @@ import {
 } from "@capsule/skills";
 import {
   openNativeTerminal,
-  runInDirectory,
   startInDirectory,
   type ManagedCommand,
 } from "@capsule/terminal";
@@ -616,7 +614,7 @@ export class CapsuleEngine {
     createCard: (input, origin) => { this.assertWorkAllowed(); return this.board.createCard(input, origin, this.delegatedPermission(origin)); },
     startCard: (id) => { this.assertWorkAllowed(); return this.board.apply(id, { type: "start" }); },
   });
-  /* Best-of-N comparisons: candidate threads made together, compared, one kept; and local ratings. */
+  /* Best-of-N comparisons: candidate threads made together, compared, one kept. */
   private readonly bestOfN: BestOfNService;
   private bestOfNHost(): import("./best-of-n.js").BestOfNHost {
     return {
@@ -799,7 +797,7 @@ export class CapsuleEngine {
     // requests an hour for the whole machine, so refetching on every launch
     // (and on every dev restart) is what empties the directory.
     const cachePath = path.join(options.userDataDir, "skill-catalog.json");
-    this.skillsClient = new SkillCatalogClient(undefined, undefined, undefined, {
+    this.skillsClient = new SkillCatalogClient(undefined, undefined, {
       read: () => {
         try {
           return JSON.parse(readFileSync(cachePath, "utf8"));
@@ -944,7 +942,6 @@ export class CapsuleEngine {
     this.bootstrapWorkspace();
     this.loadSettings();
     this.bindInboxToProjectless();
-    this.applyWorkspacePolicies();
     this.recoverInterruptedWork();
     for (const run of this.repos.listRunsBeingChecked()) {
       if (!run.verification?.inProgress) continue;
@@ -966,7 +963,7 @@ export class CapsuleEngine {
     this.channelRoutes.start();
     this.events.on("run", (run: Run) => {
       // One that could not be saved is announced again when it is; only that one counts as ended.
-      if (this.stopped || !TERMINAL_RUN_STATUSES.has(run.status) || this.unsavedEnds.has(run.id)) return;
+      if (this.stopped || !ENDED_RUN_STATUSES.has(run.status) || this.unsavedEnds.has(run.id)) return;
       this.followUps.runEnded(run);
       this.runTurnEndHooks(run);
       void this.afterTurnCheck.runEnded(run);
@@ -1408,7 +1405,7 @@ export class CapsuleEngine {
         acpxPolicyKnown = true;
         // Fix the fatal default (approve-reads). Leave deny-all alone — that is Supervised.
         if (!acpxModeIsNonFatal(policy.permissionMode)) {
-          await this.openclaw.ensureAcpxHeadlessWrites().catch(() => undefined);
+          await this.openclaw.ensureAcpxPermissionMode("approve-all").catch(() => undefined);
           policy = await this.openclaw.readAcpxHarnessPolicy();
         }
         acpxPermissionModeValue = policy.permissionMode;
@@ -1667,8 +1664,6 @@ export class CapsuleEngine {
         threadId: session.id,
         harnessId,
         cwd,
-        title,
-        prompt: input.prompt,
         sessionKey: from || !resume ? session.openclawSessionKey : undefined,
         model: input.model,
         resume: from,
@@ -1699,7 +1694,6 @@ export class CapsuleEngine {
           harnessId,
           cwd,
           title,
-          prompt: input.prompt,
           mode: input.mode ?? "persistent",
           sessionKey: session.openclawSessionKey,
           permissionProfile,
@@ -2564,7 +2558,6 @@ export class CapsuleEngine {
       status: "installed",
       requirements: skill.requirements ?? [],
       permissions: skill.permissions ?? { filesystem: "approval" },
-      validation: "passed",
     };
     this.repos.upsertSkill(normalized);
     this.events.emit("state", { command: "skills-updated" });
@@ -3604,8 +3597,6 @@ export class CapsuleEngine {
     const settings = this.projectSettings(project);
     const contract = buildContract({
       mode,
-      prompt: runtimePrompt,
-      workingDirectory: this.cwdFor(session, project),
       runId: run.id,
       outputDetail: settings.outputDetail,
       webAccess: settings.webAccess,
@@ -4336,15 +4327,6 @@ export class CapsuleEngine {
     throw new Error("That path is not inside this project's folders.");
   }
 
-  async execInProject(projectId: string, command: string, sessionId?: string) {
-    const project = this.requireProject(projectId);
-    const cwd = this.workingDirectoryFor(project, sessionId);
-    this.assertLocalCommandsAllowed(cwd);
-    if (!cwd) throw new Error("Choose a project folder first");
-    const release = this.folderActivity.enter(cwd);
-    try { return await runInDirectory(cwd, command); } finally { release(); }
-  }
-
   /** `!command` in the composer: the same guarded runner, with output kept for an attachment. */
   async runComposerCommand(projectId: string, command: string, sessionId?: string): Promise<CommandResult> {
     const cwd = this.workingDirectoryFor(this.requireProject(projectId), sessionId);
@@ -4519,9 +4501,6 @@ export class CapsuleEngine {
     }
     const archived = await commitWithSecrets(this.keychain, secrets, () => this.db.sqlite.transaction(() => {
       if (Object.hasOwn(patch, "projectlessFolder")) this.bindInboxToProjectless(next);
-      if (patch.webAccess !== undefined || patch.sandbox !== undefined) {
-        this.applyWorkspacePolicies(next);
-      }
       const archived = patch.archiveInactiveAfter !== undefined ? this.archiveInactiveSessions(next, false) : 0;
       // Last, so a failed file write rolls back every database write above.
       if (fileKeys.length) this.config.setValues("user", Object.fromEntries(fileKeys.map((key) => [key,
@@ -5466,7 +5445,7 @@ export class CapsuleEngine {
       });
     }
     if (this.repos.listPolicies().length === 0) {
-      for (const rule of DEFAULT_POLICIES) this.repos.insertPolicy(rule);
+      for (const rule of DEFAULT_POLICIES) this.repos.upsertPolicy(rule);
     }
   }
 
@@ -5881,7 +5860,7 @@ export class CapsuleEngine {
       description: "Tasks started outside a project.",
     });
     for (const agent of DEFAULT_AGENTS) this.repos.upsertAgent(agent);
-    for (const rule of DEFAULT_POLICIES) this.repos.insertPolicy(rule);
+    for (const rule of DEFAULT_POLICIES) this.repos.upsertPolicy(rule);
   }
 
   /*
@@ -5944,7 +5923,6 @@ export class CapsuleEngine {
     try {
       const archived = this.db.sqlite.transaction(() => {
         if (changed("projectlessFolder")) this.bindInboxToProjectless(next);
-        if (changed("webAccess") || changed("sandbox")) this.applyWorkspacePolicies(next);
         return changed("archiveInactiveAfter") ? this.archiveInactiveSessions(next, false) : 0;
       })();
       this.notifyArchivedSessions(archived);
@@ -6216,15 +6194,6 @@ export class CapsuleEngine {
       return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
     } catch {
       return {};
-    }
-  }
-
-  private applyWorkspacePolicies(settings = this.settings): void {
-    for (const rule of policiesFromSettings({
-      webAccess: settings.webAccess,
-      sandbox: settings.sandbox,
-    })) {
-      this.repos.upsertPolicy(rule);
     }
   }
 

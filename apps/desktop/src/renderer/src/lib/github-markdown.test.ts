@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { MarkdownBody } from "../features/conversation/MessageBody";
+import { MarkdownBody } from "../features/conversation/MarkdownBody";
 import { githubMarkdownHref, normalizeGitHubMarkdown } from "./github-markdown";
 import { splitGitHubDetails } from "./github-details";
 

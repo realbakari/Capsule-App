@@ -1,5 +1,5 @@
 import type { ChatMessage, ReasoningSummary, Run, RunEvent } from "@capsule/shared";
-import { readToolStep, reportsTarget, requestedTool, toolLabel, type ToolKind, type ToolObservation } from "@capsule/shared";
+import { ENDED_RUN_STATUSES, readToolStep, reportsTarget, requestedTool, toolLabel, type ToolKind, type ToolObservation } from "@capsule/shared";
 
 export { toolLabel, type ToolKind, type ToolObservation };
 
@@ -21,8 +21,6 @@ export type TranscriptRow =
   | { kind: "message"; id: string; message: ChatMessage }
   | { kind: "activity"; id: string; tools: ToolObservation[] }
   | { kind: "note"; id: string; note: WorkNote };
-
-const SETTLED_STATUSES: ReadonlyArray<Run["status"]> = ["completed", "failed", "cancelled", "blocked"];
 
 function text(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
@@ -92,7 +90,7 @@ export function turnTranscript(messages: ChatMessage[], events: RunEvent[], run:
   /* What a person answered, by the tool call it was for. An older record names only the request. */
   const answers = new Map<string, { note: WorkNote; outcome: "once" | "session" | "denied" }>();
   const requested = new Map<string, string>();
-  const settled = SETTLED_STATUSES.includes(run.status) || Boolean(run.completedAt);
+  const settled = ENDED_RUN_STATUSES.has(run.status) || Boolean(run.completedAt);
   for (const event of events) {
     if (event.runId !== run.id) continue;
     const nested = event.data?.data;

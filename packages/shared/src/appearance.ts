@@ -1,3 +1,5 @@
+import { pick } from "./values.js";
+
 export type AppearanceTheme = "system" | "dark" | "light";
 export type AppearanceUiFont = "system" | "rounded" | "serif";
 export type AppearanceCodeFont = "sf-mono" | "menlo" | "jetbrains";
@@ -50,10 +52,6 @@ export function clampContrast(value: unknown, fallback = 45): number {
   const n = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(n)) return fallback;
   return Math.max(0, Math.min(100, Math.round(n)));
-}
-
-function pick<T extends string>(value: string | undefined, allowed: readonly T[], fallback: T): T {
-  return value && (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
 }
 
 export function normalizeAppearancePalette(

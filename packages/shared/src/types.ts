@@ -59,7 +59,6 @@ export type MockScenario =
   | "verification_failure"
   | "multi_agent"
   | "long_running"
-  | "disconnected_gateway"
   | "buzz_message"
   | "tool_failure"
   | "tool_run"
@@ -80,7 +79,6 @@ export interface RuntimeStatus {
   sessionCount: number;
   activeRunCount: number;
   error?: string;
-  lastConnectedAt?: string;
 }
 
 export interface SubsystemStatus {
@@ -103,7 +101,6 @@ export interface Agent {
   permissions: Record<string, PolicyDecisionKind>;
   status: AgentStatus;
   kind: AgentKind;
-  recentRunIds: string[];
 }
 
 export interface Skill {
@@ -118,8 +115,6 @@ export interface Skill {
   status: "installed" | "disabled" | "invalid" | "available";
   requirements: string[];
   permissions: Record<string, PolicyDecisionKind>;
-  validation?: "passed" | "failed" | "unvalidated";
-  packId?: string;
   packName?: string;
   content?: string;
   installs?: number;
@@ -545,8 +540,6 @@ export interface RewindResult {
   prompt?: string;
   attachments?: MessageAttachment[];
   skillId?: string;
-  removedMessages?: number;
-  filesRestored?: boolean;
 }
 
 /**
@@ -1191,6 +1184,20 @@ export interface DiagnosticsSnapshot {
   earlierLogs?: string[];
 }
 
+/** A source-control tool Capsule uses, and whether this computer has it. */
+export interface ToolStatus {
+  id: "git" | "gh";
+  name: string;
+  command: string;
+  installed: boolean;
+  /** Parsed from the tool's own --version output. */
+  version?: string;
+  /** For tools that carry an identity of their own. */
+  account?: string;
+  /** What to do about it, when there is something to do. */
+  guidance?: string;
+}
+
 /** What Capsule keeps on this computer, in bytes. */
 export interface StorageUse {
   database: number;
@@ -1240,8 +1247,6 @@ export interface ResourceSample {
   app: MonitoredProcess[];
   /** The agent CLIs and whatever they spawned, read from the OS. */
   agents: MonitoredProcess[];
-  /** How many processes the OS reported but Capsule could not read. */
-  inaccessibleCount: number;
 }
 
 /** Totals kept per sample so a long window stays small. */

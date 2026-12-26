@@ -24,6 +24,9 @@ export type ThreadTriageAction =
   | { kind: "wake" };
 
 const SETTLED_RUN_STATUSES = new Set<Run["status"]>(["completed", "failed"]);
+/** A turn is in one of these two sets: still going, or over whatever its outcome. */
+export const ACTIVE_RUN_STATUSES: ReadonlySet<Run["status"]> = new Set<Run["status"]>(["queued", "running", "waiting", "approval_required"]);
+export const ENDED_RUN_STATUSES: ReadonlySet<Run["status"]> = new Set<Run["status"]>(["completed", "failed", "cancelled", "blocked"]);
 
 type RunMark = Pick<Run, "status" | "completedAt" | "updatedAt">;
 

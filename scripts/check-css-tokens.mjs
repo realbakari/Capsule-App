@@ -57,16 +57,6 @@ for (const [file, text] of cssByFile) {
   });
 }
 
-/* These hold bare HSL channels for hsl(var(--x)); used directly as a colour they are invalid. */
-const CHANNEL_TOKENS = ["border", "muted", "background", "foreground", "card", "primary", "primary-foreground", "muted-foreground", "sidebar-background", "sidebar-foreground"];
-const channel = new RegExp(`(?<!hsla?\\(\\s*)var\\(--(${CHANNEL_TOKENS.join("|")})\\s*[,)]`, "g");
-for (const [file, text] of cssByFile) {
-  if (file === tokens) continue;
-  text.split("\n").forEach((line, index) => {
-    for (const match of line.matchAll(channel)) problems.push(`${path.relative(root, file)}:${index + 1} uses --${match[1]} as a colour; it holds HSL channels. Use hsl(var(--${match[1]})) or a colour token such as --border-color or --text-muted`);
-  });
-}
-
 /* --focus-ring is a whole outline ("2px solid …"). Inside another outline or as a colour it makes the declaration invalid, and the focus ring silently disappears. */
 for (const [file, text] of cssByFile) {
   text.split("\n").forEach((line, index) => {

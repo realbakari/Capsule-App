@@ -21,7 +21,7 @@ export async function runMuseSettingsRegressions(host: HTMLElement, base: Record
     }, refreshHarnessStatus: async (id: string) => { refreshes.push(id); } };
     const render = (selected = session, value?: string) => {
       const liveStatus = status(selected, value);
-      root.render(<CapabilityDetails harness={harness} session={selected} status={liveStatus} initiallyOpen />);
+      root.render(<CapabilityDetails harness={harness} session={selected} status={liveStatus} />);
     };
     render(); await settle();
     const settings = () => document.querySelector<HTMLDetailsElement>(".agent-configuration")!;

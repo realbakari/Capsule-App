@@ -29,8 +29,7 @@
   border-radius: 50%;
   background: var(--text-faint);
 }
-.dictation-dot.is-live { background: var(--red); animation: dictation-pulse 1.4s ease-in-out infinite; }
-@keyframes dictation-pulse { 50% { opacity: 0.35; } }
+.dictation-dot.is-live { background: var(--red); animation: soft-pulse 1.4s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .dictation-dot.is-live { animation: none; } }
 .dictation-level { display: inline-flex; align-items: center; gap: 2px; height: 0.75rem; }
 .dictation-level i {

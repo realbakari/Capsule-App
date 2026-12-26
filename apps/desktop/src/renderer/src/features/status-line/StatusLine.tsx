@@ -87,7 +87,6 @@ export function StatusLine() {
   useEffect(() => {
     setRender(key ? configured?.renders.find((item) => item.key === key) : undefined);
     // Only a thread switch reseeds from the snapshot; later output arrives as events.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, command]);
 
   useEffect(() => {

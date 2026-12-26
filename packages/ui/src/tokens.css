@@ -91,19 +91,7 @@
   --terminal-bright-cyan: light-dark(#307a80, #aed5d8);
   --terminal-bright-white: light-dark(#3a3a36, #f2f2f2);
 
-  --background: 0 0% 3.9%;
-  --foreground: 60 14% 95%;
-  --card: 0 0% 6.7%;
-  --primary: 60 14% 95%;
-  --primary-foreground: 0 0% 7%;
-  --muted: 0 0% 9%;
-  --muted-foreground: 0 0% 64%;
-  --border: 0 0% 100% / 0.08;
-  --sidebar-background: 0 0% 0%;
-  --sidebar-foreground: 60 14% 95%;
-  --good: 112 28% 64%;
   --warn: 44 52% 66%;
-  --bad: 0 45% 69%;
   --radius: 0.5rem;
   --border-strong: rgb(255 255 255 / 14%);
 
@@ -346,8 +334,8 @@ button:disabled, [aria-disabled="true"] { cursor: default; }
 
 /*
  * Disclosures: one small chevron that turns, instead of the browser's ▶ and ▼.
- * A summary that draws its own trigger has a class (or an aria-label, like the
- * compact ⓘ) and keeps its own look.
+ * A summary that draws its own trigger has a class or an aria-label, and keeps
+ * its own look.
  */
 details > summary:not([class]):not([aria-label]) { list-style: none; cursor: pointer; }
 details > summary:not([class]):not([aria-label])::-webkit-details-marker { display: none; }

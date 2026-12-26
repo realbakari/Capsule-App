@@ -7,12 +7,10 @@ import { parseUnifiedDiff } from "@capsule/shared";
 import { previewCheckpoint, CHECKPOINT_PATCH_BYTES } from "./checkpoint-preview.js";
 import {
   captureCheckpoint,
-  checkpointNumstat,
   checkpointRef,
   copyCheckpointRef,
   deleteCheckpointRef,
   deleteCheckpoints,
-  diffCheckpoints,
   hasCheckpoint,
   restoreCheckpoint,
 } from "./checkpoints.js";
@@ -161,9 +159,6 @@ describe("diff between checkpoints", () => {
     expect(summary.files.map((file) => file.path)).toEqual(expected);
     const all = await previewCheckpoint(dir, to, from);
     expect(parseUnifiedDiff(all.patch).map((file) => file.path)).toEqual(expected);
-    const legacy = parseUnifiedDiff(await diffCheckpoints(dir, to, from));
-    expect(legacy.map((file) => file.path)).toEqual(["binary.dat", "kept.txt", "new empty.txt"]);
-    expect(legacy.find((file) => file.path === "new empty.txt")?.oldPath).toBe("removed empty.txt");
     for (const relative of expected) {
       const preview = await previewCheckpoint(dir, to, from, { relative });
       expect(parseUnifiedDiff(preview.patch)).toHaveLength(1);
@@ -207,15 +202,13 @@ describe("diff between checkpoints", () => {
     const second = checkpointRef("s1", 2);
     await captureCheckpoint(dir, second);
 
-    const scoped = (await checkpointNumstat(dir, second, first)).map((entry) => entry.path);
-    expect(scoped).toEqual(["turn2.txt"]);
-
-    const patch = await diffCheckpoints(dir, second, first);
+    const { files, patch } = await previewCheckpoint(dir, second, first);
+    expect(files.map((file) => file.path)).toEqual(["turn2.txt"]);
     expect(patch).toContain("turn2.txt");
     expect(patch).not.toContain("turn1.txt");
   });
 
-  it("counts a binary file as zero rather than NaN", async () => {
+  it("leaves the counts of a binary file out", async () => {
     const dir = repo();
     const first = checkpointRef("s1", 1);
     await captureCheckpoint(dir, first);
@@ -223,26 +216,29 @@ describe("diff between checkpoints", () => {
     const second = checkpointRef("s1", 2);
     await captureCheckpoint(dir, second);
 
-    const entry = (await checkpointNumstat(dir, second, first)).find((row) => row.path === "blob.bin");
+    const entry = (await previewCheckpoint(dir, second, first)).files.find((file) => file.path === "blob.bin");
     expect(entry).toBeDefined();
-    expect(Number.isNaN(entry!.added)).toBe(false);
-    expect(entry!.added).toBe(0);
+    expect(entry!.added).toBeUndefined();
+    expect(entry!.removed).toBeUndefined();
   });
 
   it("reports missing checkpoints instead of an authoritative empty diff", async () => {
     const dir = repo();
-    await expect(diffCheckpoints(dir, checkpointRef("nope", 9))).rejects.toThrow(/checkpoint is unavailable/);
-    await expect(checkpointNumstat(dir, checkpointRef("nope", 9))).rejects.toThrow(/checkpoint is unavailable/);
+    const ref = checkpointRef("nope", 1);
+    await captureCheckpoint(dir, ref);
+    await expect(previewCheckpoint(dir, checkpointRef("nope", 9), ref)).rejects.toThrow(/checkpoint could not be read/);
   });
 
   it("reports a failed Git diff instead of returning a clean turn", async () => {
     const dir = repo();
-    const ref = checkpointRef("failed-read", 1);
-    await captureCheckpoint(dir, ref);
+    const from = checkpointRef("failed-read", 1);
+    const to = checkpointRef("failed-read", 2);
+    await captureCheckpoint(dir, from);
     fs.writeFileSync(path.join(dir, "kept.txt"), "changed\n");
+    await captureCheckpoint(dir, to);
     git(dir, ["config", "diff.algorithm", "not-an-algorithm"]);
-    await expect(diffCheckpoints(dir, ref)).rejects.toThrow(/Could not read the saved diff/);
-    await expect(checkpointNumstat(dir, ref)).rejects.toThrow(/Could not read the changed files/);
+    await expect(previewCheckpoint(dir, to, from)).rejects.toThrow(/algorithm/);
+    await expect(previewCheckpoint(dir, to, from, { summaryOnly: true })).rejects.toThrow(/algorithm/);
   });
 
   it("never substitutes the live worktree for a missing base checkpoint", async () => {
@@ -250,8 +246,7 @@ describe("diff between checkpoints", () => {
     const ref = checkpointRef("base", 2);
     await captureCheckpoint(dir, ref);
     fs.writeFileSync(path.join(dir, "kept.txt"), "unrelated live edit\n");
-    await expect(diffCheckpoints(dir, ref, checkpointRef("base", 1))).rejects.toThrow(/base checkpoint is unavailable/);
-    await expect(checkpointNumstat(dir, ref, checkpointRef("base", 1))).rejects.toThrow(/base checkpoint is unavailable/);
+    await expect(previewCheckpoint(dir, ref, checkpointRef("base", 1))).rejects.toThrow(/checkpoint could not be read/);
   });
 });
 

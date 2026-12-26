@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanActivityDetail, type GitStatus, type RunEvent } from "@capsule/shared";
+import { cleanActivityDetail, type RunEvent } from "@capsule/shared";
 import {
   activityFromEvents,
   detailAddsSomething,
@@ -359,13 +359,12 @@ describe("extractTouchedFiles", () => {
       event("approval.requested", "Delete file src/index.ts", "2"),
       event("tool", "Read /tmp/form/project.ts", "3"),
       event("tool.failed", "write_file failed.ts", "4"),
-    ], undefined, "/tmp")).toEqual([{ path: "form/project.ts", action: "read" }]);
+    ], "/tmp")).toEqual([{ path: "form/project.ts", action: "read" }]);
   });
 
-  it("keeps a structured read of a dirty file read-only", () => {
+  it("keeps a structured read read-only", () => {
     const read = { ...event("tool", "Read", "1"), data: { path: "src/file.ts", kind: "read" } };
-    expect(extractTouchedFiles([read], { files: [{ path: "src/file.ts", code: "M" }] } as GitStatus))
-      .toEqual([{ path: "src/file.ts", action: "read" }]);
+    expect(extractTouchedFiles([read])).toEqual([{ path: "src/file.ts", action: "read" }]);
   });
 
   it("extracts created files from tool messages", () => {
@@ -383,43 +382,11 @@ describe("extractTouchedFiles", () => {
     const events: RunEvent[] = [
       event("tool", "Created /Users/me/project/capsule.json with config", "1"),
     ];
-    const touched = extractTouchedFiles(events, undefined, "/Users/me/project");
+    const touched = extractTouchedFiles(events, "/Users/me/project");
     expect(touched).toHaveLength(1);
     expect(touched[0]).toMatchObject({
       path: "capsule.json",
       action: "created",
-    });
-  });
-
-  it("takes git's account of a file the turn touched, and lists no others", () => {
-    /*
-     * This used to list everything git reported, so one uncommitted file
-     * appeared under every reply in the project — including conversations
-     * that touched nothing. Git supplies the counts; the turn supplies the
-     * list.
-     */
-    const git = {
-      available: true,
-      isRepo: true,
-      branch: "main",
-      dirty: true,
-      changed: 2,
-      summary: "2 changed",
-      branches: ["main"],
-      files: [
-        { path: "capsule.json", code: "?", added: 12 },
-        { path: "src/index.ts", code: "M", added: 4, removed: 1 },
-      ],
-    };
-    expect(extractTouchedFiles([], git)).toEqual([]);
-
-    const touched = extractTouchedFiles([event("tool", "write_file src/index.ts", "1")], git);
-    expect(touched).toHaveLength(1);
-    expect(touched[0]).toMatchObject({
-      path: "src/index.ts",
-      action: "modified",
-      added: 4,
-      removed: 1,
     });
   });
 
@@ -485,17 +452,6 @@ describe("extractTouchedFiles", () => {
 });
 
 describe("files a turn touched, and only those", () => {
-  const gitStatus = {
-    available: true,
-    isRepo: true,
-    branch: "main",
-    dirty: true,
-    changed: 1,
-    summary: "1 changed",
-    files: [{ path: "capsule.json", code: "??", added: 17, removed: 0 }],
-    branches: ["main"],
-  } as never;
-
   const toolEvent = (title: string): RunEvent => ({
     id: "evt_1",
     runId: "run_1",
@@ -512,16 +468,10 @@ describe("files a turn touched, and only those", () => {
      * touched nothing at all. Git status describes the whole tree; a turn's
      * card is about the turn.
      */
-    expect(extractTouchedFiles([], gitStatus, "/repo")).toEqual([]);
-    expect(extractTouchedFiles([toolEvent("Read README.md")], gitStatus, "/repo")).toEqual([
+    expect(extractTouchedFiles([], "/repo")).toEqual([]);
+    expect(extractTouchedFiles([toolEvent("Read README.md")], "/repo")).toEqual([
       expect.objectContaining({ path: "README.md", action: "read" }),
     ]);
-  });
-
-  it("still takes git's counts for a file the turn did touch", () => {
-    // The +17 is worth having; it just cannot be the reason a file is listed.
-    const [file] = extractTouchedFiles([toolEvent("write_file capsule.json")], gitStatus, "/repo");
-    expect(file).toMatchObject({ path: "capsule.json", action: "created", added: 17, removed: 0 });
   });
 });
 
@@ -541,25 +491,12 @@ describe("counts the card is willing to show", () => {
           message: "Updated src/one.ts and src/two.ts — added 47 tests",
         } as never,
       ],
-      undefined,
       "/repo",
     );
     for (const file of files) {
       expect(file.added).toBeUndefined();
       expect(file.removed).toBeUndefined();
     }
-  });
-
-  it("still takes the count git measured", () => {
-    const files = extractTouchedFiles(
-      [{ id: "1", type: "info", message: "Updated src/one.ts" } as never],
-      { files: [{ path: "src/one.ts", code: "M", added: 12, removed: 4 }] } as never,
-      "/repo",
-    );
-    expect(files.find((file) => file.path === "src/one.ts")).toMatchObject({
-      added: 12,
-      removed: 4,
-    });
   });
 });
 

@@ -13,6 +13,7 @@ import {
 } from "@capsule/filesystem";
 import { createSessionRecord } from "@capsule/sessions";
 import {
+  ACTIVE_RUN_STATUSES,
   CONTEXT_EXCERPT_CHARS,
   createId,
   nowIso,
@@ -26,7 +27,6 @@ import {
   type RestoreResult,
   type RestoreScope,
   type Run,
-  type RunStatus,
   type Session,
   type SessionCarryOver,
 } from "@capsule/shared";
@@ -53,7 +53,6 @@ export interface BranchingHost {
   log(message: string): void;
 }
 
-export const ACTIVE_RUN_STATUSES = new Set<RunStatus>(["queued", "running", "waiting", "approval_required"]);
 const REPLAY_LIMIT = 48_000;
 
 /** A plan for one restore, before anything changes. */
@@ -271,8 +270,6 @@ export class Branching {
       ok: true,
       detail: `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)}.${hiding ? " The next turn starts a fresh agent session." : ""}${filesDetail.replace(/^Restored the folder\./, "")}`,
       ...(plan.edit ? { prompt: plan.edit.prompt.content, attachments: await withExcerpts(plan.edit.prompt.attachments ?? []), ...(plan.edit.skillId ? { skillId: plan.edit.skillId } : {}) } : {}),
-      removedMessages: hidden,
-      filesRestored: Boolean(filesRef),
       redo: publicPoint(point),
     };
   }
@@ -341,7 +338,7 @@ export class Branching {
     this.host.emit("harness-updated");
     this.host.emit("files-updated");
     const what = point.scope === "files" ? "the files" : point.scope === "conversation" ? "the conversation" : "the files and the conversation";
-    return { ok: true, detail: `Put back ${what} as they were before the restore.${edited ? " The files it replaced, with the edits you made since, are saved: Redo again to return to them." : ""}`, filesRestored: point.filesSaved, removedMessages: 0 };
+    return { ok: true, detail: `Put back ${what} as they were before the restore.${edited ? " The files it replaced, with the edits you made since, are saved: Redo again to return to them." : ""}` };
   }
 
   /** A new turn ends Redo: the hidden turns and the saved folder snapshot go. */

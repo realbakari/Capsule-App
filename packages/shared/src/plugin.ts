@@ -140,8 +140,8 @@ export interface PluginsConfigureInput {
   mayApprove?: boolean;
 }
 
-const NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
-const OPTION_KEY = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+export const PLUGIN_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
+export const PLUGIN_OPTION_KEY = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const VERSION = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
 const MANIFEST_KEYS = new Set(["$schema", "name", "version", "description", "author", "capsule", "contributes", "userConfig"]);
 const CONTRIBUTION_KEYS = new Set([...PLUGIN_FOLDER_KINDS, "hooks", "mcpServers", "statusLine", "actions"]);
@@ -173,7 +173,7 @@ export function parsePluginManifest(raw: unknown, options: { appVersion?: string
 
   const name = typeof raw.name === "string" ? raw.name : "";
   if (!name) error("name", "name is required.");
-  else if (!NAME.test(name)) error("name", `"${name}" is not a valid plugin name. Use lowercase letters, digits and "-", at most 64.`);
+  else if (!PLUGIN_NAME.test(name)) error("name", `"${name}" is not a valid plugin name. Use lowercase letters, digits and "-", at most 64.`);
   else {
     const reserved = reservedPluginName(name);
     if (reserved) error("name", reserved);
@@ -259,7 +259,7 @@ function parsePluginOption(key: string, value: unknown, at: string, problems: Pl
     problems.push({ severity: "error", key: at, message });
     return undefined;
   };
-  if (!OPTION_KEY.test(key)) return error(`"${key}" is not a valid option name. Use letters, digits and "_".`);
+  if (!PLUGIN_OPTION_KEY.test(key)) return error(`"${key}" is not a valid option name. Use letters, digits and "_".`);
   if (!isRecord(value)) return error(`${at} must be an object.`);
   const type = PLUGIN_OPTION_TYPES.find((item) => item === value.type);
   if (!type) return error(`${at}.type must be one of ${PLUGIN_OPTION_TYPES.join(", ")}.`);

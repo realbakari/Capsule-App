@@ -986,9 +986,6 @@ async function collectResourceSample(): Promise<ResourceSample> {
     sampledAt: now,
     app: appProcesses,
     agents,
-    // ps reports every process it can see; the ones it cannot are the
-    // difference between what it listed and what it could attribute.
-    inaccessibleCount: 0,
   };
   latestSample = sample;
   analytics?.performance(appProcesses.reduce((total, item) => total + item.cpuPercent, 0),

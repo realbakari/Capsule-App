@@ -1,7 +1,7 @@
 import { readdir, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { ImportAgentId } from "@capsule/shared";
+import { maybeRecord, type ImportAgentId } from "@capsule/shared";
 import { historyLines } from "./history-lines.js";
 import { ARCHIVED_SESSIONS, codexFiles } from "./usage/reader.js";
 
@@ -48,17 +48,13 @@ export interface HistoryReader {
 
 type Json = Record<string, unknown>;
 
-function record(value: unknown): Json | undefined {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as Json : undefined;
-}
-
 function text(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
 function parseLine(raw: string): Json | undefined {
   if (!raw.trim()) return undefined;
-  try { return record(JSON.parse(raw)); } catch { return undefined; }
+  try { return maybeRecord(JSON.parse(raw)); } catch { return undefined; }
 }
 
 /** Text blocks of a message body, or undefined when it carries anything else (tool results). */
@@ -67,7 +63,7 @@ function textBlocks(content: unknown, kinds: readonly string[]): string | undefi
   if (!Array.isArray(content)) return undefined;
   const parts: string[] = [];
   for (const block of content) {
-    const item = record(block);
+    const item = maybeRecord(block);
     const kind = text(item?.type);
     if (!kind || !kinds.includes(kind)) {
       if (kind === "tool_result" || kind === "tool_use") return undefined;
@@ -160,7 +156,7 @@ export const claudeHistory: HistorySource = {
         }
         if (type !== "user" && type !== "assistant") return;
         if (line.isSidechain === true) return;
-        const message = record(line.message);
+        const message = maybeRecord(line.message);
         if (!message) { skipped++; return; }
         id ||= text(line.sessionId) ?? "";
         cwd ||= text(line.cwd) ?? "";
@@ -190,7 +186,7 @@ export const codexHistory: HistorySource = {
     const matching: string[] = [];
     for (const file of all) {
       if (matching.length === FILE_LIMIT) break;
-      const meta = record(parseLine((await firstLine(file).catch(() => undefined)) ?? "")?.payload);
+      const meta = maybeRecord(parseLine((await firstLine(file).catch(() => undefined)) ?? "")?.payload);
       if (text(meta?.cwd) === want) matching.push(file);
     }
     return matching;
@@ -205,7 +201,7 @@ export const codexHistory: HistorySource = {
       line(raw) {
         const line = raw === undefined ? undefined : parseLine(raw);
         if (!line) { if (raw === undefined || raw.trim()) skipped++; return; }
-        const payload = record(line.payload);
+        const payload = maybeRecord(line.payload);
         const at = text(line.timestamp);
         collected.stamp(at);
         items.stamp(at);

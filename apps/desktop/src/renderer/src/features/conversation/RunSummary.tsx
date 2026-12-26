@@ -6,7 +6,6 @@ import { useOpened } from "../../lib/opened";
 
 interface RunSummaryProps {
   label: string;
-  duration?: string;
   run?: Run;
   stopping?: boolean;
   /** The pending request on this run is a question for the person. */
@@ -22,7 +21,6 @@ interface RunSummaryProps {
 
 export function RunSummary({
   label,
-  duration,
   run,
   stopping,
   asking,
@@ -40,7 +38,7 @@ export function RunSummary({
   const showActivity = run && !told && ["failed", "blocked", "cancelled", "completed"].includes(run.status)
     && activity !== "Completed · not verified";
 
-  if (!run && !label && !duration && (!touchedFiles || touchedFiles.length === 0)) return null;
+  if (!run && !label && (!touchedFiles || touchedFiles.length === 0)) return null;
 
   return (
     <div className={`run-summary-card ${expanded ? "expanded" : ""}`} data-run-summary={run?.id}>
@@ -54,7 +52,6 @@ export function RunSummary({
         <span className="run-summary-lead">
           {files ? <DiffIcon size={14} className="run-summary-icon" /> : <TerminalIcon size={14} className="run-summary-icon" />}
           <span className="run-summary-label">{label || "Turn details"}</span>
-          {duration && <span className="run-summary-duration">· {duration}</span>}
           {showActivity && <span className="run-summary-state" data-state={run?.status} title={run?.verification?.summary}>{activity}</span>}
         </span>
         <span className={`run-summary-chevron ${expanded ? "open" : ""}`}>
@@ -78,12 +75,6 @@ export function RunSummary({
                   >
                     <span className={`file-chip-action ${file.action}`}>{symbol}</span>
                     <span className="file-chip-name">{name}</span>
-                    {typeof file.added === "number" && (
-                      <span className="file-chip-stat">+{file.added}</span>
-                    )}
-                    {typeof file.removed === "number" && file.removed > 0 && (
-                      <span className="file-chip-stat-del">−{file.removed}</span>
-                    )}
                   </button>
                 );
               })}

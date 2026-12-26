@@ -8,6 +8,7 @@ import {
   type PopupMenuRequest,
   type ProviderUsageSnapshot,
   type StorageUse,
+  type ToolStatus,
 } from "@capsule/shared";
 
 /*
@@ -76,7 +77,7 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.previewSkillFile, skillId, relative, projectId, sessionId),
   installSkill: (skill: unknown) => ipcRenderer.invoke(IPC_CHANNELS.installSkill, skill),
   uninstallSkill: (skillId: string) => ipcRenderer.invoke(IPC_CHANNELS.uninstallSkill, skillId),
-  searchSkillCatalog: (query: string, refresh?: boolean) =>
+  searchSkillCatalog: (query: string, refresh?: boolean): Promise<import("@capsule/shared").SkillCatalogPage> =>
     ipcRenderer.invoke(IPC_CHANNELS.searchSkillCatalog, query, refresh),
   resetSettingsSection: (section: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.resetSettingsSection, section),
@@ -91,7 +92,7 @@ const api = {
   compactStorage: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.compactStorage),
   processMetrics: () => ipcRenderer.invoke(IPC_CHANNELS.processMetrics),
   hostState: () => ipcRenderer.invoke(IPC_CHANNELS.hostState),
-  sourceControlTools: () => ipcRenderer.invoke(IPC_CHANNELS.sourceControlTools),
+  sourceControlTools: (): Promise<ToolStatus[]> => ipcRenderer.invoke(IPC_CHANNELS.sourceControlTools),
   usageSummary: (days: number) => ipcRenderer.invoke(IPC_CHANNELS.usageSummary, days),
   providerUsage: (): Promise<ProviderUsageSnapshot> => ipcRenderer.invoke(IPC_CHANNELS.providerUsage),
   turnDiff: (runId: string, options?: import("@capsule/shared").TurnDiffOptions): Promise<import("@capsule/shared").TurnDiffResult> => ipcRenderer.invoke(IPC_CHANNELS.turnDiff, runId, options),
@@ -118,7 +119,7 @@ const api = {
   updateFollowUps: (sessionId: string, op: import("@capsule/shared").FollowUpOp): Promise<import("@capsule/shared").FollowUps> => ipcRenderer.invoke(IPC_CHANNELS.updateFollowUps, sessionId, op),
   createBoardCard: (input: import("@capsule/shared").CreateBoardCardInput): Promise<import("@capsule/shared").Session> => ipcRenderer.invoke(IPC_CHANNELS.createBoardCard, input),
   updateBoardCard: (sessionId: string, op: import("@capsule/shared").BoardCardOp): Promise<import("@capsule/shared").Session> => ipcRenderer.invoke(IPC_CHANNELS.updateBoardCard, sessionId, op),
-  fetchSkillDetail: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.fetchSkillDetail, id),
+  fetchSkillDetail: (id: string): Promise<string | undefined> => ipcRenderer.invoke(IPC_CHANNELS.fetchSkillDetail, id),
   startBestOfN: (input: import("@capsule/shared").StartBestOfNInput): Promise<import("@capsule/shared").StartBestOfNResult> => ipcRenderer.invoke(IPC_CHANNELS.startBestOfN, input),
   listProjectNotes: (projectId: string): Promise<import("@capsule/shared").ProjectNote[]> => ipcRenderer.invoke(IPC_CHANNELS.listProjectNotes, projectId),
   updateProjectNotes: (projectId: string, op: import("@capsule/shared").ProjectNoteOp): Promise<import("@capsule/shared").ProjectNote[]> => ipcRenderer.invoke(IPC_CHANNELS.updateProjectNotes, projectId, op),
@@ -200,7 +201,7 @@ const api = {
   /* True in a browser opened from a share link: one thread, read only, nothing to disconnect. */
   remoteShare: false as boolean,
   remotePair: (access: "read" | "control" | "phone" = "read") => ipcRenderer.invoke(IPC_CHANNELS.remotePair, access),
-  analyticsStatus: (): Promise<{ enabled: boolean; configured: boolean; host: string; pending: number; lastSentAt?: string; error?: string }> => ipcRenderer.invoke(IPC_CHANNELS.analyticsStatus),
+  analyticsStatus: (): Promise<{ enabled: boolean; pending: number; lastSentAt?: string; error?: string }> => ipcRenderer.invoke(IPC_CHANNELS.analyticsStatus),
   remoteRevoke: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.remoteRevoke, id),
   threadMarkdown: (sessionId: string, options?: import("@capsule/shared").ThreadMarkdownOptions): Promise<string> => ipcRenderer.invoke(IPC_CHANNELS.threadMarkdown, sessionId, options),
   exportThreadMarkdown: (sessionId: string, options?: import("@capsule/shared").ThreadMarkdownOptions): Promise<{ saved: boolean; path?: string }> => ipcRenderer.invoke(IPC_CHANNELS.exportThreadMarkdown, sessionId, options),

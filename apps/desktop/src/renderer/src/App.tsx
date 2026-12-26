@@ -2,7 +2,7 @@ import { useEffect, type CSSProperties } from "react";
 import { Conversation } from "./features/conversation/Conversation";
 import { ChannelsView } from "./features/channels/ChannelsView";
 import { ProjectView } from "./features/project/ProjectView";
-import { SkillsView } from "./features/library/LibraryViews";
+import { SkillsDirectory } from "./features/library/SkillsDirectory";
 import { UsageView } from "./features/library/UsageView";
 import { BoardView } from "./features/board/BoardView";
 import { SettingsView } from "./features/settings/SettingsView";
@@ -11,7 +11,7 @@ import { ConfirmDialog } from "./features/shell/ConfirmDialog";
 import { TooltipLayer } from "./features/shell/TooltipLayer";
 import { ContentSearch } from "./features/shell/ContentSearch";
 import { FilePicker } from "./features/shell/FilePicker";
-import { Inspector, INSPECTOR_REVISION } from "./features/shell/Inspector";
+import { Inspector } from "./features/shell/Inspector";
 import { savedSimulator } from "./features/shell/SimulatorPane";
 import { Palette } from "./features/shell/Palette";
 import { Sidebar } from "./features/shell/Sidebar";
@@ -103,7 +103,7 @@ function Shell() {
           <ViewErrorBoundary key={view} label="This view">
             {view === "channels" && <ChannelsView />}
             {view === "project" && <ProjectView />}
-            {view === "skills" && <SkillsView />}
+            {view === "skills" && <section className="panel skills-panel"><div className="panel-inner"><SkillsDirectory /></div></section>}
             {view === "usage" && <UsageView />}
             {view === "settings" && <SettingsView />}
             {view === "board" && <BoardView />}
@@ -112,7 +112,7 @@ function Shell() {
       </div>
       {/* The panel runs the full height of the window, its header in the titlebar's row, so a surface like the simulator gets that row back. */}
       {view === "chat" && inspectorOpen && (
-        <ViewErrorBoundary label="Inspector" resetKey={INSPECTOR_REVISION}>
+        <ViewErrorBoundary label="Inspector">
           <Inspector />
         </ViewErrorBoundary>
       )}

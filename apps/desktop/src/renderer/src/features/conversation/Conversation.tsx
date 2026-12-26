@@ -118,7 +118,7 @@ const MessageRow = memo(function MessageRow({
     setWantWhole(true);
     void loadText(message.id).then(setWhole).catch(() => { setWantWhole(false); onNotice("Couldn’t load the rest of this message. Try again."); }).finally(() => setLoading(false));
   };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  // Only on mount; after that the person's click loads it.
   useEffect(() => { if (wantWhole && cut) showAll(); }, []);
   const reading = useReading(message.id);
   const command = message.role === "user" ? goalCommand(message.content) : undefined;
@@ -438,7 +438,7 @@ export function Conversation() {
   // In-flight activity may show only this run's evidence. Saved outcomes have
   // their own per-run loader below the originating reply.
   const touchedFiles = useMemo(() => activeRun
-    ? extractTouchedFiles(events.filter((event) => event.runId === activeRun.id), undefined, terminalCwd).filter((file) => file.action !== "read")
+    ? extractTouchedFiles(events.filter((event) => event.runId === activeRun.id), terminalCwd).filter((file) => file.action !== "read")
     : [], [events, activeRun?.id, terminalCwd]);
 
   /*

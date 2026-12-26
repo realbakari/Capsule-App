@@ -153,12 +153,10 @@ packages/
   sessions            Conversation records
   agents              Agent presentation models
   skills              Skill discovery on disk and the GitHub / skills.sh catalog clients
-  tools               Tool descriptors
   runs                Run + progress helpers
   policies            Allow / approval / block
   contracts           Machine-readable execution contracts
   verification        Contract checks + evaluation
-  artifacts           Run outputs
   filesystem          Project-scoped file access
   terminal            Project commands, native terminal open, embedded PTY
   simulator           iOS Simulator listing, capture and control over simctl, plus the XCUITest touch bridge

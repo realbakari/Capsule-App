@@ -109,7 +109,6 @@ export class SkillCatalogClient {
   constructor(
     private readonly repos: SkillRepoRef[] = SEED_SKILL_REPOS,
     private readonly fetchImpl: typeof fetch = fetch,
-    private readonly now: () => number = () => Date.now(),
     /**
      * Optional persistence. Without it the cache dies with the process, and a
      * dev restart or app relaunch spends another slice of the hourly budget.
@@ -192,7 +191,7 @@ export class SkillCatalogClient {
 
   /** Fetch every seed repo. Partial failures are reported, not hidden. */
   async catalog(force = false): Promise<SkillCatalogPage> {
-    if (!force && this.cache && this.now() - this.cache.fetchedAt < CACHE_TTL_MS) return this.cache;
+    if (!force && this.cache && Date.now() - this.cache.fetchedAt < CACHE_TTL_MS) return this.cache;
     if (this.inFlight) return this.inFlight;
 
     this.inFlight = (async () => {
@@ -209,7 +208,7 @@ export class SkillCatalogClient {
         }
       });
       entries.sort((a, b) => a.source.localeCompare(b.source) || a.name.localeCompare(b.name));
-      const page: SkillCatalogPage = { entries, errors, fetchedAt: this.now() };
+      const page: SkillCatalogPage = { entries, errors, fetchedAt: Date.now() };
 
       if (entries.length > 0) {
         // Only cache a page that has content, so a failed load retries.

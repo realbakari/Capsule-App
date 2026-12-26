@@ -44,7 +44,7 @@ export function BestOfNProvider({ children }: { children: ReactNode }) {
   const sessionsKey = sessions.map((session) => `${session.id}:${session.state}:${session.updatedAt}`).join("|");
   useEffect(() => {
     let current = true;
-    void api.listThreadGroups?.().then((value) => { if (current) setGroups(value); }, () => undefined);
+    void api.listThreadGroups().then((value) => { if (current) setGroups(value); }, () => undefined);
     return () => { current = false; };
   }, [api, sessionsKey, revision]);
 

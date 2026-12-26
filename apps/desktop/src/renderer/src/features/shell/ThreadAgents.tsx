@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { delegatedTasks, sanitizeUntrusted, type DelegatedTask, type Run, type RunEvent, type RunEventPage } from "@capsule/shared";
+import { ACTIVE_RUN_STATUSES, delegatedTasks, sanitizeUntrusted, type DelegatedTask, type Run, type RunEvent, type RunEventPage } from "@capsule/shared";
 import { useWorkspace } from "../../lib/workspace";
 import { formatUserError } from "../../lib/errors";
 import { delegationTime } from "../../lib/live-status";
@@ -14,7 +14,7 @@ const TURNS_AT_ONCE = 10;
 const PAGES_PER_TURN = 5;
 const TASK_LIMIT = 100;
 
-const live = (run: Run | undefined) => Boolean(run && ["running", "queued", "waiting", "approval_required"].includes(run.status));
+const live = (run: Run | undefined) => Boolean(run && ACTIVE_RUN_STATUSES.has(run.status));
 const oneLine = (text: string, maxChars = 160) => sanitizeUntrusted(text, { maxChars, singleLine: true });
 
 type Look = "working" | "waiting" | "done" | "failed" | "unknown";

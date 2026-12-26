@@ -266,7 +266,6 @@ function FileDiffBody({ file, split, wrap, hunkSlot, onAddComment, lineNote, fou
       const at = split ? rows.findIndex((row) => row.left === found.line || row.right === found.line) : hunk.lines.indexOf(found.line);
       if (at >= 0) setAsked({ split, page: Math.floor((start + at) / DIFF_PAGE_ROWS) });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [found?.step]);
   // A drag that starts in one column copies only that column.
   const holdColumn = (event: MouseEvent<HTMLDivElement>) => {

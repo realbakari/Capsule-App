@@ -5,7 +5,6 @@ import {
   githubRepoFromRemote,
   headsMatch,
   isTopStackLayer,
-  mergeLayersThrough,
   mergePullRequestStack,
   mergeStackArgs,
   mergeStackPollArgs,
@@ -15,7 +14,7 @@ import {
   stackMembershipQuery,
 } from "./github-stacks.js";
 import type { ReadCommand } from "./github-read.js";
-import type { GitPullRequestStack } from "@capsule/shared";
+import { mergeLayersThrough, type GitPullRequestStack } from "@capsule/shared";
 
 const stack: GitPullRequestStack = {
   number: 9,

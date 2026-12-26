@@ -1,16 +1,7 @@
 import { createRoot } from "react-dom/client";
 import type { Run, Session } from "@capsule/shared";
 import { BoardView } from "../features/board/BoardView";
-
-function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function settle() { await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))); }
-async function until(check: () => unknown) {
-  const deadline = Date.now() + 4000;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error(`Timed out: ${check.toString()}\n${document.body.textContent}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
+import { assert, settle, until } from "./control-harness";
 
 const at = "2026-11-01T00:00:00Z";
 const thread = (id: string, title: string, extra: Partial<Session> = {}): Session => ({

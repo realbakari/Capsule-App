@@ -72,22 +72,23 @@ it("rolls back the first credential when writing the second one fails", async ()
   } finally { await close(); }
 });
 
-it("keeps derived policy writes and settings in the same database transaction", async () => {
+it("keeps derived writes and settings in the same database transaction", async () => {
   const { engine, secrets, stored, close } = await fixture();
   try {
     const settings = engine.getSettings();
-    const policies = engine.repos.listPolicies();
+    const projects = engine.repos.listProjects();
     const file = stored();
     const beforeSecrets = new Map(secrets);
-    const writePolicy = engine.repos.upsertPolicy.bind(engine.repos);
-    vi.spyOn(engine.repos, "upsertPolicy").mockImplementationOnce((rule) => {
-      writePolicy(rule);
-      throw new Error("Fixture partial policy failure");
+    const writeProject = engine.repos.updateProject.bind(engine.repos);
+    const write = vi.spyOn(engine.repos, "updateProject").mockImplementationOnce((project) => {
+      writeProject(project);
+      throw new Error("Fixture partial project failure");
     });
-    await expect(engine.updateSettings({ sandbox: "strict", gatewayToken: "" })).rejects.toThrow("Previous settings were kept");
+    await expect(engine.updateSettings({ projectlessFolder: path.join(engine.config.paths.userDir, "projectless"), gatewayToken: "" })).rejects.toThrow("Previous settings were kept");
     expect(engine.getSettings()).toEqual(settings);
     expect(stored()).toBe(file);
-    expect(engine.repos.listPolicies()).toEqual(policies);
+    expect(write).toHaveBeenCalledOnce();
+    expect(engine.repos.listProjects()).toEqual(projects);
     expect(secrets).toEqual(beforeSecrets);
   } finally { await close(); }
 });

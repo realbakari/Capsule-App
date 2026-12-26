@@ -12,7 +12,6 @@ export const DEFAULT_AGENTS: Agent[] = [
     permissions: { filesystem: "allow", terminal: "approval", network: "allow" },
     status: "idle",
     kind: "agent",
-    recentRunIds: [],
   },
   {
     id: "coding",
@@ -25,7 +24,6 @@ export const DEFAULT_AGENTS: Agent[] = [
     permissions: { filesystem: "approval", terminal: "approval", network: "allow" },
     status: "idle",
     kind: "agent",
-    recentRunIds: [],
   },
   {
     id: "research",
@@ -38,7 +36,6 @@ export const DEFAULT_AGENTS: Agent[] = [
     permissions: { filesystem: "allow", terminal: "block", network: "allow" },
     status: "idle",
     kind: "agent",
-    recentRunIds: [],
   },
   {
     id: "browser",
@@ -51,7 +48,6 @@ export const DEFAULT_AGENTS: Agent[] = [
     permissions: { filesystem: "allow", terminal: "block", network: "allow" },
     status: "idle",
     kind: "agent",
-    recentRunIds: [],
   },
 ];
 

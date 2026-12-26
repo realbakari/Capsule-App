@@ -11,8 +11,7 @@
  *
  * Left out on purpose: aliases and mixes built from other tokens (`var(--base)`,
  * `color-mix(...)`), which follow their sources; values that are not colours
- * (shadows, sizes); and the component library's bare HSL channel triples,
- * which have no light value.
+ * (shadows, sizes); and `--warn`, a bare HSL channel triple with no light value.
  *
  * Usage: node scripts/gen-theme-tokens.mjs [--check]
  * `--check` writes nothing and exits 1 when the committed files are stale.

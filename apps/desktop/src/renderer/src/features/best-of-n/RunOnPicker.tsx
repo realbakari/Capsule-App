@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { BEST_OF_N_MAX, BEST_OF_N_MIN, PRIMARY_HARNESS_IDS, harnessCanStart, type BestOfNCandidate, type HarnessReadiness, type HarnessStatus, TEAM_ROLE_LIMIT } from "@capsule/shared";
+import { BEST_OF_N_MAX, BEST_OF_N_MIN, PRIMARY_HARNESS_IDS, harnessCanStart, isFeaturedHarness, type BestOfNCandidate, type HarnessReadiness, type HarnessStatus, TEAM_ROLE_LIMIT } from "@capsule/shared";
 import { useAnchoredPopover } from "../../lib/anchored-popover";
 import { RUN_ON_EVENT, takeRunOnRequest } from "../../lib/best-of-n";
-import { isFeaturedHarness } from "../../lib/harness";
 import { useWorkspace } from "../../lib/workspace";
 import { AgentGlyph } from "../shell/AgentGlyph";
 import { CompareIcon, PlusIcon, XIcon } from "../shell/icons";

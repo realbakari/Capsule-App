@@ -1,11 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
 
-export function assertPathContained(root: string, target: string): void {
+/** Whether `target` is `root` or below it, as the two paths are written. Resolve links first when either may be one. */
+export function isPathContained(root: string, target: string): boolean {
   const relative = path.relative(root, target);
-  if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
-    throw new Error("Path is outside the project working directory");
-  }
+  return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+}
+
+export function assertPathContained(root: string, target: string): void {
+  if (!isPathContained(root, target)) throw new Error("Path is outside the project working directory");
 }
 
 /** Resolve existing parents as well, so creation through a symlink is checked. */

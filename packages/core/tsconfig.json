@@ -18,7 +18,6 @@
     { "path": "../policies" },
     { "path": "../contracts" },
     { "path": "../verification" },
-    { "path": "../artifacts" },
     { "path": "../filesystem" },
     { "path": "../terminal" },
     { "path": "../openclaw" },

@@ -1,5 +1,4 @@
-import type { ApprovalRequest, Project, Session } from "@capsule/shared";
-import { reportsTarget, requestOperation } from "./thread-waiting";
+import { normalizePath, reportsTarget, requestOperation, type ApprovalRequest, type Project, type Session } from "@capsule/shared";
 
 /** What a request would do, as the first word of a sentence that ends with its command or file. */
 const verbs: Record<string, string> = {
@@ -28,13 +27,7 @@ const commands: Array<[RegExp, string]> = [
 /** An absolute path with "~", "." and ".." worked out; undefined for one relative to a folder we were not told. */
 function absolute(path: string, home?: string, root?: string): string | undefined {
   const full = path === "~" || path.startsWith("~/") ? home && home + path.slice(1) : path.startsWith("/") ? path : root && `${root}/${path}`;
-  if (!full) return undefined;
-  const parts: string[] = [];
-  for (const part of full.split("/")) {
-    if (part === "..") parts.pop();
-    else if (part && part !== ".") parts.push(part);
-  }
-  return `/${parts.join("/")}`;
+  return full ? normalizePath(full) : undefined;
 }
 
 export interface RequestPlace { name?: string; root?: string; extra?: readonly string[]; home?: string }

@@ -34,7 +34,7 @@ Capsule identifies as `clientName: cli`, `mode: ui`, `displayName: Capsule`. The
 | `chat.history` | Reconnect recovery |
 | `config.get` / `health` | acpx enablement and `permissionMode`. Do not rely on `plugins.list` — some Gateway builds reject it. |
 | `channels.status` | Gateway messaging channels |
-| `exec.approval.list` / `exec.approval.resolve` | Host exec approvals |
+| `exec.approval.resolve` | Host exec approvals |
 | `artifacts.download` | Transcript-backed files |
 
 Advertise `tool-events` or live tool streaming never arrives (the handshake still succeeds).

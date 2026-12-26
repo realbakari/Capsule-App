@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import type { ToolStatus } from "@capsule/shared";
 import { appleGit } from "./apple-git.js";
 
 /**
@@ -8,19 +9,6 @@ import { appleGit } from "./apple-git.js";
  * GitHub CLI for pull requests. Listing providers it has no integration for
  * would tell someone to install a tool Capsule would then ignore.
  */
-
-export interface ToolStatus {
-  id: "git" | "gh";
-  name: string;
-  command: string;
-  installed: boolean;
-  /** Parsed from the tool's own --version output. */
-  version?: string;
-  /** For tools that carry an identity of their own. */
-  account?: string;
-  /** What to do about it, when there is something to do. */
-  guidance?: string;
-}
 
 /**
  * Pull a version out of a tool's banner.

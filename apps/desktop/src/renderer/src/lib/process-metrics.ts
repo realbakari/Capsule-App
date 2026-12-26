@@ -1,3 +1,5 @@
+import type { MonitoredProcess } from "@capsule/shared";
+
 /**
  * Presentation helpers for the process table in Diagnostics.
  *
@@ -8,23 +10,7 @@
  * so they are absent rather than estimated.
  */
 
-export interface ProcessMetric {
-  pid: number;
-  /** Electron's process type: "Browser", "Tab", "GPU", "Utility"… */
-  type?: string;
-  /** Percent of one core, as Electron reports it. */
-  cpuPercent: number;
-  /** Resident set, in bytes. */
-  memoryBytes: number;
-  /** Milliseconds since the process started, when known. */
-  uptimeMs?: number;
-  name?: string;
-  /**
-   * When an agent process started. A pid is not an identity on its own — the
-   * OS reuses them — so a row is keyed on both.
-   */
-  startTimeMs?: number;
-}
+export type ProcessMetric = Omit<MonitoredProcess, "name"> & { name?: string };
 
 /**
  * Electron's type names are internal ("Browser" is the main process, "Tab" is
@@ -110,22 +96,6 @@ export function hostConcern(state: HostState): "none" | "notice" | "warn" {
   if (state.thermalState === "serious" || state.thermalState === "critical") return "warn";
   if (state.onBattery) return "notice";
   return "none";
-}
-
-export interface ResourceSample {
-  sampledAt: number;
-  app: ProcessMetric[];
-  agents: ProcessMetric[];
-  inaccessibleCount: number;
-}
-
-export interface ResourceHistoryPoint {
-  sampledAt: number;
-  appCpuPercent: number;
-  appMemoryBytes: number;
-  agentCpuPercent: number;
-  agentMemoryBytes: number;
-  agentCount: number;
 }
 
 /**

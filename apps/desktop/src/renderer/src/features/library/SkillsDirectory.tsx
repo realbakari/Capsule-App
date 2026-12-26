@@ -190,8 +190,6 @@ export function SkillsDirectory() {
     openInspector,
     installSkill,
     uninstallSkill,
-    searchSkillCatalog,
-    fetchSkillDetail,
     refresh,
   } = useWorkspace();
   const { show: showToast } = useToasts();
@@ -243,7 +241,7 @@ export function SkillsDirectory() {
       try {
         const force = refreshToken !== consumedRefresh.current;
         consumedRefresh.current = refreshToken;
-        const page = await searchSkillCatalog(search.trim(), force);
+        const page = await api.searchSkillCatalog(search.trim(), force);
         if (cancelled) return;
         setCatalog({ query: search.trim(), entries: page.entries });
         setDirectoryPartial(page.errors);
@@ -265,8 +263,7 @@ export function SkillsDirectory() {
       clearTimeout(timer);
     };
     // directoryLoaded only tunes the debounce; re-running on it would refetch.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search, tab, searchSkillCatalog, refreshToken, onHost]);
+  }, [search, tab, api, refreshToken, onHost]);
 
   useEffect(() => {
     let cancelled = false;
@@ -277,14 +274,14 @@ export function SkillsDirectory() {
       return;
     }
     setInspectDocument(undefined);
-    void fetchSkillDetail(inspectSkill.id).then((content) => {
+    void api.fetchSkillDetail(inspectSkill.id).then((content) => {
       if (!cancelled) setInspectDocument({ skill: inspectSkill, content,
         error: content?.trim() ? undefined : "SKILL.md could not be loaded for this skill." });
     }).catch((error: unknown) => {
       if (!cancelled) setInspectDocument({ skill: inspectSkill, error: formatUserError(error) });
     });
     return () => { cancelled = true; };
-  }, [inspectSkill, fetchSkillDetail, inspectRetry]);
+  }, [inspectSkill, api, inspectRetry]);
 
   const opened = Boolean(inspectSkill);
   useModalFocus(dialog, opened, () => setInspectSkill(null), ".skill-inspect-close");
@@ -350,7 +347,7 @@ export function SkillsDirectory() {
   async function installRequestedSkill(skill: Skill, attach = false) {
     const owner = selection.current;
     await mutate(skill.id, async () => {
-      const saved = await installSkillWithContent(skill, { fetchSkillDetail, installSkill });
+      const saved = await installSkillWithContent(skill, { fetchSkillDetail: api.fetchSkillDetail, installSkill });
       if (!mounted.current) return;
       showToast({ key: "skill", tone: "success", title: `Installed ${saved.name}` });
       const current = selection.current;

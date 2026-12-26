@@ -2,15 +2,8 @@ import { createRoot } from "react-dom/client";
 import type { FileEntry } from "@capsule/shared";
 import { Inspector } from "../features/shell/Inspector";
 import { FILES_FIND_EVENT } from "../lib/browser-find";
+import { assert, fill, until } from "./control-harness";
 
-function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function until(check: () => unknown) {
-  const deadline = Date.now() + 3000;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error(`Files regression did not settle: ${check}\n${document.body.textContent?.slice(0, 1800)}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
 function click(selector: string) {
   const target = document.querySelector<HTMLButtonElement>(selector);
   assert(target, `Missing Files control: ${selector}`);
@@ -18,11 +11,6 @@ function click(selector: string) {
 }
 const entry = (name: string): FileEntry => ({ name, path: name, type: "file" });
 const preview = (name: string) => ({ path: name, kind: "text" as const, contents: `Contents of ${name}`, revision: "fixture", size: 20, truncated: false });
-
-function fill(input: HTMLInputElement, value: string) {
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
-  input.dispatchEvent(new Event("input", { bubbles: true }));
-}
 const row = (path: string) => document.querySelector<HTMLButtonElement>(`.panel-tree-item[data-path="${path}"]`);
 const press = (target: Element, key: string) => target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
 const folder = (name: string, path = name, ignored?: true): FileEntry => ({ name, path, type: "directory", ...(ignored ? { ignored } : {}) });

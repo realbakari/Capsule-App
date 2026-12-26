@@ -32,7 +32,7 @@ async function firstSend(host: HTMLElement, fail: boolean | "creation") {
     ...original,
     listProjects: async () => [{ id: "ownership-project", name: "Fixture" }],
     listAgents: async () => [{ id: "general", name: "Fixture" }], listSkills: async () => [],
-    getStatus: async () => ({ kind: "openclaw", state: "connected" }), getSubsystemStatus: async () => ({}),
+    getStatus: async () => ({ kind: "openclaw", state: "connected" }),
     listApprovals: async () => [], listHarnesses: async () => [], listHarnessSessions: async () => [],
     getSettings: async () => ({ ...DEFAULT_CAPSULE_SETTINGS, defaultMode: "chat", defaultAgentId: "general" }),
     listSessions: async () => sessions, listLatestRuns: async () => [], listRunPage: async () => ({ runs: [], hasMore: false }),

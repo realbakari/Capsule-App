@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { execFile, spawn } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { spawn as spawnPty } from "node-pty";
 import { spawnCommand, stopChild } from "@capsule/process";
 import { commandShell, interactiveShellArgs, windowsPowerShell } from "./shell.js";
@@ -168,6 +168,20 @@ export function runInDirectory(
   });
 }
 
+/** Waits for a command to close, stopping it and what it started at the time limit. Its code is null when that happened. */
+function untilClosed(child: ChildProcess, timeoutMs: number, failed: (error: Error) => void, closed: (code: number | null, timedOut: boolean) => void): void {
+  let timedOut = false;
+  let killTimer: ReturnType<typeof setTimeout> | undefined;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    stopChild(child, "SIGTERM", true);
+    killTimer = setTimeout(() => stopChild(child, "SIGKILL", true), 1000);
+  }, timeoutMs);
+  const clear = () => { clearTimeout(timer); clearTimeout(killTimer); };
+  child.on("error", (error) => { clear(); failed(error); });
+  child.on("close", (code) => { clear(); closed(timedOut ? null : code ?? 1, timedOut); });
+}
+
 export interface CappedRun {
   /** Standard output and error in the order they arrived, cut at the byte cap. */
   output: string;
@@ -198,8 +212,6 @@ export function runCapped(cwd: string, command: string, limits: { timeoutMs: num
     const chunks: Buffer[] = [];
     let bytes = 0;
     let truncated = false;
-    let timedOut = false;
-    let killTimer: ReturnType<typeof setTimeout> | undefined;
     const collect = (chunk: Buffer) => {
       if (bytes >= limits.maxBytes) { truncated = true; return; }
       const kept = chunk.subarray(0, limits.maxBytes - bytes);
@@ -209,16 +221,8 @@ export function runCapped(cwd: string, command: string, limits: { timeoutMs: num
     };
     child.stdout.on("data", collect);
     child.stderr.on("data", collect);
-    const timer = setTimeout(() => {
-      timedOut = true;
-      stopChild(child, "SIGTERM", true);
-      killTimer = setTimeout(() => stopChild(child, "SIGKILL", true), 1000);
-    }, limits.timeoutMs);
-    child.on("error", (error) => { clearTimeout(timer); clearTimeout(killTimer); reject(error); });
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      clearTimeout(killTimer);
-      resolve({ output: Buffer.concat(chunks).toString("utf8"), code: timedOut ? null : code ?? 1, timedOut, truncated, durationMs: Date.now() - started });
+    untilClosed(child, limits.timeoutMs, reject, (code, timedOut) => {
+      resolve({ output: Buffer.concat(chunks).toString("utf8"), code, timedOut, truncated, durationMs: Date.now() - started });
     });
   });
 }
@@ -267,21 +271,11 @@ export function runWithInput(
     // A command that never reads stdin closes it early; that is not a failure.
     child.stdin.on("error", () => undefined);
     child.stdin.end(options.input);
-    let timedOut = false;
-    let killTimer: ReturnType<typeof setTimeout> | undefined;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      stopChild(child, "SIGTERM", true);
-      killTimer = setTimeout(() => stopChild(child, "SIGKILL", true), 1000);
-    }, options.timeoutMs);
-    child.on("error", (error) => { clearTimeout(timer); clearTimeout(killTimer); reject(error); });
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      clearTimeout(killTimer);
+    untilClosed(child, options.timeoutMs, reject, (code, timedOut) => {
       resolve({
         stdout: Buffer.concat(collected.stdout).toString("utf8"),
         stderr: Buffer.concat(collected.stderr).toString("utf8"),
-        code: timedOut ? null : code ?? 1,
+        code,
         timedOut,
         durationMs: Date.now() - started,
       });
@@ -315,18 +309,8 @@ export function runProgram(
     };
     child.stdout?.on("data", collect("stdout"));
     child.stderr?.on("data", collect("stderr"));
-    let timedOut = false;
-    let killTimer: ReturnType<typeof setTimeout> | undefined;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      stopChild(child, "SIGTERM", true);
-      killTimer = setTimeout(() => stopChild(child, "SIGKILL", true), 1000);
-    }, options.timeoutMs);
-    child.on("error", (error) => { clearTimeout(timer); clearTimeout(killTimer); reject(error); });
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      clearTimeout(killTimer);
-      resolve({ ...out, code: timedOut ? null : code ?? 1, timedOut });
+    untilClosed(child, options.timeoutMs, reject, (code, timedOut) => {
+      resolve({ ...out, code, timedOut });
     });
   });
 }

@@ -43,7 +43,7 @@ export async function withWorkspace(host: HTMLElement, threads: Session[], check
     ...original,
     listProjects: async () => [{ id: PROJECT, name: "Fixture" }], listSessions: async () => store.sessions,
     listAgents: async () => [{ id: "general", name: "Fixture" }], listSkills: async () => [],
-    getStatus: async () => ({ kind: "openclaw", state: "connected" }), getSubsystemStatus: async () => ({}),
+    getStatus: async () => ({ kind: "openclaw", state: "connected" }),
     listApprovals: async () => [], listHarnesses: async () => [], listHarnessSessions: async () => [],
     getSettings: async () => ({ ...DEFAULT_CAPSULE_SETTINGS, confirmArchive: false, confirmDelete: false, defaultAgentId: "general" }),
     listLatestRuns: async () => [], listRunPage: async () => ({ runs: [], hasMore: false }),

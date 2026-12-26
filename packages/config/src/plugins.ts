@@ -7,6 +7,7 @@ import {
   emptyPluginContents,
   EXTENDED_SCHEMA,
   HOOK_EVENTS,
+  isRecord,
   mcpTransport,
   parseCommandFile,
   parsePluginManifest,
@@ -32,7 +33,7 @@ import {
 } from "@capsule/shared";
 import { readJsonc } from "./jsonc.js";
 import { listResourceFolder, type ResourceFile } from "./resources.js";
-import { isPlainObject, pruneToSchema, type SchemaIssue } from "./schema-check.js";
+import { pruneToSchema, type SchemaIssue } from "./schema-check.js";
 import type { ThemeEntry } from "./themes.js";
 
 /** Fill a plugin command file's variables the way the reading did; secrets are left out of prompt text. */
@@ -171,7 +172,7 @@ export function readPluginFolder(rootDir: string, options: ReadPluginOptions = {
   if (manifest.hooks !== undefined) {
     const loaded = loadJsonContribution(root, manifest.hooks, "hooks", manifestPath, problems);
     if (loaded) {
-      const groups = checkSchema("hooks", "hooks" in loaded.value && isPlainObject(loaded.value.hooks) ? loaded.value.hooks : loaded.value, loaded.file, problems) as HooksConfig | undefined;
+      const groups = checkSchema("hooks", "hooks" in loaded.value && isRecord(loaded.value.hooks) ? loaded.value.hooks : loaded.value, loaded.file, problems) as HooksConfig | undefined;
       if (groups) {
         const filled: HooksConfig = {};
         for (const event of HOOK_EVENTS) {
@@ -196,7 +197,7 @@ export function readPluginFolder(rootDir: string, options: ReadPluginOptions = {
   if (manifest.mcpServers !== undefined) {
     const loaded = loadJsonContribution(root, manifest.mcpServers, "mcpServers", manifestPath, problems);
     if (loaded) {
-      const servers = checkSchema("mcpServers", "mcpServers" in loaded.value && isPlainObject(loaded.value.mcpServers) ? loaded.value.mcpServers : loaded.value, loaded.file, problems) as Record<string, McpServerConfig> | undefined;
+      const servers = checkSchema("mcpServers", "mcpServers" in loaded.value && isRecord(loaded.value.mcpServers) ? loaded.value.mcpServers : loaded.value, loaded.file, problems) as Record<string, McpServerConfig> | undefined;
       if (servers) {
         const filled: Record<string, McpServerConfig> = {};
         for (const [name, server] of Object.entries(servers)) {
@@ -247,7 +248,7 @@ function loadJsonContribution(root: string, written: string | Record<string, unk
     return undefined;
   }
   const read = readJsonc(file);
-  if (read.state !== "ok" || !isPlainObject(read.value)) {
+  if (read.state !== "ok" || !isRecord(read.value)) {
     problems.push({ severity: "error", path: file, message: read.state === "broken" ? `${read.error.message} Line ${read.error.line}, column ${read.error.column}.` : "This file must hold one JSON object." });
     return undefined;
   }

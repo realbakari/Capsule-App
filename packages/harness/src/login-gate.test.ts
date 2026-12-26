@@ -147,12 +147,10 @@ describe("doctor checks", () => {
 });
 
 describe("harness capability facts", () => {
-  it("carries the underlying CLI, config path and provider lock", () => {
-    expect(claude.underlyingCli).toBe("claude");
+  it("carries the config path and provider lock", () => {
     expect(claude.configFilePath).toBe("~/.claude/settings.json");
     // Claude Code is Anthropic-only, so no provider choice should be offered.
     expect(claude.providerLocked).toBe(true);
-    expect(codex.underlyingCli).toBe("codex");
     expect(codex.configFilePath).toBe("~/.codex/config.toml");
     expect(codex.providerLocked ?? false).toBe(false);
   });

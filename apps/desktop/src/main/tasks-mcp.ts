@@ -1,5 +1,5 @@
 import { AGENT_TASK_PROMPT_LIMIT, AGENT_TASK_TITLE_LIMIT, BOARD_DEPENDENCY_LIMIT } from "@capsule/shared";
-import { startLocalMcpServer, toolSchema, type LocalMcpServer, type LocalToolResult } from "./local-mcp";
+import { startLocalMcpServer, toolSchema, type LocalMcpOptions, type LocalMcpServer, type LocalMcpTool, type LocalToolResult } from "./local-mcp";
 
 /**
  * `capsule-tasks`: lets an agent put follow-up work on the board of the
@@ -35,15 +35,10 @@ export const TASK_TOOLS = [
   },
 ] as const;
 
-export function startTasksMcpServer(
-  call: (threadId: string, name: string, args: Record<string, unknown>) => Promise<LocalToolResult>,
-  admit?: (operation: () => Promise<Record<string, unknown> | undefined>) => Promise<Record<string, unknown> | undefined>,
-): Promise<LocalMcpServer<TaskTarget>> {
-  return startLocalMcpServer<TaskTarget>({
-    name: "capsule-tasks",
-    version: "1",
-    tools: TASK_TOOLS,
-    call: (target, name, args) => call(target.threadId, name, args),
-    ...(admit ? { admit } : {}),
-  });
-}
+type Call = (threadId: string, name: string, args: Record<string, unknown>) => Promise<LocalToolResult>;
+
+/** A server whose calls are answered for the thread its token belongs to. */
+export const startThreadMcpServer = (name: string, tools: readonly LocalMcpTool[]) => (call: Call, admit?: LocalMcpOptions<TaskTarget>["admit"]): Promise<LocalMcpServer<TaskTarget>> =>
+  startLocalMcpServer<TaskTarget>({ name, version: "1", tools, call: (target, tool, args) => call(target.threadId, tool, args), ...(admit ? { admit } : {}) });
+
+export const startTasksMcpServer = startThreadMcpServer("capsule-tasks", TASK_TOOLS);

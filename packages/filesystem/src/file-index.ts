@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
+import { git } from "./git-process.js";
 
 const execute = promisify(execFile);
 
@@ -56,16 +57,8 @@ export async function readProjectFiles(root: string): Promise<string[]> {
 }
 
 async function gitFiles(root: string): Promise<string[] | undefined> {
-  try {
-    const inside = await execute("git", ["rev-parse", "--is-inside-work-tree"], {
-      cwd: root,
-      encoding: "utf8",
-      timeout: 3_000,
-    });
-    if (inside.stdout.trim() !== "true") return undefined;
-  } catch {
-    return undefined;
-  }
+  const inside = await git(root, ["rev-parse", "--is-inside-work-tree"], process.env, 3_000);
+  if (!inside.ok || inside.stdout.trim() !== "true") return undefined;
   // A failed repository read is not permission to bypass its ignore rules.
   const list = async (...which: string[]) => {
     const listed = await execute("git", ["ls-files", ...which, "-z"],

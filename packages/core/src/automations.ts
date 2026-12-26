@@ -2,6 +2,7 @@ import {
   automationMessage,
   createId,
   describeRRule,
+  ENDED_RUN_STATUSES,
   nextOccurrence,
   occurrencesBetween,
   readAutomation,
@@ -58,7 +59,6 @@ export const AUTOMATION_TICK_MS = 30_000;
 export const AUTOMATION_GRACE_MS = 2 * 60_000;
 /** Counting stops here, so a missed count of 1,000 means 1,000 or more. */
 export const AUTOMATION_MISSED_LIMIT = 1000;
-export const TERMINAL_RUN_STATUSES = new Set<RunStatus>(["completed", "failed", "cancelled", "blocked"]);
 
 export class AutomationScheduler {
   private ticker?: NodeJS.Timeout;
@@ -143,7 +143,7 @@ export class AutomationScheduler {
   /** A run ended. If an automation started it, its last run says how it went. */
   runEnded(runId: string, status: RunStatus, error?: string): void {
     const key = this.active.get(runId);
-    if (!key || !TERMINAL_RUN_STATUSES.has(status)) return;
+    if (!key || !ENDED_RUN_STATUSES.has(status)) return;
     this.active.delete(runId);
     const state = this.load(key);
     if (!state?.lastRun || state.lastRun.runId !== runId) return;
@@ -224,7 +224,7 @@ export class AutomationScheduler {
       });
       last = { ...last, sessionId, runId };
       const status = this.host.runStatus(runId);
-      if (status && TERMINAL_RUN_STATUSES.has(status)) last = finished(last, status, new Date(this.now));
+      if (status && ENDED_RUN_STATUSES.has(status)) last = finished(last, status, new Date(this.now));
       else this.active.set(runId, entry.key);
     } catch (error) {
       last = { ...last, status: "failed", finishedAt: new Date(this.now).toISOString(), detail: error instanceof Error ? error.message : String(error) };
@@ -245,7 +245,7 @@ export class AutomationScheduler {
       const state = this.load(id);
       if (state?.lastRun?.status !== "running") continue;
       const status = state.lastRun.runId ? this.host.runStatus(state.lastRun.runId) : undefined;
-      if (status && !TERMINAL_RUN_STATUSES.has(status)) { this.active.set(state.lastRun.runId!, id); continue; }
+      if (status && !ENDED_RUN_STATUSES.has(status)) { this.active.set(state.lastRun.runId!, id); continue; }
       state.lastRun = status ? finished(state.lastRun, status, now) : { ...state.lastRun, status: "failed", finishedAt: now.toISOString(), detail: "Capsule closed before the run started." };
       this.save(id, state);
     }

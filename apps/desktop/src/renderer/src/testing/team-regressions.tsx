@@ -7,20 +7,7 @@ import { PlanHandoff } from "../features/conversation/PlanHandoff";
 import { SecondOpinionRow } from "../features/review/SecondOpinionRow";
 import { TeamPane } from "../features/teams/TeamPane";
 import { TeamsProvider } from "../features/teams/Teams";
-
-function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
-async function until(check: () => unknown) {
-  const deadline = Date.now() + 4000;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error(`Timed out: ${check.toString()}\n${document.body.textContent}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
-function fill(field: HTMLInputElement | HTMLTextAreaElement, value: string) {
-  const type = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement;
-  Object.getOwnPropertyDescriptor(type.prototype, "value")!.set!.call(field, value);
-  field.dispatchEvent(new Event("input", { bubbles: true }));
-}
+import { assert, fill, until } from "./control-harness";
 
 const at = "2026-11-01T00:00:00Z";
 const thread = (id: string, harnessId: "claude" | "codex", more: Partial<Session> = {}): Session => ({
@@ -62,6 +49,7 @@ export async function runTeamRegressions(host: HTMLElement, base: Record<string,
     },
     startSecondOpinion: async (input: { sessionId: string; harnessId: string }) => { calls.push(`ask:${input.sessionId}:${input.harnessId}`); return sessions[2]; },
     returnSecondOpinion: async (id: string) => { calls.push(`return:${id}`); return sessions[0]; },
+    listThreadGroups: async () => [],
   };
   const run = (sessionId: string, turnMode?: "plan"): Run => ({ id: `run-${sessionId}`, sessionId, projectId: "p", status: "completed", prompt: "", createdAt: at, ...(turnMode ? { turnMode } : {}) } as Run);
   const harness = (id: string, name: string) => ({ id, name, installed: true, readiness: "ready", runtimeRoute: "direct", detail: "" });

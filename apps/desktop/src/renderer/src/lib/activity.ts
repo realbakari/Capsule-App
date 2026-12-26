@@ -1,4 +1,4 @@
-import { cleanActivityDetail, type GitStatus, type ReasoningSummary, type RunEvent } from "@capsule/shared";
+import { cleanActivityDetail, type ReasoningSummary, type RunEvent } from "@capsule/shared";
 import { toWorkspaceRelative } from "./paths.js";
 
 /*
@@ -276,17 +276,11 @@ const FILE_ACTION_PATTERNS: Array<{
 
 export function extractTouchedFiles(
   events: readonly RunEvent[],
-  git?: GitStatus,
   workspaceDir?: string,
 ): TouchedFile[] {
   const map = new Map<string, TouchedFile>();
 
-  const register = (
-    rawPath: string,
-    action: TouchedFile["action"],
-    added?: number,
-    removed?: number,
-  ) => {
+  const register = (rawPath: string, action: TouchedFile["action"]) => {
     const cleaned = cleanExtractedPath(rawPath);
     if (!isValidFilePath(cleaned)) return;
     const rel = toWorkspaceRelative(cleaned, workspaceDir);
@@ -297,15 +291,8 @@ export function extractTouchedFiles(
       if (FILE_ACTION_PRIORITY[action] > FILE_ACTION_PRIORITY[existing.action]) {
         existing.action = action;
       }
-      if (added !== undefined) existing.added = added;
-      if (removed !== undefined) existing.removed = removed;
     } else {
-      map.set(rel, {
-        path: rel,
-        action,
-        ...(added !== undefined ? { added } : {}),
-        ...(removed !== undefined ? { removed } : {}),
-      });
+      map.set(rel, { path: rel, action });
     }
   };
 
@@ -316,8 +303,7 @@ export function extractTouchedFiles(
    * an earlier turn, a file left over from last week — and folding it in
    * meant one uncommitted file put "1 file changed · capsule.json · Restore
    * this turn" under every reply in the project, including conversations that
-   * touched nothing. The turn's own events say what the turn touched; git is
-   * consulted afterwards, and only to fill in the counts for those files.
+   * touched nothing. The turn's own events say what the turn touched.
    */
   for (const event of events) {
     const data = event.data;
@@ -374,8 +360,8 @@ export function extractTouchedFiles(
            * The content of a write is what the agent sent, not what the file
            * gained: replacing 120 lines with 120 lines is "+120" by this
            * measure and zero by git's. Rendered in the same styling as a
-           * measured count, an estimate reads as a measurement, so counts come
-           * only from git below.
+           * measured count, an estimate reads as a measurement, so no count
+           * comes from here.
            */
           register(p, action);
         }
@@ -397,25 +383,6 @@ export function extractTouchedFiles(
           register(match[1], rule.action);
         }
       }
-    }
-  }
-
-  /*
-   * Now the numbers. A file the turn named and git also reports gets git's
-   * account of it — the real +/− and whether it was created or deleted — and
-   * a file git does not know about keeps whatever the events said.
-   */
-  if (git?.files) {
-    for (const change of git.files) {
-      const rel = toWorkspaceRelative(change.path, workspaceDir);
-      const existing = map.get(rel);
-      if (!existing || existing.action === "read") continue;
-      const code = change.code.trim()[0] || "";
-      if (code === "?" || code === "A") existing.action = "created";
-      else if (code === "D") existing.action = "deleted";
-      else if (existing.action !== "created") existing.action = "modified";
-      if (change.added !== undefined) existing.added = change.added;
-      if (change.removed !== undefined) existing.removed = change.removed;
     }
   }
 

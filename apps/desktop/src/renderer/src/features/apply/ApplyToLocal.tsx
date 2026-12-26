@@ -5,6 +5,7 @@ import { plural } from "../../lib/git-plan";
 import { useModalFocus } from "../../lib/modal-focus";
 import { compactRelativeTime } from "../../lib/sidebar";
 import { useWorkspace } from "../../lib/workspace";
+import { UNTITLED } from "../../lib/workspace-selection";
 import { AlertTriangleIcon, CheckIcon, GitMergeIcon, UndoIcon } from "../shell/icons";
 import "./apply-to-local.css";
 
@@ -180,7 +181,7 @@ function ConflictDialog({ session, result, busy, onUndo, onClose }: { session: S
     setError(undefined);
     try {
       const local = sessions.find((item) => item.projectId === session.projectId && item.state === "active" && item.workspaceMode !== "worktree")
-        ?? await api.createSession({ projectId: session.projectId, agentId: session.harnessId ?? session.agentId, mode: session.mode, permissionProfile: settings?.defaultPermission, workspaceMode: "local", title: "New conversation" });
+        ?? await api.createSession({ projectId: session.projectId, agentId: session.harnessId ?? session.agentId, mode: session.mode, permissionProfile: settings?.defaultPermission, workspaceMode: "local", title: UNTITLED });
       onClose();
       setProjectId(session.projectId, local.id);
       setView("chat");
@@ -249,7 +250,7 @@ function ConflictDialog({ session, result, busy, onUndo, onClose }: { session: S
 export function ApplyToLocalRow({ onApply }: { onApply?: () => void }) {
   const { offered, status, busy, disabledReason, apply, undo, refresh } = useApplyToLocal();
   /* A merge finished or a file saved outside Capsule changes the answer without a Git status event. */
-  useEffect(() => { if (offered) refresh(); }, [offered]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (offered) refresh(); }, [offered]);
   if (!offered) return null;
   const last = status?.lastApply;
   return (

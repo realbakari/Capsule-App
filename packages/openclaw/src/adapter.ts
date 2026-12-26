@@ -169,7 +169,6 @@ export class OpenClawAdapter implements AgentRuntime {
   private readonly runSessions = new Map<string, string>();
   /** Last Capsule run for a Gateway session key — used when an approval has no runId. */
   private readonly sessionRuns = new Map<string, string>();
-  private readonly pendingApprovals = new Map<string, ApprovalRequest>();
   /*
    * A Gateway subscription lives only as long as the socket that made it. The
    * client reconnects on its own, so every session the adapter has watched is
@@ -369,7 +368,6 @@ export class OpenClawAdapter implements AgentRuntime {
       sessionCount: this.cachedSessionCount,
       activeRunCount: this.activeRunCount,
       error: this.lastError,
-      lastConnectedAt: this.connectionState === "connected" ? nowIso() : undefined,
     };
   }
 
@@ -393,7 +391,6 @@ export class OpenClawAdapter implements AgentRuntime {
         permissions: {},
         status: "idle",
         kind: "agent",
-        recentRunIds: [],
       });
     }
     return this.cachedAgents;
@@ -530,19 +527,10 @@ export class OpenClawAdapter implements AgentRuntime {
     return { already: false, applied: false, error: firstError };
   }
 
-  async ensureAcpxHeadlessWrites(): Promise<{
-    already: boolean;
-    applied: boolean;
-    error?: string;
-  }> {
-    return this.ensureAcpxPermissionMode("approve-all");
-  }
-
   async spawnAcpSession(input: {
     harnessId: HarnessId;
     cwd?: string;
     title?: string;
-    prompt?: string;
     mode?: "persistent" | "oneshot";
     sessionKey?: string;
     permissionProfile?: string;
@@ -584,9 +572,6 @@ export class OpenClawAdapter implements AgentRuntime {
     if (input.model) {
       await this.setAcpOption(acpKey, "model", input.model);
     }
-    if (input.prompt) {
-      await this.sendSlash(acpKey, input.prompt);
-    }
     return { sessionKey: acpKey, usedSlashCommand: true, command: spawned.command };
   }
 
@@ -602,7 +587,6 @@ export class OpenClawAdapter implements AgentRuntime {
     const command = acpSpawnCommand(input.harnessId, {
       cwd: input.cwd,
       mode: input.mode ?? "persistent",
-      bind: "off",
       label: input.title,
     });
     const spawned = await this.acpCommand(parentKey, command, { waitMs: 20_000 });
@@ -967,22 +951,12 @@ export class OpenClawAdapter implements AgentRuntime {
     for (const attempt of attempts) {
       try {
         await this.request(attempt.method, attempt.params);
-        this.pendingApprovals.delete(approvalId);
         return;
       } catch (error) {
         lastError = error;
       }
     }
     throw lastError instanceof Error ? lastError : new Error(String(lastError ?? "approval resolve failed"));
-  }
-
-  async listApprovals(): Promise<ApprovalRequest[]> {
-    try {
-      const payload = await this.request<{ approvals?: unknown[] }>("exec.approval.list", {});
-      return (payload.approvals ?? []).map((row) => this.mapApproval(row));
-    } catch {
-      return [...this.pendingApprovals.values()];
-    }
   }
 
   private async refreshAgentMap(): Promise<void> {
@@ -1100,7 +1074,6 @@ export class OpenClawAdapter implements AgentRuntime {
       isAcpPermissionRequestEvent(event.event, payload)
     ) {
       const approval = this.mapApproval(payload, runId);
-      this.pendingApprovals.set(approval.id, approval);
       this.emit(approval.runId || runId, "approval.requested", "Approval required", {
         approval,
         status: "approval_required",
@@ -1203,7 +1176,6 @@ export class OpenClawAdapter implements AgentRuntime {
       permissions: {},
       status: record.hasActiveRun ? "running" : "idle",
       kind: record.kind === "system" ? "system" : "agent",
-      recentRunIds: [],
     };
   }
 

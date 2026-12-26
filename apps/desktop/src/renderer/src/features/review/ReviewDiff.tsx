@@ -8,6 +8,7 @@ import {
   OPEN_IN_DEFAULT_APP,
   parseUnifiedDiff,
   type DiffFile,
+  type DiffPlace,
   type DiffScope,
   type HunkAction,
   type OmittedDiffFile,
@@ -17,7 +18,7 @@ import {
 } from "@capsule/shared";
 import { displayPrefs } from "../../lib/display-prefs";
 import { formatUserError } from "../../lib/errors";
-import { clearReviewComments, clearReviewDrafts, reviewCommentsBlock, sameLine, startReviewDraft, useReviewComments, useReviewDrafts, type ReviewLine } from "../../lib/review-comments";
+import { clearReviewComments, clearReviewDrafts, reviewCommentsBlock, sameLine, startReviewDraft, useReviewComments, useReviewDrafts } from "../../lib/review-comments";
 import { hidesTests, isTestPath, rememberHideTests, rememberIgnoreWhitespace, useReviewChoices, type ReviewSelection } from "../../lib/review-scope";
 import { findSummary } from "../../lib/browser-find";
 import { findOffsets, findRanges, paintMatches, usePaneFind } from "../../lib/pane-find";
@@ -173,13 +174,12 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
     );
     return () => { current = false; };
     // `selection` and the rest are part of `key`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, key, reload, changes, fileRevision]);
 
   const current = reading?.key === key ? reading : undefined;
   const files = current?.value?.files;
   // While a read is under way nothing is known to have left the diff.
-  const inDiff = (note: ReviewLine) => !files || diffShows(files, note);
+  const inDiff = (note: DiffPlace) => !files || diffShows(files, note);
   const totals = useMemo(() => (files ?? []).reduce((sum, file) => ({ additions: sum.additions + file.additions, deletions: sum.deletions + file.deletions }), { additions: 0, deletions: 0 }), [files]);
   const blockKeys = useMemo(() => diffBlockKeys(files ?? []), [files]);
 

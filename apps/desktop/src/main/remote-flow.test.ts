@@ -2,9 +2,8 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { CapsuleEngine } from "@capsule/core";
-import { createTextArtifact } from "../../../../packages/artifacts/src/index";
 import { startRemoteServer } from "@capsule/remote";
-import type { Run, Session } from "@capsule/shared";
+import type { Artifact, Run, Session } from "@capsule/shared";
 import WebSocket from "ws";
 import { expect, it, vi } from "vitest";
 import { remoteControlArgs } from "./remote-control";
@@ -58,7 +57,10 @@ it("carries a paired browser conversation through the host engine without granti
     expect(messages.result).toEqual(expect.arrayContaining([expect.objectContaining({ role: "assistant" })]));
     expect((await call("listArtifacts", [run.id])).result).toEqual([]);
     // This mock turn has no outputs. Exercise host-to-viewer delivery with a known report.
-    const report = createTextArtifact({ session, run, title: "API report", content: "GET /status" });
+    const report: Artifact = {
+      id: "art_report", workspaceId: session.workspaceId, projectId: session.projectId, sessionId: session.id, runId: run.id, agentId: run.agentId,
+      kind: "report", title: "API report", mimeType: "text/markdown", content: "GET /status", createdAt: new Date().toISOString(),
+    };
     engine.repos.insertArtifact(report);
     expect((await call("listArtifacts", [run.id])).result).toEqual([expect.objectContaining({
       id: report.id, runId: run.id, content: report.content,

@@ -70,8 +70,6 @@ import {
   type RuntimeStatus,
   type Session,
   type Skill,
-  type SkillCatalogPage,
-  type SubsystemStatus,
   type WorkspaceMode,
   type SessionDeletion,
   type WorktreeRemoval,
@@ -231,7 +229,6 @@ export interface WorkspaceValue {
   /** Reset one settings section to its defaults. */
   resetSettingsSection: (section: string) => Promise<void>;
   status?: RuntimeStatus;
-  subsystems?: SubsystemStatus;
   projects: Project[];
   sessions: Session[];
   agents: Agent[];
@@ -501,8 +498,6 @@ export interface WorkspaceValue {
   gitRebasePullRequestStack: (action: GitPullRequestStackAction) => Promise<boolean>;
   installSkill: (skill: Skill) => Promise<Skill>;
   uninstallSkill: (skillId: string) => Promise<void>;
-  searchSkillCatalog: (query: string, refresh?: boolean) => Promise<SkillCatalogPage>;
-  fetchSkillDetail: (id: string) => Promise<string | undefined>;
   aboutOpen: boolean;
   setAboutOpen: (open: boolean) => void;
   settings?: CapsuleSettings;
@@ -569,7 +564,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   const [settingsTab, setSettingsTab] = useState<SettingsSectionId>("general");
   const openAgents = useCallback(() => { setSettingsTab("agents"); setView("settings"); }, []);
   const [status, setStatus] = useState<RuntimeStatus>();
-  const [subsystems, setSubsystems] = useState<SubsystemStatus>();
   const [projects, setProjects] = useState<Project[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
   const cycleSession = useRef<(step: 1 | -1) => void>(() => undefined);
@@ -1061,7 +1055,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         nextAgents,
         nextSkills,
         nextStatus,
-        nextSub,
         nextApprovals,
         nextHarnesses,
         nextSettings,
@@ -1071,7 +1064,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
           api.listAgents(),
           api.listSkills(selected.projectId, selected.sessionId),
           api.getStatus(),
-          api.getSubsystemStatus(),
           api.listApprovals("pending"),
           api.listHarnesses(),
           api.getSettings(),
@@ -1084,7 +1076,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       setAgents(nextAgents);
       setSkills(nextSkills);
       setStatus(nextStatus);
-      setSubsystems(nextSub);
       setApprovals(nextApprovals);
       setHarnesses(nextHarnesses);
       setSettings(nextSettings as CapsuleSettings);
@@ -2121,7 +2112,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     }
     keepInStash(queuedEdit.saved);
     setNotice("That queued message was sent before your edit was saved. Your edit is still in the composer as a new message.");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Only the queue and the edit decide this; the helpers are new each render.
   }, [queue, queuedEdit]);
   function steerQueued(id: string): Promise<void> {
     return flights.run(`steer:${id}`, () => steerQueuedOnce(id));
@@ -3167,20 +3158,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     [api, refresh],
   );
 
-  const searchSkillCatalog = useCallback(
-    async (query: string, refresh?: boolean) => {
-      return await api.searchSkillCatalog(query, refresh) as SkillCatalogPage;
-    },
-    [api],
-  );
-
-  const fetchSkillDetail = useCallback(
-    async (id: string) => {
-      return await api.fetchSkillDetail(id) as string | undefined;
-    },
-    [api],
-  );
-
   const contextUsage = useMemo(
     () => contextUsageFromEvents(events),
     [events],
@@ -3378,15 +3355,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     openAgents,
     resetSettingsSection,
     status,
-    subsystems,
     projects,
     sessions,
     agents: shownAgents,
     skills,
     installSkill,
     uninstallSkill,
-    searchSkillCatalog,
-    fetchSkillDetail,
     aboutOpen,
     setAboutOpen,
     messages,

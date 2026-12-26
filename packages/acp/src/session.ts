@@ -6,6 +6,7 @@ import { StringDecoder } from "node:string_decoder";
 
 import type { AcpModelCatalog, DelegationDetails, ApprovalToolDetails, AgentCapabilityReport, ReportedContextUsage, ReportedTurnUsage, AgentPromptBlock, AgentCommand, ReportedGoal, RunTask } from "@capsule/shared";
 import { readAgentCapabilities, readReportedTurnUsage, type ToolActivityDetails } from "@capsule/shared";
+import { withDeadline } from "./deadline.js";
 import { AcpRpcError, AgentTimeoutError, authRequiredOr, busyOr, readCliError } from "./errors.js";
 import { FrameReader, MAX_FRAME_BYTES, type OversizedFrame } from "./frames.js";
 import {
@@ -453,17 +454,8 @@ export class DirectAcpSession {
     this.wake?.finish("cancelled");
     const turn = this.turn;
     if (!turn) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      await Promise.race([
-        turn.then(() => undefined, () => undefined),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error("The agent has not confirmed cancellation. It may still be working; close the agent to stop its process.")), DEFAULT_TIMEOUT_MS);
-        }),
-      ]);
-    } finally {
-      if (timer) clearTimeout(timer);
-    }
+    await withDeadline(turn.then(() => undefined, () => undefined), DEFAULT_TIMEOUT_MS,
+      () => new Error("The agent has not confirmed cancellation. It may still be working; close the agent to stop its process."));
   }
 
   /** End the conversation and the process with it. */

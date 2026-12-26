@@ -1,6 +1,6 @@
 import { useOpened } from "../../lib/opened";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
-import type { ChatMessage, Run, RunTask } from "@capsule/shared";
+import { ENDED_RUN_STATUSES, type ChatMessage, type Run, type RunTask } from "@capsule/shared";
 import type { TranscriptRow } from "../../lib/turn-timeline";
 import type { UnreadSteps } from "../../lib/turn-events";
 import { formatFullStamp } from "../../lib/display-prefs";
@@ -30,8 +30,6 @@ interface Props {
   children: (message: ChatMessage) => ReactNode;
 }
 
-const SETTLED: ReadonlyArray<Run["status"]> = ["completed", "failed", "cancelled", "blocked"];
-
 function workLabel(run: Run | undefined, elapsed: number): string {
   const duration = Number.isFinite(elapsed) && elapsed >= 0 ? formatDuration(elapsed) : undefined;
   const stoppedByYou = run?.status === "cancelled" && !run.error?.startsWith("Interrupted");
@@ -47,12 +45,12 @@ function workLabel(run: Run | undefined, elapsed: number): string {
  * notes the agent wrote along the way. Only the answer stays open.
  */
 export function TurnTranscript({ rows, run, stopping, current, partial, unread, plan, details, onOpenFile, reveal, children }: Props) {
-  const [expanded, setExpanded] = useOpened(run && SETTLED.includes(run.status) ? `turn:${run.id}` : undefined);
+  const [expanded, setExpanded] = useOpened(run && ENDED_RUN_STATUSES.has(run.status) ? `turn:${run.id}` : undefined);
   // Once opened, the fold stays mounted while closed, so what was opened inside it stays open.
   const [visited, setVisited] = useState(expanded);
   const [revealed, setRevealed] = useState<string>();
   const wanted = expanded && unread?.state === "unread";
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  // Once per opened turn; `unread` is new each render.
   useEffect(() => { if (wanted) unread?.load(); }, [wanted, run?.id]);
   // Read and found empty: the row the person opened stays, and says so.
   const [asked, setAsked] = useState(false);
@@ -62,7 +60,7 @@ export function TurnTranscript({ rows, run, stopping, current, partial, unread, 
     : row.kind === "note" ? <WorkNoteRow note={row.note} rowKey={`${run?.id ?? ""}:${row.id}`} />
       : run && <InlineActivity tools={row.tools} run={run} stopping={stopping} current={current}
         onOpenFile={onOpenFile ? (path) => onOpenFile(path, run.workingDirectory) : undefined} />}</Fragment>;
-  const settled = !run || SETTLED.includes(run.status);
+  const settled = !run || ENDED_RUN_STATUSES.has(run.status);
   const finalIndex = rows.reduce((last, row, index) => row.kind === "message" && row.message.role === "assistant" ? index : last, -1);
   const promptEnd = rows[0]?.kind === "message" && rows[0].message.role === "user" ? 1 : 0;
   // A turn that was stopped, or ended without a reply, folds what it did as well. A failure keeps its log in view.

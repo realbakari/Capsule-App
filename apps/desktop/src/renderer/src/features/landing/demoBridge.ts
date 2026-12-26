@@ -259,14 +259,6 @@ export function createDemoBridge(): CapsuleApi {
     windowBackground: () => ok(undefined),
     rendererReady: () => ok(undefined),
     getStatus: () => ok(STATUS),
-    getSubsystemStatus: () =>
-      ok({
-        capsuleCore: "connected",
-        openclawGateway: "connected",
-        buzz: "disconnected",
-        database: "connected",
-        keychain: "connected",
-      }),
     listProjects: () => ok(PROJECTS),
     listSessions: (projectId?: string) => ok(SAMPLES.filter((sample) => !projectId || sample.project.id === projectId).map((sample) => sample.session)),
     listHarnessSessions: (projectId?: string) => ok(SAMPLES.filter((sample) => !projectId || sample.project.id === projectId).map((sample) => sample.session)),

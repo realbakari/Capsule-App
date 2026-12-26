@@ -7,6 +7,7 @@ import {
 } from "./appearance.js";
 import { normalizeAgentOverrides, type AgentOverrides } from "./agent-overrides.js";
 import type { HarnessPermissionProfile } from "./harness.js";
+import { pick } from "./values.js";
 import { httpsAddress } from "./web-app.js";
 import { normalizeFavoriteModels, normalizeModeModels, type ModeModels } from "./plan-mode.js";
 import { normalizePromptTemplates, type PromptTemplate } from "./prompt-templates.js";
@@ -14,7 +15,6 @@ import type {
   Agent,
   AgentMessage,
   AgentMode,
-  ApprovalRequest,
   ChannelBinding,
   CreateSessionInput,
   Run,
@@ -46,7 +46,6 @@ export interface AgentRuntime {
     approvalId: string,
     decision: "approved_once" | "approved_session" | "denied",
   ): Promise<void>;
-  listApprovals?(): Promise<ApprovalRequest[]>;
   /** Answers a question approval; only runtimes whose agents ask questions implement it. */
   answerQuestion?(approvalId: string, answers: import("./agent-question.js").AgentQuestionAnswers): Promise<void>;
 }
@@ -435,10 +434,6 @@ const FOLLOW_UP_BEHAVIORS: FollowUpBehavior[] = ["queue", "steer"];
 const DIFF_LAYOUTS: DiffLayout[] = ["split", "unified"];
 const DIFF_FILE_STATES: DiffFileState[] = ["expanded", "collapsed"];
 const PR_REVIEW: PrReviewDelivery[] = ["current", "new-chat"];
-
-function pick<T extends string>(value: string | undefined, allowed: readonly T[], fallback: T): T {
-  return value && (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
-}
 
 /** The long-command alert thresholds Settings offers, in seconds. */
 export const LONG_COMMAND_SECONDS = [10, 30, 60, 120, 300] as const;

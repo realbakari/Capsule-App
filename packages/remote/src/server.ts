@@ -4,7 +4,7 @@ import { createServer as createTlsServer } from "node:https";
 import { hostname, networkInterfaces } from "node:os";
 import path from "node:path";
 
-import { HOSTED_APP_URL, isChannelAllowed, type IpcScope, type RemoteViewerRecord } from "@capsule/shared";
+import { HOSTED_APP_URL, isChannelAllowed, isRecord, type IpcScope, type RemoteViewerRecord } from "@capsule/shared";
 import { WebSocketServer, type WebSocket } from "ws";
 import { MAX_OUTBOUND_BYTES, outboundFrame } from "./outbound.js";
 import { hostedControl, hostedOrigin, publicOrigin, secureControl, trustedOrigin } from "./origin.js";
@@ -658,8 +658,4 @@ const MAX_TIMER_MS = 2_147_483_647;
 /** The one-time secret a pairing link or code carries. */
 function linkToken(url: string): string | undefined {
   return /[#?&](?:pair|token)=([^&]+)/u.exec(url)?.[1];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }

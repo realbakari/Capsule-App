@@ -84,7 +84,7 @@ no account details.
   `Capsule/Resources/Assets.xcassets`.
 - Usage strings for the camera (QR scanning and photos), the local network
   (connecting to the computer), and the microphone and speech recognition
-  (on-device dictation), all in `InfoPlist.xcstrings` as well.
+  (on-device dictation).
 - App Transport Security on the defaults, plus `NSAllowsLocalNetworking`,
   which allows connections to the computer's local address. That exception
   needs no justification in review.

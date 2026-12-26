@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Run } from "@capsule/shared";
+import { ENDED_RUN_STATUSES, type Run } from "@capsule/shared";
 import type { TouchedFile } from "../../lib/activity";
 import { loadTurnOutcome } from "../../lib/turn-outcomes";
 import { useWorkspace } from "../../lib/workspace";
@@ -8,8 +8,6 @@ import { formatUserError } from "../../lib/errors";
 import { ChangedFilesCard } from "./ChangedFilesCard";
 import { latestTurn } from "../../lib/review-scope";
 import { useOpened } from "../../lib/opened";
-
-const SETTLED = new Set<Run["status"]>(["completed", "failed", "cancelled", "blocked"]);
 
 /** This component lives inside its originating turn, not below the thread. */
 /** onRestore opens the restore choice for this turn; absent where the thread is read-only. */
@@ -77,7 +75,7 @@ export function TurnOutcome({ run, cwd, onRestore }: { run: Run; cwd?: string; o
             <button type="button" className="ghost" onClick={() => setShowDiff(false)}>Hide diff</button>
           </div>
           <SavedTurnDiff runId={run.id} path={selectedPath} initialPatch={outcome.patch || undefined}
-            rejectable={Boolean(outcome.saved) && session?.id === run.sessionId && latestTurn(runs, run.sessionId)?.id === run.id && SETTLED.has(run.status)} />
+            rejectable={Boolean(outcome.saved) && session?.id === run.sessionId && latestTurn(runs, run.sessionId)?.id === run.id && ENDED_RUN_STATUSES.has(run.status)} />
         </section>
       )}
     </div>

@@ -304,7 +304,6 @@ describe("CapsuleEngine first user flow", () => {
       permissions: {},
       status: "idle",
       kind: "agent",
-      recentRunIds: [],
     });
     (engine as unknown as { usingMock: boolean; }).usingMock = false;
 
@@ -328,7 +327,6 @@ describe("CapsuleEngine first user flow", () => {
     const spawned = await engine.spawnHarness({
       projectId: project.id,
       harnessId: "codex",
-      prompt: "List the files in this workspace.",
     });
     expect(spawned.session.harnessId).toBe("codex");
     expect(spawned.session.harnessState).toBe("running");
@@ -512,9 +510,6 @@ describe("CapsuleEngine first user flow", () => {
     expect(withConfig.webAccess).toBe("off");
     expect(withConfig.sandbox).toBe("strict");
     expect(withConfig.notifyRunComplete).toBe(false);
-    expect(reloaded.repos.listPolicies().find((rule) => rule.id === "net-https")?.decision).toBe(
-      "block",
-    );
     const cleared = await reloaded.updateSettings({ gatewayToken: "" });
     expect(cleared.gatewayToken).toBeUndefined();
     await reloaded.stop();
@@ -1118,7 +1113,7 @@ describe("edit from here", () => {
     expect(refused.ok).toBe(false);
 
     const result = await engine.rewindSession(session.id, secondPrompt.id);
-    expect(result).toMatchObject({ ok: true, prompt: "Second ask", filesRestored: false });
+    expect(result).toMatchObject({ ok: true, prompt: "Second ask", detail: expect.not.stringContaining("files") });
     const after = engine.listMessages(session.id);
     // By position, not timestamp: the first reply can share a millisecond with the second prompt.
     expect(after.map((message) => message.content)).toEqual(before.slice(0, before.indexOf(secondPrompt)).map((message) => message.content));

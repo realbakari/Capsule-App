@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import type { JsonSchema } from "@capsule/shared";
+import { isRecord, type JsonSchema } from "@capsule/shared";
 
 /**
  * The subset of JSON Schema the settings registry uses: type, enum, const,
@@ -46,8 +46,8 @@ export function pruneToSchema(schema: JsonSchema, value: unknown, at: string, is
     const matches = (schema.oneOf as JsonSchema[]).filter((branch) => matchesSchema(branch, value)).length;
     if (matches !== 1) return fail(matches === 0 ? "does not match any allowed shape" : "matches more than one allowed shape");
   }
-  if (isPlainObject(value)) return pruneObject(schema, value, at, issues);
-  if (Array.isArray(value) && isPlainObject(schema.items)) {
+  if (isRecord(value)) return pruneObject(schema, value, at, issues);
+  if (Array.isArray(value) && isRecord(schema.items)) {
     const items: unknown[] = [];
     value.forEach((item, index) => {
       const checked = pruneToSchema(schema.items as JsonSchema, item, `${at}[${index}]`, issues);
@@ -64,17 +64,13 @@ export function matchesSchema(schema: JsonSchema, value: unknown): boolean {
   return pruneToSchema(schema, value, "", issues).ok && issues.length === 0;
 }
 
-export function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function pruneObject(schema: JsonSchema, value: Record<string, unknown>, at: string, issues: SchemaIssue[]): Checked {
-  const properties = isPlainObject(schema.properties) ? (schema.properties as Record<string, JsonSchema>) : {};
+  const properties = isRecord(schema.properties) ? (schema.properties as Record<string, JsonSchema>) : {};
   const extra = schema.additionalProperties;
   const kept: Record<string, unknown> = {};
   for (const [key, child] of Object.entries(value)) {
     const childAt = at ? `${at}.${key}` : key;
-    const childSchema = properties[key] ?? (isPlainObject(extra) ? (extra as JsonSchema) : undefined);
+    const childSchema = properties[key] ?? (isRecord(extra) ? (extra as JsonSchema) : undefined);
     if (!properties[key] && extra === false) {
       issues.push({ at: childAt, message: "is not a known field", severity: "warning" });
       continue;
@@ -105,7 +101,7 @@ function matchesType(type: unknown, value: unknown): boolean {
     case "number": return typeof value === "number" && Number.isFinite(value);
     case "integer": return Number.isInteger(value);
     case "array": return Array.isArray(value);
-    case "object": return isPlainObject(value);
+    case "object": return isRecord(value);
     case "null": return value === null;
     default: return true;
   }

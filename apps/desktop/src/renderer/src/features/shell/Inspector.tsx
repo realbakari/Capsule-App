@@ -76,9 +76,6 @@ import {
   UndoIcon,
   XIcon, PanelRightIcon, } from "./icons";
 
-/** Bump when the inspector shell changes so a stuck error panel remounts. */
-export const INSPECTOR_REVISION = 3;
-
 /* The panel's own bounds, and what the conversation keeps beside it. */
 const PANEL_MIN_WIDTH = 340;
 const PANEL_MAX_WIDTH = 1080;
@@ -647,7 +644,6 @@ export function Inspector() {
     // A full path names one file. A relative one may be from a folder the agent worked in.
     void previewFile(relative, false, { line: line > 0 ? line : undefined, elsewhere: owner === undefined });
     // The request is the trigger; folder ownership is checked inside previewFile.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestedFile, projectId, activeRoot]);
 
   const clearFileSearch = useCallback(() => setFileSearch(""), []);

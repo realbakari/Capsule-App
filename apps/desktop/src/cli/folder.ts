@@ -1,7 +1,7 @@
 import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { agentEnabled, harnessCanStart, type Agent, type AgentOverrides, type HarnessStatus, type Project, type RunStatus, type Session } from "@capsule/shared";
+import { ACTIVE_RUN_STATUSES, agentEnabled, harnessCanStart, type Agent, type AgentOverrides, type HarnessStatus, type Project, type RunStatus, type Session } from "@capsule/shared";
 import { CommandError } from "./client.js";
 
 const real = (folder: string) => { try { return realpathSync(folder); } catch { return path.resolve(folder); } };
@@ -80,5 +80,4 @@ export function passedOver(agents: readonly AgentChoice[], project: Project, use
   return wanted && wanted.id !== used.id && !wanted.ready ? `${wanted.name} is not ready: ${(wanted.why ?? "not set up").toLowerCase()}. Using ${used.name}` : undefined;
 }
 
-const WORKING: ReadonlySet<RunStatus> = new Set<RunStatus>(["queued", "running", "waiting", "approval_required"]);
-export const isWorking = (status: RunStatus | undefined) => status !== undefined && WORKING.has(status);
+export const isWorking = (status: RunStatus | undefined) => status !== undefined && ACTIVE_RUN_STATUSES.has(status);

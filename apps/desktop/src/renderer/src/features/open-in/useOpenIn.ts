@@ -25,7 +25,6 @@ export function useOpenInCatalog(target: OpenInTarget | undefined, enabled = tru
     );
     return () => { live = false; };
     // The key carries every input that changes the answer.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, enabled, api]);
   return { ...state, reload: useCallback(() => setNonce((value) => value + 1), []) };
 }

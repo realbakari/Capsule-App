@@ -17,6 +17,7 @@ import {
   type MenuAnchor,
 } from "../../lib/action-menu";
 import { showNativeContextMenu } from "../../lib/bridge";
+import { RunElapsed } from "../conversation/RunElapsed";
 import { ThreadPullRequestMark, ThreadTemporaryMark } from "../threads/ThreadMarks";
 import { NewConversationButton } from "../threads/NewConversationMenu";
 import { CHANNEL_PREFS_EVENT, loadChannelPrefs, unreadChannelCount } from "../../lib/channel-prefs";
@@ -141,20 +142,6 @@ interface EditState {
   scope: string;
 }
 const editKey = (edit: Omit<EditState, "value">) => `${edit.kind}:${edit.id}:${edit.scope}`;
-
-function WorkingDuration({ startedAt }: { startedAt: string }) {
-  const startedMs = Date.parse(startedAt);
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    if (Number.isNaN(startedMs)) return;
-    const id = window.setInterval(() => setTick((tick) => tick + 1), 1_000);
-    return () => window.clearInterval(id);
-  }, [startedMs]);
-  if (Number.isNaN(startedMs)) return null;
-  return (
-    <span className="thread-duration">{formatWorkingDurationLabel(Date.now() - startedMs)}</span>
-  );
-}
 
 /** ↑ and ↓ walk a list of buttons; ↑ from the first returns to the search field above it. */
 function moveInList(event: ReactKeyboardEvent, list: HTMLElement) {
@@ -898,7 +885,7 @@ export function Sidebar() {
           ) : kind === "working" ? (
             <span className="thread-status working">
               Working
-              {startedAt ? <WorkingDuration startedAt={startedAt} /> : null}
+              {startedAt ? <RunElapsed startedAt={startedAt} className="thread-duration" format={formatWorkingDurationLabel} /> : null}
             </span>
           ) : kind === "approval" ? (
             asking ? <span className="thread-status approval"><MessageSquareIcon size={12} />Question</span>

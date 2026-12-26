@@ -10,7 +10,6 @@
   "dependencies": {
     "@capsule/acp": "workspace:*",
     "@capsule/agents": "workspace:*",
-    "@capsule/artifacts": "workspace:*",
     "@capsule/buzz": "workspace:*",
     "@capsule/contracts": "workspace:*",
     "@capsule/claude": "workspace:*",

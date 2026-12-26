@@ -30,9 +30,8 @@ export {
   setLocation,
   setPrivacy,
   setStatusBar,
-  type PrivacyService,
   type SimctlDevice,
   type SimctlSupport,
 } from "./simctl.js";
-export { SimulatorBridge, type BridgeCommand, type BridgeOptions, type BridgeStatus } from "./bridge.js";
+export { SimulatorBridge } from "./bridge.js";
 export { isRecording, startRecording, stopAllRecordings, stopRecording } from "./recording.js";

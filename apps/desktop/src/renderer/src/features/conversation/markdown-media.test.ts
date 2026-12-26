@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { htmlPreviewDocument, markdownImageSource, svgImageUrl } from "../../lib/markdown-media";
 import { renderTex } from "./katex-runtime";
-import { MarkdownBody } from "./MessageBody";
+import { MarkdownBody } from "./MarkdownBody";
 
 type Props = Parameters<typeof MarkdownBody>[0];
 const render = (content: string, props: Partial<Props> = {}) => renderToStaticMarkup(createElement(MarkdownBody, { content, ...props }));

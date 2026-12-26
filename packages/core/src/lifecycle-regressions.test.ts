@@ -4,7 +4,6 @@ import path from "node:path";
 import { expect, it, vi } from "vitest";
 import { CapsuleEngine } from "./engine.js";
 import { CAPSULE_KEYCHAIN_SERVICE, SKILLS_SH_TOKEN_ACCOUNT } from "./keychain.js";
-import { policiesFromSettings } from "@capsule/policies";
 import { MockAgentRuntime } from "@capsule/openclaw";
 
 const commands = vi.hoisted(() => ({ start: vi.fn() }));
@@ -35,7 +34,7 @@ it("migrates the catalog token out of settings and never persists its value or m
   } finally { await engine.stop(); }
 });
 
-it("applies policies and projectless-folder binding when restoring defaults", async () => {
+it("applies the sandbox and projectless-folder binding when restoring defaults", async () => {
   const { engine, profile } = fixture(); await engine.start();
   try {
     const inbox = engine.listProjects().find((project) => project.name === "Inbox")!;
@@ -45,8 +44,6 @@ it("applies policies and projectless-folder binding when restoring defaults", as
     const notify = vi.fn(); engine.events.on("state", notify);
     await engine.resetSettingsSection("agents");
     await engine.resetSettingsSection("projects");
-    const settings = engine.getSettings();
-    for (const rule of policiesFromSettings(settings)) expect(engine.repos.listPolicies().find((stored) => stored.id === rule.id)).toMatchObject(rule);
     expect(engine.getProject(inbox.id)?.workingDirectory).toBe(defaultFolder);
     expect(notify).toHaveBeenCalledWith({ command: "settings-updated" });
     expect(() => engine.assertLocalCommandsAllowed()).not.toThrow();

@@ -38,6 +38,22 @@ export interface RestorePointRecord extends RedoPoint {
   agentBefore?: Pick<Session, "openclawSessionKey" | "directSession" | "harnessState" | "carryOver">;
 }
 
+/** A project as the named parameters its statements bind. */
+function projectParameters(project: Project) {
+  return {
+    ...project,
+    description: project.description ?? null,
+    workingDirectory: project.workingDirectory ?? null,
+    extraFolders: JSON.stringify(project.extraFolders ?? []),
+    actions: JSON.stringify(project.actions ?? []),
+    iconPath: project.iconPath ?? null,
+    defaultAgentId: project.defaultAgentId ?? null,
+    defaultWorkspaceMode: project.defaultWorkspaceMode ?? null,
+    defaultWorktreeBaseRef: project.defaultWorktreeBaseRef ?? null,
+    defaultSkillIds: JSON.stringify(project.defaultSkillIds),
+  };
+}
+
 function parseJson<T>(value: string | null | undefined, fallback: T): T {
   if (!value) return fallback;
   try {
@@ -212,18 +228,7 @@ export class CapsuleRepositories {
           @defaultSkillIds, @defaultMode, @defaultWorkspaceMode, @defaultWorktreeBaseRef, @createdAt, @updatedAt
         )`,
       )
-      .run({
-        ...project,
-        description: project.description ?? null,
-        workingDirectory: project.workingDirectory ?? null,
-        extraFolders: JSON.stringify(project.extraFolders ?? []),
-        actions: JSON.stringify(project.actions ?? []),
-        iconPath: project.iconPath ?? null,
-        defaultAgentId: project.defaultAgentId ?? null,
-        defaultWorkspaceMode: project.defaultWorkspaceMode ?? null,
-        defaultWorktreeBaseRef: project.defaultWorktreeBaseRef ?? null,
-        defaultSkillIds: JSON.stringify(project.defaultSkillIds),
-      });
+      .run(projectParameters(project));
   }
 
   listProjects(): Project[] {
@@ -278,21 +283,7 @@ export class CapsuleRepositories {
          default_worktree_base_ref = @defaultWorktreeBaseRef,
          updated_at = @updatedAt WHERE id = @id`,
       )
-      .run({
-        id: project.id,
-        name: project.name,
-        description: project.description ?? null,
-        workingDirectory: project.workingDirectory ?? null,
-        extraFolders: JSON.stringify(project.extraFolders ?? []),
-        actions: JSON.stringify(project.actions ?? []),
-        iconPath: project.iconPath ?? null,
-        defaultAgentId: project.defaultAgentId ?? null,
-        defaultWorkspaceMode: project.defaultWorkspaceMode ?? null,
-        defaultWorktreeBaseRef: project.defaultWorktreeBaseRef ?? null,
-        defaultSkillIds: JSON.stringify(project.defaultSkillIds),
-        defaultMode: project.defaultMode,
-        updatedAt: project.updatedAt,
-      });
+      .run(projectParameters(project));
   }
 
   insertSession(session: Session): void {
@@ -758,10 +749,10 @@ export class CapsuleRepositories {
       .prepare(
         `INSERT INTO agents (
           id, name, description, runtime, model, workspace, skills, tools, permissions,
-          status, kind, recent_run_ids, updated_at
+          status, kind, updated_at
         ) VALUES (
           @id, @name, @description, @runtime, @model, @workspace, @skills, @tools, @permissions,
-          @status, @kind, @recentRunIds, @updatedAt
+          @status, @kind, @updatedAt
         ) ON CONFLICT(id) DO UPDATE SET
           name = excluded.name,
           description = excluded.description,
@@ -773,7 +764,6 @@ export class CapsuleRepositories {
           permissions = excluded.permissions,
           status = excluded.status,
           kind = excluded.kind,
-          recent_run_ids = excluded.recent_run_ids,
           updated_at = excluded.updated_at`,
       )
       .run({
@@ -783,7 +773,6 @@ export class CapsuleRepositories {
         skills: JSON.stringify(agent.skills),
         tools: JSON.stringify(agent.tools),
         permissions: JSON.stringify(agent.permissions),
-        recentRunIds: JSON.stringify(agent.recentRunIds),
         updatedAt: new Date().toISOString(),
       });
   }
@@ -792,14 +781,13 @@ export class CapsuleRepositories {
     const rows = this.db.sqlite
       .prepare(
         `SELECT id, name, description, runtime, model, workspace, skills, tools, permissions,
-                status, kind, recent_run_ids AS recentRunIds FROM agents ORDER BY name`,
+                status, kind FROM agents ORDER BY name`,
       )
       .all() as Array<
-      Omit<Agent, "skills" | "tools" | "permissions" | "recentRunIds"> & {
+      Omit<Agent, "skills" | "tools" | "permissions"> & {
         skills: string;
         tools: string;
         permissions: string;
-        recentRunIds: string;
       }
     >;
     return rows.map((row) => ({
@@ -807,7 +795,6 @@ export class CapsuleRepositories {
       skills: parseJson<string[]>(row.skills, []),
       tools: parseJson<string[]>(row.tools, []),
       permissions: parseJson(row.permissions, {}),
-      recentRunIds: parseJson<string[]>(row.recentRunIds, []),
     }));
   }
 
@@ -815,11 +802,11 @@ export class CapsuleRepositories {
     this.db.sqlite
       .prepare(
         `INSERT INTO skills (
-          id, name, version, description, source, status, requirements, permissions, validation,
-          pack_id, pack_name, content, installs, tags, author, url
+          id, name, version, description, source, status, requirements, permissions,
+          pack_name, content, installs, tags, author, url
         ) VALUES (
-          @id, @name, @version, @description, @source, @status, @requirements, @permissions, @validation,
-          @packId, @packName, @content, @installs, @tags, @author, @url
+          @id, @name, @version, @description, @source, @status, @requirements, @permissions,
+          @packName, @content, @installs, @tags, @author, @url
         ) ON CONFLICT(id) DO UPDATE SET
           name = excluded.name,
           version = excluded.version,
@@ -828,8 +815,6 @@ export class CapsuleRepositories {
           status = excluded.status,
           requirements = excluded.requirements,
           permissions = excluded.permissions,
-          validation = excluded.validation,
-          pack_id = excluded.pack_id,
           pack_name = excluded.pack_name,
           content = excluded.content,
           installs = excluded.installs,
@@ -844,8 +829,6 @@ export class CapsuleRepositories {
         version: skill.version ?? "",
         requirements: JSON.stringify(skill.requirements),
         permissions: JSON.stringify(skill.permissions),
-        validation: skill.validation ?? null,
-        packId: skill.packId ?? null,
         packName: skill.packName ?? null,
         content: skill.content ?? null,
         installs: skill.installs ?? null,
@@ -858,8 +841,8 @@ export class CapsuleRepositories {
   listSkills(): Skill[] {
     const rows = this.db.sqlite
       .prepare(
-        `SELECT id, name, version, description, source, status, requirements, permissions, validation,
-                pack_id AS packId, pack_name AS packName, content, installs, tags, author, url
+        `SELECT id, name, version, description, source, status, requirements, permissions,
+                pack_name AS packName, content, installs, tags, author, url
          FROM skills ORDER BY name`,
       )
       .all() as Array<
@@ -1166,10 +1149,6 @@ export class CapsuleRepositories {
       required: parseJson(row.required, []),
       forbidden: parseJson(row.forbidden, []),
     };
-  }
-
-  insertPolicy(rule: PolicyRule): void {
-    this.upsertPolicy(rule);
   }
 
   upsertPolicy(rule: PolicyRule): void {

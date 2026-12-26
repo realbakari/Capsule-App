@@ -1,12 +1,14 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import type {
-  GitPullRequest,
-  GitPullRequestStack,
-  GitPullRequestStackAction,
-  GitPullRequestStackHead,
-  GitPullRequestStackLayer,
-  GitPullRequestStackMembership,
-  PrMergeMethod,
+import {
+  mergeLayersThrough,
+  stackLayerState,
+  type GitPullRequest,
+  type GitPullRequestStack,
+  type GitPullRequestStackAction,
+  type GitPullRequestStackHead,
+  type GitPullRequestStackLayer,
+  type GitPullRequestStackMembership,
+  type PrMergeMethod,
 } from "@capsule/shared";
 import type { ReadCommand } from "./github-read.js";
 
@@ -37,20 +39,6 @@ function repoRef(host: string, owner: string, name: string): GithubRepoRef | und
 
 export function isGithubDotCom(host: string): boolean {
   return host === "github.com";
-}
-
-/** Open layers from the base through `number`, which is what a stack merge lands. */
-export function mergeLayersThrough(
-  stack: GitPullRequestStack,
-  number: number,
-): GitPullRequestStackLayer[] | undefined {
-  const index = stack.layers.findIndex((layer) => layer.number === number);
-  if (index < 0) return undefined;
-  const slice = stack.layers.slice(0, index + 1);
-  if (slice.some((layer) => normalizeLayerState(layer.state) !== "open" || layer.isDraft)) {
-    return undefined;
-  }
-  return slice;
 }
 
 export function githubRepoFromRemote(stdout: string): GithubRepoRef | undefined {
@@ -126,7 +114,7 @@ export function headsMatch(
   expected: readonly GitPullRequestStackHead[],
   layers: readonly GitPullRequestStackLayer[],
 ): boolean {
-  const open = layers.filter((layer) => normalizeLayerState(layer.state) === "open");
+  const open = layers.filter((layer) => stackLayerState(layer.state) === "open");
   if (expected.length !== open.length) return false;
   const seen = new Set<number>();
   for (const head of expected) {
@@ -340,7 +328,7 @@ export async function rebasePullRequestStack(
   if (!stack || !isTopStackLayer(stack, action.number)) {
     return { ok: false, detail: "Rebase the stack from its top pull request." };
   }
-  const open = stack.layers.filter((layer) => normalizeLayerState(layer.state) === "open");
+  const open = stack.layers.filter((layer) => stackLayerState(layer.state) === "open");
   if (stack.number !== action.stackNumber || !headsMatch(action.heads, open)) {
     return { ok: false, detail: "The stack changed. Refresh it before rebasing." };
   }
@@ -450,7 +438,7 @@ function parseStackLayer(entry: unknown): GitPullRequestStackLayer | undefined {
   const headBranch = typeof head?.ref === "string" ? head.ref : "";
   if (!headBranch) return undefined;
   const merged = typeof item.merged_at === "string" && item.merged_at;
-  const state = merged ? "merged" : normalizeLayerState(typeof item.state === "string" ? item.state : "open");
+  const state = merged ? "merged" : stackLayerState(typeof item.state === "string" ? item.state : "open");
   const title = typeof item.title === "string" && item.title ? item.title : undefined;
   const headSha = typeof head?.sha === "string" && HEAD_SHA.test(head.sha) ? head.sha : undefined;
   return {
@@ -474,13 +462,6 @@ function stackBase(value: unknown): string | undefined {
     if (typeof ref === "string" && ref) return ref;
   }
   return undefined;
-}
-
-function normalizeLayerState(state: string): "open" | "merged" | "closed" {
-  const value = state.trim().toLowerCase();
-  if (value === "merged") return "merged";
-  if (value === "closed") return "closed";
-  return "open";
 }
 
 function parseMergeAsync(raw: string): { status: string; uuid?: string; } | undefined {

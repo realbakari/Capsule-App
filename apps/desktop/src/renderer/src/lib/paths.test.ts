@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   owningRoot,
   formatProjectRoot,
-  projectFolderName,
   projectForFolder,
   sameFolder,
   splitPathAndPosition,
@@ -67,13 +66,6 @@ describe("formatProjectRoot", () => {
     expect(formatProjectRoot(undefined, { home, fallback: "No working directory" })).toBe(
       "No working directory",
     );
-  });
-});
-
-describe("projectFolderName", () => {
-  it("returns the folder name", () => {
-    expect(projectFolderName("/Users/realbakari/Downloads/site/")).toBe("site");
-    expect(projectFolderName(undefined)).toBeUndefined();
   });
 });
 

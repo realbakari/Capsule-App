@@ -28,11 +28,6 @@ export function harnessDisplayName(
   return harnesses.find((harness) => harness.id === id)?.name ?? fallback;
 }
 
-/** Harnesses surfaced in the main Runtimes list rather than under "Other ACP targets". */
-export function isFeaturedHarness(harness: { featured?: boolean }): boolean {
-  return harness.featured === true;
-}
-
 /**
  * The readiness enum in words. Printed raw it reads as "missing cli" and
  * "gateway offline", which name the check rather than the situation.

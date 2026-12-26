@@ -7,25 +7,9 @@ import { Palette } from "../features/shell/Palette";
 import { OPEN_BRANCH_MENU_EVENT } from "../lib/git-palette";
 import { gitStanding } from "../lib/git-plan";
 import { requestCommit, takeCommitRequest } from "../lib/commit-draft";
+import { assert, fill, until } from "./control-harness";
 
-function assert(value: unknown, message: string): asserts value {
-  if (!value) throw new Error(message);
-}
-
-async function until(check: () => unknown) {
-  const end = Date.now() + 3000;
-  while (!check()) {
-    if (Date.now() > end) throw new Error(`UI did not settle: ${check.toString()}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
-
-function typeInto(selector: string, value: string) {
-  const field = document.querySelector<HTMLTextAreaElement>(selector)!;
-  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, value);
-  field.dispatchEvent(new Event("input", { bubbles: true }));
-}
-
+const message = () => document.querySelector<HTMLTextAreaElement>("[data-commit-fixture] textarea")!;
 const menuButton = (text: string) => Array.from(document.querySelectorAll<HTMLButtonElement>("[data-commit-fixture] button")).find((button) => button.textContent?.includes(text));
 
 const base: GitStatus = {
@@ -69,9 +53,9 @@ export async function runCommitControlRegressions(host: HTMLElement) {
     assert(calls.some(([name]) => name === "fetch"), "Opening Review did not refresh remote refs");
     assert(menuButton("Commit 1 staged"), "A staged commit does not say it takes only what is staged");
     assert(!document.querySelector(".commit-files"), "The checklist showed while something is staged");
-    typeInto("[data-commit-fixture] textarea", "Subject\n\nBody");
+    fill(message(), "Subject\n\nBody");
     await until(() => !menuButton("Commit 1 staged")?.disabled);
-    document.querySelector("[data-commit-fixture] textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true }));
+    message().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true }));
     await until(() => calls.some(([name]) => name === "commit"));
     const staged = calls.find(([name]) => name === "commit")!;
     assert(staged[1] === "Subject\n\nBody" && JSON.stringify(staged[2]) === JSON.stringify({ staged: true }), `Staged commit sent ${JSON.stringify(staged)}`);
@@ -113,7 +97,7 @@ export async function runCommitControlRegressions(host: HTMLElement) {
     assert(untracked.textContent?.includes("New"), "A file Git does not track yet is not marked");
     untracked.querySelector("input")!.click();
     await until(() => menuButton("Commit 1 of 2"));
-    typeInto("[data-commit-fixture] textarea", "Only a");
+    fill(message(), "Only a");
     await until(() => !menuButton("Commit 1 of 2")?.disabled);
     menuButton("Commit 1 of 2")!.click();
     await until(() => calls.some(([name]) => name === "commit"));
@@ -124,16 +108,16 @@ export async function runCommitControlRegressions(host: HTMLElement) {
     calls.length = 0;
     pushWorks = false;
     root = await show(base);
-    assert(document.querySelector<HTMLTextAreaElement>("[data-commit-fixture] textarea")!.value === "", "A committed message came back");
-    typeInto("[data-commit-fixture] textarea", "Kept in the folder");
+    assert(message().value === "", "A committed message came back");
+    fill(message(), "Kept in the folder");
     await until(() => !menuButton("Commit and push")?.disabled);
     root.unmount();
     root = await show({ ...base, changed: 4 });
-    assert(document.querySelector<HTMLTextAreaElement>("[data-commit-fixture] textarea")!.value === "Kept in the folder", "Closing Review lost the message being written");
+    assert(message().value === "Kept in the folder", "Closing Review lost the message being written");
     menuButton("Commit and push")!.click();
     await until(() => notice);
     assert(notice === "Your commit is saved here, but it was not pushed. The remote refused it.", `A failed push said ${notice}`);
-    await until(() => document.querySelector<HTMLTextAreaElement>("[data-commit-fixture] textarea")!.value === "");
+    await until(() => message().value === "");
     pushWorks = true;
     root.unmount();
 
@@ -164,12 +148,12 @@ export async function runCommitControlRegressions(host: HTMLElement) {
     // Changes with nowhere to push them can only be committed; so can a detached head's.
     for (const nowhere of [{ upstream: undefined, pushRemote: undefined }, { branch: "HEAD", upstream: undefined }] as { branch?: string; upstream: undefined }[]) {
       root = await show({ ...base, ...nowhere });
-      typeInto("[data-commit-fixture] textarea", "Stays here");
+      fill(message(), "Stays here");
       await until(() => !menuButton("Commit 1 staged")?.disabled);
       if (nowhere.branch) assert(menuButton("Commit and push")!.disabled && menuButton("Commit and push")!.title, "A detached head offers a push, or does not say why not");
       else assert(!menuButton("Commit and push") && !menuButton("Push") && !menuButton("Pull request") && document.body.textContent!.includes("No remote is set for this branch"), "A repository with no remote offers a push, or does not say why not");
       assert(gitStanding({ ...base, ...nowhere }) === undefined, "A branch that cannot be pushed is said to need something");
-      typeInto("[data-commit-fixture] textarea", "");
+      fill(message(), "");
       root.unmount();
     }
 
@@ -210,7 +194,7 @@ export async function runCommitControlRegressions(host: HTMLElement) {
     confirm = undefined as ConfirmState | undefined;
     api = { isDesktop: false, remoteMode: "control" };
     root = await show({ ...base, branch: "main", upstream: "origin/main", ghAvailable: true });
-    typeInto("[data-commit-fixture] textarea", "From the other room");
+    fill(message(), "From the other room");
     await until(() => !menuButton("Commit and push")?.disabled);
     assert(!menuButton("Pull request"), "A paired browser is offered a pull request it cannot open");
     menuButton("Commit and push")!.click();
@@ -228,11 +212,10 @@ export async function runCommitControlRegressions(host: HTMLElement) {
     api = { isDesktop: true };
     requestCommit();
     root = await show(base);
-    const box = () => document.querySelector<HTMLTextAreaElement>("[data-commit-fixture] textarea")!;
-    await until(() => document.activeElement === box());
-    box().blur();
+    await until(() => document.activeElement === message());
+    message().blur();
     requestCommit();
-    await until(() => document.activeElement === box());
+    await until(() => document.activeElement === message());
     assert(!takeCommitRequest(), "An answered request waits to take focus again");
     root.unmount();
   } finally {

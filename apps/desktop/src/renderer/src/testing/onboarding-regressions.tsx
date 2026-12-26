@@ -44,6 +44,7 @@ function fakeApi(options: () => Promise<AgentSignInOptions>) {
       return new Promise((resolve) => { finishInstall = () => resolve({ harnessId: harness, installed: { version: "0.9.0", kind: "npm", installedAt: "now" } }); });
     },
     agentStoreUninstall: async (harness: string) => ({ harnessId: harness }),
+    suggestProjects: async () => [],
   };
   const emit = (channel: string, payload: unknown) => { for (const handler of handlers.get(channel) ?? []) handler(payload); };
   return { api, calls, emit, setReady: (value: boolean) => { ready = value; }, finishAuth: () => finishAuth?.(), finishInstall: () => finishInstall?.() };

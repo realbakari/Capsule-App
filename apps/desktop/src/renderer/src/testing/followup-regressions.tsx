@@ -7,13 +7,7 @@ import type { ChatMessage } from "@capsule/shared";
 import { KEY_COMMAND_EVENT } from "../lib/keybindings";
 import { turnsFromMessages } from "../lib/turns";
 import type { FindMatch } from "../features/conversation/thread-find";
-import { assert, settle, until } from "./control-harness";
-
-const click = (label: string) => {
-  const node = Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((item) => item.textContent?.trim() === label || item.getAttribute("aria-label") === label);
-  assert(node, `No control called ${label}`);
-  node.click();
-};
+import { assert, click, settle, until } from "./control-harness";
 
 const messages: ChatMessage[] = [
   { id: "m1", sessionId: "thread-q", role: "user", content: "first ask", createdAt: "2026-10-12T00:00:00Z" },

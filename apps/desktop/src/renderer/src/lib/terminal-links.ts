@@ -1,3 +1,5 @@
+import { normalizePath } from "@capsule/shared";
+
 /*
  * Links in terminal output.
  *
@@ -62,16 +64,6 @@ function urlTarget(text: string): TerminalLinkTarget | undefined {
   }
 }
 
-function normalizeAbsolute(path: string): string {
-  const out: string[] = [];
-  for (const part of path.split("/")) {
-    if (!part || part === ".") continue;
-    if (part === "..") out.pop();
-    else out.push(part);
-  }
-  return `/${out.join("/")}`;
-}
-
 /**
  * Resolves `src/app.ts:12:3` against `cwd`, and keeps it only when the file is
  * inside one of `roots`. A path outside every root is not a link at all: Files
@@ -83,11 +75,11 @@ export function resolveTerminalPath(text: string, { cwd, roots }: TerminalLinkCo
   if (!raw) return undefined;
   const line = match?.[2] ? Number(match[2]) : undefined;
   const column = match?.[3] ? Number(match[3]) : undefined;
-  const absolute = normalizeAbsolute(raw.startsWith("/") ? raw : `${cwd}/${raw}`);
+  const absolute = normalizePath(raw.startsWith("/") ? raw : `${cwd}/${raw}`);
   const lower = absolute.toLowerCase();
   // The root goes back exactly as given: Files matches it against its own list.
   const owner = roots
-    .map((root) => ({ root, normalized: normalizeAbsolute(root) }))
+    .map((root) => ({ root, normalized: normalizePath(root) }))
     .filter(({ normalized }) => lower.startsWith(`${normalized.toLowerCase()}/`))
     .sort((a, b) => b.normalized.length - a.normalized.length)[0];
   if (!owner) return undefined;

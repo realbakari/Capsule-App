@@ -1,6 +1,6 @@
-import type { ApprovalRequest } from "@capsule/shared";
+import { requestOperation, type ApprovalRequest } from "@capsule/shared";
 import { describe, expect, it } from "vitest";
-import { requestsFor, threadEnd, waitingBelow, waitingRequest, failureReason, requestOperation } from "./thread-waiting";
+import { requestsFor, threadEnd, waitingBelow, waitingRequest, failureReason } from "./thread-waiting";
 
 const request = (id: string, runId: string, sessionId?: string, status = "pending") => ({ id, runId, sessionId, status }) as ApprovalRequest;
 

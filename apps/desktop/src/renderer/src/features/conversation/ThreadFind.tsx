@@ -2,17 +2,13 @@ import { keysText } from "../../lib/keybindings";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { ChatMessage } from "@capsule/shared";
 import type { Turn } from "../../lib/turns";
+import { highlightRegistry, type HighlightRegistry } from "../../lib/pane-find";
 import { useWorkspace } from "../../lib/workspace";
 import { SearchIcon, XIcon } from "../shell/icons";
 import { alignSegments, collectTextSegments, findInTurns, lastBefore, matchBounds, messageSegments, type FindMatch, targetIndex, type FindTarget } from "./thread-find";
 
 const ALL = "capsule-find";
 const CURRENT = "capsule-find-current";
-/* The DOM lib this app builds with leaves out the registry's map methods. */
-interface HighlightRegistry { set(name: string, highlight: Highlight): unknown; delete(name: string): unknown }
-function highlightRegistry(): HighlightRegistry | undefined {
-  return typeof Highlight === "undefined" ? undefined : (CSS as unknown as { highlights?: HighlightRegistry }).highlights;
-}
 /** How long a step keeps trying to bring its match into view while the turn mounts and settles. */
 const SETTLE_MS = 1500;
 
@@ -167,7 +163,7 @@ export function ThreadFind({ initialQuery = "", initialMessage, turns, scroller,
     if (!hasOlderMessages || !oldest || asked.current === oldest) { setSeeking(undefined); return; }
     asked.current = oldest;
     void loadOlderMessages();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `select` only sets state.
+    // `select` only sets state.
   }, [seeking, loadingOlder, hasOlderMessages, oldest, matches, turns, loadOlderMessages]);
   return (
     <div className="thread-find" role="search" aria-label="Find in conversation">
