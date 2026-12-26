@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { WebviewTag } from "electron";
 import { findSummary } from "../../lib/browser-find";
-import { ChevronDownIcon, XIcon } from "./icons";
-import "./browser-find.css";
+import { FindBar } from "./FindBar";
 
 type FoundInPage = Event & { result: { requestId: number; activeMatchOrdinal: number; matches: number; finalUpdate: boolean } };
 
@@ -13,9 +12,7 @@ type FoundInPage = Event & { result: { requestId: number; activeMatchOrdinal: nu
 export function BrowserFindBar({ view, onClose }: { view: WebviewTag | null; onClose: () => void }) {
   const [query, setQuery] = useState("");
   const [result, setResult] = useState<{ activeMatchOrdinal: number; matches: number }>();
-  const input = useRef<HTMLInputElement>(null);
 
-  useEffect(() => { input.current?.focus(); input.current?.select(); }, []);
   useEffect(() => {
     if (!view) return;
     const found = (event: Event) => {
@@ -35,28 +32,6 @@ export function BrowserFindBar({ view, onClose }: { view: WebviewTag | null; onC
     view.findInPage(text, { forward, findNext });
   };
 
-  return (
-    <div className="browser-find" role="search" aria-label="Find on page">
-      <input
-        ref={input}
-        type="text"
-        placeholder="Find on page"
-        aria-label="Find on page"
-        value={query}
-        onChange={(event) => { setQuery(event.target.value); search(event.target.value); }}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") { event.preventDefault(); search(query, !event.shiftKey, true); }
-          if (event.key === "Escape") { event.preventDefault(); onClose(); }
-        }}
-      />
-      <span className="browser-find-count" aria-live="polite">{findSummary(result, query)}</span>
-      <button type="button" className="icon-btn" aria-label="Previous match" title="Previous match (⇧↵)" disabled={!query.trim()} onClick={() => search(query, false, true)}>
-        <span className="rotate-180" aria-hidden><ChevronDownIcon size={14} /></span>
-      </button>
-      <button type="button" className="icon-btn" aria-label="Next match" title="Next match (↵)" disabled={!query.trim()} onClick={() => search(query, true, true)}>
-        <ChevronDownIcon size={14} />
-      </button>
-      <button type="button" className="icon-btn" aria-label="Close find" title="Close (Esc)" onClick={onClose}><XIcon size={12} /></button>
-    </div>
-  );
+  return <FindBar label="Find on page" query={query} summary={findSummary(result, query)}
+    onQuery={(text) => { setQuery(text); search(text); }} onStep={(delta) => search(query, delta > 0, true)} onClose={onClose} />;
 }

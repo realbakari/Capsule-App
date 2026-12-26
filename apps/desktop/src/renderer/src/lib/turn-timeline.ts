@@ -54,6 +54,8 @@ export function toolLabel({ title, details, status }: Pick<ToolObservation, "tit
 export type WorkNote =
   | { kind: "reasoning"; id: string; timestamp: string; text: string }
   | { kind: "decision"; id: string; timestamp: string; outcome: "allowed" | "allowed-session" | "denied" | "unanswered" | "answered"; subject: string; detail?: string }
+  /** What Capsule or the agent did to this turn that its reply does not say, such as a request that was declined. */
+  | { kind: "notice"; id: string; timestamp: string; text: string }
   /** The agent checked its goal, or finished with it. */
   | { kind: "goal"; id: string; timestamp: string; outcome: "not-met" | "met" | "blocked"; reason?: string }
   | { kind: "compaction"; id: string; timestamp: string; active: boolean; automatic: boolean };
@@ -83,6 +85,8 @@ function workNote(event: RunEvent, data: Record<string, unknown>, stream: string
     const outcome = status === "complete" ? "met" : status === "blocked" ? "blocked" : status === "active" && (data.goal as { checks?: number }).checks ? "not-met" : undefined;
     return outcome && { ...base, kind: "goal", outcome, ...(text(data.reason) ? { reason: text(data.reason) } : {}) };
   }
+  // Why the agent is waiting shows beside its progress, and is over once it goes on.
+  if (event.type === "notice") return "waiting" in data || !text(event.message) ? undefined : { ...base, kind: "notice", text: event.message.trim() };
   if (stream === "compaction" || event.type === "compaction") {
     return { ...base, kind: "compaction", active: !settled && data.phase === "start", automatic: data.trigger !== "manual" };
   }
@@ -101,6 +105,15 @@ function workNote(event: RunEvent, data: Record<string, unknown>, stream: string
     return { ...base, kind: "decision", outcome: "answered",
       subject: answers.length === 1 ? answers[0]!.answer : `${answers.length} questions`,
       detail: answers.map((row) => `${row.question}: ${row.answer}`).join("\n") };
+  }
+  return undefined;
+}
+
+/** Why the agent is waiting right now, such as a busy provider, until it goes on. */
+export function waitingNotice(run: Pick<Run, "id">, events: readonly RunEvent[]): string | undefined {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index]!;
+    if (event.runId === run.id && event.type === "notice" && "waiting" in (event.data ?? {})) return event.data?.waiting === true ? text(event.message) : undefined;
   }
   return undefined;
 }
@@ -131,7 +144,7 @@ export function turnTranscript(messages: ChatMessage[], events: RunEvent[], run:
     const stream = String(data.streamKind ?? event.type);
     if (!/^(tool|command|patch)(?:[._-]|$)/u.test(stream)) {
       const note = workNote(event, data, stream, settled, options?.reasoning ?? "visible");
-      if (note) notes.push(note);
+      if (note && !(note.kind === "notice" && notes.some((other) => other.kind === "notice" && other.text === note.text))) notes.push(note);
       const request = event.type === "approval.requested" ? data.approval as { id?: unknown; details?: { toolCallId?: unknown } } | undefined : undefined;
       if (typeof request?.id === "string" && typeof request.details?.toolCallId === "string") requested.set(request.id, request.details.toolCallId);
       if (note && isAnswer(note)) {

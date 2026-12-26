@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
 import { MAX_ANSWER_FILES, type AgentQuestion, type AgentQuestionAnswers, type AgentQuestionFiles, type ApprovalRequest, type MessageAttachment } from "@capsule/shared";
 import { formatUserError } from "../../lib/errors";
+import { pictureFileAsPng } from "../../lib/picture-export";
 import { harnessDisplayName } from "../../lib/harness";
 import { useWorkspace } from "../../lib/workspace";
 import { FileIcon, PaperclipIcon, XIcon } from "../shell/icons";
@@ -10,7 +11,7 @@ import "./questions.css";
 /** Agents write file and command names between backticks; show them as code, and everything else as written. */
 function InlineCode({ text }: { text: string }) {
   return <>{text.split(/(`[^`\n]+`)/).map((part, index) => part.length > 2 && part.startsWith("`") && part.endsWith("`")
-    ? <code key={index}>{part.slice(1, -1)}</code> : part)}</>;
+    ? <code key={index} dir="ltr">{part.slice(1, -1)}</code> : part)}</>;
 }
 
 export function answersFromDrafts(questions: readonly AgentQuestion[], drafts: Record<string, Draft>): AgentQuestionAnswers {
@@ -67,7 +68,7 @@ export function QuestionCard({ approval, sessionId }: { approval: ApprovalReques
   /* The draft keeps its focus when a question arrives, but moving between questions keeps the keyboard here. */
   const placed = useRef(false);
   useEffect(() => {
-    if (placed.current) card.current?.querySelector<HTMLElement>("[data-option], input")?.focus({ preventScroll: true });
+    if (placed.current) card.current?.querySelector<HTMLElement>("[data-option], input, textarea")?.focus({ preventScroll: true });
     placed.current = true;
   }, [index]);
   if (!question) return null;
@@ -119,10 +120,8 @@ export function QuestionCard({ approval, sessionId }: { approval: ApprovalReques
     if (!picture || data.getData("text/plain").trim()) return false;
     // A picture with no file behind it: its own bytes, or for a paste the clipboard, which converts other formats.
     void attach(question.id, async () => {
-      if (picture.type === "image/png") return [await api.saveImageAttachment(new Uint8Array(await picture.arrayBuffer()))];
-      const saved = pasted ? await api.saveClipboardImage() as string | undefined : undefined;
-      if (!saved) throw new Error("That picture couldn't be read. Save it as a file, then attach the file.");
-      return [saved];
+      const saved = pasted && picture.type !== "image/png" ? await api.saveClipboardImage() as string | undefined : undefined;
+      return [saved ?? await api.saveImageAttachment(await pictureFileAsPng(picture))];
     });
     return true;
   };
@@ -156,6 +155,28 @@ export function QuestionCard({ approval, sessionId }: { approval: ApprovalReques
     else { setError(undefined); setIndex(index + 1); }
   };
   const decline = () => void send(() => api.resolveApproval(approval.id, "denied"));
+
+  const own = {
+    className: `question-other${setAside ? " is-set-aside" : ""}`,
+    autoComplete: "off",
+    dir: "auto" as const,
+    placeholder: question.options.length > 0 ? "Or type your own answer" : question.secret ? "Type the answer; it is not saved in the conversation" : "Type your answer",
+    "aria-label": question.options.length > 0 ? "Your own answer" : "Answer",
+    value: draft.other,
+    disabled: readOnly || busy,
+    onClick: answerWithTyped,
+    /* Enter answers, as in the message box; Shift+Enter starts a line. */
+    onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+      if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
+      event.preventDefault();
+      if (setAside) answerWithTyped();
+      else if (!event.repeat) advance();
+    },
+    onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      const other = event.target.value;
+      update((before) => question.multiSelect ? { other } : { other, picked: other.trim() ? [] : before.picked });
+    },
+  };
 
   return (
     <form
@@ -200,7 +221,7 @@ export function QuestionCard({ approval, sessionId }: { approval: ApprovalReques
         {questions.length > 1 && <span className="question-progress">Question {index + 1} of {questions.length}</span>}
       </header>
       {question.header && <span className="question-tag">{question.header}</span>}
-      <h3 id={`question-${approval.id}`} className="question-text"><InlineCode text={question.question} /></h3>
+      <h3 id={`question-${approval.id}`} className="question-text" dir="auto"><InlineCode text={question.question} /></h3>
       {question.options.length > 0 && (
         <div className="question-options" role={question.multiSelect ? "group" : "radiogroup"} aria-labelledby={`question-${approval.id}`}>
           {question.options.map((option, optionIndex) => {
@@ -218,8 +239,8 @@ export function QuestionCard({ approval, sessionId }: { approval: ApprovalReques
               >
                 <kbd aria-hidden>{optionIndex + 1}</kbd>
                 <span className="question-option-text">
-                  <span className="question-option-label">{option.label}</span>
-                  {option.description && <span className="question-option-description"><InlineCode text={option.description} /></span>}
+                  <span className="question-option-label" dir="auto">{option.label}</span>
+                  {option.description && <span className="question-option-description" dir="auto"><InlineCode text={option.description} /></span>}
                 </span>
                 <span className={`question-mark ${question.multiSelect ? "check" : "radio"}`} aria-hidden />
               </button>
@@ -228,19 +249,9 @@ export function QuestionCard({ approval, sessionId }: { approval: ApprovalReques
         </div>
       )}
       {question.allowOther && <div className="question-own">
-        <input
-          className={`question-other${setAside ? " is-set-aside" : ""}`}
-          type={question.secret ? "password" : "text"}
-          autoComplete="off"
-          spellCheck={!question.secret}
-          placeholder={question.options.length > 0 ? "Or type your own answer" : question.secret ? "Type the answer; it is not saved in the conversation" : "Type your answer"}
-          aria-label={question.options.length > 0 ? "Your own answer" : "Answer"}
-          value={draft.other}
-          disabled={readOnly || busy}
-          onClick={answerWithTyped}
-          onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing && setAside) { event.preventDefault(); answerWithTyped(); } }}
-          onChange={(event) => { const other = event.target.value; update((before) => question.multiSelect ? { other } : { other, picked: other.trim() ? [] : before.picked }); }}
-        />
+        {/* A secret stays one hidden line. Anything else can be pasted code or several lines. */}
+        {question.secret ? <input {...own} type="password" spellCheck={false} />
+          : <textarea {...own} className={`field ${own.className}`} rows={1} />}
         {takesFiles(question) && api.isDesktop !== false && !readOnly && <button type="button" className="icon-btn" title="Attach files to this answer, or paste a screenshot" aria-label="Attach files to this answer" disabled={busy}
           onClick={() => void attach(question.id, () => api.pickFiles() as Promise<string[] | undefined>)}><PaperclipIcon size={14} /></button>}
       </div>}

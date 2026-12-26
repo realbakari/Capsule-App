@@ -15,12 +15,19 @@ export interface ThreadTriageHost {
   write(session: Session): void;
   /** Tell every window the thread list changed. */
   changed(): void;
+  /** A turn is running or being admitted in this thread. */
+  isBusy(sessionId: string): boolean;
+  /** A thread was marked done, so cards waiting on it may start. */
+  completed(): void;
   /** A snoozed thread's time came. */
   woke(session: Session): void;
 }
 
 /**
  * The person's triage of threads: read, settled, snoozed.
+ *
+ * Settled in the sidebar and Done on the board are one state: settling a thread
+ * marks its card done, and bringing it back reopens the card.
  *
  * One timer, aimed at the next snooze to end, rather than a poll: a thread
  * snoozed until 9:00 wakes at 9:00, and an idle app does no work.
@@ -62,13 +69,17 @@ export class ThreadTriage {
       case "settle":
         session.settledAt = nowIso();
         session.snoozedUntil = undefined;
+        // A card that has not started, or is still working, is put away without being finished.
+        if (!session.pendingStart && !this.host.isBusy(sessionId)) session.doneAt ??= session.settledAt;
         break;
       case "unsettle":
         session.settledAt = undefined;
+        session.doneAt = undefined;
         break;
       case "snooze":
         session.snoozedUntil = parseSnoozeUntil(action.until);
         session.settledAt = undefined;
+        session.doneAt = undefined;
         break;
       case "wake":
         session.snoozedUntil = undefined;
@@ -77,16 +88,18 @@ export class ThreadTriage {
     this.host.write(session);
     this.host.changed();
     if (action.kind !== "viewed" && action.kind !== "unread") this.schedule();
+    if (action.kind === "settle" && session.doneAt) this.host.completed();
     return session;
   }
 
-  /** New work brings a thread back: a turn starting clears both shelves. */
+  /** New work brings a thread back: a turn starting clears both shelves and reopens its card. */
   runStarted(sessionId: string): void {
     const session = this.host.getSession(sessionId);
-    if (!session || (!session.settledAt && !session.snoozedUntil)) return;
+    if (!session || (!session.settledAt && !session.snoozedUntil && !session.doneAt)) return;
     const wasSnoozed = Boolean(session.snoozedUntil);
     session.settledAt = undefined;
     session.snoozedUntil = undefined;
+    session.doneAt = undefined;
     this.host.write(session);
     this.host.changed();
     if (wasSnoozed) this.schedule();

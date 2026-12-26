@@ -125,6 +125,9 @@ let tabSequence = 0;
 const newTabId = () => `tab-${Date.now().toString(36)}-${(tabSequence += 1)}`;
 function hostOf(url: string): string { try { return new URL(url).host; } catch { return url; } }
 
+/** Past this a page's new-tab links open in the tab they are in, so a page cannot fill the strip. */
+const MAX_LINKED_TABS = 20;
+
 const keptTabs = new Map<string, { tabs: BrowserTab[]; active: string }>();
 
 export function EmbeddedBrowser({
@@ -136,8 +139,11 @@ export function EmbeddedBrowser({
   serversError,
   onRetryServers,
   onOpenExternal,
+  shown = true,
 }: {
   address: string;
+  /** False while another panel is in front: the page stays as it was left, and the agent's access to it ends. */
+  shown?: boolean;
   /** Whose tabs these are, kept while the panel is closed or another conversation is open. */
   memoryKey?: string;
   onAddressChange: (value: string) => void;
@@ -226,8 +232,11 @@ export function EmbeddedBrowser({
     if (!desktopBrowser) return;
     const open = () => setFinding(true);
     const off = api.on?.("state", (payload: unknown) => {
-      const message = payload as { command?: string; webContentsId?: number };
-      if (message.command === "browser-find" && message.webContentsId === mountedView?.getWebContentsId?.()) open();
+      const message = payload as { command?: string; webContentsId?: number; url?: string; background?: boolean; name?: string };
+      if (message.webContentsId === undefined || message.webContentsId !== mountedView?.getWebContentsId?.()) return;
+      if (message.command === "browser-find") open();
+      if (message.command === "browser-open-tab" && message.url) openLinkRef.current(message.url, message.background === true);
+      if (message.command === "browser-download-blocked") showBlockedRef.current(message.name);
     });
     window.addEventListener(BROWSER_FIND_EVENT, open);
     return () => { off?.(); window.removeEventListener(BROWSER_FIND_EVENT, open); };
@@ -247,12 +256,12 @@ export function EmbeddedBrowser({
   }, [api, ownerId, desktopBrowser]);
 
   useEffect(() => {
-    if (!ownerId || !desktopBrowser || (workspaceView !== undefined && workspaceView !== "chat") || inspectorOpen === false) {
+    if (!ownerId || !desktopBrowser || (workspaceView !== undefined && workspaceView !== "chat") || inspectorOpen === false || !shown) {
       controlEpoch.current++;
       setAgentControl(false);
       if (ownerId && desktopBrowser) void api.setBrowserControl?.(ownerId, false).catch(() => undefined);
     }
-  }, [api, ownerId, desktopBrowser, workspaceView, inspectorOpen]);
+  }, [api, ownerId, desktopBrowser, workspaceView, inspectorOpen, shown]);
 
   const toggleAgentControl = async () => {
     if (!ownerId) return;
@@ -270,6 +279,14 @@ export function EmbeddedBrowser({
   allowAgentRef.current = () => { if (!agentControl && !controlBusy) void toggleAgentControl(); };
 
   const { show: showNotice } = toasts;
+  /* A page's own links and downloads, passed on by main. */
+  const openLinkRef = useRef((_url: string, _background: boolean) => {});
+  const showBlockedRef = useRef((_name?: string) => {});
+  showBlockedRef.current = (name) => {
+    const url = webviewRef.current?.getURL();
+    showNotice({ key: "browser", tone: "info", title: `This browser does not download files, so ${name ? `“${name}”` : "the file"} was not saved.`,
+      action: url && normalizedBrowserUrl(url) ? { label: "Open page in your browser", run: () => onOpenExternal(url) } : undefined });
+  };
   const showToast = useCallback((message: string, tone: "success" | "error" = "success") => {
     showNotice({ key: "browser", tone, title: message });
   }, [showNotice]);
@@ -445,7 +462,7 @@ export function EmbeddedBrowser({
 
   useEffect(() => {
     const view = mountedView;
-    if (!view || api.isDesktop !== true) return undefined;
+    if (!view || api.isDesktop !== true || !shown) return undefined;
     const unregister = registerSelectionReader("browser", readPageSelection);
     const touched = () => touchSelectionSurface("browser");
     const menu = (event: Event) => {
@@ -464,7 +481,7 @@ export function EmbeddedBrowser({
     view.addEventListener("focus", touched);
     view.addEventListener("context-menu", menu);
     return () => { unregister(); view.removeEventListener("focus", touched); view.removeEventListener("context-menu", menu); };
-  }, [api.isDesktop, mountedView, readPageSelection]);
+  }, [api.isDesktop, mountedView, readPageSelection, shown]);
 
   const showTab = (tab: BrowserTab) => {
     setActiveTab(tab.id);
@@ -474,10 +491,15 @@ export function EmbeddedBrowser({
     if (tab.url) navigate(tab.url);
     else { publishAddress(""); setGuestUrl(""); setCurrentUrl(""); }
   };
-  const openTab = () => {
-    const tab: BrowserTab = { id: newTabId(), url: "", title: "" };
+  const openTab = (url = "", behind = false) => {
+    const tab: BrowserTab = { id: newTabId(), url, title: "" };
     setTabs((current) => [...current, tab]);
-    showTab(tab);
+    if (!behind) showTab(tab);
+  };
+  openLinkRef.current = (link, behind) => {
+    const url = normalizedBrowserUrl(link);
+    if (url && tabs.length < MAX_LINKED_TABS) openTab(url, behind);
+    else if (url && !behind) navigate(url);
   };
   const closeTab = (id: string) => {
     const index = tabs.findIndex((tab) => tab.id === id);
@@ -572,6 +594,7 @@ export function EmbeddedBrowser({
 
   /* Palette requests: taken on mount too, since opening the panel is what mounts this page. */
   useEffect(() => {
+    if (!shown) return;
     const run = () => {
       const command = takeBrowserCommand();
       if (!command) return;
@@ -583,7 +606,7 @@ export function EmbeddedBrowser({
     run();
     window.addEventListener(BROWSER_COMMAND_EVENT, run);
     return () => window.removeEventListener(BROWSER_COMMAND_EVENT, run);
-  }, [chooseDevice, ready]);
+  }, [chooseDevice, ready, shown]);
 
   const handleCaptureScreenshot = async () => {
     const view = webviewRef.current;
@@ -671,12 +694,12 @@ export function EmbeddedBrowser({
             <button type="button" className="browser-tab-close" aria-label={`Close ${tabLabel(tab)}`} title="Close tab" onClick={() => closeTab(tab.id)}><XIcon size={12} /></button>
           </span>
         ))}
-        <button type="button" className="icon-btn browser-tab-new" aria-label="New tab" title="New tab" onClick={openTab}><PlusIcon size={14} /></button>
+        <button type="button" className="icon-btn browser-tab-new" aria-label="New tab" title="New tab" onClick={() => { openTab(); setTyped(undefined); addressField.current?.focus(); }}><PlusIcon size={14} /></button>
       </div>
         <div className="preview-actions-cluster">
         <BrowserControls allowed={agentControl} disabled={!ownerId || controlBusy || browserCapability.state === "unavailable"}
           detail={browserCapability.detail} url={normalizedBrowserUrl(address)}
-          active={inspectorOpen !== false && (workspaceView === undefined || workspaceView === "chat")}
+          active={shown && inspectorOpen !== false && (workspaceView === undefined || workspaceView === "chat")}
           backgroundAvailable={browserCapability.state !== "unavailable" && Boolean(session?.harnessId && session.openclawSessionKey?.startsWith("direct:"))}
           onToggle={() => void toggleAgentControl()} onBackgroundControl={() => setAgentControl(false)} />
         {canInspect && <button
@@ -838,7 +861,7 @@ export function EmbeddedBrowser({
   );
 
   if (!desktopBrowser) return (
-    <div className="panel-tool-pane"><BackgroundBrowser desktop={false} url="" available={false} active={inspectorOpen !== false} /></div>
+    <div className="panel-tool-pane"><BackgroundBrowser desktop={false} url="" available={false} active={shown && inspectorOpen !== false} /></div>
   );
 
   return (

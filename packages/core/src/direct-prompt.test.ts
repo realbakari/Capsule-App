@@ -1,7 +1,7 @@
-import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, stat, writeFile, rm } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { prepareDirectPrompt } from "./direct-prompt.js";
 
 it("sends bounded image, PDF and text bytes instead of claiming paths are attachments", async () => {
@@ -25,6 +25,59 @@ it("sends bounded image, PDF and text bytes instead of claiming paths are attach
     ]);
     await expect(prepareDirectPrompt("Inspect", inputs, { configOptions: [] })).rejects.toThrow("native image");
     await writeFile(inputs[0]!.path, Buffer.alloc(2 * 1024 * 1024 + 1));
-    await expect(prepareDirectPrompt("Inspect", inputs, report)).rejects.toThrow("too large");
+    await expect(prepareDirectPrompt("Inspect", inputs, report)).rejects.toThrow("image.png is too large");
   } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+describe("pictures over the limit", () => {
+  const MB = 1024 * 1024;
+  const report = { images: true, embeddedContext: true, configOptions: [] };
+  async function withFiles(files: Array<{ name: string; bytes: number; mimeType: string }>, use: (attachments: Array<{ name: string; path: string; size: number; mimeType: string }>) => Promise<void>) {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "capsule-large-prompt-"));
+    try {
+      await use(await Promise.all(files.map(async ({ name, bytes, mimeType }) => {
+        const file = path.join(directory, name);
+        await writeFile(file, Buffer.alloc(bytes, 7));
+        return { name, path: file, size: bytes, mimeType };
+      })));
+    } finally { await rm(directory, { recursive: true, force: true }); }
+  }
+  const shrink = async (_file: string, limit: number) => ({ mimeType: "image/jpeg", bytes: Buffer.alloc(limit, 1) });
+
+  it("goes out smaller, and the file it came from is not touched", async () => {
+    await withFiles([{ name: "wide.png", bytes: 5 * MB, mimeType: "image/png" }], async (files) => {
+      const blocks = await prepareDirectPrompt("Look", files, report, shrink);
+      expect(blocks[1]).toMatchObject({ type: "image", mimeType: "image/jpeg" });
+      expect(Buffer.from((blocks[1] as { data: string }).data, "base64").length).toBeLessThanOrEqual(2 * MB);
+      expect((await stat(files[0]!.path)).size).toBe(5 * MB);
+    });
+  });
+
+  it("shares what one message can carry, leaving small pictures as they are and every block in order", async () => {
+    await withFiles([
+      { name: "a.png", bytes: 1.9 * MB, mimeType: "image/png" },
+      { name: "note.txt", bytes: 1000, mimeType: "text/plain" },
+      { name: "b.png", bytes: 1.9 * MB, mimeType: "image/png" },
+      { name: "icon.png", bytes: 2000, mimeType: "image/png" },
+    ], async (files) => {
+      const blocks = await prepareDirectPrompt("Look", files, report, shrink);
+      expect(blocks.map((block) => block.type)).toEqual(["text", "image", "resource", "image", "image"]);
+      expect(blocks[4]).toMatchObject({ mimeType: "image/png" });
+      const total = blocks.reduce((sum, block) => sum + (block.type === "image" ? Buffer.from(block.data, "base64").length : 0), 0);
+      expect(total).toBeLessThanOrEqual(3 * MB);
+    });
+  });
+
+  it("converts a photo agents cannot read, whatever its size", async () => {
+    await withFiles([{ name: "photo.heic", bytes: 1000, mimeType: "image/heic" }], async (files) => {
+      expect((await prepareDirectPrompt("Look", files, report, shrink))[1]).toMatchObject({ type: "image", mimeType: "image/jpeg" });
+      await expect(prepareDirectPrompt("Look", files, report, async () => undefined)).rejects.toThrow("photo.heic");
+    });
+  });
+
+  it("names a picture that cannot be made to fit", async () => {
+    await withFiles([{ name: "wide.png", bytes: 5 * MB, mimeType: "image/png" }], async (files) => {
+      await expect(prepareDirectPrompt("Look", files, report, async () => undefined)).rejects.toThrow("wide.png is too large");
+    });
+  });
 });

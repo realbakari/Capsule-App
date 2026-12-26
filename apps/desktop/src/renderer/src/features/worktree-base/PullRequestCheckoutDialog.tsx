@@ -1,6 +1,6 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { GitPullRequest, PullRequestCheckoutTarget } from "@capsule/shared";
+import type { GitPullRequest, GitPullRequestDetail, PullRequestCheckoutTarget } from "@capsule/shared";
 import { useModalFocus } from "../../lib/modal-focus";
 import { useWorkspace } from "../../lib/workspace";
 import { formatUserError } from "../../lib/errors";
@@ -14,13 +14,21 @@ const TARGETS: Array<{ id: PullRequestCheckoutTarget; label: string; detail: str
 
 /** Choose where a pull request is checked out, then open a thread on it. */
 export function PullRequestCheckoutDialog({ pullRequest, onClose }: { pullRequest: GitPullRequest; onClose: () => void }) {
-  const { startPullRequestThread } = useWorkspace();
+  const { api, projectId, session, startPullRequestThread } = useWorkspace();
   const { show } = useToasts();
   const dialog = useRef<HTMLDivElement>(null);
   const [target, setTarget] = useState<PullRequestCheckoutTarget>("worktree");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [fork, setFork] = useState<GitPullRequestDetail["fork"]>();
   const close = () => { if (!busy) onClose(); };
+
+  // Known a moment later, or not at all offline; the checkout does not wait for it.
+  useEffect(() => {
+    let current = true;
+    if (projectId) void api.getPullRequest(projectId, pullRequest.number, session?.id).then((detail: GitPullRequestDetail | undefined) => { if (current) setFork(detail?.fork); }, () => undefined);
+    return () => { current = false; };
+  }, [api, projectId, session?.id, pullRequest.number]);
   useModalFocus(dialog, true, close, "[data-confirm]");
 
   async function start() {
@@ -60,8 +68,9 @@ export function PullRequestCheckoutDialog({ pullRequest, onClose }: { pullReques
           ))}
         </fieldset>
         <p className="pr-checkout-note">
-          Fetches the pull request from origin. The new conversation opens with a draft that links it.
+          Fetches the pull request from GitHub. The new conversation opens with a draft that links it.
         </p>
+        {fork && !fork.editable ? <p className="pr-checkout-note">It comes from {fork.repository}, which does not take changes from others. Unless that fork is yours, pushing will not update the pull request.</p> : null}
         {error ? <p className="notice" role="alert">{error}</p> : null}
         <div className="actions">
           <button className="ghost" type="button" disabled={busy} onClick={close}>Cancel</button>

@@ -5,10 +5,17 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.setConfig({ testTimeout: 60_000 });
-import type { Session } from "@capsule/shared";
+import { MockAgentRuntime } from "@capsule/openclaw";
+import type { Session, Skill } from "@capsule/shared";
+import { transcriptContext } from "./branching.js";
 import { CapsuleEngine } from "./engine.js";
 
 const engines: CapsuleEngine[] = [];
+const send = MockAgentRuntime.prototype.sendMessage;
+/** Runs once the next turn's prompt reaches the agent, so what it writes is the turn's own work. */
+function during(work: () => void | Promise<void>): void {
+  vi.spyOn(MockAgentRuntime.prototype, "sendMessage").mockImplementationOnce(async function (this: MockAgentRuntime, ...args) { await work(); return send.apply(this, args); });
+}
 afterEach(async () => {
   await Promise.all(engines.splice(0).map((engine) => engine.stop()));
 });
@@ -30,7 +37,7 @@ async function setup() {
   const session = await engine.createSession({ projectId: project.id, title: "Thread", mode: "chat", agentId: "general" });
   /** One turn that leaves notes.txt reading `text`, with its checkpoint recorded. */
   const turn = async (text: string, target: Session = session) => {
-    writeFileSync(path.join(repo, "notes.txt"), `${text}\n`);
+    during(() => writeFileSync(path.join(repo, "notes.txt"), `${text}\n`));
     const { run } = await engine.sendMessage({ sessionId: target.id, content: text });
     for (let waited = 0; !engine.getRun(run.id)?.checkpointRef && waited < 10_000; waited += 50) {
       await new Promise((resolve) => setTimeout(resolve, 50));
@@ -64,6 +71,47 @@ describe("restoring a turn", () => {
     expect((await engine.redoRestore(session.id)).ok).toBe(true);
     expect(notes()).toBe("edited by hand");
     expect(engine.redoPoint(session.id)).toBeUndefined();
+  });
+
+  it("leaves edits made by hand between turns out of a turn's changes, and keeps them when that turn is edited away", async () => {
+    const { engine, session, repo, turn, notes } = await setup();
+    await turn("one");
+    writeFileSync(path.join(repo, "mine.txt"), "typed by hand\n");
+    const second = await turn("two");
+    expect((await engine.turnDiff(second)).files.map((file) => file.path)).toEqual(["notes.txt"]);
+    const prompt = engine.listMessages(session.id).find((item) => item.role === "user" && item.content === "two")!;
+    expect(await engine.rewindSession(session.id, prompt.id, { restoreFiles: true })).toMatchObject({ ok: true, filesRestored: true });
+    expect(notes()).toBe("one");
+    expect(readFileSync(path.join(repo, "mine.txt"), "utf8")).toBe("typed by hand\n");
+  });
+
+  it("keeps a turn's changes readable in a fork, without edits made by hand before it", async () => {
+    const { engine, session, repo, turn } = await setup();
+    await turn("one");
+    writeFileSync(path.join(repo, "mine.txt"), "typed by hand\n");
+    const second = await turn("two");
+    const fork = await engine.forkSession({ sessionId: session.id, runId: second, workspace: "same" });
+    const copied = engine.listRuns(fork.id).find((run) => run.prompt === "two")!;
+    expect((await engine.turnDiff(copied.id)).files.map((file) => file.path)).toEqual(["notes.txt"]);
+  });
+
+  it("refuses to restore over a turn elsewhere that began earlier but finished later", async () => {
+    const { engine, project, turn, notes } = await setup();
+    const other = await engine.createSession({ projectId: project.id, title: "Long one", mode: "chat", agentId: "general" });
+    const long = await turn("one", other);
+    const short = await turn("two");
+    const at = (minute: number) => `2026-01-05T10:${String(minute).padStart(2, "0")}:00.000Z`;
+    const stamp = (id: string, from: number, to: number) => engine.repos.updateRun({ ...engine.repos.getRun(id)!, createdAt: at(from), completedAt: at(to), updatedAt: at(to) });
+    const { db } = engine.repos as unknown as { db: { sqlite: { prepare(sql: string): { run(...args: unknown[]): void } } } };
+    for (const [id, from] of [[long, 0], [short, 5]] as const) db.sqlite.prepare("UPDATE runs SET created_at = ? WHERE id = ?").run(at(from), id);
+    db.sqlite.prepare("UPDATE sessions SET created_at = ?").run("2026-01-05T09:00:00.000Z");
+    stamp(long, 0, 30);
+    stamp(short, 5, 10);
+    expect(await engine.restoreToTurn({ runId: short, scope: "files" })).toMatchObject({ ok: false, detail: expect.stringContaining('"Long one" changed this folder') });
+    // Work that was already finished is in the snapshot, so nothing of it would go.
+    stamp(long, 0, 8);
+    expect(await engine.restoreToTurn({ runId: short, scope: "files" })).toMatchObject({ ok: true });
+    expect(notes()).toBe("two");
   });
 
   it("keeps edits made after a restore when Redo replaces them", async () => {
@@ -162,7 +210,67 @@ describe("restoring a turn", () => {
   });
 });
 
+describe("what goes back with a prompt", () => {
+  it("hands the skill and each file's origin back to the composer", async () => {
+    const { engine, session, repo } = await setup();
+    engine["repos"].upsertSkill({ id: "review", name: "review", description: "Review", source: "owner/repo", content: "# Review", status: "installed", requirements: [], permissions: [], validation: "valid", tags: [], installs: 0 } as unknown as Skill);
+    const context = { kind: "diff" as const, label: "Branch", excerpt: "base\n" };
+    const { run, userMessage } = await engine.sendMessage({ sessionId: session.id, content: "Review this", skillId: "review", attachments: [{ name: "Diff.md", path: path.join(repo, "notes.txt"), size: 5, context }] });
+    await vi.waitFor(() => expect(engine.getRun(run.id)?.completedAt).toBeTruthy(), { timeout: 10_000 });
+    // The message is readable from a paired device, so it does not carry the file's words.
+    expect(JSON.stringify(engine.listMessages(session.id))).not.toContain("base");
+    const result = await engine.rewindSession(session.id, userMessage.id, {});
+    expect(result).toMatchObject({ ok: true, prompt: "Review this", skillId: "review", attachments: [{ name: "Diff.md", context }] });
+  });
+
+  it("forgets a scheduled resume of a removed turn, and holds what was queued behind it until it is let go", async () => {
+    const { engine, session, turn } = await setup();
+    const runId = await turn("one");
+    engine.updateFollowUps(session.id, { type: "schedule", resume: { runId, prompt: "one", at: Date.now() + 3_600_000 } });
+    engine.updateFollowUps(session.id, { type: "add", prompt: { content: "then this", attachments: [] } });
+    const prompt = engine.listMessages(session.id).find((message) => message.role === "user")!;
+    expect((await engine.rewindSession(session.id, prompt.id, {})).ok).toBe(true);
+    expect(engine.getFollowUps(session.id).resume).toBeUndefined();
+    expect(engine.getFollowUps(session.id)).toMatchObject({ held: expect.stringContaining("removed"), queue: [{ content: "then this" }] });
+    await engine.sendMessage({ sessionId: session.id, content: "one, reworded" }, "person");
+    expect(engine.getFollowUps(session.id)).toMatchObject({ held: expect.stringContaining("removed"), queue: [{ content: "then this" }] });
+    expect(engine.updateFollowUps(session.id, { type: "release" }).held).toBeUndefined();
+  });
+});
+
+describe("the conversation a fresh agent is handed", () => {
+  const message = (role: "user" | "assistant", content: string, attachments?: Array<{ name: string; path: string; size: number }>) => ({ id: content, sessionId: "s", role, content, createdAt: "", ...(attachments ? { attachments } : {}) });
+
+  it("names the files each message carried, even one with no words", () => {
+    const text = transcriptContext([message("user", "", [{ name: "shot.png", path: "/work/shot.png", size: 1 }]), message("assistant", "A login page.")]);
+    expect(text).toContain("User: [Attached: shot.png (/work/shot.png)]");
+    expect(text).toContain("Assistant: A login page.");
+  });
+
+  it("leaves out whole messages when it is long, never the start of one", () => {
+    const text = transcriptContext([message("user", `first ${"a".repeat(30_000)}`), message("assistant", `second ${"b".repeat(30_000)}`), message("user", "third")]);
+    expect(text).not.toContain("aaa");
+    expect(text).toMatch(/left out for length\.\n\nAssistant: second b/);
+    expect(text).toContain("User: third");
+  });
+
+  it("keeps the end of a single message that is too long on its own", () => {
+    const text = transcriptContext([message("assistant", `start ${"a".repeat(60_000)} the end`)]);
+    expect(text).toContain("the end");
+    expect(text).not.toContain("start");
+    expect(text).toMatch(/Assistant: …a/);
+  });
+});
+
 describe("forking a thread", () => {
+  it("stays in plan mode and keeps its profile", async () => {
+    const { engine, session, turn } = await setup();
+    const runId = await turn("one");
+    await engine.setSessionTurnMode(session.id, "plan");
+    engine["repos"].updateSession({ ...engine["repos"].getSession(session.id)!, profileId: "reviewer" });
+    expect(await engine.forkSession({ sessionId: session.id, runId, workspace: "same" })).toMatchObject({ turnMode: "plan", profileId: "reviewer" });
+  });
+
   it("copies exactly up to the turn and leaves the original untouched", async () => {
     const { engine, session, turn, prompts } = await setup();
     await turn("one");

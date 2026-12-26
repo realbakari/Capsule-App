@@ -39,14 +39,16 @@ export async function runCommitControlRegressions(host: HTMLElement) {
   let confirm: ConfirmState | undefined;
   let notice: string | undefined;
   let pushWorks = true;
+  let api: object = { isDesktop: true };
   const workspace = (git: GitStatus) => ({
-    api: { isDesktop: true }, git, notice: undefined, project: { id: "p" }, session: { id: "s", title: "Rate limit" },
+    api, git, notice: undefined, project: { id: "p" }, session: { id: "s", title: "Rate limit" },
     settings: { branchPrefix: "capsule" },
     setConfirm: (value?: ConfirmState) => { confirm = value; },
     gitFetch: async () => { calls.push(["fetch"]); }, gitFailure: (prefix = "") => `${prefix}The remote refused it.`, setNotice: (value?: string) => { notice = value; },
     gitCommit: async (message: string, scope?: GitCommitScope) => { calls.push(["commit", message, scope]); return true; },
     gitPush: async (options?: { toDefaultBranch?: boolean }) => { calls.push(["push", options?.toDefaultBranch ?? false]); return pushWorks; },
     gitPull: async (mode?: string) => { calls.push(["pull", mode]); return true; },
+    gitOperation: async (action: string) => { calls.push(["operation", action]); return true; },
     gitCreateBranch: async (name: string) => { calls.push(["branch", name]); return true; },
     setPullRequestForm: (value?: object) => { calls.push(["form", value]); },
   });
@@ -71,6 +73,34 @@ export async function runCommitControlRegressions(host: HTMLElement) {
     await until(() => calls.some(([name]) => name === "commit"));
     const staged = calls.find(([name]) => name === "commit")!;
     assert(staged[1] === "Subject\n\nBody" && JSON.stringify(staged[2]) === JSON.stringify({ staged: true }), `Staged commit sent ${JSON.stringify(staged)}`);
+    root.unmount();
+
+    // Part-way through a rebase: no commit or push, only Continue once nothing conflicts, and Abort, which asks.
+    calls.length = 0;
+    const rebasing: GitStatus = { ...base, branch: "HEAD", operation: { kind: "rebase", branch: "feature", step: 1, total: 2 }, files: [{ path: "src/a.ts", code: "UU" }] };
+    root = await show(rebasing);
+    const state = () => document.querySelector(".git-state")!;
+    assert(host.querySelector(".session-details-action")!.textContent?.includes("Rebase in progress"), "The header does not say a rebase is in progress");
+    assert(state().textContent?.includes("A rebase of feature is in progress (1 of 2). Resolve the conflicts in 1 file"), `The notice says ${state().textContent}`);
+    assert(!document.querySelector(".commit-menu textarea") && menuButton("Continue")?.disabled, "A commit or Continue is offered with conflicts left");
+    assert(menuButton("Push")?.disabled && menuButton("Push")?.title === "Continue or abort the rebase first.", "Push does not name the rebase");
+    menuButton("Abort…")!.click();
+    await until(() => confirm);
+    assert(confirm!.detail?.includes("Conflicts resolved since then are lost") && !calls.some(([name]) => name === "operation"), "Abort did not say what is lost first");
+    confirm!.onConfirm();
+    await until(() => calls.some(([name, action]) => name === "operation" && action === "abort"));
+    confirm = undefined as ConfirmState | undefined;
+    root.unmount();
+    root = await show({ ...rebasing, files: [{ path: "src/a.ts", code: "M " }] });
+    menuButton("Continue")!.click();
+    await until(() => calls.some(([name, action]) => name === "operation" && action === "continue"));
+    root.unmount();
+
+    // On no branch: the commit is still possible, after saying where it would go, with a branch one press away.
+    root = await show({ ...base, branch: "HEAD" });
+    assert(state().textContent?.includes("No branch is checked out"), "A commit on no branch is not warned about");
+    menuButton("New branch")!.click();
+    await until(() => calls.some(([name, value]) => name === "branch" && value === "capsule/rate-limit"));
     root.unmount();
 
     // Nothing staged: every file ticked, untracked apart; unticking leaves it out.
@@ -173,6 +203,25 @@ export async function runCommitControlRegressions(host: HTMLElement) {
     confirm!.secondary!.onConfirm();
     await until(() => calls.some(([name]) => name === "push"));
     assert(JSON.stringify(calls.filter(([name]) => name !== "fetch")) === JSON.stringify([["branch", "capsule/rate-limit"], ["push", false]]), `New-branch push ran ${JSON.stringify(calls)}`);
+    root.unmount();
+
+    // A paired browser with control commits and pushes; pulling, rebasing, branches and pull requests stay on the computer.
+    calls.length = 0;
+    confirm = undefined as ConfirmState | undefined;
+    api = { isDesktop: false, remoteMode: "control" };
+    root = await show({ ...base, branch: "main", upstream: "origin/main", ghAvailable: true });
+    typeInto(".commit-menu textarea", "From the other room");
+    await until(() => !menuButton("Commit and push")?.disabled);
+    assert(!menuButton("Create pull request"), "A paired browser is offered a pull request it cannot open");
+    menuButton("Commit and push")!.click();
+    await until(() => confirm);
+    assert(confirm!.title === "Commit and push to main?" && !confirm!.secondary && !confirm!.detail?.includes("new branch"), "A paired browser is offered a branch it cannot make");
+    confirm!.onConfirm();
+    await until(() => calls.some(([name]) => name === "push"));
+    assert(JSON.stringify(calls.filter(([name]) => name !== "fetch")) === JSON.stringify([["commit", "From the other room", { staged: true }], ["push", true]]), `A paired commit ran ${JSON.stringify(calls)}`);
+    root.unmount();
+    root = await show({ ...base, dirty: false, files: [], ahead: 1, behind: 1 });
+    assert(!menuButton("Rebase onto") && document.querySelector(".commit-menu")?.textContent?.includes("have both changed"), "A paired browser is offered a rebase, or not told why it cannot push");
     root.unmount();
     return "Commit control regressions passed";
   } finally {

@@ -47,18 +47,20 @@ nonisolated enum Signal: Sendable {
 
 nonisolated struct RemoteError: LocalizedError, Sendable {
     let message: String
+    /// The computer may have done it all the same: no answer came, not a refusal.
+    var mayHaveArrived = false
     var errorDescription: String? { message }
 
-    static let disconnected = RemoteError(message: String(localized: "Lost the connection to your computer. Check the conversation before trying again — the request may have gone through."))
+    static let disconnected = RemoteError(message: String(localized: "Lost the connection to your computer. Check the conversation before trying again — the request may have gone through."), mayHaveArrived: true)
     static let notConnected = RemoteError(message: String(localized: "Not connected to your computer."))
     /// No answer in time. A read can simply be repeated; a write may have been done all the same.
     static func timedOut(_ channel: String) -> RemoteError {
         switch channel {
         case "sendMessage", "updateFollowUps":
-            RemoteError(message: String(localized: "Your computer didn't confirm the message in time. It may have arrived: check the conversation before sending it again."))
+            RemoteError(message: String(localized: "Your computer didn't confirm the message in time. It may have arrived: check the conversation before sending it again."), mayHaveArrived: true)
         case "createSession", "resolveApproval", "answerAgentQuestion", "stopRun", "forceStopRun",
              "renameSession", "archiveSession", "restoreSession", "pinSession", "setSessionTurnMode":
-            RemoteError(message: String(localized: "Your computer didn't confirm this in time. It may have gone through: check before trying again."))
+            RemoteError(message: String(localized: "Your computer didn't confirm this in time. It may have gone through: check before trying again."), mayHaveArrived: true)
         default:
             RemoteError(message: String(localized: "Your computer took too long to answer. Try again."))
         }
@@ -421,7 +423,7 @@ actor Connection {
         do {
             return try JSONDecoder().decode(T.self, from: data)
         } catch {
-            throw RemoteError(message: String(localized: "Your computer sent data this app doesn't understand (\(channel)). Update Capsule on your computer and on this device."))
+            throw RemoteError(message: String(localized: "Your computer sent data this app doesn't understand (\(channel)). Update Capsule on your computer and on this device."), mayHaveArrived: true)
         }
     }
 }

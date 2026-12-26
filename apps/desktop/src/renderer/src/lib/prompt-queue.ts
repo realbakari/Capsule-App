@@ -51,16 +51,30 @@ export function takeNext(queue: QueuedPrompt[]): { queue: QueuedPrompt[]; next?:
   return next ? { queue: rest, next } : { queue };
 }
 
+interface Past { id: string; role: string; kind?: string; content: string; createdAt: string; contentTruncated?: boolean }
+
+/** Older pages of a conversation, read until one holds a prompt or there are none left. */
+export async function earlierPrompts<T extends Past>(read: (before: { createdAt: string; id: string }) => Promise<{ messages: T[]; hasMore: boolean }>, oldest: Past, wanted: () => boolean): Promise<{ messages: T[]; hasMore: boolean }> {
+  let messages: T[] = [];
+  let from = oldest;
+  for (;;) {
+    const page = await read({ createdAt: from.createdAt, id: from.id });
+    messages = [...page.messages, ...messages];
+    if (!page.hasMore || !page.messages.length || !wanted() || recallablePrompts(page.messages).length) return { messages, hasMore: page.hasMore && page.messages.length > 0 };
+    from = page.messages[0]!;
+  }
+}
+
 /** Earlier prompts a person may want back, newest first, without immediate repeats. */
-export function recallablePrompts(messages: ReadonlyArray<{ role: string; kind?: string; content: string }>): string[] {
+export function recallablePrompts(messages: ReadonlyArray<{ role: string; kind?: string; content: string; contentTruncated?: boolean }>): string[] {
   const out: string[] = [];
   for (const message of [...messages].reverse()) {
-    if (message.role !== "user" || message.kind === "steer") continue;
+    // Sending back only the start of a very long prompt would drop the rest unseen.
+    if (message.role !== "user" || message.kind === "steer" || message.contentTruncated) continue;
     const text = message.content.trim();
     // "Build it" writes this one; nobody typed it.
     if (!text || text === ACT_ON_PLAN_PROMPT || out.at(-1) === text) continue;
     out.push(text);
-    if (out.length >= 50) break;
   }
   return out;
 }

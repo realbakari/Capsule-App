@@ -25,6 +25,10 @@
 /* A project keeps its fold arrow and its icon, so its own name stays one column further in. */
 .sidebar .sidebar-scroll .project-block > input { --sidebar-title-inset: var(--sidebar-project-title-inset); }
 
+/* Unread out of sight: in a folded project, or past the end of a cut list. */
+.sidebar .project-row .thread-meta .thread-unread-dot { margin: 0; }
+.sidebar .show-more .thread-unread-dot { display: inline-block; margin: 0 0 0 0.4rem; vertical-align: middle; }
+
 /* On a pinned row with news the dot holds the slot; the Unpin button takes it on hover or focus. */
 .sidebar .thread-row .row-slot { position: relative; }
 .sidebar .thread-row .thread-unread-dot + .thread-pin { position: absolute; inset: 0; opacity: 0; }
@@ -85,3 +89,6 @@
 /* A project here has no fold, so its mark lines up with the shelf's name. */
 .sidebar .sidebar-shelves .project-row { grid-template-columns: var(--sidebar-icon-column) minmax(0, 1fr) auto; padding-left: var(--sidebar-row-inset); }
 .sidebar .sidebar-shelves .project-row > span:first-child { display: none; }
+
+/* Picked to act on together. Stronger than the open conversation, which may or may not be one of them. */
+.sidebar .thread-row.picked { background: color-mix(in srgb, var(--text) 14%, transparent); color: var(--text); }

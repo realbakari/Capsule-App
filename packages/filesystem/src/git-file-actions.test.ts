@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { commitChanges, discardFile, readGitStatus, stageFile } from "./git.js";
+import { commitChanges, discardFile, readGitStatus, stageFile, unstageFile } from "./git.js";
 import { applyHunk } from "./git-hunks.js";
 
 let root: string;
@@ -113,4 +113,28 @@ it("does not clear a folder made where a committed file was", async () => {
   writeFileSync(path.join(root, "swap", "inner"), "work\n");
   expect(await discardFile(root, "swap")).toMatchObject({ ok: false, detail: expect.stringContaining("is a folder now") });
   expect(readFileSync(path.join(root, "swap", "inner"), "utf8")).toBe("work\n");
+});
+
+it("unstages a whole file and leaves what is on disk", async () => {
+  writeFileSync(path.join(root, "logo.bin"), Buffer.from([0, 1, 2, 3])); write("README.md", "edited\n"); write("sub/README.md", "nested edit\n");
+  git("add", ".");
+  expect(await unstageFile(project, "logo.bin")).toMatchObject({ ok: true });
+  expect(await unstageFile(project, "README.md")).toMatchObject({ ok: true });
+  expect(git("diff", "--cached", "--name-only").trim()).toBe("sub/README.md");
+  expect(read("README.md")).toBe("edited\n");
+  expect(readFileSync(path.join(root, "logo.bin"))).toHaveLength(4);
+});
+
+it("unstages both names of a staged rename", async () => {
+  git("mv", "README.md", "GUIDE.md");
+  expect(await unstageFile(root, "GUIDE.md")).toMatchObject({ ok: true });
+  expect(git("diff", "--cached", "--name-only")).toBe("");
+  expect(read("GUIDE.md")).toBe("root\n");
+});
+
+it("unstages a file before the first commit", async () => {
+  git("update-ref", "-d", "HEAD");
+  expect(await unstageFile(root, "README.md")).toMatchObject({ ok: true });
+  expect(git("ls-files").trim()).toBe("sub/README.md");
+  expect(read("README.md")).toBe("root\n");
 });

@@ -91,11 +91,48 @@ export async function runBoardRegressions(host: HTMLElement, base: Record<string
     option!.click(); await settle();
     assert(calls.at(-1) === "b:unlink:a", `Unlinking sent ${calls.at(-1)}`);
 
-    cardNode("a").focus();
-    cardNode("a").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); await settle();
-    assert(document.activeElement === cardNode("b"), "Arrow right did not move to the next column");
-    cardNode("b").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await settle();
-    assert(views.join(" ") === "open:b chat", `Enter opened ${views.join(" ")}`);
+    /* A card holds buttons of its own, so it is a group and its title is the button that opens it. */
+    const opener = (id: string) => cardNode(id).querySelector<HTMLButtonElement>("button.board-card-title")!;
+    assert(cardNode("a").getAttribute("role") === "group" && !host.querySelector('[role="button"] button'), "A card is a button with buttons inside it");
+    opener("a").focus();
+    opener("a").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); await settle();
+    assert(document.activeElement === opener("b"), "Arrow right did not move to the next column");
+    opener("b").click(); await settle();
+    assert(views.join(" ") === "open:b chat", `The title opened ${views.join(" ")}`);
+    cardNode("c").click(); await settle();
+    assert(views.join(" ") === "open:b chat open:c chat", `A click on the card opened ${views.join(" ")}`);
+    assert(!Array.from(host.querySelectorAll(".board-badge")).some((node) => node.textContent === "Local"), "A card marks the ordinary folder");
+
+    const key = async (node: Element, name: string) => { node.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })); await settle(); };
+    const scopes = Array.from(host.querySelectorAll<HTMLButtonElement>('.board-scope [role="radio"]'));
+    assert(scopes.map((node) => node.tabIndex).join() === "0,-1", "Which cards to show is more than one Tab stop");
+    scopes[0]!.focus(); await key(scopes[0]!, "ArrowRight");
+    assert(document.activeElement === scopes[1], "Arrow keys do nothing in Which cards to show");
+
+    await key(document.body, "Escape"); // The depends-on menu is still open from above.
+    const tasks = host.querySelector<HTMLDetailsElement>(".board-agent-tasks")!;
+    tasks.open = true; (document.activeElement as HTMLElement).blur(); await settle();
+    await key(document.body, "Escape");
+    assert(!tasks.open && document.activeElement === tasks.querySelector("summary"), `Escape left Agent tasks ${tasks.open ? "open" : "closed"} with focus on ${document.activeElement?.outerHTML.slice(0, 80)}`);
+
+    const newCard = () => Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find((node) => node.textContent?.trim() === "New card")!;
+    const dialog = () => document.querySelector<HTMLElement>(".board-card-dialog");
+    const promptBox = () => dialog()!.querySelector<HTMLTextAreaElement>("textarea")!;
+    newCard().click(); await until(dialog);
+    dialog()!.parentElement!.click(); await settle();
+    assert(!dialog(), "A click outside an empty card did not close it");
+    newCard().click(); await until(dialog);
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(promptBox(), "Rewrite the importer"); promptBox().dispatchEvent(new Event("input", { bubbles: true })); await settle();
+    dialog()!.parentElement!.click(); await settle();
+    assert(dialog(), "A click outside threw away a written card");
+    await key(promptBox(), "Escape");
+    assert(!dialog(), "Escape did not put the card away");
+    newCard().click(); await until(dialog);
+    assert(promptBox().value === "Rewrite the importer", "A card put away with Escape came back empty");
+    Array.from(dialog()!.querySelectorAll("button")).find((node) => node.textContent === "Cancel")!.click(); await settle();
+    newCard().click(); await until(dialog);
+    assert(promptBox().value === "", "Cancel kept the text");
+    await key(promptBox(), "Escape");
 
     window.testWorkspace = { ...workspace, api: { ...api, isDesktop: false, remoteMode: "read" } } as never;
     root.render(<BoardView key="viewer" />);

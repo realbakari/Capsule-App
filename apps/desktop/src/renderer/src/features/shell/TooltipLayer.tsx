@@ -5,7 +5,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
  * after a short delay or at once on keyboard focus, styled like the rest of
  * the interface instead of the system's slow plain-text tip. While it shows,
  * the element's `title` is held aside so the native tip does not appear too,
- * and it is put back as soon as the tooltip goes.
+ * and it is put back as soon as the tooltip goes. A screen reader reads the
+ * tooltip in its place, or only its key when the rest is the control's name.
  *
  * A trailing shortcut in parentheses, such as "Toggle terminal (⌘J)", is drawn
  * as a key.
@@ -24,6 +25,34 @@ function split(title: string): { text: string; shortcut?: string } {
   return match ? { text: title.slice(0, match.index), shortcut: match[1] } : { text: title };
 }
 
+const TIP_ID = "app-tooltip";
+const KEY_ID = "app-tooltip-key";
+
+const describedBy = (element: HTMLElement) => (element.getAttribute("aria-describedby") ?? "").split(/\s+/).filter((id) => id && id !== TIP_ID && id !== KEY_ID);
+
+/** Gives a screen reader what the title said while the title is away. */
+function speakTip(element: HTMLElement, title: string): void {
+  const { text, shortcut } = split(title);
+  const name = element.getAttribute("aria-label") ?? element.textContent?.trim();
+  const named = name || element.hasAttribute("aria-labelledby") || element.matches("input, textarea, select, img[alt]");
+  if (!named) {
+    element.dataset.tooltipNamed = "";
+    element.setAttribute("aria-label", text);
+  }
+  const id = named && name !== text ? TIP_ID : shortcut ? KEY_ID : undefined;
+  if (id) element.setAttribute("aria-describedby", [...describedBy(element), id].join(" "));
+}
+
+function quietTip(element: HTMLElement): void {
+  if (element.dataset.tooltipNamed !== undefined) {
+    delete element.dataset.tooltipNamed;
+    element.removeAttribute("aria-label");
+  }
+  const rest = describedBy(element);
+  if (rest.length) element.setAttribute("aria-describedby", rest.join(" "));
+  else element.removeAttribute("aria-describedby");
+}
+
 export function TooltipLayer() {
   const [tip, setTip] = useState<Tip>();
   const tipRef = useRef<HTMLDivElement>(null);
@@ -39,6 +68,7 @@ export function TooltipLayer() {
         // A title set while the tip was showing, such as Pin becoming Unpin, is the current one.
         if (!element.hasAttribute("title")) element.setAttribute("title", element.dataset.tooltipTitle);
         delete element.dataset.tooltipTitle;
+        quietTip(element);
       }
       owner.current = undefined;
     };
@@ -62,6 +92,7 @@ export function TooltipLayer() {
         owner.current = element;
         element.dataset.tooltipTitle = title;
         element.removeAttribute("title");
+        speakTip(element, title);
         const rect = element.getBoundingClientRect();
         /* A vertical rail asks for the side: below one of its buttons is the next button. */
         if (element.closest("[data-tooltip-side='start']")) {
@@ -132,6 +163,7 @@ export function TooltipLayer() {
   return (
     <div
       ref={tipRef}
+      id={TIP_ID}
       role="tooltip"
       className="app-tooltip"
       data-placement={tip.placement}
@@ -139,7 +171,7 @@ export function TooltipLayer() {
       style={{ left: tip.x, top: tip.y }}
     >
       <span>{tip.text}</span>
-      {tip.shortcut ? <kbd>{tip.shortcut}</kbd> : null}
+      {tip.shortcut ? <kbd id={KEY_ID}>{tip.shortcut}</kbd> : null}
     </div>
   );
 }

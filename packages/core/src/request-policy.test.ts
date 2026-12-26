@@ -57,6 +57,20 @@ it("answers a Gateway approval by an allow rule, with an audit line and no card"
     .toBe(`Allowed by edit(~/Projects/app/**) in ${path.join(f.configDir, "settings.json")}`);
 });
 
+it("places a decision when it was made, ahead of what the agent did next", async () => {
+  const f = await fixture({});
+  const session = await f.thread();
+  const { run } = await f.engine.sendMessage({ sessionId: session.id, content: "[approval] change the router", mode: "chat", agentId: "general" });
+  await vi.waitFor(() => expect(f.engine.listApprovals()).toHaveLength(1), { timeout: 8000 });
+  await f.engine.resolveApproval(f.engine.listApprovals()[0]!.id, "approved_once");
+  await settled(f.engine, run.id);
+  const events = f.engine.listRunEvents(run.id);
+  const decided = events.findIndex((event) => event.data?.decision === "approved_once");
+  const finished = events.findIndex((event) => event.data?.status === "completed");
+  expect(decided).toBeGreaterThan(-1);
+  expect(decided).toBeLessThan(finished);
+}, 15_000);
+
 it("denies by a deny rule over an allow rule", async () => {
   const f = await fixture({ user: { permissions: { allow: ["edit"], deny: ["edit(~/**/router.ts)"] } } });
   const resolved = vi.spyOn(MockAgentRuntime.prototype, "resolveApproval");

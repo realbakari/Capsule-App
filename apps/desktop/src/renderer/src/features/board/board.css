@@ -145,11 +145,18 @@
   transition: border-color var(--motion-instant) var(--ease-in-out), background var(--motion-instant) var(--ease-in-out);
 }
 .board-card:hover { border-color: var(--border-strong); }
-.board-card:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+.board-card:has(> .board-card-title:focus-visible) { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); }
 .board-card.needs-you { border-left: 2px solid var(--yellow); }
 .board-card.linking { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 
 .board-card-title {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
   display: flex;
   align-items: flex-start;
   gap: 0.4rem;

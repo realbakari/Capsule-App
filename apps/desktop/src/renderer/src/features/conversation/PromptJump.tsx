@@ -23,6 +23,16 @@ export function PromptJump({ messages, open, hasOlder, loadingOlder, onLoadOlder
   const list = useRef<HTMLUListElement>(null);
   const entries = useMemo(() => promptIndex(messages, query), [messages, query]);
   useEffect(() => { setActive(0); }, [query]);
+  /* Closing puts the keyboard back where it was, unless the person has clicked somewhere else. Runs before the filter takes focus. */
+  useEffect(() => {
+    if (!open) return;
+    const before = document.activeElement;
+    return () => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      const back = before instanceof HTMLElement && before !== document.body && before.isConnected ? before : document.querySelector<HTMLElement>("textarea.composer-field");
+      back?.focus({ preventScroll: true });
+    };
+  }, [open]);
   useEffect(() => {
     if (!open) { setQuery(""); return; }
     input.current?.focus();
@@ -42,7 +52,7 @@ export function PromptJump({ messages, open, hasOlder, loadingOlder, onLoadOlder
   return <div className="prompt-jump" ref={root}>
     <div className="prompt-jump-panel" role="dialog" aria-label="Jump to a prompt"
       onKeyDown={(event) => { if (event.key === "Escape" && !event.defaultPrevented && !event.nativeEvent.isComposing) { event.preventDefault(); onOpenChange(false); } }}>
-      <input ref={input} type="search" value={query} placeholder="Filter prompts" aria-label="Filter prompts"
+      <input ref={input} type="search" value={query} placeholder="Filter prompts" aria-label="Filter prompts" role="combobox" aria-expanded={entries.length > 0} aria-autocomplete="list"
         aria-controls="prompt-jump-list" aria-activedescendant={entries[active] ? `prompt-jump-${entries[active].messageId}` : undefined}
         onChange={(event) => setQuery(event.target.value)}
         onKeyDown={(event) => {
@@ -59,8 +69,8 @@ export function PromptJump({ messages, open, hasOlder, loadingOlder, onLoadOlder
         : <ul id="prompt-jump-list" ref={list} role="listbox" aria-label="Prompts">{entries.map((entry, index) =>
           <li key={entry.messageId} id={`prompt-jump-${entry.messageId}`} role="option" aria-selected={index === active} data-index={index}
             onPointerMove={() => setActive(index)} onClick={() => choose(entry.messageId)}>
-            <span className="prompt-jump-number">{entry.number}</span>
-            <span className="prompt-jump-text" title={entry.text}>{entry.text}</span>
+            {!hasOlder && <span className="prompt-jump-number">{entry.number}</span>}
+            <span className="prompt-jump-text" dir="auto" title={entry.text}>{entry.text}</span>
           </li>)}</ul>}
       {hasOlder && <button type="button" className="ghost prompt-jump-older" disabled={loadingOlder} onClick={onLoadOlder}>
         {loadingOlder ? "Loading…" : "Load earlier prompts"}

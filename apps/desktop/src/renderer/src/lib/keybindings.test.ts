@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createChordMatcher, KEY_COMMANDS, keymapConflicts, parseChordSequence, parseKeybindingsFile, takenByMenu, type ChordSequence } from "@capsule/shared";
-import { actionLabel, chordFromEvent, chordSymbols, effectiveKeymap, fixedShortcuts, registryRows, sequenceLabel, sequenceStartsWith, shortcutLabel } from "./keybindings.js";
+import { actionLabel, chordFromEvent, chordSymbols, effectiveKeymap, fixedShortcuts, keysText, registryRows, sequenceLabel, sequenceStartsWith, shortcutLabel } from "./keybindings.js";
 
 const seq = (text: string): ChordSequence => {
   const parsed = parseChordSequence(text);
@@ -109,4 +109,9 @@ describe("the default keys", () => {
     expect(shortcutLabel("new-conversation", effectiveKeymap([]), true)).toBe("⌘N");
     expect(shortcutLabel("settings", effectiveKeymap([]), false)).toBe("Ctrl+,");
   });
+});
+
+it("writes fixed keys the way each computer does", () => {
+  expect([keysText("cmd+enter", true), keysText("cmd+shift+enter", true), keysText("shift+tab", true)]).toEqual(["⌘Enter", "⇧⌘Enter", "⇧Tab"]);
+  expect([keysText("cmd+enter", false), keysText("cmd+shift+enter", false), keysText("shift+tab", false)]).toEqual(["Ctrl+Enter", "Ctrl+Shift+Enter", "Shift+Tab"]);
 });

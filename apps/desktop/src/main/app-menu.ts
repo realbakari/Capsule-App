@@ -1,5 +1,6 @@
 import type { MenuItemConstructorOptions } from "electron";
 import type { WindowCommand } from "./window-commands";
+import type { ZoomDirection } from "./window-state";
 
 export interface AppMenuInput {
   mac: boolean;
@@ -9,11 +10,14 @@ export interface AppMenuInput {
   command(command: WindowCommand): void;
   restart(safeMode: boolean): void;
   reload(): void;
+  /** Closes the terminal tab or panel in use, or the window when neither is. */
+  closeTab(): void;
+  zoom(direction: ZoomDirection): void;
   openUrl(url: string): void;
 }
 
 /** The application menu, as data. */
-export function appMenuTemplate({ mac, appName, safeMode, command, restart, reload, openUrl }: AppMenuInput): MenuItemConstructorOptions[] {
+export function appMenuTemplate({ mac, appName, safeMode, command, restart, reload, closeTab, zoom, openUrl }: AppMenuInput): MenuItemConstructorOptions[] {
   const separator = (): MenuItemConstructorOptions => ({ type: "separator" });
   const item = (label: string, name: string, accelerator?: string): MenuItemConstructorOptions =>
     ({ label, ...(accelerator ? { accelerator } : {}), click: () => command({ command: name }) });
@@ -43,7 +47,9 @@ export function appMenuTemplate({ mac, appName, safeMode, command, restart, relo
         item("Open Files…", "open-files", "CommandOrControl+Shift+O"),
         item("New Project from Folder…", "new-project", "CommandOrControl+Shift+N"),
         ...(mac ? [] : [separator(), settings, restartItem]),
-        { role: "close" },
+        separator(),
+        { label: "Close Tab", accelerator: "CommandOrControl+W", click: () => closeTab() },
+        { role: "close", label: "Close Window", accelerator: "CommandOrControl+Shift+W" },
       ],
     },
     { role: "editMenu" },
@@ -56,6 +62,12 @@ export function appMenuTemplate({ mac, appName, safeMode, command, restart, relo
         separator(),
         { label: "Reload", accelerator: "CommandOrControl+R", click: () => reload() },
         { role: "toggleDevTools" },
+        separator(),
+        { label: "Actual Size", accelerator: "CommandOrControl+0", click: () => zoom("reset") },
+        { label: "Zoom In", accelerator: "CommandOrControl+Plus", click: () => zoom("in") },
+        // The same key without Shift, which is how most people press it.
+        { label: "Zoom In", accelerator: "CommandOrControl+=", visible: false, acceleratorWorksWhenHidden: true, click: () => zoom("in") },
+        { label: "Zoom Out", accelerator: "CommandOrControl+-", click: () => zoom("out") },
         separator(),
         { role: "togglefullscreen" },
       ],

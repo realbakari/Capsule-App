@@ -38,6 +38,47 @@ const respond = () => {
   notify("thread/tokenUsage/updated", { tokenUsage: { total: { totalTokens: 100 }, last: { inputTokens: 8, outputTokens: 12, totalTokens: 20, cachedInputTokens: 3 }, modelContextWindow: 1000 } });
   finish();
 };
+const spawnChild = (parent = threadId, child = "child-thread", nickname = "Euler") => send({ method: "thread/started", params: { thread: { id: child, parentThreadId: parent, agentNickname: nickname, agentRole: "explorer" } } });
+const elicitation = { method: "mcpServer/elicitation/request", serverName: "tracker", mode: "form" };
+const childSays = (method, params) => send({ method, params: { threadId: "child-thread", turnId: "child-turn", ...params } });
+let startedWith;
+const limits = (rateLimits) => send({ method: "account/rateLimits/updated", params: { rateLimits } });
+/** Turns that say one thing beside the reply. */
+const BESIDE = {
+  retry: () => notify("error", { error: { message: "Reconnecting... 2/5", codexErrorInfo: null }, willRetry: true }),
+  "retry-plain": () => notify("error", { error: { message: "stream disconnected" }, willRetry: true }),
+  rerouted: () => notify("model/rerouted", { fromModel: "model-one", toModel: "model-two", reason: "highRiskCyberActivity" }),
+  limits: () => {
+    limits({ limitId: "codex", primary: { usedPercent: 40.4, windowDurationMins: 300, resetsAt: 1893495600 }, secondary: { usedPercent: 12, windowDurationMins: 10080, resetsAt: 1893900000 }, planType: "plus" });
+    limits({ limitId: "codex", primary: { usedPercent: 41, windowDurationMins: 300, resetsAt: 1893495600 } });
+    limits({ limitId: "other-model", primary: { usedPercent: 99, windowDurationMins: 300, resetsAt: 1893495600 } });
+  },
+  helpers: () => {
+    spawnChild();
+    childSays("item/started", { item: { type: "commandExecution", id: "look", command: "rg TODO", status: "inProgress" } });
+    childSays("item/agentMessage/delta", { itemId: "said", delta: "Child prose" });
+  },
+  "helpers-fail": () => BESIDE.helpers(),
+  "helpers-stay": () => { spawnChild(); childSays("turn/started", { turn: { id: "child-turn", status: "inProgress" } }); },
+  "helpers-ask-late": () => BESIDE["helpers-stay"](),
+};
+/** Requests whose answer the turn repeats. */
+const ASKS = {
+  "mcp-tool": { ...elicitation, message: "Allow the tracker server to run tool \"create_issue\"?", requestedSchema: { type: "object", properties: {} },
+    _meta: { codex_approval_kind: "mcp_tool_call", persist: ["session", "always"], tool_name: "create_issue", tool_params: { title: "Broken link" } } },
+  "mcp-form": { ...elicitation, message: "Which board?", requestedSchema: { type: "object", required: ["board"], properties: {
+    board: { type: "string", title: "Board", enum: ["b1", "b2"], enumNames: ["Web", "Phone"] }, notify: { type: "boolean", title: "Tell the team" }, size: { type: "integer" } } } },
+  "mcp-url": { ...elicitation, mode: "url", message: "Sign in to continue", url: "https://example.com/connect", elicitationId: "e1" },
+  permissions: { method: "item/permissions/requestApproval", cwd: "/work", reason: "Write the cache", permissions: { fileSystem: { write: ["/tmp/cache"], read: null }, network: { enabled: true } } },
+  "permissions-empty": { method: "item/permissions/requestApproval", cwd: "/work", permissions: {} },
+  "permissions-unknown": { method: "item/permissions/requestApproval", cwd: "/work", permissions: { network: { enabled: true }, camera: true } },
+  unreadable: { method: "item/tool/requestUserInput", questions: [] },
+  "unknown-ask": { method: "item/tool/call", tool: "mystery" },
+  "child-approval": { method: "item/commandExecution/requestApproval", child: "child-thread", command: "ls", before: () => spawnChild() },
+  "grandchild-approval": { method: "item/commandExecution/requestApproval", child: "grandchild", command: "ls", before: () => { spawnChild(); spawnChild("child-thread", "grandchild", "Noether"); } },
+  "called-child-approval": { method: "item/fileChange/requestApproval", child: "child-thread", before: () => notify("item/completed", { item: { type: "collabAgentToolCall", id: "spawn", tool: "spawnAgent", status: "completed", senderThreadId: threadId, receiverThreadIds: ["child-thread"], prompt: "Look around", agentsStates: {} } }) },
+  "stranger-approval": { method: "item/commandExecution/requestApproval", child: "stranger", command: "ls" },
+};
 createInterface({ input: process.stdin }).on("line", (line) => {
   const message = JSON.parse(line);
   const { id, method, params = {} } = message;
@@ -57,6 +98,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     if (method === "thread/resume" && params.threadId !== "native-thread") { send({ id, error: { code: -32000, message: "Session not found" } }); return; }
     if (method === "thread/resume" && archived) { send({ id, error: { code: -32000, message: "session native-thread is archived; run codex unarchive" } }); return; }
     if (scenario === "wrong-id") threadId = "different-thread";
+    startedWith = params.config;
     model = params.model ?? (scenario === "configured" ? "model-two" : model);
     if (scenario === "strict-params" && "excludeTurns" in params) { send({ id, error: { code: -32600, message: "Invalid request: unknown field `excludeTurns`" } }); return; }
     notify("item/agentMessage/delta", { itemId: "history", delta: "Old history must not replay" });
@@ -64,6 +106,9 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     reply(id, { thread: { id: threadId, ephemeral: scenario === "ephemeral", status: { type: scenario === "active" ? "active" : "idle" } }, model, cwd: scenario === "wrong-folder" ? "/other" : params.cwd });
     // Loading a conversation with an active goal starts a turn nobody sent.
     if (scenario === "goal-active") setTimeout(() => { turnId = "unasked"; notify("turn/started", { turn: { id: turnId, status: "inProgress" } }); }, 10);
+  } else if (method === "config/read") {
+    if (scenario !== "own-servers") { send({ id, error: { code: -32601, message: "Method not found" } }); return; }
+    reply(id, { config: { mcp_servers: { tracker: { command: "tracker-mcp" }, docs: { command: "docs-mcp" } } } });
   } else if (method === "thread/unarchive") {
     if (!archived || params.threadId !== "native-thread") throw new Error("Unexpected unarchive");
     if (scenario === "archived-denied") { send({ id, error: { code: -32000, message: "Unarchive denied" } }); return; }
@@ -95,6 +140,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     notify("turn/started", { turn: { id: turnId, status: "inProgress" } });
     if (scenario === "exit") { process.exit(1); return; }
     if (scenario === "fail") { finish("failed", "Model unavailable for this account"); return; }
+    if (scenario.startsWith("steer")) { notify("item/agentMessage/delta", { itemId: "first", delta: "Without te" }); return; }
     if (["wait", "slow-interrupt", "missing-interrupt"].includes(scenario)) return;
     if (scenario === "image" && !params.input.some((block) => block.type === "image" && block.url === "data:image/png;base64,aW1hZ2U=")) throw new Error("Missing image");
     if (scenario === "question") {
@@ -104,6 +150,17 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         { id: "token", header: "Token", question: "Paste the API token", isSecret: true, options: null },
       ] } });
       return;
+    }
+    if (ASKS[scenario]) {
+      const { method: asked, child, before, ...rest } = ASKS[scenario];
+      before?.();
+      approvalId = 900 + counter;
+      send({ id: approvalId, method: asked, params: { threadId: child ?? threadId, turnId: child ? "child-turn" : turnId, itemId: "command", ...rest } });
+      return;
+    }
+    if (scenario === "compaction") {
+      notify("item/started", { item: { type: "contextCompaction", id: "compact" } });
+      notify("item/completed", { item: { type: "contextCompaction", id: "compact" } });
     }
     if (scenario === "file-change-approval") {
       notify("item/started", { item: { type: "fileChange", id: "command", status: "inProgress", changes: [{ path: "src/a.ts", kind: { type: "update", move_path: "src/b.ts" }, diff: "" }, { path: "src/old.ts", kind: { type: "delete" }, diff: "" }] } });
@@ -116,11 +173,15 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       send({ id: approvalId, method: "item/commandExecution/requestApproval", params: { threadId, turnId, itemId: "command", command: "pwd", networkApprovalContext: { host: "example.com" } } });
       return;
     }
-    if (scenario === "approval" || scenario === "file-approval" || scenario === "unsupported") {
+    if (scenario === "approval" || scenario === "file-approval") {
       approvalId = 900 + counter;
-      send({ id: approvalId, method: scenario === "unsupported" ? "item/tool/requestUserInput" : scenario === "file-approval" ? "item/fileChange/requestApproval" : "item/commandExecution/requestApproval", params: { threadId, turnId, itemId: "command", command: "pwd", reason: "Inspect the working folder", availableDecisions: ["accept", "decline", "cancel"] } });
+      send({ id: approvalId, method: scenario === "file-approval" ? "item/fileChange/requestApproval" : "item/commandExecution/requestApproval", params: { threadId, turnId, itemId: "command", command: "pwd", reason: "Inspect the working folder", availableDecisions: ["accept", "decline", "cancel"] } });
       return;
     }
+    if (scenario === "own-servers") { notify("item/agentMessage/delta", { itemId: "answer", delta: JSON.stringify(Object.keys(startedWith)) }); finish(); return; }
+    BESIDE[scenario]?.();
+    if (scenario === "helpers-ask-late") setTimeout(() => send({ id: 900, method: "item/commandExecution/requestApproval", params: { threadId: "child-thread", turnId: "child-turn", itemId: "late", command: "ls" } }), 60);
+    if (scenario === "helpers" || scenario === "helpers-fail") setTimeout(() => childSays("turn/completed", { turn: scenario === "helpers-fail" ? { id: "child-turn", status: "failed", error: { message: "The model is overloaded." } } : { id: "child-turn", status: "completed" } }), 60);
     if (scenario === "long-output" || scenario === "oversized-output") {
       const aggregatedOutput = "x".repeat((scenario === "long-output" ? 6 : 33) * 1024 * 1024);
       notify("item/completed", { item: { type: "commandExecution", id: "long", command: "cat log", status: "completed", exitCode: 0, aggregatedOutput } });
@@ -128,8 +189,21 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     respond();
     if (scenario === "early") acknowledge();
   } else if (method === "turn/steer") {
-    if (params.expectedTurnId !== turnId || scenario !== "wait") throw new Error("The message named another turn");
+    if (params.expectedTurnId !== turnId || !["wait", "steer-mid-answer", "steer-unread", "steer-read"].includes(scenario)) throw new Error("The message named another turn");
+    if (scenario.startsWith("steer")) {
+      reply(id, { turnId });
+      if (scenario === "steer-unread") return;
+      notify("item/completed", { item: { id: "sent", type: "userMessage", clientId: params.clientUserMessageId, content: params.input } });
+      if (scenario === "steer-read") return;
+      // Read while an answer was streaming: that answer never completes, and the next one has another id.
+      notify("item/agentMessage/delta", { itemId: "second", delta: "With tests." });
+      notify("item/completed", { item: { id: "second", type: "agentMessage", text: "With tests." } });
+      finish(); return;
+    }
     reply(id, { turnId }); notify("item/agentMessage/delta", { itemId: "answer", delta: `Read: ${params.input[0].text}` }); finish("completed");
+  } else if (method === "turn/interrupt" && params.threadId === "child-thread") {
+    if (params.turnId !== "child-turn") throw new Error("Stopped a turn the subagent is not in");
+    reply(id, {}); childSays("turn/completed", { turn: { id: "child-turn", status: "interrupted" } });
   } else if (method === "turn/interrupt") {
     reply(id, {});
     if (scenario === "goal-active") goal.interrupted = params.turnId;
@@ -137,6 +211,11 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     if (scenario === "missing-interrupt") return;
     if (scenario === "slow-interrupt") setTimeout(() => finish("interrupted"), 150);
     else finish("interrupted");
+  }
+  else if (id === approvalId && ASKS[scenario]) {
+    // What the client answered is what this turn says.
+    notify("item/agentMessage/delta", { itemId: "answer", delta: JSON.stringify(message.result ?? message.error) });
+    finish("completed");
   }
   else if (id === approvalId && scenario === "question") {
     const answers = message.result?.answers ?? {};

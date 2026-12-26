@@ -20,6 +20,7 @@ import {
   type PairingGrant,
   type RemoteSession,
   type RemoteTransport,
+  tokenMatches,
 } from "./pairing.js";
 
 /*
@@ -47,6 +48,10 @@ export interface RemoteServerOptions {
   phonePort?: number;
   /** This computer's network addresses, read afresh each time; injected by tests. */
   addresses?: () => string[];
+  /** This computer's name; injected by tests. */
+  localName?: string;
+  /** How often a silent device is checked for. Tests shorten it. */
+  heartbeatMs?: number;
   /** Shown on the phone as the computer's name. */
   hostName?: string;
   /** This Capsule's version, told to paired devices so they can say "update". */
@@ -93,6 +98,8 @@ export interface RemoteServerHandle {
    * its grant can only be redeemed on the TLS listener.
    */
   pair: (scopes: IpcScope[], transport?: RemoteTransport) => string;
+  /** When a link or code made here stops working, or nothing once it was used or has run out. */
+  pairingOpenUntil: (url: string) => number | undefined;
   sessions: () => RemoteSession[];
   revoke: (id: string) => void;
   /** Every live connection, paired or by share link, and the thread it is reading. */
@@ -113,17 +120,34 @@ const MIME: Record<string, string> = {
   ".ico": "image/x-icon",
 };
 
-/** Every address another device could reach this computer at right now. */
-export function lanAddresses(): string[] {
+const WRONG_ADDRESS_PAGE = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Capsule</title>
+<style>body{font:16px/1.6 system-ui;color-scheme:light dark;max-width:32rem;margin:20vh auto;padding:0 1.5rem}</style>
+<h1>Open Capsule with its own address</h1><p>Use the address shown in Capsule on that computer, under Settings, Remote access. It answers to no other name.</p>`;
+
+/** The name other devices on this network know a computer by, or nothing when it has no plain one. */
+export function localNetworkName(host: string): string | undefined {
+  const label = host.toLowerCase().replace(/\.local\.?$/u, "");
+  return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u.test(label) && label !== "localhost" ? `${label}.local` : undefined;
+}
+
+/** Tunnels, bridges and virtual machines: another device on this network seldom reaches these. */
+const VIRTUAL_INTERFACE = /^(?:utun|tun|tap|bridge|br-|docker|veth|vmnet|vnic|vboxnet|virbr|zt|vEthernet)/u;
+
+/** Every address another device could reach this computer at right now, the likeliest first. */
+export function lanAddresses(interfaces: ReturnType<typeof networkInterfaces> = networkInterfaces()): string[] {
   const addresses: string[] = [];
-  for (const entries of Object.values(networkInterfaces())) {
+  const unlikely: string[] = [];
+  for (const [name, entries] of Object.entries(interfaces)) {
     for (const entry of entries ?? []) {
       // Node types this as a string; older runtimes reported the number 4.
       const family = entry.family as string | number;
-      if (!entry.internal && (family === "IPv4" || family === 4)) addresses.push(entry.address);
+      if (entry.internal || (family !== "IPv4" && family !== 4)) continue;
+      // Self-assigned when a network gave none: nothing else can reach it.
+      if (entry.address.startsWith("169.254.")) continue;
+      (VIRTUAL_INTERFACE.test(name) ? unlikely : addresses).push(entry.address);
     }
   }
-  return addresses;
+  return [...addresses, ...unlikely];
 }
 
 /** Resolves a request path inside the served directory, or nothing. */
@@ -166,10 +190,12 @@ export async function startRemoteServer(
   };
   let port = 0;
   const browserOrigin = (): string => `http://${ownAddresses()[0]}:${port}`;
-  const browserHosts = (): string[] => ownAddresses().map((address) => `${address}:${port}`);
+  // Its own name on the local network. Any other name could be someone's page pointed at this computer.
+  const localName = options.reach === "network" ? localNetworkName(options.localName ?? hostname()) : undefined;
+  const browserHosts = (): string[] => [...ownAddresses(), ...(localName ? [localName] : [])].map((address) => `${address}:${port}`);
   /** The origin of the page this request came from, if it is one this server serves. */
   const localOriginOf = (request: IncomingMessage): string => {
-    const own = request.headers.host ?? "";
+    const own = (request.headers.host ?? "").toLowerCase();
     return browserHosts().includes(own) ? `http://${own}` : "";
   };
   let sessions: RemoteSession[] = options.tls && options.phoneSessions
@@ -229,6 +255,11 @@ export async function startRemoteServer(
     response.setHeader("x-content-type-options", "nosniff");
     response.setHeader("x-frame-options", "DENY");
     if (!admitted(request, transport)) {
+      // Someone typed this computer's name, or an address it no longer has. The page never repeats what they asked for.
+      if (transport === "browser" && request.method === "GET" && request.headers.origin === undefined && request.headers.accept?.includes("text/html")) {
+        response.writeHead(403, { "content-type": "text/html; charset=utf-8" }).end(WRONG_ADDRESS_PAGE);
+        return;
+      }
       sendJson(response, 403, { error: "untrusted-origin" });
       return;
     }
@@ -449,9 +480,24 @@ export async function startRemoteServer(
     });
     socket.on("error", disconnect);
     sockets.add(socket);
+    answered.add(socket);
+    socket.on("pong", () => answered.add(socket));
   });
   };
   const socketServers: WebSocketServer[] = [];
+  /*
+   * A device that slept or left the network says nothing on its way out. Left
+   * alone it stays listed as viewing, and is sent events, for hours.
+   */
+  const answered = new WeakSet<WebSocket>();
+  const heartbeat = setInterval(() => {
+    for (const socket of sockets) {
+      if (socket.readyState !== socket.OPEN) continue;
+      if (!answered.delete(socket)) { socket.terminate(); continue; }
+      socket.ping();
+    }
+  }, options.heartbeatMs ?? 30_000);
+  heartbeat.unref();
   attachSockets(server, "browser");
   if (phoneServer) attachSockets(phoneServer, "phone");
 
@@ -511,6 +557,11 @@ export async function startRemoteServer(
       // server, so it stays out of logs and out of any proxy in between.
       return `${external ?? browserOrigin()}/#pair=${token}`;
     },
+    pairingOpenUntil: (url) => {
+      const token = /[#?&](?:pair|token)=([^&]+)/u.exec(url)?.[1];
+      const grant = token ? pruneExpired(grants).find((candidate) => !candidate.consumedAt && tokenMatches(token, candidate.tokenHash)) : undefined;
+      return grant?.expiresAt;
+    },
     sessions: () => {
       sessions = pruneExpired(sessions);
       return sessions.map((session) => ({ ...session }));
@@ -530,6 +581,7 @@ export async function startRemoteServer(
       }
     },
     stop: async () => {
+      clearInterval(heartbeat);
       withdrawAdvert?.();
       for (const socket of sockets) socket.close(1001, "server stopping");
       for (const wss of socketServers) wss.close();
@@ -543,7 +595,7 @@ export async function startRemoteServer(
  * The remote protocol revision. Bump it when a paired client needs to know
  * the computer behaves differently (a new required field, a changed reply).
  */
-export const REMOTE_PROTOCOL = 2;
+export const REMOTE_PROTOCOL = 3;
 
 /** The longest delay setTimeout accepts (2^31 − 1 ms). */
 const MAX_TIMER_MS = 2_147_483_647;

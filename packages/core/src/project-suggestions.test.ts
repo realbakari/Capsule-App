@@ -16,6 +16,7 @@ describe("suggestProjects", () => {
     home: "/home/dev",
     rootOf: (cwd: string) => (cwd.startsWith("/work/app") ? "/work/app" : cwd),
     exists: (folder: string) => folder !== "/work/deleted",
+    isRepository: (folder: string) => folder === "/home/dev/.dotfiles",
   };
 
   it("groups sessions by repository, keeps the busy ones, and lists the busiest first", () => {
@@ -36,6 +37,12 @@ describe("suggestProjects", () => {
       ...busy("/work/already"), ...busy("/work/already/sub"), ...busy("/home/dev"), ...busy("/tmp/scratch"),
       ...busy("/profile/worktrees/t1"), ...busy("/work/deleted"), ...busy("/"),
     ], rules)).toEqual([]);
+  });
+
+  it("leaves out a tool's hidden scratch folder, but not a hidden folder that is a repository", () => {
+    const busy = (cwd: string) => [sighting(cwd, 1), sighting(cwd, 2), sighting(cwd, 3)];
+    expect(suggestProjects([...busy("/home/dev/audit/run-4/.work"), ...busy("/home/dev/.tool/jobs/12"), ...busy("/home/dev/.dotfiles"), ...busy("/home/dev/app")], rules).map((item) => item.path).sort())
+      .toEqual(["/home/dev/.dotfiles", "/home/dev/app"]);
   });
 
   it("allows folders under home and next to a known project", () => {

@@ -11,6 +11,15 @@ import {
 } from "./action-menu.js";
 
 describe("buildSessionActionMenuItems", () => {
+  it("offers an archived conversation Restore, what reads it, and Delete", () => {
+    const state = { pinned: true, archived: true, hasFolder: true, branch: "fix/a", desktop: true, handoff: true, move: { up: true, down: true },
+      share: { exportOffered: true, shareOffered: true }, thread: { tags: true, pause: "pause" as const }, triage: { unread: true, canMarkUnread: true, shelf: "active" as const } };
+    const items = buildSessionActionMenuItems(state);
+    expect(items.map((item) => item.id)).toEqual(["restore", "export-markdown", "copy-markdown", "copy-link", "copy-branch", "open-folder", "copy-path", "delete"]);
+    expect(items[0]!.separatorBefore).toBeFalsy();
+    expect(buildSessionActionMenuItems({ ...state, readOnly: true }).map((item) => item.id)).toEqual(["copy-markdown", "copy-branch", "copy-path"]);
+  });
+
   it("pins, archives, and marks delete as destructive", () => {
     const items = buildSessionActionMenuItems({ pinned: false });
     expect(items.map((item) => item.id)).toEqual([
@@ -39,6 +48,8 @@ describe("buildSessionActionMenuItems", () => {
     const ids = (share?: { exportOffered: boolean; shareOffered: boolean }) => buildSessionActionMenuItems({ pinned: false, ...(share ? { share } : {}) }).map((item) => item.id);
     expect(ids()).toContain("copy-markdown");
     expect(ids()).not.toContain("export-markdown");
+    expect(ids()).not.toContain("copy-link");
+    expect(buildSessionActionMenuItems({ pinned: false, desktop: true }).map((item) => item.id)).toContain("copy-link");
     expect(ids({ exportOffered: true, shareOffered: true })).toEqual(expect.arrayContaining(["export-markdown", "copy-markdown", "share-link"]));
     expect(ids({ exportOffered: false, shareOffered: false })).toEqual(expect.arrayContaining(["copy-markdown"]));
     expect(ids({ exportOffered: false, shareOffered: false })).not.toContain("share-link");
@@ -56,6 +67,14 @@ describe("buildSessionActionMenuItems", () => {
 
   it("swaps pin for unpin", () => {
     expect(buildSessionActionMenuItems({ pinned: true }).map((item) => item.id)).toContain("unpin");
+  });
+
+  it("offers a pinned conversation its moves, each off at its end of the list", () => {
+    const items = buildSessionActionMenuItems({ pinned: true, move: { up: false, down: true } });
+    expect(items.filter((item) => item.id.startsWith("move-")).map((item) => [item.id, item.enabled])).toEqual([["move-up", false], ["move-down", true]]);
+    expect(buildSessionActionMenuItems({ pinned: true }).some((item) => item.id.startsWith("move-"))).toBe(false);
+    const project = buildProjectActionMenuItems({ hasFolder: true, canDelete: true, canRename: true, move: { up: true, down: false } });
+    expect(project.filter((item) => item.id.startsWith("move-")).map((item) => [item.id, item.enabled])).toEqual([["move-up", true], ["move-down", false]]);
   });
 
   it("leaves a read-only device only the items that copy", () => {

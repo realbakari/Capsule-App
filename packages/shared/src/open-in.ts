@@ -40,21 +40,22 @@ export interface OpenInTarget {
   path?: string;
 }
 
-/** The picker's order: the favourite first, the rest as the system listed them. */
+/** The picker's order: the favorite first, the rest as the system listed them. */
 export function orderOpenInApps(catalog: Pick<OpenInCatalog, "apps" | "favorite">): OpenInApp[] {
   const favorite = catalog.apps.find((app) => app.id === catalog.favorite);
   return favorite ? [favorite, ...catalog.apps.filter((app) => app !== favorite)] : catalog.apps;
 }
 
-/** The favourite, if the user has one and it can still open this target. */
+/** The favorite, if the user has one and it can still open this target. */
 export function favoriteOpenInApp(catalog: Pick<OpenInCatalog, "apps" | "favorite"> | undefined): OpenInApp | undefined {
   return catalog?.apps.find((app) => app.id === catalog.favorite);
 }
 
 /**
  * One entry per app. The system lists every copy it has ever seen, build
- * folders and archives included; the installed one stands for them all. A copy
- * named in `keep` (the favourite, say) stays as well.
+ * folders and archives included; the installed one stands for them all. An app
+ * that was only ever built, never installed, is left out. A copy
+ * named in `keep` (the favorite, say) stays as well.
  */
 export function onePerApp<T extends { id: string; bundle?: string }>(apps: ReadonlyArray<T>, keep: ReadonlyArray<string | undefined> = []): T[] {
   const installed = (app: T) => /^(\/System)?(\/Users\/[^/]+)?\/(Applications|Library\/CoreServices)\//.test(app.id);
@@ -63,7 +64,9 @@ export function onePerApp<T extends { id: string; bundle?: string }>(apps: Reado
     const best = app.bundle ? chosen.get(app.bundle) : undefined;
     if (app.bundle && (!best || (installed(app) && !installed(best)))) chosen.set(app.bundle, app);
   }
-  return apps.filter((app) => !app.bundle || chosen.get(app.bundle) === app || keep.includes(app.id));
+  // Where Xcode leaves what it builds, and anything inside a hidden folder.
+  const leftover = (app: T) => /\/(?:DerivedData|Build\/Products|\.[^/]+)\//u.test(app.id);
+  return apps.filter((app) => keep.includes(app.id) || (!leftover(app) && (!app.bundle || chosen.get(app.bundle) === app)));
 }
 
 /**

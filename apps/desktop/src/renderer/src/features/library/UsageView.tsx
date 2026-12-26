@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { AgentGlyph } from "../shell/AgentGlyph";
+import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
 import { ProviderQuota } from "./ProviderQuota";
 import {
@@ -179,7 +180,7 @@ export function UsageView() {
           setFailure(undefined);
         }
       } catch (caught) {
-        if (!cancelled) setFailure({ days, text: caught instanceof Error ? caught.message : String(caught) });
+        if (!cancelled) setFailure({ days, text: formatUserError(caught) });
       } finally {
         if (!cancelled) setLoading(false);
       }

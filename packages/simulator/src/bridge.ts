@@ -6,7 +6,7 @@ import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import { stopChild } from "@capsule/process";
-import { run } from "./simctl.js";
+import { developerTools, run } from "./simctl.js";
 
 /**
  * The desktop side of Capsule's touch bridge: an XCUITest bundle under
@@ -120,9 +120,12 @@ export class SimulatorBridge {
       if (process.platform !== "darwin") return { available: false, detail: "Controlling a simulator needs macOS with Xcode." };
       if (!existsSync(path.join(this.options.projectDir, `${SCHEME}.xcodeproj`))) return { available: false, detail: "This build of Capsule is missing its simulator control." };
       try {
+        await developerTools();
         await run("xcodebuild", ["-version"], 20_000);
         return { available: true };
       } catch {
+        // Xcode may be installed next, so this is looked at again.
+        this.support = undefined;
         return { available: false, detail: "Touch input needs the full Xcode app (not only the command-line tools) selected with xcode-select." };
       }
     })();

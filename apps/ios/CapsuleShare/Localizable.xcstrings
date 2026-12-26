@@ -4,6 +4,9 @@
     "Cancel" : {
 
     },
+    "Capsule can take text, links, photos and text files." : {
+
+    },
     "Capsule keeps this on your phone until you open the app, pick a project and start the conversation. Nothing is sent until then." : {
 
     },
@@ -26,6 +29,9 @@
 
     },
     "Save" : {
+
+    },
+    "That file is over 3 MB." : {
 
     },
     "There's nothing here Capsule can use." : {

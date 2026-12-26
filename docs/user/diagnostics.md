@@ -11,9 +11,12 @@ to see each timestamp. Collapse the repeats to get back to the next event.
 
 The first card shows the Capsule, Electron and macOS versions and whether the
 optional Gateway is connected. **Copy diagnostics** copies a report for a bug
-report: versions, connection state, timings, and Capsule's last 200 log lines.
+report: versions, connection state, timings, Capsule's last 200 log lines, and
+the end of the saved log from before this launch, which is what a crash leaves.
 The log can name folders on this computer, so read it before you share it.
-**Recent log** shows the same lines on the page. A paired device sees the
+**Recent log** shows Capsule's own lines on the page. **Storage** shows how much
+your conversations and attached files take, and offers **Free up** when deleted
+conversations left space worth giving back; it waits for running agents. A paired device sees the
 host's card and copies to its own clipboard.
 
 The same lines are kept in a file, `logs/capsule.log`, in Capsule's data folder
@@ -63,8 +66,10 @@ You can also use **View → Reload** to reopen the workspace in the same window.
 Check any pending decision before you answer it.
 
 If the workspace cannot load, the startup screen shows the error and **Retry**
-instead of an empty sidebar. Retry loads the saved workspace again without
-clearing its data. An unavailable agent or Gateway is separate from loading
+instead of an empty sidebar. Retry opens the saved workspace again without
+clearing its data, so there is no need to quit once you have put things right.
+**Copy details** copies the error with the end of Capsule's log for a report, and
+the update button beside it can fetch a newer version when that is what is needed. An unavailable agent or Gateway is separate from loading
 your local workspace.
 
 Capsule does not open a workspace file that is damaged, that a newer version of
@@ -72,7 +77,15 @@ Capsule saved, or that is missing while unsaved work for it is still there. It
 says which, and leaves the file exactly as it is. **Show file** opens its folder.
 For a newer file, update Capsule. Otherwise put back a copy from a backup, such
 as Time Machine, including the files beside it whose names start the same way.
-Then quit and reopen Capsule.
+Then choose **Retry**.
+
+When an update changes how your workspace is stored, Capsule first keeps a copy
+named `capsule.sqlite.before-update` beside it, if the disk has room. The next
+such update replaces it, and it is removed after two weeks. If your workspace is
+ever damaged, the message says when that copy is there.
+
+If the window stops responding, Capsule asks whether to wait or reload it. Agents
+keep working either way; reloading closes terminals in that window.
 
 When you quit, **Closing Capsule…** replaces the workspace while owned services
 stop. Closing is not a loading error and does not offer Retry. Open Capsule again

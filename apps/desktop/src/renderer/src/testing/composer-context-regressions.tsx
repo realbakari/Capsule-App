@@ -69,8 +69,15 @@ export async function runComposerContextRegressions(host: HTMLElement, base: Rec
     await until(() => document.querySelector(".composer-context-preview")?.textContent?.includes("Hello from the page"), "chip preview on focus");
     chip.blur();
     await until(() => !document.querySelector(".composer-context-preview"), "preview closes on blur");
-    document.querySelector<HTMLButtonElement>('[aria-label="Remove Example"]')!.click();
+    // A busy computer draws the next frame late, so what waits for it is held until a picker is open.
+    const nextFrame = window.requestAnimationFrame;
+    const late: FrameRequestCallback[] = [];
+    window.requestAnimationFrame = (callback) => late.push(callback);
+    try { document.querySelector<HTMLButtonElement>('[aria-label="Remove Example"]')!.click(); } finally { window.requestAnimationFrame = nextFrame; }
     await until(() => !document.querySelector('[aria-label="Preview web page: Example"]'), "chip removed");
+    assert(late.length > 0, "Removing a chip no longer waits for a frame, so this check proves nothing");
+    late[0]!(performance.now());
+    assert(document.activeElement === field(), "Removing the last chip did not go back to the message");
 
     field().focus();
     type("@di");
@@ -87,6 +94,8 @@ export async function runComposerContextRegressions(host: HTMLElement, base: Rec
     await until(() => document.querySelector('[data-picker="diff"]'), "diff picker opens");
     await new Promise((resolve) => setTimeout(resolve, 50));
     assert(document.querySelector('[data-picker="diff"]')!.contains(document.activeElement), "The prompt took focus back from the diff picker");
+    for (const callback of late) callback(performance.now());
+    assert(document.querySelector('[data-picker="diff"]')!.contains(document.activeElement), "A late frame from removing a chip took focus from the diff picker");
     document.querySelector<HTMLButtonElement>('[data-picker="diff"] [aria-label="Close context picker"]')!.click();
     await until(() => !document.querySelector('[data-picker="diff"]'), "diff picker closes");
 

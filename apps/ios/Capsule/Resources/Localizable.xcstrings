@@ -13,6 +13,12 @@
     "%@\n\nOpen it in a browser there." : {
 
     },
+    "%@ doesn't offer a choice right now. Some agents only do once a conversation has started." : {
+
+    },
+    "%@ is this project's default branch, so everyone who works from it gets these commits." : {
+
+    },
     "%@ Tap to try again, or remove it to send without it." : {
 
     },
@@ -171,6 +177,16 @@
         }
       }
     },
+    "%lld of %lld files" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld files"
+          }
+        }
+      }
+    },
     "%lld queued" : {
 
     },
@@ -248,13 +264,16 @@
     "1 conversation needs you" : {
 
     },
+    "A %@ is in progress. Finish it on your computer before you commit." : {
+
+    },
     "A link opened this. Pair only if you just created it on your own computer; the name is what the link says." : {
 
     },
     "A message can carry %lld files." : {
 
     },
-    "A phone code from your computer is encrypted and lets you send messages and answer approvals. A browser link over plain HTTP only lets you read." : {
+    "A phone code is encrypted, and lets you send messages, answer approvals, and commit and push. A browser link over plain HTTP only lets you read." : {
 
     },
     "A rule stopped it before it ran." : {
@@ -281,6 +300,9 @@
     "Add to message" : {
 
     },
+    "Add to this turn" : {
+
+    },
     "Added, line %@: %@" : {
       "localizations" : {
         "en" : {
@@ -294,10 +316,16 @@
     "Address" : {
 
     },
+    "Adds the file's path to the message." : {
+
+    },
     "Agent" : {
 
     },
     "Agent command. Adds it to the message box." : {
+
+    },
+    "Agent default" : {
 
     },
     "Agent is replying: %@" : {
@@ -328,6 +356,9 @@
 
     },
     "Another computer needs you" : {
+
+    },
+    "Another time" : {
 
     },
     "Answer this on your computer. This device can read but not answer." : {
@@ -391,13 +422,22 @@
     "Ask about this file" : {
 
     },
+    "Asking %@ for its models…" : {
+
+    },
     "Attach to next message" : {
 
     },
     "Attached" : {
 
     },
+    "Awake again" : {
+
+    },
     "Back" : {
+
+    },
+    "Back %@" : {
 
     },
     "Binary changes can't be shown as text." : {
@@ -433,6 +473,9 @@
     "Capsule can offer it again the next time you open the app." : {
 
     },
+    "Capsule can take pictures and text files here." : {
+
+    },
     "Capsule can't use the camera. Allow it in iOS Settings to scan the code, or paste the link below." : {
 
     },
@@ -461,6 +504,9 @@
 
     },
     "Checks" : {
+
+    },
+    "Choose all" : {
 
     },
     "Choose Pair a phone to show the code." : {
@@ -494,6 +540,24 @@
 
     },
     "Comments wait here until you add them to the message." : {
+
+    },
+    "Commit" : {
+
+    },
+    "Commit and push" : {
+
+    },
+    "Commit message" : {
+
+    },
+    "Committed, but not pushed. %@" : {
+
+    },
+    "Committing…" : {
+
+    },
+    "Commit…" : {
 
     },
     "Compacting context" : {
@@ -565,6 +629,9 @@
     "Copy conversation title" : {
 
     },
+    "Copy shortened text" : {
+
+    },
     "Couldn't confirm your answer" : {
 
     },
@@ -578,6 +645,9 @@
 
     },
     "Couldn't load earlier messages · Try again" : {
+
+    },
+    "Couldn't load models" : {
 
     },
     "Couldn't load skills. Try again." : {
@@ -709,6 +779,9 @@
     "Earlier turn" : {
 
     },
+    "Edit" : {
+
+    },
     "Edit address" : {
 
     },
@@ -716,6 +789,9 @@
 
     },
     "Editing" : {
+
+    },
+    "Editing queued message" : {
 
     },
     "Empty folder" : {
@@ -781,6 +857,9 @@
     "Files" : {
 
     },
+    "Files can't be sent over this pairing. Pair with a phone code to send them, or start without them." : {
+
+    },
     "Filter" : {
 
     },
@@ -844,6 +923,9 @@
     "Hides the work." : {
 
     },
+    "Hides them." : {
+
+    },
     "Idle" : {
 
     },
@@ -877,6 +959,12 @@
     "Interrupted after %@" : {
 
     },
+    "Interrupted when Capsule quit on your computer." : {
+
+    },
+    "It comes back at that time, or as soon as its agent starts a new turn." : {
+
+    },
     "It expired or was removed on your computer. Pair again to see live updates." : {
 
     },
@@ -901,10 +989,16 @@
     "Last problem" : {
 
     },
+    "Later today" : {
+
+    },
     "Latest turn" : {
 
     },
     "Latest turn's changes" : {
+
+    },
+    "Leave out all" : {
 
     },
     "Leave the sample workspace" : {
@@ -957,6 +1051,9 @@
     "Loads the image from the internet." : {
 
     },
+    "Loads the whole message from your computer." : {
+
+    },
     "Local Network is off" : {
 
     },
@@ -991,6 +1088,9 @@
 
     },
     "Messages sent from your computer appear here." : {
+
+    },
+    "Model" : {
 
     },
     "More" : {
@@ -1029,6 +1129,9 @@
     "Next file" : {
 
     },
+    "Next week" : {
+
+    },
     "No description available." : {
 
     },
@@ -1045,6 +1148,12 @@
 
     },
     "No messages yet" : {
+
+    },
+    "No model matches." : {
+
+    },
+    "No models to choose" : {
 
     },
     "No network connection." : {
@@ -1104,6 +1213,9 @@
     "Not responding to Stop" : {
 
     },
+    "Not sent to your computer yet." : {
+
+    },
     "Not verified" : {
 
     },
@@ -1129,6 +1241,9 @@
 
     },
     "Offline. Retrying." : {
+
+    },
+    "Older models" : {
 
     },
     "On" : {
@@ -1203,6 +1318,9 @@
     "Opens the conversation." : {
 
     },
+    "Opens the image from your computer." : {
+
+    },
     "Options for queued message %lld" : {
 
     },
@@ -1263,6 +1381,12 @@
     "Passed" : {
 
     },
+    "Paste image" : {
+
+    },
+    "Pasted text" : {
+
+    },
     "Paused" : {
 
     },
@@ -1272,7 +1396,7 @@
     "Photo library" : {
 
     },
-    "Photos can't be sent over this pairing. Pair with a phone code to send them, or start without them." : {
+    "Pick a time…" : {
 
     },
     "Pin" : {
@@ -1308,10 +1432,22 @@
     "Project default" : {
 
     },
+    "Publish branch" : {
+
+    },
     "Pull requests" : {
 
     },
     "Pull requests unavailable" : {
+
+    },
+    "Push" : {
+
+    },
+    "Push to %@?" : {
+
+    },
+    "Pushing…" : {
 
     },
     "Question" : {
@@ -1362,7 +1498,7 @@
     "Remove %@" : {
 
     },
-    "Remove photos" : {
+    "Remove files" : {
 
     },
     "Remove skill" : {
@@ -1429,6 +1565,12 @@
     "Retry now" : {
 
     },
+    "Return to active" : {
+
+    },
+    "Returned to active" : {
+
+    },
     "Running" : {
 
     },
@@ -1441,6 +1583,9 @@
     "Save" : {
 
     },
+    "Save queued message" : {
+
+    },
     "Saved copy" : {
 
     },
@@ -1451,6 +1596,9 @@
 
     },
     "Search" : {
+
+    },
+    "Search models" : {
 
     },
     "Search skills" : {
@@ -1480,7 +1628,16 @@
     "Send" : {
 
     },
+    "Send after this turn" : {
+
+    },
+    "Send again" : {
+
+    },
     "Send answer" : {
+
+    },
+    "Send into this turn" : {
 
     },
     "Send now" : {
@@ -1493,6 +1650,9 @@
 
     },
     "Sends after the current turn finishes." : {
+
+    },
+    "Sends after the current turn finishes. Touch and hold to send it into this turn." : {
 
     },
     "Sends the first queued message; the rest follow in order." : {
@@ -1513,10 +1673,22 @@
     "Settings" : {
 
     },
+    "Settle" : {
+
+    },
+    "Settled" : {
+
+    },
+    "Share" : {
+
+    },
+    "Share shortened text" : {
+
+    },
     "Shortened by your computer." : {
 
     },
-    "Shortened here. Open it on your computer for the full reply." : {
+    "Shortened here." : {
 
     },
     "Show %lld more" : {
@@ -1564,6 +1736,9 @@
     "Shows the queued messages." : {
 
     },
+    "Shows them." : {
+
+    },
     "Shows what it ran and returned." : {
 
     },
@@ -1585,6 +1760,18 @@
     "Skipped" : {
 
     },
+    "Snooze" : {
+
+    },
+    "Snooze until then" : {
+
+    },
+    "Snoozed" : {
+
+    },
+    "Snoozed until %@" : {
+
+    },
     "Someone" : {
 
     },
@@ -1592,6 +1779,9 @@
 
     },
     "Start a conversation in Capsule on your computer and it appears here." : {
+
+    },
+    "Start conversation" : {
 
     },
     "Start one here, or in Capsule on your computer." : {
@@ -1610,6 +1800,9 @@
 
     },
     "Stopped" : {
+
+    },
+    "Stops editing. The queued message stays as it was." : {
 
     },
     "Switches to %@ and opens the conversation." : {
@@ -1633,7 +1826,13 @@
     "That isn't a Capsule pairing code. On your computer, open Settings → Devices & access and create a new one." : {
 
     },
+    "That message has already gone to the agent. Your changes are in the message box." : {
+
+    },
     "The agent" : {
+
+    },
+    "the agent" : {
 
     },
     "The agent asks" : {
@@ -1642,13 +1841,28 @@
     "The agent continues with its own judgement." : {
 
     },
+    "The agent couldn't take that during this turn, so it's queued and goes when the turn ends." : {
+
+    },
     "The agent didn't stop when asked. Force stop closes the agent's session." : {
 
     },
     "The agent didn't stop when asked. Force stop ends the agent's process." : {
 
     },
+    "The agent finished without replying." : {
+
+    },
     "The agent has a question: %@" : {
+
+    },
+    "The agent is still working, so these files may change again." : {
+
+    },
+    "The agent reads it at its next step. Touch and hold to queue it instead." : {
+
+    },
+    "The agent stopped before finishing." : {
 
     },
     "The computer's security certificate doesn't match the pairing code. Nothing was sent. Create a new code on your computer." : {
@@ -1663,7 +1877,13 @@
     "The link opens a conversation on a computer that isn't paired with this device. Pair with it, then open the link again." : {
 
     },
+    "The message is no longer on your computer." : {
+
+    },
     "The message may have been removed or be outside the loaded history. You can still read this conversation." : {
+
+    },
+    "The model can change once this turn finishes." : {
 
     },
     "The pairing code doesn't include a valid computer address." : {
@@ -1679,9 +1899,6 @@
 
     },
     "The rest of this file's change is on your computer." : {
-
-    },
-    "The conversation is in your list, but the message didn't go. %@" : {
 
     },
     "The turn has ended." : {
@@ -1717,6 +1934,9 @@
     "This conversation loads when your computer is connected." : {
 
     },
+    "This device can send, stop, approve and commit." : {
+
+    },
     "This device fell behind; refreshing." : {
 
     },
@@ -1724,6 +1944,9 @@
 
     },
     "This device stops connecting and deletes its saved copy. To cut off access on the computer too, choose Revoke under Paired devices there." : {
+
+    },
+    "This evening" : {
 
     },
     "This file is binary or empty, or only its mode or name changed." : {
@@ -1787,6 +2010,9 @@
 
     },
     "Today" : {
+
+    },
+    "Tomorrow" : {
 
     },
     "Too big to show here" : {
@@ -1888,6 +2114,9 @@
     "Use this computer" : {
 
     },
+    "Used from your next message." : {
+
+    },
     "Version" : {
 
     },
@@ -1903,6 +2132,9 @@
     "Waiting for your computer" : {
 
     },
+    "Waiting for your computer." : {
+
+    },
     "Waiting for your computer. What you type is kept." : {
 
     },
@@ -1910,6 +2142,9 @@
 
     },
     "Waiting on %@" : {
+
+    },
+    "Wake now" : {
 
     },
     "Was working" : {
@@ -1921,10 +2156,16 @@
     "What answered at its address isn't the computer you paired, so nothing was sent. If you reset Capsule there, pair again." : {
 
     },
+    "What changed?" : {
+
+    },
     "What should change here?" : {
 
     },
     "What should the agent do?" : {
+
+    },
+    "Whatever %@ is set to" : {
 
     },
     "While you were away" : {

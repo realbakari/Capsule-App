@@ -113,3 +113,27 @@ it("starts a pull request form from the branch's own commits", async () => {
   git(work, "commit", "--allow-empty", "-m", "Test limit");
   expect(await engine.pullRequestStart(project.id)).toMatchObject({ commits: 2, title: "Rate limit", body: "- Add limit\n- Test limit" });
 });
+
+it("opens a worktree's pull request into the branch it was started from, or the one chosen", async () => {
+  const { engine, project, work, bare, git } = await setup();
+  git(work, "checkout", "-b", "develop");
+  git(work, "commit", "--allow-empty", "-m", "Only on develop");
+  git(work, "push", "backup", "develop");
+  git(work, "checkout", "main");
+  engine.updateProject(project.id, { defaultWorktreeBaseRef: "backup/develop" });
+  const session = await engine.createSession({ projectId: project.id, title: "Limits", workspaceMode: "worktree" });
+  const folder = session.workingDirectory!;
+  git(folder, "commit", "--allow-empty", "-m", "Add limit");
+  expect(await engine.pullRequestStart(project.id, session.id)).toMatchObject({ base: "develop", commits: 1, title: "Add limit", bases: ["develop", "main"] });
+  expect(await engine.pullRequestStart(project.id, session.id, "main")).toMatchObject({ base: "main", commits: 2 });
+  await expect(engine.pullRequestStart(project.id, session.id, "gone")).rejects.toThrow("gone is not on backup");
+
+  remote.create.mockClear();
+  remote.create.mockResolvedValue({ ok: true, detail: "Opened pull request." });
+  await engine.gitCreatePullRequest(project.id, { title: "Limits", sessionId: session.id });
+  expect(remote.create).toHaveBeenLastCalledWith(folder, expect.objectContaining({ base: "develop", body: "Limits" }));
+  await engine.gitCreatePullRequest(project.id, { title: "Limits", sessionId: session.id, base: "main" });
+  expect(remote.create.mock.lastCall![1]).toEqual({ title: "Limits", body: "- Only on develop\n- Add limit", draft: expect.any(Boolean) });
+  expect(git(bare, "log", "-1", "--format=%s", git(folder, "branch", "--show-current"))).toBe("Add limit");
+  await expect(engine.gitCreatePullRequest(project.id, { title: "Limits", sessionId: session.id, base: "gone" })).rejects.toThrow("gone is not on backup");
+});

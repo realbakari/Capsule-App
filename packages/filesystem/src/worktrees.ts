@@ -2,17 +2,28 @@ import { inRepository } from "./git-process.js";
 import fs from "node:fs";
 import path from "node:path";
 import type { GitRefName, WorktreeBaseChoice, WorktreeBases } from "@capsule/shared";
-import { FOLDER_WRITE_TIMEOUT, git } from "./git-process.js";
+import { FOLDER_WRITE_TIMEOUT, WITHOUT_HOOKS, git, repositoryRoot } from "./git-process.js";
 import { captureCheckpoint, deleteCheckpointRef, hasCheckpoint, keepCheckpointSeparately, nestedRepositories, readWorktreeRevision, restoreCheckpoint } from "./checkpoints.js";
 import { remoteCommandFailure } from "./remote-errors.js";
+import { fillSubmodules, isPlainSubmodule, presentSubmodules } from "./submodules.js";
+import { collectLocalFiles, FULL_STATUS, localFiles, readRemovalState, type MoveToTrash } from "./worktree-removal.js";
 
 export interface WorktreeResult {
   ok: boolean;
   detail: string;
+  /** The top of the worktree. */
   path?: string;
+  /** Where the conversation works: the same subfolder of the worktree as the project is of its repository. */
+  folder?: string;
   branch?: string;
   /** The base the branch started from, as a person would name it. */
   baseRef?: string;
+  /** Something the person should know although it worked. */
+  note?: string;
+  /** Why a worktree that could have been removed was kept. */
+  reason?: string;
+  /** Ignored files taken out of a removed worktree, and where they are when not in the Trash. */
+  localFiles?: { count: number; folder?: string };
 }
 
 export interface WorktreeOptions {
@@ -113,6 +124,10 @@ export async function createWorktree(
     }
     const base = await resolveWorktreeBase(repository, options.baseRef);
     if (!base.ok) return { ok: false, detail: base.detail };
+    const subfolder = (await git(repository, ["rev-parse", "--show-prefix"])).stdout.replace(/\/?\r?\n$/, "");
+    if (subfolder && (await git(repository, ["cat-file", "-t", `${base.commit}:${subfolder}`])).stdout.trim() !== "tree") {
+      return { ok: false, detail: `${subfolder} is not in ${base.ref}, so a worktree would not contain this project. Commit the folder first, choose a base that has it, or work in the project folder.` };
+    }
     fs.mkdirSync(path.dirname(destination), { recursive: true });
     // A commit, not the ref: Git would otherwise make the remote default
     // branch this branch's upstream, and a push would aim at main.
@@ -122,7 +137,9 @@ export async function createWorktree(
     if (!added.ok && !existed) await git(repository, ["update-ref", "-d", `refs/heads/${branch}`, base.commit]);
     if (!added.ok) return { ok: false, detail: added.detail || "Could not create worktree." };
     if (options.upstream) await git(destination, ["branch", `--set-upstream-to=${options.upstream}`, branch]);
-    return { ok: true, detail: base.note ?? `Created ${branch} from ${base.ref}.`, path: destination, branch, baseRef: base.ref };
+    const unfilled = await fillSubmodules(root.stdout.trim(), destination);
+    const notes = [base.note, unfilled].filter(Boolean).join(" ");
+    return { ok: true, detail: notes || `Created ${branch} from ${base.ref}.`, ...(notes ? { note: notes } : {}), path: destination, folder: path.join(destination, subfolder), branch, baseRef: base.ref };
 
   });
 }
@@ -184,9 +201,6 @@ export async function listWorktreeBases(repository: string): Promise<WorktreeBas
   }, JSON.stringify(["listWorktreeBases"]));
 }
 
-/** Spelled out, because a user's config can hide new files and changes inside submodules from a plain status. */
-const FULL_STATUS = ["status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"];
-
 /**
  * `git worktree add`, read by what it left behind. A failing post-checkout hook
  * makes Git exit with an error after a complete checkout, which is a usable
@@ -205,52 +219,114 @@ async function addWorktree(repository: string, args: string[], destination: stri
   return { ok: false, detail };
 }
 
-/** Commits only this worktree's detached HEAD reaches; removing the folder would lose them. Undefined when Git cannot say. */
-async function commitsOnNoBranch(worktree: string): Promise<number | undefined> {
-  if ((await git(worktree, ["symbolic-ref", "--quiet", "HEAD"])).ok) return 0;
-  const counted = await git(worktree, ["rev-list", "--count", "HEAD", "--not", "--branches", "--remotes", "--tags"]);
-  return counted.ok ? Number(counted.stdout.trim()) : undefined;
+export interface RemoveWorktreeOptions {
+  /** Where files Git ignores go. Without it, a worktree holding any that a build does not make again is kept. */
+  trash?: MoveToTrash;
+  /** Called once nothing in the folder keeps it, to end what still runs there. What it returns is a reason to keep the folder after all. */
+  beforeRemove?: () => void | Promise<string | undefined>;
 }
 
 /** Remove only a clean Capsule-created worktree. Dirty work is deliberately retained. */
-export async function removeWorktree(repository: string, destination: string): Promise<WorktreeResult> {
+export async function removeWorktree(repository: string, destination: string, options: RemoveWorktreeOptions = {}): Promise<WorktreeResult> {
   return inRepository(repository, async () => {
 
     if (!fs.existsSync(destination)) return { ok: true, detail: "Worktree was already removed." };
-    const dirty = await git(destination, FULL_STATUS);
-    if (!dirty.ok || dirty.stdout) {
-      return {
-        ok: false,
-        detail: dirty.stdout
-          ? `Worktree has uncommitted changes and was kept at ${destination}.`
-          : dirty.stderr || `Could not inspect ${destination}.`,
-      };
+    const kept = (reason: string): WorktreeResult => ({ ok: false, detail: `The worktree was kept at ${destination}. ${reason}`, reason });
+    const read = async () => {
+      const state = await readRemovalState(repository, destination);
+      return { local: state.local, keeps: state.keeps ?? (state.local.length && !options.trash ? `It holds files Git ignores, such as ${state.local[0]}.` : undefined) };
+    };
+    let state = await read();
+    if (state.keeps) return kept(state.keeps);
+    if (options.beforeRemove) {
+      const running = await options.beforeRemove();
+      if (running) return kept(running);
+      // What was running there may have written something on its way out.
+      state = await read();
+      if (state.keeps) return kept(state.keeps);
     }
-    const loose = await commitsOnNoBranch(destination);
-    if (loose !== 0) {
-      return { ok: false, detail: loose ? `Worktree has ${loose} commit${loose === 1 ? "" : "s"} on no branch and was kept at ${destination}.` : `Could not inspect ${destination}.` };
-    }
-    const removed = await git(repository, ["-c", "status.showUntrackedFiles=all", "worktree", "remove", destination], process.env, FOLDER_WRITE_TIMEOUT);
-    if (!removed.ok) return { ok: false, detail: removed.stderr || "Could not remove worktree." };
-    return { ok: true, detail: `Removed worktree ${destination}.` };
+    return takeAway(repository, destination, state.local, options.trash, "Removed");
 
   });
+}
+
+/** Whether Git still counts the folder as one of the repository's worktrees. */
+async function isRegistered(repository: string, destination: string): Promise<boolean> {
+  const listed = await git(repository, ["worktree", "list", "--porcelain"]);
+  if (!listed.ok) return true;
+  const real = (folder: string) => { try { return fs.realpathSync(folder); } catch { return path.resolve(folder); } };
+  const own = real(destination);
+  return listed.stdout.split("\n").some((line) => line.startsWith("worktree ") && real(line.slice("worktree ".length)) === own);
+}
+
+/** What Git left of a folder it no longer counts as a worktree. It may hold something written since, so it is never deleted. */
+async function clearLeftovers(destination: string, trash: MoveToTrash | undefined): Promise<boolean> {
+  if (!fs.existsSync(destination)) return true;
+  return trash ? trash(destination).then(() => !fs.existsSync(destination), () => false) : false;
+}
+
+/**
+ * Removes the folder. Its local files leave first and come back if Git
+ * refuses. `savedAt` names a complete copy, which lets Git remove a folder
+ * with changes. Git drops its record of a worktree even when it could not empty
+ * the folder, such as when a program was still writing there; the rest then
+ * goes to the Trash, because nothing can be done with half a folder.
+ */
+async function takeAway(repository: string, destination: string, local: readonly string[], trash: MoveToTrash | undefined, verb: string, savedAt?: string): Promise<WorktreeResult> {
+  const force = Boolean(savedAt);
+  const submodules = (await presentSubmodules(destination)).length > 0;
+  let held: Awaited<ReturnType<typeof collectLocalFiles>>;
+  try { held = await collectLocalFiles(destination, local, force ? "Files from a set-aside conversation" : undefined); }
+  catch (error) { return { ok: false, detail: `The worktree was kept at ${destination}. Its local files could not be moved: ${error instanceof Error ? error.message : String(error)}` }; }
+  // Git never removes a worktree with submodules unless forced; the caller has already checked theirs.
+  if (submodules && !force) {
+    const dirty = await git(destination, FULL_STATUS);
+    if (!dirty.ok || dirty.stdout) { await held?.undo(); return { ok: false, detail: `The worktree changed while it was being removed, so it was kept at ${destination}.` }; }
+  }
+  const removed = await git(repository, ["-c", "status.showUntrackedFiles=all", "worktree", "remove", ...(submodules || force ? ["--force"] : []), destination], process.env, FOLDER_WRITE_TIMEOUT);
+  let done = `${verb} worktree ${destination}.`;
+  if (!removed.ok) {
+    const letGo = !(await isRegistered(repository, destination));
+    if (!letGo || !(await clearLeftovers(destination, trash))) {
+      await held?.undo();
+      const why = letGo ? `Git could not empty ${destination}, and only part of the worktree is left there.` : removed.stderr || "Could not remove worktree.";
+      return { ok: false, detail: savedAt ? `${why} A complete copy is saved at ${savedAt}.` : why };
+    }
+    done += " Git could not empty its folder, so what was left is in the Trash.";
+  }
+  if (!held) return { ok: true, detail: done };
+  const trashed = trash ? await trash(held.folder).then(() => true, () => false) : false;
+  return { ok: true, detail: `${done} Its local files are ${trashed ? "in the Trash" : `at ${held.folder}`}.`, localFiles: { count: local.length, ...(trashed ? {} : { folder: held.folder }) } };
 }
 
 /**
  * Take a worktree off disk without losing its work: the folder as it stands,
  * untracked files included, is saved at `ref` (a hidden ref in the shared
  * repository), then the folder is removed. The branch stays. `restoreWorktree`
- * reverses it. Ignored files are not saved. The snapshot descends from the
+ * reverses it. Ignored files are not saved: those a build does not make again
+ * go to the Trash. The snapshot descends from the
  * worktree's HEAD, so commits made on no branch stay reachable too.
  */
-export async function setAsideWorktree(repository: string, destination: string, ref: string): Promise<WorktreeResult> {
+export async function setAsideWorktree(repository: string, destination: string, ref: string, options: Pick<RemoveWorktreeOptions, "trash"> = {}): Promise<WorktreeResult> {
   return inRepository(repository, async () => {
     if (!fs.existsSync(destination)) return { ok: true, detail: "Worktree was already removed." };
+    // An earlier try saved everything and got only part of the folder off the disk.
+    if (await hasCheckpoint(repository, ref) && !(await isRegistered(repository, destination))) {
+      return await clearLeftovers(destination, options.trash)
+        ? { ok: true, detail: `Saved and removed worktree ${destination}.` }
+        : { ok: false, detail: `Only part of the worktree is left at ${destination}. A complete copy is saved at ${ref}. Move the folder to the Trash, then try again.` };
+    }
+    const local = await localFiles(destination);
+    if (!local) return { ok: false, detail: `Could not inspect ${destination}.` };
+    if (local.length && !options.trash) return { ok: false, detail: `The worktree holds files Git ignores, such as ${local[0]}, so it was kept at ${destination}.` };
     if (await hasCheckpoint(repository, ref)) await keepCheckpointSeparately(repository, ref);
     const saved = await captureCheckpoint(destination, ref);
     if (!saved.ok || !saved.revision) return { ok: false, detail: `Could not save the worktree before removing it: ${saved.detail}` };
-    const nested = await nestedRepositories(destination, saved.revision);
+    const root = await repositoryRoot(repository);
+    const separate = await nestedRepositories(destination, saved.revision);
+    const nested: string[] | undefined = separate && [];
+    // A submodule with nothing of its own is fetched again on the way back.
+    for (const name of separate ?? []) if (!(await isPlainSubmodule(root, destination, name))) nested!.push(name);
     if (!nested || nested.length) {
       await deleteCheckpointRef(repository, ref);
       return { ok: false, detail: nested ? `${nested[0]} is a separate Git repository whose work cannot be saved with this worktree, so it was kept at ${destination}.` : `Could not inspect ${destination}.` };
@@ -258,14 +334,12 @@ export async function setAsideWorktree(repository: string, destination: string, 
     if (saved.revision.head) {
       const linked = await git(destination, ["commit-tree", saved.revision.tree, "-p", saved.revision.head, "-m", `capsule checkpoint ${ref}`],
         { ...process.env, GIT_AUTHOR_NAME: "Capsule", GIT_AUTHOR_EMAIL: "capsule@localhost", GIT_COMMITTER_NAME: "Capsule", GIT_COMMITTER_EMAIL: "capsule@localhost" });
-      if (!linked.ok || !(await git(repository, ["update-ref", ref, linked.stdout.trim()])).ok) return { ok: false, detail: "Could not save the worktree before removing it." };
+      if (!linked.ok || !(await git(repository, [...WITHOUT_HOOKS, "update-ref", ref, linked.stdout.trim()])).ok) return { ok: false, detail: "Could not save the worktree before removing it." };
     }
     // Something may still have been writing while the snapshot was taken.
     const now = await readWorktreeRevision(destination);
     if (now.tree !== saved.revision.tree || now.head !== saved.revision.head) return { ok: false, detail: `The worktree changed while it was being saved, so it was kept at ${destination}. Try again.` };
-    const removed = await git(repository, ["worktree", "remove", "--force", destination], process.env, FOLDER_WRITE_TIMEOUT);
-    if (!removed.ok) return { ok: false, detail: removed.stderr || "Could not remove worktree." };
-    return { ok: true, detail: `Saved and removed worktree ${destination}.` };
+    return takeAway(repository, destination, local, options.trash, "Saved and removed", ref);
   });
 }
 
@@ -287,6 +361,7 @@ export async function restoreWorktree(repository: string, destination: string, b
       fs.mkdirSync(path.dirname(destination), { recursive: true });
       const added = await addWorktree(repository, [destination, branch], destination, branch);
       if (!added.ok) return { ok: false, detail: added.detail || "Could not recreate the worktree." };
+      await fillSubmodules(await repositoryRoot(repository), destination);
     }
     const base = await git(repository, ["rev-parse", "--verify", "--quiet", `${ref}^1`]);
     const onBranch = !base.ok || (await git(destination, ["merge-base", "--is-ancestor", base.stdout.trim(), "HEAD"])).ok;
@@ -322,5 +397,5 @@ async function onCurrentBranch(worktree: string, base: string, ref: string): Pro
   const commit = await git(worktree, ["commit-tree", merged.stdout.trim(), "-m", "capsule worktree restore"],
     { ...process.env, GIT_AUTHOR_NAME: "Capsule", GIT_AUTHOR_EMAIL: "capsule@localhost", GIT_COMMITTER_NAME: "Capsule", GIT_COMMITTER_EMAIL: "capsule@localhost" });
   const carried = `${ref}-carried`;
-  return commit.ok && (await git(worktree, ["update-ref", carried, commit.stdout.trim()])).ok ? carried : undefined;
+  return commit.ok && (await git(worktree, [...WITHOUT_HOOKS, "update-ref", carried, commit.stdout.trim()])).ok ? carried : undefined;
 }

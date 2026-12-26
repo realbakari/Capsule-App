@@ -1,14 +1,21 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as harness from "@capsule/harness";
 import { importContinuation, PRESET_HARNESSES } from "@capsule/shared";
 import { CapsuleEngine } from "./engine.js";
-import { claudeHistory, claudeProjectSlug, codexHistory } from "./history-parsers.js";
+import { claudeHistory, claudeProjectSlug, codexHistory, type HistorySource } from "./history-parsers.js";
 
 vi.setConfig({ testTimeout: 60_000 });
+
+function parse(source: HistorySource, lines: readonly string[], file: string) {
+  const reader = source.reader(file);
+  for (const line of lines) reader.line(line);
+  return reader.result();
+}
 
 const CLAUDE_ID = "0f3c2a1e-5b7d-4c9e-8a21-6d4f0b9e1c22";
 const CODEX_ID = "7a1d9e40-2c3b-4f56-9e8d-0b1c2d3e4f50";
@@ -54,7 +61,7 @@ async function setup(options: { mock: boolean }) {
 
 describe("history parsers", () => {
   it("reads Claude Code prompts and final replies, skipping meta, commands, tool results, sidechains and bad lines", () => {
-    const parsed = claudeHistory.parse(fixture("claude-session.jsonl", "/repo").split("\n"), `${CLAUDE_ID}.jsonl`)!;
+    const parsed = parse(claudeHistory, fixture("claude-session.jsonl", "/repo").split("\n"), `${CLAUDE_ID}.jsonl`)!;
     expect(parsed).toMatchObject({ nativeSessionId: CLAUDE_ID, cwd: "/repo", title: "Verbose flag", skipped: 1, lastActivity: "2026-11-02T10:00:30.000Z" });
     expect(parsed.turns).toEqual([
       { prompt: "Add a --verbose flag to the CLI", reply: "Added --verbose. It sets the log level to debug.", at: "2026-11-01T09:01:00.000Z" },
@@ -63,7 +70,7 @@ describe("history parsers", () => {
   });
 
   it("reads Codex rollouts from their event messages, not the injected environment context", () => {
-    const parsed = codexHistory.parse(fixture("codex-rollout.jsonl", "/repo").split("\n"), "rollout.jsonl")!;
+    const parsed = parse(codexHistory, fixture("codex-rollout.jsonl", "/repo").split("\n"), "rollout.jsonl")!;
     expect(parsed).toMatchObject({ nativeSessionId: CODEX_ID, cwd: "/repo", skipped: 1 });
     expect(parsed.turns.map(({ prompt, reply }) => ({ prompt, reply }))).toEqual([
       { prompt: "Rename the config loader", reply: "Renamed loadConfig to readConfig in three files." },
@@ -73,14 +80,14 @@ describe("history parsers", () => {
 
   it("falls back to response items for a rollout without event messages", () => {
     const lines = fixture("codex-rollout.jsonl", "/repo").split("\n").filter((line) => !line.includes("\"event_msg\""));
-    expect(codexHistory.parse(lines, "rollout.jsonl")?.turns).toEqual([
+    expect(parse(codexHistory, lines, "rollout.jsonl")?.turns).toEqual([
       expect.objectContaining({ prompt: "Rename the config loader", reply: "Renamed loadConfig to readConfig in three files." }),
     ]);
   });
 
   it("returns nothing for a file with no prompts or no folder", () => {
-    expect(claudeHistory.parse(["not json", "{}"], "x.jsonl")).toBeUndefined();
-    expect(codexHistory.parse(['{"type":"session_meta","payload":{"id":"a"}}'], "x.jsonl")).toBeUndefined();
+    expect(parse(claudeHistory, ["not json", "{}"], "x.jsonl")).toBeUndefined();
+    expect(parse(codexHistory, ['{"type":"session_meta","payload":{"id":"a"}}'], "x.jsonl")).toBeUndefined();
   });
 });
 
@@ -116,6 +123,30 @@ describe("importing a session", () => {
     expect((await engine.importSession({ projectId, agent: "claude", nativeSessionId: CLAUDE_ID })).id).toBe(thread.id);
     expect((await engine.listImportableSessions(projectId)).sessions.find((item) => item.agent === "claude")?.importedAs).toBe(thread.id);
     await expect(engine.importSession({ projectId, agent: "codex", nativeSessionId: "missing" })).rejects.toThrow("no longer in the agent's history");
+  });
+
+  it.skipIf(!zlib.zstdCompressSync)("lists compressed and archived Codex sessions, reads a line of any length past, and counts what it cannot read", async () => {
+    const { engine, projectId, project, home } = await setup({ mock: true });
+    const rollout = (id: string) => fixture("codex-rollout.jsonl", project).replaceAll(CODEX_ID, id);
+    const live = path.join(home, ".codex", "sessions", "2026", "11", "03");
+    const archived = path.join(home, ".codex", "archived_sessions");
+    mkdirSync(archived, { recursive: true });
+    writeFileSync(path.join(live, "rollout-2026-11-03T10-00-00-packed.jsonl.zst"), zlib.zstdCompressSync(Buffer.from(rollout("packed"))));
+    writeFileSync(path.join(archived, "rollout-2026-11-01T10-00-00-away.jsonl"), rollout("away"));
+    const [first, ...rest] = rollout("huge").split("\n");
+    writeFileSync(path.join(live, "rollout-2026-11-03T11-00-00-huge.jsonl"), [first, JSON.stringify({ type: "response_item", payload: { output: "x".repeat(9 * 1024 * 1024) } }), ...rest].join("\n"));
+    const claudeDir = path.join(home, ".claude", "projects", claudeProjectSlug(project));
+    writeFileSync(path.join(claudeDir, "locked.jsonl"), fixture("claude-session.jsonl", project));
+    chmodSync(path.join(claudeDir, "locked.jsonl"), 0o000);
+
+    const listing = await engine.listImportableSessions(projectId);
+    expect(listing.sources).toEqual([{ agent: "claude", found: true, ...(process.getuid?.() === 0 ? {} : { unreadable: 1 }) }, { agent: "codex", found: true }]);
+    const codex = Object.fromEntries(listing.sessions.filter((item) => item.agent === "codex").map((item) => [item.nativeSessionId, item]));
+    expect(Object.keys(codex).sort()).toEqual([CODEX_ID, "away", "huge", "packed"].sort());
+    expect(codex.away).toMatchObject({ archived: true, continuation: "replay", turnCount: 2 });
+    expect(codex.huge).toMatchObject({ turnCount: 2, firstPrompt: "Rename the config loader" });
+    const thread = await engine.importSession({ projectId, agent: "codex", nativeSessionId: "packed" });
+    expect(engine.listMessages(thread.id)).toHaveLength(4);
   });
 
   it("finds nothing for a project whose folder no agent ran in", async () => {

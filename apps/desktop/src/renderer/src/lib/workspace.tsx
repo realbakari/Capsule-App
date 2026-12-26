@@ -2,7 +2,7 @@ import { applyAppearance } from "./appearance";
 import { CYCLE_FAVORITE_MODEL_EVENT, useFavoriteModels, useTurnMode } from "./turn-mode";
 import { ACT_ON_PLAN_PROMPT, agentEnabled, type TurnMode } from "@capsule/shared";
 import { RequestScope } from "./request-scope";
-import { resolveWorkspaceSelection, selectionFor } from "./workspace-selection";
+import { blankConversation, resolveWorkspaceSelection, selectionAfterLeaving, selectionFor } from "./workspace-selection";
 import { requestsFor } from "./thread-waiting";
 import { discardWording } from "./discard";
 import { SingleFlight } from "./single-flight";
@@ -15,7 +15,8 @@ import { boundTranscript, retainRunReceipts } from "./transcript-window";
 import { boundRunEvents, compactRunEvent, runEventBytes, LIVE_EVENT_LIMIT, LIVE_EVENT_BYTES, summarizeRun } from "@capsule/shared";
 import { useScopedState } from "./scoped-state";
 import { SteeringDrafts } from "./steering-drafts";
-import { DraftRecovery } from "./draft-recovery";
+import { DraftRecovery, type DraftSaved } from "./draft-recovery";
+import { changeDraft, replaceTyped, returnText, withFiles, type DraftPlaces } from "./draft-delivery";
 import { fileMentionTarget, parentFolder } from "./file-context";
 import { activityFromEvents, type RunActivity } from "./activity";
 import { useCommandList, type CommandListState } from "./commands";
@@ -72,8 +73,14 @@ import {
   type SkillCatalogPage,
   type SubsystemStatus,
   type WorkspaceMode,
+  type SessionDeletion,
+  type WorktreeRemoval,
+  removalNeedsAsking,
+  worktreeRemovalSentences,
   type HunkApply,
   type StartPullRequestInput,
+  directAttachmentProblem,
+  harnessCapabilities,
 } from "@capsule/shared";
 
 import { jumpCommandIndex, parseKeymapAction, type ConfigDiagnostics, type ConfigSnapshot, type EffectiveBinding, type KeyChord, type SetConfigValueInput } from "@capsule/shared";
@@ -96,17 +103,21 @@ import { contextUsageFromEvents, type ContextUsage } from "./context-window";
 import { harnessPreflightReason } from "./harness-preflight";
 import { useToasts } from "./toasts";
 import { requestBrowserCommand } from "./browser-commands";
-import { requestTerminalCommand } from "./terminal-requests";
+import { requestTerminalCommand, stepTerminalTab } from "./terminal-requests";
 import { rememberLastAction } from "./project-actions";
 import { BROWSER_FIND_EVENT, FILES_FIND_EVENT } from "./browser-find";
+import { findInPane } from "./pane-find";
 import { requestLabel, withSlowNotice } from "./slow-requests";
-import { MAX_PROMPT_STASH_ENTRIES,
+import { MAX_ATTACHMENTS, MAX_PROMPT_STASH_ENTRIES,
   promptDraftKey,
+  queuedEditKey,
+  takeInterruptedEdits,
   readPromptStash,
   recoverFailedPrompt,
   stashPrompt,
   writePromptStash,
   type PromptStashEntry,
+  type DraftOwner,
   type PromptDraft,
 } from "./prompt-stash";
 
@@ -262,8 +273,14 @@ export interface WorkspaceValue {
   pickAttachments: () => Promise<void>;
   attachClipboardImage: () => Promise<boolean>;
   /** Attach a PNG the app made, such as a simulator screenshot, to the message being written. */
-  attachImage: (png: Uint8Array) => Promise<boolean>;
+  attachImage: (png: Uint8Array | Promise<Uint8Array>) => Promise<boolean>;
   attachPastedText: (text: string) => Promise<boolean>;
+  /** Text an action took from the composer and could not use. It goes back to that conversation, or to Stash. */
+  giveBackText: (value: PromptDraft) => void;
+  /** Puts a removed prompt back in its conversation's composer. True when what was being written went to Stash. */
+  takeBackPrompt: (value: PromptDraft) => boolean;
+  /** Replaces `typed` at `at` in the draft it was read from, if it is still there. Returns the new draft. */
+  replaceDraftText: (at: number, typed: string, text: string) => string | undefined;
   attachFiles: (paths: string[]) => Promise<boolean>;
   /** Save composer context (a conversation, a diff, a page, a selection) and attach it with its chip. */
   attachContext: (resolved: ResolvedContext) => Promise<boolean>;
@@ -302,8 +319,6 @@ export interface WorkspaceValue {
   /** Send the draft into the running turn as a steer, or queue it, whatever Settings says follow-ups do. */
   sendFollowUp: (how: "steer" | "queue") => Promise<boolean>;
   runAgentCommand: (name: string, input?: string) => Promise<boolean>;
-  agentCommandsOpen: boolean;
-  setAgentCommandsOpen: (open: boolean) => void;
   /** Capsule commands for the selected project, for the `/` menu, the palette and Settings. */
   commands: CommandListState;
   createProject: () => Promise<void>;
@@ -319,15 +334,18 @@ export interface WorkspaceValue {
   openFolder: () => Promise<void>;
   pickFilesToMention: () => Promise<void>;
   createProjectFromFolder: () => Promise<void>;
-  cloneRepository: (input: CloneRepositoryInput) => Promise<void>;
+  /** Opens the new project, unless `watched` says the person has gone on to something else. */
+  cloneRepository: (input: CloneRepositoryInput, watched?: () => boolean) => Promise<Project>;
   addProjectFolder: (projectId?: string) => Promise<void>;
   removeProjectFolder: (path: string, projectId?: string) => Promise<void>;
   makePrimaryFolder: (path: string, projectId?: string) => Promise<void>;
-  renameProject: (id: string, name: string) => Promise<void>;
+  renameProject: (id: string, name: string) => Promise<boolean>;
   deleteProject: (id: string) => void;
   /** Resolves false when the title was empty or could not be saved; either way the person is told. */
   renameSession: (id: string, title: string) => Promise<boolean>;
   deleteSession: (id: string) => void;
+  /** Drops the unsent text of deleted conversations. An archived one keeps its own. */
+  forgetDrafts: (of: DraftOwner) => void;
   archiveSession: (id: string) => Promise<void>;
   /** Whether it came back. A failure has already been said. */
   restoreSession: (id: string) => Promise<boolean>;
@@ -446,6 +464,7 @@ export interface WorkspaceValue {
   /** Commits the index as staged by default, or the named paths. */
   gitCommit: (message: string, scope?: GitCommitScope) => Promise<boolean>;
   gitStage: (relative: string) => Promise<void>;
+  gitUnstage: (relative: string) => Promise<void>;
   gitDiscard: (relative: string) => void;
   /** Keep, Reject or Unstage a hunk. Throws git's reason when it no longer applies. */
   gitApplyHunk: (apply: HunkApply) => Promise<void>;
@@ -453,6 +472,10 @@ export interface WorkspaceValue {
   /** Pushing to the default branch needs `toDefaultBranch`, given only after the user confirms it. */
   gitPush: (options?: { toDefaultBranch?: boolean; }) => Promise<boolean>;
   gitPull: (mode?: GitPullMode) => Promise<boolean>;
+  /** Stops the commit, push or pull running in this folder. False when it is too late. */
+  gitCancel: () => Promise<boolean>;
+  /** Continues or aborts what Git left part-way. */
+  gitOperation: (action: "continue" | "abort") => Promise<boolean>;
   /** A throttled background fetch; quiet whatever happens. */
   gitFetch: () => Promise<void>;
   /** Read the status and every open diff again. */
@@ -522,7 +545,8 @@ const panelShowing = (view: View, open: boolean) => view === "chat" && open;
 const RETRY_SETTLE_MS = 1_500;
 
 /** Files one message can carry. */
-const MAX_ATTACHMENTS = 8;
+/** At most one write-out this often while someone types. */
+const STORAGE_FLUSH_MS = 2_000;
 const tooManyAttachments = (over: number) => `A message can carry up to ${MAX_ATTACHMENTS} files. Remove ${over} to add these.`;
 
 /** Messages fetched per page; older pages load on demand. */
@@ -649,8 +673,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   const [attachments, setAttachmentValues] = useScopedState<MessageAttachment[]>(draftScope, []);
   const attachmentState = useRef({ scope: draftScope, value: attachments });
   attachmentState.current = { scope: draftScope, value: attachments };
-  const attachmentReservations = useRef(new WeakMap<object, number>()).current;
-  const [preparingAttachments, setPreparingAttachments] = useScopedState(draftScope, 0);
+  /* By conversation, so one left and opened again still waits for its files. */
+  const attachmentReservations = useRef(new Map<string, number>()).current;
+  const [reservations, setReservations] = useState<Record<string, number>>({});
+  const preparingAttachments = reservations[promptDraftKey(projectId, sessionId)] ?? 0;
+  const reserveAttachments = (key: string, change: number) => {
+    const count = Math.max(0, (attachmentReservations.get(key) ?? 0) + change);
+    if (count) attachmentReservations.set(key, count); else attachmentReservations.delete(key);
+    setReservations(Object.fromEntries(attachmentReservations));
+  };
   const draftRevision = useRef(0);
   const setDraft = useCallback((value: Parameters<typeof setDraftValue>[0]) => {
     draftRevision.current++;
@@ -674,7 +705,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   /* The conversation whose message the engine has been given and not yet reported as a turn. */
   const [delivering, setDelivering] = useState<string>();
   const turnStarting = delivering !== undefined && delivering === sessionId;
-  const [agentCommandsOpen, setAgentCommandsOpen] = useScopedState(scope, false);
   const submissions = useRef(new Set<string>());
   const [palette, setPalette] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
@@ -778,8 +808,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     };
     apply(false);
     const dispose = api.on("fullscreen", apply);
+    // The buttons keep their size when the window zooms, so their inset must not grow or shrink with it.
+    const disposeZoom = api.on("zoom", (zoom) => document.documentElement.style.setProperty("--window-zoom", String(zoom)));
     return () => {
       dispose();
+      disposeZoom();
     };
   }, [api]);
 
@@ -869,10 +902,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   const harnessLive = Boolean(
     session?.harnessId === selectedHarness?.id && session?.openclawSessionKey && ["spawning", "running", "waiting"].includes(session.harnessState ?? ""),
   );
+  const directRoute = mode === "code" && harnessCapabilities({ harness: selectedHarness, session, status: sessionId ? harnessStatuses[sessionId] : undefined }).route === "direct";
   const sendBlockReason = api.isDesktop === false && api.remoteMode === "share"
     ? "This device can only read."
     : api.isDesktop === false && api.remoteMode !== "control"
     ? "This device can only read. To send from here, pair it with conversation control on the computer running Capsule."
+    : session?.state === "archived"
+    ? "This conversation is archived. Restore it to continue."
     : session?.paused
     ? "This conversation is paused. Resume it to continue."
     : harnessPreflightReason({
@@ -1153,7 +1189,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         }).catch((error) => { if (requests.isCurrent(scope)) setNotice(formatUserError(error)); });
       }
     });
+    // Several agents reporting at once ask for the same lists; one read answers them all.
+    let refreshSoon: ReturnType<typeof setTimeout> | undefined;
+    const refreshOnce = () => { refreshSoon ??= setTimeout(() => { refreshSoon = undefined; void refresh(); }, 60); };
     const off = [
+      () => clearTimeout(refreshSoon),
       api.on("connection", () => {
         if (!api.isDesktop && api.remoteMode === "connecting") return;
         void refresh();
@@ -1208,7 +1248,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         }
         batch.push(frame);
       }),
-      api.on("approval", () => void refresh()),
+      api.on("approval", refreshOnce),
       api.on("state", (payload) => {
         const command = (payload as { command?: string; }).command;
         if (command === "harness-configuration") {
@@ -1272,7 +1312,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
           command === "projects-updated" ||
           command === "sessions-updated"
         ) {
-          void refresh();
+          refreshOnce();
         }
         if ((command === "git-updated" || command === "files-updated") && projectId) {
           void loadGit();
@@ -1299,7 +1339,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   /* A queued message open for editing when the person moves away: a changed one goes to Stash, since the queue still holds the old text. */
   const openEdit = useRef<{ edit?: { original: PromptDraft }; value: PromptDraft; keep: (value: PromptDraft) => boolean }>(undefined);
   useLayoutEffect(() => () => {
+    // The sidebar marks conversations with unsent text from what is saved.
+    draftRecovery.flush();
     const { edit, value, keep } = openEdit.current ?? {};
+    if (edit) draftRecovery.save(localStorage, queuedEditKey(currentDraftKey), { prompt: "", attachments: [] });
     if (!edit || !value || !keep || (value.prompt === edit.original.prompt && value.attachments.length === edit.original.attachments.length && value.skillId === edit.original.skillId)) return;
     if (keep(value)) showToast({ key: "queued-edit", tone: "info", title: "Your edit is in Stash", detail: "The queued message was not changed, because you left before saving." });
   }, [currentDraftKey, showToast]);
@@ -1322,6 +1365,53 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     setQueuedEdit(undefined);
   }, [currentDraftKey]);
 
+  /* The browser engine keeps what it was given for a few seconds before it reaches the disk, which a crash would lose. */
+  const storageTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const storageChanged = useCallback(() => {
+    if (api.isDesktop === false) return;
+    storageTimer.current ??= setTimeout(() => { storageTimer.current = undefined; void api.flushStorage?.().catch(() => { /* The engine writes it out in its own time. */ }); }, STORAGE_FLUSH_MS);
+  }, [api]);
+  useEffect(() => {
+    const flush = () => { if (document.visibilityState === "hidden") draftRecovery.flush(); };
+    const leave = () => draftRecovery.flush();
+    document.addEventListener("visibilitychange", flush);
+    window.addEventListener("pagehide", leave);
+    window.addEventListener("blur", leave);
+    const stopListening = api.on("state", (payload) => { if ((payload as { command?: string } | undefined)?.command === "app-shutting-down") leave(); });
+    return () => { leave(); stopListening(); document.removeEventListener("visibilitychange", flush); window.removeEventListener("pagehide", leave); window.removeEventListener("blur", leave); };
+  }, [api, draftRecovery]);
+  /* An edit of a queued message that was open when Capsule went away. The queue still has the old text. */
+  useEffect(() => {
+    try {
+      const edits = takeInterruptedEdits(localStorage);
+      if (!edits.length) return;
+      let entries = latestStashes.current;
+      for (const edit of edits) entries = recoverFailedPrompt(localStorage, entries, edit).entries;
+      latestStashes.current = entries;
+      setPromptStashes(entries);
+      showToast({ key: "queued-edit", tone: "info", title: "Your edit is in Stash", detail: "Capsule closed before it was saved to its queued message." });
+    } catch { /* Storage that cannot be read holds nothing to bring back. */ }
+  }, [showToast]);
+  /* Drafts, sent prompts and stashed ones come back without their pictures' previews. */
+  const previewed = useRef(new Set<string>());
+  useEffect(() => {
+    if (api.isDesktop === false) return;
+    for (const file of attachments) {
+      if (file.thumbnail || !file.mimeType?.startsWith("image/") || previewed.current.has(file.path)) continue;
+      previewed.current.add(file.path);
+      void api.validateAttachments([{ name: file.name, path: file.path }]).then((checked: MessageAttachment[]) => {
+        const thumbnail = checked[0]?.thumbnail;
+        const state = attachmentState.current;
+        if (!thumbnail || !state.value.some((item) => item.path === file.path && !item.thumbnail)) return;
+        // Not a change the person made, so it does not count as one.
+        const next = state.value.map((item) => item.path === file.path ? { ...item, thumbnail } : item);
+        attachmentState.current = { ...state, value: next };
+        latest.current.setAttachmentValues(next);
+      }, () => { /* Sending says what is wrong with the file. */ }).finally(() => previewed.current.delete(file.path));
+    }
+  }, [api, attachments]);
+
+  const editing = useRef(false);
   useEffect(() => {
     if (skipDraftSave.current) {
       skipDraftSave.current = false;
@@ -1331,10 +1421,17 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       // A conversation that has started keeps its settings itself; only one that has not needs them here.
       const settings = messages.length === 0 && (draftApproval || Object.keys(draftHarnessConfigs).length) ? { settings: { harness: draftHarnessConfigs, ...(draftApproval ? { approval: draftApproval } : {}) } } : {};
       // While a queued message is being edited, the draft it set aside is the one to keep.
-      const result = draftRecovery.save(localStorage, currentDraftKey, queuedEdit ? queuedEdit.saved : { prompt: draft, attachments, skillId, ...settings });
-      if (result !== "saved") setNotice(result === "temporary"
-        ? "This draft is kept temporarily until the app closes because local storage could not save it. Copy it before quitting."
-        : "Draft recovery storage is full. Copy this draft before switching conversations or quitting; these edits could not be saved.");
+      const saved = (result: DraftSaved) => {
+        if (result === "saved") storageChanged();
+        else setNotice(result === "temporary"
+          ? "This draft is kept temporarily until the app closes because local storage could not save it. Copy it before quitting."
+          : "Draft recovery storage is full. Copy this draft before switching conversations or quitting; these edits could not be saved.");
+      };
+      draftRecovery.queue(localStorage, currentDraftKey, queuedEdit ? queuedEdit.saved : { prompt: draft, attachments, skillId, ...settings }, saved);
+      // The edit itself is kept beside it, so quitting part-way through does not lose it.
+      if (queuedEdit) draftRecovery.queue(localStorage, queuedEditKey(currentDraftKey), unsavedQueuedEdit() ?? { prompt: "", attachments: [] }, saved);
+      else if (editing.current) draftRecovery.save(localStorage, queuedEditKey(currentDraftKey), { prompt: "", attachments: [] });
+      editing.current = Boolean(queuedEdit);
     } catch {
       // Draft persistence is a convenience; storage policy must not break chat.
     }
@@ -1470,7 +1567,39 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     });
   }
 
+  /* The blank conversation a plain "New conversation" goes back to, once the engine confirms nothing is in it. */
+  async function findBlankConversation(targetProject: string): Promise<Session | undefined> {
+    const snapshot = await api.configGetEffective(targetProject);
+    const defaults = projectSettingsFor(snapshot, targetProject) ?? snapshot.settings;
+    const target = projects.find((item) => item.id === targetProject);
+    const ran = new Set(projectRuns.map((run) => run.sessionId));
+    const candidate = blankConversation(sessions, {
+      projectId: targetProject, agentId, mode,
+      workspaceMode: target?.defaultWorkspaceMode ?? defaults.defaultWorkspaceMode,
+      permissionProfile: draftApproval ?? defaults.defaultPermission,
+      turnMode: defaults.startInPlanMode ? "plan" : undefined,
+    }, (item) => {
+      const open = item.id === sessionId;
+      const saved = draftRecovery.read(localStorage, promptDraftKey(targetProject, item.id));
+      return ran.has(item.id) || Boolean(saved.settings) || (open && Object.keys(draftHarnessConfigs).length > 0)
+        || [saved, ...(open ? [latestDraft.current.value] : [])].some((value) => value.prompt.trim() || value.attachments.length || value.skillId);
+    });
+    if (!candidate) return undefined;
+    const [page, waiting] = await Promise.all([api.listMessagePage(candidate.id), api.getFollowUps(candidate.id)]);
+    return page.messages.length || waiting.queue.length || waiting.resume ? undefined : candidate;
+  }
+
   async function startConversation(targetProject: string, initialPrompt?: string, options?: CreateTaskOptions) {
+    // Not being able to tell is a reason to start a new one, never to fail.
+    const blank = initialPrompt || options ? undefined : await findBlankConversation(targetProject).catch(() => undefined);
+    if (blank) {
+      if (!requests.isCurrent(scope)) return;
+      setProjectId(targetProject);
+      setSessionId(blank.id);
+      setView("chat");
+      requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>("textarea.composer-field")?.focus());
+      return;
+    }
     // Permission and workspace come from the target project's record and
     // settings files, which the engine reads; it also keeps a folder that is
     // not a Git repository local.
@@ -1634,7 +1763,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     messages.find((message) => message.runId === runId && message.role === "user")?.attachments ?? [];
   const scheduleResume = (runId: string, prompt: string, at: number) => {
     if (!prompt.trim()) return;
-    void changeFollowUps({ type: "schedule", resume: { runId, prompt, attachments: attachmentsForRun(runId), at } });
+    const skill = runs.find((run) => run.id === runId)?.skillId;
+    void changeFollowUps({ type: "schedule", resume: { runId, prompt, attachments: attachmentsForRun(runId), ...(skill ? { skillId: skill } : {}), at } });
   };
   const cancelResume = () => { void changeFollowUps({ type: "cancel-resume" }); };
   const retryPrompt = (prompt: string, runId?: string) => {
@@ -1661,7 +1791,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
    * of that send writes into the new conversation's state, not the empty
    * one it started from.
    */
-  const handles = { setMessages, setNotice, setBusy, setDraft, setAttachments, setSkillId, loadSession, refresh, draftScope };
+  const handles = { setMessages, setNotice, setBusy, setDraft, setAttachments, setSkillId, loadSession, refresh, draftScope, sessions, setAttachmentValues };
   const latest = useRef(handles);
   latest.current = handles;
 
@@ -1673,7 +1803,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   };
 
   async function send(continueToNew = false, command?: string, followUp?: "steer" | "queue") {
-    if (attachmentReservations.get(draftScope)) {
+    if (attachmentReservations.get(currentDraftKey)) {
       setNotice("Attachments are still being prepared. Wait for them before sending.");
       return false;
     }
@@ -1681,10 +1811,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     // The first message holds its own key until the agent has started; a follow-up to it must not wait for that.
     const submissionKey = currentDraftKey, guardKey = inTurn ? `follow-up:${submissionKey}` : submissionKey;
     const submittedRevision = draftRevision.current;
+    const typedText = command ?? draft;
     const content = command ?? (draft.trim() || (skillId ? `Use the ${skills.find((item) => item.id === skillId)?.name ?? "selected"} skill.` : ""));
     const filesToSend = command ? [] : attachmentState.current.value;
     const promptSkill = command ? undefined : skillId;
     if ((!content && filesToSend.length === 0) || (busy && !inTurn) || submissions.current.has(guardKey)) return false;
+    // Only what no thumbnail could settle: a picture that could not be opened was refused when it was attached.
+    const tooLarge = directRoute ? directAttachmentProblem(filesToSend.map((item) => ({ ...item, thumbnail: item.thumbnail ?? "unknown" }))) : undefined;
+    if (tooLarge) { setNotice(tooLarge); return false; }
     if (inTurn) {
       // A read-only viewer would queue a prompt that can never be sent.
       if (api.isDesktop === false && api.remoteMode !== "control" && sendBlockReason) {
@@ -1696,13 +1830,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       const agent = harnesses.find((item) => item.id === session?.harnessId);
       /*
        * Settings › General › Follow-ups: steer sends the text into the running
-       * turn when this agent can take it. Attachments, skills, commands, an
-       * agent that cannot steer (direct mode) and a paired device queue
-       * instead, quietly: for them that is the expected path, not a failure.
+       * turn when this agent can take it. Attachments, skills, commands and an
+       * agent that cannot steer queue instead, quietly: for them that is the
+       * expected path, not a failure.
        */
       const steerable = (followUp ?? settings?.followUpBehavior) === "steer" && Boolean(agent) && Boolean(activeRun)
         && !command && !content.startsWith("/") && filesToSend.length === 0 && !promptSkill
-        && canSteerTurn({ harness: agent, session, status: harnessStatuses[threadId], desktop: api.isDesktop !== false });
+        && canSteerTurn({ harness: agent, session, status: harnessStatuses[threadId], mayControl: api.isDesktop !== false || api.remoteMode === "control" });
       // Clear first and hold the key, so a second Enter cannot send the same text twice.
       submissions.current.add(guardKey);
       if (!command) {
@@ -1783,7 +1917,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     const stillHere = () => draftScopes.isCurrent(ui.draftScope);
     const recoverSubmission = (error: unknown, targetProjectId = projectId) => {
       const recovery = recoverFailedPrompt(localStorage, latestStashes.current, {
-        prompt: content, attachments: filesToSend, skillId: promptSkill, projectId: targetProjectId,
+        prompt: typedText, attachments: filesToSend, skillId: promptSkill, projectId: targetProjectId,
       });
       latestStashes.current = recovery.entries;
       setPromptStashes(recovery.entries);
@@ -1842,7 +1976,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       if (!currentSessionId) return false;
       if (!stillHere()) return false;
       preparedThread = true;
-      if (draftHarnessConfig.model || Object.keys(draftHarnessConfig.options).length) {
+      if (api.isDesktop === false) {
+        // A paired browser names the model; the computer starts the agent with it when the message arrives.
+        if (draftHarnessConfig.model) {
+          await api.setSessionModel(currentSessionId, draftHarnessConfig.model, agentId);
+          if (!opened && !stillHere()) { leftBeforeSending(); return false; }
+          setDraftHarnessConfigs((current) => { const next = { ...current }; delete next[agentId]; return next; });
+        }
+      } else if (draftHarnessConfig.model || Object.keys(draftHarnessConfig.options).length) {
         await api.spawnHarness({ projectId: currentProjectId, sessionId: currentSessionId, harnessId: agentId,
           model: draftHarnessConfig.model, permissionProfile: draftApproval ?? projectSettings?.defaultPermission ?? settings?.defaultPermission });
         if (draftHarnessConfig.model) await api.setHarnessOption({ sessionId: currentSessionId, key: "model", value: draftHarnessConfig.model });
@@ -1922,7 +2063,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
           ui.setMessages((current) => current.filter((item) => item.id !== optimisticId));
           if (opened) throw error;
           if (draftScopes.isCurrent(draftScope) && draftRevision.current === clearedRevision) {
-            setDraft(content);
+            // What was typed, not the words Capsule sends when only a skill is chosen.
+            setDraft(typedText);
             setAttachments(filesToSend);
             setSkillId(skillId);
           } else {
@@ -2041,9 +2183,20 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   async function steerQueuedOnce(id: string) {
     const item = queue.find((entry) => entry.id === id);
     if (!item || !sessionId) return;
+    const following = queue[queue.indexOf(item) + 1]?.id;
     try {
-      await api.steerHarness(sessionId, item.content);
-      await changeFollowUps({ type: "remove", id });
+      // Out of the queue first: a turn that ends meanwhile would send it as well.
+      const taken = await api.updateFollowUps(sessionId, { type: "remove", id });
+      if (draftScopes.isCurrent(draftScope)) setFollowUps(taken);
+      try { await api.steerHarness(sessionId, item.content); }
+      catch (error) {
+        const { content, attachments: files, skillId: skill } = item;
+        try {
+          const back = await api.updateFollowUps(sessionId, { type: "add", prompt: { content, attachments: files, ...(skill ? { skillId: skill } : {}) }, ...(following ? { before: following } : {}) });
+          if (draftScopes.isCurrent(draftScope)) setFollowUps(back);
+        } catch { keepInStash({ prompt: content, attachments: files, ...(skill ? { skillId: skill } : {}) }); throw new Error(`The message was not sent and is in Stash. ${formatUserError(error)}`); }
+        throw error;
+      }
       await refresh();
       await loadSession(sessionId);
     } catch (error) {
@@ -2147,17 +2300,58 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   }
 
   const attachNotice = useRef<string | undefined>(undefined);
+  /* A draft as it is now, whichever conversation is open. */
+  const draftPlaces = (): DraftPlaces => ({
+    shown: () => ({ key: latestDraft.current.key, value: { ...latestDraft.current.value, attachments: attachmentState.current.value } }),
+    show: (value) => {
+      const now = latestDraft.current.value;
+      if (value.prompt !== now.prompt) latest.current.setDraft(value.prompt);
+      if (value.attachments !== attachmentState.current.value) latest.current.setAttachments(value.attachments);
+      if (value.skillId !== now.skillId) latest.current.setSkillId(value.skillId);
+    },
+    exists: (key) => key === promptDraftKey(projectId, undefined) || latest.current.sessions.some((item) => item.state === "active" && promptDraftKey(item.projectId, item.id) === key),
+    read: (key) => draftRecovery.read(localStorage, key),
+    save: (key, value) => draftRecovery.save(localStorage, key, value) !== "full",
+    stash: (value) => void keepInStash(value),
+  });
+
+  /** Give back text a failed action took from this conversation's composer. Never over anything typed since. */
+  function giveBackText(value: PromptDraft) {
+    const place = returnText(draftPlaces(), currentDraftKey, value);
+    if (place === "saved") showToast({ key: `returned:${currentDraftKey}`, tone: "info", title: "Your text was kept", detail: "It could not be used, so it is back in the conversation you wrote it in." });
+    if (place === "stash") showToast({ key: `returned:${currentDraftKey}`, tone: "info", title: "Your text is in Stash", detail: "It could not be used, and the message box holds something else now." });
+  }
+
+  /** Put a prompt in this conversation's composer. Returns true when what was there went to Stash. */
+  function takeBackPrompt(value: PromptDraft): boolean {
+    let kept = false;
+    const place = changeDraft(draftPlaces(), currentDraftKey, (now) => { kept = keepInStash(now); return { ...now, skillId: undefined, ...value }; });
+    if (!place) keepInStash(value);
+    return kept;
+  }
+
+  /** Replace words in this conversation's draft, if they are still there after a wait. */
+  function replaceDraftText(at: number, typed: string, text: string): string | undefined {
+    let next: string | undefined;
+    const place = changeDraft(draftPlaces(), currentDraftKey, (value) => {
+      next = replaceTyped(value.prompt, at, typed, text);
+      return next === undefined ? undefined : { ...value, prompt: next };
+    });
+    return place && next;
+  }
+
   /** Reserve slots before clipboard writes or validation can yield. */
   async function prepareAttachments(count: number, resolvePaths: () => Promise<string[]>, context?: MessageAttachment["context"]) {
-    if (!draftScopes.isCurrent(draftScope) || !count) return false;
-    const pending = attachmentReservations.get(draftScope) ?? 0;
-    const over = attachmentState.current.value.length + pending + count - MAX_ATTACHMENTS;
+    if (!count) return false;
+    const owner = currentDraftKey, places = draftPlaces();
+    const held = () => places.shown().key === owner ? places.shown().value : places.read(owner);
+    const pending = attachmentReservations.get(owner) ?? 0;
+    const over = held().attachments.length + pending + count - MAX_ATTACHMENTS;
     if (over > 0) {
       setNotice(tooManyAttachments(over));
       return false;
     }
-    attachmentReservations.set(draftScope, pending + count);
-    setPreparingAttachments(pending + count);
+    reserveAttachments(owner, count);
     try {
       const paths = await resolvePaths();
       if (!paths?.length) return false;
@@ -2173,28 +2367,37 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         refused = checks.flatMap((check) => check.status === "rejected" ? [formatUserError(check.reason)] : []);
         if (!validated.length) throw new Error(refused.join("\n"));
       }
-      if (!draftScopes.isCurrent(draftScope)) return false;
-      const existing = new Set(attachmentState.current.value.map((item) => item.path));
-      const over = new Set([...existing, ...validated.map((item) => item.path)]).size - MAX_ATTACHMENTS;
-      if (over > 0) throw new Error(tooManyAttachments(over));
-      setAttachments((current) => {
-        const byPath = new Map(current.map((item) => [item.path, item]));
-        for (const item of validated) byPath.set(item.path, context ? { ...item, context } : item);
-        return [...byPath.values()];
-      });
+      if (directRoute) {
+        /* Say it while the file is being chosen, not when the message is sent. */
+        const fits = held().attachments;
+        validated = validated.filter((item) => {
+          const problem = directAttachmentProblem([...fits, item]);
+          if (problem) refused.push(problem); else fits.push(item);
+          return !problem;
+        });
+        if (!validated.length) throw new Error(refused.join("\n"));
+      }
+      const added = validated.map((item) => context ? { ...item, context } : item);
+      const place = changeDraft(places, owner, (value) => withFiles(value, added));
+      if (!place) {
+        const over = new Set([...held().attachments, ...added].map((item) => item.path)).size - MAX_ATTACHMENTS;
+        throw new Error(over > 0 ? tooManyAttachments(over) : `${added.map((item) => item.name).join(", ")} could not be added to that conversation. Attach ${added.length === 1 ? "it" : "them"} again there.`);
+      }
+      if (place === "saved") showToast({ key: `attached:${owner}`, tone: "info", title: added.length === 1 ? "File added to the other conversation" : "Files added to the other conversation",
+        detail: `${added.map((item) => item.name).join(", ")} ${added.length === 1 ? "is" : "are"} in the draft you left.` });
       // Only an earlier attachment problem is over; any other notice still stands.
       const earlier = attachNotice.current;
       attachNotice.current = refused.length ? refused.join("\n") : undefined;
-      setNotice((current) => attachNotice.current ?? (current === earlier ? undefined : current));
+      if (place === "shown") latest.current.setNotice((current) => attachNotice.current ?? (current === earlier ? undefined : current));
+      else if (attachNotice.current) showToast({ key: `refused:${owner}`, tone: "error", title: "Some files were not attached", detail: attachNotice.current });
       return true;
     } catch (error) {
       attachNotice.current = formatUserError(error);
-      setNotice(attachNotice.current);
+      if (places.shown().key === owner) latest.current.setNotice(attachNotice.current);
+      else showToast({ key: `attached:${owner}`, tone: "error", title: "A file was not attached", detail: attachNotice.current });
       return false;
     } finally {
-      const remaining = Math.max(0, (attachmentReservations.get(draftScope) ?? count) - count);
-      attachmentReservations.set(draftScope, remaining);
-      setPreparingAttachments(remaining);
+      reserveAttachments(owner, -count);
     }
   }
 
@@ -2206,8 +2409,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
    * Returns false when the clipboard held no image, so the composer can let an
    * ordinary text paste through untouched.
    */
-  async function attachImage(png: Uint8Array): Promise<boolean> {
-    return prepareAttachments(1, async () => [await api.saveImageAttachment(png)]);
+  async function attachImage(png: Uint8Array | Promise<Uint8Array>): Promise<boolean> {
+    return prepareAttachments(1, async () => [await api.saveImageAttachment(await png)]);
   }
 
   async function attachClipboardImage(): Promise<boolean> {
@@ -2223,7 +2426,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       const recovery = recoverFailedPrompt(localStorage, latestStashes.current, { prompt: text, attachments: [], projectId });
       latestStashes.current = recovery.entries;
       setPromptStashes(recovery.entries);
-      setNotice(`Pasted text could not be attached. It is ${recovery.persisted ? "saved" : "kept temporarily until the app closes"} in Stash; your draft is unchanged.`);
+      const message = `Pasted text could not be attached. It is ${recovery.persisted ? "saved" : "kept temporarily until the app closes"} in Stash; your draft is unchanged.`;
+      if (latestDraft.current.key === currentDraftKey) latest.current.setNotice(message);
+      else showToast({ key: "pasted-text", tone: "error", title: "Pasted text is in Stash", detail: message });
     }
     return accepted;
   }
@@ -2231,7 +2436,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   async function pickAttachments() {
     try {
       const paths = await api.pickFiles() as string[] | undefined;
-      if (paths?.length && draftScopes.isCurrent(draftScope)) await attachFiles(paths);
+      if (paths?.length) await attachFiles(paths);
     } catch (error) { setNotice(formatUserError(error)); }
   }
 
@@ -2324,18 +2529,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     }
   }
 
-  async function cloneRepository(input: CloneRepositoryInput) {
+  async function cloneRepository(input: CloneRepositoryInput, watched: () => boolean = () => true) {
     setNotice(undefined);
-    try {
-      const created = await api.cloneRepository(input) as Project;
+    const created = await api.cloneRepository(input) as Project;
+    if (watched()) {
       setProjectId(created.id);
       setSessionId(undefined);
       setView("chat");
-      await refresh();
-    } catch (error) {
-      setNotice(formatUserError(error));
-      throw error;
     }
+    await refresh();
+    return created;
   }
 
   async function applyFolderPatch(
@@ -2379,11 +2582,27 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     await applyFolderPatch(id, promoteProjectFolder(current, path));
   }
 
+  /* Never rejects, like a conversation's rename: the old name stays and the reason is said. */
   async function renameProject(id: string, name: string) {
     const trimmed = name.trim();
-    if (!trimmed) return;
-    await api.updateProject(id, { name: trimmed });
+    if (!trimmed) {
+      setNotice("A project needs a name. It keeps its old one.");
+      return false;
+    }
+    if (projects.find((item) => item.id === id)?.name === trimmed) return true;
+    try {
+      await api.updateProject(id, { name: trimmed });
+    } catch (error) {
+      setNotice(`Could not rename the project. ${formatUserError(error)}`);
+      return false;
+    }
     await refresh();
+    return true;
+  }
+
+  function forgetDrafts(of: DraftOwner) {
+    try { draftRecovery.forget(localStorage, of); }
+    catch { /* Storage that cannot be read holds nothing to remove. */ }
   }
 
   function deleteProject(id: string) {
@@ -2402,7 +2621,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
             showFailure(`Could not delete “${target?.name ?? "project"}”`, error);
             return;
           }
-          if (currentSelection.current.projectId === id) setProjectId(undefined);
+          forgetDrafts({ projectId: id });
+          if (currentSelection.current.projectId === id) {
+            setProjectId(undefined);
+            // Its settings page would otherwise turn into another project's.
+            setView((current) => current === "project" ? "chat" : current);
+          }
           await refresh();
         })();
       },
@@ -2430,24 +2654,38 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   function deleteSession(id: string) {
     const target = sessions.find((item) => item.id === id);
     const remove = async () => {
+      let outcome: SessionDeletion | undefined;
       try {
-        await api.deleteSession(id);
+        outcome = await api.deleteSession(id);
       } catch (error) {
         showFailure(`Could not delete “${target?.title ?? "conversation"}”`, error);
         return;
       }
-      if (currentSelection.current.sessionId === id) setSessionId(undefined);
+      forgetDrafts({ sessionIds: [id] });
+      if (currentSelection.current.sessionId === id) setSessionId(selectionAfterLeaving(sidebarOrder(), sessions, id));
+      const left = outcome?.kept ? { title: "The worktree folder is still there", detail: `${outcome.kept.path}. ${outcome.kept.reason}`, path: outcome.kept.path }
+        : outcome?.localFiles?.folder ? { title: "Files that are not in Git were kept", detail: `They could not go to the Trash, so they are in ${outcome.localFiles.folder}.`, path: outcome.localFiles.folder } : undefined;
+      if (left) toasts.show({ key: `delete:${id}`, title: left.title, detail: left.detail, timeoutMs: 0, action: { label: "Open folder", run: () => { void api.openPath(left.path).catch((error: unknown) => setNotice(formatUserError(error))); } } });
       await refresh();
     };
-    // Settings › General › Confirm before deleting. A project's deletion always asks: it takes every conversation with it.
-    if (settings?.confirmDelete === false) { void remove(); return; }
-    setConfirm({
-      title: `Delete “${target?.title ?? "conversation"}”?`,
-      detail: `Messages and runs in this conversation are removed.${target?.workspaceMode === "worktree" ? " Work saved when it was set aside or paused is deleted too." : ""}`,
-      danger: true,
-      confirmLabel: "Delete",
-      onConfirm: () => { setConfirm(undefined); void remove(); },
-    });
+    const ask = (removal?: WorktreeRemoval, unread?: string) => {
+      // Settings › General › Confirm before deleting. A project's deletion always asks: it takes every conversation with it.
+      if (settings?.confirmDelete === false && !removalNeedsAsking(removal) && !unread) { void remove(); return; }
+      setConfirm({
+        title: `Delete “${target?.title ?? "conversation"}”?`,
+        detail: [
+          "Messages and runs in this conversation are removed.",
+          ...(target?.workspaceMode === "worktree" ? ["Work saved when it was set aside or paused is deleted too."] : []),
+          ...worktreeRemovalSentences(removal),
+          ...(unread ? [`Its folder could not be checked. ${unread}`] : []),
+        ].join(" "),
+        danger: true,
+        confirmLabel: "Delete",
+        onConfirm: () => { setConfirm(undefined); void remove(); },
+      });
+    };
+    if (target && target.workspaceMode !== "worktree") { ask(); return; }
+    void api.inspectSessionRemoval(id).then((removal) => ask(removal), (error: unknown) => ask(undefined, formatUserError(error)));
   }
 
   async function archiveSession(id: string, confirmed = false) {
@@ -2456,7 +2694,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       const target = sessions.find((item) => item.id === id);
       setConfirm({
         title: `Archive “${target?.title ?? "conversation"}”?`,
-        detail: "It leaves the sidebar. History keeps it, and Restore brings it back.",
+        detail: "It leaves the sidebar. Search for its name to read it or restore it.",
         confirmLabel: "Archive",
         onConfirm: () => { setConfirm(undefined); void archiveSession(id, true); },
       });
@@ -2467,14 +2705,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     try {
       const archived = await api.archiveSession(id);
       const wasOpen = currentSelection.current.sessionId === id;
-      if (wasOpen) setSessionId(undefined);
+      const opened = wasOpen ? selectionAfterLeaving(sidebarOrder(), sessions, id) : undefined;
+      if (wasOpen) setSessionId(opened);
       toasts.show({
         key: `archive:${id}`,
         title: `Archived “${archived.title}”`,
         action: { label: "Undo", undo: true, run: async () => {
           if (!(await restoreSession(id))) return;
           // Back to where they were, unless they have opened something else since.
-          if (wasOpen && !currentSelection.current.sessionId && currentSelection.current.projectId === archived.projectId) selectProject(archived.projectId, id);
+          const here = currentSelection.current;
+          if (wasOpen && here.sessionId === opened && here.projectId === archived.projectId) setSessionId(id);
         } },
       });
       await refresh();
@@ -2749,7 +2989,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     const target = targetSessionId ?? sessionId;
     if (!target) return;
     try {
-      await api.setHarnessOption({ sessionId: target, key, value });
+      if (api.isDesktop === false && key === "model") await api.setSessionModel(target, value);
+      else await api.setHarnessOption({ sessionId: target, key, value });
       if (harnessStatuses[target]) {
         await refreshHarnessStatus(target);
       } else {
@@ -2893,7 +3134,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     const current = requests.capture("git");
     try {
       const next = await operation();
-      if (!current()) return requests.isCurrent(scope);
+      if (!current()) {
+        // Status can be read while this waits for a hook or a remote, so the newer reading may still show the time before it.
+        if (requests.isCurrent(scope)) void loadGit();
+        return requests.isCurrent(scope);
+      }
       setGit(next);
       setGitError(undefined);
       setNotice(undefined);
@@ -2911,6 +3156,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
 
   async function gitStage(relative: string) {
     if (projectId) await performGit(() => api.gitStage(projectId, relative, sessionId));
+  }
+
+  async function gitUnstage(relative: string) {
+    if (projectId) await performGit(() => api.gitUnstage(projectId, relative, sessionId));
   }
 
   function gitDiscard(relative: string) {
@@ -2942,6 +3191,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
 
   async function gitPull(mode: GitPullMode = "ff-only") {
     return projectId ? performGit(() => api.gitPull(projectId, sessionId, mode)) : false;
+  }
+
+  async function gitOperation(action: "continue" | "abort") {
+    return projectId ? performGit(() => api.gitOperation(projectId, action, sessionId)) : false;
+  }
+
+  /** The action itself reports how it ended, so nothing is said here. */
+  async function gitCancel() {
+    return projectId ? await api.gitCancel(projectId, sessionId).catch(() => false) : false;
   }
 
   async function gitCreatePullRequest(input?: NewPullRequestInput) {
@@ -3091,6 +3349,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         setTerminalOpen(!panelShowing(view, terminalOpen));
         setView("chat");
         break;
+      case "next-terminal-tab":
+        stepTerminalTab(document.activeElement, 1);
+        break;
+      case "previous-terminal-tab":
+        stepTerminalTab(document.activeElement, -1);
+        break;
       case "history-back":
         goBack();
         break;
@@ -3101,6 +3365,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         // In the browser pane, ⌘F finds on the page rather than in the thread.
         if (document.activeElement?.closest(".panel-browser-pane")) window.dispatchEvent(new CustomEvent(BROWSER_FIND_EVENT));
         else if (document.activeElement?.closest(".panel-file-tree-pane")) window.dispatchEvent(new CustomEvent(FILES_FIND_EVENT));
+        else if (findInPane(document.activeElement)) break;
         else {
           // From elsewhere the key returns to an open find; from its field it closes it.
           const field = document.querySelector<HTMLInputElement>(".thread-find input");
@@ -3232,10 +3497,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       attachments,
       preparingAttachments,
       attachPastedText,
+      giveBackText,
+      takeBackPrompt,
+      replaceDraftText,
       promptStashes,
       busy,
       sendBlockReason,
-      agentCommandsOpen,
       palette,
       paletteQuery,
       newProjectName,
@@ -3300,6 +3567,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       deleteProject,
       renameSession,
       deleteSession,
+      forgetDrafts,
       archiveSession: (id: string) => archiveSession(id),
       restoreSession,
       openTerminal,
@@ -3351,7 +3619,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       draftApproval,
       setDraftApproval,
       sendAndContinue,
-      setAgentCommandsOpen,
       resumeGoal: () => send(false, "/goal resume"),
       runAgentCommand: async (name, input = "") => {
         if (api.isDesktop === false) { setNotice("Agent commands can only be sent from the desktop app."); return false; }
@@ -3402,11 +3669,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       retryPrompt,
       gitCommit,
       gitStage,
+      gitUnstage,
       gitDiscard,
       gitApplyHunk,
       gitCreateBranch,
       gitPush,
       gitPull,
+      gitCancel,
+      gitOperation,
       gitFetch,
       reloadGit,
       fileRevision,
@@ -3472,7 +3742,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       requestedFile,
       busy,
       sendBlockReason,
-      agentCommandsOpen,
       palette,
       paletteQuery,
       newProjectName,

@@ -46,11 +46,37 @@ final class Workspace {
     }
     private func markVisibleViewed() {
         // One marked unread by hand stays so until it's opened again.
-        for id in visibleThreadIDs where isVisible(id) && lastViewed[id] != Self.markedUnread && latestRuns[id]?.status.isLive == false { markViewed(id) }
+        for id in visibleThreadIDs where isVisible(id) && !isHeldUnread(id) && latestRuns[id]?.status.isLive == false { markViewed(id) }
     }
     func show(_ threadID: String) { visibleThreadIDs.insert(threadID) }
-    func hide(_ threadID: String) { visibleThreadIDs.remove(threadID) }
-    private(set) var lastViewed: [String: String] = [:]
+    func hide(_ threadID: String) {
+        visibleThreadIDs.remove(threadID)
+        threadModels[threadID]?.trim()
+        recentlyOpen.removeAll { $0 == threadID }
+        recentlyOpen.append(threadID)
+        // The sample's conversations exist nowhere else.
+        guard !isSample else { return }
+        // The ones left longest ago go, unless something in them exists only here.
+        for old in recentlyOpen.dropLast(Self.keptOpen) where !visibleThreadIDs.contains(old) && threadModels[old]?.isIdle != false {
+            threadModels[old] = nil
+            recentlyOpen.removeAll { $0 == old }
+        }
+    }
+    /// Conversations left, longest ago first.
+    @ObservationIgnored private var recentlyOpen: [String] = []
+    /// How many stay in memory, so going back to one is instant.
+    nonisolated static let keptOpen = 8
+    /// When each conversation was last read here, until the computer has heard. A computer that
+    /// can't be told, or an older one, leaves it here for good.
+    var lastViewed: [String: String] = [:]
+    /// The models each running agent offers, as last reported.
+    var modelCatalogs: [String: ModelCatalog] = [:]
+    /// The computer's "Follow-ups" setting: whether a message sent during a turn goes into it.
+    var steersByDefault = true
+    /// The agent new conversations run on when neither the person nor the project names one.
+    var defaultAgentID: String?
+    /// What the sample project's Git looks like after a commit or a push made in it.
+    var sampleGit: GitStatus?
     /// Set when the "while you were away" brief is dismissed; cleared when the app leaves again.
     var briefDismissed = false
     /// When the app last came back on screen; the brief stops there.
@@ -61,7 +87,11 @@ final class Workspace {
     @ObservationIgnored private var threadModels: [String: ThreadModel] = [:]
     @ObservationIgnored private var cachedMessages: [String: [ChatMessage]] = [:]
     @ObservationIgnored private let pathMonitor = NWPathMonitor()
-    @ObservationIgnored private var saveTask: Task<Void, Never>?
+    @ObservationIgnored private let savePacer = Pacer(pause: .seconds(2))
+    /// When the lists were last read from this computer, since the app started.
+    @ObservationIgnored private var lastRead: Date?
+    /// Approvals answered since the lists were first read; one of them in a list read earlier is out of date.
+    @ObservationIgnored private var settledApprovals: Set<String> = []
     @ObservationIgnored let notifier = Notifier()
     @ObservationIgnored let liveActivities = LiveActivities()
     @ObservationIgnored let widgetPublisher = WidgetPublisher()
@@ -72,6 +102,8 @@ final class Workspace {
 
     init(preview: Bool = false) {
         guard !preview else { return }
+        reviewComments = DraftFiles.loadNotes()
+        Task.detached(priority: .background) { DraftFiles.prune() }
         hosts = Persistence.loadHosts()
         RetiredPreferences.clear()
         activeHostID = Persistence.activeHostID().flatMap { id in hosts.first { $0.id == id }?.id } ?? hosts.first?.id
@@ -226,6 +258,28 @@ final class Workspace {
                 latestRuns[model.threadID] = run
                 model.apply(run: run)
             }
+        case "unanswered", "interrupted":
+            // The latest turn ended without a reply.
+            loadSample(model)
+            pendingApprovals = []
+            if var run = latestRuns[model.threadID] {
+                run.status = name == "interrupted" ? .cancelled : .completed
+                run.prompt = "The date tests fail around midnight. Can you fix them?"
+                run.hasResult = false
+                run.error = name == "interrupted" ? "Interrupted when Capsule last quit" : nil
+                run.completedAt = Date.now.formatted(.iso8601); run.updatedAt = run.completedAt ?? run.updatedAt
+                latestRuns[model.threadID] = run
+                model.apply(run: run)
+            }
+        case "replies":
+            // A picture in the project, text that reads from the right, and a reply cut short.
+            let thread = SampleData.docsThread
+            loadSample(self.model(for: thread))
+            var reply = ChatMessage(id: "replies", sessionId: thread, role: .assistant, content:
+                "The chart is ready.\n\n![Hourly forecast](out/hourly.png)\n\nהבדיקות עברו, ואפשר לפרוס את הגרסה.\n\n- הקובץ `Forecast.swift` השתנה\n- נוספה בדיקה אחת",
+                                    createdAt: Date.now.formatted(.iso8601))
+            reply.contentTruncated = true
+            self.model(for: thread).apply(message: reply)
         case "empty", "noprojects":
             threads = []; latestRuns = [:]; pendingApprovals = []
             if name == "noprojects" { projects = [] }
@@ -310,7 +364,6 @@ final class Workspace {
     func status(of thread: ChatThread) -> ThreadStatus {
         let run = latestRuns[thread.id]
         if pendingApprovals.contains(where: { approval in latestRuns[thread.id]?.id == approval.runId }) { return .needsApproval }
-        // "Mark as unread" is kept on this device only.
         if lastViewed[thread.id] == Self.markedUnread, run?.status.isLive != true { return .unread }
         guard let run else { return .idle }
         switch run.status {
@@ -321,10 +374,10 @@ final class Workspace {
         case .failed, .blocked, .completed:
             let finished = run.completedAt ?? run.updatedAt
             // A failure you've opened since has been seen; it no longer needs you.
-            if let seen = lastViewed[thread.id], seen >= finished { return .idle }
+            if let seen = seen(thread), seen >= finished { return .idle }
             if run.status != .completed { return .failed }
-            // Work that finished before this device was paired isn't news.
-            if let paired = activeHost?.pairedAt, let date = Timestamp.date(finished), date < paired { return .idle }
+            // Work that finished before this device was paired isn't news, unless the computer says it's unread.
+            if !(hasPhoneControls && thread.lastViewedAt != nil), let paired = activeHost?.pairedAt, let date = Timestamp.date(finished), date < paired { return .idle }
             return .unread
         }
     }
@@ -380,7 +433,7 @@ final class Workspace {
         for host in wanted where watchers[host.id] == nil {
             guard let token = Keychain.read(account: host.id.uuidString) else { continue }
             let id = host.id
-            let watcher = HostWatcher(host: host, token: token, notifier: notifier)
+            let watcher = HostWatcher(host: host, token: token, notifier: notifier, lastRuns: Persistence.runsElsewhere(id))
             watcher.onRenewed = { [weak self] expires in self?.updateHost(id) { $0.expiresAt = expires } }
             watcher.onUnreachable = { [weak self] in self?.rediscover(id) }
             watcher.onChange = { [weak self] watcher, threadID in self?.updateActivity(threadID: threadID, from: watcher) }
@@ -390,9 +443,15 @@ final class Workspace {
     }
 
     func stopWatchers() async {
+        rememberElsewhere()
         let all = watchers.values
         watchers = [:]
         for watcher in all { await watcher.stop() }
+    }
+
+    /// How the other computers' turns stood, so the next look can tell which ended since.
+    func rememberElsewhere() {
+        for (id, watcher) in watchers where watcher.lastRead != nil { Persistence.setRunsElsewhere(watcher.latestRuns, for: id) }
     }
 
     /// Approvals waiting on the other computers, for the computer menu's badge.
@@ -417,8 +476,13 @@ final class Workspace {
     private func forgetLocally(_ host: PairedHost) {
         // What was typed and read there, and notifications whose buttons lead nowhere now.
         let known = host.id == activeHostID && !isSample ? threads : Persistence.loadSnapshot(host.id)?.threads ?? []
-        for thread in known { Drafts.save("", for: thread.id); lastViewed[thread.id] = nil }
-        for project in Set(known.map(\.projectId)) { Drafts.save("", for: Drafts.newThread(in: project)) }
+        for thread in known { Drafts.save("", for: thread.id); DraftFiles.remove(thread.id); lastViewed[thread.id] = nil }
+        for project in Set(known.map(\.projectId)) {
+            Drafts.save("", for: Drafts.newThread(in: project))
+            DraftFiles.remove(Drafts.newThread(in: project))
+        }
+        let gone = Set(known.map(\.id))
+        reviewComments = reviewComments.filter { !gone.contains($0.key.threadID) }
         Persistence.setLastViewed(lastViewed)
         notifier.removeAll(from: host.id)
         Keychain.delete(account: host.id.uuidString)
@@ -497,7 +561,8 @@ final class Workspace {
                 lastConnectionProblem = nil
                 localNetworkBlocked = false
                 grantedScopes = scopes
-                await refresh()
+                // Not waited for: events keep coming, and the connection holds only so many.
+                Task { await refresh() }
             }
         case .event(let event):
             apply(event)
@@ -578,15 +643,14 @@ final class Workspace {
     /// The computer a notification about this workspace belongs to.
     var notificationHost: UUID? { isSample ? nil : activeHostID }
 
-    private func apply(_ event: ServerEvent) {
+    func apply(_ event: ServerEvent) {
         switch event {
         case .run(let run):
             let previous = latestRuns[run.sessionId]
             if run.supersedes(previous) { latestRuns[run.sessionId] = run }
             threadModels[run.sessionId]?.apply(run: run, watching: isVisible(run.sessionId))
             if previous?.status.isLive == true, !run.status.isLive {
-                notifier.runSettled(run, thread: thread(run.sessionId), visible: isVisible(run.sessionId), hostID: notificationHost)
-                if isVisible(run.sessionId) { Self.announce(Self.settledPhrase(run.status), urgent: run.status != .completed) }
+                settled(run)
                 // Watching it finish is reading it.
                 if isVisible(run.sessionId) { markViewed(run.sessionId) }
             }
@@ -603,15 +667,10 @@ final class Workspace {
             touchThread(message.sessionId, at: message.createdAt)
         case .approval(let approval):
             pendingApprovals.removeAll { $0.id == approval.id }
-            if approval.status != .pending { notifier.approvalSettled(approval.id); forgetAnswer(approval.id) }
+            if approval.status != .pending { settledApprovals.insert(approval.id); notifier.approvalSettled(approval.id); forgetAnswer(approval.id) }
             if approval.status == .pending {
                 pendingApprovals.append(approval)
-                let sessionID = sessionID(forRun: approval.runId)
-                notifier.approvalRequested(approval, thread: sessionID.flatMap(thread), visible: isVisible(sessionID), hostID: notificationHost)
-                if isVisible(sessionID) {
-                    Self.announce(approval.isQuestion ? String(localized: "The agent has a question: \(approval.headline)")
-                                                      : String(localized: "Approval needed: \(approval.action)"), urgent: true)
-                }
+                requested(approval)
             }
         case .followUps(let sessionID, let value):
             threadModels[sessionID]?.apply(followUps: value)
@@ -620,7 +679,28 @@ final class Workspace {
             Task { await refreshThreads() }
         }
         supervise(event)
+        // Streamed words and steps aren't in the saved copy or on the widget.
+        if case .runEvent = event { return }
+        // Now, not with the save: another agent may keep writing for minutes.
+        publishWidget()
         scheduleSave()
+    }
+
+    /// A turn ended: a notification, or the words for VoiceOver when it's on screen.
+    private func settled(_ run: Run) {
+        let visible = isVisible(run.sessionId)
+        notifier.runSettled(run, thread: thread(run.sessionId), visible: visible, hostID: notificationHost)
+        if visible { Self.announce(Self.settledPhrase(run.status), urgent: run.status != .completed) }
+    }
+
+    /// An agent waits for an answer.
+    private func requested(_ approval: Approval) {
+        let sessionID = sessionID(forRun: approval.runId), visible = isVisible(sessionID)
+        notifier.approvalRequested(approval, thread: sessionID.flatMap(thread), visible: visible, hostID: notificationHost)
+        if visible {
+            Self.announce(approval.isQuestion ? String(localized: "The agent has a question: \(approval.headline)")
+                                              : String(localized: "Approval needed: \(approval.action)"), urgent: true)
+        }
     }
 
     /// Tells VoiceOver what changed in the thread on screen.
@@ -656,7 +736,7 @@ final class Workspace {
         guard let connection, isConnected else { return }
         isSyncing = true
         defer { isSyncing = false }
-        let asked = Date.now
+        let asked = Asked(runs: latestRuns, approvals: pendingApprovals)
         do {
             async let projects = connection.call("listProjects", as: [Project].self)
             async let threads = connection.call("listSessions", as: [ChatThread].self)
@@ -664,30 +744,49 @@ final class Workspace {
             async let approvals = connection.call("listApprovals", [.string("pending")], as: [Approval].self)
             let (p, t, r, a) = try await (projects, threads, runs, approvals)
             guard connection === self.connection else { return }
-            self.projects = p
-            self.threads = t
-            self.latestRuns = Dictionary(r.map { ($0.sessionId, $0) }, uniquingKeysWith: { $0.createdAt >= $1.createdAt ? $0 : $1 })
-            self.pendingApprovals = a.filter { $0.status == .pending }
-            lastSynced = .now
-            syncError = nil
-            isCaughtUp = true
-            // A conversation loads whenever it opens, so only what's on screen is read again now.
-            for (id, model) in threadModels {
-                if Self.reloads(id, visible: visibleThreadIDs) { Task { await load(model) } }
-                else if let run = latestRuns[id] { model.apply(run: run) }
-            }
-            markVisibleViewed()
-            if let notificationHost {
-                notifier.removeSettledApprovals(from: notificationHost, before: asked) { [weak self] in
-                    self.map { Set($0.pendingApprovals.map(\.id)) }
-                }
-            }
-            // Turns may have ended, or asked something, while nothing was listening.
-            reconcileActivities()
-            scheduleSave()
+            take(Lists(projects: p, threads: t, runs: r, approvals: a), asked: asked)
         } catch {
             if connection === self.connection { syncError = error.localizedDescription }
         }
+    }
+
+    /// The lists were read again. What an event changed since they were asked for stays.
+    func take(_ lists: Lists, asked: Asked) {
+        projects = lists.projects
+        let readBefore = Dictionary(threads.map { ($0.id, $0.lastViewedAt ?? "") }, uniquingKeysWith: { first, _ in first })
+        threads = lists.threads
+        let before = latestRuns, alreadyPending = Set(pendingApprovals.map(\.id))
+        latestRuns = CatchUp.runs(lists.runs, asked: asked.runs, now: latestRuns)
+        pendingApprovals = CatchUp.approvals(lists.approvals, asked: asked.approvals, now: pendingApprovals, settled: settledApprovals)
+        // With nothing known from before, none of it is news.
+        if !before.isEmpty { alert(since: before, alreadyPending: alreadyPending) }
+        lastRead = .now
+        lastSynced = .now
+        syncError = nil
+        isCaughtUp = true
+        // A conversation loads whenever it opens, so only what's on screen is read again now.
+        for (id, model) in threadModels {
+            if Self.reloads(id, visible: visibleThreadIDs) { Task { await load(model) } }
+            else if let run = latestRuns[id] { model.apply(run: run) }
+        }
+        shareReading(since: readBefore)
+        markVisibleViewed()
+        if let notificationHost {
+            notifier.removeSettledApprovals(from: notificationHost, before: asked.at) { [weak self] in
+                self.map { Set($0.pendingApprovals.map(\.id)) }
+            }
+        }
+        // Turns may have ended, or asked something, while nothing was listening.
+        reconcileActivities()
+        scheduleSave()
+    }
+
+    /// Tells of what began or ended while nothing was listening, as its own event would have.
+    private func alert(since before: [String: Run], alreadyPending: Set<String>) {
+        // Coming back to the app after a while, "while you were away" tells of the turns.
+        let turnsAreNews = !isForeground || lastRead.map { $0 > returned ?? .distantPast } == true
+        for (threadID, run) in latestRuns where turnsAreNews && Self.endedMeanwhile(run, before: before[threadID], known: true) { settled(run) }
+        for approval in pendingApprovals where !alreadyPending.contains(approval.id) { requested(approval) }
     }
 
     /// Whether a conversation opened earlier is read again with the lists. All of them at once would
@@ -721,7 +820,7 @@ final class Workspace {
 
     func model(for threadID: String) -> ThreadModel {
         if let model = threadModels[threadID] { return model }
-        let model = ThreadModel(threadID: threadID)
+        let model = ThreadModel(threadID: threadID, keeps: !isSample)
         if let cached = cachedMessages[threadID] { model.restore(cached: cached) }
         threadModels[threadID] = model
         return model
@@ -735,19 +834,46 @@ final class Workspace {
         do {
             let limit = JSONValue.object(["limit": .number(60)])
             async let page = connection.call("listMessagePage", [.string(model.threadID), limit], as: MessagePage.self)
-            async let runs = connection.call("listRuns", [.string(model.threadID)], as: [Run].self)
+            async let runs = Self.runs(of: model.threadID, before: nil, over: connection)
             async let queued = try? connection.call("getFollowUps", [.string(model.threadID)], as: FollowUps.self)
             let (p, r, q) = try await (page, runs, queued)
             guard connection === self.connection else { return }
             if let q { model.apply(followUps: q) }
-            model.replaceMessages(p)
-            model.apply(runs: r)
-            model.loadError = nil
+            Self.apply(p, r, to: model)
             cachedMessages[model.threadID] = Array(p.messages.suffix(60))
+            await loadOlderRuns(model, over: connection)
             for id in model.runsToReload { await loadEvents(for: id, in: model) }
             scheduleSave()
         } catch {
             model.loadError = error.localizedDescription
+        }
+    }
+
+    /// The turns a page at a time: a long conversation has more than fit in one answer.
+    nonisolated private static func runs(of threadID: String, before: RunPage.Cursor?, over connection: Connection) async -> Result<RunPage, RemoteError> {
+        var query: [String: JSONValue] = ["sessionId": .string(threadID), "limit": .number(100)]
+        if let before { query["before"] = .object(["createdAt": .string(before.createdAt), "id": .string(before.id)]) }
+        do {
+            return .success(try await connection.call("listRunPage", [.object(query)], as: RunPage.self))
+        } catch {
+            return .failure(error as? RemoteError ?? RemoteError(message: error.localizedDescription))
+        }
+    }
+
+    /// The messages show even when the turns behind them couldn't be read; the reason goes with a way to try again.
+    static func apply(_ page: MessagePage, _ runs: Result<RunPage, RemoteError>, to model: ThreadModel) {
+        model.replaceMessages(page)
+        switch runs {
+        case .success(let runs): model.apply(newest: runs); model.loadError = nil
+        case .failure(let error): model.loadError = error.message
+        }
+    }
+
+    /// The turns of messages from further back. A turn deleted on the computer is never found, so it doesn't look for long.
+    private func loadOlderRuns(_ model: ThreadModel, over connection: Connection) async {
+        for _ in 0..<3 where model.lacksRuns {
+            guard case .success(let page) = await Self.runs(of: model.threadID, before: model.earlierRuns, over: connection) else { return }
+            model.apply(older: page)
         }
     }
 
@@ -762,6 +888,7 @@ final class Workspace {
         ])
         do {
             model.prependOlder(try await connection.call("listMessagePage", [.string(model.threadID), options], as: MessagePage.self))
+            await loadOlderRuns(model, over: connection)
             model.olderError = nil
         } catch {
             model.olderError = error.localizedDescription
@@ -812,7 +939,7 @@ final class Workspace {
 
     // MARK: Project inspection
 
-    private func live() throws -> Connection {
+    func live() throws -> Connection {
         guard let connection, isConnected else { throw RemoteError.notConnected }
         return connection
     }
@@ -837,7 +964,13 @@ final class Workspace {
 
     /// Notes left on diff lines, per turn, until they go to the message box. Another turn's
     /// diff has other lines under the same numbers.
-    var reviewComments: [ReviewScope: [ReviewComment]] = [:]
+    var reviewComments: [ReviewScope: [ReviewComment]] = [:] {
+        didSet {
+            guard !isSample, reviewComments != oldValue else { return }
+            let made = Set(SampleData.threads.map(\.id))
+            DraftFiles.saveNotes(reviewComments.filter { !made.contains($0.key.threadID) })
+        }
+    }
 
     func listFiles(projectID: String, folder: String?, root: String? = nil) async throws -> [FileEntry] {
         if isSample { return SampleProject.files(in: folder) }
@@ -850,7 +983,7 @@ final class Workspace {
     }
 
     func gitStatus(projectID: String, threadID: String?) async throws -> GitStatus {
-        if isSample { return SampleProject.status }
+        if isSample { return sampleGit ?? SampleProject.status }
         return try await live().call("gitStatus", [.string(projectID)] + (threadID.map { [.string($0)] } ?? []), as: GitStatus.self)
     }
 
@@ -900,7 +1033,9 @@ final class Workspace {
         if let cached = commandCache[threadID], cached.at.timeIntervalSinceNow > -300 { return cached.list }
         guard let connection, isConnected else { return [] }
         guard let status = try? await connection.call("harnessStatus", [.string(threadID)], as: HarnessStatusInfo.self) else { return [] }
-        let list = (status.parsed?.availableCommands ?? []).sorted { $0.name < $1.name }
+        let list = (status.parsed?.commands ?? []).sorted { $0.name < $1.name }
+        // The same answer names the models, so the current one shows without asking again.
+        if connection === self.connection { modelCatalogs[threadID] = status.parsed?.catalog(settableOnly: thread(threadID)?.isDirect == true) }
         commandCache[threadID] = (list, .now)
         return list
     }
@@ -967,11 +1102,6 @@ final class Workspace {
 
     nonisolated static let markedUnread = "unread"
 
-    func markUnread(_ threadID: String) {
-        lastViewed[threadID] = Self.markedUnread
-        Persistence.setLastViewed(lastViewed)
-    }
-
     // MARK: Thread actions (reversible; deleting stays on the computer)
 
     func rename(_ thread: ChatThread, to title: String) async throws {
@@ -992,19 +1122,22 @@ final class Workspace {
         try await updateThread("pinSession", [.string(thread.id), .bool(pinned)])
     }
 
-    private func updateThread(_ channel: String, _ args: [JSONValue]) async throws {
+    /// Changes one conversation on the computer and keeps the record it answers with.
+    func updateThread(_ channel: String, _ args: [JSONValue], timeout: Duration = .seconds(30)) async throws {
         if isSample, case .string(let id)? = args.first, let index = threads.firstIndex(where: { $0.id == id }) {
             switch (channel, args.dropFirst().first) {
             case ("renameSession", .string(let title)?): threads[index].title = title
             case ("archiveSession", _): threads[index].state = "archived"
             case ("restoreSession", _): threads[index].state = "active"
             case ("pinSession", .bool(let pinned)?): threads[index].pinned = pinned
+            case ("setSessionModel", .string(let model)?): threads[index].modelOverride = model
+            case ("triageSession", let action?): threads[index].triage(action, now: .now)
             default: break
             }
             return
         }
         guard let connection, canControl else { throw RemoteError.notConnected }
-        let data = try await connection.call(channel, args)
+        let data = try await connection.call(channel, args, timeout: timeout)
         guard connection === self.connection else { return }
         if let updated = try? JSONDecoder().decode(ChatThread.self, from: data),
            let index = threads.firstIndex(where: { $0.id == updated.id }) {
@@ -1013,15 +1146,6 @@ final class Workspace {
             await refreshThreads()
         }
         scheduleSave()
-    }
-
-    func markViewed(_ threadID: String) {
-        // Reading it is what its "finished" notification was for.
-        if let notificationHost { notifier.removeFinished(threadID: threadID, from: notificationHost) }
-        let stamp = latestRuns[threadID].map { $0.completedAt ?? $0.updatedAt } ?? ISO8601DateFormatter().string(from: .now)
-        guard lastViewed[threadID] != stamp else { return }
-        lastViewed[threadID] = stamp
-        Persistence.setLastViewed(lastViewed)
     }
 
     // MARK: Control
@@ -1034,8 +1158,10 @@ final class Workspace {
             return MessageAttachment(name: name, path: "sample/\(name)", size: Double(data.count), mimeType: mimeType, thumbnail: nil)
         }
         guard let connection, canControl else { throw RemoteError.notConnected }
-        return try await connection.call("uploadAttachment", [.string(threadID), .string(name), .string(mimeType), .string(data.base64EncodedString())],
-                                         as: MessageAttachment.self, timeout: .seconds(60))
+        let stored = try await connection.call("uploadAttachment", [.string(threadID), .string(name), .string(mimeType), .string(data.base64EncodedString())],
+                                               as: MessageAttachment.self, timeout: .seconds(60))
+        if let path = stored.path { uploadedPaths.insert(path) }
+        return stored
     }
 
     func send(_ text: String, to model: ThreadModel, skillID: String? = nil,
@@ -1062,6 +1188,36 @@ final class Workspace {
         // A quick turn can end before this answer arrives.
         if connection === self.connection, result.run.supersedes(latestRuns[model.threadID]) { latestRuns[model.threadID] = result.run }
     }
+
+    /// Changes a message still waiting. The computer refuses if it has gone by then, and nothing is changed.
+    func replaceQueued(_ item: QueuedPrompt, with text: String, in model: ThreadModel) async throws {
+        if isSample {
+            guard model.followUps.queue.contains(where: { $0.id == item.id }) else { throw RemoteError(message: Self.alreadyStarted) }
+            model.apply(followUps: FollowUps(queue: model.followUps.queue.map { waiting in
+                var changed = waiting
+                if waiting.id == item.id { changed.content = text }
+                return changed
+            }, blocked: nil))
+            return
+        }
+        guard model.followUps.queue.contains(where: { $0.id == item.id }) else { throw RemoteError(message: Self.alreadyStarted) }
+        guard case .object(var request) = Self.queueRequest(text, skillID: item.skillId, attachments: item.attachments ?? []) else { return }
+        request["type"] = .string("replace")
+        request["id"] = .string(item.id)
+        do {
+            try await changeFollowUps(model, .object(request))
+        } catch where error.localizedDescription.contains("already been sent") || (!model.followUps.queue.contains { $0.id == item.id } && (error as? RemoteError)?.mayHaveArrived != true) {
+            throw RemoteError(message: Self.alreadyStarted)
+        }
+    }
+
+    /// Files added on the computer can't be named from here, and it keeps nothing of a message it can't take whole.
+    func mayEdit(_ item: QueuedPrompt) -> Bool {
+        isSample || (item.attachments ?? []).allSatisfy { $0.path.map(uploadedPaths.contains) == true }
+    }
+    @ObservationIgnored private var uploadedPaths: Set<String> = []
+
+    nonisolated static let alreadyStarted = String(localized: "That message has already gone to the agent. Your changes are in the message box.")
 
     /// Queues a message behind the running turn. Sent once; never replayed.
     func queue(_ text: String, in model: ThreadModel, skillID: String? = nil, attachments: [MessageAttachment] = []) async throws {
@@ -1184,18 +1340,44 @@ final class Workspace {
     func retry(_ run: Run, in model: ThreadModel) async throws {
         let original = model.messages.last { $0.role == .user && $0.runId == run.id }
         let files = original?.attachments ?? []
-        // A long message is cut short for the phone; the run holds all of it.
-        let content = original?.contentTruncated == true ? run.prompt ?? "" : original?.content ?? run.prompt ?? ""
-        let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty || !files.isEmpty else { return }
         guard files.allSatisfy({ $0.path != nil }) else {
             throw RemoteError(message: String(localized: "The files sent with this message are on your computer. Try it again there."))
         }
+        // A long message is cut short for the phone, in the page and in the list of turns; the turn itself has all of it.
+        let content = if let original, original.contentTruncated != true { original.content } else { try await wholeRun(run).prompt ?? "" }
+        let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty || !files.isEmpty else { return }
         do {
-            try await send(text, to: model, attachments: files)
+            try await send(text, to: model, skillID: run.skillId, attachments: files)
         } catch where Uploads.wereForgotten(error) {
             throw RemoteError(message: String(localized: "The files sent with this message are on your computer. Try it again there."))
         }
+    }
+
+    private func wholeRun(_ run: Run) async throws -> Run {
+        if isSample { return run }
+        return try await live().call("getRun", [.string(run.id)], as: Run.self)
+    }
+
+    /// Reads a message the computer had cut short. A reply is in its turn too, which is far less to read than the conversation.
+    func loadWhole(_ message: ChatMessage, in model: ThreadModel) async throws {
+        let connection = try live()
+        if let runID = message.runId, let run = try? await connection.call("getRun", [.string(runID)], as: Run.self),
+           let text = Self.whole(of: message, from: message.role == .user ? run.prompt : run.result) {
+            model.show(whole: text, of: message.id)
+            return
+        }
+        let all = try await connection.call("listMessages", [.string(message.sessionId)], as: [ChatMessage].self, timeout: .seconds(60))
+        guard let found = all.first(where: { $0.id == message.id }) else {
+            throw RemoteError(message: String(localized: "The message is no longer on your computer."))
+        }
+        model.show(whole: found.content, of: message.id)
+    }
+
+    /// A turn can hold other words than this message: only text that goes on from the part here is the rest of it.
+    nonisolated static func whole(of message: ChatMessage, from text: String?) -> String? {
+        guard let text, text.count > message.content.count, text.hasPrefix(message.content) else { return nil }
+        return text
     }
 
     /// Plan or Act for the thread's next message; the thread keeps it.
@@ -1256,6 +1438,7 @@ final class Workspace {
     /// The computer took an answer. The turn carries on until its next event says otherwise.
     private func answered(_ approvalID: String) {
         let runID = pendingApprovals.first { $0.id == approvalID }?.runId
+        settledApprovals.insert(approvalID)
         pendingApprovals.removeAll { $0.id == approvalID }
         forgetAnswer(approvalID)
         guard let runID, let threadID = sessionID(forRun: runID) else { return }
@@ -1335,21 +1518,64 @@ final class Workspace {
             return thread
         }
         guard let connection, canControl else { throw RemoteError.notConnected }
+        if let lost = lostCreation, lost.projectID == projectID, lost.agentID == agentID {
+            // The computer never answered for the last one. If it made it, that's the one to use.
+            let threads = try await connection.call("listSessions", as: [ChatThread].self)
+            for thread in Self.leftover(lost, in: threads, runs: latestRuns) {
+                let page = try await connection.call("listMessagePage", [.string(thread.id), .object(["limit": .number(1)])], as: MessagePage.self)
+                guard page.messages.isEmpty else { continue }
+                lostCreation = nil
+                return adopt(thread, from: connection)
+            }
+        }
         var input: [String: JSONValue] = ["projectId": .string(projectID)]
         if let agentID { input["agentId"] = .string(agentID) }
-        let thread = try await connection.call("createSession", [.object(input)], as: ChatThread.self)
+        let attempt = LostCreation(projectID: projectID, agentID: agentID, known: Set(threads.map(\.id)), at: .now)
+        do {
+            let thread = try await connection.call("createSession", [.object(input)], as: ChatThread.self)
+            lostCreation = nil
+            return adopt(thread, from: connection)
+        } catch {
+            if (error as? RemoteError)?.mayHaveArrived == true { lostCreation = attempt }
+            throw error
+        }
+    }
+
+    private func adopt(_ thread: ChatThread, from connection: Connection) -> ChatThread {
         if connection === self.connection, !threads.contains(where: { $0.id == thread.id }) { threads.insert(thread, at: 0) }
         return thread
+    }
+
+    /// A new conversation asked for and never confirmed.
+    nonisolated struct LostCreation: Sendable {
+        var projectID: String
+        var agentID: String?
+        /// There before it was asked for.
+        var known: Set<String>
+        var at: Date
+    }
+    @ObservationIgnored private var lostCreation: LostCreation?
+
+    /// What could be the conversation nobody confirmed: new since, in the same place, and never used.
+    nonisolated static func leftover(_ lost: LostCreation, in threads: [ChatThread], runs: [String: Run]) -> [ChatThread] {
+        threads.filter { thread in
+            !lost.known.contains(thread.id) && thread.projectId == lost.projectID && !thread.isArchived && runs[thread.id] == nil
+                && (lost.agentID == nil || thread.agentId == lost.agentID)
+                // Phone and computer clocks differ a little.
+                && Timestamp.date(thread.createdAt).map { $0 > lost.at.addingTimeInterval(-120) } == true
+        }
     }
 
     // MARK: Offline copy
 
     private func clearData() {
-        saveTask?.cancel()
+        savePacer.cancel()
+        lastRead = nil; settledApprovals = []; lostCreation = nil; recentlyOpen = []
         pendingJump = nil
         projects = []; threads = []; latestRuns = [:]; pendingApprovals = []
         threadModels = [:]; cachedMessages = [:]; lastSynced = nil; grantedScopes = []
         syncError = nil; actionError = nil; undo = nil; liveSteps = [:]
+        modelCatalogs = [:]; steersByDefault = true; defaultAgentID = nil; sampleGit = nil
         lastConnected = nil; lastConnectionProblem = nil; computerVersion = nil; computerProtocol = 0
     }
 
@@ -1364,20 +1590,22 @@ final class Workspace {
     }
 
     private func scheduleSave() {
-        saveTask?.cancel()
         guard !isSample, let id = activeHostID else { return }
-        saveTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(1))
-            guard let self, !Task.isCancelled, !self.isSample, id == self.activeHostID else { return }
-            // Keep the most recently active threads' recent messages, not every thread ever opened.
-            let recent = Set(self.threads.sorted { $0.updatedAt > $1.updatedAt }.prefix(30).map(\.id))
-            let snapshot = Snapshot(projects: self.projects, threads: self.threads, latestRuns: self.latestRuns,
-                                    pendingApprovals: self.pendingApprovals,
-                                    messages: self.cachedMessages.filter { recent.contains($0.key) },
-                                    savedAt: self.lastSynced ?? .now)
-            await Task.detached { Persistence.saveSnapshot(snapshot, for: id) }.value
-            self.publishWidget()
+        savePacer.request { [weak self] in
+            guard let self, id == activeHostID else { return }
+            await saveCopy()
+            publishWidget()
         }
+    }
+
+    /// Writes the offline copy now. Leaving the app is the last chance to: iOS can end it without a word.
+    func saveCopy() async {
+        guard !isSample, let id = activeHostID, lastSynced != nil else { return }
+        // Keep the most recently active threads' recent messages, not every thread ever opened.
+        let recent = Set(threads.sorted { $0.updatedAt > $1.updatedAt }.prefix(30).map(\.id))
+        let snapshot = Snapshot(projects: projects, threads: threads, latestRuns: latestRuns, pendingApprovals: pendingApprovals,
+                                messages: cachedMessages.filter { recent.contains($0.key) }, savedAt: lastSynced ?? .now)
+        await Task.detached { Persistence.saveSnapshot(snapshot, for: id) }.value
     }
 }
 

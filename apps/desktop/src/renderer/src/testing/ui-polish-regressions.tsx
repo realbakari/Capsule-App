@@ -140,6 +140,17 @@ export async function runUiPolishRegressions(host: HTMLElement) {
     document.querySelector<HTMLButtonElement>(".context-meter-ring")!.click();
     await until(() => document.querySelector(".context-card"));
     assert(document.querySelector(".context-card-hint")?.textContent?.includes("Almost full"), "Full context gave no advice");
+    // Escape is used up by the card, so nothing behind it takes it as Stop, and the keyboard goes back to the ring.
+    let leaked = 0;
+    const listen = (event: KeyboardEvent) => { if (!event.defaultPrevented) leaked += 1; };
+    window.addEventListener("keydown", listen);
+    (document.activeElement as HTMLElement | null)?.blur();
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    window.removeEventListener("keydown", listen);
+    await until(() => !document.querySelector(".context-card"));
+    assert(leaked === 0 && document.activeElement?.classList.contains("context-meter-ring"), "Escape on the context card reached the page or lost the keyboard");
+    document.querySelector<HTMLButtonElement>(".context-meter-ring")!.click();
+    await until(() => document.querySelector(".context-card"));
     const card = document.querySelector(".context-card")!.getBoundingClientRect();
     const actions = Array.from(document.querySelectorAll<HTMLButtonElement>(".context-card-actions button"));
     assert(actions.map((button) => button.textContent).join("|") === "New conversation|Compact conversation", `Unexpected context actions: ${actions.map((button) => button.textContent).join("|")}`);

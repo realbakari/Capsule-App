@@ -1,7 +1,9 @@
-import { applyBranchPrefix, type GitChange, type GitStatus } from "@capsule/shared";
+import { applyBranchPrefix, type GitChange, type GitOperation, type GitStatus } from "@capsule/shared";
 
 /** Where the current branch stands against its remote: one state, so Push and Pull never disagree. */
 export type SyncState =
+  /** Git is part-way through something here, and a branch cannot move until that ends. */
+  | { kind: "operation"; operation: GitOperation; }
   | { kind: "detached" }
   | { kind: "no-remote" }
   | { kind: "publish"; remote: string; }
@@ -11,6 +13,7 @@ export type SyncState =
   | { kind: "diverged"; upstream: string; ahead: number; behind: number; };
 
 export function syncState(git: GitStatus): SyncState {
+  if (git.operation) return { kind: "operation", operation: git.operation };
   if (!git.branch || git.branch === "HEAD") return { kind: "detached" };
   if (!git.upstream) return git.pushRemote ? { kind: "publish", remote: git.pushRemote } : { kind: "no-remote" };
   const ahead = git.ahead ?? 0;
@@ -25,9 +28,12 @@ export function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
+export const operationName = ({ kind }: GitOperation) => kind === "am" ? "set of patches" : kind;
+
 /** Why Push cannot run in this state; undefined when it can. */
 export function pushBlocked(state: SyncState): string | undefined {
   switch (state.kind) {
+    case "operation": return `Continue or abort the ${operationName(state.operation)} first.`;
     case "detached": return "Check out a branch before pushing.";
     case "no-remote": return "This repository has no remote to push to, or several and none is chosen.";
     case "synced": return `Nothing to push: ${state.upstream} has every commit.`;

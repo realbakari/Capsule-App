@@ -22,9 +22,10 @@ labels a report that may be out of date and shows its exact time, and labels a c
 differs from this computer's, or a reset time that has passed. Values above
 100% stay visible.
 
-Today, native Muse Code conversations report their limits while they run.
-With no report, the card says **No limits reported** and which agent reports
-them.
+Claude Code, Codex and Muse Code conversations that run directly on this
+computer report their limits while they work. Claude Code and Codex send them
+only during a turn, and an agent may report one window and not the other. With no report,
+the card says **No limits reported**.
 Other agents do not send limits to Capsule. When a turn stops on a limit, the
 conversation shows when it resets and offers **Resume at reset**, **Retry
 now** and **Continue with another agent**.

@@ -27,7 +27,8 @@ describe("parseProjectFile", () => {
         defaultWorkspaceMode: "worktree",
         actions: [
           { name: "Dev server", command: "pnpm dev", previewUrl: "localhost:5173" },
-          { name: "Setup", command: "pnpm install", runOnWorktreeCreate: true },
+          { name: "Setup", command: "pnpm install", runOnWorktreeCreate: true, waitBeforeFirstTurn: true },
+          { name: "Seed", command: "pnpm seed", runOnWorktreeCreate: true, waitBeforeFirstTurn: "yes" },
         ],
       }),
     );
@@ -35,8 +36,9 @@ describe("parseProjectFile", () => {
     if (state.status !== "ok") return;
     expect(state.file.iconPath).toBe("assets/logo.svg");
     expect(state.file.defaultWorkspaceMode).toBe("worktree");
-    expect(state.file.actions.map((action) => action.name)).toEqual(["Dev server", "Setup"]);
-    expect(state.file.actions[1]?.runOnWorktreeCreate).toBe(true);
+    expect(state.file.actions.map((action) => action.name)).toEqual(["Dev server", "Setup", "Seed"]);
+    expect(state.file.actions[1]).toMatchObject({ runOnWorktreeCreate: true, waitBeforeFirstTurn: true });
+    expect(state.file.actions[2]?.waitBeforeFirstTurn).toBeUndefined();
   });
 
   it("gives an action the same id on every machine", () => {

@@ -4,7 +4,7 @@ import App from "./App";
 import { ViewErrorBoundary } from "./features/shell/ErrorBoundary";
 import { applyStoredTheme } from "./lib/appearance";
 import { createDemoBridge } from "./features/landing/demoBridge";
-import { createRemoteBridge, readShareToken, resolveRemoteToken } from "./lib/remote-bridge";
+import { createRemoteBridge, PairingUnreachableError, readShareToken, resolveRemoteToken, retryPairing } from "./lib/remote-bridge";
 import { WebRoot } from "./features/landing/WebRoot";
 import { PolicyPage, policyForPath } from "./features/landing/PolicyPage";
 import "@xterm/xterm/css/xterm.css";
@@ -46,10 +46,11 @@ window.addEventListener("unhandledrejection", (event) => {
 const isDesktop = Boolean(window.capsule);
 if (isDesktop) document.title = "Capsule";
 let pairingError: string | undefined;
+let unspentPairing: string | undefined;
 const shareToken = isDesktop ? undefined : readShareToken(window.location.hash);
 const remoteToken = isDesktop || shareToken ? undefined : await resolveRemoteToken().catch((error: unknown) => {
-  pairingError = error instanceof Error && !["TypeError", "TimeoutError", "AbortError"].includes(error.name)
-    ? error.message : "Could not reach your Capsule host. Check that it is running, then create a fresh pairing link.";
+  if (error instanceof PairingUnreachableError) unspentPairing = error.token;
+  pairingError = error instanceof Error ? error.message : String(error);
   return undefined;
 });
 const isShowcase = !isDesktop && !remoteToken && !shareToken && new URLSearchParams(window.location.search).get("showcase") === "1";
@@ -75,6 +76,7 @@ createRoot(root).render(
       : pairingError ? <main className="workspace-startup"><section className="workspace-startup-card">
         <h1>Could not pair this browser</h1><p role="alert">{pairingError}</p>
         <p className="muted">Your workspace is still on the host computer. No settings were changed.</p>
+        {unspentPairing ? <button className="chip" type="button" onClick={() => { if (unspentPairing) retryPairing(unspentPairing); }}>Try again</button> : null}
       </section></main>
       : isShowcase ? <div className="showcase-preview" inert><App /></div>
         : isDesktop || remoteToken || shareToken ? <ViewErrorBoundary label="Workspace"><App /></ViewErrorBoundary> : <WebRoot />}

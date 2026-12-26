@@ -120,6 +120,8 @@ export async function runComposerLayoutRegressions(host: HTMLElement, base: Reco
               const footer = picker.querySelector<HTMLElement>(".agent-model-picker-footer");
               assert(!footer || footer.getBoundingClientRect().top >= list.bottom - 1, `${label}: the footer does not run under the columns`);
               assert(!footer || (footer.querySelectorAll("button").length === 1 && footer.querySelector('[data-setting="Permissions"]')), `${label}: the footer holds more than Permissions`);
+              const choices = document.querySelectorAll('.composer-context [data-setting="Permissions"], .agent-model-picker-footer [data-setting="Permissions"]').length;
+              assert(choices <= 1, `${label}: Permissions is offered in two places`);
               assert(!picker.querySelector('[aria-label="Plan mode"]') && !Array.from(picker.querySelectorAll("button")).some((button) => /Compact conversation|Agent commands/.test(button.textContent ?? "")), `${label}: plan, compact or agent commands are back in the picker`);
               const attach = host.querySelector<HTMLElement>('[aria-label="Attach files"]')!.getBoundingClientRect();
               const trigger = host.querySelector<HTMLElement>('[aria-label="Agent and model"]')!.getBoundingClientRect();
@@ -162,8 +164,9 @@ export async function runModelPickerRegressions(host: HTMLElement, base: Record<
       { id: "reasoning_effort", category: "thought_level", name: "Reasoning effort", currentValue: "high", choices: [{ value: "low", name: "low" }, { value: "high", name: "high" }] },
     ] } } } } };
   };
-  const render = (key: string, api: Record<string, unknown> = {}) => {
-    window.testWorkspace = { ...base, ...live(key), agentId: "codex", messages: [], activeRun: undefined, busy: false,
+  const render = (key: string, api: Record<string, unknown> = {}, started = true) => {
+    const messages = started ? [{ id: "earlier", sessionId: "picker-thread", role: "user", content: "Earlier", createdAt: "2026-09-01T10:00:00Z" }] : [];
+    window.testWorkspace = { ...base, ...live(key), agentId: "codex", messages, activeRun: undefined, busy: false,
       api: { ...(base.api as object), isDesktop: true, setHarnessConfig: async (...args: unknown[]) => { writes.push(args); }, ...api },
       agents: [{ id: "codex", name: "Codex" }],
       harnesses: PRESET_HARNESSES.map((item) => ({ ...item, runtimeRoute: "direct", readiness: item.id === "codex" ? "ready" : "missing_cli", detail: "Setup required", liveSessionIds: [], dedicatedProjectIds: [], acpxEnabled: false })),
@@ -171,7 +174,7 @@ export async function runModelPickerRegressions(host: HTMLElement, base: Record<
       setPermissionProfile: async (id: string) => { approvals.push(id); },
       refreshHarnessStatus: async () => {}, loadHarnessStatus: async () => {},
     };
-    root.render(<Composer key={`${key}-${String(api.isDesktop)}`} />);
+    root.render(<Composer key={`${key}-${String(api.isDesktop)}-${started}`} />);
   };
   const trigger = () => host.querySelector<HTMLButtonElement>('[aria-label="Agent and model"]')!;
   const picker = () => document.querySelector<HTMLElement>(".agent-model-picker");
@@ -233,6 +236,30 @@ export async function runModelPickerRegressions(host: HTMLElement, base: Record<
     assert(document.activeElement === effort("High"), "⇧⌘E did not land on the current effort level");
     key(document.activeElement!, { key: "ArrowLeft" });
     assert(document.activeElement?.closest(".agent-model-row") === picker()!.querySelector(".agent-model-row"), "Left from Reasoning did not return to the current model");
+    key(picker()!, { key: "Escape" }); await settle();
+
+    /* The search box: each word counts on its own, Enter takes the first result, and it opens fresh the next time. */
+    trigger().click(); await settle();
+    const find = () => picker()!.querySelector<HTMLInputElement>('[aria-label="Search models"]')!;
+    const type = (text: string) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(find(), text); find().dispatchEvent(new Event("input", { bubbles: true })); };
+    type("two fast"); await settle();
+    assert(picker()!.querySelectorAll("[data-model-choice]").length === 1, "Words in another order did not find the model");
+    const pickedBefore = options.length;
+    key(find(), { key: "Enter", isComposing: true }); await settle();
+    assert(options.length === pickedBefore && picker(), "Enter that confirms a composed word picked a model");
+    key(find(), { key: "Enter" }); await settle();
+    assert(options.at(-1) === "model=model-two" && options.length === pickedBefore + 1 && !picker(), "Enter in the search box did not pick the first result");
+    trigger().click(); await settle();
+    picker()!.querySelector<HTMLButtonElement>('[aria-label="All agents"]')!.click(); await settle();
+    key(picker()!, { key: "Escape" }); await settle();
+    trigger().click(); await settle();
+    assert(find() && picker()!.querySelectorAll("[data-model-choice]").length === 2, "The picker reopened on the agent list");
+    key(picker()!, { key: "Escape" }); await settle();
+
+    /* Before the first message the choice is in the row under the composer, and only there. */
+    render("direct:codex:codex:picker", {}, false); await settle();
+    trigger().click(); await settle();
+    assert(picker() && !picker()!.querySelector('[data-setting="Permissions"]') && host.querySelector('.composer-context [data-setting="Permissions"]'), "A new conversation offers Permissions twice, or not at all");
     key(picker()!, { key: "Escape" }); await settle();
     assert(!openComposerControl("mode"), "⇧⌘M refused to open Permissions"); await settle();
     assert(document.querySelector(".permissions-pop") && host.querySelector('.composer-context [data-setting="Permissions"]')?.getAttribute("aria-expanded") === "true", "⇧⌘M did not open Permissions from the row under a new conversation");

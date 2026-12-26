@@ -1,8 +1,8 @@
 import { EventEmitter } from "node:events";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FirstShow } from "./first-show";
 import { GatewayWake } from "./gateway-wake";
-import { agentsAtWork } from "./keep-awake";
+import { agentsAtWork, AWAKE_GRACE_MS, AwakeHold } from "./keep-awake";
 import { openLocation } from "./open-path";
 import { busyTerminals, confirmQuit, liveTurns, terminalsPrompt } from "./quit-prompt";
 import { RendererRecovery } from "./renderer-recovery";
@@ -55,6 +55,18 @@ describe("quitting", () => {
     expect(terminalsPrompt(2, "close")).toMatchObject({ message: "Programs are still running in 2 terminals.", cancelId: 1, defaultId: 1 });
   });
 
+  it("asks about agents still working between turns", () => {
+    const one = host(1, true);
+    expect(confirmQuit(0, one, 0, 1)).toBe(false);
+    expect(one.ask).toHaveBeenCalledWith(expect.objectContaining({ message: "An agent is still working in the background.", detail: "Quitting stops it." }), "window");
+    const more = host(1, true);
+    confirmQuit(0, more, 1, 2);
+    expect(more.ask).toHaveBeenCalledWith(expect.objectContaining({ message: "2 agents are still working in the background.", detail: "A program is still running in a terminal. Quitting stops them." }), "window");
+    const turn = host(1, true);
+    confirmQuit(1, turn, 0, 1);
+    expect(turn.ask).toHaveBeenCalledWith(expect.objectContaining({ message: "A turn is still running.", detail: expect.stringContaining("An agent is still working in the background. Quitting stops agents") }), "window");
+  });
+
   it("counts turns that would be lost", () => {
     expect(liveTurns(["running", "queued", "waiting", "approval_required", "completed", "failed"].map((status) => ({ status })))).toBe(4);
   });
@@ -65,6 +77,45 @@ it("keeps the computer awake for a turn or a starting agent, not a connected idl
   for (const harnessState of ["waiting", "running", "closed", undefined]) expect(agentsAtWork(done, [{ harnessState }])).toBe(false);
   expect(agentsAtWork(done, [{ harnessState: "spawning" }])).toBe(true);
   for (const status of ["running", "waiting", "approval_required"]) expect(agentsAtWork([{ status }], [])).toBe(true);
+  // What an agent left running after its reply is work too.
+  expect(agentsAtWork(done, [{ harnessState: "waiting" }], true)).toBe(true);
+});
+
+describe("holding sleep off", () => {
+  function hold() {
+    const calls: string[] = [];
+    let next = 0;
+    return { calls, awake: new AwakeHold({ start: () => { calls.push(`start ${++next}`); return next; }, stop: (id) => { calls.push(`stop ${id}`); } }) };
+  }
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("holds through a short gap between turns, and lets go a minute after the last", () => {
+    const { calls, awake } = hold();
+    awake.update(true, true);
+    awake.update(true, false);
+    vi.advanceTimersByTime(AWAKE_GRACE_MS - 1);
+    awake.update(true, true);
+    vi.advanceTimersByTime(AWAKE_GRACE_MS * 2);
+    expect(calls).toEqual(["start 1"]);
+    awake.update(true, false);
+    vi.advanceTimersByTime(AWAKE_GRACE_MS / 2);
+    awake.update(true, false);
+    vi.advanceTimersByTime(AWAKE_GRACE_MS / 2);
+    expect(calls).toEqual(["start 1", "stop 1"]);
+  });
+
+  it("lets go at once when turned off or quitting, and never starts for nothing", () => {
+    const { calls, awake } = hold();
+    awake.update(true, false);
+    awake.update(false, true);
+    awake.release();
+    expect(calls).toEqual([]);
+    awake.update(true, true);
+    awake.update(false, true);
+    vi.advanceTimersByTime(AWAKE_GRACE_MS);
+    expect(calls).toEqual(["start 1", "stop 1"]);
+  });
 });
 
 describe("waking the computer", () => {

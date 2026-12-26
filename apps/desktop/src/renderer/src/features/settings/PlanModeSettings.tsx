@@ -1,5 +1,6 @@
 import type { CapsuleSettings, HarnessStatus, TurnMode } from "@capsule/shared";
 import { SettingRow, Switch } from "./controls";
+import { keysText } from "../../lib/keybindings";
 
 /** Plan mode preferences: how a new conversation starts, and which model each mode selects per agent. */
 export function PlanModeCard({ settings, harnesses, onPatch, editable }: {
@@ -21,7 +22,7 @@ export function PlanModeCard({ settings, harnesses, onPatch, editable }: {
     <div className="card plan-mode-card">
       <h3>Plan mode</h3>
       <p className="muted">
-        A plan turn reads and investigates, then replies with a plan instead of changing files. Press ⇧Tab in the composer to switch.
+        A plan turn reads and investigates, then replies with a plan instead of changing files. Press {keysText("shift+tab")} in the composer to switch.
       </p>
       <SettingRow label="Start in Plan mode" setting="startInPlanMode" hint="New conversations begin in Plan. Each conversation keeps its own choice afterwards.">
         <Switch label="Start in Plan mode" checked={settings.startInPlanMode} onChange={(value) => onPatch({ startInPlanMode: value })} />

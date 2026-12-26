@@ -1,3 +1,4 @@
+import { FORK_FIELDS, fetchPullRequest as fetchPullRequestFrom, parseFork } from "./pull-request-checkout.js";
 import { inRepository } from "./git-process.js";
 import { ReadBackoff } from "./read-backoff.js";
 import { spawn } from "node:child_process";
@@ -15,10 +16,12 @@ import type {
   GitStatus,
   GithubIssue,
   PrMergeMethod,
+  PullRequestAction,
   PullRequestReviewInput,
   PullRequestReviewReceipt,
 } from "@capsule/shared";
-import { readPullRequestViewer, submitPullRequestReview as submitGithubReview } from "./github-reviews.js";
+import { runPullRequestAction } from "./pull-request-actions.js";
+import { readPullRequestViewer, readReviewThreads, submitPullRequestReview as submitGithubReview } from "./github-reviews.js";
 import {
   enrichPullRequestsWithStacks,
   mergePullRequestStack as mergeGithubPullRequestStack,
@@ -149,9 +152,13 @@ export function clearGhCache(): void {
 export function createPullRequestArgs(input: {
   title: string;
   draft: boolean;
+  /** Left out, GitHub uses the repository's default branch. */
+  base?: string;
 }): string[] {
   const args = ["pr", "create", "--title", input.title, "--body-file", "-"];
   if (input.draft) args.push("--draft");
+  // As one argument, so a branch name can never be read as an option.
+  if (input.base) args.push(`--base=${input.base}`);
   return args;
 }
 
@@ -489,16 +496,20 @@ export function listFailureReason(stderr: string, noun = "pull requests"): strin
   if (/no git remotes found|not a git repository/i.test(text)) {
     return `This folder has no GitHub remote, so there are no ${noun} to show.`;
   }
+  // It suggests signing in, which is only right for a company GitHub that `gh` has not met.
+  if (/none of the git remotes .*known GitHub host/i.test(text)) {
+    return `This folder has no GitHub remote that gh knows, so there are no ${noun} to show. For a company GitHub, sign in to its address with “gh auth login”.`;
+  }
   // Checked before the repository case, whose wording would otherwise claim a
   // missing `gh` binary ("executable file not found") was a missing repository.
   if (/executable file not found|ENOENT|command not found/i.test(text)) {
-    return `The \`gh\` command is not installed, so ${noun} cannot be listed.`;
+    return `The gh command is not installed, so ${noun} cannot be listed.`;
   }
   if (/could not resolve( to)? a repository|no such repository|repository not found/i.test(text)) {
     return "GitHub does not have a repository for this folder's remote.";
   }
   if (/authentication|not logged in|gh auth login|401|bad credentials/i.test(text)) {
-    return "`gh` is not signed in to GitHub. Run `gh auth login`, then refresh.";
+    return "gh is not signed in to GitHub. Run “gh auth login” in a terminal, then refresh.";
   }
   if (/rate limit/i.test(text)) {
     return "GitHub is rate limiting this machine. Wait a few minutes, then refresh.";
@@ -520,7 +531,7 @@ export function listFailureReason(stderr: string, noun = "pull requests"): strin
   return text ? text.split("\n").filter(Boolean)[0]! : `${noun[0]!.toUpperCase()}${noun.slice(1)} could not be listed.`;
 }
 
-export const GH_MISSING_FOR_ISSUES = "The GitHub command-line tool (`gh`) is not installed. Install it and run `gh auth login`, then try again.";
+export const GH_MISSING_FOR_ISSUES = "The GitHub command-line tool (gh) is not installed. Install it and run “gh auth login”, then try again.";
 
 /**
  * The repository's open issues, newest first, or why they cannot be listed.
@@ -630,6 +641,7 @@ export function parsePullRequestDetail(
       }];
     });
     const statusCheckRollup = row.statusCheckRollup;
+    const fork = parseFork(row);
     return {
       number,
       url,
@@ -647,6 +659,7 @@ export function parsePullRequestDetail(
       author: actorName(row.author),
       headRefName: typeof row.headRefName === "string" ? row.headRefName : undefined,
       ...(typeof row.headRefOid === "string" ? { headCommit: row.headRefOid } : {}),
+      ...(fork ? { fork: { repository: fork.repository, editable: fork.editable } } : {}),
       baseRefName: typeof row.baseRefName === "string" ? row.baseRefName : undefined,
       mergedAt: typeof row.mergedAt === "string" ? row.mergedAt : undefined,
       closedAt: typeof row.closedAt === "string" ? row.closedAt : undefined,
@@ -688,6 +701,8 @@ export function parseInlineComments(raw: string): GitPullRequestActivity[] {
   });
 }
 
+const byTime = (activity: GitPullRequestActivity[]) => activity.sort((left, right) => (left.createdAt ?? "").localeCompare(right.createdAt ?? ""));
+
 export async function readPullRequestDetail(
   cwd: string,
   number: number,
@@ -697,7 +712,7 @@ export async function readPullRequestDetail(
     "number", "url", "title", "body", "isDraft", "state", "mergeStateStatus",
     "reviewDecision", "statusCheckRollup", "author", "headRefName", "baseRefName", "createdAt", "updatedAt",
     "additions", "deletions", "changedFiles", "labels", "reviewRequests", "comments", "reviews",
-    "commits", "files", "mergedAt", "closedAt", "headRefOid",
+    "commits", "files", "mergedAt", "closedAt", "headRefOid", ...FORK_FIELDS.filter((name) => name !== "headRefName"),
   ].join(",");
   /*
    * Both at once. They are independent requests to GitHub, and running them
@@ -713,8 +728,7 @@ export async function readPullRequestDetail(
   const parsed = {
     ...detail.value,
     // `gh pr view` leaves out comments made on lines of the diff.
-    activity: [...detail.value.activity, ...(inline.ok ? parseInlineComments(inline.stdout) : [])]
-      .sort((left, right) => (left.createdAt ?? "").localeCompare(right.createdAt ?? "")),
+    activity: byTime([...detail.value.activity, ...(inline.ok ? parseInlineComments(inline.stdout) : [])]),
     diff: patch.ok ? patch.stdout : "",
     ...(!patch.ok ? { diffUnavailable: diffFailureReason(patch.stderr) } : {}),
   };
@@ -729,10 +743,11 @@ export async function readPullRequestDetail(
     ...parsed.activity.map((item) => item.author),
     ...parsed.commits.flatMap((commit) => commit.authors),
   ].filter((value): value is string => Boolean(value));
-  const [avatars, stackDetail, viewer] = await Promise.all([
+  const [avatars, stackDetail, viewer, threads] = await Promise.all([
     avatarsFor(logins),
     readPullRequestStack(cwd, parsed.url, parsed.number, runAsync),
     readPullRequestViewer(cwd, parsed.url, parsed.number, runAsync),
+    readReviewThreads(cwd, parsed.url, parsed.number, runAsync),
   ]);
   const position = stackDetail?.layers.findIndex((layer) => layer.number === parsed.number) ?? -1;
   const stack = stackDetail && position >= 0 && stackDetail.layers.length >= 2
@@ -745,6 +760,8 @@ export async function readPullRequestDetail(
     : undefined;
   return {
     ...parsed,
+    // The plain comments stand in when the conversations could not be read; they are the same ones without their state.
+    ...(threads ? { activity: byTime([...detail.value.activity, ...threads]) } : {}),
     avatars,
     ...(viewer ? { viewer } : {}),
     ...(stack ? { stack, stackDetail } : {}),
@@ -930,7 +947,7 @@ export async function enrichGitStatus(status: GitStatus, cwd?: string): Promise<
 
 export async function createPullRequest(
   cwd: string,
-  input: { title: string; body: string; draft: boolean; },
+  input: { title: string; body: string; draft: boolean; base?: string; },
 ): Promise<{ ok: boolean; detail: string; url?: string; }> {
   return inRepository(cwd, async () => {
 
@@ -974,6 +991,14 @@ export async function submitPullRequestReview(cwd: string, review: PullRequestRe
   });
 }
 
+/** Merge, close, mark ready or re-run checks, for any pull request in this repository. */
+export async function changePullRequest(cwd: string, action: PullRequestAction, merge: { method: PrMergeMethod; auto: boolean }): Promise<string> {
+  return inRepository(cwd, async () => {
+    try { return await runPullRequestAction(cwd, action, merge, runAsync); }
+    finally { clearGhCache(); }
+  });
+}
+
 export async function mergePullRequestStack(
   cwd: string,
   method: PrMergeMethod,
@@ -994,4 +1019,9 @@ export async function rebasePullRequestStack(
     try { return await rebaseGithubPullRequestStack(cwd, action, runAsync); }
     finally { clearGhCache(); }
   });
+}
+
+/** Fetches a pull request to work on, from the remote it was opened on. */
+export function fetchPullRequest(cwd: string, number: number, headRefName: Parameters<typeof fetchPullRequestFrom>[2], url: string): ReturnType<typeof fetchPullRequestFrom> {
+  return fetchPullRequestFrom(cwd, number, headRefName, { url, run: runAsync });
 }

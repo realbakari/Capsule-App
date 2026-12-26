@@ -2,8 +2,8 @@
 
 The mobile app follows your conversations from anywhere your phone can reach your
 computer. Replies and tool steps appear as they stream. You can see what each
-turn changed, and with a phone pairing you can send messages, stop a run and
-answer approvals. Agents keep running on your computer; nothing runs on the
+turn changed, and with a phone pairing you can send messages, stop a run,
+answer approvals, and commit and push. Agents keep running on your computer; nothing runs on the
 phone.
 
 ## Pair your phone
@@ -39,7 +39,8 @@ The phone code carries your computer's address and a fingerprint of its
 security certificate. The app connects encrypted and checks the certificate
 against that fingerprint. Nobody else on the network can read the connection
 or pretend to be your computer, and that is why a phone paired this way can
-send messages and answer approvals over your home or office network.
+send messages, answer approvals, and commit and push over your home or office
+network.
 
 A browser link pasted into the app also works, but over plain HTTP it is
 **read only**, as it is in a browser.
@@ -65,20 +66,26 @@ skips animated panel changes.
   appears when there's news: **Working** and for how long, **Done** and what
   came of it, or **Failed** and why. A bold title marks what's new since you last looked.
   **Group by project** in the **…** menu lists conversations under their
-  project instead.
+  project instead. **Snoozed** and **Settled** conversations fold away at the end; tap
+  either to see them.
 - **Follow a goal.** When an agent works toward a goal, it sits above the message
   box with how it stands. Tap it for the whole goal and the last check. **Resume** and
   **✕** work with a control pairing. Start one with `/goal` and what should be true.
 - **Tidy the list.** Swipe right to pin or mark as read or unread; swipe left
-  to archive. Touch and hold for **Rename**, and the same actions. Each one
+  to settle, snooze or archive. Touch and hold for **Rename**, and the same actions. Each one
   offers **Undo** for a few seconds. Deleting a conversation stays on your
   computer.
+- **Settle and snooze.** **Settle** a conversation when it's done: it moves to **Settled**
+  until its agent starts a new turn or you choose **Return to active**. **Snooze** hides one
+  until later today, this evening, tomorrow, next week or a time you pick; **Wake
+  now** brings it back early. A conversation that is working or waiting for you can't be put
+  away. What you settle, snooze and read here shows the same way on your computer.
 - **Search** looks through conversation titles and, while connected, the text of
   every message. Tap a message result to open the conversation at that message.
   Project and archive filters apply to both lists. Tap **Clear filters** to
   widen the search. If message search fails, you can retry without retyping.
 - **Conversation header.** The conversation's title is at the top with its project under
-  it. Tap the title to rename, pin, archive or mark the conversation as unread. Open
+  it. Tap the title to rename, pin, settle, snooze, archive or mark the conversation as unread. Open
   **…** to browse the project, copy the title or link, or review the latest
   changes when available.
 - **Transcript.** A finished turn reads as your message, one line such as
@@ -96,7 +103,9 @@ skips animated panel changes.
   the transcript crosses midnight, and touching and holding a message shows
   when it was sent.
 - **Long messages.** A long message you sent shows its first lines, with
-  **Show full message**.
+  **Show full message**. A message too long to load at once is marked
+  **Shortened here**; **Show all** loads the rest from your computer. **Copy** under
+  a reply always copies all of it.
 - **Files in replies.** When a reply names a file in code, such as
   `src/app.ts:42`, tap it to open the file, at that line when it names one.
 - **Charts and mockups.** Tap a chart to read the values there, or the table
@@ -107,13 +116,16 @@ skips animated panel changes.
 - **Failed turns.** A failed turn shows why, and the latest one offers
   **Retry** to send the same message again, with the photos or files sent
   from this phone. If files came from your computer, Retry says so and sends
-  nothing; try it again there. When an agent's usage limit stopped the turn, it
+  nothing; try it again there. A turn that finished without an answer, or was
+  interrupted when Capsule quit on your computer, says so and offers **Send
+  again**. When an agent's usage limit stopped the turn, it
   says so, and when the limit resets if the agent gave a time.
 - **Images.** Photos and screenshots sent with a message show as
   thumbnails; tap one to zoom or share it. The phone shows the computer's
   preview of the image, not the full-size file. An image in an agent's reply
   loads only when you tap it, so a reply can't make your phone fetch
-  anything on its own.
+  anything on its own. If the image is in the project, tapping opens it from your
+  computer.
 - **Changes.** Opens the files a turn changed, grouped by folder. Each file
   shows its kind, its added and removed line counts, and a letter for how it
   changed: **A** added, **M** modified, **D** deleted, **R** renamed. With many
@@ -134,25 +146,38 @@ skips animated panel changes.
 - **Ask and comment.** Tap lines to select them (tap another line to extend
   the selection), then **Ask about** to quote them in the message box, or
   **Comment** to leave a note on them. Notes appear under their lines and
-  wait in that turn's Changes list until you tap **Add to message**, which
+  wait in that turn's Changes list, even if the app closes, until you tap **Add to message**, which
   puts them all in the message box as one list.
 - **Code.** Code in replies and in project files is coloured for common
   languages.
-- **Send and queue.** Type in the message box and send. While a turn is
-  running, sending adds a follow-up: your message waits and is sent when the
-  turn finishes, even if you close the app. The **queued** strip above the box
-  lets you reorder or remove what's waiting, and names any files going with it.
+- **Send into a turn, or queue.** Type in the message box and send. While a turn is
+  running, a message goes into that turn and the agent reads it at its next
+  step. Touch and hold the send button for **Send after this turn**, which
+  queues it: it waits and is sent when the turn finishes, even if you close the
+  app. Messages with files or a skill, commands that start with `/`, and agents
+  that can't take a message mid-turn always queue. If your computer is set to
+  queue follow-ups, sending queues and touching and holding offers **Send into this
+  turn**. If the agent can't take a message after all, it's queued and the app says so. The **queued** strip above the box
+  lets you reorder, edit, remove or send into the turn what's waiting, and names any files going with it.
+  **Edit** puts the message in the box; send to save it, or tap **Editing queued
+  message** to leave it as it was. What you were writing comes back afterwards. If the
+  message went to the agent first, your changes stay in the box. A message with
+  files from your computer can only be edited there.
   **Undo** puts a removed message back for a few seconds. **Stop** is the round button in
   the message box; once you type something, it sits beside Send. If the agent
   is still going several seconds after Stop, a line above the box says **Not
   responding to Stop** and offers **Force stop**, which asks you to confirm
   and then ends the agent on your computer.
+- **Model.** Choose **+ → Model** to see which model the conversation uses and pick
+  another. It takes effect from your next message and can't change while a turn
+  runs. If the agent isn't running yet, your computer starts it for a moment to
+  read its list.
 - **While reconnecting.** The message box stays open, and what you type
   stays there. Only the send button waits, and the banner at the top says the
   app is offline; nothing is sent until you tap it.
 - **Dictate.** The microphone beside the send button transcribes on your
   phone. The words go into the message box for you to edit and send; nothing
-  is sent while you speak. The first time, iOS may need to download speech
+  is sent while you speak. The screen stays on while it listens. The first time, iOS may need to download speech
   recognition for your language; it says **Preparing dictation…** meanwhile. The box can't be typed in until you finish. If a call
   or an error stops it, the microphone goes off and what was heard stays. **✓** keeps what was heard, **✕** puts the box
   back the way it was.
@@ -181,10 +206,14 @@ skips animated panel changes.
   a photo from the camera, or a text file, up to 3 MB each. Photos are
   reduced to 2048 pixels before they're sent. A picked photo shows at once, and the
   message waits until it has loaded. If one doesn't upload, tap it to
-  try again or remove it; the message waits so nothing is left out unnoticed. Photos and a chosen skill
-  stay with the conversation if you leave it, until the app closes. Files go to a folder Capsule
+  try again or remove it; the message waits so nothing is left out unnoticed. You can also paste an
+  image with **+ → Paste image**, or drag pictures and text files onto the box.
+  Files and a chosen skill stay with the conversation, even if the app closes, for up
+  to thirty days. Files go to a folder Capsule
   keeps on your computer for that conversation; nothing else on your computer can
   be attached from the phone.
+- **Point at a file.** Type **@** and part of a file's name to pick it from the
+  project; its path goes into the message.
 - **Approvals.** The card's first line is what would happen: "Run `npm test`
   in weather-app". Under it comes which agent asks, and why. A request worth a
   second look has a red edge and says what to look at, such as **Deletes
@@ -214,10 +243,11 @@ skips animated panel changes.
   An answer the agent marked secret is hidden as you type.
 - **New conversation.** The compose button starts a conversation in your most
   recent project, ready for your message; touch and hold it to pick another.
-  The card at the top shows the project, its folder and the agent; tap either to
-  change it. Type or dictate what to do, add up to four photos with **+**, and
-  send. The conversation is named after your first message, and you can rename
-  it later. Conversations run under supervised permissions.
+  The card at the top shows the project, its folder, the agent and, for agents that
+  offer a choice, the model; tap one to change it. Type or dictate what to do and send. **+** adds photos, text files and
+  a skill, or turns on **Plan first**. If the first message doesn't go, the
+  conversation opens with everything still in its message box. The conversation is
+  named after your first message, and you can rename it later. Conversations run under supervised permissions.
 - **Conversation links.** **Copy link** in a conversation's **…** menu gives a link that
   opens the conversation on any device paired with that computer. On a device
   that isn't, the app says so and offers to pair. If the conversation was
@@ -227,6 +257,11 @@ skips animated panel changes.
   - **Changes**: the branch, how many files changed, and whether there are
     commits to push or pull. Below is every uncommitted file with its
     line-by-line diff; the arrows at the top step to the previous or next file.
+    **Commit…** opens a sheet with every file chosen: tap a file to leave it
+    out, say what changed, then choose **Commit and push** or **Commit**.
+    **Push** sends commits that are waiting. Pushing to the project's
+    default branch asks you first, by name. If a commit fails, your message
+    stays.
   - **Files**: browse, or search by name at the bottom, and read the project's
     files.
     Markdown files show formatted, with a switch to the source. **Ask about
@@ -237,8 +272,9 @@ skips animated panel changes.
     description, every check, the files it changes with their diffs, and the
     conversation. Merging and reviewing stay on your computer.
 
-  The project view is for reading only; commits, pushes and file edits stay
-  on your computer.
+  Editing files, discarding changes and switching branches stay on your
+  computer. A read-only pairing can't commit or push. If you don't see
+  **Commit…**, **Model** or **Settle**, update Capsule on your computer.
 
 The app needs iOS 26 or later.
 
@@ -276,12 +312,12 @@ switches to that computer.
 
 ### Sharing into Capsule
 
-Choose **Capsule** in another app's share sheet to keep text, a link or up to
-four photos for a new conversation. The next time you open Capsule it offers them in
-**New conversation**, where you pick the project and start it. Nothing is sent until
+Choose **Capsule** in another app's share sheet to keep text, a link, up to
+four photos or up to four text files (3 MB each) for a new conversation. The next time you open Capsule it offers them in
+**New conversation**, one after the other, where you pick the project and start it. Nothing is sent until
 you do. If you cancel, choose **Keep for later** to be offered it again the next
 time you open Capsule, or **Discard**. Shares you don't start are removed after
-a week. Photos need a phone pairing.
+a week. Photos and files need a phone pairing.
 
 ### On iPad
 
@@ -292,8 +328,8 @@ conversation's context menu puts it in its own window.
 ### Try it without a computer
 
 **Try a sample workspace** on the welcome screen, or in **Settings** until you pair a computer, opens a
-made-up project with a few conversations. You can open a diff, answer an approval
-and send a message; the "agent" replies from the app itself. Nothing is sent
+made-up project with a few conversations. You can open a diff, answer an approval,
+make a pretend commit and send a message; the "agent" replies from the app itself. Nothing is sent
 anywhere. Choose **Exit** at the top of the conversation list or **… → Exit sample
 workspace** in a conversation to leave it.
 
@@ -353,7 +389,8 @@ highlight under it.
 - Anything you were sending when the connection dropped is **not** sent again
   automatically. The message stays in the box; check the conversation before
   sending it again. The same goes when your computer takes too long to
-  confirm a message: it may have arrived.
+  confirm a message: it may have arrived. If it turns up in the conversation or its
+  queue, the app takes it out of the box for you.
 - If the pairing expired or was revoked on your computer, the app says so and
   offers **Pair again**.
 - **Couldn't verify your computer** means something else answered at its
@@ -368,7 +405,7 @@ highlight under it.
 - Links to web pages and email addresses open from a reply. For any other link
   the app shows the address instead. An address such as localhost is on your
   computer, so open it there.
-- What you type in a new conversation is kept for that project if you close the sheet.
+- What you type and attach in a new conversation is kept for that project if you close the sheet.
   If you change the project and that one has a draft too, both are kept.
 - The widget shows the time its counts are from when the app isn't connected.
 - Pairing the same computer again keeps its conversations and notifications working.

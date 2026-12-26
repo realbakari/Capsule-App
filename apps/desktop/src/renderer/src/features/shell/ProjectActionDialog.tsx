@@ -38,6 +38,7 @@ export function ProjectActionDialog({
   const [runOnWorktreeCreate, setRunOnWorktreeCreate] = useState(
     Boolean(action.runOnWorktreeCreate),
   );
+  const [waitBeforeFirstTurn, setWaitBeforeFirstTurn] = useState(Boolean(action.waitBeforeFirstTurn));
   // An action with a preview URL opened it before this was a choice, so an
   // action that has never been told otherwise keeps doing that.
   const [openPreview, setOpenPreview] = useState(action.openPreview !== false);
@@ -71,7 +72,7 @@ export function ProjectActionDialog({
         id: savedId.current,
         name: name.trim(), command: command.trim(),
         ...(previewUrl ? { previewUrl } : {}),
-        ...(runOnWorktreeCreate ? { runOnWorktreeCreate: true } : {}),
+        ...(runOnWorktreeCreate ? { runOnWorktreeCreate: true, ...(waitBeforeFirstTurn ? { waitBeforeFirstTurn: true } : {}) } : {}),
         ...(previewUrl && !openPreview ? { openPreview: false } : {}),
         ...(check ? { check: true } : {}),
       });
@@ -161,6 +162,17 @@ export function ProjectActionDialog({
             />
           </div>
         </div>
+        {runOnWorktreeCreate ? (
+          <div className="setting">
+            <div className="setting-copy">
+              <div>Wait for this before the first message</div>
+              <p>The agent starts once this has finished. Leave it off for a command that keeps running, such as a server.</p>
+            </div>
+            <div className="setting-control">
+              <Switch checked={waitBeforeFirstTurn} onChange={setWaitBeforeFirstTurn} label="Wait for this before the first message" />
+            </div>
+          </div>
+        ) : null}
         <div className="setting">
           <div className="setting-copy">
             <div>Use as the project's check</div>

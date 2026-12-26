@@ -33,6 +33,7 @@ export function ContextWindowMeter({
 }: ContextWindowMeterProps) {
   const [open, setOpen] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const ring = useRef<HTMLButtonElement>(null);
 
   const strokeWidth = 2.5;
   const radius = (size - strokeWidth) / 2;
@@ -57,13 +58,17 @@ export function ContextWindowMeter({
       if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) setOpen(false);
     }
     function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      // Used here, before the message box can take it as Stop.
+      event.preventDefault();
+      setOpen(false);
+      if (document.activeElement === document.body || wrapperRef.current?.contains(document.activeElement)) ring.current?.focus();
     }
     document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("keydown", onKey, true);
     };
   }, [open]);
 
@@ -74,6 +79,7 @@ export function ContextWindowMeter({
     <div className="context-meter-wrapper" ref={wrapperRef}>
       {/* Ring button */}
       <button
+        ref={ring}
         type="button"
         className={`context-meter-ring${open ? " active" : ""}`}
         onClick={() => setOpen((v) => !v)}

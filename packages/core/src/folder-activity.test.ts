@@ -39,3 +39,21 @@ it("excludes nested project writers without confusing sibling path prefixes", ()
     restoring();
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+it("waits for work in a folder to end, and only there", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "capsule-quiet-"));
+  try {
+    const locks = new FolderActivity();
+    const outside = locks.enter(path.dirname(root)), beside = locks.enter(`${root}-sibling`);
+    expect(await locks.quiet(root, 10)).toBe(true);
+    const first = locks.enter(root), second = locks.enter(path.join(root, "nested"));
+    expect(await locks.quiet(root, 10)).toBe(false);
+    let quiet: boolean | undefined;
+    const waiting = locks.quiet(root).then((value) => { quiet = value; });
+    first(); await Promise.resolve();
+    expect(quiet).toBeUndefined();
+    second(); await waiting;
+    expect(quiet).toBe(true);
+    outside(); beside();
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

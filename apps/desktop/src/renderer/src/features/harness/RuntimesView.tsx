@@ -29,7 +29,7 @@ function canSpawn(readiness: string): boolean {
 function spawnBlockReason(connected: boolean, projectId?: string, folder?: string): string | undefined {
   if (!connected) return "Connect the OpenClaw Gateway before starting an agent.";
   if (!projectId) return "Select a project first.";
-  if (!folder) return "Open a code folder (⌘O). The agent starts in it.";
+  if (!folder) return "Attach a folder to this project first. The agent starts in it.";
   return undefined;
 }
 

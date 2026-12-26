@@ -1,3 +1,4 @@
+import { operationName, readGitOperation } from "./git-operation.js";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -26,15 +27,6 @@ const REF_ROOT = "refs/capsule/apply-undo";
 const UNDONE_ROOT = "refs/capsule/apply-undone";
 const META_MARKER = "capsule-apply-to-local";
 const CAPSULE_IDENTITY = { GIT_AUTHOR_NAME: "Capsule", GIT_AUTHOR_EMAIL: "capsule@localhost", GIT_COMMITTER_NAME: "Capsule", GIT_COMMITTER_EMAIL: "capsule@localhost" };
-
-/** Operations that leave the checkout mid-way; applying on top would tangle two pieces of work. */
-const IN_PROGRESS: Array<[string, string]> = [
-  ["MERGE_HEAD", "a merge"],
-  ["rebase-merge", "a rebase"],
-  ["rebase-apply", "a rebase"],
-  ["CHERRY_PICK_HEAD", "a cherry-pick"],
-  ["REVERT_HEAD", "a revert"],
-];
 
 function safeSession(sessionId: string): string {
   return sessionId.replace(/[^A-Za-z0-9._-]/g, "-").replace(/^[.-]+/, "") || "session";
@@ -109,11 +101,9 @@ export async function readWorktreeChangeCount(worktree: string, checkout: string
 
 /** Why the checkout cannot take an apply right now, or undefined when it can. */
 export async function checkoutBlocker(checkout: string): Promise<string | undefined> {
-  const gitDir = await absoluteGitDir(checkout, "--git-dir");
-  for (const [marker, label] of IN_PROGRESS) {
-    const present = await fs.access(path.join(gitDir, marker)).then(() => true, () => false);
-    if (present) return `The project folder has ${label} in progress. Finish or abort it, then apply.`;
-  }
+  // Applying on top of one would tangle two pieces of work.
+  const operation = await readGitOperation(checkout);
+  if (operation) return `The project folder has a ${operationName(operation)} in progress. Finish or abort it, then apply.`;
   const unmerged = await git(checkout, ["ls-files", "-u"]);
   if (unmerged.ok && unmerged.stdout.trim()) return "The project folder has unresolved conflicts. Resolve them, then apply.";
   return undefined;
@@ -201,10 +191,16 @@ export async function applyWorktreeChanges(input: {
     const commonDir = await absoluteGitDir(checkout, "--git-common-dir");
     const tempIndex = path.join(commonDir, `capsule-apply-index-${randomUUID()}`);
     const patchFile = path.join(commonDir, `capsule-apply-${randomUUID()}.patch`);
+    const at = (input.at ?? new Date()).toISOString();
+    const saveUndo = async (tree: string, more: { appliedTree?: string; conflicts: string[] }) => {
+      const message = recordMessage({ at, files: changes.files, paths: changes.paths, ...more, ...(input.branch ? { branch: input.branch } : {}) });
+      const commit = await git(checkout, ["commit-tree", tree, "-F", "-"], { ...process.env, ...CAPSULE_IDENTITY }, undefined, message);
+      return commit.ok ? git(checkout, [...WITHOUT_HOOKS, "update-ref", undoRef, commit.stdout.trim()]) : commit;
+    };
     try {
       const before = await readWorktreeRevision(checkout);
       // Git writes the file itself: read as text, a patch of a file that is not UTF-8 would arrive damaged.
-      const patch = await git(checkout, ["diff", "--binary", "--full-index", "-M", "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", `--output=${patchFile}`, changes.base, changes.tree]);
+      const patch = await git(checkout, ["diff", "--binary", "--full-index", "-M", "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--submodule=short", `--output=${patchFile}`, changes.base, changes.tree]);
       if (!patch.ok) return { applied: false, files: [], conflicts: [], detail: patch.stderr || "Could not build the patch." };
 
       const env = { ...process.env, GIT_INDEX_FILE: tempIndex };
@@ -212,28 +208,25 @@ export async function applyWorktreeChanges(input: {
       if (!seeded.ok) return { applied: false, files: [], conflicts: [], detail: seeded.stderr };
       // read-tree leaves no stat data, and apply would take every file as modified.
       await git(checkout, ["update-index", "-q", "--refresh"], env);
+      // The way back is saved before any file changes, so an apply never lands without one.
+      const point = await saveUndo(before.tree, { conflicts: [] });
+      if (!point.ok) return { applied: false, files: [], conflicts: [], detail: `Nothing was applied, because the undo point could not be saved. ${point.stderr}` };
       const applied = await git(checkout, ["apply", "--3way", "--whitespace=nowarn", patchFile], env, FOLDER_WRITE_TIMEOUT);
       const unmerged = await git(checkout, ["ls-files", "--unmerged", "-z"], env);
       const conflicts = unmerged.ok ? [...new Set(unmerged.stdout.split("\0").map((entry) => entry.split("\t").slice(1).join("\t")).filter(Boolean))] : [];
 
       if (!applied.ok && conflicts.length === 0) {
         // A refused patch should write nothing; put back anything it did.
-        await restorePaths(checkout, before.tree, changes.paths);
+        const back = await restorePaths(checkout, before.tree, changes.paths);
+        if (back.ok) await git(checkout, [...WITHOUT_HOOKS, "update-ref", "-d", undoRef]);
         const errors = applied.stderr.split("\n").filter((line) => line.startsWith("error:")).join("\n");
         return { applied: false, files: [], conflicts: [], detail: errors || applied.stderr || "Git could not apply the changes." };
       }
 
-      const at = (input.at ?? new Date()).toISOString();
       const after = await readWorktreeRevision(checkout, changes.paths).then((revision) => revision.tree, () => undefined);
-      const message = recordMessage({ at, ...(after ? { appliedTree: after } : {}), files: changes.files, paths: changes.paths, conflicts, ...(input.branch ? { branch: input.branch } : {}) });
-      const commit = await git(checkout, ["commit-tree", before.tree, "-m", message], { ...process.env, ...CAPSULE_IDENTITY });
-      const saved = commit.ok ? await git(checkout, ["update-ref", undoRef, commit.stdout.trim()]) : commit;
-      return {
-        applied: true,
-        files: changes.files,
-        conflicts,
-        ...(saved.ok ? { undoRef } : { detail: `Applied, but the undo point could not be saved: ${saved.stderr}` }),
-      };
+      // Only adds what the apply left behind; without it, undo still works from the point saved above.
+      await saveUndo(before.tree, { ...(after ? { appliedTree: after } : {}), conflicts });
+      return { applied: true, files: changes.files, conflicts, undoRef };
     } finally {
       await fs.rm(tempIndex, { force: true }).catch(() => undefined);
       await fs.rm(patchFile, { force: true }).catch(() => undefined);
@@ -279,7 +272,7 @@ async function saveEditsSinceApply(checkout: string, undoRef: string, paths: str
   }
   const commit = await git(checkout, ["commit-tree", current.tree, "-m", "capsule files before undoing an apply"], { ...process.env, ...CAPSULE_IDENTITY });
   const ref = undoRef.replace(REF_ROOT, UNDONE_ROOT);
-  const saved = commit.ok ? await git(checkout, ["update-ref", ref, commit.stdout.trim()]) : commit;
+  const saved = commit.ok ? await git(checkout, [...WITHOUT_HOOKS, "update-ref", ref, commit.stdout.trim()]) : commit;
   if (!saved.ok) throw new Error(saved.stderr || "Could not save the files as they are now.");
   return ref;
 }
@@ -300,7 +293,7 @@ export async function undoWorktreeApply(folder: string, undoRef: string): Promis
     catch (error) { return { ok: false, detail: `Nothing was undone. ${error instanceof Error ? error.message : String(error)}`, files: [] }; }
     const restored = await restorePaths(checkout, tree, record.paths);
     if (!restored.ok) return { ok: false, detail: restored.detail || "Could not restore the project folder.", files: [] };
-    await git(checkout, ["update-ref", "-d", undoRef]);
+    await git(checkout, [...WITHOUT_HOOKS, "update-ref", "-d", undoRef]);
     return { ok: true, detail: `Restored ${record.files.length} file${record.files.length === 1 ? "" : "s"}.${edits ? ` Your later edits to them are saved at ${edits}.` : ""}`, files: record.files };
   });
 }
@@ -313,7 +306,7 @@ export async function deleteApplyRecords(checkout: string, sessionId: string): P
     if (!listed.ok) return 0;
     let removed = 0;
     for (const ref of listed.stdout.split("\n").map((line) => line.trim()).filter(Boolean)) {
-      if ((await git(checkout, ["update-ref", "-d", ref])).ok) removed += 1;
+      if ((await git(checkout, [...WITHOUT_HOOKS, "update-ref", "-d", ref])).ok) removed += 1;
     }
     return removed;
   });

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { BACKDROP_SCENES, backdropWithScene, SCENE_LABELS, type BackdropFit, type BackdropScene, type ThemeBackdrop } from "@capsule/shared";
 import { previewBackdropScene } from "../../lib/appearance";
 import { formatUserError } from "../../lib/errors";
+import { moveRadioFocus } from "../../lib/radio-focus";
 import { useWorkspace } from "../../lib/workspace";
 import { useThemeWriter } from "./ThemePicker";
 import "./appearance.css";
@@ -77,13 +78,14 @@ export function BackdropCard() {
       <h3>Backdrop</h3>
       <p className="muted">Drawn behind the conversation, under the transcript and composer. Capsule veils it when text would be hard to read.</p>
       <div className="appearance-panel">
-      <div className="backdrop-tiles" role="radiogroup" aria-label="Backdrop" onMouseLeave={() => previewBackdropScene(undefined)}>
+      <div className="backdrop-tiles" role="radiogroup" aria-label="Backdrop" onKeyDown={moveRadioFocus} onMouseLeave={() => previewBackdropScene(undefined)}>
         {TILES.map((tile) => (
           <button
             key={tile}
             type="button"
             role="radio"
             aria-checked={active === tile}
+            tabIndex={tile === (active === "image" ? TILES[0] : active) ? 0 : -1}
             className={`backdrop-tile${active === tile ? " active" : ""}`}
             onMouseEnter={() => previewBackdropScene(tile)}
             onFocus={() => previewBackdropScene(tile)}
@@ -101,10 +103,11 @@ export function BackdropCard() {
           </button>
         ))}
         {view?.imageUrl && (
-          <button type="button" role="radio" aria-checked className="backdrop-tile active" title={view.imageName}>
+          <div className="backdrop-tile active" title={view.imageName}>
+            <span className="sr-only">Your image, in use now:</span>
             <span className="backdrop-tile-stage" style={{ backgroundImage: `url("${view.imageUrl}")` }} aria-hidden="true" />
             <span className="backdrop-tile-name">{view.imageName ?? "Image"}</span>
-          </button>
+          </div>
         )}
       </div>
       <div className="backdrop-controls">

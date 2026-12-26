@@ -8,7 +8,7 @@ import { ChevronDownIcon, ExternalLinkIcon, PlusIcon, SettingsIcon, StarIcon, Te
 import { useOpenIn, useOpenInCatalog } from "./useOpenIn";
 import "./open-in.css";
 
-/** The favourite's chord as the user has it bound, for the button and the shortcuts list. */
+/** The favorite's chord as the user has it bound, for the button and the shortcuts list. */
 export function useOpenInChord(): string {
   const { keyBindings } = useWorkspace();
   return shortcutLabel("open-in-favorite", keyBindings) ?? "";
@@ -22,7 +22,7 @@ export function AppIcon({ app }: { app: Pick<OpenInApp, "icon" | "name"> }) {
 
 /**
  * The list of apps, as a menu: arrow keys move, Enter opens, typing a letter
- * jumps to the app that starts with it. Choosing an app makes it the favourite.
+ * jumps to the app that starts with it. Choosing an app makes it the favorite.
  */
 function OpenInPicker({ anchor, target, what, state, onTerminal, onClose }: {
   anchor: RefObject<HTMLDivElement | null>;
@@ -94,7 +94,7 @@ function OpenInPicker({ anchor, target, what, state, onTerminal, onClose }: {
             <AppIcon app={app} />
             <span className="open-in-name">{app.name}</span>
             {app.id === favorite?.id ? (
-              <span className="open-in-favorite" title={chord ? "Favourite. The shortcut opens it." : "Favourite. The button opens it."}>
+              <span className="open-in-favorite" title={chord ? "Favorite. The shortcut opens it." : "Favorite. The button opens it."}>
                 <StarIcon size={11} />
                 {chord ? <kbd>{chord}</kbd> : null}
               </span>
@@ -132,15 +132,15 @@ function OpenInPicker({ anchor, target, what, state, onTerminal, onClose }: {
 }
 
 /**
- * A split button: the favourite on the left, the list on the right. With no
- * favourite yet, the whole control opens the list.
+ * A split button: the favorite on the left, the list on the right. With no
+ * favorite yet, the whole control opens the list.
  */
 export function OpenInControl({ target, what, variant, startOpen, onTerminal }: {
   target: OpenInTarget | undefined;
   what: "folder" | "file";
   /** `row` sits in Conversation details; `bar` sits in a surface's header. */
   variant: "row" | "bar";
-  /** Mounted by the shortcut when there is no favourite yet: show the list straight away. */
+  /** Mounted by the shortcut when there is no favorite yet: show the list straight away. */
   startOpen?: boolean;
   /** Adds Open in Terminal to the list. */
   onTerminal?: () => void;

@@ -16,9 +16,28 @@ final class HostWatcher {
     private(set) var threads: [ChatThread] = []
     private(set) var latestRuns: [String: Run] = [:]
     private(set) var pendingApprovals: [Approval] = []
-    private(set) var state: ConnectionState = .idle
+    private(set) var state: ConnectionState = .idle {
+        didSet { let now = Standing(state); if now != standing { standing = now } }
+    }
+    private(set) var standing: Standing = .idle
     var isConnected: Bool { if case .ready = state { true } else { false } }
     private(set) var canControl = false
+
+    /// What a list says of this computer. One that is offline reads as offline until it answers:
+    /// a change at every attempt would rebuild an open menu, which jumps to its top and loses the tap.
+    enum Standing { case idle, connecting, offline, untrusted, ended, connected
+
+        init(_ state: ConnectionState) {
+            self = switch state {
+            case .idle: .idle
+            case .connecting(let attempt): attempt > 1 ? .offline : .connecting
+            case .waiting: .offline
+            case .untrusted: .untrusted
+            case .unauthorized: .ended
+            case .ready: .connected
+            }
+        }
+    }
 
     @ObservationIgnored private let connection: Connection
     @ObservationIgnored private var listener: Task<Void, Never>?
@@ -31,14 +50,21 @@ final class HostWatcher {
     /// A turn or its approvals changed, by thread.
     @ObservationIgnored var onChange: ((HostWatcher, String) -> Void)?
 
-    init(host: PairedHost, token: String, notifier: Notifier) {
+    /// When this computer's lists were last read; nil until its first answer.
+    @ObservationIgnored private(set) var lastRead: Date?
+    @ObservationIgnored private var settledApprovals: Set<String> = []
+
+    /// `lastRuns`: how its turns stood when it was last connected.
+    init(host: PairedHost, token: String, notifier: Notifier, lastRuns: [String: Run] = [:]) {
         hostID = host.id
+        latestRuns = lastRuns
         self.notifier = notifier
         connection = Connection(host: host, token: token)
     }
 
     var needsYou: Int { pendingApprovals.count }
-    var working: Int { latestRuns.values.filter { $0.status.isLive && $0.status != .approvalRequired }.count }
+    /// Nothing is known to be running before the first answer.
+    var working: Int { lastRead == nil ? 0 : latestRuns.values.filter { $0.status.isLive && $0.status != .approvalRequired }.count }
 
     func start() {
         listener = Task { [weak self, connection] in
@@ -67,6 +93,7 @@ final class HostWatcher {
         do {
             _ = try await connection.call("resolveApproval", [.string(approvalID), .string(decision.rawValue)])
             let runID = pendingApprovals.first { $0.id == approvalID }?.runId
+            settledApprovals.insert(approvalID)
             pendingApprovals.removeAll { $0.id == approvalID }
             if let runID { changed(run: runID) }
             return true
@@ -82,7 +109,8 @@ final class HostWatcher {
             self.state = state
             if case .ready(let scopes) = state {
                 canControl = scopes.contains("control") || scopes.contains("write")
-                await refresh(notifyNew: true)
+                // Not waited for: events keep coming, and the connection holds only so many.
+                Task { await refresh(notifyNew: true) }
             } else if state == .unauthorized {
                 // The pairing is over: nothing here can be answered any more.
                 canControl = false
@@ -100,19 +128,27 @@ final class HostWatcher {
     }
 
     private func refresh(notifyNew: Bool) async {
-        let asked = Date.now
+        let asked = Asked(runs: latestRuns, approvals: pendingApprovals)
         async let threads = connection.call("listSessions", as: [ChatThread].self)
         async let runs = connection.call("listLatestRuns", as: [Run].self)
         async let approvals = connection.call("listApprovals", [.string("pending")], as: [Approval].self)
         guard let threads = try? await threads, let runs = try? await runs, let approvals = try? await approvals else { return }
-        let known = Set(pendingApprovals.map(\.id))
-        self.threads = threads
-        latestRuns = Dictionary(runs.map { ($0.sessionId, $0) }, uniquingKeysWith: { $0.createdAt >= $1.createdAt ? $0 : $1 })
-        pendingApprovals = approvals
-        notifier.removeSettledApprovals(from: hostID, before: asked) { [weak self] in self.map { Set($0.pendingApprovals.map(\.id)) } }
+        take(Lists(threads: threads, runs: runs, approvals: approvals), asked: asked, notifyNew: notifyNew)
+    }
+
+    func take(_ lists: Lists, asked: Asked, notifyNew: Bool) {
+        let known = Set(pendingApprovals.map(\.id)), before = latestRuns
+        threads = lists.threads
+        latestRuns = CatchUp.runs(lists.runs, asked: asked.runs, now: latestRuns)
+        pendingApprovals = CatchUp.approvals(lists.approvals, asked: asked.approvals, now: pendingApprovals, settled: settledApprovals)
+        lastRead = .now
+        notifier.removeSettledApprovals(from: hostID, before: asked.at) { [weak self] in self.map { Set($0.pendingApprovals.map(\.id)) } }
         for threadID in latestRuns.keys { onChange?(self, threadID) }
+        for (threadID, run) in latestRuns where Workspace.endedMeanwhile(run, before: before[threadID], known: !before.isEmpty) {
+            notifier.runSettled(run, thread: thread(threadID), visible: false, hostID: hostID)
+        }
         guard notifyNew else { return }
-        for approval in approvals where !known.contains(approval.id) { notify(approval) }
+        for approval in pendingApprovals where !known.contains(approval.id) { notify(approval) }
     }
 
     private func apply(_ event: ServerEvent) {
@@ -126,7 +162,7 @@ final class HostWatcher {
             }
         case .approval(let approval):
             pendingApprovals.removeAll { $0.id == approval.id }
-            if approval.status != .pending { notifier.approvalSettled(approval.id) }
+            if approval.status != .pending { settledApprovals.insert(approval.id); notifier.approvalSettled(approval.id) }
             if approval.status == .pending {
                 pendingApprovals.append(approval)
                 notify(approval)

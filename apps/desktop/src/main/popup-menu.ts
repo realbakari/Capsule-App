@@ -4,6 +4,7 @@ import {
   type NativeMenuNode,
   type PopupMenuRequest,
 } from "@capsule/shared";
+import { popupPoint } from "./window-state";
 
 function attachClicks(
   nodes: NativeMenuNode[],
@@ -33,8 +34,7 @@ export function popupContextMenu(
 ): Promise<string | null> {
   const items = Array.isArray(request?.items) ? request.items : [];
   if (items.length === 0) return Promise.resolve(null);
-  const x = Number(request.x);
-  const y = Number(request.y);
+  const { x, y } = popupPoint(request, event.sender.getZoomFactor());
   return new Promise((resolve) => {
     let settled = false;
     const finish = (id: string | null) => {
@@ -47,8 +47,8 @@ export function popupContextMenu(
     const window = BrowserWindow.fromWebContents(event.sender) ?? undefined;
     menu.popup({
       window,
-      x: Number.isFinite(x) ? Math.round(x) : undefined,
-      y: Number.isFinite(y) ? Math.round(y) : undefined,
+      x,
+      y,
       callback: () => finish(null),
     });
   });

@@ -88,6 +88,7 @@ export function parseProjectFile(source: string): ProjectFileState {
       command,
       ...(previewUrl ? { previewUrl } : {}),
       ...(item.runOnWorktreeCreate === true ? { runOnWorktreeCreate: true } : {}),
+      ...(item.waitBeforeFirstTurn === true ? { waitBeforeFirstTurn: true } : {}),
       ...(item.openPreview === false ? { openPreview: false } : {}),
       ...(item.check === true ? { check: true } : {}),
     });
@@ -131,6 +132,7 @@ export function projectActionOverrides(fileActions: readonly ProjectAction[], ac
     return !file || file.name !== action.name || file.command !== action.command
       || (file.previewUrl ?? "") !== (action.previewUrl ?? "")
       || Boolean(file.runOnWorktreeCreate) !== Boolean(action.runOnWorktreeCreate)
+      || Boolean(file.waitBeforeFirstTurn) !== Boolean(action.waitBeforeFirstTurn)
       || (file.openPreview !== false) !== (action.openPreview !== false)
       || Boolean(file.check) !== Boolean(action.check);
   });

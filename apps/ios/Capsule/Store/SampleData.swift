@@ -10,6 +10,8 @@ nonisolated enum SampleData {
     static let weatherThread = "sample-thread-weather"
     static let testsThread = "sample-thread-tests"
     static let docsThread = "sample-thread-docs"
+    static let settledThread = "sample-thread-settled"
+    static let snoozedThread = "sample-thread-snoozed"
     static let approvalID = "sample-approval"
 
     private static func ago(_ minutes: Double) -> String {
@@ -46,6 +48,11 @@ nonisolated enum SampleData {
                        state: "active", harnessId: "claude", pinned: false, pinOrder: nil, createdAt: ago(30), updatedAt: ago(1)),
             ChatThread(id: docsThread, projectId: projectID, agentId: "claude", title: "Explain how caching works",
                        state: "active", harnessId: "claude", pinned: false, pinOrder: nil, createdAt: ago(300), updatedAt: ago(240)),
+            ChatThread(id: snoozedThread, projectId: projectID, agentId: "codex", title: "Pick colors for the wind map",
+                       state: "active", harnessId: "codex", createdAt: ago(1500), updatedAt: ago(1490),
+                       snoozedUntil: Date.now.addingTimeInterval(86_400).formatted(.iso8601)),
+            ChatThread(id: settledThread, projectId: projectID, agentId: "claude", title: "Rename the settings screen",
+                       state: "active", harnessId: "claude", createdAt: ago(2900), updatedAt: ago(2880), settledAt: ago(2870)),
         ]
     }
 
@@ -58,6 +65,13 @@ nonisolated enum SampleData {
             Run(id: "sample-run-docs", sessionId: docsThread, projectId: projectID, agentId: "claude", status: .completed,
                 prompt: nil, result: nil, error: nil, checkpointRef: nil, createdAt: ago(242), updatedAt: ago(240), completedAt: ago(240)),
         ]
+    }
+
+    /// Made-up names, so nobody takes them for what an agent really offers.
+    static func models(for agentID: String) -> ModelCatalog {
+        ModelCatalog(models: [.init(id: "sample-large", name: "Sample Large", detail: "For harder work"),
+                              .init(id: "sample-fast", name: "Sample Fast", detail: "Quicker answers"),
+                              .init(id: "sample-classic", name: "Sample Classic", isLegacy: true)], currentID: "sample-large")
     }
 
     static let commands = [
@@ -109,6 +123,16 @@ nonisolated enum SampleData {
 
                 A pull to refresh skips the memory cache but keeps the disk copy for offline use.
                 """, runId: "sample-run-docs", createdAt: ago(240)),
+            ]
+        case snoozedThread:
+            return [
+                ChatMessage(id: "sz1", sessionId: threadID, role: .user, content: "Suggest colors for the wind map.", createdAt: ago(1500)),
+                ChatMessage(id: "sz2", sessionId: threadID, role: .assistant, content: "Pale blue for calm air up to deep orange for storms. Both stay readable in dark mode.", createdAt: ago(1490)),
+            ]
+        case settledThread:
+            return [
+                ChatMessage(id: "se1", sessionId: threadID, role: .user, content: "Call the settings screen Preferences.", createdAt: ago(2900)),
+                ChatMessage(id: "se2", sessionId: threadID, role: .assistant, content: "Renamed. The title and both links to it now say Preferences.", createdAt: ago(2880)),
             ]
         default:
             return []

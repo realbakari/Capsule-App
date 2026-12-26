@@ -37,7 +37,7 @@ describe("fileRowMenuItems", () => {
     expect(reveal("linux")).toBe("Reveal in file manager");
   });
 
-  it("opens with the default app until a favourite is chosen", () => {
+  it("opens with the default app until a favorite is chosen", () => {
     const openIn = (favorite?: string) => fileRowMenuItems("file", { host: true, favorite }).find((item) => item.id === "open-in")?.label;
     expect(openIn()).toBe("Open with default app");
     expect(openIn("default")).toBe("Open with default app");

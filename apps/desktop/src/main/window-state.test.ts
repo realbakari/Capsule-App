@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isHexColor, parseWindowState, restoreWindowBounds } from "./window-state.js";
+import { isHexColor, parseWindowState, popupPoint, restoreWindowBounds, stepZoom, trafficLightPosition, ZOOM_STEPS } from "./window-state.js";
 
 const laptop = { workArea: { x: 0, y: 25, width: 1512, height: 945 } };
 const external = { workArea: { x: 1512, y: 0, width: 2560, height: 1415 } };
@@ -73,5 +73,35 @@ describe("restoreWindowBounds", () => {
 
   it("has nothing to say without a saved window", () => {
     expect(restoreWindowBounds(undefined, [laptop])).toBeUndefined();
+  });
+});
+
+describe("window zoom", () => {
+  const saved = { x: 0, y: 0, width: 1400, height: 900 };
+
+  it("steps through the sizes and stops at each end", () => {
+    const up = ZOOM_STEPS.map((zoom) => stepZoom(zoom, "in"));
+    expect(up).toEqual([0.9, 1, 1.1, 1.25, 1.5, 1.5]);
+    expect(ZOOM_STEPS.map((zoom) => stepZoom(zoom, "out"))).toEqual([0.8, 0.8, 0.9, 1, 1.1, 1.25]);
+    expect(stepZoom(1.5, "reset")).toBe(1);
+  });
+
+  it("comes back with the window, and ignores a size Capsule does not offer", () => {
+    expect(parseWindowState({ ...saved, zoom: 1.25 })?.zoom).toBe(1.25);
+    for (const zoom of [1, 0, 9, "1.25", null]) expect(parseWindowState({ ...saved, zoom })).not.toHaveProperty("zoom");
+  });
+
+  it("keeps the window buttons centred in the titlebar at every size", () => {
+    expect(trafficLightPosition(1)).toEqual({ x: 16, y: 18 });
+    for (const zoom of ZOOM_STEPS) {
+      const { x, y } = trafficLightPosition(zoom);
+      expect(x).toBe(16);
+      expect(Math.abs(y + 8 - (52 * zoom) / 2)).toBeLessThanOrEqual(0.5);
+    }
+  });
+
+  it("opens a menu where the pointer is, not where it would be at 100%", () => {
+    expect(popupPoint({ x: 100, y: 41 }, 1.25)).toEqual({ x: 125, y: 51 });
+    expect(popupPoint({ x: undefined, y: "a" }, 1.25)).toEqual({ x: undefined, y: undefined });
   });
 });

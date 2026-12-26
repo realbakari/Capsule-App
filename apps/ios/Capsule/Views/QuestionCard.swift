@@ -54,13 +54,14 @@ struct QuestionCard: View {
 
     /// Question id to the chosen labels and any typed answer, in the order the computer checks them.
     static func answers(_ questions: [AgentQuestion], _ drafts: [String: Draft]) -> [String: [String]] {
-        Dictionary(uniqueKeysWithValues: questions.map { question in
+        // The ids come from the agent, which can repeat one; the first answer under it stands.
+        Dictionary(questions.map { question in
             let draft = drafts[question.id] ?? Draft()
             let other = draft.other.trimmingCharacters(in: .whitespacesAndNewlines)
             let values = question.multiSelect ? draft.picked + (other.isEmpty ? [] : [other])
                 : other.isEmpty || (draft.otherSetAside && !draft.picked.isEmpty) ? Array(draft.picked.prefix(1)) : [other]
             return (question.id, values)
-        })
+        }, uniquingKeysWith: { first, _ in first })
     }
 
     private var questions: [AgentQuestion] { approval.questions }
@@ -75,6 +76,8 @@ struct QuestionCard: View {
                     .font(.headline)
                     .foregroundStyle(Color.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .reads(like: question.question)
                     .accessibilityAddTraits(.isHeader)
                 if !question.options.isEmpty { options(question) }
                 if question.allowOther { otherField(question) }
@@ -173,7 +176,8 @@ struct QuestionCard: View {
     private func options(_ question: AgentQuestion) -> some View {
         let draft = drafts[question.id] ?? Draft()
         return VStack(spacing: 6) {
-            ForEach(question.options, id: \.label) { option in
+            // By place: an agent can offer the same words twice.
+            ForEach(Array(question.options.enumerated()), id: \.offset) { _, option in
                 let selected = draft.picked.contains(option.label)
                 Button { toggle(option.label, in: question) } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -189,6 +193,7 @@ struct QuestionCard: View {
                         .multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
                     }
+                    .reads(like: option.label)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
                     .background(selected ? Color.subtleStrong : Color.subtle, in: .rect(cornerRadius: 12, style: .continuous))

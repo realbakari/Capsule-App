@@ -31,7 +31,7 @@ export function useOpenInCatalog(target: OpenInTarget | undefined, enabled = tru
 }
 
 /**
- * Open a target with an app and remember the app as the favourite, the way
+ * Open a target with an app and remember the app as the favorite, the way
  * the shortcut and the primary button will use it next time.
  */
 export function useOpenIn() {

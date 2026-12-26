@@ -87,7 +87,7 @@ export async function boundedBrowserOperation<T>(operation: Promise<T>, timeoutM
     return await Promise.race([
       operation,
       new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new Error("The page did not answer in time.")), timeoutMs);
+        timer = setTimeout(() => reject(new Error("The page did not answer in time. It may be showing a message that waits for the person: ask them to look at the Browser panel, then take a new snapshot.")), timeoutMs);
       }),
     ]);
   } finally { clearTimeout(timer); }
@@ -160,6 +160,7 @@ export function boundedBrowserSnapshot(raw: Record<string, unknown>) {
       }) : undefined;
       return { ref: index + 1, disabled: item.disabled === true, tag: clip(item.tag, 40), type: clip(item.type, 40) || undefined, label: clip(item.label, 120), href: clip(item.href, 1024) || undefined, options };
     }),
+    framesNotRead: (Array.isArray(raw.framesNotRead) ? raw.framesNotRead : []).slice(0, 20).map((origin) => clip(origin, 256)),
     truncated: false,
   };
   while (Buffer.byteLength(JSON.stringify(data), "utf8") > MAX_SNAPSHOT_BYTES) {
@@ -182,7 +183,7 @@ export async function browserSnapshot(target: BrowserTarget): Promise<ToolResult
     const data = boundedBrowserSnapshot(raw);
     return {
       ok: true,
-      detail: `${data.title || "Untitled"} — ${data.elements.length} interactive elements.${data.truncated ? " Snapshot truncated to its context budget." : ""}`,
+      detail: `${data.title || "Untitled"} — ${data.elements.length} interactive elements.${data.truncated ? " Snapshot truncated to its context budget." : ""}${data.framesNotRead.length ? ` ${data.framesNotRead.length === 1 ? "A frame was" : `${data.framesNotRead.length} frames were`} not read: ${[...new Set(data.framesNotRead)].join(", ")}. Use browser_screenshot to see ${data.framesNotRead.length === 1 ? "it" : "them"}.` : ""}`,
       data,
     };
   } catch (error) {

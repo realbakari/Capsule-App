@@ -1,11 +1,11 @@
 import { harnessCapabilities, type HarnessLiveStatus, type HarnessStatus, type SessionRef } from "@capsule/shared";
 
 /**
- * Whether a message can go into the running turn now. Direct mode cannot
- * steer, and steering is a desktop write a paired device does not hold.
+ * Whether a message can go into the running turn now: the agent has to take
+ * one mid-turn, and a paired device needs conversation control.
  */
-export function canSteerTurn(input: { harness?: HarnessStatus; session?: SessionRef; status?: HarnessLiveStatus; desktop: boolean }): boolean {
-  return input.desktop && harnessCapabilities(input).steer.state !== "unavailable";
+export function canSteerTurn(input: { harness?: HarnessStatus; session?: SessionRef; status?: HarnessLiveStatus; mayControl: boolean }): boolean {
+  return input.mayControl && harnessCapabilities(input).steer.state !== "unavailable";
 }
 
 export function gatewayConnectionLabel(connected: boolean, state?: string): string {

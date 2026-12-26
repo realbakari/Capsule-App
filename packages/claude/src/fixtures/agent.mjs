@@ -1,9 +1,9 @@
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
-import { setTimeout } from "node:timers";
+import { clearInterval, setInterval, setTimeout } from "node:timers";
 
 const arg = (name) => process.argv.find((value) => value.startsWith(name + "="))?.slice(name.length + 1)
   ?? (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : undefined);
@@ -69,12 +69,38 @@ const runGoal = (text) => {
   goal = undefined; result({ user_message_uuid: user.uuid });
 };
 let wakeRequest;
+const system = (subtype, fields) => send({ type: "system", subtype, session_id: sessionId, uuid: randomUUID(), ...fields });
+const usage = (tokens) => ({ inputTokens: tokens, outputTokens: 10, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, webSearchRequests: 0, costUSD: 0, contextWindow: 200000, maxOutputTokens: 32000 });
+/** Turns that say one thing beside the reply, by scenario. */
+const BESIDE = {
+  retry: () => system("api_retry", { attempt: 2, max_retries: 10, retry_delay_ms: 20000, error_status: 529, error: "overloaded" }),
+  limit: () => send({ type: "rate_limit_event", session_id: sessionId, uuid: randomUUID(), rate_limit_info: { status: "rejected", rateLimitType: "five_hour", resetsAt: 1893495600, utilization: 1 } }),
+  allowed: () => send({ type: "rate_limit_event", session_id: sessionId, uuid: randomUUID(), rate_limit_info: { status: "allowed_warning", rateLimitType: "seven_day", resetsAt: 1893495600, utilization: 0.82 } }),
+  switched: () => system("model_refusal_fallback", { trigger: "refusal", direction: "sticky", scope: "session", original_model: "one", fallback_model: "two", request_id: null, content: "Switched." }),
+  warned: () => { system("informational", { level: "info", content: "Loaded 3 hooks" }); system("informational", { level: "warning", content: "A hook stopped the edit.\nSee its log." }); },
+  "switched-local": () => system("model_refusal_fallback", { trigger: "refusal", direction: "retry", scope: "local", original_model: "one", fallback_model: "two", request_id: null, content: "Switched." }),
+};
+const ELICITS = {
+  "elicit-form": { message: "Which board?", mode: "form", requested_schema: { type: "object", required: ["board"], properties: { board: { type: "string", enum: ["Web", "Phone"] } } } },
+  "elicit-confirm": { message: "Delete 3 cards?", mode: "form", requested_schema: { type: "object", properties: {} } },
+  "elicit-url": { message: "Sign in", mode: "url", url: "https://example.com/connect", elicitation_id: "e" },
+};
+// Background work ends whenever it likes: here, when a file says so.
+if (scenario === "late-wake") {
+  const watch = setInterval(() => {
+    if (!user || !existsSync(process.env.CAPSULE_CLAUDE_TEST_WAKE)) return;
+    clearInterval(watch);
+    system("task_notification", { task_id: "build", status: "completed", output_file: "/tmp/build.log", summary: "Build finished" });
+    says("The build finished.");
+    setTimeout(() => result({ origin: { kind: "task-notification" }, num_turns: 2, result: "The build finished." }), 150);
+  }, 5);
+}
 createInterface({ input: process.stdin }).on("line", (line) => {
   const message = JSON.parse(line); log(message);
   if (message.type === "control_request") {
     const type = message.request.subtype;
     if (type === "initialize") {
-      if (scenario === "hang") return;
+      if (scenario === "hang" || process.env.CAPSULE_CLAUDE_TEST_HANG) return;
       respond(message, { commands: [], agents: [], output_style: "default", available_output_styles: [], account: {}, claude_code_version: "fixture",
         models: [{ value: "one", displayName: "One", description: "", supportsEffort: true, supportedEffortLevels: ["low", "high"], supportsAutoMode: true },
           { value: "two", displayName: "Two", description: "", supportsEffort: false }] });
@@ -88,6 +114,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       if (user) finish();
       open = false;
     }
+    else if (type === "stop_task") { respond(message); if (scenario !== "task-stuck") system("background_tasks_changed", { tasks: [] }); }
     else failure(message, "Unsupported control");
   } else if (message.type === "user") {
     if (scenario === "probe") throw new Error("Discovery sent a prompt");
@@ -98,6 +125,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         return;
       }
       steered = message.uuid;
+      if (scenario === "steer-crash") process.exit(1);
+      if (scenario === "steer-fail" || scenario === "steer-fail-on") { open = false; result({ user_message_uuid: user.uuid, is_error: true, result: "Overloaded", ...(scenario === "steer-fail-on" ? { queued_turn_count: 1 } : {}) }); }
       if (scenario === "steer") { open = false; result({ user_message_uuids: [user.uuid, message.uuid], result: `Read: ${message.message.content}` }); }
       if (scenario === "steer-late") {
         // The turn was already ending: it closes, and the message is answered straight after.
@@ -137,6 +166,38 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     if (scenario === "signed-out") {
       send({ type: "assistant", session_id: sessionId, parent_tool_use_id: null, uuid: randomUUID(), error: "authentication_failed", message: { id: "auth", role: "assistant", model, content: [{ type: "text", text: "Invalid API key · Please run /login" }] } });
       result({ user_message_uuid: user.uuid, is_error: true, result: "Invalid API key · Please run /login" }); return;
+    }
+    if (BESIDE[scenario]) { BESIDE[scenario](); if (process.env.CAPSULE_CLAUDE_TEST_LOG) setTimeout(finish, 30); return; }
+    if (ELICITS[scenario]) {
+      request = randomUUID();
+      send({ type: "control_request", request_id: request, request: { subtype: "elicitation", mcp_server_name: "tracker", ...ELICITS[scenario] } }); return;
+    }
+    if (scenario === "task") {
+      system("background_tasks_changed", { tasks: [{ task_id: "watch", task_type: "local_bash", description: "Watch the build" }, { task_id: "own", task_type: "local_bash", description: "Housekeeping", ambient: true }] });
+      finish(); return;
+    }
+    if (scenario === "limited" || scenario === "limit-hit") {
+      if (scenario === "limit-hit") send({ type: "rate_limit_event", session_id: sessionId, uuid: randomUUID(), rate_limit_info: { status: "rejected", rateLimitType: "seven_day", resetsAt: Math.floor(Date.now() / 60_000) * 60 + 3 * 86_400 } });
+      send({ type: "assistant", session_id: sessionId, parent_tool_use_id: null, uuid: randomUUID(), error: "rate_limit", message: { id: "limit", role: "assistant", model: "<synthetic>", content: [{ type: "text", text: "You've hit your limit" }] } });
+      result({ user_message_uuid: user.uuid, is_error: true, result: "You've hit your limit" }); return;
+    }
+    if (scenario?.startsWith("helper")) {
+      send({ type: "assistant", session_id: sessionId, parent_tool_use_id: null, uuid: randomUUID(), message: { id: "spawn-call", role: "assistant", model,
+        content: [{ type: "tool_use", id: "spawn", name: "Agent", input: { subagent_type: "reviewer", description: "Review the diff", prompt: "Look", run_in_background: !scenario.startsWith("helpers") } }] } });
+      system("task_started", { task_id: "agent-1", tool_use_id: "spawn", description: "Review the diff", subagent_type: "reviewer", task_type: "local_agent", is_backgrounded: !scenario.startsWith("helpers") });
+      if (!scenario.startsWith("helpers")) {
+        system("background_tasks_changed", { tasks: [{ task_id: "agent-1", task_type: "local_agent", description: "Review the diff" }] });
+        request = randomUUID();
+        send({ type: "control_request", request_id: request, request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "ls" }, tool_use_id: "child-tool", agent_id: "agent-1" } });
+        if (scenario === "helper-asks") setTimeout(finish, 30);
+        return;
+      }
+      send({ type: "assistant", session_id: sessionId, parent_tool_use_id: "spawn", uuid: randomUUID(), message: { id: "child", role: "assistant", model, content: [{ type: "text", text: "Child prose" }, { type: "tool_use", id: "child-read", name: "Read", input: { file_path: "/work/a.ts" } }] } });
+      system("task_progress", { task_id: "agent-1", tool_use_id: "spawn", description: "Review the diff", usage: { total_tokens: 700, tool_uses: 1, duration_ms: 5 } });
+      if (scenario === "helpers-fail") { system("task_notification", { task_id: "agent-1", tool_use_id: "spawn", status: "failed", output_file: "", summary: "Out of memory", usage: { total_tokens: 700, tool_uses: 1, duration_ms: 5 } }); finish(); return; }
+      send({ type: "user", session_id: sessionId, parent_tool_use_id: null, uuid: randomUUID(), message: { role: "user", content: [{ type: "tool_result", tool_use_id: "spawn", content: "No problems." }] } });
+      turns += 1;
+      result({ user_message_uuid: user.uuid, result: "Done", usage: { input_tokens: 4, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, modelUsage: { one: { ...usage(1000 * turns), outputTokens: 10 * turns }, two: { ...usage(200 * turns), outputTokens: turns } } }); return;
     }
     if (scenario === "background") {
       // A background task's bookkeeping result lands inside the user's turn and must not end it.
@@ -179,6 +240,9 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   } else if (message.type === "control_response" && message.response.request_id === wakeRequest) {
     log({ wakeAnswer: message.response.response });
     result({ origin: { kind: "task-notification" }, num_turns: 2, result: "The build log is clean." });
+  } else if (message.type === "control_response" && message.response.request_id === request && (ELICITS[scenario] || scenario?.startsWith("helper-asks"))) {
+    log({ heard: message.response.response });
+    if (ELICITS[scenario]) finish();
   } else if (message.type === "control_response" && message.response.request_id === request && planning) {
     planning = false;
     log({ planAnswer: message.response.response });

@@ -37,6 +37,18 @@ const sanitize = (text: string) => text.replace(/\u001b\[[0-?]*[ -/]*[@-~]/gu, "
   .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu, "");
 /* eslint-enable no-control-regex */
 
+/**
+ * A bare carriage return sends a terminal back to the start of its line, so a
+ * progress bar writes over itself. Keep what each line ended as.
+ */
+function asDrawn(text: string): string {
+  if (!text.includes("\r")) return text;
+  return text.split("\n").map((line) => {
+    const end = line.replace(/\r+$/u, "");
+    return end.slice(end.lastIndexOf("\r") + 1);
+  }).join("\n");
+}
+
 const exitCodeOf = (value: unknown): number | undefined => typeof value === "number" && Number.isInteger(value) && Math.abs(value) < 1_000_000 ? value : undefined;
 
 function countLines(text: string): number {
@@ -50,7 +62,8 @@ function countLines(text: string): number {
  * error at the end, and keeping only the first 2 KB showed the compiler
  * banner and dropped the line that said what broke.
  */
-export function splitToolOutput(text: string): Pick<ToolActivityDetails, "output" | "outputTail" | "omittedLines" | "truncated"> {
+export function splitToolOutput(raw: string): Pick<ToolActivityDetails, "output" | "outputTail" | "omittedLines" | "truncated"> {
+  const text = asDrawn(raw);
   const body = text.endsWith("\n") ? text.slice(0, -1) : text;
   const total = countLines(body);
   if (body.length <= TEXT_LIMIT && total <= HEAD_LINES + TAIL_LINES) return { output: sanitize(text) };

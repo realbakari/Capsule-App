@@ -60,12 +60,16 @@ export interface ImportableSession {
   reason?: string;
   /** The Capsule thread already made from it, if any. */
   importedAs?: string;
+  /** The agent has archived it, so it opens as history whichever way the agent runs. */
+  archived?: boolean;
 }
 
 export interface ImportSource {
   agent: ImportAgentId;
   /** False when the agent's history folder does not exist on this computer. */
   found: boolean;
+  /** Sessions of this folder's agent that could not be read, left out of the list. */
+  unreadable?: number;
 }
 
 export interface ImportListing {

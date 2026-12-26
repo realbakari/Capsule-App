@@ -883,6 +883,18 @@ describe("signing an agent in", () => {
     }
   });
 
+  it("keeps when a limit lifts, from the error's data, only when it is a real time with its zone", async () => {
+    const failure = async (data: unknown) => {
+      const file = fakeAgent(HAPPY.replace('if (message.method === "session/prompt") {', `if (message.method === "session/prompt") {
+        send({ id: message.id, error: { code: -32003, message: "Quota exceeded", data: ${JSON.stringify(data)} } }); return;`));
+      const session = new DirectAcpSession({ command: process.execPath, args: [file], timeoutMs: 5000 });
+      try { await session.start(); return await session.prompt("Work").then(() => undefined, (error: unknown) => error as { message: string; resetsAtMs?: number }); }
+      finally { await session.close(); }
+    };
+    expect(await failure({ resetsAt: "2030-01-02T03:04:05Z" })).toMatchObject({ message: "Quota exceeded", resetsAtMs: Date.UTC(2030, 0, 2, 3, 4, 5) });
+    for (const data of [{ resetsAt: "2030-01-02T03:04:05" }, { resetsAt: "2030-02-30T00:00:00Z" }, { resetsAt: 5 }, null]) expect((await failure(data))?.resetsAtMs).toBeUndefined();
+  }, 20_000);
+
   it("turns -32000 from a prompt, when a sign-in expires mid-conversation, into the same sign-in error", async () => {
     const session = new DirectAcpSession({ command: "node", name: "Fake Agent", args: [fakeAgent(`
       function handle(message) {
@@ -897,5 +909,94 @@ describe("signing an agent in", () => {
       await expect(turn).rejects.toBeInstanceOf(AgentAuthRequiredError);
       await expect(turn).rejects.toThrow(/^Fake Agent is not signed in\./);
     } finally { await session.close(); }
+  });
+});
+
+describe("what an agent says after its turn", () => {
+  const LATE = `
+    const update = (update) => send({ method: "session/update", params: { sessionId: "s", update } });
+    const say = (text) => update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
+    let asked;
+    function handle(message) {
+      if (message.method === "initialize") send({ id: message.id, result: { protocolVersion: 1 } });
+      if (message.method === "session/new") { send({ id: message.id, result: { sessionId: "s" } }); setTimeout(() => say("Welcome"), 5); }
+      if (message.method === "session/cancel") { send({ id: asked, result: { stopReason: "cancelled" } }); setTimeout(() => say("still here"), 20); }
+      if (message.method === "session/prompt") {
+        const text = message.params.prompt[0].text;
+        asked = message.id;
+        if (text === "wait") return;
+        say("Started.");
+        send({ id: message.id, result: { stopReason: "end_turn" } });
+        if (text === "report") setTimeout(() => { say("The build "); setTimeout(() => say("passed."), 40); }, 20);
+        if (text === "ask") setTimeout(() => send({ id: 99, method: "session/request_permission", params: { sessionId: "s", toolCall: { title: "Push" }, options: [{ optionId: "a", name: "Allow", kind: "allow_once" }] } }), 20);
+      }
+      if (message.id === 99) say(message.result.outcome.optionId ?? message.result.outcome.outcome);
+    }`;
+  const open = async () => {
+    const session = new DirectAcpSession({ command: process.execPath, args: [fakeAgent(LATE)], env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }, quietMs: 120 });
+    const heard: string[] = []; const wakes: Array<Promise<{ stopReason?: string }>> = [];
+    session.on("text", ({ text }) => heard.push(text)); session.on("message-end", () => heard.push("|"));
+    session.on("wake", ({ finished }) => { heard.push("wake:"); wakes.push(finished); });
+    await session.start();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    return { session, heard, wakes };
+  };
+
+  it("makes a late report a turn of the agent's own, over once it has been quiet", async () => {
+    const { session, heard, wakes } = await open();
+    try {
+      await session.prompt("report");
+      await vi.waitFor(() => expect(wakes).toHaveLength(1));
+      expect(session.busy).toBe(true);
+      expect(await wakes[0]).toEqual({ stopReason: "end_turn" });
+      expect(session.busy).toBe(false);
+      // Nothing was said about a greeting sent before anything was asked.
+      expect(heard).toEqual(["Started.", "|", "wake:", "The build ", "passed.", "|"]);
+    } finally { await session.close(); }
+  });
+
+  it("lets a late request be answered, however long the person takes", async () => {
+    const { session, heard, wakes } = await open();
+    try {
+      const asked: Array<{ allow(): void }> = []; session.on("permission", (request) => asked.push(request));
+      await session.prompt("ask");
+      await vi.waitFor(() => expect(asked).toHaveLength(1));
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      expect(session.busy).toBe(true);
+      asked[0]!.allow();
+      expect(await wakes[0]).toEqual({ stopReason: "end_turn" });
+      expect(heard).toEqual(["Started.", "|", "wake:", "a", "|"]);
+    } finally { await session.close(); }
+  });
+
+  it("stops such a turn, ends it when the next message goes in, and starts none after Stop", async () => {
+    const { session, heard, wakes } = await open();
+    try {
+      await session.prompt("report");
+      await vi.waitFor(() => expect(wakes).toHaveLength(1));
+      await session.cancel();
+      expect(await wakes[0]).toEqual({ stopReason: "cancelled" });
+      expect(session.busy).toBe(false);
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      expect(wakes).toHaveLength(1);
+      await session.prompt("report");
+      await vi.waitFor(() => expect(wakes).toHaveLength(2));
+      const next = session.prompt("wait");
+      expect(await wakes[1]).toEqual({ stopReason: "end_turn" });
+      await session.cancel(); await next;
+      const said = heard.length;
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      expect(wakes).toHaveLength(2);
+      expect(heard).toHaveLength(said);
+    } finally { await session.close(); }
+  });
+
+  it("fails such a turn when the agent goes", async () => {
+    const { session, wakes } = await open();
+    await session.prompt("report");
+    await vi.waitFor(() => expect(wakes).toHaveLength(1));
+    const failed = expect(wakes[0]).rejects.toThrow();
+    await session.close();
+    await failed;
   });
 });

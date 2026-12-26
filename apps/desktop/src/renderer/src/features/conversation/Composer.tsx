@@ -12,7 +12,6 @@ import { useHarnessDiscovery } from "../../lib/harness-discovery";
 import { AgentControl } from "../harness/AgentControl";
 import { ContextWindowMeter } from "./ContextWindowMeter";
 import { useHandoff } from "../handoff/Handoff";
-import { AgentCommandsControl } from "./AgentCommandsControl";
 import { DictationButton, DictationStatus, useDictation } from "./Dictation";
 import { dictationUnavailableReason } from "../../lib/dictation";
 import { StatusLine } from "../status-line/StatusLine";
@@ -27,8 +26,8 @@ import { TemporaryThreadBanner } from "../threads/ThreadMarks";
 import { useThreadActions } from "../threads/ThreadActions";
 import { FOLDER_REQUIRED, GATEWAY_CONNECTION_REQUIRED, agentSetupNotice } from "../../lib/harness-preflight";
 import { AgentSetupNotice } from "./AgentSetupNotice";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { AcpConfigOption, FileEntry, Skill } from "@capsule/shared";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import type { AcpConfigOption, ChatMessage, FileEntry, Skill } from "@capsule/shared";
 import { searchProjectFiles } from "../../lib/bridge";
 import { useWorkspace } from "../../lib/workspace";
 import { formatProjectRoot, projectFolderName } from "../../lib/paths";
@@ -47,7 +46,7 @@ import {
   TerminalIcon,
   XIcon,
 } from "../shell/icons";
-import { ComposerMenu, detectTrigger, type SuggestItem } from "./ComposerMenu";
+import { ComposerMenu, detectTrigger, matchesSpaced, spacedMention, type SuggestItem } from "./ComposerMenu";
 import { StashPanel } from "./StashPanel";
 import { ContextFullNotice, SecretNotice } from "./ComposerNotices";
 import { findSecrets } from "@capsule/shared";
@@ -56,17 +55,18 @@ import { useIssueMentions } from "./use-issue-mentions";
 import { stopReading } from "../../lib/read-aloud";
 import { continueList } from "../../lib/list-continuation";
 import { typesIntoComposer } from "../../lib/type-to-composer";
-import { filesInFolder, relativeFolder } from "../../lib/changed-in-folder";
+import { filesInFolder, folderReference, relativeFolder } from "../../lib/changed-in-folder";
+import { pictureFileAsPng } from "../../lib/picture-export";
 import { ComposerTasks } from "./ComposerTasks";
 import { GoalRow } from "../goal/GoalRow";
 import { QueuedPrompts } from "./QueuedPrompts";
-import { recallablePrompts } from "../../lib/prompt-queue";
+import { earlierPrompts, recallablePrompts } from "../../lib/prompt-queue";
 import { distinctSkills, searchComposerSkills, skillCommand, skillSource } from "../../lib/composer-skills";
 import { composerPlaceholder, RESTING_CHARS, shouldRestComposer } from "../../lib/composer-rest";
 import { composerPrimaryAction, PRIMARY_ACTION_LABELS } from "../../lib/composer-primary-action";
 import { openComposerControl } from "../../lib/composer-controls";
 import { COMMAND_SOURCE_LABELS, commandDetail, commandInDraft } from "../../lib/commands";
-import { INSERT_COMMAND_EVENT, KEY_COMMAND_EVENT, isMac, shortcutLabel } from "../../lib/keybindings";
+import { INSERT_COMMAND_EVENT, KEY_COMMAND_EVENT, isMac, shortcutLabel, keysText } from "../../lib/keybindings";
 import { rankGrouped } from "../../lib/composer-rank";
 import { isNarrow } from "../../lib/narrow";
 import { tasksFromRunEvents } from "@capsule/shared";
@@ -214,16 +214,23 @@ export function Composer({
   /* The microphone would hear a reply being read out. */
   useEffect(() => { if (dictation.active) stopReading(); }, [dictation.active]);
   const [recall, setRecall] = useState<{ index: number; original: string }>();
+  /* Prompts from before the messages on screen, read only when ↑ goes past those. The transcript stays where it is. */
+  const [pastPrompts, setPast] = useState<{ id: string; messages: ChatMessage[]; hasMore: boolean }>();
+  const past = pastPrompts?.id === session?.id ? pastPrompts : undefined;
+  const readingPast = useRef<string>(undefined);
+  const recallable = useMemo(() => {
+    const shown = new Set(messages.map((message) => message.id));
+    return recallablePrompts([...(past?.messages ?? []).filter((message) => !shown.has(message.id)), ...messages]);
+  }, [past, messages]);
   useEffect(() => { setRecall(undefined); }, [session?.id]);
   useEffect(() => {
     if (!recall) return;
     // Typing over a recalled prompt ends the walk; the draft is the person's again.
-    if (draft !== recallablePrompts(messages)[recall.index]) setRecall(undefined);
+    if (draft !== recallable[recall.index]) setRecall(undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft]);
   const inlinePasteUntil = useRef(0);
   const composerRef = useRef<HTMLDivElement>(null);
-  const controlsRef = useRef<HTMLDivElement>(null);
   const [menuIndex, setMenuIndex] = useState(0);
   const [files, setFiles] = useState<FileEntry[]>([]);
   const [dropping, setDropping] = useState(false);
@@ -239,8 +246,9 @@ export function Composer({
   const [fileState, setFileState] = useState("Searching files…");
   const [picking, setPicking] = useState(false);
   const selectionScope = JSON.stringify([projectId, session?.id, draft]);
-  const selectionScopeRef = useRef(selectionScope);
-  selectionScopeRef.current = selectionScope;
+  const owner = JSON.stringify([projectId, session?.id]);
+  const ownerRef = useRef(owner);
+  ownerRef.current = owner;
   const [stashOpen, setStashOpen] = useState(false);
   const [pendingSelection, setPendingSelection] = useState<{ scope: string; position: number }>();
   useLayoutEffect(() => {
@@ -268,6 +276,7 @@ export function Composer({
       if (!text) return;
       if (draftNow.current.trim() !== text.trim() && setAsideNow.current()) setNoticeNow.current("What you were writing is in Stash.");
       setDraft(text);
+      setMenuDismissed(false);
       setPendingSelection({ scope: JSON.stringify([projectId, session?.id, text]), position: text.length });
     };
     window.addEventListener(INSERT_COMMAND_EVENT, insert);
@@ -300,8 +309,10 @@ export function Composer({
   const capabilities = harnessCapabilities({ harness: capabilityHarness, session, status: harnessStatus });
   const harnessLive = Boolean(session?.harnessId && session.harnessState && session.harnessState !== "closed");
   const draftConfiguration = workspace.draftHarnessConfig ?? { options: {} };
+  /* A paired browser with conversation control picks the model; everything else about the agent stays on the computer. */
+  const mayChooseModel = api.isDesktop === true || api.remoteMode === "control";
   const discovery = useHarnessDiscovery(api, projectId, agentId, draftConfiguration.model,
-    !harnessLive && capabilities.route === "direct" && Boolean(capabilityHarness) && capabilityHarness?.readiness !== "missing_cli" && api.isDesktop === true, session?.id);
+    !harnessLive && capabilities.route === "direct" && Boolean(capabilityHarness) && capabilityHarness?.readiness !== "missing_cli" && mayChooseModel, session?.id);
   const controls = harnessLive ? agentControls(session?.harnessId === agentId ? session : undefined, harnessStatus)
     : reportedAgentControls(discovery.result?.reported?.configOptions);
   /* The Plan chip owns the plan choice; the mode picker keeps whatever else the agent offers. */
@@ -340,7 +351,13 @@ export function Composer({
   const folder = projectFolderName(folderPath);
   /* A conversation that has not started yet: where it runs can still change. */
   const newThread = !session || (messages.length === 0 && !activeRun);
-  const trigger = detectTrigger(draft, caret);
+  const word = detectTrigger(draft, caret);
+  /* Past a space, an @ is still a file's name only while some file carries those words. */
+  const spaced = word ? undefined : spacedMention(draft, caret);
+  const spacedFits = spaced && files.some((file) => file.type === "file" && matchesSpaced(file.path, spaced.query));
+  const trigger = word ?? (spacedFits ? spaced : undefined);
+  const written = word ?? spaced;
+  const noSuchFile = useRef<{ start: number; query: string }>(undefined);
   const menuOpen = Boolean(picker || trigger) && !menuDismissed && !dictation.active;
   /* A warning about a key has to be seen before the send, so the box opens for it. */
   const holdsSecret = useMemo(() => findSecrets(draft).length > 0, [draft]);
@@ -388,7 +405,28 @@ export function Composer({
     el.style.height = `${Number.isFinite(maximumHeight) ? Math.min(el.scrollHeight, maximumHeight) : el.scrollHeight}px`;
   }, [draft, resting]);
 
+  const spacedQuery = !picker && !menuDismissed && !dictation.active ? spaced?.query : undefined;
+  const spacedStart = spaced?.start;
   useEffect(() => {
+    if (spacedQuery === undefined || spacedStart === undefined || !projectId || !folderPath) return;
+    // Once no file fits, more words cannot make one fit.
+    const none = noSuchFile.current;
+    if (none && none.start === spacedStart && spacedQuery.startsWith(none.query)) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void searchProjectFiles(projectId, spacedQuery.trim(), folderPath).then((entries) => {
+        if (cancelled) return;
+        const fits = entries.filter((file) => file.type === "file" && matchesSpaced(file.path, spacedQuery));
+        noSuchFile.current = fits.length ? undefined : { start: spacedStart, query: spacedQuery };
+        setFiles(fits);
+      }).catch(() => { /* It is read as ordinary words. */ });
+    }, 120);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [folderPath, projectId, spacedQuery, spacedStart]);
+  const spacedOpen = Boolean(spaced) && !picker;
+  useEffect(() => {
+    // What was found stays while a name goes on past a space, so the list does not blink.
+    if (spacedOpen) { setSearchingFiles(false); return; }
     setFiles([]);
     setSearchingFiles(false);
     if (!menuOpen || searchKind !== "file") return;
@@ -403,7 +441,7 @@ export function Composer({
         .finally(() => { if (!cancelled) setSearchingFiles(false); });
     }, 120);
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [folderPath, projectId, searchKind, searchQuery, menuOpen]);
+  }, [folderPath, projectId, searchKind, searchQuery, menuOpen, spacedOpen]);
 
   /* A project's saved prompts come first and win a name clash: they are what the repository agreed on. */
   const templates = useMemo(() => {
@@ -450,7 +488,7 @@ export function Composer({
         templates,
         useTemplate: setTemplate,
       });
-      // A name Capsule already answers to stays Capsule's; the agent's version is under Agent commands.
+      // A name Capsule already answers to stays Capsule's; and the agent’s own is left out.
       const taken = new Set([...own, ...builtIn].map((item) => item.label));
       const fromAgent: SuggestItem[] = (agentCommands ?? []).filter((command) => !taken.has(`/${command.name}`)).map((command) => ({
         id: `agent-${command.name}`,
@@ -491,7 +529,7 @@ export function Composer({
   const changedHere = useMemo(() => filesInFolder(git), [git]);
   const fileItems = useMemo<SuggestItem[]>(
     () => {
-      const found = files.filter((item) => item.type === "file");
+      const found = files.filter((item) => item.type === "file" && (!spacedOpen || matchesSpaced(item.path, searchQuery)));
       const lead = searchQuery ? [] : changedHere.slice(0, 6).map((path) => ({ path, name: path.split("/").at(-1)! }));
       const listed = new Set(lead.map((item) => item.path));
       return [...lead, ...found.filter((item) => !listed.has(item.path))].slice(0, 40).map((item, index) => ({
@@ -503,7 +541,7 @@ export function Composer({
         run: async () => { if (!folderPath || !await attachFiles([`${folderPath.replace(/\/$/, "")}/${item.path}`])) throw new Error("File was not attached. Check the file or choose another."); },
       }));
     },
-    [files, folderPath, attachFiles, changedHere, searchQuery],
+    [files, folderPath, attachFiles, changedHere, searchQuery, spacedOpen],
   );
   const issueItems = useIssueMentions({ api, projectId, query: menuOpen && !picker && trigger?.kind === "issue" ? trigger.query : undefined, attach: workspace.attachContext });
 
@@ -537,7 +575,7 @@ export function Composer({
     setMenuIndex(0);
   }, [searchKind, searchQuery]);
   /* A closed menu stays closed while the same word is typed; the next `/`, `@` or `$` opens it again. */
-  useEffect(() => { setMenuDismissed(false); }, [searchKind, trigger?.start]);
+  useEffect(() => { setMenuDismissed(false); }, [picker ?? written?.kind, written?.start]);
 
   const [expanding, setExpanding] = useState(false);
   /*
@@ -556,11 +594,22 @@ export function Composer({
     // An @ source or ! command still running would be left behind by this send.
     if (contextWait) { workspace.setNotice(contextWait); return; }
     // The agent hears nothing until its question is answered, so what is written now is the answer.
-    if (answering && draft.trim() && !attachments.length && !skillId && !/^\s*[/!]/u.test(draft)) {
-      const { request, question } = answering, text = draft;
+    if (answering && (draft.trim() || attachments.length) && !skillId && !/^\s*[/!]/u.test(draft)) {
+      if (workspace.preparingAttachments) { workspace.setNotice("Attachments are still being prepared. Wait for them before sending."); return; }
+      const { request, question } = answering, text = draft, files = attachments;
       setDraft("");
-      try { await api.answerAgentQuestion(request.id, { [question.id]: [text.trim()] }); await workspace.refresh(); }
-      catch (error) { setDraft(text); workspace.setNotice(formatUserError(error)); }
+      for (const file of files) workspace.removeAttachment(file.path);
+      try {
+        const answers = { [question.id]: text.trim() ? [text.trim()] : [] };
+        if (files.length && session) await api.answerAgentQuestion(request.id, answers, { sessionId: session.id, files: { [question.id]: files.map(({ thumbnail: _thumbnail, ...file }) => file) } });
+        else await api.answerAgentQuestion(request.id, answers);
+      } catch (error) {
+        workspace.giveBackText({ prompt: text, attachments: files });
+        workspace.setNotice(formatUserError(error));
+        return;
+      }
+      // Answered: a view that cannot refresh does not take the answer back.
+      await workspace.refresh().catch((error: unknown) => workspace.setNotice(formatUserError(error)));
       return;
     }
     const beside = canAskOnTheSide ? sideChatCommand(draft) : undefined;
@@ -587,8 +636,9 @@ export function Composer({
     setExpanding(true);
     try {
       const result = await api.commandsExpand({ projectId: projectId!, ...(session ? { sessionId: session.id } : {}), text: draft });
-      setDraft(result.text);
-      setPendingSelection({ scope: JSON.stringify([projectId, session?.id, result.text]), position: result.text.length });
+      const next = workspace.replaceDraftText(0, draft, result.text);
+      if (next === undefined) { workspace.setNotice("The message changed while the command was being filled in, so it was left as it is. Send again to fill it in."); return; }
+      setPendingSelection({ scope: JSON.stringify([projectId, session?.id, next]), position: result.text.length });
       if (result.attachments.length) await attachFiles(result.attachments.map((file) => file.path));
       if (result.problems.length) workspace.setNotice(result.problems.join(" "));
     } catch (error) {
@@ -608,10 +658,13 @@ export function Composer({
    * Setting a controlled value directly empties the field's undo history.
    * Where the browser refuses the edit, the draft is set as before.
    */
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
   function editDraft(start: number, end: number, text: string): string {
-    const next = draft.slice(0, start) + text + draft.slice(end);
+    const now = draftRef.current;
+    const next = now.slice(0, start) + text + now.slice(end);
     const field = textareaRef.current;
-    if (field && !field.readOnly && field.value === draft) {
+    if (field && !field.readOnly && field.value === now) {
       // The edit needs the field focused; a picker's own search box that just opened keeps the focus it took.
       const typingElsewhere = document.activeElement !== field && document.activeElement?.matches("input, textarea, select") ? document.activeElement as HTMLElement : undefined;
       field.focus();
@@ -631,9 +684,16 @@ export function Composer({
       // /new opens another conversation, so its own text goes first or it stays behind as this one's draft.
       if (trigger?.kind === "slash" && item.id === "new") editDraft(trigger.start, caret, "");
       await item.run?.();
-      if (selectionScopeRef.current !== selectionScope) return;
-      const position = !picker && trigger ? trigger.start + (item.insert?.length ?? 0) : caret;
-      const nextDraft = !picker && trigger ? editDraft(trigger.start, caret, item.insert ?? "") : draft;
+      if (ownerRef.current !== owner) {
+        // Another conversation is open. Only this one's draft loses the words that asked for the item.
+        if (!picker && trigger) workspace.replaceDraftText(trigger.start, draft.slice(trigger.start, caret), item.insert ?? "");
+        return;
+      }
+      const typed = !picker && trigger ? draft.slice(trigger.start, caret) : undefined;
+      // Typed over while the item was being fetched: those words are the person's now.
+      if (typed !== undefined && !draftRef.current.startsWith(typed, trigger!.start)) { setPicker(undefined); return; }
+      const position = typed !== undefined ? trigger!.start + (item.insert?.length ?? 0) : caret;
+      const nextDraft = typed !== undefined ? editDraft(trigger!.start, caret, item.insert ?? "") : draftRef.current;
       // Clear /stash before moving focus to search, or the native edit dismisses the panel.
       if (trigger?.kind === "slash" && item.id === "stash") setStashOpen(true);
       if (trigger?.kind === "slash" && item.id === "skills") { openPicker("skill"); return; }
@@ -642,6 +702,43 @@ export function Composer({
       setPendingSelection({ scope: JSON.stringify([projectId, session?.id, nextDraft]), position });
     } catch (error) { workspace.setNotice(formatUserError(error)); }
     finally { setPicking(false); }
+  }
+
+  /** ↑ at the oldest prompt loaded: read further back, then show the next one unless the person has moved on. */
+  async function recallOlder(index: number, original: string) {
+    const oldest = past?.messages[0] ?? messages.find((message) => !message.id.startsWith("local-"));
+    if (!session || !oldest || readingPast.current === session.id) return;
+    const { id } = session;
+    const text = draft;
+    readingPast.current = id;
+    try {
+      const page = await earlierPrompts((before) => api.listMessagePage(id, { limit: 100, before }), oldest, () => ownerRef.current === owner);
+      if (ownerRef.current !== owner) return;
+      const known = [...page.messages, ...(past?.messages ?? [])];
+      setPast({ id, messages: known, hasMore: page.hasMore });
+      const shown = new Set(messages.map((message) => message.id));
+      const next = recallablePrompts([...known.filter((message) => !shown.has(message.id)), ...messages])[index + 1];
+      if (next === undefined || draftRef.current !== text) return;
+      setRecall({ index: index + 1, original });
+      editDraft(0, text.length, next);
+    } catch (error) {
+      if (ownerRef.current === owner) workspace.setNotice(`Earlier prompts could not be loaded. ${formatUserError(error)}`);
+    } finally { if (readingPast.current === id) readingPast.current = undefined; }
+  }
+
+  /** The button goes with its chip, so the keyboard moves to the next one, or back to the message. */
+  function removeChip(path: string, event: ReactMouseEvent) {
+    const chips = () => Array.from(composerRef.current?.querySelectorAll<HTMLButtonElement>('.composer-attachments button[aria-label^="Remove "]') ?? []);
+    const button = event.currentTarget as HTMLButtonElement;
+    const at = event.detail === 0 ? chips().indexOf(button) : -1;
+    removeAttachment(path);
+    requestAnimationFrame(() => {
+      // The frame can come late. A picker opened by then keeps the focus it took.
+      const active = document.activeElement;
+      if (active && active !== document.body && active !== button) return;
+      const left = at < 0 ? [] : chips();
+      (left[Math.min(at, left.length - 1)] ?? textareaRef.current)?.focus();
+    });
   }
 
   function openPicker(kind: "file" | "skill") { setPicker(kind); setPickerQuery(""); setMenuDismissed(false); setMenuIndex(0); }
@@ -661,7 +758,7 @@ export function Composer({
     setDraft("");
     void resolver.runCommand(command).then((attached) => {
       // Give a failed command back so it can be fixed and run again.
-      if (!attached) setDraft((current) => current || `!${command}`);
+      if (!attached) workspace.giveBackText({ prompt: `!${command}`, attachments: [] });
     });
   }
 
@@ -685,9 +782,10 @@ export function Composer({
   const setupNotice = session?.paused ? undefined : agentSetupNotice(selectedHarness, sendBlockReason);
   /* A queued message open for editing is text for the agent, whatever it starts with. */
   const bang = workspace.queuedEdit ? undefined : parseBangCommand(draft);
-  const taskEvents = useMemo(() => activeRun ? (events ?? []).filter((event) => event.runId === activeRun.id) : events ?? [], [events, activeRun?.id]);
+  /* The list of the turn that is running. Once it ends, its own plan card keeps the list. */
+  const taskEvents = useMemo(() => activeRun ? (events ?? []).filter((event) => event.runId === activeRun.id) : [], [events, activeRun?.id]);
   const tasks = useMemo(() => tasksFromRunEvents(taskEvents), [taskEvents]);
-  const planTasks = !activeRun && Boolean(latestPlanRun(runs, session?.id));
+  const planReady = !activeRun && Boolean(latestPlanRun(runs, session?.id));
   const modelChoices = models?.availableModels.map((model) => model.modelId) ?? [];
   const chooseModel = (id: string) => harnessLive ? void setHarnessOption("model", id) : workspace.setDraftHarnessConfig({ model: id, options: {} });
   const cycleFavorite = useRef<() => void>(() => undefined);
@@ -695,7 +793,7 @@ export function Composer({
     if (readOnlyViewer) return;
     const next = nextFavoriteModel(favoriteModels, agentId, modelChoices, currentModel);
     if (!next) {
-      workspace.setNotice(modelChoices.length ? "Star models in the model picker to cycle through them with ⌥⌘M." : "This agent has not reported its models yet. Open the model picker to load them.");
+      workspace.setNotice(modelChoices.length ? `Star models in the model picker to cycle through them${((keys) => keys ? ` with ${keys}` : "")(shortcutLabel("cycle-favorite-model", workspace.keyBindings))}.` : "This agent has not reported its models yet. Open the model picker to load them.");
       return;
     }
     if (busy || activeRun) { workspace.setNotice("Wait for this turn to finish before changing the model."); return; }
@@ -725,7 +823,7 @@ export function Composer({
     if (harnessLive && session) return <AgentControl key={`${session.id}:${option.id}`} sessionId={session.id} option={option} label={label} disabled={settingBusy} />;
     return <ChoiceRows key={option.id} label={label} current={String(draftConfiguration.options[option.id] ?? option.currentValue ?? "")}
       choices={option.choices.map((choice) => ({ value: choice.value, name: choice.name, description: choice.description }))}
-      unavailableReason={busy || api.isDesktop !== true ? "Change settings when the desktop is ready." : undefined}
+      unavailableReason={api.isDesktop !== true ? "Change agent settings on the desktop." : busy ? "Wait for the message to send." : undefined}
       onPick={(value) => workspace.setDraftHarnessConfig({ ...draftConfiguration, options: { ...draftConfiguration.options, [option.id]: value } })} />;
   }
   const approvalChoice: ApprovalChoice | undefined = approvalRoute
@@ -736,18 +834,18 @@ export function Composer({
   </> : undefined;
   const hasPermissions = Boolean(approvalChoice || agentPermissionSettings);
   const permissionsMenu = (className: string, chevron = false) => <PermissionsMenu className={className} chevron={chevron} approval={approvalChoice} agentSettings={agentPermissionSettings} />;
-  /* On a new conversation the row under the composer names the mode; once it has started, a chip does while it differs from the default. */
+  /* On a new conversation the row under the composer holds the choice; once it has started, the model picker does, with a chip while it differs from the default. */
   const permissionsChip = !readOnlyViewer && !newThread && !runOn.active && hasPermissions && Boolean(approvalChoice) && approval.id !== defaultApproval.id;
   const settingLabels = [
     ...(effortOption ? ["Reasoning effort"] : []),
-    ...(!readOnlyViewer && hasPermissions ? ["Permissions"] : []),
+    ...(!readOnlyViewer && hasPermissions && !newThread ? ["Permissions"] : []),
   ];
+  const recentAgents = useMemo(() => [...new Set([...workspace.sessions ?? []].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1)).flatMap((item) => item.harnessId ?? []))], [workspace.sessions]);
   /* The Reasoning column says why it is empty rather than vanishing. */
   const reasoning = effortOption ? settingRows(effortOption, "Reasoning effort")
     : <p className="agent-model-reasoning-note">{capabilities.route === "openclaw" ? "Effort isn't adjustable on the Gateway route."
       : directRoute && !harnessLive && discovery.loading ? "Loading effort levels…"
       : directRoute ? "This agent reports no effort levels." : "Effort isn't adjustable here."}</p>;
-  const focusPicker = () => composerRef.current?.querySelector<HTMLButtonElement>('[aria-label="Agent and model"]')?.focus();
 
   /* Send stays Send while a turn runs; an empty draft is what turns it into Stop. */
   const hasContent = Boolean(draft.trim()) || attachments.length > 0 || Boolean(skillId);
@@ -755,7 +853,7 @@ export function Composer({
   const running = Boolean(activeRun) || (workspace.turnStarting && hasContent);
   /* Whether this draft could go into the running turn at all; the setting picks between that and the queue. */
   const canSteerDraft = attachments.length === 0 && !skillId && !draft.trimStart().startsWith("/")
-    && canSteerTurn({ harness: harnesses.find((item) => item.id === session?.harnessId), session, status: harnessStatus, desktop: api.isDesktop !== false });
+    && canSteerTurn({ harness: harnesses.find((item) => item.id === session?.harnessId), session, status: harnessStatus, mayControl: !readOnlyViewer });
   const steerTurn = settings?.followUpBehavior === "steer" && canSteerDraft && Boolean(activeRun);
   const resolvingContext = resolver.pending.filter((item) => !item.error);
   const contextWait = resolvingContext.length
@@ -768,7 +866,7 @@ export function Composer({
   const contextLevel = contextUsage ? contextTone(contextUsage.fraction) : "normal";
   /* Offered only when nothing else is waiting on the person, and never sent for them. */
   const nextStep = useNextStep({
-    enabled: !running && !busy && !hasContent && !resting && !newThread && !readOnlyViewer && !queuedEdit && !runOn.active && !planTasks
+    enabled: !running && !busy && !hasContent && !resting && !newThread && !readOnlyViewer && !queuedEdit && !runOn.active && !planReady
       && !sendBlockReason && !workspace.queue.length && !workspace.pendingApproval && resolver.pending.length === 0 && !dictation.active,
     sessionId: session?.id, runs, events: events ?? [], messages,
   });
@@ -818,7 +916,7 @@ export function Composer({
       if (readOnlyViewer) { workspace.setNotice("This device can only read."); return; }
       if (!running) { workspace.releaseQueued(first.id); return; }
       if (first.attachments.length || first.skillId) { workspace.setNotice("Files and skills can't go into a running turn, so the first queued message waits for this turn to end."); return; }
-      if (!canSteerTurn({ harness: harnesses.find((item) => item.id === session?.harnessId), session, status: harnessStatus, desktop: api.isDesktop !== false })) {
+      if (!canSteerTurn({ harness: harnesses.find((item) => item.id === session?.harnessId), session, status: harnessStatus, mayControl: !readOnlyViewer })) {
         workspace.setNotice(`${harnessDisplayName(harnesses, session?.harnessId, "This agent")} can't take messages mid-turn here.`);
         return;
       }
@@ -871,19 +969,18 @@ export function Composer({
     if (paths.length > 0) void attachFiles(paths);
     else if (event.dataTransfer.files.length > folders.size) {
       // A picture dragged out of a web page has no file on this Mac, only its own bytes.
-      const picture = Array.from(event.dataTransfer.files).find((file) => file.type === "image/png");
-      if (picture) void picture.arrayBuffer().then((bytes) => api.saveImageAttachment(new Uint8Array(bytes))).then((path) => attachFiles([path]))
-        .catch((error) => workspace.setNotice(formatUserError(error)));
+      const picture = Array.from(event.dataTransfer.files).find((file) => file.type.startsWith("image/"));
+      if (picture) void workspace.attachImage(pictureFileAsPng(picture));
       else workspace.setNotice("That isn’t a file on this Mac yet. Copy the image and paste it here, or save it first.");
     }
-    const within = Array.from(event.dataTransfer.files).flatMap((file, index) => {
-      const relative = folders.has(index) ? relativeFolder(api.getPathForFile(file), folderPath) : undefined;
-      return relative ? [relative] : [];
-    });
-    // A folder of this project is a mention, the same as one dragged from the Files tree.
-    for (const relative of within) workspace.mentionFile(relative);
-    if (within.length) textareaRef.current?.focus();
-    if (folders.size > within.length) workspace.setNotice(`Only folders inside this project can be mentioned${paths.length ? ", so only the files were added" : ""}.`);
+    const dropped = Array.from(event.dataTransfer.files).flatMap((file, index) => folders.has(index) ? [api.getPathForFile(file)].filter(Boolean) : []);
+    // A folder of this project is a mention, the same as one dragged from the Files tree. Any other is written out as its path.
+    for (const folder of dropped) {
+      const relative = relativeFolder(folder, folderPath);
+      if (relative) workspace.mentionFile(relative);
+      else setDraft((current) => `${current}${current && !/\s$/.test(current) ? " " : ""}${folderReference(folder)} `);
+    }
+    if (dropped.length) textareaRef.current?.focus();
     } catch (error) { workspace.setNotice(formatUserError(error)); }
   }
 
@@ -912,10 +1009,10 @@ export function Composer({
       {session?.goal ? <GoalRow sessionId={session.id} goal={session.goal} working={Boolean(activeRun)}
         {...(readOnlyViewer ? {} : {
           ...(activeRun ? {} : { onResume: () => void workspace.resumeGoal() }),
-          onEdit: () => { setDraft(`/goal ${session.goal!.objective}`); textareaRef.current?.focus(); },
+          onEdit: () => window.dispatchEvent(new CustomEvent(INSERT_COMMAND_EVENT, { detail: { text: `/goal ${session.goal!.objective}` } })),
           onClear: () => void clearGoal(),
         })} /> : null}
-      <ComposerTasks tasks={tasks} running={Boolean(activeRun)} actions={planTasks ? <PlanHandoff compact /> : undefined} />
+      <ComposerTasks tasks={tasks} running={Boolean(activeRun)} />
       <div
         className={`composer-glass${dropping ? " dropping" : ""}${resting ? " composer-glass--resting" : ""}`}
         onDragOver={dragOver}
@@ -950,19 +1047,17 @@ export function Composer({
             const text = data.getData("text/plain");
             const bytes = new TextEncoder().encode(text).length;
             // Do not turn a working plain prompt into an unsupported resource.
-            const supportsText = capabilities.route !== "direct" || harnessStatus?.parsed?.reported?.embeddedContext === true;
+            const supportsText = capabilities.route !== "direct" || (harnessLive ? harnessStatus?.parsed?.reported ?? discovery.result?.reported : discovery.result?.reported)?.embeddedContext === true;
             const inline = Date.now() <= inlinePasteUntil.current;
             inlinePasteUntil.current = 0;
             if (bytes >= 32 * 1024 && bytes <= 2 * 1024 * 1024 && supportsText && api.isDesktop !== false && !inline && event.target === textareaRef.current) {
               event.preventDefault();
               const start = textareaRef.current.selectionStart;
               const end = textareaRef.current.selectionEnd;
-              const owner = selectionScope;
+              const replaced = draft.slice(start, end);
               void workspace.attachPastedText(text).then((attached) => {
-                if (!attached || selectionScopeRef.current !== owner) return;
-                const nextDraft = draft.slice(0, start) + draft.slice(end);
-                setDraft(nextDraft);
-                setPendingSelection({ scope: JSON.stringify([projectId, session?.id, nextDraft]), position: start });
+                const next = attached && replaced ? workspace.replaceDraftText(start, replaced, "") : undefined;
+                if (next !== undefined) setPendingSelection({ scope: JSON.stringify([projectId, session?.id, next]), position: start });
               });
             }
             return;
@@ -1025,6 +1120,7 @@ export function Composer({
           rows={1}
           value={draft}
           aria-label="Message"
+          dir="auto"
           aria-description={nextStep.text ? `Suggested: ${nextStep.text}. Press Tab to use it or Escape to dismiss it.` : "Use @ for files, $ for skills, # for issues and / for commands."}
           aria-autocomplete="list"
           aria-haspopup="listbox"
@@ -1126,10 +1222,15 @@ export function Composer({
              */
             if ((event.key === "ArrowUp" || event.key === "ArrowDown") && !menuOpen && items.length === 0 && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
               const field = event.currentTarget;
-              const history = recallablePrompts(messages);
+              const history = recallable;
               const atStart = draft === "" || (field.selectionStart === 0 && field.selectionEnd === 0);
               const onFirstLine = !field.value.slice(0, field.selectionStart).includes("\n");
               const onLastLine = !field.value.slice(field.selectionEnd).includes("\n");
+              if (event.key === "ArrowUp" && (atStart || (recall && onFirstLine)) && (recall?.index ?? -1) >= history.length - 1 && (past ? past.hasMore : workspace.hasOlderMessages)) {
+                event.preventDefault();
+                void recallOlder(recall?.index ?? -1, recall?.original ?? draft);
+                return;
+              }
               if (event.key === "ArrowUp" && history.length > 0 && (atStart || (recall && onFirstLine))) {
                 event.preventDefault();
                 const index = recall ? Math.min(recall.index + 1, history.length - 1) : 0;
@@ -1189,14 +1290,14 @@ export function Composer({
           <div className="composer-bang-hint" role="status">
             <TerminalIcon size={12} />
             {api.isDesktop === true
-              ? <span>{sendOnEnter ? "Enter" : "⌘Enter"} runs <code>{bang}</code> in {folder ?? "the project folder"}. The output is attached; nothing is sent yet.</span>
+              ? <span>{sendOnEnter ? "Enter" : keysText("cmd+enter")} runs <code>{bang}</code> in {folder ?? "the project folder"}. The output is attached; nothing is sent yet.</span>
               : <span>Commands after ! run only in the desktop app.</span>}
           </div>
         )}
         {(attachments.length > 0 || resolver.pending.length > 0) && (
           <div className="composer-attachments" aria-label="Attached files">
             {attachments.map((attachment) => attachment.context ? (
-              <ContextChip key={attachment.path} attachment={attachment} context={attachment.context} onRemove={() => removeAttachment(attachment.path)} />
+              <ContextChip key={attachment.path} attachment={attachment} context={attachment.context} onRemove={(event) => removeChip(attachment.path, event)} />
             ) : (
               <span
                 className={`composer-attachment${attachment.thumbnail ? " composer-attachment--image" : ""}`}
@@ -1215,13 +1316,13 @@ export function Composer({
                 <button
                   type="button"
                   aria-label={`Remove ${attachment.name}`}
-                  onClick={() => removeAttachment(attachment.path)}
+                  onClick={(event) => removeChip(attachment.path, event)}
                 >
                   <XIcon size={10} />
                 </button>
               </span>
             ))}
-            {resolver.pending.map((item) => <PendingChip key={item.id} item={item} onDismiss={() => resolver.dismiss(item.id)} />)}
+            {resolver.pending.map((item) => <PendingChip key={item.id} item={item} onDismiss={() => { resolver.dismiss(item.id); textareaRef.current?.focus(); }} />)}
           </div>
         )}
         {stashOpen && <StashPanel hasDraft={hasContent}
@@ -1289,14 +1390,14 @@ export function Composer({
               disabledReason={busy ? "Wait for the message to send." : undefined} />}
             {permissionsChip && permissionsMenu("composer-permissions-chip")}
           </div>
-          <div className="composer-controls" ref={controlsRef}>
+          <div className="composer-controls">
             {/* Under Run on…, the candidates are the agents; the single-agent controls would describe a turn that is not sent. */}
             {runOn.active ? <RunOnSummary runOn={runOn} /> : <AgentModelPicker agents={agents} harnesses={harnesses} agentId={agentId} liveHarnessId={liveHarnessId}
               models={models} currentModel={currentModel} availability={!harnessLive && models?.availableModels.length ? { state: "available", detail: "Reported by the installed agent." } : capabilities.model}
-              disabled={busy || Boolean(activeRun) || api.isDesktop !== true}
-              disabledReason={api.isDesktop !== true ? "Change the agent or model on the computer running Capsule." : busy || activeRun ? "The agent and model can change once this turn finishes." : undefined}
+              disabled={busy || Boolean(activeRun) || !mayChooseModel}
+              disabledReason={!mayChooseModel ? "Change the agent or model on the computer running Capsule." : busy || activeRun ? "The agent and model can change once this turn finishes." : undefined}
               loading={discovery.loading} error={discovery.error} onRetry={discovery.retry}
-              onManage={() => setView("runtimes")} onOpenChange={setModelPickerOpen}
+              onManage={api.isDesktop === false ? undefined : () => setView("runtimes")} onOpenChange={setModelPickerOpen}
               onAgent={setAgentId} onModel={chooseModel}
               favorites={favoriteModels} onToggleFavorite={readOnlyViewer || api.isDesktop === false ? undefined : (id) => void toggleFavoriteModel(agentId, id).catch((error: unknown) => workspace.setNotice(formatUserError(error)))}
               modeModels={settings?.modeModels[agentId]}
@@ -1306,10 +1407,9 @@ export function Composer({
                 void workspace.updateSettings({ modeModels: { ...current, [agentId]: row } }).catch((error: unknown) => workspace.setNotice(formatUserError(error)));
               }}
               profiles={workspace.config?.profiles} onProfile={(id) => void workspace.startWithProfile(id)}
-              detail={effortLabel} settingLabels={settingLabels} reasoning={reasoning}
-              permissions={hasPermissions ? permissionsMenu("agent-model-permissions", true) : undefined} />}
+              recentAgents={recentAgents} detail={effortLabel} settingLabels={settingLabels} reasoning={reasoning}
+              permissions={hasPermissions && !newThread ? permissionsMenu("agent-model-permissions", true) : undefined} />}
           </div>
-          {session?.harnessId && <AgentCommandsControl key={session.id} hideTrigger anchor={controlsRef} onReturnFocus={focusPicker} />}
           <div className="composer-prompt-actions">
             <DictationButton state={dictation.state} unavailable={dictationUnavailableReason(api)} onToggle={dictation.toggle} />
             {/* Quiet until it fills up: the ring is neutral below the warning level and colours from there. */}
@@ -1350,7 +1450,7 @@ export function Composer({
                     : primary.kind === "queue" ? `Queue for when this turn ends${canSteerDraft && otherKeys ? ` · ${otherKeys} sends it into the turn now` : ""} · Esc stops the turn`
                     : primary.kind === "steer" ? `Send into the running turn${otherKeys ? ` · ${otherKeys} queues it instead` : ""} · Esc stops the turn`
                     : runOn.active ? `Send to ${runOn.picks.length} agents, each in its own worktree`
-                    : sendBlockReason || (returnSends ? "Send · Enter · ⌘⇧Enter sends and starts another conversation" : "Send · ⌘Enter · ⌘⇧Enter sends and starts another conversation")
+                    : sendBlockReason || `Send · ${returnSends ? "Enter" : keysText("cmd+enter")} · ${keysText("cmd+shift+enter")} sends and starts another conversation`
                 }
                 onClick={(event) => { if (justSwapped(event)) return; if (bang) runBang(bang); else void submit(); }}
               >
@@ -1368,7 +1468,9 @@ export function Composer({
       {/* Where a new conversation will run. Once it has started, Conversation details says so. */}
       <div className="composer-context">
         {newThread && <>
-        {git?.isRepo ? <MenuSelect ariaLabel="Conversation workspace" value={workspaceMode} icon={<FolderIcon size={13} />}
+        {/* A paired device starts in the project's own folder and branch; choosing others is for the computer. */}
+        {api.isDesktop === false ? <span className="composer-place inline-icon"><FolderIcon size={12} />{session?.workspaceMode === "worktree" ? "Worktree" : git?.isRepo ? "Current checkout" : folder ?? "No folder"}</span>
+          : git?.isRepo ? <MenuSelect ariaLabel="Conversation workspace" value={workspaceMode} icon={<FolderIcon size={13} />}
           options={[
             { id: "local", label: "Current checkout", detail: workspaceMode === "local" && folderPath ? formatProjectRoot(folderPath, { home: window.capsule.homeDir }) : "Share the current checkout." },
             { id: "worktree", label: "Worktree", detail: "Use an isolated branch and folder for this conversation." },
@@ -1381,7 +1483,7 @@ export function Composer({
           title={
             folderPath
               ? formatProjectRoot(folderPath, { home: window.capsule.homeDir })
-              : "Attach a folder (⌘O)"
+              : `Attach a folder (${keysText("cmd+o")})`
           }
         >
           <FolderIcon size={12} />
@@ -1401,14 +1503,14 @@ export function Composer({
           {git?.isRepo && git.branches.length > 0 && (
             <span className="inline-icon composer-branch">
               <GitBranchIcon size={12} />
-              <MenuSelect
+              {api.isDesktop === false ? <span className="composer-place">{git.branch}</span> : <MenuSelect
                 ariaLabel="Branch"
                 value={git.branch ?? git.branches[0] ?? ""}
                 options={[...git.branches, ...(git.remoteBranches ?? [])].map((item) => ({ id: item, label: item,
                   disabledReason: git.checkedOutElsewhere?.[item] ? `Checked out in ${git.checkedOutElsewhere[item]}` : undefined }))}
                 search={git.branches.length + (git.remoteBranches?.length ?? 0) > 8 ? { label: "Filter branches", placeholder: "Search branches", empty: "No branch matches." } : undefined}
                 onChange={(id) => void checkoutBranch(id)}
-              />
+              />}
             </span>
           )}
           {hasPermissions && !runOn.active && permissionsMenu("composer-context-permissions")}

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, expect, it, vi } from "vitest";
+import { AgentTimeoutError, type DirectAcpEvents } from "@capsule/acp";
 import { DirectClaudeSession, readableInput } from "./session.js";
 
 const fixture = fileURLToPath(new URL("./fixtures/agent.mjs", import.meta.url));
@@ -112,7 +113,11 @@ it.each(["fail", "exit", "wrong-id"])("fails visibly on %s rather than treating 
 
 it("closes its owned child when initialization times out", async () => {
   const f = setup("hang");
-  try { await expect(f.session.discover()).rejects.toThrow("in time"); expect(f.session.running).toBe(false); }
+  try {
+    const failure = await f.session.discover().catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(AgentTimeoutError);
+    expect((failure as Error).message).toContain("in time"); expect(f.session.running).toBe(false);
+  }
   finally { await f.cleanup(); }
 });
 
@@ -446,5 +451,145 @@ it("keeps what an edit changed, in place of the sentence that says it worked", a
     await f.session.prompt("Work");
     expect(seen.at(-1)).toMatchObject({ toolCallId: "edit", status: "completed" });
     expect(seen.at(-1)?.details).toEqual({ changes: [{ path: "/work/a.ts", added: 1, removed: 1, patch: ["@@ -3,2 +3,2 @@\n same\n-one\n+two"] }] });
+  } finally { await f.cleanup(); }
+});
+
+it.each([["steer-fail", ["Also the tests"]], ["steer-crash", ["Also the tests"]], ["steer-fail-on", []]] as const)("hands back what Claude had not read when its turn fails (%s)", async (scenario, expected) => {
+  const f = setup(scenario);
+  try {
+    const unread: string[] = [];
+    f.session.on("unread", ({ texts }) => unread.push(...texts));
+    await f.session.start();
+    const turn = f.session.prompt("Work").catch((error: unknown) => error);
+    await vi.waitFor(() => expect(f.wire()).toContain('"content":"Work"'));
+    await f.session.steer("Also the tests");
+    expect(await turn).toBeInstanceOf(Error);
+    // Claude that goes straight on to it reads it, so it is not sent twice.
+    expect(unread).toEqual(expected);
+  } finally { await f.cleanup(); }
+});
+
+type Asked = Parameters<DirectAcpEvents["permission"]>[0];
+
+it("keeps a background subagent's request open when the reply ends, and asks it again as a turn of its own", async () => {
+  const f = setup("helper-asks");
+  try {
+    const asked: Asked[] = []; const wakes: Array<Promise<unknown>> = [];
+    f.session.on("permission", (request) => asked.push(request)); f.session.on("wake", ({ finished }) => wakes.push(finished));
+    await f.session.start();
+    expect(await f.session.prompt("Review it")).toEqual({ stopReason: "end_turn" });
+    expect(asked.map((request) => request.title)).toEqual(["Allow Bash for the subagent reviewer?"]);
+    expect(f.wire()).not.toContain('"heard"');
+    // The turn that showed it is over, so whoever recorded that turn asks for it again.
+    asked[0]!.carry!();
+    await asked[0]!.settled;
+    expect([asked.length, wakes.length, f.session.busy]).toEqual([2, 1, true]);
+    asked[1]!.allow(); asked[1]!.allow();
+    expect(await wakes[0]).toEqual({ stopReason: "end_turn" });
+    expect(f.session.busy).toBe(false);
+    await vi.waitFor(() => expect(f.wire()).toContain('"heard":{"behavior":"allow"'));
+  } finally { await f.cleanup(); }
+});
+
+it("refuses a background subagent's request when its turn is stopped", async () => {
+  const f = setup("helper-asks-wait");
+  try {
+    const asked: Asked[] = []; f.session.on("permission", (request) => asked.push(request));
+    await f.session.start();
+    const turn = f.session.prompt("Review it");
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    await f.session.cancel(); await turn;
+    await vi.waitFor(() => expect(f.wire()).toContain('"heard":{"behavior":"deny"'));
+    asked[0]!.carry!();
+    expect(asked).toHaveLength(1);
+  } finally { await f.cleanup(); }
+});
+
+it("shows what a subagent is doing on its own row, never as the reply, and counts its tokens", async () => {
+  const f = setup("helpers");
+  try {
+    const tools: Array<Parameters<DirectAcpEvents["tool"]>[0]> = []; const usage = vi.fn();
+    f.session.on("tool", (tool) => tools.push(tool)); f.session.on("usage", usage);
+    await f.session.start();
+    await f.session.prompt("Review it");
+    expect(f.output.join("")).toBe("Done");
+    expect(new Set(tools.map((tool) => tool.toolCallId))).toEqual(new Set(["spawn"]));
+    expect(tools[0]).toMatchObject({ title: "Agent", status: "in_progress", delegation: { role: "reviewer", title: "Review the diff" } });
+    expect(tools.find((tool) => tool.delegation?.step)).toMatchObject({ title: "Agent", delegation: { step: "Read /work/a.ts" } });
+    expect(tools.some((tool) => tool.delegation?.totalTokens === 700)).toBe(true);
+    expect(tools.at(-1)).toMatchObject({ status: "completed" });
+    expect(usage.mock.lastCall![0].turn).toMatchObject({ inputTokens: 1200, outputTokens: 11 });
+    // Claude counts up over the whole session; a turn is what was added.
+    await f.session.prompt("Again");
+    expect(usage.mock.lastCall![0].turn).toMatchObject({ inputTokens: 1200, outputTokens: 11 });
+  } finally { await f.cleanup(); }
+});
+
+it("says why a subagent failed", async () => {
+  const f = setup("helpers-fail");
+  try {
+    const tools: Array<Parameters<DirectAcpEvents["tool"]>[0]> = [];
+    f.session.on("tool", (tool) => tools.push(tool));
+    await f.session.start(); await f.session.prompt("Review it");
+    expect(tools.at(-1)).toMatchObject({ toolCallId: "spawn", status: "failed", delegation: { totalTokens: 700, error: "Out of memory", finished: true } });
+  } finally { await f.cleanup(); }
+});
+
+it("says a limit once, as why the turn failed", async () => {
+  const f = setup("limited");
+  try {
+    await f.session.start();
+    await expect(f.session.prompt("Work")).rejects.toThrow("You've hit your limit");
+    expect(f.output).toEqual([]);
+  } finally { await f.cleanup(); }
+});
+
+it.each([
+  ["retry", [{ text: "Claude is overloaded. Trying again in 20 seconds (attempt 2 of 10).", waiting: true }]],
+  ["limit", [{ text: expect.stringMatching(/^Claude is at its usage limit until .+\.$/u), waiting: true }]],
+  ["allowed", []],
+  ["switched", [{ text: "Claude moved this conversation from One to Two on its own." }]],
+  ["switched-local", []],
+  ["warned", [{ text: "A hook stopped the edit." }]],
+])("says what holds a turn up or changes it on its own (%s)", async (scenario, expected) => {
+  const f = setup(scenario);
+  try {
+    const notices: unknown[] = []; f.session.on("notice", (notice) => notices.push(notice));
+    await f.session.start();
+    expect(await f.session.prompt("Work")).toEqual({ stopReason: "end_turn" });
+    expect(notices).toEqual(expected);
+    if (scenario === "switched") expect(f.session.models.currentModelId).toBe("two");
+  } finally { await f.cleanup(); }
+});
+
+it("puts what an MCP server asks through Claude to the person, and says when it cannot", async () => {
+  const ask = async (scenario: string, answer: (request: Asked) => void) => {
+    const f = setup(scenario);
+    try {
+      const asked: Asked[] = []; const notices: string[] = [];
+      f.session.on("permission", (request) => { asked.push(request); answer(request); }); f.session.on("notice", ({ text }) => notices.push(text));
+      await f.session.start(); await f.session.prompt("Work");
+      return { asked, notices, heard: JSON.parse(f.wire().split("\n").find((line) => line.includes('"heard"'))!).heard as unknown };
+    } finally { await f.cleanup(); }
+  };
+  const form = await ask("elicit-form", (request) => request.answer!({ board: ["Phone"] }));
+  expect(form.asked[0]?.details?.questions?.[0]).toMatchObject({ question: "Which board?\nboard", options: [{ label: "Web" }, { label: "Phone" }] });
+  expect(form.heard).toEqual({ action: "accept", content: { board: "Phone" } });
+  const confirm = await ask("elicit-confirm", (request) => request.deny());
+  expect(confirm.asked[0]).toMatchObject({ title: "Allow what tracker asks?", details: { preview: "Delete 3 cards?", insists: true } });
+  expect(confirm.heard).toEqual({ action: "decline" });
+  const page = await ask("elicit-url", () => undefined);
+  expect([page.asked, page.heard, page.notices]).toEqual([[], { action: "cancel" }, ["tracker asked you to open a page (example.com). Capsule can't do that yet, so it was declined."]]);
+});
+
+it("reports the account's limits as Claude sends them", async () => {
+  const f = setup("limit");
+  try {
+    const changed = vi.fn(); f.session.on("subscription-usage", changed);
+    await f.session.start();
+    expect(f.session.reportedSubscriptionUsage).toBeUndefined();
+    await f.session.prompt("Work");
+    expect(f.session.reportedSubscriptionUsage).toMatchObject({ providerId: "claude", window: { usedPercent: 100, windowDurationMins: 300, resetsAtMs: 1893495600000 } });
+    expect(changed).toHaveBeenCalledOnce();
   } finally { await f.cleanup(); }
 });

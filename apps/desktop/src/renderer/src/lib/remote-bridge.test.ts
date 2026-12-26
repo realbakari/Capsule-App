@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createRemoteBridge, readPairingToken, readShareToken } from "./remote-bridge";
+import { createRemoteBridge, PairingUnreachableError, readPairingToken, readShareToken, resolveRemoteToken } from "./remote-bridge";
 
 describe("readPairingToken", () => {
   it("reads the token a pairing link carries", () => {
@@ -165,5 +165,85 @@ describe("paired commands across disconnects", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(TestSocket.connections).toHaveLength(1);
     await expect(bridge.listSessions()).rejects.toThrow("share link");
+  });
+});
+
+describe("a page that slept", () => {
+  let wake: () => void = () => undefined;
+  beforeEach(() => {
+    vi.useFakeTimers(); TestSocket.connections = [];
+    vi.stubGlobal("WebSocket", TestSocket);
+    vi.stubGlobal("window", { location: { protocol: "http:", host: "localhost:3000" }, addEventListener: (type: string, handler: () => void) => { if (type === "online") wake = handler; } });
+    vi.stubGlobal("document", { visibilityState: "visible", addEventListener: () => undefined });
+  });
+  afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+  const connected = () => {
+    const socket = TestSocket.connections.at(-1)!;
+    socket.open(); socket.frame({ type: "ready", scopes: ["read"] });
+    return socket;
+  };
+
+  it("replaces a connection that no longer answers, without sending anything again", async () => {
+    const bridge = createRemoteBridge("token");
+    const dead = connected();
+    const write = expect(bridge.sendMessage({} as never)).rejects.toThrow("Check the result before retrying");
+    wake(); wake();
+    expect(dead.sent.filter((frame) => frame.channel === "hostState")).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(3_000);
+    await write;
+    expect(TestSocket.connections).toHaveLength(2);
+    const fresh = connected();
+    expect(fresh.sent).toEqual([{ token: "token" }]);
+    expect(bridge.remoteMode).toBe("read");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(TestSocket.connections).toHaveLength(2);
+  });
+
+  it("keeps a connection that answers, even with a refusal", async () => {
+    createRemoteBridge("token");
+    const socket = connected();
+    wake();
+    socket.frame({ type: "result", id: socket.sent.at(-1)?.id, error: "This device may not call hostState." });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(TestSocket.connections).toHaveLength(1);
+  });
+
+  it("dials at once instead of waiting out a long retry", async () => {
+    createRemoteBridge("token");
+    for (let i = 0; i < 4; i++) { TestSocket.connections.at(-1)!.close(); await vi.advanceTimersByTimeAsync(1_500 * 2 ** i); }
+    TestSocket.connections.at(-1)!.close();
+    const before = TestSocket.connections.length;
+    wake();
+    expect(TestSocket.connections).toHaveLength(before + 1);
+    // The retry it replaced does not open a second one.
+    connected();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(TestSocket.connections).toHaveLength(before + 1);
+  });
+
+  it("stops waiting for a call nobody answers", async () => {
+    const bridge = createRemoteBridge("token");
+    const socket = connected();
+    const read = expect(bridge.listProjects()).rejects.toThrow("did not answer in time");
+    socket.frame({ type: "event", event: "state", payload: {} });
+    await vi.advanceTimersByTimeAsync(120_000);
+    await read;
+  });
+});
+
+describe("a pairing link opened while the computer is out of reach", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+  it("keeps the link for another try, and out of the address", async () => {
+    const replaceState = vi.fn();
+    vi.stubGlobal("window", { location: { hash: "#pair=AbC123", pathname: "/" } });
+    vi.stubGlobal("history", { replaceState });
+    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+    const failure = await resolveRemoteToken().catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(PairingUnreachableError);
+    expect((failure as PairingUnreachableError).token).toBe("AbC123");
+    expect((failure as PairingUnreachableError).message).not.toContain("AbC123");
+    expect(replaceState).toHaveBeenCalledWith(null, "", "/");
+    vi.stubGlobal("fetch", () => Promise.resolve({ ok: false }));
+    await expect(resolveRemoteToken()).rejects.toThrow("expired or was already used");
   });
 });

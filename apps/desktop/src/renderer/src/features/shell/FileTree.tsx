@@ -109,6 +109,12 @@ function walkTree(event: KeyboardEvent<HTMLDivElement>, onToggleFolder: (path: s
   target?.focus();
 }
 
+/** What a row's tooltip adds to its path, and whether the row leads anywhere. */
+export function entryNote(entry: Pick<FileEntry, "path" | "ignored" | "link">): { title: string; closed: boolean } {
+  const notes = [entry.ignored && "ignored", entry.link === "inside" && "link", entry.link === "outside" && "links outside this project", entry.link === "broken" && "link to a missing file"].filter(Boolean);
+  return { title: notes.length ? `${entry.path} (${notes.join(", ")})` : entry.path, closed: entry.link === "outside" || entry.link === "broken" };
+}
+
 function TreeEntries({
   entries,
   depth,
@@ -141,8 +147,10 @@ function TreeEntries({
         const badge = !gitMark ? null : entry.type === "directory"
           ? <span className="panel-git-dot" role="img" aria-label="contains changes" />
           : <span className="panel-git-badge" title="Changed in the working tree">{gitMark}</span>;
-        const ignored = entry.ignored ? " ignored" : "";
-        if (entry.type === "directory") {
+        const { title, closed } = entryNote(entry);
+        const ignored = entry.ignored || closed ? " ignored" : "";
+        // A link that leaves the project cannot be opened from here, so a folder behind one shows as a plain row.
+        if (entry.type === "directory" && !closed) {
           const kids = childrenByDir[entry.path];
           return (
             <div key={entry.path} className="panel-tree-group" role="none">
@@ -153,7 +161,7 @@ function TreeEntries({
                 tabIndex={-1}
                 className={`panel-tree-item${ignored}`}
                 style={indent}
-                title={entry.ignored ? `${entry.path} (ignored)` : entry.path}
+                title={title}
                 aria-expanded={open}
                 data-tree-row
                 data-kind="directory"
@@ -204,13 +212,14 @@ function TreeEntries({
             tabIndex={-1}
             className={`panel-tree-item${previewPath === entry.path ? " active" : ""}${ignored}`}
             style={indent}
-            title={entry.ignored ? `${entry.path} (ignored)` : entry.path}
+            title={title}
+            aria-disabled={closed || undefined}
             aria-current={previewPath === entry.path ? "true" : undefined}
             data-tree-row
             data-kind="file"
             data-path={entry.path}
-            draggable
-            onClick={() => onPreviewFile(entry.path)}
+            draggable={!closed}
+            onClick={() => { if (!closed) onPreviewFile(entry.path); }}
           >
             <span className="panel-tree-chevron" aria-hidden />
             <FileTypeIcon name={entry.name} />

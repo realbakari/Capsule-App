@@ -15,8 +15,38 @@ The filter applies to the sidebar, including message results and keyboard
 shortcuts that follow the visible conversations. You can still change the
 grouping or search within the selected projects. Click the project name or
 count to edit the selection, or **Clear project filter** to see every project
-again. Opening a conversation outside the selection also clears the filter.
-The filter lasts for this window and never changes your projects.
+again. The filter stays until you clear it, also after you restart Capsule, and
+never changes your projects. Opening a conversation from a project outside the
+filter adds that project to it.
+
+## Several at once
+
+`⌘`-click conversations in the sidebar (`Ctrl`-click on Windows and Linux) to
+select them. The first one you add joins the conversation you have open.
+`⇧`-click, or `⇧↑` and `⇧↓`, selects every row in between.
+
+Right-click a selected conversation, or open its **···** menu, to act on all of
+them:
+
+- **Settle** and **Snooze…** leave out any that are working or waiting for your
+  decision.
+- **Tags…** shows the tags they share. A tag you add or remove changes on all of
+  them.
+- **Archive** puts them all away.
+- **Delete** says how many, asks first, and names any whose worktree has files
+  worth a second look. It cannot be undone.
+
+Settle, Snooze and Archive offer one **Undo** for the whole group. If one of them
+could not be changed, the notice names it and the others go ahead. Click any
+conversation, or press `Esc` in the sidebar, to let go of the selection. This
+works on this computer, not on a paired device.
+
+## New conversations
+
+**New conversation** takes you back to a blank conversation you already have, if
+it has the same project, agent, workspace and permissions, so unused ones do not
+pile up. One with a draft, a pin, a tag, a queued start or a name you gave it is
+left alone, and you get a new one.
 
 ## Pull request state
 
@@ -116,12 +146,35 @@ the sidebar's search row).
 saves it, with its messages, turns and tags, and from then on it is an ordinary
 conversation. Deleting a temporary conversation removes it at once.
 
+## Archived conversations
+
+An archived conversation leaves the sidebar and keeps its messages. To read it,
+type its name in the command palette, or choose **Archived conversations…**
+there. It opens read only, with **Restore** and **Delete…** where the message box
+would be. Restore it to continue where you left off. Searching message text does
+not look inside archived conversations.
+
+With **Archive inactive conversations** on, Capsule never archives one that is
+running, pinned or has a reply you have not read.
+
+Restoring and deleting are available on this computer, not on a paired device.
+
 ## What archiving and deleting clean up
 
 Archiving a conversation closes its agent if the agent is idle. One that is
 still working, waiting for your decision or holding queued messages keeps
 running. Restore the conversation and send a message to pick up the same agent
 session.
+
+When the conversation has its own worktree, the question says what happens to the
+folder first. A worktree with uncommitted changes, or commits that are on no
+branch, stays on disk. Otherwise it is removed: files Git ignores, such as `.env`,
+are named and move to the Trash, and ones an install makes again, such as
+`node_modules`, are deleted. Terminals and actions running there are stopped
+first.
+
+Deleting a conversation also deletes any message you had not sent in it. An
+archived conversation keeps its unsent message.
 
 Deleting a conversation also deletes the images, long pasted text and phone
 uploads Capsule saved for it, unless another conversation, a queued message or an

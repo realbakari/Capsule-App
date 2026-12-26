@@ -29,6 +29,13 @@ it("resolves local links without altering descriptive labels or loading code exa
   expect(destinations("```md\n[App](C:\\repo\\.notes\\app.ts)\n```")).toEqual([]);
 });
 
+it("makes a file address written on its own a link, without the punctuation around it", () => {
+  expect(destinations("Saved to file:///work/report.html.")).toEqual(["file:///work/report.html"]);
+  expect(destinations("(see file:///work/My%20Project/a(1).ts:12)")).toEqual(["file:///work/My%20Project/a(1).ts:12"]);
+  expect(destinations("**file:///work/a.ts**, then file://localhost/work/b.ts")).toEqual(["file:///work/a.ts", "file://localhost/work/b.ts"]);
+  for (const text of ["file://server/share/app.ts", "`file:///work/a.ts`", "file:///", "profile:///work/a.ts", "file:///work/a.ts?download=1"]) expect(destinations(text)).toEqual([]);
+});
+
 describe("local link boundary", () => {
   it.each(["javascript:alert(1)", "data:text/plain,file.txt", "https://example.test/app.ts", "file://server/share/app.ts", "//server/share/app.ts", String.raw`\\server\share\app.ts`, "file:///work/a.ts?download=1", "src/%00file.ts", "src/%0afile.ts", "src/%E0%A4%A.ts", "#section", "src/app.ts?download=1"])("does not activate %s", (href) => {
     expect(markdownFilePath(href)).toBeUndefined();

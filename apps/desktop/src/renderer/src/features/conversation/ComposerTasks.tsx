@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { taskProgress, type RunTask } from "@capsule/shared";
 import { ChevronRightIcon, ListTodoIcon } from "../shell/icons";
 import { PlanMark } from "./TurnPlan";
@@ -9,7 +9,7 @@ const STATUS_LABEL: Record<RunTask["status"], string> = {
   completed: "Completed",
 };
 
-export function ComposerTasks({ tasks, running = false, actions }: { tasks: readonly RunTask[]; running?: boolean; actions?: ReactNode }) {
+export function ComposerTasks({ tasks, running = false }: { tasks: readonly RunTask[]; running?: boolean }) {
   const progress = taskProgress(tasks);
   /* The closed line already names the current step and the count; the list opens when asked. */
   const [expanded, setExpanded] = useState(false);
@@ -51,7 +51,6 @@ export function ComposerTasks({ tasks, running = false, actions }: { tasks: read
           ))}
         </ul>
       ) : null}
-      {actions}
     </section>
   );
 }

@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import path from "node:path";
 import { directLaunchSignature } from "@capsule/acp";
 import type { CapsuleRepositories } from "@capsule/database";
@@ -18,6 +18,7 @@ import {
   type Project,
   type Session,
 } from "@capsule/shared";
+import { historyLines } from "./history-lines.js";
 import { HISTORY_SOURCES, type HistorySource, type ParsedHistory } from "./history-parsers.js";
 
 /** What the engine lends history import. */
@@ -38,6 +39,9 @@ export interface HistoryImportHost {
  * one into a Capsule thread. The agent's files are only ever read.
  */
 export class HistoryImport {
+  /** What the list last read from each file, so opening it again reads only what changed. */
+  private readonly listed = new Map<string, { mtimeMs: number; size: number; history?: ParsedHistory }>();
+
   constructor(private readonly host: HistoryImportHost, private readonly sources: Record<ImportAgentId, HistorySource> = HISTORY_SOURCES) {}
 
   async list(projectId: string): Promise<ImportListing> {
@@ -48,8 +52,8 @@ export class HistoryImport {
       const source = this.sources[agent];
       const root = source.root(this.host.env);
       if (!cwd || !existsSync(root)) return { agent, found: existsSync(root) };
-      const decision = importContinuation(this.host.route(agent));
-      for (const parsed of await this.read(source, root, cwd)) {
+      const { histories, unreadable } = await this.read(source, root, cwd);
+      for (const parsed of histories) {
         const firstPrompt = parsed.turns[0]!.prompt;
         sessions.push({
           agent,
@@ -57,13 +61,14 @@ export class HistoryImport {
           cwd: parsed.cwd,
           title: parsed.title?.trim() || titleFromPrompt(firstPrompt),
           firstPrompt: firstPrompt.slice(0, 280),
-          turnCount: parsed.turns.length,
+          turnCount: parsed.turnCount,
           lastActivity: parsed.lastActivity,
-          ...decision,
+          ...this.continuation(agent, parsed),
+          ...(parsed.archived ? { archived: true } : {}),
           ...(imported.has(`${agent}:${parsed.nativeSessionId}`) ? { importedAs: imported.get(`${agent}:${parsed.nativeSessionId}`) } : {}),
         });
       }
-      return { agent, found: true };
+      return { agent, found: true, ...(unreadable ? { unreadable } : {}) };
     }));
     sessions.sort((a, b) => (a.lastActivity < b.lastActivity ? 1 : -1));
     return { sessions, sources };
@@ -79,10 +84,10 @@ export class HistoryImport {
     const existing = this.importedIds(project.id).get(`${input.agent}:${input.nativeSessionId}`);
     if (existing) return this.host.repos.getSession(existing)!;
     const source = this.sources[input.agent];
-    const parsed = (await this.read(source, source.root(this.host.env), cwd, input.nativeSessionId))[0];
+    const parsed = (await this.read(source, source.root(this.host.env), cwd, input.nativeSessionId)).histories[0];
     if (!parsed) throw new Error("That session is no longer in the agent's history for this folder.");
 
-    const { continuation, reason } = importContinuation(this.host.route(input.agent));
+    const { continuation, reason } = this.continuation(input.agent, parsed);
     const launchSignature = directLaunchSignature(input.agent);
     const session = createSessionRecord(project, {
       projectId: project.id,
@@ -114,6 +119,11 @@ export class HistoryImport {
     return this.host.repos.getSession(session.id) ?? session;
   }
 
+  private continuation(agent: ImportAgentId, parsed: ParsedHistory): ReturnType<typeof importContinuation> {
+    const decision = importContinuation(this.host.route(agent));
+    return parsed.archived && decision.continuation === "resume" ? { continuation: "replay", reason: "The agent has archived this session, so it cannot be reopened." } : decision;
+  }
+
   private folder(project: Project): string | undefined {
     return project.workingDirectory ? path.resolve(project.workingDirectory) : undefined;
   }
@@ -126,17 +136,39 @@ export class HistoryImport {
     return ids;
   }
 
-  private async read(source: HistorySource, root: string, cwd: string, only?: string): Promise<ParsedHistory[]> {
+  private async read(source: HistorySource, root: string, cwd: string, only?: string): Promise<{ histories: ParsedHistory[]; unreadable: number }> {
     const files = (await source.files(root, cwd).catch(() => [])).filter((file) => !only || path.basename(file).includes(only));
     const parsed: ParsedHistory[] = [];
+    let unreadable = 0;
     for (const file of files) {
-      const raw = await readFile(file, "utf8").catch(() => undefined);
-      const history = raw === undefined ? undefined : source.parse(raw.split("\n"), file);
+      let history: ParsedHistory | undefined;
+      try {
+        history = only ? await this.parse(source, file, false) : await this.brief(source, file);
+      } catch (error) {
+        unreadable++;
+        this.host.log(`Could not read ${path.basename(file)}: ${error instanceof Error ? error.message : String(error)}`);
+        continue;
+      }
       if (!history || history.cwd !== cwd || (only && history.nativeSessionId !== only)) continue;
       if (history.skipped) this.host.log(`Skipped ${history.skipped} unreadable line${history.skipped === 1 ? "" : "s"} in ${path.basename(file)}.`);
       parsed.push(history);
     }
-    return parsed;
+    return { histories: parsed, unreadable };
+  }
+
+  private async brief(source: HistorySource, file: string): Promise<ParsedHistory | undefined> {
+    const { mtimeMs, size } = await stat(file);
+    const known = this.listed.get(file);
+    if (known && known.mtimeMs === mtimeMs && known.size === size) return known.history;
+    const history = await this.parse(source, file, true);
+    this.listed.set(file, { mtimeMs, size, history });
+    return history;
+  }
+
+  private async parse(source: HistorySource, file: string, brief: boolean): Promise<ParsedHistory | undefined> {
+    const reader = source.reader(file, brief);
+    for await (const line of historyLines(file)) reader.line(line);
+    return reader.result();
   }
 }
 

@@ -197,3 +197,18 @@ describe("applying a worktree to the project checkout", { timeout: 30_000 }, () 
     expect(result).toMatchObject({ applied: false, files: [], detail: "The worktree has no changes to apply." });
   });
 });
+
+it("applies past a moved submodule the same way whatever Git's own settings say", async () => {
+  const outcomes = [];
+  for (const setting of ["short", "log"]) {
+    const { checkout, worktree, read, write } = repository();
+    const point = (folder: string, commit: string) => { fs.mkdirSync(path.join(folder, "lib"), { recursive: true }); git(folder, "update-index", "--add", "--cacheinfo", `160000,${commit.repeat(40)},lib`); git(folder, "commit", "-qm", `lib at ${commit}`); };
+    point(checkout, "a"); git(worktree, "merge", "-q", "--ff-only", "main"); point(worktree, "b");
+    write(worktree, "readme.md", "one\nTWO\nthree\n");
+    git(checkout, "config", "diff.submodule", setting);
+    const { applied, conflicts, files } = await applyWorktreeChanges({ checkout, worktree, undoRef: applyUndoRef("s1", 9) });
+    outcomes.push({ applied, conflicts, files, readme: read("readme.md") });
+  }
+  expect(outcomes[1]).toEqual(outcomes[0]);
+  expect(outcomes[0]).toMatchObject({ applied: true, readme: "one\nTWO\nthree\n" });
+}, 30_000);

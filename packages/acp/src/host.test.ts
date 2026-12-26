@@ -447,4 +447,14 @@ it("counts a turn, an unfinished call and background tasks as work, and nothing 
   internal.trackCall("key", { title: "Delegate", toolCallId: "3", status: "completed", delegation: { background: true } });
   expect(host.working("key")).toBe(true);
   expect(host.working("unknown")).toBe(false);
+  // Only its own report says a delegated task is over, and Stop ends whatever was open.
+  const handlers = new Map<string, (payload: unknown) => void>();
+  const wired = { busy: false, on: (event: string, handler: (payload: unknown) => void) => { handlers.set(event, handler); return () => undefined; }, cancel: async () => undefined };
+  internal.sessions.set("key", wired);
+  (host as unknown as { wire(key: string, session: unknown): void }).wire("key", wired);
+  handlers.get("wake")!({ finished: Promise.resolve({}) });
+  expect(host.working("key")).toBe(false);
+  internal.trackCall("key", { title: "Watch", toolCallId: "4", status: "in_progress" });
+  void host.cancelAcp("key");
+  expect(host.working("key")).toBe(false);
 });

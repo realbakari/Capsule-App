@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 /*
@@ -22,7 +22,9 @@ export async function startOnRememberedPort<T extends { port: number }>(
   if (handle.port !== remembered) {
     try {
       mkdirSync(path.dirname(file), { recursive: true });
-      writeFileSync(file, `${handle.port}\n`);
+      // Whole or not at all: half a number would be another port, and every link already shared would point at it.
+      writeFileSync(`${file}.part`, `${handle.port}\n`);
+      renameSync(`${file}.part`, file);
     } catch {
       // Unremembered, the next launch picks a new port; this one still works.
     }

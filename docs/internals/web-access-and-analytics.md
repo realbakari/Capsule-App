@@ -6,9 +6,15 @@ The same renderer is served by `@capsule/remote`. There is no hosted execution
 service or replacement agent runtime. Direct work stays in the host's installed
 CLI; Gateway threads keep their route and execute wherever that Gateway runs.
 
-The existing `read` grants are unchanged. The new `control` grant adds exactly
-`createSession`, `sendMessage`, `stopRun`, `forceStopRun` (only for a turn whose
-agent ignores Stop), and `resolveApproval`. It cannot mint
+The existing `read` grants are unchanged. The `control` grant adds exactly the
+channels in `CONTROL_CHANNELS` (`ipc-scopes.ts`): conversations and their queue,
+turns, steering, once-only approvals and answers, triage (`triageSession`), the
+model (`discoverHarness`, `setSessionModel`), and `gitCommit` and `gitPush`. Each
+has an argument rebuilder in `remote-control.ts`; one without is refused. A push
+to the default branch is refused until the device says so by name
+(`toDefaultBranch`), and nothing reaches force push, discard, pull or branches.
+`setSessionModel` sets the model alone, since `setHarnessOption` also carries
+permissions. It cannot mint
 grants, change settings, write files directly, attach local paths, administer
 channels, or open a terminal. New conversations target an existing project and
 are forced to local workspace mode and strict permissions. Approval decisions
@@ -40,7 +46,7 @@ The allowlist is `apps/desktop/src/main/share-scope.ts`. Anything not named is
 refused with one message. Thread reads (`listMessages`, `listMessagePage`,
 `threadMarkdown`, `getFollowUps`) require the grant's session id; run reads
 (`getRun`, `listRunEvents`, `listRunEventPage`, `listArtifacts`, `turnDiff`)
-require a run of that session; `messageImage` requires a message of it. The
+require a run of that session; `messageImage` and `messageText` require a message of it. The
 app-wide reads the renderer makes at startup are answered with the thread's
 slice: `listSessions` and `listProjects` return one row each, stripped of
 folders and live agent identities; runs drop `workingDirectory`, `revision`
@@ -154,3 +160,17 @@ Verify with `node scripts/verify-web-access.mjs`. This runs real local-server
 pairing/authorization tests, analytics payload/withdrawal tests with an injected
 transport, and renderer interaction regressions. Tests never contact the live
 analytics project.
+
+## Dead connections
+
+The server pings every socket every 30 seconds and terminates one that has not
+answered since the last ping, so a device that slept is not listed as viewing for
+hours. The browser side cannot see a dead socket either: on `online`, `pageshow`
+and becoming visible, `remote-bridge.ts` dials at once when disconnected, and
+otherwise sends one cheap read and replaces the socket if nothing at all arrives
+within three seconds. Calls give up after two minutes. Nothing is ever resent.
+
+`lanAddresses` drops self-assigned addresses and lists tunnels and virtual
+machine bridges last, because the first address goes into the pairing link. The
+Host check accepts those addresses and `<hostname>.local`; a page asked for under
+any other name gets a short explanation that does not repeat the name.

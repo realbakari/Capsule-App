@@ -3,6 +3,9 @@ export function remoteCommandFailure(output: string, fallback: string): string {
   if (/authentication failed|bad credentials|permission denied|could not read (username|password)|HTTP (401|403)/i.test(output)) {
     return "Repository access was denied. Check your Git sign-in and repository permissions, then retry.";
   }
+  if (/host key verification failed/i.test(output)) {
+    return "This computer has not connected to that host over SSH before. Connect to it once in a terminal, or use the HTTPS address.";
+  }
   if (/repository not found|HTTP 404/i.test(output)) {
     return "The repository was not found or is not accessible to your account. Check the repository and your sign-in.";
   }

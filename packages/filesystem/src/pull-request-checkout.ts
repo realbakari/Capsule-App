@@ -1,5 +1,7 @@
-import type { GitRefName } from "@capsule/shared";
-import { git, inRepository } from "./git-process.js";
+import { parseGitRefName, type GitRefName } from "@capsule/shared";
+import type { ReadCommand } from "./github-read.js";
+import { githubRemotes, githubRepoFromPullRequestUrl, sameGithubRepo } from "./github-stacks.js";
+import { FOLDER_WRITE_TIMEOUT, git, inRepository } from "./git-process.js";
 import { remoteCommandFailure } from "./remote-errors.js";
 import { BASE_FETCH_TIMEOUT_MS, fetchBranchArgs } from "./worktrees.js";
 
@@ -23,39 +25,93 @@ export type FetchedPullRequest =
     commit: string;
     /** Set when the head branch lives in this repository at the same commit, so a push can update the pull request. */
     upstream?: string;
+    /** Set when the pull request comes from a fork. */
+    fork?: PullRequestFork;
   }
   | { ok: false; detail: string };
 
-export function pullRequestFetchFailure(number: number, stderr: string): string {
-  if (/couldn't find remote ref|no such ref|not our ref/i.test(stderr)) {
-    return `origin has no pull request #${number}. It may have been deleted, or origin is not the repository it was opened on.`;
-  }
-  return remoteCommandFailure(stderr, `Could not fetch pull request #${number} from origin.`);
+export interface PullRequestFork {
+  /** `owner/repo`. */
+  repository: string;
+  branch: string;
+  /** The fork's address, in the form this project already uses. Absent when a push there would be refused. */
+  url?: string;
 }
 
-export async function fetchPullRequest(repository: string, number: number, headRefName?: GitRefName): Promise<FetchedPullRequest> {
+export function pullRequestFetchFailure(number: number, stderr: string, remote = "origin"): string {
+  if (/couldn't find remote ref|no such ref|not our ref/i.test(stderr)) {
+    return `${remote} has no pull request #${number}. It may have been deleted, or ${remote} is not the repository it was opened on.`;
+  }
+  return remoteCommandFailure(stderr, `Could not fetch pull request #${number} from ${remote}.`);
+}
+
+/**
+ * Fetches a pull request's head. With its address, from the remote that is
+ * the repository it was opened on: for someone who cloned their own fork that
+ * is not `origin`.
+ */
+export async function fetchPullRequest(repository: string, number: number, headRefName?: GitRefName, github?: { url: string; run: ReadCommand }): Promise<FetchedPullRequest> {
   return inRepository(repository, async () => {
 
-    const listed = await git(repository, ["remote"]);
-    if (!listed.stdout.split(/\r?\n/).map((item) => item.trim()).includes("origin")) {
-      return { ok: false, detail: "This project has no origin remote to fetch the pull request from." };
+    const names = (await git(repository, ["remote"])).stdout.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+    const opened = githubRepoFromPullRequestUrl(github?.url);
+    const known = opened && github ? await githubRemotes(repository, github.run) : [];
+    const matching = known.filter((item) => opened && sameGithubRepo(item.repo, opened)).map((item) => item.name);
+    const remote = matching.includes("origin") ? "origin" : matching[0] ?? (names.includes("origin") ? "origin" : names.length === 1 ? names[0] : undefined);
+    if (!remote) {
+      return { ok: false, detail: "This project has no remote to fetch the pull request from." };
     }
-    const fetched = await git(repository, fetchPullRequestArgs("origin", number), process.env, BASE_FETCH_TIMEOUT_MS * 2);
-    if (!fetched.ok) return { ok: false, detail: pullRequestFetchFailure(number, fetched.stderr) };
+    const fetched = await git(repository, fetchPullRequestArgs(remote, number), process.env, BASE_FETCH_TIMEOUT_MS * 2);
+    if (!fetched.ok) return { ok: false, detail: pullRequestFetchFailure(number, fetched.stderr, remote) };
     const ref = pullRequestRef(number);
     const commit = (await git(repository, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`])).stdout.trim();
     if (!commit) return { ok: false, detail: `Pull request #${number} was fetched but its head commit could not be read.` };
     let upstream: string | undefined;
     if (headRefName) {
-      // A fork's branch is not on origin, or is a different branch that
+      // A fork's branch is not on this remote, or is a different branch that
       // happens to share the name; either way it is not this PR's to push to.
-      const branch = await git(repository, fetchBranchArgs("origin", headRefName), process.env, BASE_FETCH_TIMEOUT_MS);
-      const tip = branch.ok ? (await git(repository, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${headRefName}^{commit}`])).stdout.trim() : "";
-      if (tip === commit) upstream = `origin/${headRefName}`;
+      const branch = await git(repository, fetchBranchArgs(remote, headRefName), process.env, BASE_FETCH_TIMEOUT_MS);
+      const tip = branch.ok ? (await git(repository, ["rev-parse", "--verify", "--quiet", `refs/remotes/${remote}/${headRefName}^{commit}`])).stdout.trim() : "";
+      if (tip === commit) upstream = `${remote}/${headRefName}`;
     }
-    return { ok: true, remote: "origin", ref, commit, ...(upstream ? { upstream } : {}) };
+    // Asked only of a remote known to be the pull request's own repository.
+    const fork = !upstream && opened && github && matching.length ? await readFork(repository, remote, `${opened.owner}/${opened.repo}`, github, known) : undefined;
+    return { ok: true, remote, ref, commit, ...(upstream ? { upstream } : {}), ...(fork ? { fork } : {}) };
 
   });
+}
+
+async function readFork(repository: string, remote: string, opened: string, github: { url: string; run: ReadCommand }, known: Awaited<ReturnType<typeof githubRemotes>>): Promise<PullRequestFork | undefined> {
+  const read = await github.run("gh", ["pr", "view", github.url, "--json", FORK_FIELDS.join(",")], repository, 12_000);
+  let row: Record<string, unknown>;
+  try { row = JSON.parse(read.stdout) as Record<string, unknown>; } catch { return undefined; }
+  const fork = parseFork(row);
+  if (!read.ok || !fork) return undefined;
+  const [owner, repo] = fork.repository.split("/");
+  // A fork that is a remote here is the person's own, whatever its pull request allows others.
+  const own = known.find((item) => item.repo.owner.toLowerCase() === owner!.toLowerCase() && item.repo.repo.toLowerCase() === repo!.toLowerCase());
+  if (!own && !fork.editable) return { repository: fork.repository, branch: fork.branch };
+  const address = (await git(repository, ["remote", "get-url", "--push", own?.name ?? remote])).stdout.trim();
+  const url = own ? address : address.replace(new RegExp(`${opened.replace(/[.]/g, "\\.")}(\\.git)?/?$`, "i"), `${fork.repository}$1`);
+  return { repository: fork.repository, branch: fork.branch, ...(own || url !== address ? { url } : {}) };
+}
+
+export const FORK_FIELDS = ["isCrossRepository", "maintainerCanModify", "headRefName", "headRepository", "headRepositoryOwner"];
+
+/** Which fork a pull request comes from, from GitHub's own fields; undefined for one from the same repository. */
+export function parseFork(row: Record<string, unknown>): { repository: string; branch: string; editable: boolean } | undefined {
+  const owner = (row.headRepositoryOwner as { login?: unknown } | null | undefined)?.login;
+  const name = (row.headRepository as { name?: unknown } | null | undefined)?.name;
+  // A fork that was deleted has neither.
+  if (row.isCrossRepository !== true || typeof owner !== "string" || typeof name !== "string" || !parseGitRefName(row.headRefName)) return undefined;
+  if (![owner, name].every((part) => /^[A-Za-z0-9_.-]{1,100}$/.test(part) && !/^\.+$/.test(part))) return undefined;
+  return { repository: `${owner}/${name}`, branch: row.headRefName as string, editable: row.maintainerCanModify === true };
+}
+
+/** What a push from the new branch will do, for a pull request from a fork. */
+export function forkPushNote(fork: PullRequestFork | undefined): string {
+  if (!fork) return "";
+  return fork.url ? ` Pushing updates ${fork.repository}:${fork.branch}.` : ` Pushing will not update the pull request: it comes from ${fork.repository}, which does not take changes from others.`;
 }
 
 /** First free name among `base`, `base-2`, `base-3`… */
@@ -90,11 +146,11 @@ export async function checkoutPullRequestLocally(
       const switched = await git(repository, ["switch", "--no-guess", branch]);
       if (switched.ok) {
         const at = (await git(repository, ["rev-parse", "HEAD"])).stdout.trim();
-        return {
-          ok: true,
-          branch,
-          detail: at === fetched.commit ? `Switched to ${branch}.` : `Switched to the existing ${branch}, which is not at the pull request's latest commit.`,
-        };
+        if (at === fetched.commit) return { ok: true, branch, detail: `Switched to ${branch}.` };
+        // The folder is clean, so moving a branch that is only behind loses nothing.
+        const moved = await git(repository, ["merge", "--ff-only", fetched.commit], process.env, FOLDER_WRITE_TIMEOUT);
+        return { ok: true, branch, detail: moved.ok && (await git(repository, ["rev-parse", "HEAD"])).stdout.trim() === fetched.commit
+          ? `Switched to ${branch} and brought it up to date.` : `Switched to the existing ${branch}. It has commits of its own, so it is not at the pull request's latest commit.` };
       }
       name = await availableBranchName(repository, branch);
     }

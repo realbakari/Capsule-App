@@ -12,8 +12,11 @@ const DEBOUNCE_MS = 150;
  * read does not blink empty on every keystroke; `pending` says newer ones
  * are on the way.
  */
-export function useMessageSearch(api: { search: (query: string) => Promise<SearchResults> }, query: string, enabled: boolean) {
+export function useMessageSearch(api: { search: (query: string, projectIds?: readonly string[]) => Promise<SearchResults> }, query: string, enabled: boolean, projectIds?: readonly string[]) {
   const needle = query.trim();
+  const within = projectIds?.join("\n") ?? "";
+  // A project filter is part of the question, so changing it asks again.
+  const asked = `${within}\n\n${needle}`;
   const active = enabled && needle.length >= MESSAGE_SEARCH_MIN;
   const [result, setResult] = useState<{ query: string; hits?: SearchResults; error?: string }>();
   const [attempt, setAttempt] = useState(0);
@@ -21,14 +24,14 @@ export function useMessageSearch(api: { search: (query: string) => Promise<Searc
     if (!active) return;
     let current = true;
     const timer = setTimeout(() => {
-      api.search(needle).then(
-        (hits) => { if (current) setResult({ query: needle, hits }); },
-        (error: unknown) => { if (current) setResult({ query: needle, error: formatUserError(error) }); },
+      api.search(needle, within ? within.split("\n") : undefined).then(
+        (hits) => { if (current) setResult({ query: asked, hits }); },
+        (error: unknown) => { if (current) setResult({ query: asked, error: formatUserError(error) }); },
       );
     }, DEBOUNCE_MS);
     return () => { current = false; clearTimeout(timer); };
-  }, [api, active, needle, attempt]);
-  const settled = result?.query === needle;
+  }, [api, active, asked, attempt]);
+  const settled = result?.query === asked;
   return {
     active,
     messages: active ? result?.hits?.messages ?? [] : [],

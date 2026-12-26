@@ -58,12 +58,14 @@ Task lists reflect the agent's latest plan, including a cleared plan. After a
 turn ends, tasks it did not finish are labelled **Incomplete**, not **Running**.
 A finished turn keeps the plan it ended with under its prompt: each step marked
 done, in progress or waiting, with how many were done. While a turn runs, the
-task list above the message box is the live view instead. Its one line names the
+task list above the message box is the live view instead; it goes when the turn
+ends. Its one line names the
 current step; select it to see the whole list.
 
 Capsule keeps an unfinished draft for each conversation on this Mac. Switching
 projects or conversations and returning later restores its prompt and selected
-attachments. A successful send clears that draft.
+attachments. A successful send clears that draft. Quitting keeps it too. If you
+quit while editing a queued message, your edit is in **Stash** when you return.
 
 If local storage cannot save a draft, Capsule keeps a bounded temporary copy
 for switching conversations in this window. A warning asks you to copy it before
@@ -143,7 +145,18 @@ opens what hides it: a turn's **Worked for** section or a long prompt. **⌘G** 
 **⇧⌘G** also go to the next and previous match. Diagrams, typeset math and images are not searched, and a chart or mockup is
 found by its title. When older
 messages are not loaded yet, the find bar says **Searching loaded messages**
-and offers **Load older**.
+and offers **Load older**. If nothing loaded matches, **Search older** (or
+**Enter**) reads back until it finds a match; **Stop** ends the search.
+
+A very long message shows its beginning, with **Show all** for the rest. Copying
+or quoting it always uses the whole message.
+
+Right-click text for **Copy**, and in the message box for spelling suggestions,
+**Cut**, **Paste** and **Select all**. A table has its own copy button. An opened picture has **Copy** and
+**Save**.
+
+Hebrew, Arabic and other right-to-left text starts on the right, in replies and
+in the message box. Code always reads left to right.
 
 Message and code copy buttons confirm **Copied** only after the clipboard accepts
 the text. If copying fails, the button offers a retry. Copy controls appear on
@@ -251,7 +264,10 @@ choose.
   choose, the column says why. On the Gateway route effort is not adjustable;
   the agent uses its own default.
 
-Under the columns, **Permissions** names the current approval mode with its
+The agents beside the list are the one in use, then those ready to start, with
+the ones you used last first. **…** lists every agent.
+
+In a conversation that has started, **Permissions** under the columns names the current approval mode with its
 icon. It opens a small panel: the three modes as icons (a lock for Ask, a
 shield with a check for Auto, a struck-through shield for Full), the selected
 mode's name and what it means here, and, when the agent reports them, its own
@@ -260,13 +276,14 @@ agent's own permission mode, as it does for Claude Code, Agent permissions is
 not shown, so the two can't disagree.
 
 Use the arrow keys to move through models; Right moves to the Reasoning column
-and Left comes back. Enter picks, Escape closes the panel and returns to the
+and Left comes back. Enter picks, or takes the first match while you are
+searching. Each word you search for can match on its own. Escape closes the panel and returns to the
 composer. `⇧⌘M` opens the panel, `⇧⌘E` opens it on the current effort level,
 and `⇧⌘P` opens Permissions.
 
 Plan mode, compacting and agent commands are not in this panel: use the
-**Plan** chip, `⇧Tab` or `/plan`; `/compact` or the context ring; and the
-command palette's **Agent commands**. The agent's capabilities are in
+**Plan** chip, `⇧Tab` or `/plan`; `/compact` or the context ring; and `/` in
+the message box for the agent's own commands. The agent's capabilities are in
 **Agents**.
 
 Search the selected agent's models or star favorites from the same panel.
@@ -295,18 +312,20 @@ Changes apply to the next turn and leave the draft untouched. Once applied to an
 agent session, they are saved with the conversation for restart. Draft choices
 stay scoped to the selected harness and reset when you leave that draft.
 Model changes reset draft settings to the new model's defaults and can change the available effort
-levels. Controls are unavailable during a turn and in a paired browser viewer.
+levels. Controls are unavailable during a turn. A paired browser with
+conversation control can change the model; the other settings, and everything in
+a read-only viewer, stay on the computer.
 Rejected settings show an error rather than claiming success.
 
 ### Approvals: Ask, Auto and Full
 
-**Approvals**, under **Permissions** in the model control, sets how much the
+**Approvals**, under **Permissions**, sets how much the
 agent may do before you say yes. It applies to the conversation; **Settings →
 Agents → New conversations → Permissions** sets the starting choice.
 Under a new conversation's composer, the row beside the branch names the mode
-and opens the same Permissions panel. Once the conversation has started and
-its choice differs from that default, a chip beside the model control shows
-it. The command palette offers **Approvals: Ask**, **Auto** and **Full** too.
+and opens the Permissions panel. Once the conversation has started,
+**Permissions** is in the model control instead, and a chip beside that control
+shows a choice that differs from the default. The command palette offers **Approvals: Ask**, **Auto** and **Full** too.
 
 - **Ask**: every edit and command asks first.
 - **Auto**: reads, edits and everyday commands inside the conversation's folder
@@ -343,7 +362,10 @@ under the agent, press **Refresh status**, and expand **Session diagnostics**. D
 with that session and are collapsed by default.
 
 Switching to a different harness starts it with its own default model. A model
-override from the previous harness is not carried across.
+override from the previous harness is not carried across. The new agent has
+not seen the conversation, so its first message carries the earlier messages
+and your standing instructions. A very long conversation is shortened to its
+latest part.
 
 Open **Agents**, expand **Advanced**, then **What Capsule can change on this
 session** to inspect the selected harness and runtime route's model,
@@ -398,8 +420,7 @@ Hover the chip to see how a plan turn is held to planning:
 
 When a plan turn finishes, **Act on this plan** switches to Act and asks the
 agent to implement the plan above. **Keep planning** stays in Plan and returns
-you to the prompt. Both appear in the task list above the
-message box, or under the plan when it has no task list.
+you to the prompt. Both appear under the plan.
 
 In the model control, point at a model's row and press **Plan** or **Act** to
 save it for that mode. Switching mode then switches to that model too. Saved choices are listed,
@@ -427,6 +448,8 @@ needed** or **Question waiting**. A card ignores clicks for a moment after it
 appears, so a double click never answers a request you have not read. An
 unfinished answer is kept if you look at another conversation, and picking a
 choice keeps what you typed: click it to answer with it instead.
+
+In your own answer, Enter sends it and Shift-Enter starts a new line.
 
 Show an agent what you mean by attaching files to an answer: paste a screenshot,
 drop files on the card, or use the paperclip beside your own answer. They go with
@@ -508,7 +531,7 @@ unsupported pastes stay inline. If saving or validating the attachment fails,
 the pasted text goes to **Stash** and the existing draft stays untouched.
 
 Type `@` to search the current
-conversation’s folder. Before you type a name it lists the files that have
+conversation’s folder. A name with spaces works: keep typing after the space. Before you type a name it lists the files that have
 uncommitted changes; in results, those are marked **Changed**. It opens at the start of a word, and also right after an
 opening bracket or quote, so `(@src` works; an address like `me@host` does not
 open it. Results show the file name and parent path. Enter or Tab
@@ -521,7 +544,11 @@ Choose the paperclip or drop files anywhere on the conversation. Text dragged on
 composer is inserted where you drop it, not attached. Selected files appear as
 removable chips before you send and as openable attachments in the timeline.
 Click an attached picture to see it full size. A folder dropped from inside the
-project becomes a mention of that folder.
+project becomes a mention of that folder. One from elsewhere is written into
+the message as its address.
+If you open another conversation while files are being attached, or while an `@`
+source or `!` command is still running, the result goes to the draft you started
+it from.
 An attachment-only message is allowed. If one of several files cannot be attached, the others still are, and
 Capsule says which was left out and why.
 
@@ -529,8 +556,10 @@ On the direct route, compatible agents receive image bytes as native image
 prompts and other files as embedded text or binary resources. Which files work
 depends on the agent: Claude Code reads PDFs, Codex does not, and an agent that
 cannot take a file reports what could not be sent. Direct delivery reads at most 2 MiB per file and about 3 MiB
-combined with prompt text, with a final 4 MiB encoded-message limit. Choose smaller
-files if that limit is exceeded. Files are rechecked when read, so a missing,
+combined with prompt text, with a final 4 MiB encoded-message limit. A picture
+over the limit is sent as a smaller copy, and an iPhone photo in HEIC is converted;
+your own file is not changed. Another file over the limit is refused when you
+attach it, by name. Files are rechecked when read, so a missing,
 changed-to-special-file or oversized attachment cannot silently become a path-only
 substitute. Gateway attachment handling depends on its host and bridge.
 
@@ -582,8 +611,8 @@ does. **Join the running turn** (the default) steers it where the agent supports
 that; **Wait for the turn to end** queues the message. A steered message joins the conversation at once,
 and the agent reads it at its next step. Claude Code and Codex take one on this
 computer; so do agents on a Gateway. Attachments, skills and commands always
-queue. So does every message to an agent that cannot be steered and from a
-paired device; that is quiet, not an error. If you stop the turn before the
+queue. So does every message to an agent that cannot be steered; that is quiet,
+not an error. A paired device with conversation control follows the same setting. If you stop the turn before the
 agent has read a message, it goes back to the queue. If an agent that could steer
 refuses, the message is queued and a note says it will send when the turn
 ends. The composer clears as soon as you send, so pressing Enter twice does
@@ -642,6 +671,7 @@ archived conversation sends nothing until you restore it. If Capsule quits
 during a turn, the messages behind it wait for you too. A
 paired device that can only read sees the queue without its controls. Press
 `↑` in an empty prompt to recall what you asked before, and `↓` to come back.
+Recall goes back through the whole conversation, not just the part on screen.
 In a recalled prompt of several lines, the arrows move through its lines and
 step to the next prompt only from the first line (`↑`) or the last (`↓`).
 Recalling, picking from a menu, filling a saved prompt and restoring a stash
@@ -821,6 +851,13 @@ A value the agent does not report is left out rather than guessed. A
 subagent marked **Started in the background** has been launched, not finished, and ending the parent turn
 does not mark every child complete. Task status is not verification.
 
+Each task shows how long it took, or how long it has been going, and a failed one
+says why when the agent gave a reason.
+
+When a subagent needs your approval, the request names it. One that is still
+working after the reply ends can keep asking in Claude Code. In Codex such a
+request is declined, and the turn says so.
+
 The panel uses a bounded recent event window and labels partial history. It
 does not start agents or control child sessions. **Manage agents** opens the
 Agents view.
@@ -832,8 +869,8 @@ agent's name after Capsule's own. A command that needs no input runs as a
 separate turn when you pick it, and your prompt, attachments and skill stay in
 the composer. A command that takes input goes into the prompt for you to
 finish and send. A command named like one of Capsule's (`/compact`, `/init`)
-stays Capsule's in the menu. **Agent commands** in the command palette lists
-the same commands. Commands wait for any active turn to finish. Rejected
+stays Capsule's in the menu. **Agent commands** in the command palette opens
+the same menu, and what you were writing goes to **Stash**. Commands wait for any active turn to finish. Rejected
 commands show an error and are recoverable in **Stash**.
 
 Only agents Capsule runs directly report their commands. An agent reached

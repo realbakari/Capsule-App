@@ -3,6 +3,8 @@ import { HARNESS_PERMISSION_PROFILES, type HarnessPermissionProfile, type Messag
 export const PROMPT_STASH_KEY = "capsule.promptStash.v1";
 export const PROMPT_DRAFT_PREFIX = "capsule.promptDraft.v1";
 export const MAX_PROMPT_STASH_ENTRIES = 20;
+/** Files one message can carry. */
+export const MAX_ATTACHMENTS = 8;
 /** Prompts Capsule puts in the stash itself, such as one that failed to send, may go past the limit: nothing already there is dropped for them. */
 const MAX_STORED_ENTRIES = 60;
 
@@ -73,7 +75,7 @@ function draft(value: unknown): PromptDraft | undefined {
   if (typeof row.prompt !== "string" || !Array.isArray(row.attachments)) return undefined;
   const chosen = settings(row.settings);
   return {
-    prompt: row.prompt, attachments: row.attachments.filter(attachment).slice(0, 8),
+    prompt: row.prompt, attachments: row.attachments.filter(attachment).slice(0, MAX_ATTACHMENTS),
     ...(typeof row.skillId === "string" ? { skillId: row.skillId } : {}),
     ...(chosen && !emptySettings(chosen) ? { settings: chosen } : {}),
   };
@@ -89,6 +91,34 @@ export function readPromptDraft(storage: PromptStorage, key: string): PromptDraf
   } catch {
     return { prompt: "", attachments: [] };
   }
+}
+
+const QUEUED_EDIT_PREFIX = "capsule.queuedEdit.v1";
+
+/** Where the edit of a queued message is kept while it is open, apart from the draft it set aside. */
+export function queuedEditKey(draftKey: string): string {
+  return `${QUEUED_EDIT_PREFIX}${draftKey.slice(PROMPT_DRAFT_PREFIX.length)}`;
+}
+
+export type DraftOwner = { projectId: string } | { sessionIds: readonly string[] };
+
+/** Whether a storage key holds unsent text, or an open edit, of these conversations or of anything in this project. */
+export function isDraftOf(key: string, of: DraftOwner): boolean {
+  const prefix = [PROMPT_DRAFT_PREFIX, QUEUED_EDIT_PREFIX].find((item) => key.startsWith(`${item}:`));
+  if (!prefix) return false;
+  const [projectId, sessionId] = key.slice(prefix.length + 1).split(":");
+  return "projectId" in of ? projectId === of.projectId : of.sessionIds.includes(sessionId ?? "");
+}
+
+/** Edits that were open when the app went away. Each is handed over once. */
+export function takeInterruptedEdits(storage: PromptStorage & Pick<Storage, "length" | "key">): Array<PromptDraft & { projectId?: string }> {
+  const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index) ?? "").filter((key) => key.startsWith(`${QUEUED_EDIT_PREFIX}:`));
+  return keys.flatMap((key) => {
+    const value = readPromptDraft(storage, key);
+    storage.removeItem(key);
+    const project = key.split(":")[1];
+    return value.prompt.trim() || value.attachments.length ? [{ ...value, ...(project && project !== "none" ? { projectId: project } : {}) }] : [];
+  });
 }
 
 /** Whether a conversation holds text that was written and never sent. */

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { ChatMessage } from "@capsule/shared";
 import { turnsFromMessages } from "../../lib/turns";
 import { MarkdownBody } from "./MarkdownBody";
-import { alignSegments, collectTextSegments, findInTurns, findOccurrences, matchBounds, searchableSegments, targetIndex, type FindNode } from "./thread-find";
+import { alignSegments, collectTextSegments, findInTurns, findOccurrences, matchBounds, lastBefore, searchableSegments, targetIndex, type FindNode } from "./thread-find";
 
 /* Just enough HTML parsing to read React's static markup back as nodes. */
 const VOID = new Set(["br", "hr", "img", "input", "wbr", "source", "col", "area"]);
@@ -33,7 +33,7 @@ function parseHtml(html: string): TestNode {
   return root.childNodes[0]!;
 }
 
-const mounted = (content: string) => collectTextSegments(parseHtml(renderToStaticMarkup(createElement(MarkdownBody, { content, onOpenFile: () => {}, onOpenLink: () => {} }))));
+const mounted = (content: string, asTyped = false) => collectTextSegments(parseHtml(renderToStaticMarkup(createElement(MarkdownBody, { content, asTyped, onOpenFile: () => {}, onOpenLink: () => {} }))));
 
 const REPLIES = [
   "Plain text on\none paragraph with a soft break.",
@@ -53,12 +53,22 @@ const REPLIES = [
   "An image ![diagram](https://example.com/d.png) and a badge [![build](https://example.com/b.svg)](https://example.com).",
   "Windows line\r\nendings\r\nhere.",
   "**Bold-only heading**\n\nText under it.",
+  "Why does Array<string> fail, and <Button size=\"small\">Save</Button>?",
+  "<placeholder>\non its own line",
   "Ünïcödé — “quotes” & <ampersands> 😀 emoji.",
 ];
 
 describe("find in a conversation", () => {
   it.each(REPLIES)("searches the same blocks the reply shows: %j", (content) => {
     expect(mounted(content).map((segment) => segment.text)).toEqual(searchableSegments(content));
+  });
+
+  it("reads a prompt as it was typed, tags included", () => {
+    const content = "Use <b>bold</b> in Array<string>";
+    expect(searchableSegments(content, true)).toEqual([content]);
+    expect(mounted(content, true).map((segment) => segment.text)).toEqual([content]);
+    const message: ChatMessage = { id: "m1", sessionId: "s1", role: "user", content, createdAt: "2026-01-01T00:00:00.000Z" };
+    expect(findInTurns(turnsFromMessages([message]), "<string>")).toHaveLength(1);
   });
 
   it("searches rendered text, not Markdown syntax", () => {
@@ -134,4 +144,13 @@ describe("the chosen match", () => {
     expect(targetIndex([match("a")], undefined, 5)).toBe(0);
     expect(targetIndex([], match("a"), 2)).toBe(0);
   });
+});
+
+it("picks the closest match in the messages an older page brought", () => {
+  const turns = (ids: string[]) => turnsFromMessages(ids.map((id) => ({ id, sessionId: "s", role: "user" as const, content: id === "m4" ? "nothing" : "needle", createdAt: id })));
+  const at = (ids: string[], from: string) => { const all = turns(ids), found = findInTurns(all, "needle"); return found[lastBefore(found, all, from)]?.messageId; };
+  expect(at(["m1", "m2", "m3", "m4", "m5"], "m3")).toBe("m2");
+  expect(at(["m4", "m5"], "m5")).toBeUndefined();
+  // The newest messages leave the window as older ones arrive.
+  expect(at(["m1", "m2"], "m5")).toBe("m2");
 });

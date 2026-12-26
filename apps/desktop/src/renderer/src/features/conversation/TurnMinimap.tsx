@@ -28,8 +28,10 @@ const sameLayout = (a: Layout, b: Layout) =>
  * click jumps to it. It shows only when the thread scrolls and the gutter has
  * room for it.
  */
-export function TurnMinimap({ turns, scroller, onJump }: {
+export function TurnMinimap({ turns, numbered = true, scroller, onJump }: {
   turns: readonly Turn[];
+  /** False while earlier turns are not loaded: a number counted from here would change once they are. */
+  numbered?: boolean;
   scroller: RefObject<HTMLDivElement | null>;
   onJump: (item: MinimapItem) => void;
 }) {
@@ -135,7 +137,7 @@ export function TurnMinimap({ turns, scroller, onJump }: {
           const distance = previewed === null ? undefined : Math.abs(index - previewed);
           return <button key={item.turnId} type="button" className="turn-minimap-tick"
             ref={(node) => { ticks.current[index] = node; }}
-            aria-label={`Turn ${item.number}: ${item.prompt.length > 80 ? `${item.prompt.slice(0, 79)}…` : item.prompt}`}
+            aria-label={`${numbered ? `Turn ${item.number}: ` : ""}${item.prompt.length > 80 ? `${item.prompt.slice(0, 79)}…` : item.prompt}`}
             aria-current={index === current ? "location" : undefined}
             tabIndex={index === roving ? 0 : -1}
             data-in-view={inView.has(index) || undefined}

@@ -57,6 +57,11 @@ export function readAppLink(raw: string): { command?: WindowCommand } | undefine
     return undefined;
   }
   if (parsed.protocol !== `${APP_SCHEME}:`) return undefined;
+  // A conversation on this computer. It opens and nothing more: a link can never write or send.
+  if (parsed.hostname === "thread") {
+    const sessionId = /^\/([\w-]{1,80})\/?$/u.exec(parsed.pathname)?.[1];
+    return sessionId ? { command: { command: "open-session", sessionId } } : {};
+  }
   const route = (parsed.hostname || parsed.pathname.replace(/^\/+/, "")).toLowerCase();
   return LINK_ROUTES.includes(route) ? { command: { command: route } } : {};
 }

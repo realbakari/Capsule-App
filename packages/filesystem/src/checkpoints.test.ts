@@ -9,6 +9,8 @@ import {
   captureCheckpoint,
   checkpointNumstat,
   checkpointRef,
+  copyCheckpointRef,
+  deleteCheckpointRef,
   deleteCheckpoints,
   diffCheckpoints,
   hasCheckpoint,
@@ -464,5 +466,79 @@ describe("a folder that matches its last commit", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "capsule-ckpt-"));
     made.push(dir);
     await expect(captureCheckpoint(dir, checkpointRef("none", 1))).resolves.toMatchObject({ ok: false, notRepository: true });
+  });
+});
+
+describe.skipIf(process.platform === "win32")("the repository's own hooks", () => {
+  it("does not run them for Capsule's saved turns", async () => {
+    const dir = repo();
+    const log = path.join(dir, "..", `${path.basename(dir)}-hook.log`);
+    made.push(log);
+    fs.writeFileSync(path.join(dir, ".git", "hooks", "reference-transaction"), `#!/bin/sh\necho ran >> "${log}"\nexit 1\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(dir, "kept.txt"), "two\n");
+    const ref = checkpointRef("hooked", 1);
+    expect(await captureCheckpoint(dir, ref)).toMatchObject({ ok: true });
+    expect(await copyCheckpointRef(dir, ref, checkpointRef("copy", 1))).toBe(true);
+    expect(await deleteCheckpoints(dir, "hooked")).toBe(1);
+    await deleteCheckpointRef(dir, checkpointRef("copy", 1));
+    expect(await hasCheckpoint(dir, checkpointRef("copy", 1))).toBe(false);
+    expect(fs.existsSync(log)).toBe(false);
+  });
+});
+
+describe("a snapshot of a folder with changes", () => {
+  /** What Git makes of the folder when it reads every file, starting from nothing but the last commit. */
+  const readInFull = (dir: string) => {
+    const env = { ...process.env, GIT_INDEX_FILE: path.join(dir, ".git", "full-read") };
+    for (const args of [["read-tree", "HEAD"], ["add", "-A", "--", "."]]) spawnSync("git", args, { cwd: dir, env });
+    const tree = spawnSync("git", ["write-tree"], { cwd: dir, env, encoding: "utf8" }).stdout.trim();
+    fs.rmSync(env.GIT_INDEX_FILE, { force: true });
+    return tree;
+  };
+
+  const holding = (files: Record<string, string>) => {
+    const dir = repo(false);
+    for (const [name, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true }); fs.writeFileSync(path.join(dir, name), text); }
+    git(dir, ["add", "-A"]); git(dir, ["commit", "-qm", "init"]);
+    return dir;
+  };
+
+  it("reads only the files that changed", async () => {
+    const files = Object.fromEntries(Array.from({ length: 12 }, (_, index) => [`f${index}.txt`, `${index}\n`]));
+    const dir = holding(files);
+    const log = path.join(dir, ".git", "read.log");
+    git(dir, ["config", "filter.count.clean", `sh -c 'echo read >> "${log}"; cat'`]);
+    fs.writeFileSync(path.join(dir, ".gitattributes"), "*.txt filter=count\n");
+    git(dir, ["add", "-A"]); git(dir, ["commit", "-qm", "filter"]);
+    const settled = new Date(Date.now() - 60_000);
+    for (const name of Object.keys(files)) fs.utimesSync(path.join(dir, name), settled, settled);
+    git(dir, ["update-index", "-q", "--refresh"]);
+    fs.writeFileSync(path.join(dir, "f3.txt"), "changed\n");
+    fs.rmSync(log, { force: true });
+    const saved = await captureCheckpoint(dir, checkpointRef("s", 1));
+    expect(fs.readFileSync(log, "utf8").trim().split("\n").length).toBeLessThan(6);
+    expect(saved.revision?.tree).toBe(readInFull(dir));
+  });
+
+  it.each(["staged then changed again", "a conflict", "an edit in the same second", "a new mode, a deletion and a link", "intent to add", "a split index", "a hidden change"])("saves the same as reading everything: %s", async (how) => {
+    const dir = holding({ "a.txt": "one\n", "b.txt": "two\n", "gone.txt": "bye\n", "dir/c.txt": "three\n" });
+    const file = (name: string) => path.join(dir, name);
+    if (how.startsWith("staged")) { fs.writeFileSync(file("a.txt"), "staged\n"); git(dir, ["add", "a.txt"]); fs.writeFileSync(file("a.txt"), "later\n"); }
+    if (how === "a conflict") {
+      git(dir, ["checkout", "-qb", "side"]); fs.writeFileSync(file("a.txt"), "side\n"); git(dir, ["commit", "-qam", "side"]);
+      git(dir, ["checkout", "-q", "main"]); fs.writeFileSync(file("a.txt"), "main\n"); git(dir, ["commit", "-qam", "main"]);
+      git(dir, ["merge", "side"]);
+      expect(git(dir, ["ls-files", "-u"]).stdout).not.toBe("");
+    }
+    if (how.startsWith("an edit")) { git(dir, ["update-index", "-q", "--refresh"]); fs.writeFileSync(file("a.txt"), "two\n"); }
+    if (how.startsWith("a new mode")) { fs.chmodSync(file("b.txt"), 0o755); fs.rmSync(file("gone.txt")); fs.rmSync(file("dir"), { recursive: true }); fs.symlinkSync("a.txt", file("dir")); }
+    if (how === "intent to add") { fs.writeFileSync(file("new.txt"), "new\n"); git(dir, ["add", "-N", "new.txt"]); }
+    if (how === "a split index") { git(dir, ["update-index", "--split-index"]); fs.writeFileSync(file("b.txt"), "split\n"); git(dir, ["add", "b.txt"]); fs.writeFileSync(file("a.txt"), "x\n"); }
+    if (how === "a hidden change") { git(dir, ["update-index", "--assume-unchanged", "a.txt"]); fs.writeFileSync(file("a.txt"), "hidden\n"); fs.writeFileSync(file("b.txt"), "seen\n"); }
+    const staged = git(dir, ["ls-files", "-s", "-v"]).stdout;
+    const saved = await captureCheckpoint(dir, checkpointRef("s", 1));
+    expect(saved.revision?.tree).toBe(readInFull(dir));
+    expect(git(dir, ["ls-files", "-s", "-v"]).stdout).toBe(staged);
+    expect(fs.readdirSync(path.join(dir, ".git")).filter((name) => name.startsWith("capsule-"))).toEqual([]);
   });
 });

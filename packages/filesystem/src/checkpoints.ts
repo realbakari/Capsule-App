@@ -46,7 +46,7 @@ export function checkpointRef(sessionId: string, turn: number): string {
 
 /**
  * A thread's other snapshots: the folder as it stood before a restore (for
- * Redo), as it stands now (for Compare), and before a thread's first turn (the
+ * Redo), as it stands now (for Compare), and as each turn found it (the
  * base its diff needs). They sit beside the turn refs so deleting the thread's
  * checkpoints takes them too.
  */
@@ -59,11 +59,11 @@ export function threadSnapshotRef(sessionId: string, kind: "redo" | "compare" | 
 export async function copyCheckpointRef(cwd: string, from: string, to: string): Promise<boolean> {
   const target = await git(cwd, ["rev-parse", "--verify", `${from}^{commit}`]);
   if (!target.ok) return false;
-  return (await checkpointGit(cwd, ["update-ref", to, target.stdout.trim()])).ok;
+  return (await checkpointGit(cwd, [...WITHOUT_HOOKS, "update-ref", to, target.stdout.trim()])).ok;
 }
 
 export async function deleteCheckpointRef(cwd: string, ref: string): Promise<void> {
-  await git(cwd, ["update-ref", "-d", ref]);
+  await git(cwd, [...WITHOUT_HOOKS, "update-ref", "-d", ref]);
 }
 
 export async function isGitRepository(cwd: string): Promise<boolean> {
@@ -92,7 +92,7 @@ export async function captureCheckpoint(cwd: string, ref: string, options: { tim
       const env = { ...process.env, GIT_AUTHOR_NAME: "Capsule", GIT_AUTHOR_EMAIL: "capsule@localhost", GIT_COMMITTER_NAME: "Capsule", GIT_COMMITTER_EMAIL: "capsule@localhost" };
       const commit = await git(cwd, ["commit-tree", revision.tree, "-m", `capsule checkpoint ${ref}`], env);
       if (!commit.ok) return { ok: false, detail: commit.stderr };
-      const updated = await checkpointGit(cwd, ["update-ref", ref, commit.stdout.trim()]);
+      const updated = await checkpointGit(cwd, [...WITHOUT_HOOKS, "update-ref", ref, commit.stdout.trim()]);
       return { ok: updated.ok, detail: updated.ok ? commit.stdout.trim() : updated.stderr, revision };
     } catch (error) {
       return { ok: false, detail: error instanceof Error ? error.message : String(error) };
@@ -126,9 +126,10 @@ export async function readWorktreeRevision(cwd: string, also: readonly string[] 
     try {
       const headResult = await git(cwd, ["rev-parse", "--verify", "HEAD"]);
       const head = headResult.ok ? headResult.stdout.trim() : null;
-      const committed = head && !also.length ? await cleanTree(cwd, timeout) : undefined;
+      const trusted = head ? await indexTellsAll(cwd, timeout) : false;
+      const committed = trusted && !also.length ? await cleanTree(cwd, timeout) : undefined;
       if (committed) return { cwd: await fs.realpath(cwd), head, tree: committed };
-      if (head) {
+      if (head && !(trusted && await seedFromIndex(cwd, head, env, tempIndex, timeout))) {
         const seeded = await checkpointGit(cwd, ["read-tree", head], env, timeout);
         if (!seeded.ok) throw new Error(seeded.stderr || "read-tree failed.");
       }
@@ -170,17 +171,44 @@ export async function readWorktreeRevision(cwd: string, also: readonly string[] 
 }
 
 /**
- * The commit's own tree when the folder holds exactly that. The user's index
- * remembers which files are unchanged, so this reads almost nothing, while the
- * throwaway index below starts empty and hashes every file. Files Git was told
- * to stop looking at (assume-unchanged, skip-worktree) could hide a change, so
- * a repository with any is read in full.
+ * Files Git was told to stop looking at (assume-unchanged, skip-worktree)
+ * could hide a change, so a repository with any is read in full.
+ */
+async function indexTellsAll(cwd: string, timeout?: number): Promise<boolean> {
+  const files = await git(cwd, ["ls-files", "-v"], process.env, timeout);
+  return files.ok && !/^(?:[a-z]|S) /mu.test(files.stdout);
+}
+
+/**
+ * Starts the throwaway index as a copy of the user's, set to the commit. An
+ * index read from the commit alone knows nothing of the files on disk, so Git
+ * would read every one of them; the user's remembers which are unchanged.
+ */
+async function seedFromIndex(cwd: string, head: string, env: NodeJS.ProcessEnv, copy: string, timeout?: number): Promise<boolean> {
+  const located = await git(cwd, ["rev-parse", "--git-path", "index"]);
+  if (!located.ok) return false;
+  try {
+    const real = path.resolve(cwd, located.stdout.trim());
+    // Read first: a time from before the copy leaves more files to be looked at again, never fewer.
+    const seconds = Math.floor((await fs.stat(real)).mtimeMs / 1000);
+    await fs.copyFile(real, copy);
+    await fs.utimes(copy, seconds, seconds);
+  } catch {
+    return false;
+  }
+  const own = ["-c", "core.splitIndex=false", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false"];
+  if ((await checkpointGit(cwd, [...own, "read-tree", "--reset", head], env, timeout)).ok) return true;
+  await fs.rm(copy, { force: true });
+  return false;
+}
+
+/**
+ * The commit's own tree when the folder holds exactly that, for next to no
+ * work: the user's index remembers which files are unchanged.
  */
 async function cleanTree(cwd: string, timeout?: number): Promise<string | undefined> {
   const status = await git(cwd, ["status", "--porcelain", "-z", "--untracked-files=all", "--ignore-submodules=none", "--no-renames", "--", "."], process.env, timeout);
   if (!status.ok || status.stdout) return undefined;
-  const files = await git(cwd, ["ls-files", "-v"], process.env, timeout);
-  if (!files.ok || /^(?:[a-z]|S) /mu.test(files.stdout)) return undefined;
   const tree = await git(cwd, ["rev-parse", "--verify", "HEAD^{tree}"]);
   return tree.ok ? tree.stdout.trim() || undefined : undefined;
 }
@@ -434,7 +462,7 @@ export async function deleteCheckpoints(cwd: string, sessionId: string): Promise
     const refs = listed.stdout.split("\n").map((value) => value.trim()).filter(Boolean);
     let removed = 0;
     for (const ref of refs) {
-      if ((await git(cwd, ["update-ref", "-d", ref])).ok) removed += 1;
+      if ((await git(cwd, [...WITHOUT_HOOKS, "update-ref", "-d", ref])).ok) removed += 1;
     }
     return removed;
 

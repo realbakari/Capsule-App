@@ -99,3 +99,32 @@ describe.each([undefined, "https://github.com/example/repo/pull/1"])("Markdown c
     expect(html).toContain('title="Documentation"');
   });
 });
+
+describe("words in angle brackets", () => {
+  const text = (html: string) => html.replace(/<[^>]*>/g, "").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
+  const typed = (content: string) => renderToStaticMarkup(createElement(MarkdownBody, { content, asTyped: true }));
+
+  it.each([
+    "Why does Array<string> fail?",
+    "Replace <your-name> and <T>, then use <Button size=\"small\">Save</Button>.",
+    "The <input> sits in a <form>.",
+    "<placeholder>\nleft on its own line",
+  ])("stay in a reply: %j", (content) => {
+    expect(text(render(content)).trim()).toBe(content);
+  });
+
+  it("stay exactly as the person typed them, tags Capsule knows included", () => {
+    expect(text(typed("Use <b>bold</b>, <br> and <!-- a note -->"))).toBe("Use <b>bold</b>, <br> and <!-- a note -->");
+    expect(typed("Use <b>bold</b>")).not.toContain("<b>");
+  });
+
+  it("never become markup, whatever they carry", () => {
+    const html = render('<x-widget onclick="bad()" href="javascript:bad()">Go</x-widget> <img src="https://example.com/t.png" onerror="bad()">');
+    expect(html).not.toMatch(/<x-widget|<img|href="javascript/);
+    expect(typed('<img src="https://example.com/t.png" onerror="bad()"><script>bad()</script>')).not.toMatch(/<img|<script/);
+  });
+
+  it("leave presentation tags out of a reply as before", () => {
+    expect(text(render("Press <kbd>Ctrl</kbd> and <sub>small</sub>."))).toBe("Press Ctrl and small.");
+  });
+});

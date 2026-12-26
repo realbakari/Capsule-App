@@ -7,7 +7,8 @@ import { SavedTurnDiff } from "../SavedTurnDiff";
 
 export interface RestoreTarget {
   run: Run;
-  turnNumber: number;
+  /** Absent while earlier turns are not loaded, when it cannot be counted. */
+  turnNumber?: number;
   /** Turns after this one that a conversation restore would hide. */
   laterTurns: number;
   scope: RestoreScope;
@@ -74,7 +75,7 @@ export function RestoreDialog({ target, onClose, onRestore }: {
   return (
     <div className="palette-backdrop center" onClick={close}>
       <div className="dialog restore-dialog" ref={dialog} role="dialog" aria-modal="true" aria-labelledby="restore-title" aria-describedby="restore-prompt" tabIndex={-1} onClick={(event) => event.stopPropagation()}>
-        <h3 id="restore-title">Restore to turn {target.turnNumber}</h3>
+        <h3 id="restore-title">{target.turnNumber ? `Restore to turn ${target.turnNumber}` : "Restore to this turn"}</h3>
         <p id="restore-prompt" className="restore-prompt" title={prompt}>{prompt || "This turn"}</p>
         <div className="restore-scopes" role="radiogroup" aria-label="What to restore">
           {(["files", "conversation", "both"] as const).map((option) => {

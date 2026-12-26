@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import type { SearchResults } from "@capsule/shared";
 import { Sidebar } from "../features/shell/Sidebar";
 import { JUMP_HINT_DELAY_MS } from "../features/shell/useJumpHints";
-import { SIDEBAR_FOLDED_KEY, SIDEBAR_GROUPING_KEY, SIDEBAR_SHOW_MORE_KEY } from "../lib/sidebar";
+import { SIDEBAR_FOLDED_KEY, SIDEBAR_GROUPING_KEY, SIDEBAR_PROJECT_FILTER_KEY, SIDEBAR_SHOW_MORE_KEY } from "../lib/sidebar";
 import { sidebarOrder } from "../lib/session-cycle";
 import { effectiveKeymap, isMac } from "../lib/keybindings";
 
@@ -17,7 +17,7 @@ function type(input: HTMLInputElement, value: string) {
 const press = (target: EventTarget, key: string, init: KeyboardEventInit = {}) =>
   target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }));
 const row = (id: string) => document.querySelector<HTMLElement>(`[data-thread-id="${id}"]`);
-const KEYS = [SIDEBAR_GROUPING_KEY, SIDEBAR_FOLDED_KEY, SIDEBAR_SHOW_MORE_KEY];
+const KEYS = [SIDEBAR_GROUPING_KEY, SIDEBAR_FOLDED_KEY, SIDEBAR_SHOW_MORE_KEY, SIDEBAR_PROJECT_FILTER_KEY];
 
 /** ⌃Tab order, activity sorting, kept folds, search as a list, rename by keyboard and ⌘1–9 hints, on the real sidebar. */
 export async function runSidebarNavigationRegressions(host: HTMLElement, base: Record<string, unknown>) {
@@ -107,7 +107,9 @@ export async function runSidebarNavigationRegressions(host: HTMLElement, base: R
     document.querySelector<HTMLButtonElement>('.project-filter-options button[title="Alpha"]')!.click(); await settle();
     document.querySelector<HTMLButtonElement>('.project-filter-actions button:last-child')!.click(); await settle();
     select("other"); await settle(); await settle();
-    assert(row("other") && !document.querySelector(".sidebar-project-summary"), "Navigation outside the selected projects left the destination hidden");
+    assert(row("other"), "Navigation outside the selected projects left the destination hidden");
+    assert(document.querySelector(".sidebar-project-summary")?.textContent?.includes("2 projects"), "Navigation outside the selected projects threw the filter away");
+    document.querySelector<HTMLButtonElement>('[aria-label="Clear project filter"]')!.click(); await settle();
     select("asked"); await settle();
 
     type(search, "audit"); await settle();
@@ -153,6 +155,102 @@ export async function runSidebarNavigationRegressions(host: HTMLElement, base: R
     assert(!document.querySelector(".thread-jump-hint"), "Releasing the jump key left the numbers up");
   } finally {
     root.unmount(); window.testWorkspace = previous;
+    KEYS.forEach((key, index) => { const value = saved[index]; if (value === null || value === undefined) localStorage.removeItem(key); else localStorage.setItem(key, value); });
+  }
+}
+
+/** What the list says and keeps: unread out of sight, a filter that survives, words in any order, and moves without dragging. */
+export async function runSidebarListRegressions(host: HTMLElement, base: Record<string, unknown>) {
+  const previous = window.testWorkspace;
+  const saved = KEYS.map((key) => localStorage.getItem(key));
+  for (const key of KEYS) localStorage.removeItem(key);
+  localStorage.setItem(SIDEBAR_GROUPING_KEY, "project");
+  let root = createRoot(host);
+  const calls: string[] = [];
+  const projects = [{ id: "alpha", name: "Alpha" }, { id: "beta", name: "Beta" }, { id: "gamma", name: "Gamma" }];
+  const at = (day: number) => `2026-09-0${day}T00:00:00Z`;
+  const session = (id: string, projectId: string, extra: Record<string, unknown> = {}) =>
+    ({ id, projectId, title: id, state: "active", createdAt: at(1), updatedAt: at(1), lastViewedAt: at(9), ...extra });
+  /* As the engine lists them: pins first, in their order. */
+  const sessions = [
+    session("pin-first", "alpha", { pinned: true, pinOrder: 0 }), session("pin-late", "alpha", { pinned: true, pinOrder: 1 }),
+    session("open", "alpha"), session("login", "beta", { title: "Fix login redirect", worktreeBranch: "capsule/auth-loop", lastViewedAt: at(1) }),
+    ...[1, 2, 3].map((index) => session(`beta-${index}`, "beta")), session("theme", "gamma", { title: "Theme audit" }),
+    session("gone", "gamma", { state: "archived" }),
+  ];
+  const run = (sessionId: string, day: number) => ({ id: `r-${sessionId}`, sessionId, status: "completed", hasResult: true, createdAt: at(day), completedAt: at(day) });
+  const projectRuns = [run("login", 2), ...[1, 2, 3].map((index) => run(`beta-${index}`, 2 + index)), run("pin-late", 8)];
+  let select: (projectId: string, sessionId?: string) => void = () => {};
+  function Fixture() {
+    const [selection, setSelection] = useState({ projectId: "alpha", sessionId: "open" as string | undefined });
+    select = (projectId, sessionId) => setSelection({ projectId, sessionId });
+    window.testWorkspace = {
+      ...base, view: "chat", ready: true, projects, sessions, projectRuns, ...selection, sidebarCollapsed: false, sidebarWidth: 264,
+      setSidebarWidth: () => {}, approvals: [], harnessSessions: [], keyBindings: effectiveKeymap([]), setProjectId: select, setView: () => {}, setNotice: () => {},
+      refresh: async () => {}, movePinnedSession: async (_project: string, source: string, target: string) => { calls.push(`pin:${source}:${target}`); },
+      findInThread: (_project: string, id: string, query: string) => calls.push(`find:${id}:${query}`),
+      api: { on: () => () => {}, updateStatus: async () => ({ state: "current" }), isDesktop: true, reorderProjects: async (order: string[]) => { calls.push(`projects:${order.join()}`); },
+        search: async (query: string, within?: string[]): Promise<SearchResults> => {
+          calls.push(`search:${query}:${within?.join() ?? "all"}`);
+          return { projects: [], sessions: [], runs: [], messages: query.includes("payload") ? [{ id: "hit", sessionId: "login", projectId: "beta", sessionTitle: "Fix login redirect", role: "assistant", excerpt: "the Payload shape", match: "Payload" }] : [] };
+        } },
+    };
+    return <Sidebar />;
+  }
+  const project = (id: string) => document.querySelector<HTMLElement>(`[data-project-id="${id}"]`)!;
+  const listed = () => sidebarOrder().join();
+  const search = () => document.querySelector<HTMLInputElement>('input[aria-label="Search conversations"]')!;
+  async function choose(row: HTMLElement, trigger: string, label: string) {
+    row.querySelector<HTMLButtonElement>(`[aria-label="${trigger}"]`)!.click(); await settle();
+    const item = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find((button) => button.textContent?.trim() === label);
+    assert(item, `“${label}” is not in ${trigger}`);
+    if (item.disabled) { press(document.activeElement ?? document.body, "Escape"); await settle(); return false; }
+    item.click(); await settle();
+    return true;
+  }
+  try {
+    root.render(<Fixture />); await settle();
+    const more = Array.from(document.querySelectorAll<HTMLElement>(".show-more")).find((button) => button.textContent?.startsWith("Show 1 more"))!;
+    assert(more.getAttribute("aria-label") === "Show 1 more, 1 unread" && more.querySelector(".thread-unread-dot"), `The cut list hid an unread finish: ${more.outerHTML}`);
+    project("beta").querySelector<HTMLButtonElement>(".project-toggle")!.click(); await settle();
+    assert(project("beta").getAttribute("aria-label") === "Beta, unread" && project("beta").querySelector(".thread-unread-dot"), "A folded project did not say something in it finished unread");
+    project("beta").querySelector<HTMLButtonElement>(".project-toggle")!.click(); await settle();
+
+    assert(await choose(project("beta"), "Project actions", "Move up"), "Move up is off for a project with one above it");
+    assert(calls.includes("projects:beta,alpha,gamma"), `Move up sent ${calls.join(" ")}`);
+    assert(!(await choose(project("alpha"), "Project actions", "Move up")), "The first project can still move up");
+    assert(await choose(row("pin-late")!, "Conversation actions", "Move up") && calls.includes("pin:pin-late:pin-first"), `Moving a pin sent ${calls.join(" ")}`);
+
+    type(search(), "redirect fix"); await settle();
+    assert(listed() === "login", `Words in another order found ${listed()}`);
+    type(search(), "auth-loop"); await settle();
+    assert(listed() === "login", `A branch name found ${listed()}`);
+    type(search(), "payload"); await wait(200); await settle();
+    assert(calls.includes("search:payload:all"), "Message search did not run");
+    assert(document.querySelector(".sidebar-scroll")!.textContent?.includes("Archived conversations are not included"), "Search did not say archived conversations are left out");
+    document.querySelector<HTMLButtonElement>("[data-message-hit]")!.click();
+    assert(calls.includes("find:login:Payload"), "A message did not open on the words it matched");
+    type(search(), ""); await settle();
+
+    // Narrowed to one project; the choice survives a relaunch, and opening something else adds to it.
+    localStorage.setItem(SIDEBAR_PROJECT_FILTER_KEY, JSON.stringify(["alpha", "deleted-project"]));
+    root.unmount(); root = createRoot(host); root.render(<Fixture />); await settle(); await settle();
+    assert(listed() === "pin-first,pin-late,open", `The project filter was lost on relaunch: ${listed()}`);
+    assert(localStorage.getItem(SIDEBAR_PROJECT_FILTER_KEY) === '["alpha"]', "A project that is gone stayed in the filter");
+    type(search(), "payload"); await wait(200); await settle();
+    assert(calls.includes("search:payload:alpha"), "Message search looked outside the project filter");
+    type(search(), ""); await settle();
+    select("gamma", "theme"); await settle(); await settle();
+    assert(listed() === "pin-first,pin-late,open,theme" && localStorage.getItem(SIDEBAR_PROJECT_FILTER_KEY) === '["alpha","gamma"]', `Opening a conversation threw the project filter away: ${listed()}`);
+
+    // Recent keeps the pins in the person's order, though the second one ran last.
+    localStorage.removeItem(SIDEBAR_PROJECT_FILTER_KEY);
+    localStorage.setItem(SIDEBAR_GROUPING_KEY, "recent");
+    root.unmount(); root = createRoot(host); root.render(<Fixture />); await settle();
+    assert(listed().startsWith("pin-first,pin-late,"), `Recent ignored the order of pins: ${listed()}`);
+  } finally {
+    root.unmount();
+    window.testWorkspace = previous;
     KEYS.forEach((key, index) => { const value = saved[index]; if (value === null || value === undefined) localStorage.removeItem(key); else localStorage.setItem(key, value); });
   }
 }

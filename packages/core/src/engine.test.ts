@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, unlinkSync, exists
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { MockAgentRuntime } from "@capsule/openclaw";
 import { CapsuleEngine } from "./engine.js";
 import { fileContentRevision, type Run, type RunEvent, type Session } from "@capsule/shared";
 
@@ -579,8 +580,8 @@ describe("project workspace tools", () => {
     expect(session.worktreeBranch).toMatch(/^capsule\//);
     expect((await engine.gitStatus(project.id, session.id)).isRepo).toBe(true);
     writeFileSync(path.join(repository, "README.md"), "project-only phrase\n");
-    expect(await engine.searchContents(project.id, "project-only", session.id)).toEqual([]);
-    expect(await engine.searchContents(project.id, "base", session.id)).toEqual([{ path: "README.md", line: 1, text: "base" }]);
+    expect((await engine.searchContents(project.id, "project-only", session.id)).hits).toEqual([]);
+    expect((await engine.searchContents(project.id, "base", session.id)).hits).toEqual([{ path: "README.md", line: 1, text: "base" }]);
     await expect(engine.searchContents(project.id, "base", "another-thread")).rejects.toThrow(/does not belong/);
 
     engine.runProjectAction(project.id, "where", session.id);
@@ -1064,7 +1065,13 @@ describe("what a turn changed", () => {
     capture(engine.getRun(first.id), session);
     await settle(first.id);
 
-    writeFileSync(path.join(repo, "second.txt"), "two\n");
+    // Written before the second turn, so none of the agent's doing.
+    writeFileSync(path.join(repo, "by-hand.txt"), "mine\n");
+    const send = MockAgentRuntime.prototype.sendMessage;
+    vi.spyOn(MockAgentRuntime.prototype, "sendMessage").mockImplementationOnce(async function (this: MockAgentRuntime, ...args) {
+      writeFileSync(path.join(repo, "second.txt"), "two\n");
+      return send.apply(this, args);
+    });
     const second = (await engine.sendMessage({ sessionId: session.id, content: "two" })).run;
     await waitForRun(engine, second.id);
     capture(engine.getRun(second.id), session);
@@ -1086,7 +1093,7 @@ describe("what a turn changed", () => {
     expect(await engine.turnDiff(second.id)).toEqual(snapshot);
 
     // Missing recorded refs must reach the Retry UI, never a live-tree fallback.
-    execFileSync("git", ["update-ref", "-d", engine.getRun(first.id)!.checkpointRef!], { cwd: repo });
+    execFileSync("git", ["update-ref", "-d", engine.getRun(second.id)!.checkpointRef!], { cwd: repo });
     await expect(engine.turnDiff(second.id)).rejects.toThrow("recorded checkpoint");
     await engine.stop();
   });
@@ -1152,6 +1159,11 @@ describe("edit from here", () => {
     await engine.start();
     const project = engine.createProject({ name: "Rewind", workingDirectory: repo });
     const session = await engine.createSession({ projectId: project.id, title: "Rewind", mode: "chat", agentId: "general" });
+    const send = MockAgentRuntime.prototype.sendMessage;
+    vi.spyOn(MockAgentRuntime.prototype, "sendMessage").mockImplementationOnce(async function (this: MockAgentRuntime, ...args) {
+      writeFileSync(path.join(repo, "README.md"), "changed by the turn\n");
+      return send.apply(this, args);
+    });
     const { run } = await engine.sendMessage({ sessionId: session.id, content: "Only ask" });
     await waitForRun(engine, run.id);
     const internals = engine as unknown as {
@@ -1167,8 +1179,9 @@ describe("edit from here", () => {
     internals.repos.db.sqlite.prepare("UPDATE runs SET created_at = ? WHERE id = ?").run(before, run.id);
 
     const result = await engine.rewindSession(session.id, prompt.id, { restoreFiles: true });
-    expect(result.ok).toBe(false);
-    expect(result.detail).toMatch(/No earlier turn/);
+    expect(result.ok).toBe(true);
+    // As the turn found it, not as it left it.
+    expect(readFileSync(path.join(repo, "README.md"), "utf8")).toBe("hello\n");
     await engine.stop();
   });
 });

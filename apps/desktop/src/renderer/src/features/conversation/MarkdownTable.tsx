@@ -14,10 +14,9 @@ export function MarkdownTable({ children }: { children: ReactNode }) {
   }, [result]);
   const copy = () => {
     if (!table.current) return;
-    const cells = tableCells(table.current);
     const item = new ClipboardItem({
-      "text/plain": new Blob([cellsToMarkdown(cells)], { type: "text/plain" }),
-      "text/html": new Blob([cellsToHtml(cells)], { type: "text/html" }),
+      "text/plain": new Blob([cellsToMarkdown(tableCells(table.current, "markdown"))], { type: "text/plain" }),
+      "text/html": new Blob([cellsToHtml(tableCells(table.current))], { type: "text/html" }),
     });
     navigator.clipboard.write([item]).then(() => setResult("copied"), () => setResult("failed"));
   };

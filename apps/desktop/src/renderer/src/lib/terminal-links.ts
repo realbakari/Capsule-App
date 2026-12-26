@@ -167,8 +167,22 @@ export function bufferRange(line: LogicalLine, start: number, end: number): { st
   };
 }
 
-/** What hovering a link tells you, including which click does what. */
-export function terminalLinkHint(target: TerminalLinkTarget, modifier: string): string {
+/**
+ * Where a link the program wrote itself (OSC 8, as `gh` and `ls --hyperlink`
+ * print) points. Its text can say anything, so only the address counts, and
+ * an address that is neither the web nor a file in the conversation is no link.
+ */
+export function hyperlinkTarget(address: string, context: TerminalLinkContext): TerminalLinkTarget | undefined {
+  if (/^https?:/i.test(address)) return urlTarget(address);
+  const file = osc7Folder(address);
+  // The name is taken whole: a colon in it is part of the file, not a line number.
+  const found = file && resolveTerminalPath(`${file}:1`, context);
+  return found ? { kind: "file", root: found.root, path: found.path } : undefined;
+}
+
+/** What hovering a link tells you, including which click does what, and its address when the text does not show it. */
+export function terminalLinkHint(target: TerminalLinkTarget, modifier: string, showAddress = false): string {
+  if (showAddress && target.kind !== "file") return `${target.url} · ${terminalLinkHint(target, modifier)}`;
   if (target.kind === "browser") return `Open in the Browser panel. ${modifier}-click opens your default browser.`;
   if (target.kind === "external") return `${modifier}-click to open in your default browser.`;
   return `Open ${fileReference(target)} in Files.`;

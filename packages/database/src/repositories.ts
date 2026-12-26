@@ -13,11 +13,12 @@ import type {
   Project,
   Run,
   RunEvent,
+  SearchResults,
   Session,
   Skill,
   Workspace,
 } from "@capsule/shared";
-import { isHarnessId, isTurnMode, readPendingStart, TextBudget, REPLY_BYTE_LIMIT } from "@capsule/shared";
+import { findTerm, foldText, isHarnessId, isTurnMode, readPendingStart, TextBudget, REPLY_BYTE_LIMIT } from "@capsule/shared";
 
 const runTurnMode = (value: unknown) => isTurnMode(value) ? value : undefined;
 import type { CapsuleDatabase } from "./database.js";
@@ -153,6 +154,8 @@ const SESSION_COLUMNS = `id, workspace_id AS workspaceId, project_id AS projectI
 const SESSION_ORDER = "ORDER BY pinned DESC, COALESCE(pin_order, 2147483647) ASC, updated_at DESC";
 
 export class CapsuleRepositories {
+  private foldRegistered = false;
+
   constructor(private readonly db: CapsuleDatabase) {}
 
   getSetting(key: string): string | undefined {
@@ -231,7 +234,7 @@ export class CapsuleRepositories {
                 default_workspace_mode AS defaultWorkspaceMode,
                 default_worktree_base_ref AS defaultWorktreeBaseRef,
                 created_at AS createdAt, updated_at AS updatedAt
-         FROM projects ORDER BY sort_order IS NOT NULL, sort_order, updated_at DESC`,
+         FROM projects ORDER BY sort_order IS NOT NULL, sort_order, created_at DESC, rowid DESC`,
       )
       .all() as Array<
       Omit<Project, "defaultSkillIds" | "extraFolders" | "actions"> & {
@@ -326,10 +329,10 @@ export class CapsuleRepositories {
    * their thread from objects read seconds earlier; if those writes carried
    * these columns, a turn finishing could undo a card marked done meanwhile.
    */
-  updateSessionBoard(session: Pick<Session, "id" | "pendingStart" | "doneAt" | "updatedAt">): void {
+  updateSessionBoard(session: Pick<Session, "id" | "pendingStart" | "doneAt" | "settledAt" | "snoozedUntil" | "updatedAt">): void {
     this.db.sqlite
-      .prepare("UPDATE sessions SET pending_start = ?, done_at = ?, updated_at = ? WHERE id = ?")
-      .run(session.pendingStart ? JSON.stringify(session.pendingStart) : null, session.doneAt ?? null, session.updatedAt, session.id);
+      .prepare("UPDATE sessions SET pending_start = ?, done_at = ?, settled_at = ?, snoozed_until = ?, updated_at = ? WHERE id = ?")
+      .run(session.pendingStart ? JSON.stringify(session.pendingStart) : null, session.doneAt ?? null, session.settledAt ?? null, session.snoozedUntil ?? null, session.updatedAt, session.id);
   }
 
   /** Written on its own: a turn finishing must not put back a reading it loaded earlier. */
@@ -388,7 +391,12 @@ export class CapsuleRepositories {
       .run(winnerSessionId ?? null, decidedAt ?? null, id);
   }
 
+  /** All of it or none: a quit half way must not leave messages with no conversation to delete them from. */
   deleteSession(id: string): void {
+    this.transaction(() => this.deleteSessionRows(id));
+  }
+
+  private deleteSessionRows(id: string): void {
     const runIds = (
       this.db.sqlite.prepare("SELECT id FROM runs WHERE session_id = ?").all(id) as Array<{ id: string; }>
     ).map((row) => row.id);
@@ -504,10 +512,10 @@ export class CapsuleRepositories {
    * Triage is the person's bookkeeping, written apart from the row so that
    * reading a thread never bumps `updated_at` and reorders the sidebar.
    */
-  updateSessionTriage(session: Pick<Session, "id" | "lastViewedAt" | "settledAt" | "snoozedUntil">): void {
+  updateSessionTriage(session: Pick<Session, "id" | "lastViewedAt" | "settledAt" | "snoozedUntil" | "doneAt">): void {
     this.db.sqlite
-      .prepare("UPDATE sessions SET last_viewed_at = ?, settled_at = ?, snoozed_until = ? WHERE id = ?")
-      .run(session.lastViewedAt ?? null, session.settledAt ?? null, session.snoozedUntil ?? null, session.id);
+      .prepare("UPDATE sessions SET last_viewed_at = ?, settled_at = ?, snoozed_until = ?, done_at = ? WHERE id = ?")
+      .run(session.lastViewedAt ?? null, session.settledAt ?? null, session.snoozedUntil ?? null, session.doneAt ?? null, session.id);
   }
 
   /** Places projects in this order; ones not named keep no position and list first. */
@@ -576,10 +584,11 @@ export class CapsuleRepositories {
   }
 
   /*
-   * Keyset pagination over (created_at, id). OFFSET would re-scan the whole
+   * Keyset pagination over (created_at, rowid). OFFSET would re-scan the whole
    * conversation for every page, and created_at alone is not unique — two
    * messages written in the same millisecond would make a cursor skip or
-   * repeat rows. The id breaks that tie.
+   * repeat rows. The order they were written in breaks that tie, as it does
+   * everywhere else. A cursor no longer there repeats its moment, skipping none.
    */
   listMessagesBefore(
     sessionId: string,
@@ -599,14 +608,14 @@ export class CapsuleRepositories {
           .prepare(
             `SELECT ${columns} FROM messages
              WHERE session_id = @sessionId
-               AND (created_at < @createdAt OR (created_at = @createdAt AND id < @id))
-             ORDER BY created_at DESC, id DESC LIMIT @limit`,
+               AND (created_at, rowid) < (@createdAt, COALESCE((SELECT rowid FROM messages WHERE id = @id), 9223372036854775807))
+             ORDER BY created_at DESC, rowid DESC LIMIT @limit`,
           )
           .all({ sessionId, createdAt: before.createdAt, id: before.id, limit }) as MessagePageRow[])
       : (this.db.sqlite
           .prepare(
             `SELECT ${columns} FROM messages WHERE session_id = @sessionId
-             ORDER BY created_at DESC, id DESC LIMIT @limit`,
+             ORDER BY created_at DESC, rowid DESC LIMIT @limit`,
           )
           .all({ sessionId, limit }) as MessagePageRow[]);
     // Query is newest-first so LIMIT takes the right end; callers want reading order.
@@ -618,43 +627,65 @@ export class CapsuleRepositories {
     });
   }
 
-  searchMessages(needle: string, limit = 20): Array<{
-    id: string;
-    sessionId: string;
-    projectId: string;
-    sessionTitle: string;
-    role: ChatMessage["role"];
-    excerpt: string;
-  }> {
-    const rows = this.db.sqlite
+  /**
+   * Messages holding every term, newest first, a few from each conversation so
+   * a long one cannot fill the list. Terms are folded, as `searchTerms` makes
+   * them. Archived conversations are left out.
+   */
+  searchMessages(terms: readonly string[], options: {
+    /** The whole query folded, preferred as the match when a message has it word for word. */
+    phrase?: string;
+    projectIds?: readonly string[];
+    excludeSession?: (sessionId: string) => boolean;
+    perSession?: number;
+    limit?: number;
+  } = {}): SearchResults["messages"] {
+    if (!terms.length) return [];
+    const { phrase, projectIds = [], excludeSession, perSession = 3, limit = 30 } = options;
+    if (!this.foldRegistered) {
+      this.db.sqlite.function("capsule_fold", { deterministic: true }, (text) => foldText(String(text ?? "")));
+      this.foldRegistered = true;
+    }
+    /*
+     * SQLite's lower() folds ASCII only, which is all most messages and words
+     * are. The slower fold runs for a word or a message with anything else in it.
+     */
+    const matching = terms.map((term) => /^[\x20-\x7e]+$/.test(term)
+      ? "(instr(lower(m.content), ?) > 0 OR (length(CAST(m.content AS BLOB)) <> length(m.content) AND instr(capsule_fold(m.content), ?) > 0))"
+      : "instr(capsule_fold(m.content), ?) > 0");
+    const values = terms.flatMap((term) => /^[\x20-\x7e]+$/.test(term) ? [term, term] : [term]);
+    // Ids first, so sorting and counting never carry the text of every match.
+    const ranked = this.db.sqlite
       .prepare(
-        `SELECT m.id AS id, m.session_id AS sessionId, m.role AS role, m.content AS content,
-                s.project_id AS projectId, s.title AS sessionTitle
-         FROM messages m
-         JOIN sessions s ON s.id = m.session_id
-         WHERE instr(lower(m.content), ?) > 0 AND s.state <> 'archived'
-         ORDER BY m.created_at DESC
-         LIMIT ?`,
+        `SELECT id, sessionId FROM (
+           SELECT m.id AS id, m.session_id AS sessionId, m.created_at AS createdAt,
+                  ROW_NUMBER() OVER (PARTITION BY m.session_id ORDER BY m.created_at DESC, m.id DESC) AS place
+           FROM messages m
+           JOIN sessions s ON s.id = m.session_id
+           WHERE s.state <> 'archived'
+             ${projectIds.length ? `AND s.project_id IN (${projectIds.map(() => "?").join(", ")})` : ""}
+             AND ${matching.join(" AND ")}
+         ) WHERE place <= ? ORDER BY createdAt DESC, id DESC`,
       )
-      .all(needle, limit) as Array<{
-      id: string;
-      sessionId: string;
-      role: ChatMessage["role"];
-      content: string;
-      projectId: string;
-      sessionTitle: string;
-    }>;
-    return rows.map((row) => {
-      const index = row.content.toLowerCase().indexOf(needle);
-      const start = Math.max(0, index - 24);
-      const excerpt = `${start > 0 ? "…" : ""}${row.content.slice(start, start + 80).replace(/\s+/g, " ")}`;
+      .all(...projectIds, ...values, perSession) as Array<{ id: string; sessionId: string }>;
+    const read = this.db.sqlite.prepare(
+      `SELECT m.id AS id, m.session_id AS sessionId, m.role AS role, m.content AS content,
+              s.project_id AS projectId, s.title AS sessionTitle
+       FROM messages m JOIN sessions s ON s.id = m.session_id WHERE m.id = ?`,
+    );
+    const preferred = [...(phrase ? [phrase] : []), ...[...terms].sort((a, b) => b.length - a.length)];
+    return ranked.filter((row) => !excludeSession?.(row.sessionId)).slice(0, limit).map((row) => {
+      const { content, ...hit } = read.get(row.id) as Omit<SearchResults["messages"][number], "excerpt"> & { content: string };
+      let found: { start: number; end: number } | undefined;
+      for (const term of preferred) if ((found = findTerm(content, term))) break;
+      const near = Math.max(0, (found?.start ?? 0) - 24);
+      // Begin at a word, where there is one before the match.
+      const gap = near > 0 ? /\s\S/u.exec(content.slice(near - 1, found!.start + 1)) : undefined;
+      const start = gap ? near + gap.index : near;
       return {
-        id: row.id,
-        sessionId: row.sessionId,
-        projectId: row.projectId,
-        sessionTitle: row.sessionTitle,
-        role: row.role,
-        excerpt,
+        ...hit,
+        excerpt: `${start > 0 ? "…" : ""}${content.slice(start, start + 80).replace(/\s+/g, " ")}`,
+        ...(found ? { match: content.slice(found.start, found.end) } : {}),
       };
     });
   }

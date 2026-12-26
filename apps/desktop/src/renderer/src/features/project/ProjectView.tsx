@@ -4,6 +4,7 @@ import { ProjectInstructions } from "./ProjectInstructions";
 import { isSharedAction, PROJECT_FILE_NAME } from "@capsule/shared";
 
 import { useWorkspace } from "../../lib/workspace";
+import { formatUserError } from "../../lib/errors";
 import { formatProjectRoot } from "../../lib/paths";
 import { useScopedState } from "../../lib/scoped-state";
 import { AgentGlyph } from "../shell/AgentGlyph";
@@ -34,7 +35,7 @@ export function ProjectView() {
     projectSettings,
     api,
     refresh,
-    setView,
+    setNotice,
     renameProject,
     deleteProject,
     saveProjectActions,
@@ -70,8 +71,18 @@ export function ProjectView() {
   const agentName = agents.find((item) => item.id === project.defaultAgentId)?.name;
 
   async function patch(input: Parameters<typeof api.updateProject>[1]) {
-    await api.updateProject(project!.id, input);
+    try {
+      await api.updateProject(project!.id, input);
+    } catch (error) {
+      setNotice(`Could not change this project. ${formatUserError(error)}`);
+      return;
+    }
     await refresh();
+  }
+
+  /* The field shows the saved name again whenever the new one was empty or refused. */
+  async function commitName() {
+    if (name.trim() === project!.name || !(await renameProject(project!.id, name))) setName(project!.name);
   }
 
   async function saveAction(next: ProjectAction) {
@@ -104,9 +115,7 @@ export function ProjectView() {
               value={name}
               disabled={isInbox}
               onChange={(event) => setName(event.target.value)}
-              onBlur={() => {
-                if (name.trim() && name.trim() !== project.name) void renameProject(project.id, name);
-              }}
+              onBlur={() => void commitName()}
               onKeyDown={(event) => {
                 if (event.key === "Enter") event.currentTarget.blur();
               }}
@@ -379,10 +388,7 @@ export function ProjectView() {
               <button
                 className="danger"
                 type="button"
-                onClick={() => {
-                  deleteProject(project.id);
-                  setView("chat");
-                }}
+                onClick={() => deleteProject(project.id)}
               >
                 <TrashIcon size={12} /> Delete project
               </button>

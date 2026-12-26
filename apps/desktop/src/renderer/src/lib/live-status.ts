@@ -1,4 +1,5 @@
 import type { DelegatedTask } from "@capsule/shared";
+import { formatDuration } from "./turns";
 
 /** How long a running turn may say nothing before the status line mentions it. */
 export const QUIET_AFTER_MS = 60_000;
@@ -22,4 +23,17 @@ export function stepSummary(tools: readonly { status: string }[]): string | unde
   const failed = count("failed");
   const denied = count("denied");
   return `${tools.length} ${tools.length === 1 ? "step" : "steps"}${failed ? `, ${failed} failed` : ""}${denied ? `, ${denied} denied` : ""}`;
+}
+
+/** What an agent left running after its reply. */
+export function backgroundLabel(tasks: readonly string[]): string | undefined {
+  if (!tasks.length) return undefined;
+  return tasks.length === 1 ? `Running in the background: ${tasks[0]}` : `${tasks.length} tasks running in the background`;
+}
+
+/** How long a subagent took, or has been going while its turn is live. */
+export function delegationTime(task: DelegatedTask, live: boolean, now: number): string | undefined {
+  const end = task.endedAt ? Date.parse(task.endedAt) : live && task.status !== "unknown" ? now : NaN;
+  const took = end - Date.parse(task.startedAt ?? "");
+  return took >= 1_000 ? formatDuration(took) : undefined;
 }

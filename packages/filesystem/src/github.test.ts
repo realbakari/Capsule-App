@@ -1,3 +1,4 @@
+import { parseReviewThreads } from "./github-reviews.js";
 import { describe, expect, it } from "vitest";
 import {
   createPullRequestArgs,
@@ -33,6 +34,7 @@ describe("git and pull request args", () => {
     expect(
       createPullRequestArgs({ title: "Fix login", draft: true }),
     ).toEqual(["pr", "create", "--title", "Fix login", "--body-file", "-", "--draft"]);
+    expect(createPullRequestArgs({ title: "Fix login", draft: false, base: "develop" }).slice(-1)).toEqual(["--base=develop"]);
   });
 
   it("merges with the chosen method and optional auto", () => {
@@ -201,6 +203,10 @@ describe("why there are no pull requests to show", () => {
      */
     expect(listFailureReason("no git remotes found")).toMatch(/no GitHub remote/i);
     expect(listFailureReason("no git remotes found")).not.toMatch(/signed in/i);
+    // What gh really answers for a folder whose remotes are elsewhere. It mentions signing in.
+    const elsewhere = listFailureReason("none of the git remotes configured for this repository point to a known GitHub host. To tell gh about a new GitHub host, please use `gh auth login`");
+    expect(elsewhere).toMatch(/no GitHub remote/i);
+    expect(elsewhere).not.toMatch(/is not signed in/i);
   });
 
   it("says to sign in when that is actually the problem", () => {
@@ -300,6 +306,22 @@ it("rolls checks up the way the detail counts them", () => {
   expect(roll(done("SUCCESS"), done("CANCELLED"))).toBe("pending");
   expect(roll(done("SUCCESS"), done("STALE"))).toBe("pending");
   expect(roll(done("SUCCESS"), done("SKIPPED"), { context: "ci", state: "SUCCESS" })).toBe("success");
+});
+
+it("reads the conversations on a diff, with their replies and whether they were settled", () => {
+  const comment = (databaseId: number, login: string | null, body: string) => ({ databaseId, body, createdAt: "2026-01-01T00:00:00Z", author: login ? { login } : null });
+  const raw = (nodes: unknown) => JSON.stringify({ data: { repository: { pullRequest: { reviewThreads: { nodes } } } } });
+  expect(parseReviewThreads(raw([
+    { isResolved: true, isOutdated: false, path: "src/a.ts", line: 4, comments: { nodes: [comment(1, "ada", "Rename this"), comment(2, null, "Done")] } },
+    { isResolved: false, isOutdated: true, path: "src/b.ts", line: null, comments: { nodes: [comment(3, "ada", "Old")] } },
+    { isResolved: false, comments: { nodes: [] } }, null,
+  ]))).toEqual([
+    { id: "inline-1", kind: "comment", author: "ada", body: "Rename this", createdAt: "2026-01-01T00:00:00Z", path: "src/a.ts", line: 4, thread: { resolved: true, outdated: false },
+      replies: [{ id: "inline-2", kind: "comment", author: undefined, body: "Done", createdAt: "2026-01-01T00:00:00Z" }] },
+    { id: "inline-3", kind: "comment", author: "ada", body: "Old", createdAt: "2026-01-01T00:00:00Z", path: "src/b.ts", thread: { resolved: false, outdated: true } },
+  ]);
+  expect(parseReviewThreads("not json")).toBeUndefined();
+  expect(parseReviewThreads(raw(null))).toBeUndefined();
 });
 
 it("reads comments made on lines of a diff", () => {

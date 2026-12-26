@@ -83,7 +83,8 @@ function ImportDialog({ projectId, read, onReload, onClose }: {
     return result;
   }, [listing]);
   const shown = (listing?.sessions ?? []).filter((session) => filter === "all" || session.agent === filter);
-  const continuation = shown[0] ?? listing?.sessions[0];
+  const continuation = shown.find((session) => !session.archived) ?? shown[0] ?? listing?.sessions[0];
+  const unreadable = (listing?.sources ?? []).reduce((sum, source) => sum + (source.unreadable ?? 0), 0);
   const missing = (listing?.sources ?? []).filter((source) => !source.found).map((source) => agentName(source.agent));
 
   const open = (sessionId: string) => {
@@ -146,7 +147,7 @@ function ImportDialog({ projectId, read, onReload, onClose }: {
                 <div className="import-row-text">
                   <span className="import-row-title" title={session.title}>{session.title}</span>
                   <span className="import-row-meta">
-                    {agentName(session.agent)} · {session.turnCount} {session.turnCount === 1 ? "turn" : "turns"} · {compactRelativeTime(session.lastActivity)}
+                    {agentName(session.agent)} · {session.turnCount} {session.turnCount === 1 ? "turn" : "turns"} · {compactRelativeTime(session.lastActivity)}{session.archived && continuation?.continuation === "resume" ? " · archived, opens as history" : ""}
                   </span>
                 </div>
                 <button type="button" className="chip" disabled={busy !== undefined} onClick={() => void importOne(session)}>
@@ -156,6 +157,7 @@ function ImportDialog({ projectId, read, onReload, onClose }: {
             );
           })}
         </div>
+        {unreadable > 0 && <p className="import-note" role="status">{unreadable === 1 ? "1 session" : `${unreadable} sessions`} could not be read and {unreadable === 1 ? "is" : "are"} not listed. The log in Settings, Troubleshooting says why.</p>}
         {missing.length > 0 && <p className="import-note">No {missing.join(" or ")} history on this computer.</p>}
         <p className="import-note">Other agents keep no documented history on disk, so their sessions cannot be imported.</p>
         {error && <p role="alert" className="import-error">{error}</p>}

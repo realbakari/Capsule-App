@@ -10,7 +10,7 @@ import {
   type AgentUserCopy,
   type HarnessId,
 } from "@capsule/shared";
-import { installAgent, readManifest, runProcess, StoreError, uninstallAgent, type InstallablePlan, type StoreIo } from "./install.js";
+import { installAgent, readManifest, removeOldVersions, runProcess, StoreError, uninstallAgent, type InstallablePlan, type StoreIo } from "./install.js";
 import { isSafeVersion, NO_REGISTRY, planAgentStore, storeEntry, type AgentPlan, type HostFacts } from "./plan.js";
 import { copyOwner, latestSource, parseVersionOutput, userUpdatePlan, versionFromLayout, type CopyOwner, type UpdateTools } from "./user-copy.js";
 
@@ -107,6 +107,8 @@ export function createAgentStore(options: AgentStoreOptions): AgentStore {
     fetch: fetchImpl,
     run: options.run ?? runProcess,
   };
+  /* This is made as the app starts, before any agent runs. An install waits for it. */
+  const tidied = removeOldVersions(options.agentsDir).catch(() => undefined);
   const registryCache = path.join(options.agentsDir, "registry.json");
   let fresh: { at: number; catalog: Catalog } | undefined;
   let loading: Promise<Catalog> | undefined;
@@ -283,6 +285,7 @@ export function createAgentStore(options: AgentStoreOptions): AgentStore {
       try {
         if (!plan.recipe) throw new StoreError(plan.unavailable);
         const facts = options.host();
+        await tidied;
         const manifest = await installAgent({
           ...io,
           plan: plan as InstallablePlan,

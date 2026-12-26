@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
@@ -141,7 +141,9 @@ describe("attention snapshots", () => {
       expect(excerpt?.content).toHaveLength(65536);
       expect(excerpt?.contentTruncated).toBe(true);
       expect(repos.listMessagesBefore("s1", 10).find((message) => message.id === "reply")?.contentTruncated).toBe(false);
-      const older = repos.listMessagesBefore("s1", 10, { createdAt: at, id: "reply" });
+      // Written last, so everything else from the same millisecond is on the page before it, whatever its id.
+      repos.insertMessage({ id: "a-later-message", sessionId: "s1", role: "user", content: "And then", createdAt: at });
+      const older = repos.listMessagesBefore("s1", 10, { createdAt: at, id: "a-later-message" });
       expect(older.find((message) => message.id === "oversized")?.contentTruncated).toBe(true);
       expect(older.find((message) => message.id === "alphabetically-before-reply")?.contentTruncated).toBe(false);
       expect(repos.listMessages("s1").find((message) => message.id === "oversized")?.content).toHaveLength(2 * 1024 * 1024);
@@ -475,4 +477,128 @@ it("finds the turns in progress through an index, without reading finished ones"
   expect(plan.map((row) => row.detail).join("\n")).toContain("idx_runs_active");
   expect(new CapsuleRepositories(db).listActiveRuns()).toEqual([]);
   db.close();
+});
+
+it("keeps messages written in the same millisecond in the order they were written, across pages", () => {
+  const db = new CapsuleDatabase(":memory:");
+  const repos = new CapsuleRepositories(db);
+  db.sqlite.pragma("foreign_keys = OFF");
+  const ids = ["z", "a", "m", "b"];
+  for (const id of ids) repos.insertMessage({ id, sessionId: "s", role: "assistant", content: id, createdAt: "2026-01-01T00:00:00.000Z" });
+  const last = repos.listMessagesBefore("s", 2);
+  expect(last.map((message) => message.id)).toEqual(["m", "b"]);
+  expect(repos.listMessagesBefore("s", 2, { createdAt: last[0]!.createdAt, id: last[0]!.id }).map((message) => message.id)).toEqual(["z", "a"]);
+  db.close();
+});
+
+it("reads a page of messages through an index instead of sorting the conversation", () => {
+  const db = new CapsuleDatabase(":memory:");
+  const plan = (sql: string) => (db.sqlite.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as Array<{ detail: string }>).map((row) => row.detail).join("\n");
+  for (const where of ["session_id = 's'", "session_id = 's' AND (created_at, rowid) < ('2026', (SELECT rowid FROM messages WHERE id = 'm'))"]) {
+    const detail = plan(`SELECT id FROM messages WHERE ${where} ORDER BY created_at DESC, rowid DESC LIMIT 50`);
+    expect(detail).toContain("idx_messages_page");
+    expect(detail).not.toContain("TEMP B-TREE");
+  }
+  // The index it replaces also served everything that looks up one conversation.
+  expect(plan("SELECT count(*) FROM messages WHERE session_id = 's'")).toContain("idx_messages_page");
+  // Deleting a conversation looks each of these up once for every turn it had.
+  for (const table of ["artifacts", "approvals", "policy_decisions", "contracts"]) expect(plan(`DELETE FROM ${table} WHERE run_id = 'r'`)).toContain(`idx_${table}_run`);
+  db.close();
+});
+
+describe("the copy kept before an update changes the file", () => {
+  const older = () => {
+    const file = path.join(mkdtempSync(path.join(tmpdir(), "capsule-db-copy-")), "capsule.sqlite");
+    const db = new CapsuleDatabase(file);
+    expect(existsSync(`${file}.before-update`)).toBe(false);
+    db.sqlite.exec("CREATE TABLE marker (word TEXT); INSERT INTO marker VALUES ('before')");
+    db.sqlite.prepare("DELETE FROM schema_migrations WHERE version = 144").run();
+    db.close();
+    return file;
+  };
+
+  it("holds the workspace as it was, is named when the file is later damaged, and leaves when it is old", () => {
+    const file = older();
+    const copy = `${file}.before-update`;
+    const db = new CapsuleDatabase(file);
+    db.sqlite.exec("UPDATE marker SET word = 'after'");
+    db.close();
+    const kept = new Database(copy, { readonly: true });
+    expect(kept.prepare("SELECT word FROM marker").get()).toEqual({ word: "before" });
+    expect(kept.prepare("SELECT max(version) AS version FROM schema_migrations").get()).toEqual({ version: 143 });
+    kept.close();
+    expect(existsSync(`${copy}.part`)).toBe(false);
+
+    const good = readFileSync(file);
+    writeFileSync(file, Buffer.from(good).fill(0xff, 100, 4096));
+    expect(() => new CapsuleDatabase(file)).toThrow(/capsule\.sqlite\.before-update/);
+    writeFileSync(file, good);
+
+    new CapsuleDatabase(file).close();
+    expect(existsSync(copy)).toBe(true);
+    const old = new Date(Date.now() - 15 * 24 * 60 * 60_000);
+    utimesSync(copy, old, old);
+    new CapsuleDatabase(file).close();
+    expect(existsSync(copy)).toBe(false);
+  });
+});
+
+it("deletes a conversation whole or not at all", () => {
+  const db = new CapsuleDatabase(":memory:");
+  const repos = new CapsuleRepositories(db);
+  const at = "2026-01-01T00:00:00.000Z";
+  repos.insertWorkspace({ id: "w", name: "Local", createdAt: at, updatedAt: at });
+  repos.insertProject({ id: "p", workspaceId: "w", name: "Demo", defaultSkillIds: [], defaultMode: "code", createdAt: at, updatedAt: at });
+  repos.insertSession({ id: "s", workspaceId: "w", projectId: "p", agentId: "claude", title: "T", mode: "code", state: "active", createdAt: at, updatedAt: at });
+  repos.insertMessage({ id: "m", sessionId: "s", role: "user", content: "hello", createdAt: at });
+  db.sqlite.exec("CREATE TRIGGER stop BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'stopped'); END");
+  expect(() => repos.deleteSession("s")).toThrow("stopped");
+  expect(repos.listMessages("s")).toHaveLength(1);
+  db.sqlite.exec("DROP TRIGGER stop");
+  repos.deleteSession("s");
+  expect(repos.listMessages("s")).toEqual([]);
+  db.close();
+});
+
+it("gives back the space deleted conversations left, and keeps what remains", () => {
+  const file = path.join(mkdtempSync(path.join(tmpdir(), "capsule-db-size-")), "capsule.sqlite");
+  const db = new CapsuleDatabase(file);
+  db.sqlite.exec("CREATE TABLE filler (body TEXT); INSERT INTO filler VALUES ('kept')");
+  const add = db.sqlite.prepare("INSERT INTO filler VALUES (?)");
+  for (let i = 0; i < 200; i++) add.run("x".repeat(10_000));
+  db.sqlite.exec("DELETE FROM filler WHERE length(body) > 10");
+  const before = db.storageUse();
+  expect(before.reclaimable).toBeGreaterThan(1_500_000);
+  db.compact();
+  const after = db.storageUse();
+  expect(after.reclaimable).toBe(0);
+  expect(before.database - after.database).toBeGreaterThan(1_500_000);
+  expect(db.sqlite.prepare("SELECT body FROM filler").all()).toEqual([{ body: "kept" }]);
+  db.close();
+});
+
+it("makes Settled and Done one state on update, without releasing a card that waits", () => {
+  const file = path.join(mkdtempSync(path.join(tmpdir(), "capsule-db-done-")), "capsule.sqlite");
+  const db = new CapsuleDatabase(file);
+  const repos = new CapsuleRepositories(db);
+  repos.insertWorkspace({ id: "w", name: "Local", createdAt: "2026-10-01T00:00:00.000Z", updatedAt: "2026-10-01T00:00:00.000Z" });
+  const at = "2026-10-01T00:00:00.000Z";
+  repos.insertProject({ id: "p", workspaceId: "w", name: "P", defaultMode: "chat", defaultAgentId: "general", defaultSkillIds: [], createdAt: at, updatedAt: at } as Parameters<CapsuleRepositories["insertProject"]>[0]);
+  const thread = (id: string, patch: object = {}) => {
+    const session = { id, workspaceId: "w", projectId: "p", title: id, agentId: "general", mode: "chat", state: "active", createdAt: at, updatedAt: at, ...patch } as Parameters<CapsuleRepositories["insertSession"]>[0];
+    repos.insertSession(session);
+    return session;
+  };
+  for (const id of ["done", "settled", "awaited"]) thread(id);
+  thread("next", { pendingStart: { prompt: "Go", dependsOn: ["awaited"], autoStart: true, createdAt: at } });
+  db.sqlite.prepare("UPDATE sessions SET done_at = ? WHERE id = 'done'").run(at);
+  db.sqlite.prepare("UPDATE sessions SET settled_at = ? WHERE id IN ('settled', 'awaited')").run(at);
+  db.sqlite.prepare("DELETE FROM schema_migrations WHERE version = 144").run();
+  db.close();
+  const after = new CapsuleDatabase(file);
+  const rows = after.sqlite.prepare("SELECT id, settled_at IS NOT NULL AS settled, done_at IS NOT NULL AS done FROM sessions ORDER BY id").all();
+  expect(rows).toEqual([
+    { id: "awaited", settled: 1, done: 0 }, { id: "done", settled: 1, done: 1 }, { id: "next", settled: 0, done: 0 }, { id: "settled", settled: 1, done: 1 },
+  ]);
+  after.close();
 });

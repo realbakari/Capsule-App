@@ -1,6 +1,6 @@
 import { readChartSpec, readMockup, type ChatMessage } from "@capsule/shared";
 import { parseMarkdown } from "../../lib/markdown";
-import { normalizeGitHubMarkdown } from "../../lib/github-markdown";
+import { normalizeGitHubMarkdown, tagIsText } from "../../lib/github-markdown";
 import { splitFences } from "../../lib/fences";
 import { fenceText } from "../../lib/shell-command";
 import { fenceClosed } from "../../lib/markdown-math";
@@ -25,6 +25,13 @@ import { ALERT_MARKER, ALERT_PREFIX, TASK_MARKER, firstInline, markdownRuns, tok
 /** One occurrence of the query, located in a message's rendered blocks. */
 /** The match find is on: a whole one once chosen, or only its message when a search hit opened find. */
 export type FindTarget = Pick<FindMatch, "messageId"> & Partial<Pick<FindMatch, "segment" | "start">>;
+
+/** The match closest above a message, or -1. A message no longer loaded had everything loaded now above it. */
+export function lastBefore(matches: readonly FindMatch[], turns: readonly Turn[], messageId: string): number {
+  const order = new Map(turns.flatMap((turn) => turn.messages).map((message, index) => [message.id, index]));
+  const from = order.get(messageId) ?? Infinity;
+  return matches.findLastIndex((match) => order.get(match.messageId)! < from);
+}
 
 /**
  * Where the chosen match is now. Older messages and streamed text add matches
@@ -129,6 +136,7 @@ function writeNode(out: Segments, node: MarkdownNode, inLink: boolean): void {
     }
     case "html_inline":
       if (/^<br\b/i.test(token.content)) out.flush();
+      else if (tagIsText(token.content)) out.add(token.content);
       else writeHtml(out, token.content, true, inLink);
       return;
     case "html_block": writeHtml(out, token.content, false, inLink); return;
@@ -161,10 +169,10 @@ function writeNode(out: Segments, node: MarkdownNode, inLink: boolean): void {
   }
 }
 
-/** A message's rendered text, block by block. */
-export function searchableSegments(content: string): string[] {
+/** A message's rendered text, block by block. A prompt keeps its tags `asTyped`. */
+export function searchableSegments(content: string, asTyped = false): string[] {
   const out = new Segments();
-  writeParsed(out, content, false, true, false);
+  writeParsed(out, content, false, !asTyped, false);
   out.flush();
   return out.list;
 }
@@ -183,7 +191,7 @@ const segmentCache = new WeakMap<ChatMessage, string[]>();
 export function messageSegments(message: ChatMessage): string[] {
   let segments = segmentCache.get(message);
   if (!segments) {
-    segments = searchableSegments(message.content);
+    segments = searchableSegments(message.content, message.role === "user");
     segmentCache.set(message, segments);
   }
   return segments;

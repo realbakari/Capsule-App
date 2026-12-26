@@ -4,7 +4,7 @@ import Foundation
  * Things shared into Capsule from other apps, waiting for the app to open.
  *
  * The share extension writes each share to the App Group container: a
- * small JSON note plus any photos, already reduced to JPEG. The app picks
+ * small JSON note plus any photos, already reduced to JPEG, and text files. The app picks
  * the oldest up when it becomes active and offers it as a new thread. A
  * share left for a week is dropped.
  */
@@ -14,7 +14,15 @@ nonisolated struct SharedItem: Codable, Identifiable, Sendable, Equatable {
     var url: String?
     /// File names of photos in this share's folder.
     var images: [String]
+    /// Text files in this share's folder. Missing from a share saved by an earlier version.
+    var files: [File]? = nil
     var createdAt: Date
+
+    struct File: Codable, Sendable, Equatable {
+        /// What it was called where it came from.
+        var name: String
+        var stored: String
+    }
 
     /// What goes in the new thread's message box.
     var message: String {
@@ -26,6 +34,9 @@ nonisolated struct SharedItem: Codable, Identifiable, Sendable, Equatable {
 
 nonisolated enum SharedInbox {
     static let maxImages = 4
+    static let maxFiles = 4
+    /// The computer takes nothing larger from a phone.
+    static let maxFileSize = 3 * 1024 * 1024
     private static let expiry: TimeInterval = 7 * 24 * 3600
 
     static var root: URL? {
@@ -36,7 +47,7 @@ nonisolated enum SharedInbox {
     static func folder(_ id: String) -> URL? { root?.appending(path: id, directoryHint: .isDirectory) }
 
     /// Writes a share; called from the extension.
-    static func save(text: String, url: String?, images: [Data]) throws -> SharedItem {
+    static func save(text: String, url: String?, images: [Data], files: [(name: String, data: Data)] = [], in root: URL? = root) throws -> SharedItem {
         guard let root else { throw CocoaError(.fileNoSuchFile) }
         let id = UUID().uuidString
         let folder = root.appending(path: id, directoryHint: .isDirectory)
@@ -48,7 +59,13 @@ nonisolated enum SharedInbox {
             try data.write(to: folder.appending(path: name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             names.append(name)
         }
-        let item = SharedItem(id: id, text: String(text.prefix(20_000)), url: url, images: names, createdAt: .now)
+        var kept: [SharedItem.File] = []
+        for (index, file) in files.prefix(maxFiles).enumerated() {
+            let stored = "file-\(index + 1)"
+            try file.data.write(to: folder.appending(path: stored), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            kept.append(SharedItem.File(name: (file.name as NSString).lastPathComponent, stored: stored))
+        }
+        let item = SharedItem(id: id, text: String(text.prefix(20_000)), url: url, images: names, files: kept.isEmpty ? nil : kept, createdAt: .now)
         try JSONEncoder().encode(item).write(to: folder.appending(path: "item.json"), options: .atomic)
         return item
     }
@@ -73,6 +90,13 @@ nonisolated enum SharedInbox {
     static func imageData(_ item: SharedItem) -> [Data] {
         guard let folder = folder(item.id) else { return [] }
         return item.images.compactMap { try? Data(contentsOf: folder.appending(path: $0)) }
+    }
+
+    static func fileData(_ item: SharedItem, in root: URL? = root) -> [(name: String, data: Data)] {
+        guard let folder = root?.appending(path: item.id, directoryHint: .isDirectory) else { return [] }
+        return (item.files ?? []).compactMap { file in
+            (try? Data(contentsOf: folder.appending(path: (file.stored as NSString).lastPathComponent))).map { (file.name, $0) }
+        }
     }
 
     /// Keeps a share as it was edited, its photos untouched.

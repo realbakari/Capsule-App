@@ -271,7 +271,8 @@ settings folder.
 Capsule sends both, labelled as standing instructions and not as your
 words, before your first message in a conversation, with any agent and on
 either route. When that message is one of the agent's own commands, such as
-`/compact`, they go with the next one. They are advice the agent reads, not a mode Capsule can
+`/compact`, they go with the next one. They go again when the conversation
+moves to a new agent session, for example after you pick another agent. They are advice the agent reads, not a mode Capsule can
 enforce. An older `outputDetail` value in your file still works until you
 choose a style. Capsule cannot tell when an agent compacts its context, so the
 instructions are not sent again after that. A [profile](./profiles.md) can

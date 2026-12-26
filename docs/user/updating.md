@@ -32,9 +32,11 @@ version and what pressing it does:
   cpcl.dev/updates.
 
 Press the button once the update is downloaded to restart and install. Capsule
-asks first, naming the version. Save open files first. Capsule refuses the
-restart while turns, checks, commands, saved actions, Git operations or terminal
-sessions are active; finish or stop them, then try again. After you confirm the
+asks first, naming the version. Save open files first. If agents are still
+working, in a turn or in the background, Capsule restarts once they finish; until then the button says so, and
+pressing it cancels. It still refuses while checks, commands, saved actions, Git
+operations or a busy terminal are running; finish or stop them, then try again.
+Terminals sitting at their prompt close with the restart. After you confirm the
 restart, new work and file saves pause while the system prepares the
 replacement. Status and conversation history remain readable. Background
 downloads alone never trigger a restart or install on quit.
@@ -64,6 +66,9 @@ Reopening a window restores the current update state.
 The update button is only on the computer running Capsule. A paired device
 reading your workspace does not show it, because updating replaces the app on
 that computer.
+
+If Capsule cannot open your workspace at all, the screen that says so has the same
+update button, since a newer version may be what it needs.
 
 Development builds and incompatible signatures cannot update in place. In a
 development build Settings → About says why.

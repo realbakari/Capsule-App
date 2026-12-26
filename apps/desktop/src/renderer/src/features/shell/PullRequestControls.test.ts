@@ -234,7 +234,7 @@ describe("pull request read controls", () => {
     const html = renderToStaticMarkup(createElement(PullRequestComment, props));
     expect(html).toContain('<details class="pr-comment-card" open="">');
     expect(html).toContain("Changes requested");
-    expect(html).toContain('class="md-h">Findings');
+    expect(html).toContain('class="md-h" dir="auto">Findings');
     expect(html).not.toMatch(/metadata|&lt;a|Resolved/);
     expect(renderToStaticMarkup(createElement(PullRequestComment, { ...props, defaultOpen: false }))).not.toContain('open=""');
   });

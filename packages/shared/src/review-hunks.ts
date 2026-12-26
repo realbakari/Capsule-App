@@ -208,6 +208,12 @@ export function rejectHunks(file: DiffFile, hunks: readonly number[]): HunkApply
   return { worktree: { patch: hunkPatch(file, hunks), reverse: true } };
 }
 
+/** The apply that takes one back: the same patches, the other way round. */
+export function reverseHunkApply(apply: HunkApply): HunkApply {
+  const flip = (part: PatchApplication): PatchApplication => ({ ...part, reverse: !part.reverse });
+  return { ...(apply.index ? { index: flip(apply.index) } : {}), ...(apply.worktree ? { worktree: flip(apply.worktree) } : {}) };
+}
+
 type Actions = Partial<Record<HunkAction, HunkApply>>;
 
 /*

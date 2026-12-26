@@ -323,7 +323,7 @@ export class MockAgentRuntime implements AgentRuntime {
       await this.finishSuccess(run.id, await this.describeMockReply());
       return;
     }
-    this.emit(run.id, "tool.started", "Tool started", { step: "tools" });
+    this.emit(run.id, "tool.started", "Mock step", { step: "tools" });
     await sleep(delay);
     if (scenario === "tool_failure") {
       this.emit(run.id, "tool.failed", "Tool failed", { status: "failed" });

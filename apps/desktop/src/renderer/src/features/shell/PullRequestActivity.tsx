@@ -28,16 +28,23 @@ export function PullRequestComment({ activity, avatars, baseUrl, onOpenUrl, defa
   defaultOpen?: boolean;
 }) {
   const body = activity.body.trim();
-  return <details className="pr-comment-card" open={defaultOpen && Boolean(body)}>
+  const settled = activity.thread?.resolved ? "Resolved" : activity.thread?.outdated ? "Outdated" : undefined;
+  return <details className="pr-comment-card" open={defaultOpen && Boolean(body) && !settled}>
     <summary>
       <Avatar login={activity.author} avatars={avatars} size={20} />
       <b>{activity.author || "Reviewer"}</b>
       <ActivityTime value={activity.createdAt} />
       <span className="pr-activity-state">{activity.kind === "review" ? reviewStateLabel(activity.state) : activity.path ? `${activity.path}${activity.line ? `:${activity.line}` : ""}` : "Comment"}</span>
+      {settled ? <span className="pr-activity-state" title={settled === "Outdated" ? "The code it was about has changed since." : undefined}>{settled}</span> : null}
+      {activity.replies?.length ? <span className="pr-activity-state">{activity.replies.length} {activity.replies.length === 1 ? "reply" : "replies"}</span> : null}
       <ChevronDownIcon size={14} className="pr-disclosure-caret" />
     </summary>
     <div className="pr-comment-content">
       {body ? <MarkdownBody content={body} githubBaseUrl={baseUrl} onOpenLink={onOpenUrl} /> : <p className="faint">No written comment.</p>}
+      {activity.replies?.map((reply) => <div className="pr-comment-reply" key={reply.id}>
+        <p><Avatar login={reply.author} avatars={avatars} size={18} /><b>{reply.author || "Reviewer"}</b><ActivityTime value={reply.createdAt} /></p>
+        <MarkdownBody content={reply.body} githubBaseUrl={baseUrl} onOpenLink={onOpenUrl} />
+      </div>)}
     </div>
   </details>;
 }

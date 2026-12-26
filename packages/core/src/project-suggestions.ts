@@ -124,6 +124,8 @@ export function suggestProjects(sightings: SessionSighting[], input: {
   home: string;
   rootOf: (cwd: string) => string;
   exists: (folder: string) => boolean;
+  /** A folder with its own repository is a project even when its name hides it, such as a dotfiles folder. */
+  isRepository: (folder: string) => boolean;
   minSessions?: number;
 }): SuggestedProject[] {
   const inside = (folder: string, parent: string) => folder === parent || folder.startsWith(parent.endsWith(path.sep) ? parent : parent + path.sep);
@@ -136,6 +138,8 @@ export function suggestProjects(sightings: SessionSighting[], input: {
     let root = roots.get(cwd);
     if (root === undefined) roots.set(cwd, (root = input.rootOf(cwd)));
     if (root === path.resolve(input.home) || root === path.parse(root).root) continue;
+    // Tools keep their scratch work in hidden folders. Nobody means those as a project.
+    if (path.relative(input.home, root).split(path.sep).some((part) => part.startsWith(".") && part !== "..") && !input.isRepository(root)) continue;
     if (known.some((folder) => inside(root!, folder) || inside(folder, root!))) continue;
     const group = groups.get(root) ?? { sessions: 0, agents: new Set(), at: 0 };
     group.sessions++;

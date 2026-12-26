@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { GitPullMode } from "@capsule/shared";
-import { git, inRepository } from "./git-process.js";
+import { FOLDER_WRITE_TIMEOUT, WITHOUT_HOOKS, git, gitWaiting, inRepository, pastCancelling } from "./git-process.js";
 import { remoteCommandFailure } from "./remote-errors.js";
 
 /** How the current branch relates to its remote, read from local refs and config only. */
@@ -17,6 +17,32 @@ export interface GitTracking {
   defaultBranch?: string;
   ahead?: number;
   behind?: number;
+  /** Set for a branch that pushes to an address rather than to a remote, as one for a fork's pull request does. */
+  fork?: ForkBranch;
+}
+
+interface ForkBranch { url: string; branch: string; /** `owner/repo:branch`, for people. */ label: string; ref: string; }
+
+/** Where the fork's branch stood when Capsule last fetched or pushed it. No remote names it, so it has no usual place. */
+export const forkBranchRef = (branch: string) => `refs/capsule/fork/${branch}`;
+
+/** The last two parts of an address, without anything a person may have put in front of the host. */
+const repositoryLabel = (url: string) => url.replace(/\.git\/?$/, "").split(/[/:]/).filter(Boolean).slice(-2).join("/");
+
+/** `branch.<name>.remote` holding an address is how GitHub's own command line sets up a fork's branch too. */
+async function readForkBranch(cwd: string, branch: string, remotes: readonly string[]): Promise<ForkBranch | undefined> {
+  const [remote, merge] = await Promise.all(["remote", "merge"].map(async (key) => (await git(cwd, ["config", "--get", `branch.${branch}.${key}`])).stdout.trim()));
+  if (!remote || !merge?.startsWith("refs/heads/") || !/[/:]/.test(remote) || remotes.includes(remote)) return undefined;
+  const target = merge.slice("refs/heads/".length);
+  return { url: remote, branch: target, label: `${repositoryLabel(remote)}:${target}`, ref: forkBranchRef(branch) };
+}
+
+/** Points a branch at the fork its pull request came from, so Push updates the pull request and Pull reads it. */
+export async function trackForkBranch(cwd: string, branch: string, fork: { url: string; branch: string; commit: string }): Promise<void> {
+  await git(cwd, [...WITHOUT_HOOKS, "update-ref", forkBranchRef(branch), fork.commit]);
+  await git(cwd, ["config", `branch.${branch}.pushRemote`, fork.url]);
+  await git(cwd, ["config", `branch.${branch}.merge`, `refs/heads/${fork.branch}`]);
+  await git(cwd, ["config", `branch.${branch}.remote`, fork.url]);
 }
 
 const FIELD = "%00";
@@ -75,9 +101,16 @@ export async function readTracking(cwd: string, branch: string | undefined, topl
     git(cwd, ["for-each-ref", `--format=${REF_FORMAT}`, "refs/heads", "refs/remotes"]),
     git(cwd, ["remote"]),
   ]);
-  const tracking = parseTracking(refs.ok ? refs.stdout : "", remotes.ok ? remotes.stdout.split(/\r?\n/).map((name) => name.trim()).filter(Boolean) : [], branch, toplevel);
+  const names = remotes.ok ? remotes.stdout.split(/\r?\n/).map((name) => name.trim()).filter(Boolean) : [];
+  const tracking: GitTracking = parseTracking(refs.ok ? refs.stdout : "", names, branch, toplevel);
+  // Only an address reads as a push remote nobody configured, so other branches pay for no extra read.
+  const fork = branch && tracking.pushRemote && !names.includes(tracking.pushRemote) ? await readForkBranch(cwd, branch, names) : undefined;
+  if (fork) {
+    const seen = (await git(cwd, ["rev-parse", "--verify", "--quiet", fork.ref])).ok;
+    Object.assign(tracking, { fork, pushRemote: repositoryLabel(fork.url), ...(seen ? { upstream: fork.label } : {}) });
+  }
   if (!tracking.upstream) return tracking;
-  const counts = await git(cwd, ["rev-list", "--left-right", "--count", `HEAD...refs/remotes/${tracking.upstream}`]);
+  const counts = await git(cwd, ["rev-list", "--left-right", "--count", `HEAD...${fork?.ref ?? `refs/remotes/${tracking.upstream}`}`]);
   const [ahead, behind] = counts.ok ? counts.stdout.trim().split(/\s+/).map((value) => Number.parseInt(value, 10)) : [];
   return {
     ...tracking,
@@ -85,6 +118,16 @@ export async function readTracking(cwd: string, branch: string | undefined, topl
     ...(Number.isFinite(behind) ? { behind } : {}),
   };
 }
+
+/** Branches one remote has, by their name there, as of the last fetch. */
+export async function readRemoteBranches(cwd: string, remote: string): Promise<string[]> {
+  const listed = await git(cwd, ["for-each-ref", "--format=%(refname)", `refs/remotes/${remote}`]);
+  const prefix = `refs/remotes/${remote}/`;
+  return listed.ok ? listed.stdout.split(/\r?\n/).filter((ref) => ref.startsWith(prefix) && ref !== `${prefix}HEAD`).map((ref) => ref.slice(prefix.length)) : [];
+}
+
+/** `upstream` is always `remote/branch` for this branch, and a remote's own name may hold a slash. */
+const remoteOf = (upstream: string, branch: string) => upstream.slice(0, -(branch.length + 1));
 
 async function currentTracking(cwd: string): Promise<{ branch?: string; tracking: GitTracking; }> {
   const [branch, toplevel] = await Promise.all([
@@ -113,8 +156,17 @@ export async function pushCurrentBranch(
     }
     const publish = !tracking.upstream;
     // A background fetch moves the ref a bare lease compares with; --force-if-includes also requires having seen those commits here.
-    const args = ["push", ...(options.forceWithLease ? ["--force-with-lease", "--force-if-includes"] : []), ...(publish ? ["-u"] : []), tracking.pushRemote, "HEAD"];
-    const result = await git(cwd, args, process.env, options.timeout ?? REMOTE_TIMEOUT);
+    const { fork } = tracking;
+    const seen = fork ? (await git(cwd, ["rev-parse", "--verify", "--quiet", fork.ref])).stdout.trim() : "";
+    const args = fork
+      ? ["push", ...(options.forceWithLease && seen ? [`--force-with-lease=refs/heads/${fork.branch}:${seen}`] : []), fork.url, `HEAD:refs/heads/${fork.branch}`]
+      : ["push", ...(options.forceWithLease ? ["--force-with-lease", "--force-if-includes"] : []), ...(publish ? ["-u"] : []), tracking.pushRemote, "HEAD"];
+    const result = await gitWaiting(cwd, args, { timeout: options.timeout ?? REMOTE_TIMEOUT });
+    if (result.cancelled) return { ok: false, detail: "Push cancelled. Your commits are still here." };
+    if (result.ok && fork) {
+      await git(cwd, [...WITHOUT_HOOKS, "update-ref", fork.ref, "HEAD"]);
+      return { ok: true, detail: `Pushed to ${fork.label}.` };
+    }
     if (result.ok) return { ok: true, detail: publish ? `Published ${branch} to ${tracking.pushRemote}.` : "Pushed." };
     const output = `${result.stderr}\n${result.stdout}`;
     const hooks = await readClientHooks(cwd);
@@ -131,11 +183,13 @@ export async function pullCurrentBranch(
     const { branch, tracking } = await currentTracking(cwd);
     if (!branch) return { ok: false, detail: "Check out a branch before pulling." };
     if (!tracking.upstream) return { ok: false, detail: `${branch} has not been published, so there is nothing to pull.` };
-    const [remote] = tracking.upstream.split("/");
-    const args = mode === "rebase"
-      ? ["pull", "--rebase", "--no-autostash", remote!, branch]
-      : ["pull", "--ff-only", "--no-rebase", remote!, branch];
-    const result = await git(cwd, args, process.env, options.timeout ?? REMOTE_TIMEOUT);
+    const { fork } = tracking;
+    const upstream = fork?.ref ?? `refs/remotes/${tracking.upstream}`;
+    // Fetching waits on the remote and can be stopped. Moving the branch rewrites files, so once that starts it finishes.
+    const fetched = await gitWaiting(cwd, ["fetch", fork?.url ?? remoteOf(tracking.upstream, branch), `+refs/heads/${fork?.branch ?? branch}:${upstream}`], { timeout: options.timeout ?? REMOTE_TIMEOUT });
+    if (fetched.cancelled || (fetched.ok && pastCancelling())) return { ok: false, detail: "Pull cancelled. Nothing changed." };
+    if (!fetched.ok) return { ok: false, detail: remoteCommandFailure(`${fetched.stderr}\n${fetched.stdout}`, "Pull failed. Check the remote branch and your Git setup.") };
+    const result = await git(cwd, mode === "rebase" ? ["rebase", "--fork-point", "--no-autostash", upstream] : ["merge", "--ff-only", upstream], process.env, FOLDER_WRITE_TIMEOUT);
     if (result.ok) return { ok: true, detail: mode === "rebase" ? `Rebased onto ${tracking.upstream}.` : `Pulled from ${tracking.upstream}.` };
     const output = `${result.stderr}\n${result.stdout}`;
     if (mode === "rebase" && await rebaseInProgress(cwd)) {
@@ -143,10 +197,10 @@ export async function pullCurrentBranch(
       await git(cwd, ["rebase", "--abort"]);
       return { ok: false, detail: `Rebasing onto ${tracking.upstream} stopped on a conflict, so nothing changed. Resolve it in the terminal with git pull --rebase.` };
     }
-    if (/not possible to fast-forward|diverging branches|have diverged/i.test(output)) {
+    if (mode === "ff-only" && (await git(cwd, ["merge-base", "--is-ancestor", "HEAD", upstream])).exitCode === 1) {
       return { ok: false, diverged: true, detail: `${branch} and ${tracking.upstream} have both changed. Rebase your commits onto it, or merge in the terminal.` };
     }
-    const local = output.match(/(error: Your local changes[\s\S]*?)(?:\nAborting|$)|(error: cannot pull with rebase[^\n]*)/i);
+    const local = output.match(/(error: Your local changes[\s\S]*?)(?:\nAborting|$)|(error: cannot (?:pull with )?rebase[^\n]*)/i);
     if (local) return { ok: false, detail: (local[1] ?? local[2] ?? "").replace(/^error: /, "").trim() };
     return { ok: false, detail: remoteCommandFailure(output, "Pull failed. Check the remote branch and your Git setup.") };
   });
@@ -189,8 +243,9 @@ async function quietRemoteEnv(cwd: string): Promise<NodeJS.ProcessEnv> {
  * keeps it from racing a pull for FETCH_HEAD.
  */
 export async function fetchRemote(cwd: string, options: { force?: boolean; timeout?: number; now?: number; } = {}): Promise<boolean> {
-  const { tracking } = await currentTracking(cwd);
-  const remote = tracking.upstream?.split("/")[0] ?? tracking.pushRemote;
+  const { branch, tracking } = await currentTracking(cwd);
+  const { fork } = tracking;
+  const remote = fork ? fork.url : tracking.upstream && branch ? remoteOf(tracking.upstream, branch) : tracking.pushRemote;
   if (!remote) return false;
   const common = await git(cwd, ["rev-parse", "--git-common-dir"]);
   const key = `${common.ok ? path.resolve(cwd, common.stdout.trim()) : path.resolve(cwd)}\0${remote}`;
@@ -199,7 +254,7 @@ export async function fetchRemote(cwd: string, options: { force?: boolean; timeo
   if (last?.pending) return last.pending;
   if (!options.force && last && now - last.at < (last.ok ? FETCH_FRESH_MS : FETCH_BACKOFF_MS)) return false;
   const pending = (async () => {
-    const result = await git(cwd, ["fetch", "--quiet", "--no-tags", "--no-auto-gc", "--no-write-fetch-head", "--", remote], await quietRemoteEnv(cwd), options.timeout ?? FETCH_TIMEOUT);
+    const result = await git(cwd, ["fetch", "--quiet", "--no-tags", "--no-auto-gc", "--no-write-fetch-head", "--", remote, ...(fork ? [`+refs/heads/${fork.branch}:${fork.ref}`] : [])], await quietRemoteEnv(cwd), options.timeout ?? FETCH_TIMEOUT);
     fetches.set(key, { at: now, ok: result.ok });
     return result.ok;
   })();

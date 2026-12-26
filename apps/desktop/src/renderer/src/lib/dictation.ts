@@ -38,6 +38,33 @@ export function spliceDictation(anchor: DictationAnchor, text: string): { draft:
   return { draft, caret: anchor.before.length + lead.length + spoken.length };
 }
 
+/**
+ * The anchor after the person changed the draft from `shown` to `now`. Their
+ * words join the text before or after the spoken ones. Undefined when they
+ * changed the spoken words themselves, which a later refinement would undo.
+ */
+export function moveAnchor(anchor: DictationAnchor, shown: string, now: string): DictationAnchor | undefined {
+  const most = Math.min(shown.length, now.length);
+  let start = 0;
+  while (start < most && shown[start] === now[start]) start++;
+  let same = 0;
+  while (same < most - start && shown[shown.length - 1 - same] === now[now.length - 1 - same]) same++;
+  const spokenEnd = shown.length - anchor.after.length;
+  const selection = anchor.original.slice(anchor.before.length, anchor.original.length - anchor.after.length);
+  let { before, after } = anchor;
+  if (shown.length - same <= before.length) before = now.slice(0, before.length + now.length - shown.length);
+  else if (start >= spokenEnd) after = now.slice(spokenEnd);
+  else return undefined;
+  return { original: before + selection + after, before, after };
+}
+
+/** Where the caret goes when the spoken words change: it stays with words the person typed beside them. */
+export function keepCaret(anchor: DictationAnchor, shown: string, caret: number, next: { draft: string; caret: number }): number {
+  const fromEnd = shown.length - caret;
+  if (caret <= anchor.before.length) return caret;
+  return fromEnd < anchor.after.length ? next.draft.length - fromEnd : next.caret;
+}
+
 /** Why this device cannot dictate, or undefined when it can try. */
 export function dictationUnavailableReason(api: { isDesktop?: boolean; platform?: string }): string | undefined {
   if (api.isDesktop === false) return "Dictation runs on the Mac. Dictate from Capsule on that Mac, then the text appears here.";

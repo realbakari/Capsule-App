@@ -10,6 +10,7 @@ import {
   type Unsubscribe,
   type DirectSessionIdentity,
   type AgentPromptBlock,
+  limitResetsAt,
   type ProviderSubscriptionUsage,
   type HarnessDiscovery,
   type AgentSignInMethod,
@@ -32,6 +33,8 @@ export type DirectAgentSession = Pick<DirectAcpSession,
     readonly reportedSubscriptionUsage?: ProviderSubscriptionUsage;
     /** Tasks the agent still runs between turns, where it reports them. */
     readonly backgroundTasks?: number;
+    /** What each of those is, for the person. */
+    readonly backgroundNames?: readonly string[];
     discover?: () => Promise<void>;
   };
 export type NativeSessionFactory = (options: DirectAcpOptions & { model?: string; protocol: "msp" | "codex" | "claude" }) => DirectAgentSession;
@@ -47,6 +50,7 @@ export type DirectActivity =
   | { type: "goal"; sessionKey: string; goal: Parameters<DirectAcpEvents["goal"]>[0] }
   /** Messages sent into a turn that was stopped before the agent read them. */
   | { type: "unread"; sessionKey: string; texts: readonly string[] }
+  | { type: "notice"; sessionKey: string; notice: Parameters<DirectAcpEvents["notice"]>[0] }
   | { type: "compaction"; sessionKey: string; compaction: Parameters<DirectAcpEvents["compaction"]>[0] };
 
 /*
@@ -147,6 +151,8 @@ export class DirectAcpHost {
   private readonly sessions = new Map<string, DirectAgentSession>();
   private readonly harnessBySession = new Map<string, HarnessId>();
   private readonly openCalls = new Map<string, Set<string>>();
+  /** Turns agents started themselves, until they end. Neither a prompt nor a setting goes in beside one. */
+  private readonly wakes = new Map<string, Promise<void>>();
   private counter = 0;
   private closing?: Promise<void>;
   private readonly discoveries = new Set<DirectAgentSession>();
@@ -293,6 +299,12 @@ export class DirectAcpHost {
     const session = this.sessions.get(key);
     return Boolean(session?.busy || session?.backgroundTasks || this.openCalls.get(key)?.size);
   }
+  /** How many tasks the agent says it still runs. Zero for one that does not say. */
+  backgroundTasks(key: string): number { return this.sessions.get(key)?.backgroundTasks ?? 0; }
+  /** Resolves once the agent is not in a turn it started itself. */
+  async whenIdle(key: string): Promise<void> {
+    for (let wake = this.wakes.get(key); wake; wake = this.wakes.get(key)) await wake;
+  }
   /** The agent's own id for this conversation; it changes when the agent clears it. */
   sessionId(key: string): string | undefined { return this.sessions.get(key)?.sessionId; }
   /** The slash commands a running agent says it has. */
@@ -308,6 +320,9 @@ export class DirectAcpHost {
     }
     return reports;
   }
+
+  /** When the account behind a session that is out of allowance has some again, if its agent said. */
+  limitResetsAt(key: string): number | undefined { return limitResetsAt(this.sessions.get(key)?.reportedSubscriptionUsage, Date.now()); }
 
   onAcpReply(handler: (payload: AcpReply) => void): Unsubscribe {
     this.emitter.on("acp-reply", handler);
@@ -483,6 +498,8 @@ export class DirectAcpHost {
   }
 
   async cancelAcp(sessionKey: string, _runId?: string): Promise<void> {
+    // What was under way ends with the turn. A call that never says so would count as work for good.
+    this.openCalls.delete(sessionKey);
     await this.sessions.get(sessionKey)?.cancel();
   }
 
@@ -539,6 +556,7 @@ export class DirectAcpHost {
         configOptions: session?.reportedCapabilities?.configOptions,
         contextUsage: session?.reportedContext,
         availableCommands: session?.reportedCommands,
+        ...(session?.backgroundNames?.length ? { background: [...session.backgroundNames] } : {}),
         ...(models ? { models, ...(models.currentModelId ? { model: models.currentModelId } : {}) } : {}),
       },
     };
@@ -563,6 +581,7 @@ export class DirectAcpHost {
   }
 
   async setConfig(sessionKey: string, configId: string, value: string | boolean): Promise<void> {
+    await this.whenIdle(sessionKey);
     const session = this.sessions.get(sessionKey);
     if (!session) throw new Error("That agent is no longer running. Start it again.");
     if (session.busy) throw new Error("Wait for this turn to finish before changing agent settings.");
@@ -574,7 +593,7 @@ export class DirectAcpHost {
     if (!tool.toolCallId) return;
     const open = this.openCalls.get(key) ?? new Set<string>();
     this.openCalls.set(key, open);
-    // A delegated background task is answered at once, while it goes on. Unless the agent says when it ends, assume it has not.
+    // A delegated background task is answered at once, while it goes on. Unless the agent says when it ends, or reports on it, assume it has not.
     if (tool.delegation?.background && this.sessions.get(key)?.backgroundTasks === undefined) open.add(`background:${tool.toolCallId}`);
     if (/^(?:pending|in_progress)$/u.test(tool.status ?? "")) { if (open.size < 1024) open.add(tool.toolCallId); }
     else if (tool.status) open.delete(tool.toolCallId);
@@ -592,8 +611,14 @@ export class DirectAcpHost {
     session.on("plan", (plan) => this.emitter.emit("activity", { type: "plan", sessionKey: key, plan }));
     session.on("goal", (goal) => this.emitter.emit("activity", { type: "goal", sessionKey: key, goal }));
     session.on("compaction", (compaction) => this.emitter.emit("activity", { type: "compaction", sessionKey: key, compaction }));
+    session.on("notice", (notice) => this.emitter.emit("activity", { type: "notice", sessionKey: key, notice }));
     session.on("unread", ({ texts }) => this.emitter.emit("activity", { type: "unread", sessionKey: key, texts }));
     session.on("wake", (wake) => {
+      const over = () => { if (this.wakes.get(key) === ended) this.wakes.delete(key); };
+      const ended: Promise<void> = wake.finished.then(over, over);
+      this.wakes.set(key, ended);
+      const open = this.openCalls.get(key);
+      for (const id of open ?? []) if (id.startsWith("background:")) open!.delete(id);
       // Nobody listening still lets the agent finish; its turn is simply not recorded.
       if (!this.emitter.emit("activity", { type: "wake", sessionKey: key, wake })) wake.finished.catch(() => undefined);
     });

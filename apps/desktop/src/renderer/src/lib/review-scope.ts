@@ -230,6 +230,11 @@ export function changeStatus(code: string): { letter: string; title: string } {
   return { letter: kind, title: `${word}, ${staging}` };
 }
 
+/** Whether some of a file's change is in the index and can be taken out again. Conflicts and untracked files are not. */
+export function fileIsStaged(code: string): boolean {
+  return /^[MADRCT]/.test(code) && code !== "AA" && code !== "DD" && code[1] !== "U";
+}
+
 /** A commit as the scope list names it: its subject, then its short ID. */
 export function commitLabel(commit: ReviewCommit): string {
   return `${promptExcerpt(commit.subject || "No subject")} · ${commit.oid.slice(0, 7)}`;

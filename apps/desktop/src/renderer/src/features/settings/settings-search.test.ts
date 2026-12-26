@@ -7,6 +7,7 @@ import {
   SETTINGS_SECTION_LABELS,
   resetSummary,
   searchSettings,
+  separateKeys,
 } from "./settings-search.js";
 
 describe("searchSettings", () => {
@@ -68,6 +69,14 @@ describe("searchSettings", () => {
   it("says what restoring a section changes", () => {
     expect(resetSummary("general", new Set())).toBe("Every setting in General goes back to its default.");
     expect(resetSummary("projects", new Set(["openInFavorite"]))).toBe("Open in goes back to its default.");
+  });
+
+  it("names the theme, its colours, the backdrop and the status line, which a reset also clears", () => {
+    const set = new Set(["theme", "themeOverrides", "statusLine"]);
+    expect(resetSummary("appearance", set)).toBe("Status line, Themes, Customize colours, Backdrop go back to their defaults.");
+    expect(separateKeys("appearance").sort()).toEqual([...set].sort());
+    expect(separateKeys("general")).toEqual([]);
+    expect(searchSettings("@modified", undefined, set).map((item) => item.title).sort()).toEqual(["Backdrop", "Customize colours", "Status line", "Themes"]);
   });
 
   it("respects the limit", () => {

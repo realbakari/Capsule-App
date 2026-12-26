@@ -9,3 +9,7 @@
 .browser-find input { flex: 1; min-width: 0; height: var(--control-h-sm); font-size: var(--text-ui); }
 .browser-find-count { min-width: 4.5rem; color: var(--text-muted); font-size: var(--text-xs); text-align: right; font-variant-numeric: tabular-nums; }
 .preview-menu-kbd { margin-left: auto; color: var(--text-muted); font-family: var(--font); font-size: var(--text-xs); }
+::highlight(capsule-pane-find) { background-color: color-mix(in srgb, var(--yellow) 30%, transparent); }
+::highlight(capsule-pane-find-current) { background-color: var(--yellow); color: var(--bg); }
+/* Clicking the text gives the pane the keyboard, so find opens here; the pane itself is not a control. */
+[data-find-pane][tabindex="-1"]:focus { outline: none; }

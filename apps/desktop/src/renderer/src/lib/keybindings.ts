@@ -117,6 +117,12 @@ export function sequenceLabel(sequence: ChordSequence, mac = isMac()): string {
   return sequenceSymbols(sequence, mac).map((chord) => chord.join(mac ? "" : "+")).join(" ");
 }
 
+/** A key that cannot be changed, written the way this computer writes it: `cmd+enter` is ⌘Enter, or Ctrl+Enter. */
+export function keysText(keys: string, mac = isMac()): string {
+  const parsed = parseChordSequence(keys);
+  return parsed.ok ? sequenceLabel(parsed.sequence, mac).replace("↵", "Enter") : keys;
+}
+
 /** What a binding's action does, in words. */
 export function actionLabel(action: string, commands?: readonly CommandSummary[]): string {
   const { namespace, name } = parseKeymapAction(action);
@@ -161,6 +167,23 @@ export function contextStack(target: EventTarget | null): KeymapContext[] {
     node = node.parentElement?.closest("[data-keymap-context]") ?? null;
   }
   return stack;
+}
+
+/** Whether a key press here goes to a shell, not to a button in the terminal panel. */
+export function inShell(target: EventTarget | null): boolean {
+  return target instanceof Element && Boolean(target.closest("input, textarea")?.closest('[data-keymap-context="terminal"]'));
+}
+
+/**
+ * Whether a shortcut still works while typing in a shell. Off macOS the keys
+ * Capsule uses with Control alone are the shell's own: end of line, previous
+ * command, a terminal multiplexer's prefix. Only what the person gave the
+ * terminal, chords with Shift or Alt, Ctrl+Tab and hiding the terminal remain.
+ */
+export function reachesShell(binding: EffectiveBinding, mac = isMac()): boolean {
+  if (mac || binding.context === "terminal" || binding.action === "toggle-terminal") return true;
+  const first = binding.sequence[0];
+  return !first || Boolean(first.shift || first.alt) || !(first.meta || first.ctrl) || first.key === "tab";
 }
 
 /** Every registry command, with its effective keys, for Settings and the shortcuts sheet. */

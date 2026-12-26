@@ -2,9 +2,9 @@ import SwiftUI
 
 /*
  * A project from the phone: what's changed in its working tree, its files,
- * and its pull requests. Everything here is reading — the computer refuses
- * file writes, commits and terminals from paired devices, so the inspector
- * never offers them.
+ * and its pull requests. A pairing that may control the computer can commit and
+ * push those changes. The rest is reading: the computer refuses file writes and
+ * terminals from paired devices, so the inspector never offers them.
  */
 struct ProjectInspector: View {
     @Environment(\.dismiss) private var dismiss
@@ -131,9 +131,19 @@ struct GitChangesView: View {
     @Environment(Workspace.self) private var workspace
     let projectID: String
     let threadID: String?
+    /// What a commit or push left behind, until the status is read again.
+    @State private var after: GitStatus?
+    @State private var message = ""
+    @State private var committing = false
+    @State private var problem: String?
 
     var body: some View {
-        Loadable(load: { try await workspace.gitStatus(projectID: projectID, threadID: threadID) }) { status in
+        Loadable(load: {
+            let status = try await workspace.gitStatus(projectID: projectID, threadID: threadID)
+            after = nil
+            return status
+        }) { loaded in
+            let status = after ?? loaded
             if !status.isRepo {
                 ContentUnavailableView("Not a Git repository", systemImage: "point.3.connected.trianglepath.dotted",
                                        description: Text("This project's folder isn't tracked by Git."))
@@ -141,6 +151,9 @@ struct GitChangesView: View {
                 List {
                     Section {
                         BranchSummary(status: status)
+                        if workspace.canCommit {
+                            GitActions(projectID: projectID, threadID: threadID, status: status, problem: $problem) { problem = nil; committing = true } changed: { after = $0 }
+                        }
                     }
                     .listRowBackground(Color.card)
                     if !status.files.isEmpty {
@@ -163,6 +176,12 @@ struct GitChangesView: View {
                     }
                 }
                 .scrollContentBackground(.hidden)
+                .sheet(isPresented: $committing) {
+                    CommitSheet(projectID: projectID, threadID: threadID, status: status, message: $message) { status, trouble in
+                        after = status
+                        problem = trouble
+                    }
+                }
             }
         }
     }

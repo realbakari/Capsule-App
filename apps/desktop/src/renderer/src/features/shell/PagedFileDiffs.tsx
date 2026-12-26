@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { DiffFile } from "@capsule/shared";
 import { FileDiff, type HunkSlot, type LineNote } from "./FileDiff";
 import { DIFF_PAGE_FILES, DIFF_PAGE_ROWS, DiffPager } from "./DiffPager";
@@ -29,39 +29,36 @@ export function PagedFileDiffs({ files, split, wrap = true, onAddComment, lineNo
     const keys = diffBlockKeys(files);
     return files.map((file, index) => ({ file, key: keys[index]! }));
   }, [files]);
-  const initial = useMemo(() => {
+  // A refresh brings new objects for the same files, so the page and the folds are kept by name.
+  const [asked, setAsked] = useState(0);
+  const page = Math.min(asked, Math.max(0, Math.ceil(files.length / DIFF_PAGE_FILES) - 1));
+  const [folds, setFolds] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const started = useRef(new Map<string, boolean>());
+  const opensAtFirst = useMemo(() => {
     let budget = DIFF_PAGE_ROWS * 4;
-    const expanded = new Set<string>();
-    for (const { file, key } of blocks.slice(0, DIFF_PAGE_FILES)) {
-      if (viewed?.isViewed(file)) continue;
+    blocks.forEach(({ file, key }, index) => {
       const size = file.hunks.reduce((sum, hunk) => sum + hunk.lines.length, 0);
-      if (size <= budget) { expanded.add(key); budget -= size; }
-    }
-    return { files, page: 0, expanded };
-  }, [files, blocks, viewed]);
-  const [stored, setStored] = useState(initial);
-  const state = stored.files === files ? stored : initial;
-  const visible = blocks.slice(state.page * DIFF_PAGE_FILES, (state.page + 1) * DIFF_PAGE_FILES);
-  const allOpen = visible.every(({ key }) => state.expanded.has(key));
-  const viewedCount = viewed ? files.filter((file) => viewed.isViewed(file)).length : 0;
-  const expand = (paths: string[], open: boolean) => {
-    setStored((previous) => {
-      const current = previous.files === files ? previous : initial;
-      const expanded = new Set(current.expanded);
-      for (const path of paths) { if (open) expanded.add(path); else expanded.delete(path); }
-      return { ...current, expanded };
+      const open = started.current.get(key) ?? (index < DIFF_PAGE_FILES && !viewed?.isViewed(file) && size <= budget);
+      if (open) budget -= size;
+      started.current.set(key, open);
     });
-  };
+    return new Map(started.current);
+  }, [blocks, viewed]);
+  const isOpen = (key: string) => folds.get(key) ?? opensAtFirst.get(key) ?? false;
+  const visible = blocks.slice(page * DIFF_PAGE_FILES, (page + 1) * DIFF_PAGE_FILES);
+  const allOpen = visible.every(({ key }) => isOpen(key));
+  const viewedCount = viewed ? files.filter((file) => viewed.isViewed(file)).length : 0;
+  const expand = (keys: string[], open: boolean) => setFolds((previous) => new Map([...previous, ...keys.map((key) => [key, open] as const)]));
   return <div className="pr-file-diffs">
     <div className="diff-list-controls">
-      <DiffPager page={state.page} pages={Math.ceil(files.length / DIFF_PAGE_FILES)} label="Files" onChange={(page) => setStored({ ...state, page })} />
+      <DiffPager page={page} pages={Math.ceil(files.length / DIFF_PAGE_FILES)} label="Files" onChange={setAsked} />
       {viewed ? <span className="diff-viewed-count" role="status">{viewedCount} of {files.length} viewed</span> : null}
       <button type="button" className="chip" onClick={() => expand(visible.map(({ key }) => key), !allOpen)}>
         {allOpen ? "Collapse" : "Expand"} {files.length > DIFF_PAGE_FILES ? "page" : "all"}
       </button>
     </div>
     {visible.map(({ file, key }) => <FileDiff key={key} file={file} split={split} wrap={wrap}
-      expanded={state.expanded.has(key)} onExpandedChange={(open) => expand([key], open)} onAddComment={onAddComment ? (_path, line, side) => onAddComment(file, line, side) : undefined} lineNote={lineNote?.(file)} hunkSlot={hunkSlot?.(file)}
+      expanded={isOpen(key)} onExpandedChange={(open) => expand([key], open)} onAddComment={onAddComment ? (_path, line, side) => onAddComment(file, line, side) : undefined} lineNote={lineNote?.(file)} hunkSlot={hunkSlot?.(file)}
       viewed={viewed?.isViewed(file)}
       onViewedChange={viewed ? (next) => { viewed.mark(file, next); expand([key], !next); } : undefined} />)}
   </div>;

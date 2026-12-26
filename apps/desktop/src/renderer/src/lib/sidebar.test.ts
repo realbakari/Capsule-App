@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { Run, Session } from "@capsule/shared";
 import {
+  matchesThreadTags,
   movePinned,
+  orderNeighbour,
+  pinnedFirst,
+  pinnedPlace,
+  threadMatcher,
   previewThreads,
   splitProjectThreads as splitThreads,
   compactRelativeTime,
@@ -172,11 +177,16 @@ describe("splitProjectThreads", () => {
   });
 });
 
-describe("threads that answered", () => {
-  it("is not a failed thread when the run left an answer", () => {
-    expect(
-      resolveSidebarThreadKind({ liveHarness: false, runStatus: "failed", runAnswered: true }),
-    ).toBe("ready");
+describe("threads whose turn failed", () => {
+  // This used to expect "ready". Any text counts as an answer, so a turn that
+  // wrote one sentence and then crashed looked finished. Capsule's own verdicts,
+  // which the rule was written for, are told apart by their wording below.
+  it("is failed even when the turn wrote something first", () => {
+    const threads = [{ id: "s", projectId: "a", title: "S", state: "active", createdAt: "2026-08-20T11:00:00.000Z" }] as unknown as Session[];
+    const run = { sessionId: "s", status: "failed", hasResult: true, error: "The agent stopped.", createdAt: "2026-08-20T11:00:00.000Z" } as unknown as Run;
+    expect(resolveSidebarThreadKind({ liveHarness: false, runStatus: run.status, runError: run.error })).toBe("failed");
+    const groups = groupSidebarThreads(threads, [{ id: "a", name: "Alpha" }], new Map([["s", run]]), "");
+    expect(groups.find((group) => group.threads.length)?.id).toBe("attention");
   });
 
   it("is still failed when nothing came back", () => {
@@ -307,5 +317,65 @@ describe("oldestWaitingSession", () => {
     const listed = [{ id: "a" }, { id: "b" }, { id: "c" }];
     expect(oldestWaitingSession([ask("b", "2026-01-03"), ask("a", "2026-01-02"), ask("gone", "2026-01-01"), ask(undefined, "2026-01-01"), ask("c", "2026-01-01", "denied")], listed)).toBe("a");
     expect(oldestWaitingSession([], listed)).toBeUndefined();
+  });
+});
+
+describe("searching the list", () => {
+  const thread = (extra: Partial<Session> = {}) => ({ id: "t", title: "Fix login redirect", projectId: "p", state: "active", updatedAt: "", ...extra } as Session);
+  const found = (query: string, extra?: Partial<Session>) => threadMatcher(query)(thread(extra), "Café site");
+
+  it("wants every word, in any order, across the title, project, branch and pull request", () => {
+    expect(found("redirect fix")).toBe(true);
+    expect(found("cafe login")).toBe(true);
+    expect(found("redirect logout")).toBe(false);
+    expect(found('"redirect fix"')).toBe(false);
+    expect(found("auth-loop")).toBe(false);
+    expect(found("auth-loop fix", { worktreeBranch: "capsule/auth-loop" })).toBe(true);
+    expect(found("42", { pullRequest: { number: 42, url: "", state: "OPEN", isDraft: false, seenAt: "" } })).toBe(true);
+    expect(found("")).toBe(true);
+  });
+
+  it("reads #42 as a pull request as well as a tag", () => {
+    const pullRequest = { number: 42, url: "", state: "OPEN", isDraft: false, seenAt: "" };
+    expect(matchesThreadTags(thread({ pullRequest }), ["42"])).toBe(true);
+    expect(matchesThreadTags(thread({ pullRequest }), ["4"])).toBe(false);
+    expect(matchesThreadTags(thread({ tags: ["42"] }), ["42"])).toBe(true);
+    expect(matchesThreadTags(thread({ pullRequest }), ["42", "bug"])).toBe(false);
+  });
+
+  it("finds the same threads grouped by status", () => {
+    const groups = groupSidebarThreads([thread()], [{ id: "p", name: "Site" }], new Map(), "redirect site");
+    expect(groups.flatMap((group) => group.threads.map((item) => item.id))).toEqual(["t"]);
+  });
+});
+
+it("says a folded project holds something unread once nothing in it is more pressing", () => {
+  expect(resolveProjectThreadKind(["ready"], true)).toBe("unread");
+  expect(resolveProjectThreadKind(["ready", "failed"], true)).toBe("failed");
+  expect(resolveProjectThreadKind(["ready"], false)).toBeUndefined();
+});
+
+it("hands back the threads Show more hides, so an unread one can be said", () => {
+  const threads = [1, 2, 3, 4, 5].map((day) => ({ id: `t${day}`, updatedAt: `2026-09-0${day}T00:00:00Z` } as Session));
+  const split = splitProjectThreads(threads, () => "ready", (item) => item.updatedAt, 3);
+  expect(split.folded.map((item) => item.id)).toEqual(["t2", "t1"]);
+});
+
+describe("moving without dragging", () => {
+  const pin = (id: string, pinOrder: number, extra: Partial<Session> = {}) => ({ id, projectId: "p", state: "active", pinned: true, pinOrder, updatedAt: "", ...extra } as Session);
+  const pins = [pin("c", 3), pin("a", 0), pin("asleep", 1, { snoozedUntil: "2999-01-01T00:00:00Z" }), pin("b", 2), pin("elsewhere", 0, { projectId: "q" })];
+
+  it("steps over a pin the list does not show, and stops at the ends", () => {
+    expect(pinnedPlace(pins, pins[3]!)).toEqual({ up: "a", down: "c" });
+    expect(pinnedPlace(pins, pins[1]!)).toEqual({ up: undefined, down: "b" });
+    expect(pinnedPlace(pins, pins[4]!)).toEqual({ up: undefined, down: undefined });
+    expect(pinnedPlace(pins, { ...pins[1]!, pinned: false })).toBeUndefined();
+    expect(orderNeighbour(["x", "y"], "x")).toEqual({ up: undefined, down: "y" });
+    expect(orderNeighbour(["x", "y"], "gone")).toEqual({ up: undefined, down: undefined });
+  });
+
+  it("lists pins in the order the person gave them, ahead of the rest", () => {
+    const rest = { id: "new", projectId: "p", state: "active", updatedAt: "" } as Session;
+    expect(pinnedFirst([rest, ...pins.slice(0, 2)]).map((item) => item.id)).toEqual(["a", "c", "new"]);
   });
 });

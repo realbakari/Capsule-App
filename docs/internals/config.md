@@ -345,7 +345,7 @@ until profiles land. Problems go to the doctor; entries travel in
 
 The registry also holds the thread, panel and composer commands: jump to a
 prompt, next favorite model, settle and go to next, mark unread, reopen the
-closed panel, open in the favourite app and dictation. The workspace runs
+closed panel, open in the favorite app and dictation. The workspace runs
 what it owns; anything else goes out as `KEY_COMMAND_EVENT` with the command
 id, which the triage hook and the panel listen for, so every command takes its
 keys from the same file. `chordKey` reads the physical key while Option is

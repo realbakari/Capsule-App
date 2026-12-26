@@ -6,18 +6,21 @@ import {
   copyCheckpointRef,
   deleteCheckpointRef,
   hasCheckpoint,
+  readFileStart,
   restoreCheckpoint,
   sameCheckpointFiles,
   threadSnapshotRef,
 } from "@capsule/filesystem";
 import { createSessionRecord } from "@capsule/sessions";
 import {
+  CONTEXT_EXCERPT_CHARS,
   createId,
   nowIso,
   type ChatMessage,
   type ForkBranch,
   type ForkBranchGroup,
   type ForkSessionInput,
+  type MessageAttachment,
   type Project,
   type RedoPoint,
   type RestoreResult,
@@ -42,6 +45,8 @@ export interface BranchingHost {
   /** Close the thread's live agent session, if any. Failure is not fatal: the identity is dropped anyway. */
   closeAgent(session: Session): Promise<void>;
   attachWorktree(session: Session, project: Project): Promise<void>;
+  /** These turns left the conversation: nothing may send one again, and what was queued behind them waits. */
+  turnsRemoved(sessionId: string, runIds: readonly string[]): void;
   requireProject(id: string): Project;
   emit(command: "harness-updated" | "files-updated" | "sessions-updated"): void;
   log(message: string): void;
@@ -56,11 +61,11 @@ interface RestorePlan {
   scope: RestoreScope;
   /** The kept turn; absent when Edit from here removes the first prompt. */
   target?: Run;
-  /** Files come from this turn's checkpoint. */
-  filesFrom?: Run;
+  /** The saved folder files come from, and when it was saved. */
+  filesFrom?: { ref: string; cwd?: string; savedAt: string };
   /** First message to hide; absent when nothing follows the target. */
   cutMessageId?: string;
-  edit?: { prompt: ChatMessage };
+  edit?: { prompt: ChatMessage; skillId?: string };
 }
 
 /** Which route a fresh agent session for this thread takes, and what it keeps. */
@@ -81,16 +86,32 @@ export function carryOverFor(session: Session, replayTranscript: boolean): Sessi
  * the user asks next.
  */
 export function transcriptContext(messages: ChatMessage[]): string {
-  const lines = messages
-    .filter((message) => message.content.trim())
-    .map((message) => `${message.role === "user" ? (message.kind === "steer" ? "User (steering)" : "User") : "Assistant"}: ${message.content.trim()}`);
-  let body = lines.join("\n\n");
-  let note = "";
-  if (body.length > REPLAY_LIMIT) {
-    body = body.slice(body.length - REPLAY_LIMIT);
-    note = "Earlier messages were left out for length.\n\n";
+  const lines = messages.flatMap((message) => {
+    const files = message.attachments?.length ? `[Attached: ${message.attachments.map((file) => `${file.name} (${file.path})`).join(", ")}]` : "";
+    const text = [message.content.trim(), files].filter(Boolean).join("\n");
+    return text ? [{ who: message.role === "user" ? (message.kind === "steer" ? "User (steering)" : "User") : "Assistant", text }] : [];
+  });
+  const kept: string[] = [];
+  let room = REPLAY_LIMIT;
+  let cut = false;
+  for (const { who, text } of lines.reverse()) {
+    const line = `${who}: ${text}`;
+    if (line.length + 2 <= room) { kept.unshift(line); room -= line.length + 2; continue; }
+    cut = true;
+    // The newest message is always there, if only its end.
+    if (!kept.length) kept.push(`${who}: …${text.slice(-(REPLAY_LIMIT - 32))}`);
+    break;
   }
+  const body = kept.join("\n\n");
+  const note = cut ? "Earlier messages were left out for length.\n\n" : "";
   return `<conversation-so-far>\nThis is a fresh agent session for a conversation that already has history. The messages below are that history, for context; the request follows after.\n\n${note}${body}\n</conversation-so-far>\n\n`;
+}
+
+/** A sent context file keeps only its label, so its chip's preview is read again from the file. */
+async function withExcerpts(attachments: readonly MessageAttachment[]): Promise<MessageAttachment[]> {
+  return Promise.all(attachments.map(async (file) => file.context
+    ? { ...file, context: { ...file.context, excerpt: file.context.excerpt || await readFileStart(file.path, CONTEXT_EXCERPT_CHARS).catch(() => "") } }
+    : file));
 }
 
 /** The folder as a restore left it, so Redo can tell the user's later edits from its own. */
@@ -122,12 +143,13 @@ export class Branching {
     if (!target || !session) return { ok: false, detail: "That turn is no longer in this conversation." };
     const files = scope !== "conversation";
     if (files && !target.checkpointRef) return { ok: false, detail: "That turn has no saved snapshot, so its files cannot be restored. Restore the conversation only." };
-    return this.apply({ session, scope, target, filesFrom: files ? target : undefined, cutMessageId: scope === "files" ? undefined : this.cutAfter(session.id, target.id) });
+    return this.apply({ session, scope, target, filesFrom: files ? this.endOf(target) : undefined, cutMessageId: scope === "files" ? undefined : this.cutAfter(session.id, target.id) });
   }
 
   /**
    * Edit from here: a conversation restore to the turn before a prompt, which
-   * also hands the prompt back. With files, the folder goes to that turn too.
+   * also hands the prompt back. With files, the folder goes back to how that
+   * prompt's turn found it, so edits made by hand before it are kept.
    */
   async editFrom(sessionId: string, messageId: string, restoreFiles: boolean): Promise<RestoreResult> {
     this.host.assertWorkAllowed();
@@ -146,11 +168,25 @@ export class Branching {
      */
     const kept = this.repos.listRuns(sessionId).filter((run) => !removed.has(run.id) && run.createdAt <= prompt.createdAt);
     const target = kept[0];
-    // Files come back as the turn just before left them; an older snapshot would also undo that turn.
-    const filesFrom = restoreFiles ? await this.withSnapshot(target?.id) : undefined;
-    if (restoreFiles && !filesFrom) return { ok: false, detail: "No earlier turn has a saved snapshot to restore files from. Edit from here without restoring files, or restore the files of a turn instead." };
-    if (filesFrom && !filesFrom.checkpointRef) return { ok: false, detail: "The turn before this one has no saved snapshot, so restoring files would also undo that turn. Edit from here without restoring files, or restore the files of an earlier turn instead." };
-    return this.apply({ session, scope: restoreFiles ? "both" : "conversation", target, filesFrom, cutMessageId: messageId, edit: { prompt } });
+    const own = prompt.runId ? this.repos.getRun(prompt.runId) : undefined;
+    const start = restoreFiles && own ? await this.startOf(own) : undefined;
+    // Without it, files come back as the turn just before left them; an older snapshot would also undo that turn.
+    const before = restoreFiles && !start ? await this.withSnapshot(target?.id) : undefined;
+    if (restoreFiles && !start && !before) return { ok: false, detail: "No earlier turn has a saved snapshot to restore files from. Edit from here without restoring files, or restore the files of a turn instead." };
+    if (before && !before.checkpointRef) return { ok: false, detail: "The turn before this one has no saved snapshot, so restoring files would also undo that turn. Edit from here without restoring files, or restore the files of an earlier turn instead." };
+    return this.apply({ session, scope: restoreFiles ? "both" : "conversation", target, filesFrom: start ?? (before && this.endOf(before)), cutMessageId: messageId, edit: { prompt, skillId: prompt.runId ? this.repos.getRun(prompt.runId)?.skillId : undefined } });
+  }
+
+  /** The folder as a turn left it. */
+  private endOf(run: Run): RestorePlan["filesFrom"] {
+    return run.checkpointRef ? { ref: run.checkpointRef, cwd: this.host.cwdForRun(run), savedAt: run.completedAt ?? run.updatedAt } : undefined;
+  }
+
+  /** The folder as a turn found it, when that was saved. */
+  private async startOf(run: Run): Promise<RestorePlan["filesFrom"]> {
+    const cwd = this.host.cwdForRun(run);
+    const ref = threadSnapshotRef(run.sessionId, "base", run.id);
+    return cwd && await hasCheckpoint(cwd, ref) ? { ref, cwd, savedAt: run.createdAt } : undefined;
   }
 
   /** The first message after a turn's last one, where a conversation restore cuts. */
@@ -168,13 +204,13 @@ export class Branching {
     let filesRef: string | undefined;
     let filesCwd: string | undefined;
     let filesDetail = "";
-    if (plan.filesFrom?.checkpointRef) {
-      const cwd = this.host.cwdForRun(plan.filesFrom);
+    if (plan.filesFrom) {
+      const { cwd } = plan.filesFrom;
       if (!cwd) return { ok: false, detail: "That turn has no working directory." };
-      const refusal = this.host.folderRefusal(session.id, cwd, plan.filesFrom.createdAt);
+      const refusal = this.host.folderRefusal(session.id, cwd, plan.filesFrom.savedAt);
       if (refusal) return { ok: false, detail: refusal };
       const snapshot = threadSnapshotRef(session.id, "redo", pointId);
-      const result = await this.host.rewriteFolder(cwd, plan.filesFrom.checkpointRef, snapshot);
+      const result = await this.host.rewriteFolder(cwd, plan.filesFrom.ref, snapshot);
       if (!result.ok) return { ok: false, detail: await this.recoverFolder(result.detail, { id: pointId, sessionId: session.id, targetRunId: plan.target?.id, cwd, snapshot }) };
       await captureCheckpoint(cwd, afterRef(session.id, pointId));
       filesRef = snapshot;
@@ -202,6 +238,7 @@ export class Branching {
       current.harnessState = "closed";
       current.updatedAt = nowIso();
       this.repos.updateSession(current);
+      this.host.turnsRemoved(session.id, split.after.runIds);
     }
     if (!filesRef && !hiding) {
       return { ok: true, detail: plan.scope === "conversation" ? "This is the latest turn, so there was nothing to hide." : "Nothing changed." };
@@ -226,13 +263,13 @@ export class Branching {
     const hidden = point.hiddenMessages;
     const parts = [
       ...(hiding ? [`Removed ${hidden} message${hidden === 1 ? "" : "s"} from the conversation`] : []),
-      ...(filesRef ? [plan.edit ? "restored the files from the turn before" : "restored the files"] : []),
+      ...(filesRef ? [plan.edit ? "restored the files from before that message" : "restored the files"] : []),
     ];
     const sentence = parts.join(" and ");
     return {
       ok: true,
       detail: `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)}.${hiding ? " The next turn starts a fresh agent session." : ""}${filesDetail.replace(/^Restored the folder\./, "")}`,
-      ...(plan.edit ? { prompt: plan.edit.prompt.content, attachments: plan.edit.prompt.attachments ?? [] } : {}),
+      ...(plan.edit ? { prompt: plan.edit.prompt.content, attachments: await withExcerpts(plan.edit.prompt.attachments ?? []), ...(plan.edit.skillId ? { skillId: plan.edit.skillId } : {}) } : {}),
       removedMessages: hidden,
       filesRestored: Boolean(filesRef),
       redo: publicPoint(point),
@@ -379,6 +416,8 @@ export class Branching {
     fork.harnessId = source.harnessId;
     fork.acpMode = source.acpMode;
     fork.modelOverride = source.modelOverride;
+    fork.turnMode = source.turnMode;
+    fork.profileId = source.profileId;
     if (input.workspace === "same") fork.worktreeBranch = source.worktreeBranch;
     fork.carryOver = carryOverFor(source, split.before.messageIds.length > 0);
     fork.forkedFrom = this.forkRoot(source, run);
@@ -388,7 +427,7 @@ export class Branching {
       if (!restored.ok) throw new Error(`The worktree was created at ${fork.workingDirectory}, but its files could not be set to this turn: ${restored.detail}`);
     }
     this.repos.insertSession(fork);
-    const copies: Array<{ cwd: string; from: string; to: string }> = [];
+    const copies: Array<{ cwd: string; from: string; to: string; optional?: boolean }> = [];
     const originals = new Map(split.before.runIds.map((id) => [id, this.repos.getRun(id)]));
     const byRef = new Map([...originals.values()].flatMap((item) => (item?.checkpointRef ? [[item.checkpointRef, item] as const] : [])));
     this.repos.copyTranscript({
@@ -400,13 +439,13 @@ export class Branching {
         const to = `${checkpointRef(fork.id, 0)}/${copyRunId}`;
         const original = byRef.get(ref);
         const cwd = original ? this.host.cwdForRun(original) : undefined;
-        if (cwd) copies.push({ cwd, from: ref, to });
+        if (original && cwd) copies.push({ cwd, from: ref, to }, { cwd, from: threadSnapshotRef(source.id, "base", original.id), to: threadSnapshotRef(fork.id, "base", copyRunId), optional: true });
         return to;
       },
     });
     // The copy owns its refs, so deleting either thread leaves the other's diffs readable.
     for (const copy of copies) {
-      if (!(await copyCheckpointRef(copy.cwd, copy.from, copy.to).catch(() => false))) this.host.log(`Could not copy checkpoint ${copy.from} into a fork.`);
+      if (!(await copyCheckpointRef(copy.cwd, copy.from, copy.to).catch(() => false)) && !copy.optional) this.host.log(`Could not copy checkpoint ${copy.from} into a fork.`);
     }
     this.host.log(`Forked ${source.id} at a turn into ${fork.id}${input.workspace === "worktree" ? " in its own worktree" : ""}.`);
     this.host.emit("sessions-updated");

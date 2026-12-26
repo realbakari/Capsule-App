@@ -114,6 +114,10 @@ const RULES: Record<string, Rule> = {
     const queued = await deps.call("getFollowUps", [grant.sessionId]) as { items?: unknown };
     return { ...queued, items: withoutFilePaths(queued.items) };
   },
+  messageText: (grant, args, deps) => {
+    if (typeof args[0] !== "string" || deps.sessionOfMessage(args[0]) !== grant.sessionId) refuse();
+    return deps.call("messageText", [args[0]]);
+  },
   messageImage: (grant, args, deps) => {
     if (typeof args[0] !== "string" || deps.sessionOfMessage(args[0]) !== grant.sessionId) refuse();
     return deps.call("messageImage", args.slice(0, 2));

@@ -16,7 +16,7 @@ describe("issue listing", () => {
   });
 
   it("explains a missing or signed-out gh in terms of issues", () => {
-    expect(listFailureReason("exec: \"gh\": executable file not found in $PATH", "issues")).toBe("The `gh` command is not installed, so issues cannot be listed.");
+    expect(listFailureReason("exec: \"gh\": executable file not found in $PATH", "issues")).toBe("The gh command is not installed, so issues cannot be listed.");
     expect(listFailureReason("To get started with GitHub CLI, please run:  gh auth login", "issues")).toContain("gh auth login");
     expect(listFailureReason("no git remotes found", "issues")).toBe("This folder has no GitHub remote, so there are no issues to show.");
     expect(listFailureReason("", "issues")).toBe("Issues could not be listed.");

@@ -113,6 +113,13 @@ describe("reading the page", () => {
     expect(result.detail).toContain("page changed");
     expect(sendInputEvent).not.toHaveBeenCalled();
   });
+  it("says which frames it could not read", async () => {
+    const answer = { snapshotId: "a", url: "http://localhost/", title: "Pay", text: "", elements: [], framesNotRead: ["https://checkout.example.test", 7] };
+    const result = await browserSnapshot(page({ executeJavaScriptInIsolatedWorld: vi.fn(async () => answer) }));
+    expect(result.detail).toMatch(/2 frames were not read: https:\/\/checkout\.example\.test.*browser_screenshot/);
+    expect((result.data as { framesNotRead: string[] }).framesNotRead).toEqual(["https://checkout.example.test", ""]);
+  });
+
   it("executes snapshots in a private page world", async () => {
     const execute = vi.fn(async () => ({ text: "Page", elements: [] }));
     const result = await browserSnapshot(page({ executeJavaScriptInIsolatedWorld: execute }));

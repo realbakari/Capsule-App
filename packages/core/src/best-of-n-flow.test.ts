@@ -118,6 +118,23 @@ describe("best-of-N on the mock runtime", { timeout: 60_000 }, () => {
     await expect(engine.keepCandidate(group.id, "sess_not_here")).rejects.toThrow(/not part of this comparison/);
   });
 
+  it.skipIf(process.platform === "win32")("stops an action in a candidate's folder, and saves what it wrote on its way out", async () => {
+    const { engine, project } = await open();
+    engine.updateProject(project.id, { actions: [{ id: "dev", name: "Dev server", command: "trap 'sleep 0.4; echo late > late.txt; exit 0' TERM; echo ready; while :; do sleep 0.1; done" }] });
+    const { group, sessionIds } = await engine.startBestOfN({ projectId: project.id, prompt: "Try it", candidates: [{ harnessId: "claude" }, { harnessId: "codex" }] });
+    await settled(engine, sessionIds);
+    const [winner, loser] = sessionIds.map((id) => engine.repos.getSession(id)!);
+    writeFileSync(path.join(winner!.workingDirectory!, "kept.txt"), "kept\n");
+    const run = engine.runProjectAction(project.id, "dev", loser!.id);
+    await vi.waitFor(() => expect(run.output).toContain("ready"), { timeout: 5_000 });
+    await engine.keepCandidate(group.id, winner!.id);
+    expect(await engine.setAsideCandidates(group.id)).toEqual({ archived: [loser!.id], failed: [] });
+    expect(run.status).toBe("stopped");
+    expect(existsSync(loser!.workingDirectory!)).toBe(false);
+    await engine.restoreSession(loser!.id);
+    expect(readFileSync(path.join(loser!.workingDirectory!, "late.txt"), "utf8")).toBe("late\n");
+  });
+
   it("sets the others aside with their work saved, and restoring one brings its worktree back", async () => {
     const { engine, project, git } = await open();
     const { group, sessionIds } = await engine.startBestOfN({ projectId: project.id, prompt: "Try it", candidates: [{ harnessId: "claude" }, { harnessId: "codex" }, { harnessId: "grok" }] });

@@ -122,6 +122,25 @@ async function provider(host: HTMLElement, failures: string[]) {
         state.confirm!.onConfirm();
         await until(() => toasts.toasts.some((toast) => toast.detail?.includes("turn is running")), "project failure shown");
       }],
+      ["Deleting a conversation with a worktree", async () => {
+        const api = window.capsule as unknown as Record<string, unknown>;
+        const target = sessions.find((item) => item.id === "s1")!;
+        target.workspaceMode = "worktree";
+        api.inspectSessionRemoval = async () => ({ path: "/w/one", uncommitted: ["app.ts"], uncommittedCount: 1, localFiles: [".env"], localCount: 1, rebuilt: [] });
+        api.deleteSession = async (id: string) => { calls.push(`delete:${id}`); return { kept: { path: "/w/one", reason: "It holds work that is not committed." } }; };
+        await state.refresh();
+        await until(() => state.sessions.find((item) => item.id === "s1")?.workspaceMode === "worktree", "worktree conversation listed");
+        calls.length = 0;
+        state.deleteSession("s1"); await until(() => state.confirm, "confirmation");
+        assert(state.confirm!.detail?.includes(".env") && calls.length === 0, `files that go are not named first: ${state.confirm!.detail}`);
+        state.confirm!.onConfirm();
+        await until(() => toasts.toasts.some((toast) => toast.detail?.includes("/w/one. It holds work")), "the folder that stayed is named");
+        api.inspectSessionRemoval = async () => { throw new Error("The folder is locked"); };
+        state.deleteSession("s1"); await until(() => state.confirm, "confirmation");
+        assert(state.confirm!.detail?.includes("could not be checked. The folder is locked"), `an unread folder is not said: ${state.confirm!.detail}`);
+        state.setConfirm(undefined);
+        target.workspaceMode = undefined;
+      }],
       ["Panel keys from the board", async () => {
         state.setInspectorOpen(true); state.setTerminalOpen(false); state.setView("board");
         await until(() => state.view === "board", "board");
@@ -136,7 +155,7 @@ async function provider(host: HTMLElement, failures: string[]) {
       ["Discarding a file", async () => {
         calls.length = 0;
         state.gitDiscard("new.txt"); await until(() => state.confirm, "confirmation");
-        assert(/permanently/.test(state.confirm!.detail ?? ""), "an untracked file is not said to be deleted");
+        assert(/Trash/.test(state.confirm!.detail ?? ""), "a file Git has no copy of is not said to go to the Trash");
         state.confirm!.onConfirm();
         await until(() => calls.includes("discard:new.txt") && !state.confirm, "discarded");
       }],

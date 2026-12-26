@@ -12,11 +12,15 @@ export interface DesktopNoticeHost {
 /** Long enough to catch threads settling together, short enough that a question still feels immediate. */
 export const BURST_MS = 900;
 
+const ASKS: ReadonlySet<Notice["kind"]> = new Set(["needs-approval", "question"]);
+
 interface Delivered {
   shown: ShownNotice;
   at: string;
   /** Threads it names that you have not opened since. It closes when none are left. */
   unread: Set<string>;
+  /** Threads for which it asked for a decision or an answer. */
+  asking: Set<string>;
 }
 
 /**
@@ -51,6 +55,16 @@ export class DesktopNotices {
     }
   }
 
+  /** What a thread asked was answered, perhaps on another device, so the notice that asked for it has nothing left to ask. */
+  answered(sessionId: string): void {
+    this.pending = this.pending.filter(({ notice }) => !ASKS.has(notice.kind) || notice.sessionId !== sessionId);
+    for (const entry of this.delivered) {
+      if (!entry.asking.has(sessionId)) continue;
+      entry.unread.delete(sessionId);
+      if (entry.unread.size === 0) this.close(entry);
+    }
+  }
+
   private flush(): void {
     const batch = this.pending;
     this.pending = [];
@@ -64,7 +78,8 @@ export class DesktopNotices {
       if (entry.unread.size === 0) this.close(entry);
     }
     const shown = this.host.show({ ...text, silent: !batch.some((item) => item.sound) });
-    if (shown && threads.size > 0) this.delivered.add({ shown, at: this.now(), unread: threads });
+    if (shown && threads.size > 0) this.delivered.add({ shown, at: this.now(), unread: threads,
+      asking: new Set(notices.flatMap((notice) => ASKS.has(notice.kind) && notice.sessionId ? [notice.sessionId] : [])) });
   }
 
   private close(entry: Delivered): void {

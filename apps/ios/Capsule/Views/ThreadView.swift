@@ -92,7 +92,7 @@ enum TranscriptItem: Identifiable, Equatable {
         func placeWork(_ runID: String) {
             guard placed.insert(runID).inserted, let run = runs[runID] else { return }
             items.append(.work(runID: runID, interim: interim[runID] ?? [], answerAt: answers[runID]?.createdAt))
-            if run.status == .failed || run.status == .blocked, run.error != nil { items.append(.runProblem(runID: runID)) }
+            if !streaming.contains(runID), TurnEnding.of(run, answered: answers[runID] != nil) != nil { items.append(.runProblem(runID: runID)) }
         }
         for message in messages {
             let runID = message.runId.flatMap { runs[$0] != nil ? $0 : nil }
@@ -154,6 +154,7 @@ struct TranscriptView: View {
     @State private var dragging = false
     @State private var renaming = false
     @State private var renameText = ""
+    @State private var pickingSnooze = false
 
     private var inspectorShown: Binding<Bool> {
         Binding(get: { diffRun != nil || showProject }, set: { if !$0 { closeInspector() } })
@@ -383,6 +384,9 @@ struct TranscriptView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarTitleMenu { titleMenu }
+        .sheet(isPresented: $pickingSnooze) {
+            if let thread { SnoozeSheet(title: thread.title) { snooze(thread, until: $0) } }
+        }
         .alert("Rename conversation", isPresented: $renaming) {
             TextField("Title", text: $renameText)
             Button("Cancel", role: .cancel) {}
@@ -404,7 +408,10 @@ struct TranscriptView: View {
                         if let thread {
                             Section {
                                 if let name = AgentName.display(thread.harnessId ?? thread.agentId) {
-                                    Label(name, systemImage: "terminal")
+                                    Label {
+                                        Text(name)
+                                        if let model = workspace.modelName(of: thread) { Text(verbatim: model) }
+                                    } icon: { Image(systemName: "terminal") }
                                 }
                                 Button("Copy conversation title", systemImage: "doc.on.doc") { UIPasteboard.general.string = thread.title }
                                 Button("Copy link", systemImage: "link") {
@@ -473,6 +480,10 @@ struct TranscriptView: View {
                 workspace.markUnread(thread.id)
                 leave()
             }
+            TriageMenu(thread: thread) {
+                let shelf = workspace.shelf(of: thread)
+                if shelf == .active { settle(thread) } else { act { try await workspace.triage(thread, shelf == .snoozed ? .wake : .unsettle) } }
+            } snooze: { snooze(thread, until: $0) } pickTime: { pickingSnooze = true }
             if workspace.canControl, workspace.mayArchive(thread) {
                 Button(thread.isArchived ? "Restore" : "Archive", systemImage: thread.isArchived ? "tray.and.arrow.up" : "archivebox") {
                     let archiving = !thread.isArchived
@@ -484,6 +495,22 @@ struct TranscriptView: View {
                     }
                 }
             }
+        }
+    }
+
+    private func settle(_ thread: ChatThread) {
+        act {
+            try await workspace.triage(thread, .settle)
+            workspace.undo = UndoToast.Action(label: "Settled") { try await workspace.triage(thread, .unsettle) }
+            leave()
+        }
+    }
+
+    private func snooze(_ thread: ChatThread, until date: Date) {
+        act {
+            try await workspace.triage(thread, .snooze(until: date))
+            workspace.undo = UndoToast.Action(label: "Snoozed until \(SnoozePreset.when(date))") { try await workspace.triage(thread, .wake) }
+            leave()
         }
     }
 
@@ -534,7 +561,7 @@ struct TranscriptView: View {
         case .day(let key):
             DaySeparator(key: key)
         case .message(let message):
-            MessageView(message: message, actions: message.role == .assistant)
+            MessageView(message: message, model: model, actions: message.role == .assistant)
         case .work(let runID, let interim, let answerAt):
             if let run = model.runs[runID], let log = model.logs[runID] {
                 VStack(alignment: .leading, spacing: 8) {
@@ -553,8 +580,9 @@ struct TranscriptView: View {
                 LiveReplyView(reply: reply, follow: follow)
             }
         case .runProblem(let runID):
-            if let run = model.runs[runID], let error = run.error {
-                RunProblem(run: run, error: error, model: model)
+            if let run = model.runs[runID],
+               let ending = TurnEnding.of(run, answered: model.messages.contains { $0.runId == runID && $0.role == .assistant }) {
+                RunProblem(run: run, ending: ending, model: model)
             }
         }
     }
@@ -718,11 +746,46 @@ private struct SidePanel<Panel: View>: ViewModifier {
     }
 }
 
-/// Why a turn failed, with Retry on the thread's latest turn.
+/// How a turn ended, when that needs saying: "Worked for 12s" alone looks like an answer that never came.
+nonisolated enum TurnEnding: Equatable {
+    /// In the agent's or the computer's words.
+    case failed(String)
+    case stoppedEarly, noReply, interrupted
+
+    static func of(_ run: Run, answered: Bool) -> TurnEnding? {
+        switch run.status {
+        case .failed, .blocked:
+            if let error = run.error, !error.isEmpty { return .failed(error) }
+            return .stoppedEarly
+        case .cancelled:
+            // Stopping it yourself needs no explaining; Capsule quitting under it does.
+            return run.error?.hasPrefix("Interrupted") == true ? .interrupted : nil
+        case .completed:
+            let replied = answered || run.hasResult == true || run.result?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+            return replied ? nil : .noReply
+        default:
+            return nil
+        }
+    }
+
+    var text: String {
+        switch self {
+        case .failed(let error): error
+        case .stoppedEarly: String(localized: "The agent stopped before finishing.")
+        case .noReply: String(localized: "The agent finished without replying.")
+        case .interrupted: String(localized: "Interrupted when Capsule quit on your computer.")
+        }
+    }
+
+    /// Something went wrong, rather than just not answering.
+    var isFailure: Bool { switch self { case .failed, .stoppedEarly: true; case .noReply, .interrupted: false } }
+}
+
+/// Why a turn failed or has no answer, with a way to send its message again on the thread's latest turn.
 struct RunProblem: View {
     @Environment(Workspace.self) private var workspace
     let run: Run
-    let error: String
+    let ending: TurnEnding
     let model: ThreadModel
     @State private var retrying = false
     @State private var retryError: String?
@@ -730,7 +793,7 @@ struct RunProblem: View {
     @State private var now = Date.now
 
     /// A time in the agent's words counts from when it said them.
-    private var limit: UsageLimit.Result { UsageLimit.detect(error, now: Timestamp.date(run.completedAt ?? run.updatedAt) ?? .now) }
+    private var limit: UsageLimit.Result { UsageLimit.detect(ending.text, now: Timestamp.date(run.completedAt ?? run.updatedAt) ?? .now) }
 
     /// Only the newest turn: retrying an old failure would answer a conversation that moved on.
     private var canRetry: Bool {
@@ -749,11 +812,13 @@ struct RunProblem: View {
         let limit = limit, title = Self.limitTitle(limit, now: now)
         // Trying before the limit lifts only fails again, so it's there but not urged.
         let waiting = limit.resetsAt.map { $0 > now } ?? false
+        let failed = ending.isFailure
         HStack(alignment: .top, spacing: 10) {
-            IconTile(symbol: title == nil ? "exclamationmark.triangle.fill" : "hourglass", tint: title == nil ? .failure : .attention, background: .clear)
+            IconTile(symbol: title != nil ? "hourglass" : failed ? "exclamationmark.triangle.fill" : "text.bubble",
+                     tint: title != nil ? .attention : failed ? .failure : .textMuted, background: .clear)
             VStack(alignment: .leading, spacing: 8) {
                 if let title { Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Color.textPrimary) }
-                Text(error)
+                Text(ending.text)
                     .font(.footnote)
                     .foregroundStyle(title == nil ? Color.textPrimary : Color.textMuted)
                     .textSelection(.enabled)
@@ -766,7 +831,7 @@ struct RunProblem: View {
                     } label: {
                         HStack(spacing: 6) {
                             if retrying { ProgressView().controlSize(.mini) } else { Image(systemName: "arrow.clockwise") }
-                            Text("Retry")
+                            Text(failed ? "Retry" : "Send again")
                         }
                         .font(.footnote.weight(.semibold))
                         .padding(.horizontal, waiting ? 0 : 12)
@@ -786,7 +851,7 @@ struct RunProblem: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(title == nil ? Color.failureBackground : Color.subtle, in: .rect(cornerRadius: 14, style: .continuous))
+        .background(title == nil && failed ? Color.failureBackground : Color.subtle, in: .rect(cornerRadius: 14, style: .continuous))
         .task(id: limit.resetsAt) {
             guard let resets = limit.resetsAt, resets > .now else { return }
             try? await Task.sleep(for: .seconds(resets.timeIntervalSinceNow))

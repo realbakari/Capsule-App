@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { boundRunEvents, delegatedTasks, runActivityLabel, harnessCapabilities, sanitizeUntrusted, type RunEvent, type DelegatedTask } from "@capsule/shared";
 import { useWorkspace } from "../../lib/workspace";
 import { formatUserError } from "../../lib/errors";
+import { delegationTime } from "../../lib/live-status";
 import { CpuIcon } from "./icons";
 import { AgentGlyph } from "./AgentGlyph";
 
@@ -9,7 +10,7 @@ function taskStatusLabel(task: DelegatedTask, turnActive: boolean): string {
   const labels = {
     running: "Running",
     pending: "Waiting",
-    completed: task.background ? "Started in the background" : "Done",
+    completed: task.background && !task.finished ? "Started in the background" : "Done",
     failed: "Failed",
     unknown: "",
   };
@@ -20,11 +21,21 @@ function taskStatusLabel(task: DelegatedTask, turnActive: boolean): string {
 
 function DelegatedTaskCard({ task, turnActive }: { task: DelegatedTask; turnActive: boolean }) {
   const usage = task.totalTokens === undefined ? undefined : `${task.totalTokens.toLocaleString()} tokens`;
+  const going = turnActive && !task.endedAt && Boolean(task.startedAt);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!going) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [going]);
+  const time = delegationTime(task, turnActive, now);
+  const status = [taskStatusLabel(task, turnActive), time].filter(Boolean).join(" · ");
   return (
     <section className="thread-agent-card" aria-label="Delegated task">
       <div className="thread-agent-heading"><strong title={task.title}>{task.title}</strong></div>
-      {taskStatusLabel(task, turnActive) && <div className="thread-agent-status">{taskStatusLabel(task, turnActive)}</div>}
-      {task.activity && <p className="truncate" title={task.activity}>{task.activity}</p>}
+      {status && <div className="thread-agent-status">{status}</div>}
+      {task.error ? <p title={task.error}>{task.error}</p> : task.activity && <p className="truncate" title={task.activity}>{task.activity}</p>}
       <div className="meta">{[task.role, task.model, usage].filter(Boolean).join(" · ")}</div>
     </section>
   );

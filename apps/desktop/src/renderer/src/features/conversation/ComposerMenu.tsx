@@ -68,6 +68,21 @@ export function ComposerMenu({
   );
 }
 
+/** Longer than a file name anyone types; past it, what follows an `@` is a sentence. */
+const SPACED_NAME = 80;
+
+/** An `@` whose words go on past a space, which may still be a file's name. The files decide. */
+export function spacedMention(value: string, caret: number): { kind: "file"; query: string; start: number } | undefined {
+  const at = /(^|[\s\p{Ps}"'`])@([^\s@][^@\n]*)$/u.exec(value.slice(0, caret));
+  if (!at || !/\s/.test(at[2]!) || at[2]!.length > SPACED_NAME) return undefined;
+  return { kind: "file", query: at[2]!, start: at.index + at[1]!.length };
+}
+
+/** Whether a file carries the words as typed. The search itself is looser, and a sentence must not match by accident. */
+export function matchesSpaced(path: string, query: string): boolean {
+  return path.toLowerCase().includes(query.toLowerCase());
+}
+
 export function detectTrigger(
   value: string,
   caret: number,

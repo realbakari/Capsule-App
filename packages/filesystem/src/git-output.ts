@@ -1,7 +1,7 @@
 import type { GitChange } from "@capsule/shared";
 
-/** Machine-read patches must not inherit terminal colors or custom prefixes. */
-export const CANONICAL_PATCH_FLAGS = ["--no-color", "--src-prefix=a/", "--dst-prefix=b/"];
+/** Machine-read patches must not inherit terminal colors, custom prefixes or a prose form for submodules. */
+export const CANONICAL_PATCH_FLAGS = ["--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--submodule=short"];
 
 /** Porcelain v1 -z: renamed destination first, then original name. */
 export function parsePorcelain(text: string): GitChange[] {

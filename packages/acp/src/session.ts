@@ -62,6 +62,8 @@ export interface DirectAcpEvents {
     deny: () => void;
     /** End an unanswered request without recording a user decision. */
     cancel: () => void;
+    /** Present when the request may outlive its turn, as a background subagent's can. Asks again, as a turn of the agent's own. */
+    carry?: () => void;
     /** Present when `details.questions` is: answer them instead of allowing. */
     /** `files` are the exact paths named in the answers, which the person means the agent to read. */
     answer?: (answers: import("@capsule/shared").AgentQuestionAnswers, files?: readonly string[]) => void;
@@ -74,6 +76,11 @@ export interface DirectAcpEvents {
   wake: (payload: { finished: Promise<{ stopReason?: string }>; detail?: string }) => void;
   /** The agent summarised its own context to keep going. ACP has no such update, so only native transports emit it. */
   compaction: (payload: { trigger: "auto" | "manual"; tokensBefore?: number }) => void;
+  /**
+   * Something about the turn worth one line: what was declined for the person,
+   * or, with `waiting`, why nothing is happening right now. Output ends that one.
+   */
+  notice: (payload: { text: string; waiting?: boolean }) => void;
   /** Messages sent into a turn that was stopped before the agent read them. They were withdrawn, never run. */
   unread: (payload: { texts: readonly string[] }) => void;
   /** How the agent's goal stands now. Only agents that keep one emit it. */
@@ -85,6 +92,10 @@ export interface DirectAcpEvents {
 const DEFAULT_TIMEOUT_MS = 30_000;
 /** Loading a saved session replays its whole history first; a long one takes minutes, not seconds. */
 const RESUME_TIMEOUT_MS = 180_000;
+/** ACP has no end for a turn the agent starts itself, so it is over once nothing more has come for this long. */
+const QUIET_MS = 5_000;
+/** The same while a tool it started has not said it finished. */
+const QUIET_IN_TOOL_MS = 60_000;
 /** `authenticate` may open a browser and wait for the person to finish there. */
 const AUTHENTICATE_TIMEOUT_MS = 5 * 60_000;
 /** The largest prompt sent. What is read back has its own, larger limit: frames.ts. */
@@ -102,6 +113,8 @@ export interface DirectAcpOptions {
   env?: NodeJS.ProcessEnv;
   /** How long to wait for a reply to a request. A prompt is exempt. */
   timeoutMs?: number;
+  /** How long a turn the agent started itself stays open with nothing said. */
+  quietMs?: number;
   /*
    * MCP servers to offer the agent when the session opens. Every ACP agent
    * takes stdio servers; HTTP ones go only to an agent that reports
@@ -174,6 +187,10 @@ export class DirectAcpSession {
   private closed = false;
   private closing?: Promise<void>;
   private turn: Promise<unknown> | undefined;
+  /** A turn the agent started itself: what it says with no prompt open. */
+  private wake?: { finish(stopReason?: string, error?: Error): void; tools: Set<string>; timer?: NodeJS.Timeout };
+  /** It has been asked something, and was not stopped since. Only then is what it says unasked a report. */
+  private mayWake = false;
   private cancelling = false;
   private restoring = false;
   private setting = false;
@@ -184,7 +201,7 @@ export class DirectAcpSession {
   private readonly permissions = new Map<number | string, () => void>();
   private readonly toolTitles = new Map<string, string>();
 
-  get busy(): boolean { return Boolean(this.turn); }
+  get busy(): boolean { return Boolean(this.turn || this.wake); }
   get reportedCapabilities(): AgentCapabilityReport | undefined { return this.capabilityReport; }
   get reportedContext(): ReportedContextUsage | undefined { return this.contextReport; }
   get reportedCommands() { return this.commandReport; }
@@ -280,6 +297,7 @@ export class DirectAcpSession {
         entry.reject(new Error(this.exitReason(code)));
       }
       this.pending.clear();
+      this.wake?.finish(undefined, new Error(this.exitReason(code)));
       this.emitter.emit("exit", { code, stderr: this.stderr.trim() });
     });
 
@@ -368,6 +386,7 @@ export class DirectAcpSession {
       if (block.type === "resource" && this.capabilityReport?.embeddedContext !== true) throw new Error("This agent did not advertise embedded resources. Remove the attachment or choose a compatible agent.");
     }
     if (Buffer.byteLength(JSON.stringify(blocks)) > MAX_PROMPT_BYTES - 8192) throw new Error("The direct prompt exceeds the 4 MB wire budget. Use smaller attachments or less text.");
+    this.wake?.finish("end_turn");
     this.cancelling = false;
     this.toolTitles.clear();
     const turn = this.request(
@@ -389,6 +408,7 @@ export class DirectAcpSession {
       this.cancelPermissions();
       if (this.turn === turn) {
         this.turn = undefined;
+        this.mayWake = !this.cancelling;
         this.cancelling = false;
       }
     }
@@ -443,6 +463,8 @@ export class DirectAcpSession {
     this.cancelling = true;
     this.cancelPermissions();
     this.notify("session/cancel", { sessionId: this.acpSessionId });
+    this.mayWake = false;
+    this.wake?.finish("cancelled");
     const turn = this.turn;
     if (!turn) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -561,7 +583,7 @@ export class DirectAcpSession {
       if (!entry) return;
       this.pending.delete(message.id as number);
       if (entry.timer) clearTimeout(entry.timer);
-      if (message.error) entry.reject(new AcpRpcError(message.error.message, typeof message.error.code === "number" ? message.error.code : 0));
+      if (message.error) entry.reject(new AcpRpcError(message.error.message, typeof message.error.code === "number" ? message.error.code : 0, message.error.data));
       else entry.resolve(message.result);
       return;
     }
@@ -589,6 +611,12 @@ export class DirectAcpSession {
         if (update.configOptions) this.readConfiguration(update.configOptions);
         return;
       }
+      if (!this.turn && (update.startsTool || (update.text?.trim() && !update.thought))) this.openWake();
+      if (this.wake && update.tool?.toolCallId) {
+        if (update.startsTool) this.wake.tools.add(update.tool.toolCallId);
+        if (/^(?:completed|failed)$/u.test(update.tool.status ?? "")) this.wake.tools.delete(update.tool.toolCallId);
+      }
+      this.keepWake();
       // Prefer the agent's message identity. Older agents omit it, so new
       // tools remain a fallback boundary. Background status updates never
       // split a streamed word or code block.
@@ -600,7 +628,8 @@ export class DirectAcpSession {
           this.emitter.emit("usage", { context: update.contextUsage });
         }
       }
-      if (update.text !== undefined) {
+      // Said with no turn to belong to, it would start the next reply.
+      if (update.text !== undefined && this.busy) {
         if (!update.thought) {
           if (update.messageId !== undefined && update.messageId !== this.messageId) this.endMessage();
           if (update.messageId !== undefined) this.messageId = update.messageId;
@@ -625,6 +654,7 @@ export class DirectAcpSession {
 
     if (message.method === "session/request_permission" && message.id !== undefined) {
       const request = readPermissionRequest(message.params);
+      if (request && !this.closed && (!request.sessionId || request.sessionId === this.acpSessionId)) this.openWake();
       if (!request || this.closed || this.cancelling || this.restoring || (request.sessionId && request.sessionId !== this.acpSessionId)) {
         // An agent waits on this reply. Something we cannot read has to be
         // answered anyway, or the turn stops here for good.
@@ -640,9 +670,11 @@ export class DirectAcpSession {
         this.permissions.delete(message.id!);
         const optionId = decision === "cancel" ? undefined : chooseOption(request.options, decision);
         this.respond(message.id!, { outcome: optionId ? { outcome: "selected", optionId } : { outcome: "cancelled" } });
+        this.keepWake();
       };
       this.endMessage();
       this.permissions.set(message.id, () => answer("cancel"));
+      this.keepWake();
       const handled = this.emitter.emit("permission", {
         title: request.title,
         details: request.details,
@@ -663,6 +695,34 @@ export class DirectAcpSession {
     if (message.method && message.id !== undefined) {
       this.respondError(message.id, `Capsule does not provide ${message.method}.`);
     }
+  }
+
+  /** What an agent says or asks with no prompt open, such as a background agent's report, is a turn of its own. */
+  private openWake(): void {
+    if (this.turn || this.wake || !this.mayWake || this.setting) return;
+    let settle!: (stopReason?: string, error?: Error) => void;
+    const finished = new Promise<{ stopReason?: string }>((resolve, reject) => { settle = (stopReason, error) => error ? reject(error) : resolve({ stopReason }); });
+    const wake: NonNullable<DirectAcpSession["wake"]> = { tools: new Set(), finish: (stopReason, error) => {
+      if (this.wake !== wake) return;
+      clearTimeout(wake.timer);
+      this.endMessage();
+      this.wake = undefined;
+      this.cancelPermissions();
+      settle(stopReason, error);
+    } };
+    this.wake = wake;
+    if (!this.emitter.emit("wake", { finished })) finished.catch(() => undefined);
+  }
+
+  /** Something came, or was answered. A request on screen holds the turn open for as long as the person takes. */
+  private keepWake(): void {
+    const { wake } = this;
+    if (!wake) return;
+    clearTimeout(wake.timer);
+    if (this.permissions.size) return;
+    const quiet = this.options.quietMs ?? QUIET_MS;
+    wake.timer = setTimeout(() => wake.finish("end_turn"), wake.tools.size ? Math.max(quiet, QUIET_IN_TOOL_MS) : quiet);
+    wake.timer.unref();
   }
 
   private endMessage(): void {

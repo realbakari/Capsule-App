@@ -5,8 +5,10 @@ import { ProjectPullRequests } from "./ProjectPullRequests";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from "react";
 import { hasPromptDraft } from "../../lib/prompt-stash";
 import { DEFAULT_SIDEBAR_WIDTH, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, clampSidebarWidth, usePanelResize } from "../../lib/panel-resize";
-import { groupThreadsByTag, hasTags, parseThreadQuery, pullRequestBadge, threadShelf, type Session } from "@capsule/shared";
+import { groupThreadsByTag, matchesTerms, parseThreadQuery, pullRequestBadge, searchTerms, threadShelf, type Session } from "@capsule/shared";
 import { useSessionActions } from "../triage/session-actions";
+import { useBulkActions } from "../triage/bulk-actions";
+import { extendThreads, keepThreads, NO_THREADS, toggleThread, type ThreadSelection } from "../../lib/thread-selection";
 import { formatWakeTime, useThreadTriage } from "../../lib/thread-triage";
 import {
   buildProjectActionMenuItems,
@@ -40,13 +42,18 @@ import {
   type SidebarThreadKind,
   threadActivityAt,
   readFoldedProjects,
+  matchesThreadTags,
+  orderNeighbour,
+  pinnedFirst,
+  threadMatcher,
   readShowMore,
   SIDEBAR_FOLDED_KEY,
+  SIDEBAR_PROJECT_FILTER_KEY,
   SIDEBAR_SHOW_MORE_KEY,
 } from "../../lib/sidebar";
 import { publishSidebarOrder, readSidebarOrder } from "../../lib/session-cycle";
 import { useMessageSearch } from "../../lib/message-search";
-import { shortcutLabel, withShortcut } from "../../lib/keybindings";
+import { isMac, shortcutLabel, withShortcut } from "../../lib/keybindings";
 import { useJumpHintsHeld } from "./useJumpHints";
 import { JUMP_COMMAND_PREFIX } from "@capsule/shared";
 import { SETTINGS_TABS } from "../settings/SettingsView";
@@ -165,6 +172,13 @@ function moveInList(event: ReactKeyboardEvent, list: HTMLElement) {
   else rows[next]?.focus();
 }
 
+/** The rest of a cut list, with a dot when something in it is unread. */
+function ShowMore({ label, unread, title, onClick }: { label: string; unread: number; title?: string; onClick: () => void }) {
+  return <button type="button" className="show-more" title={title} aria-label={unread ? `${label}, ${unread} unread` : undefined} onClick={onClick}>
+    {label}{unread > 0 && <span className="thread-unread-dot" aria-hidden />}
+  </button>;
+}
+
 const SIDEBAR_SHELVES_KEY = "capsule.sidebarOpenShelves";
 function readOpenShelves(): Set<string> {
   try {
@@ -227,6 +241,10 @@ export function Sidebar() {
   const sessionActions = useSessionActions();
   const folderDrop = useFolderDrop();
   const triage = useThreadTriage();
+  /* Conversations picked with ⌘ or Shift to act on together. Picking changes this computer's list, so a paired device has none. */
+  const [picked, setPicked] = useState<ThreadSelection>(NO_THREADS);
+  const canPick = api.isDesktop !== false;
+  const bulkActions = useBulkActions();
   const [openShelves, setOpenShelves] = useState<Set<string>>(readOpenShelves);
   const toggleShelf = (key: string) => setOpenShelves((current) => {
     const next = new Set(current);
@@ -255,6 +273,13 @@ export function Sidebar() {
   }, [sidebarCollapsed]);
   const focusProps = {
     ref: sidebarRef,
+    /* Escape lets go of the picked conversations before it does anything else. */
+    onKeyDownCapture: (event: ReactKeyboardEvent<HTMLElement>) => {
+      if (event.key !== "Escape" || !picked.ids.length || menu || editing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setPicked(NO_THREADS);
+    },
     inert: Boolean(sidebarCollapsed),
     onFocusCapture: () => { focusedInside.current = true; },
     onBlurCapture: (event: FocusEvent<HTMLElement>) => {
@@ -267,7 +292,12 @@ export function Sidebar() {
   const [editing, setEditing] = useState<EditState>();
   const [query, setQuery] = useState("");
   const [filterOpen, setFilterOpen] = useState(false);
-  const [projectFilter, setProjectFilter] = useState<Set<string>>(() => new Set());
+  const [projectFilter, setProjectFilterState] = useState<Set<string>>(() => readFoldedProjects(() => localStorage.getItem(SIDEBAR_PROJECT_FILTER_KEY)));
+  const setProjectFilter = (next: Set<string>) => {
+    setProjectFilterState(next);
+    try { localStorage.setItem(SIDEBAR_PROJECT_FILTER_KEY, JSON.stringify([...next])); }
+    catch { /* The filter still works for this window when storage is denied. */ }
+  };
   const scopedProjects = useMemo(() => {
     if (!projectFilter.size) return projects;
     const included = projects.filter((project) => projectFilter.has(project.id));
@@ -280,9 +310,13 @@ export function Sidebar() {
   useEffect(() => {
     if (sidebarCollapsed || view === "settings" || projects.length < 2) setFilterOpen(false);
   }, [sidebarCollapsed, view, projects.length]);
+  /* Once projects are known: one that is gone leaves the filter, and a filter that hides nothing is none. */
   useEffect(() => {
-    if (!filterOpen && !scoped && projectFilter.size) setProjectFilter(new Set());
-  }, [filterOpen, scoped, projectFilter]);
+    if (!ready || filterOpen || !projectFilter.size) return;
+    const known = [...projectFilter].filter((id) => projects.some((project) => project.id === id));
+    if (!scoped) setProjectFilter(new Set());
+    else if (known.length < projectFilter.size) setProjectFilter(new Set(known));
+  }, [ready, filterOpen, scoped, projectFilter, projects]);
   const [settingsQuery, setSettingsQuery] = useState("");
   const [draggedPinnedId, setDraggedPinnedId] = useState<string>();
   const [draggedProjectId, setDraggedProjectId] = useState<string>();
@@ -343,8 +377,9 @@ export function Sidebar() {
   const needle = threadQuery.text;
   const tagFilter = threadQuery.tags;
   const searching = Boolean(needle) || tagFilter.length > 0;
+  const matches = useMemo(() => threadMatcher(needle), [needle]);
   const visibleSessions = useMemo(() => scoped || tagFilter.length ? sessions.filter((session) =>
-    (!scoped || projectFilter.has(session.projectId)) && (!tagFilter.length || hasTags(session, tagFilter)),
+    (!scoped || projectFilter.has(session.projectId)) && matchesThreadTags(session, tagFilter),
   ) : sessions, [sessions, scoped, projectFilter, tagFilter]);
   /*
    * A search opens every fold and list so no match is out of sight. Folding
@@ -361,39 +396,41 @@ export function Sidebar() {
   const threadsByProject = useMemo(() => indexSidebarThreads(visibleSessions), [visibleSessions]);
   const projectNames = useMemo(() => new Map(projects.map((project) => [project.id, project.name])), [projects]);
   const projectIcons = useMemo(() => new Map(projects.map((project) => [project.id, project.iconDataUrl])), [projects]);
-  const canReorderProjects = grouping === "project" && !scoped && !searching && api.isDesktop !== false && projects.length > 1;
+  const canMoveProjects = !scoped && !searching && api.isDesktop !== false && projects.length > 1;
+  const canReorderProjects = canMoveProjects && grouping === "project";
   const kindOf = (session: Session): SidebarThreadKind => {
     const run = latestRuns.get(session.id);
     return resolveSidebarThreadKind({
       liveHarness: isWorkingHarnessState(session.harnessState),
       runStatus: run?.status,
-      runAnswered: run?.hasResult ?? Boolean(run?.result?.trim()),
       runError: run?.error,
     });
   };
+  /** Finished and not read, on a row that has not been put away and is not the one on screen. */
+  const isNews = (session: Session) => !(session.id === sessionId && view === "chat") && threadShelf(session) === "active" && triage.isUnread(session);
+  const unreadBeyond = (all: readonly Session[], shown: readonly Session[]) => all.filter((thread) => !shown.includes(thread) && isNews(thread)).length;
   /*
-   * Recent is one list across projects: pinned first, then by latest turn.
+   * Recent is one list across projects: pins first, in their own order, then by latest turn.
    * What is snoozed or settled waits in a shelf below it. Work in flight or
    * waiting on a decision stays in the list whatever its shelf says.
    */
   const recentThreads = useMemo(() => grouping === "recent" ? [...threadsByProject.values()].flat()
-    .filter((thread) => projectNames.has(thread.projectId) && (!needle || thread.title.toLowerCase().includes(needle) || projectNames.get(thread.projectId)!.toLowerCase().includes(needle)))
-    .sort((left, right) => activityOf(right).localeCompare(activityOf(left))) : [], [grouping, threadsByProject, projectNames, needle, latestRuns]);
+    .filter((thread) => projectNames.has(thread.projectId) && matches(thread, projectNames.get(thread.projectId)))
+    .sort((left, right) => activityOf(right).localeCompare(activityOf(left))) : [], [grouping, threadsByProject, projectNames, matches, latestRuns]);
   const shelfOf = (thread: Session) => ["working", "approval"].includes(kindOf(thread)) ? "active" : threadShelf(thread);
-  const recentActive = recentThreads.filter((thread) => shelfOf(thread) === "active")
-    .sort((left, right) => Number(Boolean(right.pinned)) - Number(Boolean(left.pinned)));
+  const recentActive = pinnedFirst(recentThreads.filter((thread) => shelfOf(thread) === "active"));
   /* What waits on you comes first and in full. A comparison stays one row, wherever its candidates stand. */
   const waitsOnYou = (thread: Session) => kindOf(thread) === "approval" && !(thread.groupId && bestOfN.groups.has(thread.groupId));
   const recentWaiting = recentActive.filter(waitsOnYou);
   const recentQuiet = recentActive.filter((thread) => !waitsOnYou(thread));
 
-  const THREAD_KIND_SPOKEN: Record<SidebarThreadKind, string> = { working: "working", approval: "needs your approval", failed: "failed", ready: "" };
+  const THREAD_KIND_SPOKEN: Record<SidebarThreadKind | "unread", string> = { unread: "unread", working: "working", approval: "needs your approval", failed: "failed", ready: "" };
 
   const statusGroups = useMemo(() => grouping === "status" ? groupSidebarThreads(visibleSessions, projects, latestRuns, needle) : [], [grouping, visibleSessions, projects, latestRuns, needle]);
   /* By tag is across projects, like Recent; a thread with two tags sits under both. */
   const tagGroups = useMemo(() => grouping === "tag" ? groupThreadsByTag([...threadsByProject.values()].flat()
-    .filter((thread) => projectNames.has(thread.projectId) && (!needle || thread.title.toLowerCase().includes(needle) || projectNames.get(thread.projectId)!.toLowerCase().includes(needle)))
-    .sort((left, right) => activityOf(right).localeCompare(activityOf(left)))) : [], [grouping, threadsByProject, projectNames, needle, latestRuns]);
+    .filter((thread) => projectNames.has(thread.projectId) && matches(thread, projectNames.get(thread.projectId)))
+    .sort((left, right) => activityOf(right).localeCompare(activityOf(left)))) : [], [grouping, threadsByProject, projectNames, matches, latestRuns]);
   const [expandedTags, setExpandedTags] = useState<Set<string>>(new Set());
 
   function changeGrouping(value: string) {
@@ -408,22 +445,23 @@ export function Sidebar() {
     if (!searching) return scopedProjects;
     return scopedProjects.filter(
       (project) =>
-        (!tagFilter.length && project.name.toLowerCase().includes(needle)) ||
-        threadsByProject.get(project.id)?.some(
-          (session) =>
-            session.projectId === project.id && session.title.toLowerCase().includes(needle),
-        ),
+        (!tagFilter.length && matchesTerms(project.name, searchTerms(needle))) ||
+        threadsByProject.get(project.id)?.some((session) => matches(session, project.name)),
     );
-  }, [threadsByProject, needle, searching, tagFilter.length, scopedProjects]);
+  }, [threadsByProject, needle, matches, searching, tagFilter.length, scopedProjects]);
 
   function sessionsFor(projectIdValue: string) {
-    const list = threadsByProject.get(projectIdValue) ?? [];
-    if (!needle || (!tagFilter.length && projectNames.get(projectIdValue)?.toLowerCase().includes(needle))) return list;
-    return list.filter((session) => session.title.toLowerCase().includes(needle));
+    return (threadsByProject.get(projectIdValue) ?? []).filter((session) => matches(session, projectNames.get(projectIdValue)));
   }
 
   function runAction(kind: MenuState["kind"], id: string, action: string, scope: string) {
     setMenu(undefined);
+    if (kind === "session" && isPicked(id)) {
+      const targets = pickedThreads;
+      if (action !== "tags") setPicked(NO_THREADS);
+      bulkActions.run(targets, action, isBusy);
+      return;
+    }
     if (kind === "project") {
       const project = projects.find((item) => item.id === id);
       if (action === "settings") {
@@ -465,6 +503,11 @@ export function Sidebar() {
         void api.configTrust(id, action === "trust").catch((error: unknown) => showFailure("Could not change project trust", error));
         return;
       }
+      if (action === "move-up" || action === "move-down") {
+        const target = orderNeighbour(projects.map((item) => item.id), id)[action === "move-up" ? "up" : "down"];
+        if (target) void moveProject(id, target);
+        return;
+      }
       if (action === "delete") deleteProject(id);
       return;
     }
@@ -479,6 +522,7 @@ export function Sidebar() {
     if (kind === "project") {
       const project = projects.find((item) => item.id === id);
       const inbox = project?.name === "Inbox";
+      const place = orderNeighbour(projects.map((item) => item.id), id);
       // Trust is known for the open project only, from its settings snapshot.
       const scoped = api.isDesktop === true && config?.project?.projectId === id ? config.project : undefined;
       return buildProjectActionMenuItems({
@@ -486,9 +530,11 @@ export function Sidebar() {
         canDelete: !inbox,
         canRename: !inbox,
         canImport: !inbox && !importSessions.disabledReason,
+        ...(canMoveProjects ? { move: { up: Boolean(place.up), down: Boolean(place.down) } } : {}),
         trust: scoped?.trusted ? "trusted" : scoped && pendingTrust(config, configDiagnostics).length ? "untrusted" : undefined,
       });
     }
+    if (isPicked(id)) return bulkActions.items(pickedThreads, isBusy);
     const session = sessions.find((item) => item.id === id);
     return session ? sessionActions.items(session) : [];
   }
@@ -500,6 +546,8 @@ export function Sidebar() {
   ) {
     event.preventDefault();
     event.stopPropagation();
+    // A menu opened on another row is about that row.
+    if (!isPicked(id)) setPicked(NO_THREADS);
     const items = itemsFor(kind, id);
     const target = event.currentTarget as HTMLElement;
     const scope = target.closest<HTMLElement>("[data-thread-scope]")?.dataset.threadScope ?? "project";
@@ -538,8 +586,25 @@ export function Sidebar() {
     setView("chat");
   }
 
+  /* Only what is still in the list, so an action never reaches a conversation that has left it. */
+  useEffect(() => { setPicked((current) => keepThreads(current, (id) => visibleSessions.some((session) => session.id === id && session.state === "active"))); }, [visibleSessions]);
+  useEffect(() => { setPicked(NO_THREADS); }, [query, grouping, view]);
+  const pickedThreads = picked.ids.length > 1 ? picked.ids.flatMap((id) => sessions.find((session) => session.id === id) ?? []) : [];
+  /** One of several, so its menu is about all of them. */
+  const isPicked = (id: string) => pickedThreads.some((session) => session.id === id);
+  const isBusy = (session: Session) => ["working", "approval"].includes(kindOf(session));
+  const rowsShown = () => sidebarRef.current ? readSidebarOrder(sidebarRef.current) : [];
+
   function openThread(session: Session, event: MouseEvent) {
+    const adds = event.metaKey || (!isMac() && event.ctrlKey);
+    if (canPick && (adds || event.shiftKey)) {
+      const order = rowsShown();
+      const open = view === "chat" && sessionId && order.includes(sessionId) ? sessionId : undefined;
+      setPicked((current) => adds ? toggleThread(current, session.id, open) : extendThreads(current, order, session.id, open));
+      return;
+    }
     if (event.detail > 1) return;
+    setPicked(NO_THREADS);
     setProjectId(session.projectId, session.id);
     setView("chat");
   }
@@ -591,8 +656,8 @@ export function Sidebar() {
     shownSession.current = sessionId;
     if (!sessionId) return;
     const owner = sessions.find((item) => item.id === sessionId)?.projectId ?? projectId;
-    // A jump from history, the palette, or a notification must reveal its destination.
-    if (owner && scoped && !projectFilter.has(owner)) setProjectFilter(new Set());
+    // A jump from history, the palette, or a notification must reveal its destination, and keep the filter the person chose.
+    if (owner && scoped && !projectFilter.has(owner)) setProjectFilter(new Set([...projectFilter, owner]));
     const comparison = sessions.find((item) => item.id === sessionId)?.groupId;
     if (comparison) setOpenComparisons((current) => {
       if (current.get(comparison) !== false) return current;
@@ -634,7 +699,7 @@ export function Sidebar() {
    * threads and then the messages whose text matched, Enter opens it, Escape
    * clears. A message opens its thread with find on the words.
    */
-  const messageSearch = useMessageSearch(api, needle, tagFilter.length === 0);
+  const messageSearch = useMessageSearch(api, needle, tagFilter.length === 0, scoped ? scopedProjects.map((project) => project.id) : undefined);
   const activeIds = useMemo(() => new Set(visibleSessions.filter((item) => item.state === "active").map((item) => item.id)), [visibleSessions]);
   const messageHits = messageSearch.messages.filter((hit) => activeIds.has(hit.sessionId)).slice(0, 20);
   /* The list says nothing matched only once the message search has found nothing either. */
@@ -645,7 +710,7 @@ export function Sidebar() {
     const [kind, id] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
     if (kind === "message") {
       const hit = messageHits.find((item) => item.id === id);
-      if (hit) findInThread(hit.projectId, hit.sessionId, needle, hit.id);
+      if (hit) findInThread(hit.projectId, hit.sessionId, hit.match ?? needle, hit.id);
       return;
     }
     const target = sessions.find((item) => item.id === id);
@@ -715,8 +780,9 @@ export function Sidebar() {
         ? run.createdAt
         : undefined;
     /* One triage move per row, the one its shelf makes next. Work in flight or
-       waiting on a decision is never shelved, so it offers none. */
-    const triageAction = readOnlyPeer || !triage.writable ? undefined
+       waiting on a decision is never shelved, so it offers none, and neither
+       does a row picked with others: its menu acts on them all. */
+    const triageAction = readOnlyPeer || !triage.writable || isPicked(session.id) ? undefined
       : shelf === "snoozed" ? { id: "wake", label: "Wake now", Icon: BellIcon }
       : shelf === "settled" ? { id: "unsettle", label: "Return to active", Icon: UndoIcon }
       : kind === "ready" || kind === "failed" ? { id: "settle", label: "Settle conversation", Icon: CheckIcon }
@@ -808,12 +874,12 @@ export function Sidebar() {
         /* The row is a button made of divs, so it has no name of its own —
            every conversation in the sidebar read as an unnamed control. */
         /* The name carries what the dot and the status word show: a screen reader hears "needs your approval", not just "unread". */
-        aria-label={[session.title, THREAD_KIND_SPOKEN[kind], unread ? "unread" : "", shelf === "snoozed" && session.snoozedUntil ? `snoozed until ${formatWakeTime(session.snoozedUntil, new Date(), settings?.timeFormat)}` : ""].filter(Boolean).join(", ")}
+        aria-label={[session.title, THREAD_KIND_SPOKEN[kind], unread ? "unread" : "", picked.ids.includes(session.id) ? "selected" : "", shelf === "snoozed" && session.snoozedUntil ? `snoozed until ${formatWakeTime(session.snoozedUntil, new Date(), settings?.timeFormat)}` : ""].filter(Boolean).join(", ")}
         aria-current={active ? "page" : undefined}
         aria-describedby={previewId}
         /* Read when the row takes focus, before the preview it refers to has opened. */
         aria-description={facts.join(", ") || undefined}
-        className={`thread-row ${waiting ? "thread-ask" : quiet ? "thread-quiet" : ""} ${active ? "active" : ""} ${recede ? "recede" : ""} ${unread ? "unread" : ""}${searchHighlight === `thread:${session.id}` ? " search-highlight" : ""}`}
+        className={`thread-row ${waiting ? "thread-ask" : quiet ? "thread-quiet" : ""} ${active ? "active" : ""} ${recede ? "recede" : ""} ${unread ? "unread" : ""}${picked.ids.includes(session.id) ? " picked" : ""}${searchHighlight === `thread:${session.id}` ? " search-highlight" : ""}`}
         data-actions={triageAction ? 2 : 1}
         draggable={location === "project" && grouping === "project" && Boolean(session.pinned)}
         onDragStart={(event) => {
@@ -838,7 +904,7 @@ export function Sidebar() {
         }}
         onClick={(event) => openThread(session, event)}
         onDoubleClick={(event) => {
-          if (readOnlyPeer || (event.target instanceof Element && event.target.closest("button"))) return;
+          if (readOnlyPeer || event.metaKey || event.ctrlKey || event.shiftKey || (event.target instanceof Element && event.target.closest("button"))) return;
           event.preventDefault();
           setEditing({ kind: "session", id: session.id, value: session.title, scope });
         }}
@@ -846,16 +912,19 @@ export function Sidebar() {
           if (event.target !== event.currentTarget) return;
           if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
+            setPicked(NO_THREADS);
             setProjectId(session.projectId, session.id);
             setView("chat");
           }
-          if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key) && !event.metaKey && !event.altKey && !event.ctrlKey && !event.shiftKey) {
+          if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key) && !event.metaKey && !event.altKey && !event.ctrlKey && (!event.shiftKey || canPick)) {
             /* Rows are read from the screen, so this follows every grouping, fold and search. */
             const rows = Array.from(sidebarRef.current?.querySelectorAll<HTMLElement>("[data-thread-item]") ?? []).filter((row) => row.getClientRects().length > 0);
             const at = rows.indexOf(event.currentTarget);
             const next = event.key === "Home" ? rows[0] : event.key === "End" ? rows.at(-1) : rows[at + (event.key === "ArrowDown" ? 1 : -1)];
             event.preventDefault();
             next?.focus();
+            const reached = next?.dataset.threadId;
+            if (event.shiftKey && reached) setPicked((current) => extendThreads(current.ids.length ? current : { ids: [], anchor: session.id }, rowsShown(), reached));
           }
           if (event.key === "F2" && !readOnlyPeer) {
             event.preventDefault();
@@ -970,7 +1039,7 @@ export function Sidebar() {
   const isOpen = flat ? false : searching ? searchFolds.get(foldKey) ?? (threads.length > 0 || item.id === projectId) : !collapsed.has(item.id);
   const limit = restLimit[item.id] ?? SETTLED_THREAD_PREVIEW;
   const groups = splitProjectThreads(threads, kindOf, activityOf, searching ? threads.length : limit, threads.find((thread) => thread.id === sessionId));
-  const liveKind = resolveProjectThreadKind(threads.map(kindOf));
+  const liveKind = resolveProjectThreadKind(threads.map(kindOf), threads.some(isNews));
   const renamable = !readOnlyPeer && item.name !== "Inbox";
   const conversationCount = threadsByProject.get(item.id)?.length ?? 0;
   return (
@@ -1062,7 +1131,8 @@ export function Sidebar() {
           <span className="truncate">{item.name}</span>
           {/* Folded, the row still says what it hides: a turn that needs you, and how many conversations. */}
           <span className="thread-meta">
-            {!isOpen && liveKind ? (
+            {!isOpen && liveKind === "unread" ? <span className="thread-unread-dot" aria-hidden />
+            : !isOpen && liveKind ? (
               <span className={`thread-status ${liveKind === "working" ? "working" : liveKind === "approval" ? "approval" : "failed"}`}>
                 {liveKind === "working" ? "Working" : liveKind === "approval" ? "Approval" : "Failed"}
               </span>
@@ -1114,9 +1184,9 @@ export function Sidebar() {
               {groups.pinned.length > 0 && <div className="session-label">Pinned</div>}
               {foldComparisons([groups.pinned, groups.live, groups.rest], bestOfN.groups, threads).map((entries) => entries.map((entry) => renderEntry(entry)))}
               {groups.hidden > 0 && (
-                <button
-                  type="button"
-                  className="show-more"
+                <ShowMore
+                  label={`Show ${groups.nextReveal} more`}
+                  unread={groups.folded.filter(isNews).length}
                   title={`${groups.hidden} hidden`}
                   onClick={() =>
                     setRestLimit((current) => ({
@@ -1124,9 +1194,7 @@ export function Sidebar() {
                       [item.id]: (current[item.id] ?? SETTLED_THREAD_PREVIEW) + SETTLED_THREAD_PREVIEW,
                     }))
                   }
-                >
-                  Show {groups.nextReveal} more
-                </button>
+                />
               )}
               {!searching && limit > SETTLED_THREAD_PREVIEW && <button type="button" className="show-more"
                 onClick={() => setRestLimit((current) => ({ ...current, [item.id]: SETTLED_THREAD_PREVIEW }))}>Show fewer</button>}
@@ -1351,7 +1419,7 @@ export function Sidebar() {
             return <section className="sidebar-status-group" key={group.id} aria-label={group.label}>
               <h3 className="session-label">{group.label}<span>{group.threads.length}</span></h3>
               {visible.map((session) => renderThread(session))}
-              {SHELF_GROUPS.has(group.id) ? <button type="button" className="show-more" aria-expanded={expanded} onClick={toggle}>{expanded ? "Hide" : `Show ${group.label.toLowerCase()}`}</button> : hidden > 0 || (expanded && group.threads.length > STATUS_THREAD_PREVIEW) ? <button type="button" className="show-more" onClick={toggle}>{hidden > 0 ? `Show ${hidden} more` : "Show fewer"}</button> : null}
+              {SHELF_GROUPS.has(group.id) ? <button type="button" className="show-more" aria-expanded={expanded} onClick={toggle}>{expanded ? "Hide" : `Show ${group.label.toLowerCase()}`}</button> : hidden > 0 || (expanded && group.threads.length > STATUS_THREAD_PREVIEW) ? <ShowMore label={hidden > 0 ? `Show ${hidden} more` : "Show fewer"} unread={unreadBeyond(group.threads, visible)} onClick={toggle} /> : null}
             </section>;
           })}
           {ready && projects.length > 0 && statusGroups.length === 0 && !messagesMatch && <div className="sidebar-empty">{searching ? "No conversations match this search." : "No conversations"}</div>}
@@ -1363,7 +1431,7 @@ export function Sidebar() {
               recentWaiting.map((thread) => renderThread(thread, thread.id === sessionId && view === "chat" ? "recent" : "waiting"))}
           </section>}
           {foldComparisons([previewThreads(recentQuiet, recentLimit, sessionId)], bestOfN.groups, recentActive).map((entries) => entries.map((entry) => renderEntry(entry, "recent")))}
-          {recentQuiet.length > recentLimit && <button type="button" className="show-more" onClick={() => setRecentLimit((limit) => limit + 20)}>Show more</button>}
+          {recentQuiet.length > recentLimit && <ShowMore label="Show more" unread={unreadBeyond(recentQuiet, previewThreads(recentQuiet, recentLimit, sessionId))} onClick={() => setRecentLimit((limit) => limit + 20)} />}
           {recentLimit > 20 && <button type="button" className="show-more" onClick={() => setRecentLimit(20)}>Show fewer</button>}
           {ready && projects.length > 0 && recentThreads.length === 0 && !messagesMatch && <div className="sidebar-empty">{searching ? "No conversations match this search." : "No conversations"}</div>}
           {ready && <div className="sidebar-shelves">
@@ -1397,12 +1465,12 @@ export function Sidebar() {
             return <section className="sidebar-status-group sidebar-tag-group" key={key || "untagged"} aria-label={group.tag ? `Tag ${group.tag}` : "No tag"}>
               <h3 className="session-label">{group.tag ? `#${group.tag}` : "No tag"}<span>{group.threads.length}</span></h3>
               {visible.map((session) => renderThread(session, "project", undefined, `tag-${key}`))}
-              {hidden > 0 || (expanded && group.threads.length > STATUS_THREAD_PREVIEW) ? <button type="button" className="show-more" onClick={() => toggleFold(foldKey, expanded, () => setExpandedTags((current) => {
+              {hidden > 0 || (expanded && group.threads.length > STATUS_THREAD_PREVIEW) ? <ShowMore label={hidden > 0 ? `Show ${hidden} more` : "Show fewer"} unread={unreadBeyond(group.threads, visible)} onClick={() => toggleFold(foldKey, expanded, () => setExpandedTags((current) => {
                 const next = new Set(current);
                 if (next.has(key)) next.delete(key);
                 else next.add(key);
                 return next;
-              }))}>{hidden > 0 ? `Show ${hidden} more` : "Show fewer"}</button> : null}
+              }))} /> : null}
             </section>;
           })}
           {ready && projects.length > 0 && tagGroups.length === 0 && !messagesMatch && <div className="sidebar-empty">{searching ? "No conversations match this search." : "No conversations"}</div>}
@@ -1426,6 +1494,8 @@ export function Sidebar() {
             ))}
           </section>
         ) : null}
+        {messageSearch.active && !messageSearch.pending && sessions.some((session) => session.state === "archived") &&
+          <p className="sidebar-empty">Archived conversations are not included.</p>}
       </div>
       <div className="sidebar-footer">
         <div className="sidebar-utils">
@@ -1507,6 +1577,7 @@ export function Sidebar() {
       {cloneOpen ? (
         <CloneRepositoryDialog source={cloneOpen} onClose={() => setCloneOpen(undefined)} />
       ) : null}
+      <span className="sr-only" role="status">{pickedThreads.length ? `${pickedThreads.length} conversations selected` : ""}</span>
       <FirstRunHost />
     </aside>
   );

@@ -26,7 +26,7 @@ export const CodeBlock = memo(function CodeBlock({ code, language, closed = true
   const [open, setOpen] = useOpened(foldable ? `code:${text.length}:${text.slice(0, 80)}` : undefined);
   const command = onTypeCommand ? terminalCommandFrom(code, language, closed) : undefined;
   return (
-    <div className="msg-code-wrap" data-folded={foldable && !open ? "true" : undefined}>
+    <div className="msg-code-wrap" dir="ltr" data-folded={foldable && !open ? "true" : undefined}>
       <div className="msg-code-bar">
         <span className="msg-code-lang">{language}</span>
         <span className="md-diagram-tools">
@@ -38,7 +38,7 @@ export const CodeBlock = memo(function CodeBlock({ code, language, closed = true
           <CopyButton text={text} label="Copy code" />
         </span>
       </div>
-      <pre className="msg-code" data-wrap={wrap ? undefined : "false"} tabIndex={0} aria-label={`${language || "Plain text"} code`}>
+      <pre className="msg-code" dir="ltr" data-wrap={wrap ? undefined : "false"} tabIndex={0} aria-label={`${language || "Plain text"} code`}>
         {highlight(text, language)}
       </pre>
       {foldable && <button type="button" className="msg-code-more" aria-expanded={open} onClick={() => setOpen((value) => !value)}>{open ? "Show less" : `Show all ${lines} lines`}</button>}

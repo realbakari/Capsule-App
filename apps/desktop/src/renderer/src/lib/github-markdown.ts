@@ -27,6 +27,22 @@ export function githubMarkdownHref(raw: string, baseUrl: string): string | undef
   }
 }
 
+/*
+ * Tags a reply uses to present its words, and those whose contents must never
+ * be shown or run. Anything else in angle brackets is something the writer
+ * meant to be read: a type parameter, a placeholder, the name of an element.
+ */
+const MARKUP = new Set(("a abbr b bdo big blockquote br caption center cite code col colgroup dd del details dfn div dl dt em embed figcaption figure font "
+  + "h1 h2 h3 h4 h5 h6 hr i iframe img ins kbd li mark noscript ol p picture pre q rp rt ruby s samp script small source span strike strong style sub summary sup "
+  + "table tbody td tfoot th thead time tr tt u ul var wbr").split(" "));
+
+/** Whether one tag is words rather than markup. `<T>` and `<Table>` name something; `<b>` and `<TABLE>` format it. */
+export function tagIsText(tag: string): boolean {
+  const name = /^<\/?([a-z][^\s/>]*)/i.exec(tag)?.[1];
+  if (!name) return false;
+  return !MARKUP.has(name.toLowerCase()) || (/^[A-Z](?:$|.*[a-z])/.test(name) && !/^(?:script|style|iframe|embed)$/i.test(name));
+}
+
 /**
  * Convert GitHub's presentation HTML to readable Markdown, never executable HTML.
  * Run on presentation-HTML tokens only; code stays literal upstream.
@@ -59,7 +75,7 @@ export function normalizeGitHubMarkdown(text: string, baseUrl: string): string {
     .replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1\s*>/gi, (_match, level: string, body: string) => `\n\n${"#".repeat(Number(level))} ${label(body)}\n\n`)
     .replace(/<li\b[^>]*>/gi, "\n- ")
     .replace(/<\/?(?:p|div|ul|ol|details)\b[^>]*>/gi, "\n\n")
-    .replace(/<\/?[a-z][^>]*>/gi, "")
+    .replace(/<\/?[a-z][^>]*>/gi, (tag) => tagIsText(tag) ? tag : "")
     .replace(/\n[ \t]+\n/g, "\n\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();

@@ -28,6 +28,7 @@ const READ_CHANNELS: ChannelName[] = [
   "listMessages",
   "listMessagePage",
   "messageImage",
+  "messageText",
   "readSharedBrowser",
   "getRun",
   "listRuns",
@@ -117,6 +118,14 @@ export const CONTROL_CHANNELS = [
   "setSessionTurnMode",
   // Tidying the thread list. Reversible, and never deleting: delete stays on the computer.
   "renameSession", "archiveSession", "restoreSession", "pinSession",
+  // Read, unread, settle, snooze and wake: the same tidying, and each has its way back.
+  "triageSession",
+  // The models an installed agent offers, and which one the next turn uses. Permissions and other agent settings stay on the computer.
+  "discoverHarness", "setSessionModel",
+  // Text for the turn that is running: sendMessage for an agent already at work.
+  "steerHarness",
+  // What the agent changed, committed and pushed. Never a discard, a pull, a branch change or a force push.
+  "gitCommit", "gitPush",
   // A phone's own file, into a folder Capsule owns; it never names a path here.
   "uploadAttachment",
 ] satisfies ChannelName[];

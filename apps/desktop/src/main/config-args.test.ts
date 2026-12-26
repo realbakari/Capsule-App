@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { IpcArgumentError } from "@capsule/contracts";
-import { automationCreateInput, pluginName, pluginsConfigureInput, pluginsEnabledInput, pluginsInspectInput, pluginsInstallInput, appRestartInput, commandExpandInput, configFileTarget, keybindingEdit, mcpEnabledInput, mcpTestInput, permissionRuleEdit, profileCreateInput, setConfigValueInput, themeImportInput } from "./config-args.js";
+import { automationCreateInput, automationUpdateInput, pluginName, pluginsConfigureInput, pluginsEnabledInput, pluginsInspectInput, pluginsInstallInput, appRestartInput, commandExpandInput, configFileTarget, keybindingEdit, mcpEnabledInput, mcpTestInput, permissionRuleEdit, profileCreateInput, setConfigValueInput, themeImportInput } from "./config-args.js";
 
 /** The log line an argument error leaves; the message a person reads never names the channel. */
 function detailOf(call: () => unknown): string {
@@ -56,6 +56,10 @@ describe("automation arguments", () => {
     for (const bad of [{ template: "triage", scope: "user" }, { draft: { ...draft, prompt: 3 }, scope: "user" }, { draft: { ...draft, workspace: "local" }, scope: "user" }, { draft, scope: "local" }, { draft, scope: "project", projectId: "proj_1" }]) {
       expect(detailOf(() => automationCreateInput(bad, CHANNEL, 0))).toMatch(CHANNEL);
     }
+    expect(automationUpdateInput({ key: "proj_1:triage", projectId: "proj_1", draft, enabled: false }, CHANNEL, 0))
+      .toEqual({ key: "proj_1:triage", projectId: "proj_1", draft: { name: "Triage", schedule: draft.schedule, prompt: "Go.", workspace: "worktree" } });
+    expect(detailOf(() => automationUpdateInput({ key: "../triage", draft }, CHANNEL, 0))).toMatch(CHANNEL);
+    expect(detailOf(() => automationUpdateInput({ key: "user:triage" }, CHANNEL, 0))).toMatch(CHANNEL);
   });
 });
 

@@ -83,7 +83,8 @@
 .automation-form-row label { min-width: 8rem; }
 .automation-form .automation-form-check { display: inline-flex; align-items: center; gap: 0.45rem; color: var(--text); font-size: var(--text-sm); }
 .automation-form-preview { margin: 0; color: var(--text-muted); font-size: var(--text-xs); }
-.automation-form-actions { display: flex; justify-content: flex-end; gap: 0.5rem; }
+.automation-form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.automation-form-gap { flex: 1; }
 .automation-form input[type="time"] {
   box-sizing: border-box;
   min-height: 1.75rem;

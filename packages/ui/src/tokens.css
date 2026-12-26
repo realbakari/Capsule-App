@@ -3,7 +3,9 @@
 
   /* Compact workspace geometry. Graphite pigment matching the Capsule mark. */
   --workspace-topbar-height: 52px;
-  --workspace-traffic-inset: 90px;
+  /* The window buttons keep their size when the window zooms, so 90px stays 90px on screen. */
+  --window-zoom: 1;
+  --workspace-traffic-inset: calc(90px / var(--window-zoom));
   --workspace-titlebar-control-size: 1.75rem;
   --workspace-titlebar-control-gap: 0.35rem;
   --workspace-titlebar-content-left: calc(
@@ -123,8 +125,8 @@
   --motion-distance-arrival: 0.25rem;
 
   /* Typography scale. --type-scale is the user font-size preference knob;
-     Cmd+/- zoom scales the root font-size (every rem), while this nudges
-     only the type tokens so text resizes without moving layout. */
+     Cmd+/- zooms the whole window, while this nudges only the type tokens
+     so text resizes without moving layout. */
   --type-scale: 1;
   --type-rem: calc(1rem * var(--type-scale));
   --text-xs: calc(var(--type-rem) * 0.75);

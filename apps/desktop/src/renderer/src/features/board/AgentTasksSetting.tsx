@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { projectAllowsAgentStarts, type Project } from "@capsule/shared";
 import { useWorkspace } from "../../lib/workspace";
 import { formatUserError } from "../../lib/errors";
+import { modalOpen } from "../../lib/modal-focus";
 import { SparkIcon } from "../shell/icons";
 import "./agent-tasks.css";
 
@@ -14,8 +15,17 @@ export function AgentTasksSetting({ project }: { project: Project }) {
     const away = (event: PointerEvent) => {
       if (details.current?.open && !details.current.contains(event.target as Node)) details.current.open = false;
     };
+    /* Wherever focus is: a click on the panel's own text leaves it on the page. */
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !details.current?.open || modalOpen()) return;
+      event.preventDefault();
+      event.stopPropagation();
+      details.current.open = false;
+      details.current.querySelector("summary")?.focus();
+    };
     document.addEventListener("pointerdown", away);
-    return () => document.removeEventListener("pointerdown", away);
+    document.addEventListener("keydown", escape, true);
+    return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", escape, true); };
   }, []);
   const toggle = (on: boolean) => {
     const others = (settings?.agentTaskAutoStart ?? []).filter((id) => id !== project.id);

@@ -21,11 +21,30 @@ const PAIR_PREFIX = "#pair=";
 const EVENT_KEYS = new Map<string, string>(Object.entries(IPC_EVENTS).map(([key, channel]) => [channel, key]));
 const TOKEN_KEY = "capsule.remote.token";
 
+/** How long a woken page waits for its old connection to prove it still works. */
+const PROBE_MS = 3_000;
+/** Longer than any answer should take. Past it, the page stops waiting; the computer may still finish. */
+const CALL_MS = 120_000;
+
 /** The one-time token from a pairing link, if this page was opened with one. */
 export function readPairingToken(hash: string): string | undefined {
   if (!hash.startsWith(PAIR_PREFIX)) return undefined;
   const token = hash.slice(PAIR_PREFIX.length).trim();
   return token || undefined;
+}
+
+/** The computer did not answer, so the link may still be good. Carries it for another try. */
+export class PairingUnreachableError extends Error {
+  override readonly name = "PairingUnreachableError";
+  constructor(readonly token: string) {
+    super("Could not reach the computer running Capsule. Check that it is awake and on the same network, then try again.");
+  }
+}
+
+/** Opens the page again with the link it was given. */
+export function retryPairing(token: string): void {
+  history.replaceState(null, "", `${window.location.pathname}${PAIR_PREFIX}${token}`);
+  window.location.reload();
 }
 
 async function exchange(token: string): Promise<string | undefined> {
@@ -34,7 +53,7 @@ async function exchange(token: string): Promise<string | undefined> {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ token, label: deviceLabel(navigator.userAgent) }),
     signal: AbortSignal.timeout(10_000),
-  });
+  }).catch(() => { throw new PairingUnreachableError(token); });
   if (!response.ok) throw new Error("This pairing link expired or was already used. Create a new link in Capsule’s web access settings on the host computer.");
   const body = (await response.json()) as { token?: string };
   if (typeof body.token !== "string" || !body.token) throw new Error("The computer did not finish pairing. Create a new link on the computer running Capsule.");
@@ -58,8 +77,8 @@ export function readShareToken(hash: string): string | undefined {
 export async function resolveRemoteToken(): Promise<string | undefined> {
   const pairing = readPairingToken(window.location.hash);
   if (pairing) {
-    // The link is spent either way; drop it from the address bar so a reload
-    // does not retry a token that can no longer work.
+    // Out of the address bar and its history before anything else. One that
+    // never reached the computer is kept in memory for another try.
     history.replaceState(null, "", window.location.pathname);
     const token = await exchange(pairing);
     if (token) {
@@ -82,7 +101,7 @@ export async function resolveRemoteToken(): Promise<string | undefined> {
 /** A CapsuleApi backed by the paired socket. */
 export function createRemoteBridge(token: string, options: { share?: boolean } = {}): CapsuleApi {
   const listeners = new Map<string, Set<(payload: unknown) => void>>();
-  const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
+  const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
   let nextId = 1;
   let socket: WebSocket | undefined;
   let queue: string[] = [];
@@ -91,20 +110,24 @@ export function createRemoteBridge(token: string, options: { share?: boolean } =
   let authError: string | undefined;
   let failures = 0;
   let handshake: ReturnType<typeof setTimeout> | undefined;
+  let redial: ReturnType<typeof setTimeout> | undefined;
+  let probe: ReturnType<typeof setTimeout> | undefined;
 
   function disconnect(connection: WebSocket, message = "Disconnected from Capsule. Check the result before retrying an action.", retry = true): void {
     if (socket !== connection) return;
     clearTimeout(handshake);
+    clearTimeout(probe);
+    probe = undefined;
     ready = false;
     control = false;
     socket = undefined;
     // Rejected work has no owner waiting for its result. Never replay it on a
     // later connection: it may create another turn or repeat a file write.
     queue = [];
-    for (const waiting of pending.values()) waiting.reject(new Error(message));
+    for (const waiting of pending.values()) { clearTimeout(waiting.timer); waiting.reject(new Error(message)); }
     pending.clear();
     for (const listener of listeners.get("connection") ?? []) listener({ state: "disconnected" });
-    if (retry) setTimeout(connect, Math.min(30_000, 1_500 * 2 ** Math.min(failures++, 5)));
+    if (retry) redial = setTimeout(connect, Math.min(30_000, 1_500 * 2 ** Math.min(failures++, 5)));
   }
 
   function sendFrame(connection: WebSocket, message: string) {
@@ -116,6 +139,8 @@ export function createRemoteBridge(token: string, options: { share?: boolean } =
   }
 
   function connect(): void {
+    clearTimeout(redial);
+    redial = undefined;
     const url = `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}/rpc`;
     const connection = new WebSocket(url);
     socket = connection;
@@ -129,6 +154,9 @@ export function createRemoteBridge(token: string, options: { share?: boolean } =
     });
     connection.addEventListener("message", (event) => {
       if (socket !== connection) return;
+      // Anything at all proves the connection still works.
+      clearTimeout(probe);
+      probe = undefined;
       let frame: {
         type?: string;
         id?: number;
@@ -169,6 +197,7 @@ export function createRemoteBridge(token: string, options: { share?: boolean } =
         const waiting = pending.get(frame.id);
         pending.delete(frame.id);
         if (!waiting) return;
+        clearTimeout(waiting.timer);
         if (frame.error) waiting.reject(new Error(frame.error));
         else waiting.resolve(frame.result);
       }
@@ -187,13 +216,45 @@ export function createRemoteBridge(token: string, options: { share?: boolean } =
   }
   connect();
 
+  /*
+   * A phone or laptop that slept keeps a socket which looks open and is not,
+   * and one that was waiting out a retry can be half a minute from trying.
+   */
+  function wake(): void {
+    if (authError) return;
+    if (!socket) { failures = 0; connect(); return; }
+    if (!ready || probe) return;
+    const connection = socket;
+    probe = setTimeout(() => {
+      probe = undefined;
+      if (socket !== connection) return;
+      failures = 0;
+      disconnect(connection);
+      connection.close();
+      connect();
+    }, PROBE_MS);
+    // Any answer will do, a refusal included, so it has no one waiting for it.
+    sendFrame(connection, JSON.stringify({ id: nextId++, channel: "hostState", args: [] }));
+  }
+  if (typeof window.addEventListener === "function") {
+    window.addEventListener("online", wake);
+    window.addEventListener("pageshow", wake);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") wake(); });
+  }
+
   function call(channel: string, args: unknown[]): Promise<unknown> {
     if (authError) return Promise.reject(new Error(authError));
     if (pending.size >= 64) return Promise.reject(new Error("Too many pending requests. Wait for the connection to recover."));
     const id = nextId++;
     const message = JSON.stringify({ id, channel, args });
     const promise = new Promise<unknown>((resolve, reject) => {
-      pending.set(id, { resolve, reject });
+      const timer = setTimeout(() => {
+        if (!pending.delete(id)) return;
+        queue = queue.filter((queued) => queued !== message);
+        reject(new Error("The computer running Capsule did not answer in time. Check the result before retrying an action."));
+        wake();
+      }, CALL_MS);
+      pending.set(id, { resolve, reject, timer });
     });
     if (ready && socket?.readyState === WebSocket.OPEN) sendFrame(socket, message);
     else queue.push(message);

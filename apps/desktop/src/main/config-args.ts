@@ -1,5 +1,5 @@
 import { IpcArgumentError, type ArgParser } from "@capsule/contracts";
-import { type PluginOptionValue, type PluginsConfigureInput, type PluginsInspectInput, type PluginsInstallInput, type AutomationCreateInput, type AutomationEnabledInput, type AutomationKeyInput, type StatusLineRequest, KEYMAP_CONTEXTS, MAX_THEME_FILE_BYTES, MAX_THEME_SHARE_BYTES, WRITABLE_SCOPES, type CommandExpandInput, type ConfigFileTarget, type McpEnabledInput, type McpTestInput, type ProfileCreateInput, type KeybindingEdit, type KeymapContext, type PermissionRuleEdit, type SetConfigValueInput, type ThemeImportInput, type WritableScope } from "@capsule/shared";
+import { type PluginOptionValue, type PluginsConfigureInput, type PluginsInspectInput, type PluginsInstallInput, type AutomationCreateInput, type AutomationEnabledInput, type AutomationKeyInput, AutomationUpdateInput, type StatusLineRequest, KEYMAP_CONTEXTS, MAX_THEME_FILE_BYTES, MAX_THEME_SHARE_BYTES, WRITABLE_SCOPES, type CommandExpandInput, type ConfigFileTarget, type McpEnabledInput, type McpTestInput, type ProfileCreateInput, type KeybindingEdit, type KeymapContext, type PermissionRuleEdit, type SetConfigValueInput, type ThemeImportInput, type WritableScope } from "@capsule/shared";
 
 /*
  * Shapes for the settings-file channels, checked where they cross from the
@@ -83,17 +83,25 @@ export const automationEnabledInput: ArgParser<AutomationEnabledInput> = (value,
   return { ...automationKeyInput(value, channel, index), enabled: input.enabled };
 };
 
-export const automationCreateInput: ArgParser<AutomationCreateInput> = (value, channel, index) => {
-  const input = record(value, channel, index);
-  const draft = record(input.draft, channel, index);
+function automationDraft(value: unknown, channel: string, index: number): AutomationCreateInput["draft"] {
+  const draft = record(value, channel, index);
   for (const key of ["name", "schedule", "prompt"] as const) {
     if (typeof draft[key] !== "string" || (draft[key] as string).length > 20_000) throw new IpcArgumentError(channel, index, `draft.${key} must be a string`);
   }
   if (draft.workspace !== undefined && draft.workspace !== "worktree") throw new IpcArgumentError(channel, index, "draft.workspace must be worktree");
+  return { name: draft.name as string, schedule: draft.schedule as string, prompt: draft.prompt as string, ...(draft.workspace ? { workspace: "worktree" as const } : {}) };
+}
+
+export const automationUpdateInput: ArgParser<AutomationUpdateInput> = (value, channel, index) =>
+  ({ ...automationKeyInput(value, channel, index), draft: automationDraft(record(value, channel, index).draft, channel, index) });
+
+export const automationCreateInput: ArgParser<AutomationCreateInput> = (value, channel, index) => {
+  const input = record(value, channel, index);
+  const draft = automationDraft(input.draft, channel, index);
   if (input.scope !== "user" && input.scope !== "local") throw new IpcArgumentError(channel, index, "scope must be user or local");
   if (input.scope === "local" && input.projectId === undefined) throw new IpcArgumentError(channel, index, "a project automation needs a projectId");
   return {
-    draft: { name: draft.name as string, schedule: draft.schedule as string, prompt: draft.prompt as string, ...(draft.workspace ? { workspace: "worktree" as const } : {}) },
+    draft,
     scope: input.scope,
     ...projectId(input.projectId, channel, index),
   };

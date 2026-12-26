@@ -82,6 +82,8 @@ export type UpdateState =
   | "unreachable";
 
 export interface UpdateCheck {
+  /** Asked for while agents were working: Capsule restarts to install once they finish. */
+  waiting?: boolean;
   state: UpdateState;
   current: string;
   /** Tag of the newest published release, when there is one. */

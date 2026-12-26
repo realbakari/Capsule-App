@@ -13,6 +13,7 @@ import { TooltipLayer } from "./features/shell/TooltipLayer";
 import { ContentSearch } from "./features/shell/ContentSearch";
 import { FilePicker } from "./features/shell/FilePicker";
 import { Inspector, INSPECTOR_REVISION } from "./features/shell/Inspector";
+import { savedSimulator } from "./features/shell/SimulatorPane";
 import { Palette } from "./features/shell/Palette";
 import { Sidebar } from "./features/shell/Sidebar";
 import { Titlebar } from "./features/shell/Titlebar";
@@ -33,7 +34,16 @@ import { ImportSessionsProvider } from "./features/import/ImportSessions";
 import { HandoffProvider } from "./features/handoff/Handoff";
 import { ThreadActionsProvider } from "./features/threads/ThreadActions";
 import { BestOfNProvider } from "./features/best-of-n/BestOfN";
-import { StartupScreen, useAppClosing } from "./features/shell/StartupScreen";
+import { reopenWorkspace, StartupScreen, useAppClosing } from "./features/shell/StartupScreen";
+
+/** Hands a conversation's attached simulator to main as it opens. The panel does so too, but it may never be opened. */
+function useSavedSimulator(): void {
+  const { api, sessionId } = useWorkspace();
+  useEffect(() => {
+    const saved = sessionId && api.isDesktop !== false ? savedSimulator(sessionId) : undefined;
+    if (sessionId && saved) void api.attachSimulator(sessionId, saved).catch(() => undefined);
+  }, [api, sessionId]);
+}
 
 function Shell() {
   const {
@@ -70,8 +80,9 @@ function Shell() {
       if (paintedFrame !== undefined) cancelAnimationFrame(paintedFrame);
     };
   }, [ready, closing]);
+  useSavedSimulator();
   if (!ready || closing) {
-    return <StartupScreen error={startupError} closing={closing} retry={() => void refresh()} />;
+    return <StartupScreen error={startupError} closing={closing} retry={() => reopenWorkspace().then(refresh)} />;
   }
   return (
     <div

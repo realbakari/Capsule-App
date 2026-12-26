@@ -1,4 +1,4 @@
-import { formatClock } from "../../lib/display-prefs";
+import { formatClock, formatFullStamp } from "../../lib/display-prefs";
 import { useEffect, useRef, useState } from "react";
 import type { RunEventCursor, RunEventPage } from "@capsule/shared";
 import { useWorkspace } from "../../lib/workspace";
@@ -22,7 +22,7 @@ function groupEvents(events: RunEventPage["events"]) {
 function EventGroup({ events }: { events: RunEventPage["events"] }) {
   const [expanded, setExpanded] = useState(false);
   return <>{(expanded ? events : events.slice(0, 1)).map((event, index) => <div key={event.id}>
-    <time className="event-time" dateTime={event.timestamp} title={event.timestamp}>{formatClock(event.timestamp)}</time>
+    <time className="event-time" dateTime={event.timestamp} title={formatFullStamp(event.timestamp)}>{formatClock(event.timestamp)}</time>
     <span className="event-kind">{event.type}</span>
     <span className="event-text">{event.message}{event.data?.payloadTruncated ? "\n[Diagnostic payload truncated]" : ""}
       {index === 0 && events.length > 1 && <button type="button" className="event-repeat" aria-expanded={expanded}

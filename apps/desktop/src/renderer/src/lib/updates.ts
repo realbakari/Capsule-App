@@ -33,7 +33,7 @@ export function updateActionLabel(status?: UpdateCheck): string {
     case "checking": return "Checking for updates…";
     case "downloading": return `Downloading update · ${status.percent ?? 0}%`;
     case "installing": return "Preparing restart…";
-    case "ready-to-install": return status.detail ? "Retry restart & install" : "Restart & install";
+    case "ready-to-install": return status.waiting ? "Cancel restart" : status.detail ? "Retry restart & install" : "Restart & install";
     case "update-available": return status.canInstall ? status.detail ? "Retry download" : "Download update" : "Check again";
     case "unreachable": return "Retry update check";
     default: return "Check for updates";
@@ -67,7 +67,8 @@ export function updateButtonView(status: UpdateCheck | undefined, working = fals
       return { icon: "downloading", percent, tooltip: `Downloading update (${Math.floor(percent)}%)` };
     }
     case "installing": return { icon: "installing", tooltip: "Preparing restart…" };
-    case "ready-to-install": return working ? { icon: "installing", tooltip: "Preparing restart…" } : {
+    case "ready-to-install": if (status.waiting) return { icon: "ready", action: "install", tooltip: `Restarts to install ${version ?? "the update"} when agents finish. Click to cancel.` };
+      return working ? { icon: "installing", tooltip: "Preparing restart…" } : {
       icon: "ready", action: "install",
       tooltip: status.retry === "install" && status.detail
         ? `Restart failed for ${version ?? "the update"}. Click to retry.`
@@ -180,10 +181,11 @@ export function useUpdates(onSettled?: (outcome: UpdateOutcome) => void) {
   }
   function run() {
     if (busy || !available) return;
+    if (status?.waiting) { void api.installUpdate(false).catch((failure: unknown) => setError(formatUserError(failure))); return; }
     if (status?.state === "ready-to-install") {
       setConfirm({
         title: `Install Capsule ${status.latest ?? "update"} and restart?`,
-        detail: "Save open files first. Active turns, checks and terminals must finish before Capsule restarts.",
+        detail: "Save open files first. If agents are still working, Capsule restarts once they finish.",
         confirmLabel: "Restart & install",
         onConfirm: () => perform("install"),
       });

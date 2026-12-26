@@ -146,7 +146,8 @@ function probe(
     deadline.unref?.();
     const request = client.get(
       {
-        host: "127.0.0.1",
+        // Both loopbacks: a server may listen on IPv6 alone, as current Node does for "localhost".
+        host: "localhost",
         port: candidate.port,
         path: "/",
         headers: { Accept: "text/html,*/*;q=0.8", Host: `localhost:${candidate.port}` },

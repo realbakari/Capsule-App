@@ -28,7 +28,7 @@ import { StatusLineSettings } from "../features/status-line/StatusLineSettings";
 import { effectiveKeymap } from "../lib/keybindings";
 import { assert, button, fill, pause, press, settle, until, workspace } from "./control-harness";
 
-type Confirm = { onConfirm: () => void; title: string } | undefined;
+type Confirm = { onConfirm: () => void; title: string; detail?: string } | undefined;
 const claude = { ...PRESET_HARNESSES.find((item) => item.id === "claude")!, runtimeRoute: "direct", readiness: "missing_cli", loginState: "logged_out", acpxEnabled: false, dedicatedProjectIds: [], liveSessionIds: [], detail: "" } as unknown as HarnessStatus;
 const inbox = { id: "inbox", name: "Inbox", workingDirectory: "/home/me/Documents/Capsule" };
 const shop = { id: "shop", name: "Shop", workingDirectory: "/home/me/shop" };
@@ -115,10 +115,11 @@ export async function runSettingsRegressions(host: HTMLElement) {
   await check("Appearance resets its theme and status line, and says when it cannot", async (scope, render) => {
     let confirm: Confirm; const cleared: string[] = []; const reset: string[] = [];
     const themes = { themes: [], selection: {}, overrides: {}, light: "capsule-light", dark: "capsule-dark", backdrop: {} };
-    const values = settingsPage("appearance", { config: { themes, provenance: {}, statusLine: { items: [], renders: [] } }, setConfirm: (value: Confirm) => { confirm = value; },
+    const values = settingsPage("appearance", { config: { themes, provenance: Object.fromEntries(["theme", "themeOverrides", "statusLine"].map((key) => [key, { scope: "user", path: "/settings.json" }])), statusLine: { items: [], renders: [] } }, setConfirm: (value: Confirm) => { confirm = value; },
       resetSettingsSection: async (section: string) => { reset.push(section); }, setConfigValue: async (input: { key: string; value: unknown; scope: string }) => { if (input.value === undefined && input.scope === "user") cleared.push(input.key); return {}; } });
     await render(<SettingsView />, values);
     await restore(scope);
+    assert(/^Status line, Themes, Customize colours, Backdrop go back/.test(confirm!.detail ?? ""), `Reset did not name what it clears: ${confirm!.detail}`);
     confirm!.onConfirm();
     await until(() => ["theme", "themeOverrides", "statusLine"].every((key) => cleared.includes(key)) && reset[0] === "appearance", `Reset cleared only ${cleared.join()}`);
     await render(<SettingsView />, { ...values, resetSettingsSection: reject("Safe mode is on") });
@@ -133,7 +134,7 @@ export async function runSettingsRegressions(host: HTMLElement) {
       appearanceDark: { ...DEFAULT_CAPSULE_SETTINGS.appearanceDark, contrast: 5, translucentSidebar: !DEFAULT_CAPSULE_SETTINGS.appearanceDark!.translucentSidebar } } as CapsuleSettings;
     const values = (tab: string) => settingsPage(tab, { settings, harnesses: [claude], sessions: [{ id: "s", tags: ["blue", "red"] }], updateSettings: async (next: Partial<CapsuleSettings>) => { saved.push(next); },
       config: { provenance: {}, profiles: [], styles: { styles: [{ id: "concise", name: "Concise", source: "builtin" }], selected: "concise" }, themes: { themes: [], selection: {}, overrides: {}, light: "capsule-light", dark: "capsule-dark", backdrop: {} }, statusLine: { items: [], renders: [] } } });
-    const api = { analyticsStatus: async () => ({ enabled: false, pending: 0 }), getDiagnostics: async () => ({}), processMetrics: async () => { polled += 1; return new Promise(() => {}); }, processHistory: async () => [], hostState: async () => ({}) };
+    const api = { analyticsStatus: async () => ({ enabled: false, pending: 0 }), getDiagnostics: async () => ({}), processMetrics: async () => { polled += 1; return new Promise(() => {}); }, processHistory: async () => [], hostState: async () => ({}), storageUse: async () => undefined };
     let polled = 0;
     const fold = (title: string) => Array.from(scope.querySelectorAll<HTMLDetailsElement>("details")).find((node) => node.querySelector(":scope > summary")?.textContent?.startsWith(title));
     const folded = (title: string, says: string) => {
@@ -304,15 +305,31 @@ export async function runSettingsRegressions(host: HTMLElement) {
     assert(scope.querySelector<HTMLTextAreaElement>(".saved-prompt-form textarea")?.value === "Read this closely", "The text was lost");
   });
 
-  await check("leaving the recorder saves no shortcut", async (scope, render) => {
+  /* This used to expect that leaving saved nothing, so the keys were lost without a word, though waiting a moment longer saved them. */
+  await check("Enter or leaving the recorder finishes with the keys pressed", async (scope, render) => {
     const edits: unknown[] = [];
+    const count = () => edits.length;
     await render(<KeybindingsSettings />, { config: { keybindings: [] }, keyBindings: effectiveKeymap([]), commands: { list: { commands: [] } } }, { keybindingsSet: async (edit: unknown) => { edits.push(edit); return {}; } });
     const keys = Array.from(scope.querySelectorAll<HTMLElement>(".shortcut-setting")).find((node) => node.querySelector(".setting-label")?.textContent === "Toggle terminal")!.querySelector<HTMLButtonElement>("button.shortcut-keys")!;
     keys.focus(); keys.click(); await settle();
     keys.dispatchEvent(new KeyboardEvent("keydown", { key: "9", code: "Digit9", metaKey: true, altKey: true, bubbles: true, cancelable: true })); await settle();
-    keys.blur();
-    await pause(1700);
-    assert(!edits.length, `Clicking away still saved ${JSON.stringify(edits)}`);
+    assert(keys.textContent?.includes("Press a second key, or Enter to finish"), `The recorder says ${keys.textContent}`);
+    keys.blur(); await settle();
+    assert(JSON.stringify(edits).includes('"sequence":"cmd+alt+9"') && count() === 1, `Clicking away saved ${JSON.stringify(edits)}`);
+    const record = async (key: string, code: string) => { keys.focus(); keys.click(); await settle(); keys.dispatchEvent(new KeyboardEvent("keydown", { key, code, metaKey: true, altKey: true, bubbles: true, cancelable: true })); await settle(); };
+    await record("8", "Digit8");
+    keys.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true, cancelable: true })); await settle();
+    assert(count() === 2 && JSON.stringify(edits[1]).includes('"sequence":"cmd+alt+8"'), `Enter saved ${JSON.stringify(edits.slice(1))}`);
+    await record("7", "Digit7");
+    keys.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); await settle();
+    keys.blur(); await pause(1700);
+    assert(count() === 2, `Escape still saved ${JSON.stringify(edits.slice(2))}`);
+    button(scope, "Record keys to find")!.click(); await settle();
+    const box = () => scope.querySelector<HTMLElement>('[aria-label="Search by keys"]')!;
+    const find = async (key: string, code: string) => { box().dispatchEvent(new KeyboardEvent("keydown", { key, code, metaKey: true, bubbles: true, cancelable: true })); await settle(); box().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); await settle(); };
+    await find("b", "KeyB"); const first = box().textContent;
+    await find("j", "KeyJ");
+    assert(first && box().textContent && first !== box().textContent && scope.querySelector(".shortcut-setting"), `A second search by keys did not start: ${first} then ${box().textContent}`);
   });
 
   await check("failed agent and tool changes say so", async (scope, render) => {
@@ -374,6 +391,15 @@ export async function runSettingsRegressions(host: HTMLElement) {
     const last = writes[1]!.value.backdrop!;
     assert(last.dim === 0.5 && last.scene, `The second change dropped the first: ${JSON.stringify(last)}`);
     finish.shift()!(); await settle();
+
+    /* One Tab stop, arrows move without choosing, and the picture in use is shown, not offered. */
+    const image = { imageUrl: "data:image/gif;base64,R0lGODlhAQABAAAAACw=", imageName: "Beach.png", opacity: 1, dim: 0, blur: 0, fit: "cover" };
+    await render(<BackdropCard key="image" />, { config: { themes: { ...themes, backdrop: { light: image, dark: image } } } });
+    const radios = Array.from(scope.querySelectorAll<HTMLButtonElement>('.backdrop-tiles [role="radio"]'));
+    assert(radios.filter((node) => node.tabIndex === 0).length === 1, "The backdrop choices are more than one Tab stop");
+    assert(scope.querySelector(".backdrop-tiles")!.textContent?.includes("Beach.png") && !radios.some((node) => node.textContent?.includes("Beach.png")), "Your own picture is a choice that does nothing");
+    radios[0]!.focus(); radios[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); await settle();
+    assert(document.activeElement === radios[1] && writes.length === 2, "Arrow keys did not move between backdrops, or chose one");
   });
 
   await check("automation times match the scheduler", async (scope, render) => {

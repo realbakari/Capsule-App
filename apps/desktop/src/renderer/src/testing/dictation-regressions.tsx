@@ -65,6 +65,23 @@ export async function runDictationRegressions(host: HTMLElement, base: Record<st
     resolveStart!({ kind: "text", text: "in the header." });
     await until(() => field().value === "Fix the bug in the header." && !field().readOnly, "final text was not kept");
 
+    /* A mention or a quote lands in the draft while someone speaks. */
+    const setDraft = (text: string) => (window.testWorkspace.setDraft as (text: string) => void)(text);
+    field().setSelectionRange(7, 7);
+    window.dispatchEvent(new CustomEvent(TOGGLE_DICTATION_EVENT));
+    await until(() => host.querySelector(".dictation-status")?.textContent?.includes("Starting"), "dictation did not start again");
+    emit!({ phase: "listening", limitMs: 120_000 });
+    emit!({ phase: "partial", text: "same" });
+    await until(() => field().value === "Fix the same bug in the header.", "partial missing");
+    setDraft("Fix the same bug in the header. @src/app.ts");
+    await until(() => field().value.endsWith("@src/app.ts"), "mention missing");
+    emit!({ phase: "partial", text: "same old" });
+    await until(() => field().value === "Fix the same old bug in the header. @src/app.ts", `a refinement removed the mention: ${field().value}`);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await until(() => field().value === "Fix the bug in the header. @src/app.ts", `Escape removed the mention: ${field().value}`);
+    setDraft("Fix the bug in the header.");
+    await until(() => field().value === "Fix the bug in the header.", "draft reset");
+
     resolveStart = undefined;
     host.querySelector<HTMLButtonElement>(".dictation-btn")!.click();
     await until(() => resolveStart, "third start missing");

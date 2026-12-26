@@ -151,6 +151,11 @@ async function runLineRevealRegressions(host: HTMLElement, fixture: Record<strin
   root.render(<Inspector />);
   await until(() => document.body.textContent?.includes("Line 500 is past the end of this file."));
   assert(!document.querySelector(".code-line[data-target]"), "A line past the end marked another line");
+
+  // Settings takes the panel down; the file being read is there on the way back.
+  window.testWorkspace.requestedFile = undefined;
+  remount().render(<Inspector />);
+  await until(() => document.querySelectorAll(".code-line").length === 120);
 }
 
 /** A row's menu from the pointer and the keyboard, on the desktop and a paired device, and a row dragged out as a mention. */
@@ -199,7 +204,7 @@ async function runRowMenuRegressions(host: HTMLElement, fixture: Record<string, 
     assert(file.hasAttribute("data-menu-open"), "The row a menu is open for is not marked");
     choose("Reveal in Finder");
     await until(() => revealed.length === 1);
-    assert(JSON.stringify(revealed[0]) === JSON.stringify(["files-fixture", "files-thread", "/fixture/main/package.json"]), `Reveal got ${JSON.stringify(revealed[0])}`);
+    assert(JSON.stringify(revealed[0]) === JSON.stringify(["files-fixture", "menu", "/fixture/main/package.json"]), `Reveal got ${JSON.stringify(revealed[0])}`);
     assert(!document.querySelector(".action-menu") && !file.hasAttribute("data-menu-open"), "Choosing an item left the menu or its mark behind");
 
     rightClick(file);
@@ -278,6 +283,8 @@ export async function runFilesRegressions(host: HTMLElement, base: Record<string
         ? new Promise<ReturnType<typeof preview>>((resolve) => { completePreview = resolve; }) : preview(name),
     },
   };
+  /* A conversation where no file was opened yet; one that has had a file open comes back to it. */
+  const fresh = (id: string) => ({ ...fixture, session: { id } });
   try {
     window.testWorkspace = fixture;
     root.render(<Inspector />);
@@ -319,7 +326,7 @@ export async function runFilesRegressions(host: HTMLElement, base: Record<string
     assert(opened === beforeClose, "Late preview reopened a closed panel");
 
     root.unmount(); root = createRoot(host);
-    window.testWorkspace = fixture;
+    window.testWorkspace = fresh("late");
     root.render(<Inspector />);
     await until(() => document.querySelector('.panel-tree-item[title="slow.ts"]'));
     click('.panel-tree-item[title="slow.ts"]');
@@ -329,7 +336,7 @@ export async function runFilesRegressions(host: HTMLElement, base: Record<string
     assert(opened === beforeClose, "Late preview reopened an unmounted inspector");
 
     // Maximize must use actual geometry rather than the saved narrow width.
-    window.testWorkspace = fixture;
+    window.testWorkspace = fresh("maximize");
     root.render(<Inspector />);
     await until(() => document.querySelector(".panel-files-workspace.compact"));
     host.style.width = "800px";
@@ -345,8 +352,8 @@ export async function runFilesRegressions(host: HTMLElement, base: Record<string
       }
     }
     document.documentElement.style.removeProperty("font-size");
-    await runTreeRegressions(host, fixture, () => { root.unmount(); root = createRoot(host); return root; });
-    await runRowMenuRegressions(host, fixture, () => { root.unmount(); root = createRoot(host); return root; });
+    await runTreeRegressions(host, fresh("tree"), () => { root.unmount(); root = createRoot(host); return root; });
+    await runRowMenuRegressions(host, fresh("menu"), () => { root.unmount(); root = createRoot(host); return root; });
     await runLineRevealRegressions(host, fixture, () => { root.unmount(); root = createRoot(host); return root; });
   } finally {
     root.unmount();

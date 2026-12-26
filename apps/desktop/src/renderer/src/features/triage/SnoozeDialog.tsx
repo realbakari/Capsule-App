@@ -3,6 +3,8 @@ import { parseSnoozeUntil, snoozePresets } from "@capsule/shared";
 import { useModalFocus } from "../../lib/modal-focus";
 import { formatWakeTime, useThreadTriage } from "../../lib/thread-triage";
 import { useWorkspace } from "../../lib/workspace";
+import { countThreads } from "../../lib/thread-selection";
+import { useBulkActions } from "./bulk-actions";
 import { SNOOZE_THREAD_EVENT } from "./session-actions";
 import "./triage.css";
 
@@ -13,13 +15,14 @@ function localInputValue(date: Date): string {
 }
 
 /**
- * Snooze a thread: a handful of times a person thinks in, and any other.
+ * Snooze a thread, or several picked together: a handful of times a person thinks in, and any other.
  * Numbers pick a preset, so the whole thing is two keystrokes from a menu.
  */
 export function SnoozeDialog() {
   const { sessions, settings } = useWorkspace();
   const { snooze } = useThreadTriage();
-  const [target, setTarget] = useState<string>();
+  const bulk = useBulkActions();
+  const [target, setTarget] = useState<readonly string[]>();
   const [custom, setCustom] = useState("");
   const [error, setError] = useState<string>();
   const dialog = useRef<HTMLDivElement>(null);
@@ -28,25 +31,27 @@ export function SnoozeDialog() {
 
   useEffect(() => {
     const open = (event: Event) => {
-      const id = (event as CustomEvent<string>).detail;
-      if (typeof id !== "string") return;
+      const ids = (event as CustomEvent<unknown>).detail;
+      if (!Array.isArray(ids) || !ids.length) return;
       const tomorrow = new Date();
       tomorrow.setDate(tomorrow.getDate() + 1);
       tomorrow.setHours(9, 0, 0, 0);
       setCustom(localInputValue(tomorrow));
       setError(undefined);
-      setTarget(id);
+      setTarget(ids);
     };
     window.addEventListener(SNOOZE_THREAD_EVENT, open);
     return () => window.removeEventListener(SNOOZE_THREAD_EVENT, open);
   }, []);
 
   const presets = useMemo(() => (target ? snoozePresets() : []), [target]);
-  const title = sessions.find((item) => item.id === target)?.title;
   if (!target) return null;
+  const chosen = sessions.filter((item) => target.includes(item.id));
+  const title = chosen.length > 1 ? countThreads(chosen.length) : chosen[0]?.title;
 
   const choose = (at: Date | string) => {
-    void snooze(target, at);
+    if (target.length > 1) void bulk.snooze(chosen, at);
+    else void snooze(target[0]!, at);
     close();
   };
   const submitCustom = () => {

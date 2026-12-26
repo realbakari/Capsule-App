@@ -37,7 +37,8 @@ function useStatusLineFacts(): StatusLineFacts {
       if (cost) { facts.cost = cost; break; }
     }
     const report = session ? usage?.reports.find((source) => source.sessionId === session.id)?.report : undefined;
-    if (report) facts.limits = { usedPercent: report.window.usedPercent, resetsAt: new Date(report.window.resetsAtMs).toISOString() };
+    const quota = report?.window ?? report?.weekly;
+    if (quota) facts.limits = { usedPercent: quota.usedPercent, resetsAt: new Date(quota.resetsAtMs).toISOString() };
     const pr = git?.pullRequest;
     if (pr) facts.pr = { number: pr.number, state: pr.state, ...(pr.isDraft ? { draft: true } : {}), ...(pr.checks ? { checks: pr.checks } : {}) };
     if (session?.harnessId) {

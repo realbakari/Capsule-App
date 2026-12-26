@@ -3,6 +3,7 @@ import type { CapsuleSettings, RemoteAccessStatus } from "@capsule/shared";
 import { encode } from "uqr";
 
 import { deviceLabel } from "../../lib/device-label";
+import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
 import { SettingRow } from "./controls";
 import { ShareSettings } from "../share/ShareSettings";
@@ -57,7 +58,7 @@ export function RemoteAccessSettings({
     void (api.remoteStatus() as Promise<RemoteAccessStatus>)
       .then(setStatus)
       .catch((caught: unknown) =>
-        setError(caught instanceof Error ? caught.message : String(caught)),
+        setError(formatUserError(caught)),
       );
   }, [api]);
 
@@ -72,14 +73,17 @@ export function RemoteAccessSettings({
     return () => { off(); };
   }, [api, load]);
 
-  const [link, setLink] = useState<{ url: string; expiresAt: number; copied: boolean }>();
+  /* The host says which link still works; this remembers one made here, to say what became of it. */
+  const [link, setLink] = useState<{ url: string; copied: boolean }>();
   const [linkExpired, setLinkExpired] = useState(false);
+  const pairingUrl = status?.pairingUrl;
+  const pairingExpiresAt = status?.pairingExpiresAt;
   useEffect(() => {
+    if (!pairingUrl || !pairingExpiresAt) return;
     setLinkExpired(false);
-    if (!link) return;
-    const timer = window.setTimeout(() => setLinkExpired(true), link.expiresAt - Date.now());
+    const timer = window.setTimeout(() => { setLinkExpired(true); load(); }, Math.max(0, pairingExpiresAt - Date.now()));
     return () => window.clearTimeout(timer);
-  }, [link]);
+  }, [pairingUrl, pairingExpiresAt, load]);
 
   if (!api.isDesktop) return <div className="card"><h3>Remote access</h3><p className="muted">Manage pairing and revoke devices on the host computer.</p></div>;
 
@@ -89,7 +93,7 @@ export function RemoteAccessSettings({
       <h3>Remote access</h3>
       <p className="muted">
         Use this workspace from a browser or the Capsule mobile app. Read-only access is the default. Conversation control
-        can send work to this computer’s agents and answer approvals. This computer must stay awake with Capsule running.
+        can send work to this computer’s agents, answer approvals, and commit and push what they changed. This computer must stay awake with Capsule running.
       </p>
 
       <SettingRow
@@ -113,8 +117,8 @@ export function RemoteAccessSettings({
         </select>
       </SettingRow>
 
-      {status?.error && <p className="settings-keybind-error">{status.error}</p>}
-      {error && <p className="settings-keybind-error">{error}</p>}
+      {status?.error && <p className="settings-keybind-error" role="alert">{status.error}</p>}
+      {error && <p className="settings-keybind-error" role="alert">{error}</p>}
 
       {status?.url && (
         <>
@@ -124,7 +128,7 @@ export function RemoteAccessSettings({
           <SettingRow
             label="Browser link permission"
             hint={status.controlAvailable
-              ? "Conversation control can cause agents to edit files and run commands under the conversation’s permissions. Only pair a device you trust."
+              ? "Conversation control can cause agents to edit files and run commands under the conversation’s permissions, and can commit and push. Only pair a device you trust."
               : status.phoneAvailable && status.reach === "network"
                 ? "For the pairing link below. A browser on this network is read-only, because plain HTTP can be read by anyone on it. A phone paired with Pair a phone always gets conversation control: the mobile app connects encrypted."
                 : "Network HTTP is read-only. For control from another device, use This computer behind a trusted HTTPS proxy."}
@@ -148,11 +152,12 @@ export function RemoteAccessSettings({
                   setCreating(true); setError(undefined);
                   void (api.remotePair(access) as Promise<string>)
                     .then(async (url) => {
-                      setStatus((current) => (current ? { ...current, pairingUrl: url } : current));
-                      setLink({ url, expiresAt: Date.now() + PAIRING_LIFE_MS, copied: await navigator.clipboard.writeText(url).then(() => true, () => false) });
+                      const copied = await navigator.clipboard.writeText(url).then(() => true, () => false);
+                      setLink({ url, copied });
+                      load();
                     })
                     .catch((caught: unknown) =>
-                      setError(caught instanceof Error ? caught.message : String(caught)),
+                      setError(formatUserError(caught)),
                     ).finally(() => setCreating(false));
                 }}
               >
@@ -160,16 +165,17 @@ export function RemoteAccessSettings({
               </button>
             </div>
           </SettingRow>
-          {status.phoneAvailable && <PhonePairing local={status.reach !== "network"} create={() => api.remotePair("phone") as Promise<string>} />}
-          {status.pairingUrl && !linkExpired && (
+          {status.phoneAvailable && <PhonePairing local={status.reach !== "network"} devices={status.devices} create={() => api.remotePair("phone") as Promise<string>} />}
+          {pairingUrl && !linkExpired && (
             <p className="faint remote-pairing-url">
-              <span className="mono">{status.pairingUrl}</span>
+              <span className="mono">{pairingUrl}</span>
               <br />
-              <span role="status">{link?.url === status.pairingUrl ? link.copied ? "Copied. " : "Copy it by hand. " : ""}It works once, for five minutes. Create another for a second device.</span>
+              <span role="status">{link?.url === pairingUrl ? link.copied ? "Copied. " : "Copy it by hand. " : ""}It works once, for five minutes. Create another for a second device.</span>
             </p>
           )}
-          {linkExpired && <p className="faint" role="status">That link has expired. Create another to pair a device.</p>}
-
+          {!creating && link && (linkExpired || !pairingUrl) && (
+            <p className="faint" role="status">{linkExpired ? "That link has expired. Create another to pair a device." : "That link has been used. The device is under Paired devices below."}</p>
+          )}
         </>
       )}
     </div>
@@ -235,8 +241,8 @@ function PairedDevices({ devices, revoke, confirm }: {
  * trusts nothing else. Because the channel is encrypted end to end, a phone
  * gets conversation control even on This network.
  */
-function PhonePairing({ local, create }: { local: boolean; create: () => Promise<string> }) {
-  const [code, setCode] = useState<{ url: string; expiresAt: number }>();
+function PhonePairing({ local, devices, create }: { local: boolean; devices: PairedDevice[]; create: () => Promise<string> }) {
+  const [code, setCode] = useState<{ url: string; madeAt: number; expiresAt: number; copied?: boolean }>();
   const [error, setError] = useState<string>();
   const [now, setNow] = useState(Date.now());
 
@@ -247,7 +253,8 @@ function PhonePairing({ local, create }: { local: boolean; create: () => Promise
   }, [code]);
 
   const remaining = code ? Math.max(0, Math.round((code.expiresAt - now) / 1000)) : 0;
-  const expired = Boolean(code) && remaining === 0;
+  const paired = code && devices.find((device) => device.transport === "phone" && device.createdAt >= code.madeAt);
+  const expired = Boolean(code) && !paired && remaining === 0;
 
   return (
     <SettingRow
@@ -255,7 +262,7 @@ function PhonePairing({ local, create }: { local: boolean; create: () => Promise
       hint={local
         /* The phone listener answers only 127.0.0.1 here, which a real phone cannot reach. */
         ? "On This computer, only a simulator on this Mac can use the code. To pair a real phone or tablet, choose This network above."
-        : "Scan with the Capsule mobile app, or the camera, to pair a phone or tablet. The connection is encrypted and can send messages, stop runs, and answer approvals once. Single use, valid for five minutes."}
+        : "Scan with the Capsule mobile app, or the camera, to pair a phone or tablet. The connection is encrypted and can send messages, stop runs, answer approvals once, and commit and push. Single use, valid for five minutes."}
     >
       <div className="remote-phone-pairing">
         <div className="actions" style={{ marginTop: 0 }}>
@@ -265,24 +272,26 @@ function PhonePairing({ local, create }: { local: boolean; create: () => Promise
             onClick={() => {
               setError(undefined);
               void create()
-                .then((url) => { setCode({ url, expiresAt: Date.now() + PAIRING_LIFE_MS }); setNow(Date.now()); })
-                .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : String(caught)));
+                .then((url) => { const madeAt = Date.now(); setCode({ url, madeAt, expiresAt: madeAt + PAIRING_LIFE_MS }); setNow(madeAt); })
+                .catch((caught: unknown) => setError(formatUserError(caught)));
             }}
           >
             {code ? "New code" : "Pair a phone"}
           </button>
         </div>
-        {error && <p className="settings-keybind-error">{error}</p>}
-        {code && !expired && (
+        {error && <p className="settings-keybind-error" role="alert">{error}</p>}
+        {paired && <p className="faint" role="status">Paired with {deviceLabel(paired.label)}.</p>}
+        {code && !expired && !paired && (
           <>
             <QrCode value={code.url} label="Phone pairing code" />
             <p className="faint remote-phone-expiry">
               Expires in {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")}.{" "}
-              <button className="chip" type="button" onClick={() => void navigator.clipboard.writeText(code.url)}>Copy link</button>
+              <button className="chip" type="button" onClick={() => void navigator.clipboard.writeText(code.url).then(
+                () => setCode((current) => current && { ...current, copied: true }), () => setError("The link could not be copied. Scan the code instead."))}>{code.copied ? "Copied" : "Copy link"}</button>
             </p>
           </>
         )}
-        {expired && <p className="faint">That code expired. Create a new one.</p>}
+        {expired && <p className="faint" role="status">That code expired. Create a new one.</p>}
       </div>
     </SettingRow>
   );

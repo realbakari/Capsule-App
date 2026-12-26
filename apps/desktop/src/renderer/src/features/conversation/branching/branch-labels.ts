@@ -23,7 +23,7 @@ export function branchMeta(branch: ForkBranch, now = Date.now()): string {
 }
 
 export function redoSummary(point: RedoPoint, turnNumber: number | undefined): string {
-  const turn = turnNumber ? `turn ${turnNumber}` : "the start";
+  const turn = turnNumber ? `turn ${turnNumber}` : point.targetRunId ? "an earlier turn" : "the start";
   const hidden = `${point.hiddenMessages} message${point.hiddenMessages === 1 ? "" : "s"}`;
   if (point.edit) return `Edited from ${turn === "the start" ? "the first prompt" : `after ${turn}`}: ${hidden} set aside${point.filesSaved ? " and files restored" : ""}.`;
   if (point.scope === "files") return `Restored the files to ${turn}.`;

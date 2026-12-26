@@ -186,6 +186,19 @@ describe("follow-ups kept by the engine", () => {
     service.stop();
   });
 
+  it("resumes with the skill the stopped turn ran with", async () => {
+    const { service, sent, advance, tick, runs } = harness({ autoResume: true });
+    const run = { ...failedRun("r1", "Usage limit reached. Try again in 5 minutes."), skillId: "review" };
+    runs.push(run);
+    service.runEnded(run);
+    const { resume } = service.get("s1");
+    expect(resume).toMatchObject({ runId: "r1", skillId: "review" });
+    advance(resume!.at - Date.parse("2026-11-13T10:00:00Z"));
+    tick();
+    await service.drain("s1");
+    expect(sent[0]?.prompt).toMatchObject({ content: "Finish the report", skillId: "review" });
+  });
+
   it("sends a due resume ahead of a held queue, and keeps the rest held", async () => {
     const { service, sent, advance, tick } = harness();
     service.apply("s1", { type: "add", prompt: { content: "then add tests", attachments: [] } });

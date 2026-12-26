@@ -3,10 +3,10 @@ import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { realpathSync, statSync } from "node:fs";
 import path from "node:path";
-import { query, type Query, type ModelInfo, type SDKMessage, type SDKResultMessage, type SDKUserMessage, type CanUseTool, type PermissionResult, type PermissionMode } from "@anthropic-ai/claude-agent-sdk";
+import { query, type Query, type ModelInfo, type SDKMessage, type SDKResultMessage, type SDKUserMessage, type CanUseTool, type PermissionResult, type PermissionMode, type OnElicitation, type ElicitationResult, type ModelUsage, type SDKAPIRetryMessage, type SDKModelRefusalFallbackMessage, type SDKRateLimitInfo } from "@anthropic-ai/claude-agent-sdk";
 import { spawnCommand, stopChild } from "@capsule/process";
-import { AgentAuthRequiredError, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
-import { changeBetween, changeFromHunks, permissionSubject, type PermissionSubject, type ToolFileChange, readToolQuestions, toolAnswerPayload, type AgentQuestionAnswers, readPlanEntries, readReportedContextUsage, readReportedTurnUsage, readToolActivityDetails, type AcpModelCatalog, type AgentCapabilityReport, type AgentCommand, type AgentPromptBlock, type ReportedContextUsage } from "@capsule/shared";
+import { AgentAuthRequiredError, AgentTimeoutError, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
+import { changeBetween, changeFromHunks, formatResetTime, mcpElicitationRefusal, permissionSubject, readDelegationDetails, readMcpElicitation, subagentTitle, type PermissionSubject, type ToolFileChange, readToolQuestions, toolAnswerPayload, type AgentQuestionAnswers, readClaudeSubscriptionUsage, readPlanEntries, readReportedContextUsage, readReportedTurnUsage, readToolActivityDetails, type AcpModelCatalog, type AgentCapabilityReport, type AgentCommand, type AgentPromptBlock, type ProviderSubscriptionUsage, type ReportedContextUsage } from "@capsule/shared";
 import { confirmsGoal, goalProgress, localReply, reportedGoal, savedOutcome, type ClaudeGoal } from "./goal.js";
 import { ClaudeInput } from "./input.js";
 import { isClaudeEffort, isClaudePermission, isClaudeTurnMode, MODE_CHOICES, permissionChoices, type ClaudeTurnMode } from "./configuration.js";
@@ -16,6 +16,8 @@ import { hasSavedSession } from "./saved-session.js";
 const EXIT_PLAN = "ExitPlanMode";
 /** `/clear` and its aliases: Claude keeps running but moves to a new session. */
 const CLEARS = /^\s*\/(?:clear|reset|new)(?:\s|$)/;
+/** Opening waits for the CLI's own MCP servers and a saved conversation, which can take minutes; a setting never does. */
+const START_TIMEOUT_MS = 180_000;
 const SESSION_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 type Turn = {
@@ -29,6 +31,8 @@ type Turn = {
   request?: { model: string; tokens: number };
   /** Claude started this turn itself; no prompt of the user's is waiting on it. */
   wake?: boolean;
+  /** Opened only to put a request to the person, such as a background subagent's. Its answer ends it. */
+  asking?: boolean;
   /** Claude said the account's sign-in failed; the turn's error is a sign-in, not prose. */
   signedOut?: boolean;
   /** This turn is a `/clear`, which moves Claude to a new session. */
@@ -82,14 +86,21 @@ export class DirectClaudeSession implements DirectAgentSession {
   /** What the latest background task reported, naming the turn Claude starts about it. */
   private wakeDetail?: string;
   /** Tasks Claude runs between turns, by its own ids. */
-  private readonly background = new Set<string>();
+  private readonly background = new Map<string, string>();
   private setting = false;
   /** The `/goal clear` in flight, and what Claude said to it. */
   private clearing?: { uuid: string; reply?: string; done(): void };
   /** Claude discarded the conversation; the next new id it reports is this session's. */
   private reset = false;
   private stderr = "";
-  private readonly approvals = new Set<() => void>();
+  private readonly approvals = new Set<{ cancel(): void; outlives: boolean }>();
+  /** Subagents by the id Claude gives each: what they are, and the call that started them. */
+  private readonly helpers = new Map<string, { name?: string; call?: string }>();
+  /** Everything this session has used, as Claude counts it up. Unknown until it says, for a resumed conversation. */
+  private spent?: ReturnType<typeof totalUsage>;
+  private subscriptionUsage?: ProviderSubscriptionUsage;
+  /** Subagents worked since the last count. */
+  private helped = false;
   private readonly streamed = new Set<string>();
   private streamId?: string;
   private readonly tools = new Map<string, string>();
@@ -99,7 +110,9 @@ export class DirectClaudeSession implements DirectAgentSession {
     this.emitter.on(event, handler); return () => { this.emitter.off(event, handler); };
   }
   get busy() { return Boolean(this.turn); }
+  get reportedSubscriptionUsage() { return this.closed ? undefined : this.subscriptionUsage; }
   get backgroundTasks() { return this.background.size; }
+  get backgroundNames(): readonly string[] { return [...this.background.values()]; }
   get running() { return this.ready && !this.closed; }
   get sessionId() { return this.nativeId; }
   get reportedCommands() { return this.commands; }
@@ -130,6 +143,7 @@ export class DirectClaudeSession implements DirectAgentSession {
       }
     }
     this.nativeId = resumeSessionId ?? randomUUID();
+    if (!resumeSessionId) this.spent = totalUsage({});
     await this.open(false, resumeSessionId);
     return this.nativeId;
   }
@@ -151,7 +165,7 @@ export class DirectClaudeSession implements DirectAgentSession {
       includePartialMessages: true, settingSources: ["user", "project", "local"],
       ...(probe ? { settings: { disableAllHooks: true }, tools: [], mcpServers: {}, strictMcpConfig: true }
         : this.options.mcpServers?.length ? { mcpServers: claudeMcpServers(this.options.mcpServers) } : {}),
-      canUseTool: this.approve,
+      canUseTool: this.approve, onElicitation: this.elicited,
       spawnClaudeCodeProcess: (spawnOptions) => {
         const child = spawnCommand(spawnOptions.command, [...this.options.args, ...spawnOptions.args], {
           cwd: spawnOptions.cwd, env: spawnOptions.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true,
@@ -167,7 +181,7 @@ export class DirectClaudeSession implements DirectAgentSession {
     } });
     this.reading = this.read(this.connection);
     try {
-      const init = await this.control(this.connection.initializationResult());
+      const init = await this.control(this.connection.initializationResult(), START_TIMEOUT_MS);
       if (!Array.isArray(init.models) || !Array.isArray(init.commands)) throw new Error("This Claude installation does not report compatible session controls. Update the Claude CLI and retry.");
       this.version = init.claude_code_version;
       this.modelRows = init.models.slice(0, 256).filter((row) => typeof row.value === "string" && row.value.length > 0 && row.value.length <= 4096)
@@ -252,7 +266,6 @@ export class DirectClaudeSession implements DirectAgentSession {
     const receipt = await this.control(stop({ cancelQueued: true }));
     await this.control(turn.finished);
     const unread = [...turn.steers ?? []].filter(([, steer]) => !steer.read);
-    if (unread.length) this.emitter.emit("unread", { texts: unread.map(([, steer]) => steer.text) });
     // It would still answer one of them as a turn of its own. The next message resumes the conversation.
     if (unread.some(([uuid]) => receipt?.still_queued.includes(uuid))) await this.close();
   }
@@ -300,8 +313,12 @@ export class DirectClaudeSession implements DirectAgentSession {
   }
   private async cancelTurn(): Promise<void> {
     const turn = this.turn;
-    if (!turn || !this.connection) return;
+    if (!this.connection) return;
+    // Between turns the only thing to stop is what was left running.
+    if (!turn) { const { connection } = this; await Promise.all([...this.background.keys()].map((id) => this.control(connection.stopTask(id)))); return; }
     turn.cancelling = true; this.cancelApprovals();
+    // Nothing but a subagent's request was open, and refusing it ended the turn.
+    if (this.turn !== turn) return;
     try { await this.interrupt(this.connection, turn); }
     catch (error) { await this.close(); throw error; }
   }
@@ -321,21 +338,27 @@ export class DirectClaudeSession implements DirectAgentSession {
   }
   private async deadline<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    try { return await Promise.race([promise, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(message)), ms); })]); }
+    try { return await Promise.race([promise, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new AgentTimeoutError(message)), ms); })]); }
     finally { clearTimeout(timer); }
   }
-  private async control<T>(promise: Promise<T>): Promise<T> {
-    return this.deadline(promise, this.options.timeoutMs ?? 25_000, "Claude did not confirm the operation in time.").catch((error: unknown) => {
+  private async control<T>(promise: Promise<T>, ms = 25_000): Promise<T> {
+    return this.deadline(promise, this.options.timeoutMs ?? ms, "Claude did not confirm the operation in time.").catch((error: unknown) => {
       // An unacknowledged setting must never be followed by a prompt on ambiguous state.
-      if (error instanceof Error && error.message === "Claude did not confirm the operation in time.") void this.close().catch(() => undefined);
+      if (error instanceof AgentTimeoutError) void this.close().catch(() => undefined);
       throw error;
     });
   }
-  private finish(error?: Error, stopReason = "end_turn"): void {
+  /** `goesOn` when Claude answers what it had not read straight after, as a turn of its own. */
+  private finish(error?: Error, stopReason = "end_turn", goesOn = false): void {
     const turn = this.turn; this.turn = undefined;
-    this.cancelApprovals(); this.streamed.clear(); this.tools.clear();
+    const cutShort = Boolean(error) || stopReason === "cancelled";
+    // A subagent in the background works on after the reply, so what it asked still wants an answer.
+    this.cancelApprovals(cutShort); this.streamed.clear(); this.tools.clear();
     if (!turn) return;
-    this.emitter.emit("message-end"); turn.settle();
+    this.emitter.emit("message-end");
+    const unread = cutShort && !goesOn ? [...turn.steers?.values() ?? []].filter((steer) => !steer.read) : [];
+    if (unread.length) this.emitter.emit("unread", { texts: unread.map((steer) => steer.text) });
+    turn.settle();
     if (error) turn.reject(error);
     else { this.emitter.emit("done", { stopReason }); turn.resolve({ stopReason }); }
   }
@@ -386,18 +409,48 @@ export class DirectClaudeSession implements DirectAgentSession {
     if (message.type === "system" && message.subtype === "background_tasks_changed") {
       // The whole list each time, not a change to it.
       this.background.clear();
-      for (const task of message.tasks) this.background.add(task.task_id);
+      // Claude's own housekeeping is not work the person is waiting on.
+      for (const task of message.tasks) if (!task.ambient) this.background.set(task.task_id, task.description.trim().slice(0, 200) || "A task");
+      this.emitter.emit("configuration");
       return;
     }
     if (message.type === "system" && message.subtype === "task_notification") {
-      this.background.delete(message.task_id);
-       this.wakeDetail = message.summary || undefined; return; }
-    if ("parent_tool_use_id" in message && message.parent_tool_use_id) return;
+      if (this.background.delete(message.task_id)) this.emitter.emit("configuration");
+      this.wakeDetail = message.summary || undefined;
+      const call = message.tool_use_id ?? this.helpers.get(message.task_id)?.call;
+      this.helperStep(call, { totalTokens: message.usage?.total_tokens, finished: true, ...(message.status === "completed" ? {} : { error: message.summary }) }, message.status === "completed" ? "completed" : "failed");
+      return;
+    }
+    if (message.type === "system" && message.subtype === "task_started") {
+      if (message.subagent_type || message.task_type === "local_agent") {
+        this.helped = true;
+        if (this.helpers.size < 256) this.helpers.set(message.task_id, { name: message.subagent_type, call: message.tool_use_id });
+      }
+      return;
+    }
+    if (message.type === "system" && message.subtype === "task_progress") { this.helperStep(message.tool_use_id, { totalTokens: message.usage.total_tokens }); return; }
+    if (message.type === "system" && message.subtype === "api_retry") { this.emitter.emit("notice", { text: retryNotice(message), waiting: true }); return; }
+    // A goal reads these too, and says what happened to it itself.
+    if (message.type === "system" && message.subtype === "informational" && !this.turn?.goal) {
+      const line = message.level === "warning" || message.prevent_continuation ? message.content.trim().split("\n")[0]!.slice(0, 300) : "";
+      if (line) this.emitter.emit("notice", { text: line });
+      return;
+    }
+    if (message.type === "rate_limit_event") { this.limited(message.rate_limit_info); return; }
+    if (message.type === "system" && message.subtype === "model_refusal_fallback") { this.moved(message); return; }
+    // A subagent's own words are for the agent that started it. The person sees which step it is at.
+    if ("parent_tool_use_id" in message && message.parent_tool_use_id) {
+      this.helped = true;
+      const step = message.type === "assistant" ? message.message.content.filter((block) => block.type === "tool_use").at(-1) : undefined;
+      if (step) this.helperStep(message.parent_tool_use_id, { step: helperStep(step.name, step.input) });
+      return;
+    }
     if (message.type === "result" && this.foreignResult(message)) return;
     if (this.turn?.steers) for (const uuid of echoedPrompts(message)) { const steer = this.turn.steers.get(uuid); if (steer) steer.read = true; }
     const starts = (message.type === "stream_event" && message.event.type === "message_start") || message.type === "assistant";
     const turn = this.turn ?? (starts ? this.wake() : undefined);
     if (!turn) return;
+    if (starts) turn.asking = false;
     if (turn.goal) {
       if (confirmsGoal(message)) { turn.goalSet = true; this.emitter.emit("goal", reportedGoal(turn.goal, "active")); return; }
       const progress = turn.goalSet ? goalProgress(turn.goal, message) : undefined;
@@ -418,12 +471,15 @@ export class DirectClaudeSession implements DirectAgentSession {
       const usage = message.message.usage;
       if (usage) turn.request = { model: message.message.model, tokens: usage.input_tokens + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + usage.output_tokens };
       for (const block of message.message.content) {
+        // Claude Code's own words for why the turn is about to fail; the failure says them.
+        if (block.type === "text" && message.error && message.message.model === "<synthetic>") continue;
         if (block.type === "text" && !this.streamed.has(message.message.id)) { turn.hasText = true; this.emitter.emit("text", { text: block.text, thought: false }); }
         if (block.type === "thinking" && !this.streamed.has(message.message.id)) this.emitter.emit("text", { text: block.thinking, thought: true });
         if (block.type === "tool_use") {
           if (this.tools.size < 256) this.tools.set(block.id, block.name);
           if (block.name === EXIT_PLAN) continue;
-          this.emitter.emit("tool", { toolCallId: block.id, title: block.name, status: "in_progress", details: readToolActivityDetails({ rawInput: block.input, locations: namedFiles(block.input) }) });
+          const delegation = block.name === "Task" || block.name === "Agent" ? readDelegationDetails({ rawInput: { subagent_type: "general-purpose", ...(block.input as object) } }) : undefined;
+          this.emitter.emit("tool", { toolCallId: block.id, title: block.name, status: "in_progress", ...(delegation ? { delegation } : {}), details: readToolActivityDetails({ rawInput: block.input, locations: namedFiles(block.input) }) });
           if (block.name === "TodoWrite" && block.input && typeof block.input === "object" && "todos" in block.input) {
             const entries = readPlanEntries(block.input.todos); if (entries) this.emitter.emit("plan", { entries });
           }
@@ -441,8 +497,7 @@ export class DirectClaudeSession implements DirectAgentSession {
         this.emitter.emit("tool", { toolCallId: block.tool_use_id, title: this.tools.get(block.tool_use_id) ?? "Tool result", status: block.is_error ? "failed" : "completed", details: readToolActivityDetails({ ...(written && !block.is_error ? { changes: written } : { rawOutput: output }), ...(exit ? { exitCode: Number(exit[1]) } : {}) }) });
       }
     } else if (message.type === "result") {
-      const usage = message.usage;
-      const reported = readReportedTurnUsage({ inputTokens: usage.input_tokens, outputTokens: usage.output_tokens, cachedReadTokens: usage.cache_read_input_tokens, cachedWriteTokens: usage.cache_creation_input_tokens });
+      const reported = readReportedTurnUsage(this.turnUsage(message));
       // result.usage sums every request in the turn, so it overstates what the window holds.
       const window = turn.request && message.modelUsage[turn.request.model]?.contextWindow;
       const context = turn.request && readReportedContextUsage({ used: turn.request.tokens, size: window });
@@ -458,7 +513,7 @@ export class DirectClaudeSession implements DirectAgentSession {
         if (turn.cancelling) this.finish(undefined, "cancelled");
         else if (turn.planned) this.finish();
         else if (turn.signedOut && (message.subtype !== "success" || message.is_error)) this.finish(new AgentAuthRequiredError(this.options.name ?? "Claude Code"));
-        else if (message.subtype !== "success" || message.is_error) this.finish(new Error(message.subtype === "success" ? message.result : message.errors.join("\n")));
+        else if (message.subtype !== "success" || message.is_error) this.finish(new Error(message.subtype === "success" ? message.result : message.errors.join("\n")), undefined, Boolean(message.queued_turn_count));
         else {
           if (!turn.hasText && message.result && !turn.goalSet) this.emitter.emit("text", { text: message.result, thought: false });
           this.finish(undefined, message.stop_reason === "max_tokens" ? "max_tokens" : "end_turn");
@@ -481,7 +536,7 @@ export class DirectClaudeSession implements DirectAgentSession {
     this.emitter.emit("configuration");
   }
 
-  private cancelApprovals(): void { for (const cancel of this.approvals) cancel(); this.approvals.clear(); }
+  private cancelApprovals(all = true): void { for (const approval of [...this.approvals]) if (all || !approval.outlives) { approval.cancel(); this.approvals.delete(approval); } }
 
   /*
    * Claude starts turns of its own: a background task finishes and Claude
@@ -524,7 +579,7 @@ export class DirectClaudeSession implements DirectAgentSession {
   }
   private readonly approve: CanUseTool = (name, input, options) => {
     // Claude asks only while it runs a turn, even one it started itself.
-    if (!this.turn && !this.closed && !options.signal.aborted) this.wake();
+    if (!this.turn && !this.closed && !options.signal.aborted) { this.wake(); this.turn!.asking = Boolean(options.agentID); }
     if (!this.turn || this.turn.cancelling || this.closed || options.signal.aborted || this.approvals.size >= 64) return Promise.resolve({ behavior: "deny", message: "No active user turn can approve this action.", interrupt: true });
     // A file attached to an answer was handed over to be read. Only that file, only to read, only this turn.
     if (name === "Read" && typeof input.file_path === "string" && this.turn.handed.has(input.file_path)) return Promise.resolve({ behavior: "allow", updatedInput: input });
@@ -538,39 +593,146 @@ export class DirectClaudeSession implements DirectAgentSession {
     return new Promise<PermissionResult>((resolve) => {
       let answered = false;
       let settle!: () => void;
-      const settled = new Promise<void>((done) => { settle = done; });
-      const answer = (allow: boolean, interrupt = false) => {
-        if (answered) return; answered = true; this.approvals.delete(cancel); options.signal.removeEventListener("abort", cancel); settle();
-        resolve(allow ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: "The user did not approve this action.", interrupt });
+      let settled = new Promise<void>((done) => { settle = done; });
+      // A subagent that is refused goes on without it. Only the main agent's own turn can be ended here.
+      const child = options.agentID;
+      const conclude = (result: PermissionResult) => {
+        if (answered) return; answered = true; this.approvals.delete(open); options.signal.removeEventListener("abort", cancel); settle();
+        resolve(result);
+        this.answered();
       };
+      const answer = (allow: boolean, interrupt = false) => conclude(allow ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: "The user did not approve this action.", interrupt: interrupt && !child });
       const cancel = () => answer(false, true);
-      this.approvals.add(cancel); options.signal.addEventListener("abort", cancel, { once: true });
+      const open = { cancel, outlives: Boolean(child) };
+      this.approvals.add(open); options.signal.addEventListener("abort", cancel, { once: true });
+      /** Shown again in a turn of Claude's own, once the turn it was shown in is over. */
+      const present = (request: Omit<Parameters<DirectAcpEvents["permission"]>[0], "settled" | "cancel" | "carry">) => {
+        if (!this.emitter.emit("permission", { ...request, cancel, settled, ...(child ? { carry: () => {
+          if (answered || this.closed) return;
+          settle(); settled = new Promise<void>((done) => { settle = done; });
+          if (!this.turn) { this.wake(); this.turn!.asking = true; }
+          present(request);
+        } } : {}) })) cancel();
+      };
+      const asks = (title: string) => child ? subagentTitle(title, this.helpers.get(child)?.name) : title;
       const questions = name === "AskUserQuestion" ? readToolQuestions(input) : [];
       if (questions.length > 0) {
-        const handled = this.emitter.emit("permission", { title: "The agent has a question", canApproveOnce: true, settled,
+        present({ title: "The agent has a question", canApproveOnce: true,
           details: { toolCallId: options.toolUseID, kind: "question", locations: [], truncated: false, canApproveOnce: true, questions },
-          allow: () => answer(false), cancel,
-          deny: () => {
-            if (answered) return; answered = true; this.approvals.delete(cancel); options.signal.removeEventListener("abort", cancel); settle();
-            resolve({ behavior: "deny", message: "The user chose not to answer. Continue with your best judgement, or ask again in your reply." });
-          },
+          allow: () => answer(false),
+          deny: () => conclude({ behavior: "deny", message: "The user chose not to answer. Continue with your best judgement, or ask again in your reply." }),
           answer: (answers: AgentQuestionAnswers, files: readonly string[] = []) => {
-            if (answered) return; answered = true; this.approvals.delete(cancel); options.signal.removeEventListener("abort", cancel); settle();
-            for (const file of files) this.turn?.handed.add(file);
-            resolve({ behavior: "allow", updatedInput: { ...input, answers: toolAnswerPayload(questions, answers) } });
+            if (!answered) for (const file of files) this.turn?.handed.add(file);
+            conclude({ behavior: "allow", updatedInput: { ...input, answers: toolAnswerPayload(questions, answers) } });
           },
         });
-        if (!handled) cancel();
         return;
       }
       const preview = readableInput(input);
-      const handled = this.emitter.emit("permission", { title: options.title ?? `Allow ${name}?`, canApproveOnce: true, settled,
+      present({ title: asks(options.title ?? `Allow ${name}?`), canApproveOnce: true,
         details: { toolCallId: options.toolUseID, kind: REQUEST_KINDS[name] ?? "other", locations: [...new Set([...(options.blockedPath ? [options.blockedPath] : []), ...namedFiles(input)])], ...exactOperation(name, input), subject: ruleSubject(name, input, options.blockedPath), insists: mustAsk(input, options), preview: preview.slice(0, 8000), truncated: preview.length > 8000, canApproveOnce: true },
-        allow: () => answer(true), deny: () => answer(false), cancel,
+        allow: () => answer(true), deny: () => answer(false),
       });
-      if (!handled) cancel();
     });
   };
+
+  /** A turn opened only to show a subagent's request is over once it is answered. */
+  private answered(): void {
+    if (this.turn?.asking && !this.approvals.size) this.finish(undefined, this.turn.cancelling ? "cancelled" : undefined);
+  }
+
+  /** An MCP server asking the person through Claude: a yes or no, or a short form. */
+  private readonly elicited: OnElicitation = (request, { signal }) => {
+    const asked = readMcpElicitation(request);
+    if (asked && !this.turn && !this.closed && !signal.aborted) { this.wake(); this.turn!.asking = true; }
+    if (!this.turn || this.turn.cancelling || this.closed || signal.aborted || this.approvals.size >= 64) return Promise.resolve({ action: "cancel" });
+    if (!asked) { this.emitter.emit("notice", { text: mcpElicitationRefusal(request) }); return Promise.resolve({ action: "cancel" }); }
+    return new Promise<ElicitationResult>((resolve) => {
+      let answered = false;
+      let settle!: () => void;
+      const settled = new Promise<void>((done) => { settle = done; });
+      const conclude = (result: ElicitationResult) => {
+        if (answered) return; answered = true; this.approvals.delete(open); signal.removeEventListener("abort", cancel); settle(); resolve(result); this.answered();
+      };
+      const cancel = () => conclude({ action: "cancel" });
+      const open = { cancel, outlives: false };
+      this.approvals.add(open); signal.addEventListener("abort", cancel, { once: true });
+      const deny = () => conclude({ action: "decline" });
+      const form = asked.questions.length > 0;
+      const title = form ? "The agent has a question" : `Allow what ${asked.server} asks?`;
+      if (!this.emitter.emit("permission", { title, canApproveOnce: true, settled, cancel, deny,
+        details: { kind: form ? "question" : "other", locations: [], truncated: false, canApproveOnce: true, ...(form ? { questions: asked.questions } : { preview: asked.message, insists: true, subject: permissionSubject({ kind: "other", title }) }) },
+        allow: form ? deny : () => conclude({ action: "accept", content: {} }),
+        ...(form ? { answer: (answers: AgentQuestionAnswers) => {
+          const content = asked.content(answers);
+          if (content) { conclude({ action: "accept", content: content as ElicitationResult["content"] }); return; }
+          this.emitter.emit("notice", { text: `An answer didn't fit what ${asked.server} asked for, so nothing was sent.` }); cancel();
+        } } : {}) })) cancel();
+    });
+  };
+
+  /** Where a subagent is, on the row of the call that started it. */
+  private helperStep(call: string | undefined, { step, totalTokens, error, finished }: { step?: string; totalTokens?: number; error?: string; finished?: boolean }, status?: "completed" | "failed"): void {
+    const title = call && this.tools.get(call);
+    if (!title || (!step && totalTokens === undefined && !status)) return;
+    this.emitter.emit("tool", { toolCallId: call, title, ...(status ? { status } : {}),
+      delegation: { ...(step ? { step } : {}), ...(totalTokens !== undefined ? { totalTokens } : {}), ...(error ? { error: error.slice(0, 300) } : {}), ...(finished ? { finished } : {}) } });
+  }
+
+  /** A limit that stops Claude now. One it is only near, or that paid extra usage covers, does not. */
+  private limited(info: SDKRateLimitInfo): void {
+    const report = readClaudeSubscriptionUsage(info, this.subscriptionUsage, Date.now());
+    if (report) { this.subscriptionUsage = report; this.emitter.emit("subscription-usage"); }
+    if (info.status !== "rejected" || info.isUsingOverage || info.overageInUse || info.overageStatus === "allowed" || info.overageStatus === "allowed_warning") return;
+    const until = typeof info.resetsAt === "number" && Number.isFinite(info.resetsAt) ? formatResetTime(new Date(info.resetsAt * 1000)) : undefined;
+    this.emitter.emit("notice", { text: `Claude is at its usage limit${until ? ` until ${until}` : ""}.`, waiting: true });
+  }
+
+  /** Claude moved the conversation to another model by itself, and stays there. */
+  private moved(message: SDKModelRefusalFallbackMessage): void {
+    if (message.scope === "local" || message.original_model === message.fallback_model) return;
+    const row = (model: string) => this.modelRows.find((item) => item.value === model || item.resolvedModel === model);
+    const name = (model: string) => row(model)?.displayName ?? model.slice(0, 128);
+    this.selectedModel = row(message.fallback_model)?.value ?? message.fallback_model;
+    this.emitter.emit("notice", { text: `Claude moved this conversation from ${name(message.original_model)} to ${name(message.fallback_model)} on its own.` });
+    this.emitter.emit("configuration");
+  }
+
+  /**
+   * What the turn used. Claude's own count for a turn is the main agent's
+   * alone, so with subagents it is what the session's running total grew by.
+   */
+  private turnUsage(message: SDKResultMessage): Record<string, number> {
+    const now = totalUsage(message.modelUsage); const before = this.spent;
+    this.spent = Object.keys(message.modelUsage).length ? now : before;
+    const helped = this.helped; this.helped = false;
+    const grown = before && Object.fromEntries(Object.entries(now).map(([key, value]) => [key, value - before[key as keyof typeof now]]));
+    // A total that went down was started again, by /clear.
+    if (helped && grown && Object.values(grown).every((value) => value >= 0) && Object.values(grown).some((value) => value > 0)) return grown;
+    const { usage } = message;
+    return { inputTokens: usage.input_tokens, outputTokens: usage.output_tokens, cachedReadTokens: usage.cache_read_input_tokens, cachedWriteTokens: usage.cache_creation_input_tokens };
+  }
+}
+
+function totalUsage(models: Record<string, ModelUsage>) {
+  const total = { inputTokens: 0, outputTokens: 0, cachedReadTokens: 0, cachedWriteTokens: 0 };
+  for (const model of Object.values(models)) {
+    total.inputTokens += model.inputTokens; total.outputTokens += model.outputTokens;
+    total.cachedReadTokens += model.cacheReadInputTokens; total.cachedWriteTokens += model.cacheCreationInputTokens;
+  }
+  return total;
+}
+
+/** "Read src/a.ts", from the tool a subagent called and the first line of what it was given. */
+function helperStep(name: string, input: unknown): string {
+  const given = input && typeof input === "object" ? namedFiles(input)[0] ?? readableInput(input as Record<string, unknown>).split("\n")[0] : undefined;
+  return `${name}${given && given !== "{}" ? ` ${given}` : ""}`.slice(0, 160);
+}
+
+const RETRY_REASONS: Readonly<Record<string, string>> = { overloaded: "Claude is overloaded.", rate_limit: "Claude is getting too many requests.", server_error: "Claude's service had a problem." };
+function retryNotice({ attempt, max_retries: most, retry_delay_ms: delay, error }: SDKAPIRetryMessage): string {
+  const seconds = Math.max(1, Math.round(delay / 1000));
+  return `${RETRY_REASONS[error] ?? "Claude didn't answer."} Trying again in ${seconds} ${seconds === 1 ? "second" : "seconds"} (attempt ${attempt} of ${most}).`;
 }
 
 /** What an edit or a write did, from the structured result Claude attaches; its prose result only says that it worked. */

@@ -1,11 +1,11 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { APPROVAL_PRESETS, approvalPreset, BROWSER_DEVICES, DIFF_SCOPES, hasTags, initPrompt, parseThreadQuery, threadShelf, type AppearanceTheme, type DiffScope, type HarnessPermissionProfile, type Session, type UpdateCheck } from "@capsule/shared";
+import { APPROVAL_PRESETS, approvalPreset, BROWSER_DEVICES, DIFF_SCOPES, initPrompt, parseThreadQuery, threadShelf, type AppearanceTheme, type DiffScope, type HarnessPermissionProfile, type Session, type UpdateCheck } from "@capsule/shared";
 import { requestBrowserCommand } from "../../lib/browser-commands";
 import { chooseReview } from "../../lib/review-scope";
 import { requestPluginIntent } from "../plugins/plugin-intent";
 import { useWorkspace } from "../../lib/workspace";
 import { formatUserError } from "../../lib/errors";
-import { KEY_COMMAND_EVENT, shortcutLabel } from "../../lib/keybindings";
+import { INSERT_COMMAND_EVENT, KEY_COMMAND_EVENT, keysText, shortcutLabel } from "../../lib/keybindings";
 import { rankPalette, type PaletteEntry } from "../../lib/palette";
 import { OPEN_IN_EVENT, SHOW_SHORTCUTS_EVENT } from "../../lib/shortcuts-event";
 import { TOGGLE_DICTATION_EVENT } from "../../lib/dictation";
@@ -16,7 +16,7 @@ import { currentSelection, NO_SELECTION, selectionContext } from "../../lib/sele
 import { useThreadTriage } from "../../lib/thread-triage";
 import { useToasts } from "../../lib/toasts";
 import { updateOutcomeToast, useUpdates } from "../../lib/updates";
-import { compactRelativeTime, latestSidebarRuns, threadActivityAt } from "../../lib/sidebar";
+import { compactRelativeTime, latestSidebarRuns, matchesThreadTags, threadActivityAt, threadSearchText } from "../../lib/sidebar";
 import { useMessageSearch } from "../../lib/message-search";
 import { SETTINGS_SEARCH_ITEMS, SETTINGS_SECTION_LABELS } from "../settings/settings-search";
 import { revealSetting } from "../settings/reveal";
@@ -64,6 +64,8 @@ const CONVERSATION_LABELS: Partial<Record<string, string>> = {
   rename: "Rename conversation",
   pin: "Pin conversation",
   unpin: "Unpin conversation",
+  "move-up": "Move pinned conversation up",
+  "move-down": "Move pinned conversation down",
   "open-folder": "Open conversation folder",
   "copy-path": "Copy folder path",
   archive: "Archive conversation",
@@ -84,6 +86,7 @@ const CONVERSATION_LABELS: Partial<Record<string, string>> = {
   tags: "Tag conversation…",
   pause: "Pause conversation",
   resume: "Resume conversation",
+  restore: "Restore conversation",
 };
 
 const REVIEW_SCOPE_LABEL: Record<DiffScope, string> = {
@@ -125,7 +128,7 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
   const {
     api, paletteQuery, setPalette, setPaletteQuery, setView, createTask, canGoBack, canGoForward, goBack, goForward, setThreadFind,
     createProjectFromFolder, openFolder, view, pickFilesToMention, projects, settings, updateSettings,
-    sessions, session, setProjectId, setAboutOpen, openInspector, setAgentCommandsOpen, setFilePicker, setContentSearch,
+    sessions, session, setProjectId, setAboutOpen, openInspector, setFilePicker, setContentSearch,
     project, terminalOpen, setTerminalOpen, sidebarCollapsed, setSidebarCollapsed, inspectorOpen, setInspectorOpen, inspectorTab, refresh,
     setPromptJump, runs, turnMode, setTurnMode, attachContext, setNotice, setPermissionProfile, draftApproval, setDraftApproval,
     draft, setDraft, setAsideDraft, commands, config, setSettingsTab, startWithProfile, keyBindings, projectRuns, findInThread,
@@ -195,7 +198,8 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
   function conversationEntries(target: Session): Entry[] {
     const group = "This conversation";
     const keywords = "conversation thread";
-    const shelfActive = triage.writable && threadShelf(target) === "active";
+    const archivedTarget = target.state === "archived";
+    const shelfActive = triage.writable && !archivedTarget && threadShelf(target) === "active";
     const fromMenu = sessionActions.items(target).map((item): Entry => {
       const Icon = item.icon ? ACTION_ICONS[item.icon] : undefined;
       return {
@@ -206,7 +210,7 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
         icon: Icon ? <Icon size={16} /> : undefined,
         command: CONVERSATION_COMMANDS[item.id],
         disabledReason: (VIEWER_SAFE.has(item.id) ? undefined : desktopOnly)
-          ?? (item.enabled === false ? "Nothing new to mark unread yet." : undefined),
+          ?? (item.enabled !== false ? undefined : item.id === "mark-unread" ? "Nothing new to mark unread yet." : item.title ?? "Already at that end of the pinned list."),
         run: () => {
           if (sessionActions.run(target, item.id) !== "rename") return;
           setView("chat");
@@ -221,10 +225,10 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
         command: "settle-and-next", run: () => void triage.settle(target.id, { advance: true }),
       }] : []),
       ...fromMenu,
-      {
+      ...(archivedTarget ? [] : [{
         id: "thread-restart-agent", label: "Restart agent session", group, keywords: `${keywords} respawn reconnect harness`,
         icon: icon(RefreshIcon), disabledReason: restartReason(target), run: () => void restartAgent(target),
-      },
+      }]),
     ];
   }
 
@@ -243,7 +247,7 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
       "commit-menu": icon(GitCommitIcon), push: icon(ArrowUpIcon), pull: icon(ArrowDownIcon), rebase: icon(ArrowDownIcon),
       "pull-request": icon(GitPullRequestIcon), "branch-menu": icon(GitBranchIcon),
     };
-    return gitPaletteRows(workspace.git, { hasProject: Boolean(project), desktop: api.isDesktop !== false }).map((row) => ({
+    return gitPaletteRows(workspace.git, { hasProject: Boolean(project), desktop: api.isDesktop !== false, mayCommit: api.remoteMode === "control" }).map((row) => ({
       id: row.id, label: row.label, detail: row.detail, keywords: row.keywords, group: "Workspace", icon: icons[row.action],
       disabledReason: row.disabledReason, run: handlers[row.action],
     }));
@@ -273,8 +277,8 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
       ...(session?.groupId ? [{ id: "compare", label: "Compare candidates", group: "Workspace", icon: icon(CompareIcon), run: () => { setView("chat"); openInspector("compare"); } }] : []),
       { id: "new-board-card", label: "New board card", group: "Actions", icon: icon(ColumnsIcon), keywords: "task", disabledReason: desktopOnly ?? noProject, run: () => { setView("board"); requestNewBoardCard(); } },
       turnMode === "plan"
-        ? { id: "turn-act", label: "Switch to Act mode", group: "Actions", icon: icon(ListTodoIcon), shortcut: "⇧Tab", disabledReason: readOnly, run: () => { setView("chat"); void setTurnMode("act"); } }
-        : { id: "turn-plan", label: "Switch to Plan mode", group: "Actions", icon: icon(ListTodoIcon), shortcut: "⇧Tab", disabledReason: readOnly, run: () => { setView("chat"); void setTurnMode("plan"); } },
+        ? { id: "turn-act", label: "Switch to Act mode", group: "Actions", icon: icon(ListTodoIcon), shortcut: keysText("shift+tab"), disabledReason: readOnly, run: () => { setView("chat"); void setTurnMode("act"); } }
+        : { id: "turn-plan", label: "Switch to Plan mode", group: "Actions", icon: icon(ListTodoIcon), shortcut: keysText("shift+tab"), disabledReason: readOnly, run: () => { setView("chat"); void setTurnMode("plan"); } },
       { id: "cycle-favorite-model", label: "Next favorite model", group: "Actions", icon: icon(StarIcon), command: "cycle-favorite-model", disabledReason: readOnly, run: () => { setView("chat"); window.dispatchEvent(new CustomEvent(CYCLE_FAVORITE_MODEL_EVENT)); } },
       ...DIFF_SCOPES.map((scope): Entry => ({
         id: `review-${scope.id}`, label: REVIEW_SCOPE_LABEL[scope.id], detail: scope.detail, group: "Workspace", icon: icon(DiffIcon), keywords: "diff changes", searchOnly: true,
@@ -371,8 +375,7 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
     if (page === "archived") {
       return archived.map((item) => ({
         id: `archived-${item.id}`, label: item.title, detail: projects.find((entry) => entry.id === item.projectId)?.name, group: "Archived conversations",
-        icon: icon(HistoryIcon), disabledReason: desktopOnly,
-        run: () => void workspace.restoreSession(item.id).then((back) => { if (back) { setProjectId(item.projectId, item.id); setView("chat"); } }),
+        icon: icon(HistoryIcon), run: () => { setProjectId(item.projectId, item.id); setView("chat"); },
       }));
     }
     const current = settings?.appearanceTheme ?? "system";
@@ -411,7 +414,7 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
       { id: "side-chat", label: showing("side") ? "Hide side chat" : "Ask on the side", group: "Workspace", icon: icon(MessageSquareIcon), command: "open-side-chat", keywords: "side chat btw question quick beside",
         disabledReason: session ? undefined : "Open a conversation first.", run: () => togglePanel("side") },
       { id: "simulator", label: "Open iOS Simulator", group: "Workspace", icon: icon(SmartphoneIcon), searchOnly: true, disabledReason: desktopOnly ?? (api.platform && api.platform !== "darwin" ? "Available on macOS with Xcode." : undefined), run: () => openInspector("simulator") },
-      { id: "open-in-favorite", label: "Open folder in favourite app", group: "Workspace", icon: icon(FolderIcon), command: "open-in-favorite", keywords: "editor open in",
+      { id: "open-in-favorite", label: "Open folder in favorite app", group: "Workspace", icon: icon(FolderIcon), command: "open-in-favorite", keywords: "editor open in",
         disabledReason: desktopOnly ?? (folder ? undefined : "Open a folder first."), run: () => { setView("chat"); window.dispatchEvent(new CustomEvent(OPEN_IN_EVENT)); } },
       { id: "open-in-settings", label: "Manage Open in apps", group: "Workspace", icon: icon(SettingsIcon), keywords: "editor open in", disabledReason: desktopOnly,
         run: () => { workspace.setSettingsTab("projects"); setView("settings"); } },
@@ -441,7 +444,9 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
       { id: "archived", label: "Archived conversations…", group: "Go to", icon: icon(HistoryIcon), keywords: "restore unarchive", keepOpen: true,
         disabledReason: archived.length ? undefined : "Nothing is archived.", run: () => openPage("archived") },
       { id: "thread-agents", label: "Conversation agents", group: "Go to", icon: icon(CpuIcon), run: () => openInspector("agents") },
-      { id: "agent-commands", label: "Agent commands", group: "Go to", icon: icon(TerminalIcon), disabledReason: !session?.harnessId ? "Start an agent conversation first." : undefined, run: () => { setView("chat"); setAgentCommandsOpen(true); } },
+      { id: "agent-commands", label: "Agent commands", group: "Go to", icon: icon(TerminalIcon), disabledReason: !session?.harnessId ? "Start an agent conversation first." : undefined, run: () => { setView("chat");
+        // The message box may only now be drawn, and the palette gives focus back as it closes.
+        requestAnimationFrame(() => requestAnimationFrame(() => window.dispatchEvent(new CustomEvent(INSERT_COMMAND_EVENT, { detail: { text: "/" } })))); } },
       { id: "usage", label: "Usage", group: "Go to", icon: icon(ChartIcon), keywords: "tokens limits quota cost models projects", run: () => setView("usage") },
       { id: "settings", label: "Settings", group: "Go to", icon: icon(SettingsIcon), command: "settings", keywords: "preferences", run: () => setView("settings") },
       ...THEMES.map((theme): Entry => ({
@@ -459,12 +464,13 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
     ];
     const projectNames = new Map(projects.map((item) => [item.id, item.name]));
     /* Activity is the latest turn, so a rename or a pin does not make a thread look new. */
-    const threads: Entry[] = sessions.filter((item) => item.state === "active" && item.id !== session?.id && (!tags.length || hasTags(item, tags)))
+    const threads: Entry[] = sessions.filter((item) => item.state === "active" && item.id !== session?.id && (!tags.length || matchesThreadTags(item, tags)))
       .map((item) => ({ item, active: threadActivityAt(item, latestRuns.get(item.id)) }))
       .sort((a, b) => b.active.localeCompare(a.active))
       .map(({ item, active }) => ({
         id: `session-${item.id}`, label: item.title, detail: projectNames.get(item.projectId), meta: compactRelativeTime(active),
-        keywords: projectNames.get(item.projectId), recency: Date.parse(active) || undefined,
+        // "#42" and "42" both find a pull request.
+        keywords: [...threadSearchText(item, projectNames.get(item.projectId)).slice(1), item.pullRequest?.number].filter(Boolean).join(" "), recency: Date.parse(active) || undefined,
         group: query ? "Conversations" : "Recent conversations", icon: icon(MessageSquareIcon),
         run: () => { setProjectId(item.projectId, item.id); setView("chat"); },
       }));
@@ -484,6 +490,19 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
       .sort((a, b) => groupRank(a.group) - groupRank(b.group));
   }
 
+  /* After everything else: what someone put away is found by name, never in front of what they are working on. */
+  function archivedMatches(): SearchDialogItem[] {
+    if (page !== "root" || commandsOnly || !typed.trim()) return [];
+    const names = new Map(projects.map((item) => [item.id, item.name]));
+    const entries = archived.filter((item) => !tags.length || matchesThreadTags(item, tags)).map((item) => ({
+      id: `archived-${item.id}`, label: item.title, detail: names.get(item.projectId), group: "Archived conversations",
+      keywords: threadSearchText(item, names.get(item.projectId)).slice(1).filter(Boolean).join(" "),
+      icon: icon(HistoryIcon), run: () => { setProjectId(item.projectId, item.id); setView("chat"); },
+    }));
+    const ranked = rankPalette(entries, tags.length ? threadQuery.text : query, { limits: { "Archived conversations": 8 } }) as Array<Entry & { matches: number[] }>;
+    return ranked.map((entry) => ({ id: entry.id, label: entry.label, detail: entry.detail, group: entry.group, icon: entry.icon, matches: entry.matches, onSelect: entry.run }));
+  }
+
   function buildItems(): SearchDialogItem[] {
     const ranked = rankPalette(tags.length ? buildEntries().filter((entry) => entry.id.startsWith("session-")) : buildEntries(), tags.length ? threadQuery.text : query, { limits: { "Recent conversations": 8, Conversations: 30, Projects: 20 }, content: CONTENT_GROUPS }) as Array<Entry & { matches: number[] }>;
     const rows: SearchDialogItem[] = ranked.map((entry) => ({
@@ -494,17 +513,18 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
     /* A hit opens its thread with find on the words, so it lands on the message rather than the top. */
     const messages: SearchDialogItem[] = messageSearch.messages.slice(0, 30).map((message) => ({
       id: `message-${message.id}`, label: message.sessionTitle, detail: message.excerpt, group: "Messages", icon: icon(SearchIcon),
-      onSelect: () => findInThread(message.projectId, message.sessionId, query, message.id),
+      onSelect: () => findInThread(message.projectId, message.sessionId, message.match ?? query, message.id),
     }));
-    return [...rows, ...messages];
+    return [...rows, ...messages, ...archivedMatches()];
   }
 
   const items = buildItems();
+  const leftOut = messageSearch.active && !messageSearch.pending && archived.length > 0 ? "Messages in archived conversations are not searched." : undefined;
 
   const close = () => { setPalette(false); setPaletteQuery(""); };
   if (page === "archived") {
-    return <SearchDialog className="command-palette" title="Archived conversations" placeholder="Choose a conversation to restore…" query={paletteQuery}
-      onQueryChange={setPaletteQuery} items={items} selectLabel="Restore" onBack={() => openPage("root")}
+    return <SearchDialog className="command-palette" title="Archived conversations" placeholder="Choose a conversation to read or restore…" query={paletteQuery}
+      onQueryChange={setPaletteQuery} items={items} selectLabel="Open" onBack={() => openPage("root")}
       empty={archived.length ? "No matching conversations." : "Nothing is archived."} onClose={close} />;
   }
   if (page === "new-in") {
@@ -514,6 +534,7 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
   }
   return <SearchDialog className="command-palette" title="Search workspace" placeholder="Search commands, projects, conversations…" query={paletteQuery}
     onQueryChange={setPaletteQuery} items={items} status={messageSearch.pending && messageSearch.messages.length === 0 ? "Searching messages…" : undefined}
-    error={messageSearch.error} onRetry={messageSearch.retry} empty={commandsOnly ? "No matching commands." : "No matching commands, projects, or conversations."}
+    error={messageSearch.error} onRetry={messageSearch.retry} empty={commandsOnly ? "No matching commands." : leftOut ? `No matching commands, projects, or conversations. ${leftOut}` : "No matching commands, projects, or conversations."}
+    summary={leftOut}
     onClose={close} />;
 }

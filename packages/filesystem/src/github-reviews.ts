@@ -1,6 +1,6 @@
 import {
   inDiff, parseUnifiedDiff, reviewNeeds,
-  type PullRequestReviewInput, type PullRequestReviewReceipt, type PullRequestReviewVerdict, type PullRequestViewer,
+  type GitPullRequestActivity, type PullRequestReviewInput, type PullRequestReviewReceipt, type PullRequestReviewVerdict, type PullRequestViewer,
 } from "@capsule/shared";
 import type { CommandResult } from "./github-read.js";
 import { checkoutGithubRepos, githubRepoFromPullRequestUrl, sameGithubRepo, type GithubRepoRef } from "./github-stacks.js";
@@ -17,7 +17,45 @@ const UNSURE = "GitHub did not confirm the review. It may have been posted. Refr
 const VIEWER_QUERY = "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){"
   + "state headRefOid viewerDidAuthor viewerLatestReview{state commit{oid}} reviews(states:PENDING,first:1){totalCount}}}}";
 
-interface Standing extends PullRequestViewer {
+const THREADS_QUERY = "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){"
+  + "reviewThreads(last:100){nodes{isResolved isOutdated path line comments(first:50){nodes{databaseId body createdAt author{login}}}}}}}}";
+
+/**
+ * Comments made on lines of the diff, as the conversations they belong to:
+ * the first comment, with its replies and whether it was settled. The plain
+ * list GitHub also offers says neither. Undefined when it could not be read.
+ */
+export function parseReviewThreads(raw: string): GitPullRequestActivity[] | undefined {
+  let threads: unknown;
+  try { threads = (JSON.parse(raw) as { data?: { repository?: { pullRequest?: { reviewThreads?: { nodes?: unknown } } } } }).data?.repository?.pullRequest?.reviewThreads?.nodes; } catch { return undefined; }
+  if (!Array.isArray(threads)) return undefined;
+  return threads.flatMap((thread: Record<string, unknown> | null): GitPullRequestActivity[] => {
+    const nodes = (thread?.comments as { nodes?: unknown } | undefined)?.nodes;
+    const comments = (Array.isArray(nodes) ? nodes : []).flatMap((node: Record<string, unknown> | null): GitPullRequestActivity[] =>
+      typeof node?.databaseId !== "number" || typeof node.body !== "string" ? [] : [{
+        id: `inline-${node.databaseId}`, kind: "comment", author: (node.author as { login?: string } | null)?.login, body: node.body,
+        createdAt: typeof node.createdAt === "string" ? node.createdAt : undefined,
+      }]);
+    const [first, ...replies] = comments;
+    if (!first || !thread) return [];
+    return [{
+      ...first,
+      ...(typeof thread.path === "string" ? { path: thread.path } : {}),
+      ...(typeof thread.line === "number" ? { line: thread.line } : {}),
+      thread: { resolved: thread.isResolved === true, outdated: thread.isOutdated === true },
+      ...(replies.length ? { replies } : {}),
+    }];
+  });
+}
+
+export async function readReviewThreads(cwd: string, url: string, number: number, run: ReviewCommand): Promise<GitPullRequestActivity[] | undefined> {
+  const repo = githubRepoFromPullRequestUrl(url);
+  if (!repo) return undefined;
+  const result = await run("gh", ["api", "graphql", "--hostname", repo.host, "-f", THREADS_QUERY, "-f", `owner=${repo.owner}`, "-f", `name=${repo.repo}`, "-F", `number=${number}`], cwd, READ_TIMEOUT_MS);
+  return result.ok ? parseReviewThreads(result.stdout) : undefined;
+}
+
+export interface Standing extends PullRequestViewer {
   state: string;
   head: string;
 }
@@ -35,7 +73,17 @@ function parseStanding(raw: string): Standing | undefined {
   };
 }
 
-async function readStanding(cwd: string, repo: GithubRepoRef, number: number, run: ReviewCommand): Promise<Standing | undefined> {
+/** The repository a pull request is in, when this folder has it as a remote. Nothing is sent to any other. */
+export async function ownRepository(cwd: string, pullRequest: { url: string; number: number }, run: ReviewCommand): Promise<GithubRepoRef> {
+  const repo = githubRepoFromPullRequestUrl(pullRequest.url);
+  if (!repo || !pullRequest.url.replace(/[?#].*$/u, "").replace(/\/$/u, "").endsWith(`/pull/${pullRequest.number}`)
+    || !(await checkoutGithubRepos(cwd, run)).some((remote) => sameGithubRepo(repo, remote))) {
+    throw new Error("This pull request does not belong to this folder's GitHub remote.");
+  }
+  return repo;
+}
+
+export async function readStanding(cwd: string, repo: GithubRepoRef, number: number, run: ReviewCommand): Promise<Standing | undefined> {
   const result = await run("gh", ["api", "graphql", "--hostname", repo.host, "-f", VIEWER_QUERY, "-f", `owner=${repo.owner}`, "-f", `name=${repo.repo}`, "-F", `number=${number}`], cwd, READ_TIMEOUT_MS);
   return result.ok ? parseStanding(result.stdout) : undefined;
 }
@@ -58,13 +106,9 @@ export async function readPullRequestViewer(cwd: string, url: string, number: nu
 export async function submitPullRequestReview(cwd: string, review: PullRequestReviewInput, run: ReviewCommand): Promise<PullRequestReviewReceipt> {
   const needs = reviewNeeds(review);
   if (needs) throw new Error(needs);
-  const repo = githubRepoFromPullRequestUrl(review.url);
-  if (!repo || !review.url.replace(/[?#].*$/u, "").replace(/\/$/u, "").endsWith(`/pull/${review.number}`)
-    || !(await checkoutGithubRepos(cwd, run)).some((remote) => sameGithubRepo(repo, remote))) {
-    throw new Error("This pull request does not belong to this folder's GitHub remote.");
-  }
+  const repo = await ownRepository(cwd, review, run);
   const standing = await readStanding(cwd, repo, review.number, run);
-  if (!standing) throw new Error("GitHub could not be asked about this pull request. Nothing was posted. Check your connection and `gh auth status`, then try again.");
+  if (!standing) throw new Error("GitHub could not be asked about this pull request. Nothing was posted. Check your connection and “gh auth status”, then try again.");
   if (standing.state !== "OPEN") throw new Error(`This pull request is ${standing.state.toLowerCase()}. Nothing was posted.`);
   if (standing.author && review.verdict !== "comment") throw new Error("You opened this pull request, so GitHub only lets you comment on it.");
   if (standing.pending) throw new Error("You have an unfinished review of this pull request on GitHub. Submit or discard it there first.");
@@ -95,7 +139,7 @@ export async function submitPullRequestReview(cwd: string, review: PullRequestRe
 function refusal({ stdout, stderr }: CommandResult): string {
   const status = /\(HTTP (\d{3})\)/u.exec(stderr)?.[1];
   if (!status) return /could not resolve host|no such host|failed to connect|connection refused|network is unreachable|gh auth login|ENOENT/iu.test(stderr)
-    ? remoteCommandFailure(stderr, "GitHub could not be reached. Nothing was posted. Check your connection and `gh auth status`.") : UNSURE;
+    ? remoteCommandFailure(stderr, "GitHub could not be reached. Nothing was posted. Check your connection and “gh auth status”.") : UNSURE;
   if (status.startsWith("5")) return UNSURE;
   if (status === "422") {
     const said = `${stdout}\n${stderr}`;

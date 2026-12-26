@@ -20,27 +20,30 @@ export type GitMenu = "commit" | "branch";
 
 /**
  * The palette's git rows for the open project, each disabled with the reason
- * it cannot run. Every one is a write, so a paired device sees them disabled.
+ * it cannot run. A paired device with control may commit and push; the rest
+ * change the checkout, which stays on the computer.
  */
-export function gitPaletteRows(git: GitStatus | undefined, context: { hasProject: boolean; desktop: boolean; }): GitPaletteRow[] {
+export function gitPaletteRows(git: GitStatus | undefined, context: { hasProject: boolean; desktop: boolean; mayCommit?: boolean; }): GitPaletteRow[] {
   const sync = git?.isRepo ? syncState(git) : undefined;
-  const blocked = !context.desktop ? "Available in the desktop app."
-    : !context.hasProject ? "Open a project first."
+  const place = !context.hasProject ? "Open a project first."
       : !git ? "Reading Git status…"
         : !git.isRepo ? "This folder is not a Git repository." : undefined;
+  const blocked = context.desktop ? place : "Available in the desktop app.";
+  const commitBlocked = context.desktop || context.mayCommit ? place : blocked;
   const pull = sync?.kind === "diverged"
     ? { action: "rebase" as const, label: `Rebase onto ${sync.upstream}`, detail: `${sync.ahead} ahead, ${sync.behind} behind`, reason: undefined }
     : { action: "pull" as const, label: sync?.kind === "behind" ? `Pull ${plural(sync.behind, "commit")}` : "Pull",
       detail: undefined,
       reason: sync?.kind === "behind" ? undefined
         : sync?.kind === "publish" || sync?.kind === "no-remote" ? "This branch is not published, so there is nothing to pull."
+          : sync?.kind === "operation" ? pushBlocked(sync)
           : sync?.kind === "detached" ? "Check out a branch before pulling."
             : sync ? `Nothing to pull: this branch has every commit on ${"upstream" in sync ? sync.upstream : "its upstream"}.` : undefined };
   return [
     { id: "git-commit", label: "Commit…", detail: git?.dirty ? plural(git.changed, "changed file") : undefined, keywords: "git commit stage changes", action: "commit-menu",
-      disabledReason: blocked ?? (git?.dirty ? undefined : "Nothing to commit. The working tree is clean.") },
+      disabledReason: commitBlocked ?? (git?.dirty ? undefined : "Nothing to commit. The working tree is clean.") },
     { id: "git-push", label: sync?.kind === "publish" ? "Publish branch" : sync?.kind === "ahead" ? `Push ${plural(sync.ahead, "commit")}` : "Push", keywords: "git push publish upload remote", action: "push",
-      disabledReason: blocked ?? (sync ? pushBlocked(sync) : undefined) },
+      disabledReason: commitBlocked ?? (sync ? pushBlocked(sync) : undefined) },
     { id: "git-pull", label: pull.label, detail: pull.detail, keywords: "git pull rebase fetch update remote", action: pull.action, disabledReason: blocked ?? pull.reason },
     { id: "git-pull-request", label: "Create pull request…", keywords: "git pr github open", action: "pull-request",
       disabledReason: blocked ?? (openPullRequest(git?.pullRequest) ? `Pull request #${git!.pullRequest!.number} is already open.`

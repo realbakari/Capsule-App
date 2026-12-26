@@ -14,7 +14,11 @@ direct, including when new Gateway threads are the default; existing threads
 retain their route. Doctor reports executable readiness, not authentication or
 SDK entitlement. Live status carries the session's model catalog and exact
 mutable model selector. Model and reasoning changes require acknowledgement.
-Forms, permission settings and steering are unsupported. Its session protocol has no way to add MCP servers, so neither Capsule's own tools nor the settings files' servers reach it; Settings says so.
+Permission settings and steering are unsupported. A `userInput/request` (also announced as
+`userInput/requested`, read once by id) becomes a question card; the answer goes
+back through `userInput/answer`, typed text cut to the protocol's 500
+characters. Skipping it, or a question that cannot be shown whole, sends
+`userInput/cancel` and the turn goes on. Its session protocol has no way to add MCP servers, so neither Capsule's own tools nor the settings files' servers reach it; Settings says so.
 
 Reasoning exposes the eight exact native tiers through the existing
 `setHarnessConfig` write channel and shared Agent settings component. An accepted
@@ -25,7 +29,13 @@ Unknown values remain absent. Accepted writes and newer notifications take
 precedence over recovery; late responses are discarded. Optional reads are
 one-shot, never retried, and do not tear down a working session on failure.
 
-Subscription reports use one optional `usage/read` per owned connection and
+Claude (`rate_limit_event`) and Codex (`account/rateLimits/updated`) report
+limits on the connections Capsule already has. Nothing is asked for: no report
+arrives until the agent sends one. They share the cached channel below, where
+tier and each window are optional, and a known reset time is added to a failure
+whose own words have none.
+
+Muse's subscription reports use one optional `usage/read` per owned connection and
 global `usage/changed` notifications, not session-scoped turn usage. Older
 observations are rejected; a notification wins an equal-timestamp initial read.
 The closed allowlist's read-only `providerUsage` channel returns only cached
@@ -48,7 +58,10 @@ Resume requires the saved native ID, canonical folder equality and an idle
 session without pending requests. Unavailable projections, gaps, unknown turn
 outcomes and lost admission acknowledgements fail explicitly. Early activity
 before turn admission is bounded to 256 events / 1 MiB. Active projections have
-limits of 2,048 items, 32,768 cursors and 4 MiB text. They are cleared at turn end.
+limits of 2,048 items, 32,768 cursors and 4 MiB text. The oldest cursors and
+finished items are forgotten; past the text limit no more is shown, a notice says
+so and the turn goes on. All are cleared at turn end. A failed turn gives the
+sanitized `error.message`; `authRequired` offers sign-in.
 SDK command replay caching is not used: it would retain submitted images and
 prompts for the process lifetime. Uncertain writes are never blindly retried.
 
@@ -133,10 +146,38 @@ land inside any turn. A message that starts a reply (`message_start`, an
 assistant message) or a permission request arriving with no turn open opens a
 wake turn, announced by the session's `wake` event with the latest
 `task_notification` summary. The direct host forwards it as `wake` activity;
-the engine records it as a run with an empty prompt (`recordWake`) unless a
-turn is already open or being admitted, settles that run from the wake's
-outcome, and routes its text, tools and approvals to it as for any turn. While
-the wake runs the session is busy, so a new message waits in the queue.
+the engine always records it as a run of its own with an empty prompt
+(`recordWake`, `wakeRuns`), settles that run from the wake's outcome, and routes
+its text, tools and approvals to it (`speakingRun`). While the wake runs the
+session is busy, so a new message waits in the queue; one already admitted waits
+for `whenIdle` before it is sent.
+
+ACP has no such turn, so `DirectAcpSession` opens one when an agent sends text,
+or asks permission, with no prompt in flight. It ends after five quiet seconds,
+or sixty with a tool still open. None opens before the first prompt, after a
+Stop or while a setting is applied; text that belongs to no turn is dropped, never
+put in front of the next reply.
+
+A background subagent's permission request outlives the turn it was asked in
+(`carry` on the event): it is asked again in a wake, through the same request
+policy, saved rules and hooks. Requests from subagents name the subagent and are
+never allowed because a child asked.
+
+Claude has 180 seconds to start, because reopening a long session is slow. A
+start that times out keeps the saved session rather than replacing it.
+
+`background_tasks_changed` names what still runs. Between turns the names reach
+the renderer in `statusAcp`'s `background`, for the line above the message box;
+Stop there is the ordinary `cancelHarness`, which stops each task. Keep awake and the
+update install use `hasBackgroundTasks` (only what an agent definitely reports);
+the quit question uses the wider `working`. Codex subagents outlive the reply in the
+same way: the session keeps each child's turn from its own `turn/started`, and
+Stop sends each a `turn/interrupt`. An approval a child asks for after the reply is
+declined, and the notice goes on that reply's turn.
+
+An MCP elicitation reaches the person as a question or approval through
+`readMcpElicitation` in shared. Requests to open a page, and any that cannot be
+read, are declined with a notice.
 
 `conversation_reset` (from `/clear`) reports the context window as empty. Claude
 then continues under a new session id, which the engine saves in `directSession`
@@ -191,11 +232,17 @@ approvals expose once-only decisions and fail closed without a listener.
 Command previews include the reported input and output; nonzero exit codes mark
 the tool step failed. File-change diffs and paths, and MCP text/error results,
 map to the shared bounded preview shape without dumping image or binary payloads.
-Unsupported interactive requests fail visibly; arbitrary configuration is not
+An MCP server's elicitation is an approval naming the server and tool, with
+"always" only where Capsule already offers it. A subagent's command and file
+requests carry its name. A request that cannot be read is declined, the turn goes
+on, and a notice says what was declined. Arbitrary configuration is not
 carried. A message sent mid-turn goes through `turn/steer` with the running
 turn's id. The direct MCP offer goes on `thread/start`
 and `thread/resume` as one `mcp_servers.<name>` configuration override per
-server, so the person's own Codex servers are kept.
+server, so the person's own Codex servers are kept. `config/read` is asked first:
+a server whose name is already used in Codex's own configuration with another
+kind of connection is left out, because the merged entry would stop the thread
+from starting, and the next turn says so.
 Interrupt waits for terminal confirmation before accepting another turn.
 
 The native model catalog supplies supported reasoning efforts and defaults.
@@ -262,6 +309,9 @@ behavior from optional protocol surfaces that Capsule does not carry.
 ## Gateway lifecycle Capsule implements
 
 Switching harnesses must not carry `modelOverride` from the previous harness.
+A fresh session in a conversation that reached another agent is marked
+`carryOver.replayTranscript`, like a session that could not resume. Its first
+prompt carries the transcript and the standing instructions together.
 Session creation uses the new harness's default unless that harness was already
 selected. Unsupported direct-session option changes remain explicit errors;
 they do not mutate the saved selection. Project-skill resolution, inspection and
@@ -468,9 +518,17 @@ Capabilities in both Composer and Harnesses. Config notifications refresh status
 without making chat messages and are coalesced to at most four notices per second.
 Steering is available for direct Claude and Codex (`steer` on their hosts) and
 unavailable for other direct agents. Claude takes the message on its open input
-stream and echoes it once read; one still queued when the turn is stopped is
-cancelled and reported as `unread`, and the engine moves it from the transcript
-back to the follow-up queue. Live cwd changes remain unavailable. Cwd changes are refused for both routes.
+stream and echoes it once read. One still unread when the turn stops or fails,
+on either agent, is reported once as `unread`, and the engine moves it from the
+transcript back to the follow-up queue.
+
+A direct session's `notice` event says what holds a turn up or changed by
+itself: a retry, a usage limit, a move to another model, a declined request, a
+setting the agent no longer offers (`droppedSettings`). The run records each
+cause once. A `waiting` notice shows in the working line and is cleared by the
+next output; the others stay as one line in the turn and are left out of copied
+replies.
+ Live cwd changes remain unavailable. Cwd changes are refused for both routes.
 Both routes reject overlapping turns and share local verification rules below.
 
 Direct prompts send native images or embedded text/blob resources only when the
@@ -599,6 +657,12 @@ private URLs/pixels. Capture is coalesced, cached for one second and invalidated
 by navigation, grants, close and crashes; an epoch check rejects in-flight stale
 captures. The renderer requests frames every two seconds only while expanded,
 visible and active. Remote clients can neither create nor operate the page.
+
+Snapshots enter open shadow roots and same-origin frames, sharing one budget. A
+frame that is cross-origin, sandboxed or not loaded is listed in `framesNotRead` by
+origin only, and in the text where it sits. An action checks that its element is
+on top in every shadow tree and frame around it. `scripts/browser-page-regressions.test.mjs`
+runs the scripts in a real page.
 
 The implemented tools are status, HTTP(S) navigation, bounded DOM snapshots,
 click, text replacement, select-option choice, key press, vertical scroll,
@@ -847,7 +911,8 @@ Installs stage under `<userData>/agents/.staging/`, verify the registry
 sha256 when given, extract with the system `tar`/`unzip`, or run
 `npm install --prefix` with an argv array, then link: a shim named after the
 launch command goes into `<userData>/agents/bin`, the manifest is written, and
-older version folders are removed. `whichBinary` searches that bin folder right
+older version folders stay until Capsule next starts (`removeOldVersions`),
+because a conversation may still run from one. `whichBinary` searches that bin folder right
 after PATH (`setManagedBinDir`), so readiness, Doctor, launch and resume are
 unchanged and a user's own copy wins. Gemini and Gemini Flash share one install
 because both launch `gemini`. Registry `env` reaches the shim through
@@ -1043,6 +1108,15 @@ for this view. Partial updates fold by toolCallId; task completion describes the
 tool, not a verified child lifetime. These are optional harness-specific fields,
 not required ACP support. The UI labels missing data instead of inventing rows or
 assigning parent tokens to children. No child-control protocol is implemented.
+`delegatedTasks` also keeps when a task was first reported, when it was reported
+over, and the first line of a failure. A finished call that only launched a
+background task is not an end; the agent's own report is (`finished`).
+
+Native Claude and Codex sessions feed the same view. Claude's Agent tool rows
+follow the child's tool names, `task_progress` tokens and `task_notification`;
+Codex child threads become `agent:<threadId>` rows. A Claude turn whose
+subagents worked counts the growth of the session's cumulative `modelUsage`, so
+their tokens are included.
 
 ## Completion and retained output
 
@@ -1130,7 +1204,8 @@ thought still buffered when the turn's run has completed is dropped.
 Approval decisions are recorded on both routes. `resolveApproval` appends
 `approval.resolved` with `decision`, `action` and a one-line `target` (or
 `question: true` for a question left unanswered) after the decision reached the
-agent, never when the Gateway refused it. `answerAgentQuestion` appends
+agent, never when the Gateway refused it. The event carries the time the
+person answered, so it sorts ahead of what the agent did next. `answerAgentQuestion` appends
 `question.answered` with each question and its answer (`(hidden)` for a secret)
 on the direct route and, after the runtime accepted the answers, off it.
 

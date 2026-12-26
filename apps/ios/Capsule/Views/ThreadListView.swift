@@ -18,6 +18,12 @@ struct ThreadListView: View {
     @State private var inspectProject: ChatThread?
     @State private var renaming: ChatThread?
     @State private var renameText = ""
+    @State private var snoozing: ChatThread?
+    /// Conversations put away stay folded until asked for.
+    @State private var showSnoozed = false
+    @State private var showSettled = false
+    /// Moves on when a snoozed conversation's time comes.
+    @State private var now = Date.now
     @State private var searchResponse: (request: MessageQuery, hits: [SearchResults.MessageHit], failed: Bool)?
     @State private var retry = 0
     /// All of "While you were away", not only its first rows.
@@ -153,7 +159,7 @@ struct ThreadListView: View {
                 if workspace.canControl, let startProject {
                     Button("New conversation") { newThreadProject = startProject }.keyboardShortcut("n", modifiers: .command)
                 }
-                ForEach(Array(sections.flatMap(\.threads).prefix(9).enumerated()), id: \.element.id) { index, thread in
+                ForEach(Array(sections.flatMap(shown).prefix(9).enumerated()), id: \.element.id) { index, thread in
                     Button("Open \(thread.title)") { selection = thread.id }
                         .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
                 }
@@ -199,6 +205,13 @@ struct ThreadListView: View {
                 act("Renamed") { try await workspace.rename(thread, to: new) } undo: { try await workspace.rename(thread, to: old) }
             }
         }
+        .sheet(item: $snoozing) { thread in SnoozeSheet(title: thread.title) { snooze(thread, until: $0) } }
+        .task(id: nextWake) {
+            guard let nextWake else { return }
+            // In case the computer isn't there to say so.
+            try? await Task.sleep(for: .seconds(max(0, nextWake.timeIntervalSinceNow) + 0.5))
+            if !Task.isCancelled { now = .now }
+        }
         .sheet(item: $inspectProject) { thread in
             ProjectInspector(projectID: thread.projectId,
                              projectName: workspace.project(thread.projectId)?.name ?? String(localized: "Project"),
@@ -222,14 +235,22 @@ struct ThreadListView: View {
 
     @ViewBuilder private func rows(of section: ListSection) -> some View {
         let away = section.id == Self.awayID
-        if let title = section.title {
+        if let title = section.title, let shelf = section.shelf {
+            let open = isOpen(shelf)
+            ShelfHeader(label: title, count: section.threads.count, open: open) {
+                withAnimation(reduceMotion ? nil : .smooth(duration: 0.26)) { if shelf == .snoozed { showSnoozed.toggle() } else { showSettled.toggle() } }
+            }
+        } else if let title = section.title {
             divider(title, section: section, away: away)
         }
-        ForEach(section.threads) { thread in
+        ForEach(shown(section)) { thread in
             row(thread, away: away)
         }
         if section.hidden > 0 { showMore(section.hidden) }
     }
+
+    private func isOpen(_ shelf: ThreadShelf) -> Bool { shelf == .snoozed ? showSnoozed : showSettled }
+    private func shown(_ section: ListSection) -> [ChatThread] { section.shelf.map(isOpen) == false ? [] : section.threads }
 
     private func divider(_ title: LocalizedStringResource, section: ListSection, away: Bool) -> some View {
         let dismiss: (() -> Void)? = away ? { dismissBrief() } : nil
@@ -276,6 +297,7 @@ struct ThreadListView: View {
                         run: workspace.latestRuns[thread.id],
                         outcome: workspace.outcome(of: thread),
                         away: away,
+                        wakesAt: workspace.shelf(of: thread, now: now) == .snoozed ? thread.wakesAt : nil,
                         outOfTouch: workspace.isOutOfTouch
                     )
                 }
@@ -289,6 +311,7 @@ struct ThreadListView: View {
             Button("Project", systemImage: "folder") { inspectProject = thread }
             Divider()
             readToggle(thread, status)
+            TriageMenu(thread: thread) { toggleShelf(thread) } snooze: { snooze(thread, until: $0) } pickTime: { snoozing = thread }
             if workspace.canControl {
                 Button(thread.pinned == true ? "Unpin" : "Pin", systemImage: thread.pinned == true ? "pin.slash" : "pin") {
                     act(thread.pinned == true ? "Unpinned" : "Pinned") { try await workspace.setPinned(thread, thread.pinned != true) }
@@ -320,6 +343,14 @@ struct ThreadListView: View {
             }
         }
         .swipeActions(edge: .trailing) {
+            let shelf = workspace.shelf(of: thread, now: now)
+            if shelf != .active, workspace.canTriage, !thread.isArchived {
+                Button(shelf == .snoozed ? "Wake now" : "Return to active", systemImage: shelf == .snoozed ? "bell" : "tray.and.arrow.up") { toggleShelf(thread) }
+                    .tint(Color.success)
+            } else if workspace.maySettle(thread) {
+                Button("Settle", systemImage: "tray.and.arrow.down") { toggleShelf(thread) }.tint(Color.success)
+                Button("Snooze", systemImage: "moon.zzz") { snoozing = thread }.tint(.blue)
+            }
             if workspace.canControl, workspace.mayArchive(thread) {
                 Button(thread.isArchived ? "Restore" : "Archive", systemImage: thread.isArchived ? "tray.and.arrow.up" : "archivebox") {
                     act(thread.isArchived ? "Restored" : "Archived") { try await workspace.setArchived(thread, !thread.isArchived) }
@@ -336,6 +367,21 @@ struct ThreadListView: View {
         } else {
             Button("Mark as unread", systemImage: "envelope.badge") { workspace.markUnread(thread.id) }
         }
+    }
+
+    /// Settles an active conversation; brings back one put away.
+    private func toggleShelf(_ thread: ChatThread) {
+        switch workspace.shelf(of: thread) {
+        case .active: act("Settled") { try await workspace.triage(thread, .settle) } undo: { try await workspace.triage(thread, .unsettle) }
+        case .settled: act("Returned to active") { try await workspace.triage(thread, .unsettle) } undo: { try await workspace.triage(thread, .settle) }
+        case .snoozed:
+            let until = thread.wakesAt ?? .now
+            act("Awake again") { try await workspace.triage(thread, .wake) } undo: { try await workspace.triage(thread, .snooze(until: until)) }
+        }
+    }
+
+    private func snooze(_ thread: ChatThread, until date: Date) {
+        act("Snoozed until \(SnoozePreset.when(date))") { try await workspace.triage(thread, .snooze(until: date)) } undo: { try await workspace.triage(thread, .wake) }
     }
 
     /// Runs a reversible thread action and offers Undo for a few seconds.
@@ -426,6 +472,8 @@ struct ThreadListView: View {
         let threads: [ChatThread]
         /// Left out until asked for.
         var hidden = 0
+        /// Set for conversations put away, whose rows fold under the label.
+        var shelf: ThreadShelf? = nil
     }
 
     private static let awayID = "away"
@@ -442,7 +490,23 @@ struct ThreadListView: View {
     }
 
     private var sections: [ListSection] {
-        groupByProject ? projectSections : statusSections
+        (groupByProject ? projectSections : statusSections) + shelves
+    }
+
+    /// Settled or snoozed. A search looks through everything, so there they're ordinary rows.
+    private func isPutAway(_ thread: ChatThread) -> Bool { request.text.isEmpty && workspace.shelf(of: thread, now: now) != .active }
+
+    /// What was put away, below everything: the next to come back first, then the last settled.
+    private var shelves: [ListSection] {
+        let away = visible.filter(isPutAway)
+        let snoozed = away.filter { workspace.shelf(of: $0, now: now) == .snoozed }.sorted { ($0.wakesAt ?? .distantFuture) < ($1.wakesAt ?? .distantFuture) }
+        let settled = away.filter { workspace.shelf(of: $0, now: now) == .settled }.sorted { ($0.settledAt ?? "") > ($1.settledAt ?? "") }
+        return [ListSection(id: "snoozed", title: "Snoozed", threads: snoozed, shelf: .snoozed),
+                ListSection(id: "settled", title: "Settled", threads: settled, shelf: .settled)].filter { !$0.threads.isEmpty }
+    }
+
+    private var nextWake: Date? {
+        workspace.threads.compactMap(\.wakesAt).filter { $0 > now }.min()
     }
 
     /// What waits on you, longest first, above everything: an agent has stopped until you answer.
@@ -462,7 +526,7 @@ struct ThreadListView: View {
 
     private func quiet(without brief: Brief?) -> [ChatThread] {
         let told = Set(brief?.items.map(\.threadID) ?? [])
-        return visible.filter { workspace.status(of: $0) != .needsApproval && !told.contains($0.id) }.sorted { $0.updatedAt > $1.updatedAt }
+        return visible.filter { workspace.status(of: $0) != .needsApproval && !told.contains($0.id) && !isPutAway($0) }.sorted { $0.updatedAt > $1.updatedAt }
     }
 
     private var waitingSection: ListSection { ListSection(id: "waiting", title: "Waiting on you", threads: waiting) }
@@ -730,6 +794,8 @@ struct ThreadRow: View {
     var outcome: String? = nil
     /// Listed under "While you were away", where a stopped turn is news too.
     var away = false
+    /// Snoozed until then.
+    var wakesAt: Date? = nil
     /// No connection: a turn that was running may have ended since.
     var outOfTouch = false
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -804,6 +870,12 @@ struct ThreadRow: View {
                 .font(.footnote)
                 .foregroundStyle(Color.textSecondary)
             }
+        } else if let wakesAt {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Image(systemName: "moon.zzz").imageScale(.small).accessibilityHidden(true)
+                Text("Back \(SnoozePreset.when(wakesAt))")
+            }
+            .font(.footnote)
         } else if let shown = RowStatus.of(status, run: run?.status, away: away) {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Image(systemName: shown.symbol).imageScale(.small).foregroundStyle(shown.tint).accessibilityHidden(true)
@@ -970,12 +1042,12 @@ struct HostMenu: View {
     }
 
     static func summary(_ watcher: HostWatcher) -> String {
-        switch watcher.state {
-        case .ready: break
+        switch watcher.standing {
+        case .connected: break
         case .connecting: return String(localized: "Connecting…")
-        case .waiting: return String(localized: "Offline · retrying")
+        case .offline: return String(localized: "Offline · retrying")
         case .untrusted: return String(localized: "Couldn't verify")
-        case .unauthorized: return String(localized: "Pairing ended")
+        case .ended: return String(localized: "Pairing ended")
         case .idle: return String(localized: "Not connected")
         }
         return activity(needsYou: watcher.needsYou, working: watcher.working) ?? String(localized: "Connected")

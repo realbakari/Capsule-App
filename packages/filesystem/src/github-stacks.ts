@@ -70,7 +70,7 @@ export function githubRepoFromRemote(stdout: string): GithubRepoRef | undefined 
         return ref;
       }
     }
-    const ssh = line.match(/(?:git@|ssh:\/\/git@)([^:/]+)[:/]([^/]+)\/([^/\s]+?)(?:\.git)?(?:\s|$)/i);
+    const ssh = line.match(/(?:ssh:\/\/git@|git@)([^:/]+)(?::\d+\/|[:/])([^/]+)\/([^/\s]+?)(?:\.git)?(?:\s|$)/i);
     if (ssh) {
       const ref = {
         host: ssh[1]!.toLowerCase(),
@@ -92,12 +92,35 @@ export function sameGithubRepo(left: GithubRepoRef, right: GithubRepoRef): boole
 }
 
 export async function checkoutGithubRepos(cwd: string, run: ReadCommand): Promise<GithubRepoRef[]> {
+  return (await githubRemotes(cwd, run)).map((remote) => remote.repo);
+}
+
+/** Each remote that names a GitHub repository. An address can differ for fetch and push, so a name may come twice. */
+export async function githubRemotes(cwd: string, run: ReadCommand): Promise<Array<{ name: string; repo: GithubRepoRef }>> {
   const remotes = await run("git", ["remote", "-v"], cwd, 3_000);
   if (!remotes.ok) return [];
-  return remotes.stdout.split("\n").flatMap((line) => {
+  const found: Array<{ name: string; repo: GithubRepoRef }> = [];
+  for (const line of remotes.stdout.split("\n")) {
     const repo = githubRepoFromRemote(line);
-    return repo ? [repo] : [];
-  });
+    if (repo) found.push({ name: line.split("\t")[0]!, repo: /https:\/\//i.test(line) ? repo : { ...repo, host: await sshHost(repo.host, cwd, run) } });
+  }
+  return found;
+}
+
+const sshHosts = new Map<string, string>();
+
+/** Someone with two accounts writes `git@work:owner/repo`; ssh's own configuration says which host that is. Nothing is connected to. */
+async function sshHost(host: string, cwd: string, run: ReadCommand): Promise<string> {
+  if (isGithubDotCom(host) || !/^[a-z0-9][a-z0-9._-]*$/iu.test(host)) return host;
+  const known = sshHosts.get(host);
+  if (known) return known;
+  const read = await run("ssh", ["-G", host], cwd, 3_000);
+  const named = read.ok ? /^hostname (\S+)$/imu.exec(read.stdout)?.[1]?.toLowerCase() : undefined;
+  if (!named) return host;
+  // GitHub also answers SSH on a second host, for networks that block the usual port.
+  const real = named === "ssh.github.com" ? "github.com" : named;
+  sshHosts.set(host, real);
+  return real;
 }
 
 async function stackWriteRepo(

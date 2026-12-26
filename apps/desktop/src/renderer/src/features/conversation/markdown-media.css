@@ -151,6 +151,8 @@
   font-weight: var(--weight-medium);
 }
 .md-zoom-modes { display: inline-flex; gap: 0.25rem; }
+.md-zoom-said { color: var(--text-muted); font-size: var(--text-xs); }
+.md-zoom-said:empty { display: none; }
 .md-zoom-stage {
   flex: 1;
   min-height: 12rem;

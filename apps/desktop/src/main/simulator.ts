@@ -183,10 +183,21 @@ function recordingFile(id: string): string {
   return path.join(app.getPath("downloads"), `Simulator ${id.slice(0, 8)} ${stamp}.mp4`);
 }
 
-/** One switch, one validated operation each; unknown types fail rather than pass through. */
+const INPUT: ReadonlySet<string> = new Set(["tap", "press", "swipe", "text", "key", "button"]);
+const inputs = new Map<string, Promise<unknown>>();
+
+/** Taps and keys reach a device in the order they were made, though typing sometimes has to look up its apps first. */
 export async function simulatorAct(udid: unknown, action: unknown): Promise<SimulatorActionResult | void> {
   const id = assertUdid(udid);
   if (!isAction(action)) throw new Error("Unknown simulator action.");
+  if (!INPUT.has(action.type)) return perform(id, action);
+  const turn = (inputs.get(id) ?? Promise.resolve()).catch(() => undefined).then(() => perform(id, action));
+  inputs.set(id, turn);
+  try { return await turn; } finally { if (inputs.get(id) === turn) inputs.delete(id); }
+}
+
+/** One switch, one validated operation each; unknown types fail rather than pass through. */
+async function perform(id: string, action: SimulatorAction): Promise<SimulatorActionResult | void> {
   const touch = touchBridge();
   switch (action.type) {
     case "boot": return boot(id);
@@ -212,7 +223,7 @@ export async function simulatorAct(udid: unknown, action: unknown): Promise<Simu
       return push(id, action.bundleId, action.title, action.body);
     case "privacy": return setPrivacy(id, action.action, action.service, typeof action.bundleId === "string" && action.bundleId ? action.bundleId : undefined);
     case "record":
-      if (action.mode === "start") { startRecording(id, recordingFile(id)); return; }
+      if (action.mode === "start") return startRecording(id, recordingFile(id));
       if (action.mode === "stop") return { file: await stopRecording(id) };
       throw new Error("Unknown recording mode.");
     case "reveal": return reveal(id);

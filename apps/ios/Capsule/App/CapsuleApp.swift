@@ -25,7 +25,7 @@ struct CapsuleApp: App {
             switch phase {
             case .active:
                 workspace.enterForeground()
-                offerShare()
+                Router.shared.offerShare(in: workspace)
             case .background:
                 workspace.setForeground(false)
                 Router.shared.postponedShares = []
@@ -51,12 +51,6 @@ struct CapsuleApp: App {
             await workspace.backgroundCheck()
         }
     }
-
-    /// Something shared from another app while Capsule was closed. It waits until there's a computer to start it on.
-    private func offerShare() {
-        guard Router.shared.pendingShare == nil, !workspace.hosts.isEmpty, !workspace.isSample else { return }
-        Router.shared.pendingShare = SharedInbox.next(skipping: Router.shared.postponedShares)
-    }
 }
 
 /// Pairing links opened from the camera, a message, or a QR code.
@@ -70,6 +64,13 @@ final class Router {
     var pendingShare: SharedItem?
     /// Kept for later: not offered again until the app has been away.
     @ObservationIgnored var postponedShares: Set<String> = []
+
+    /// Something shared from another app: when Capsule comes on screen, and again when the one before it is done with.
+    /// It waits until there's a computer to start it on.
+    func offerShare(in workspace: Workspace) {
+        guard pendingShare == nil, !workspace.hosts.isEmpty, !workspace.isSample else { return }
+        pendingShare = SharedInbox.next(skipping: postponedShares)
+    }
 
     func open(_ url: URL) {
         if url.scheme == "capsule", url.host == "thread" {

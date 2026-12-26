@@ -56,7 +56,7 @@ your own title is preserved.
 During a turn, compact tool groups sit between the agent's progress updates.
 Expand a group for its reported steps. If the agent reports a plan or todo
 list, a **Tasks** card sits above the composer with the current step, a
-completed count, and an expandable list. After the turn finishes, everything
+completed count, and an expandable list. It goes when the turn ends; the turn keeps the finished plan. After that, everything
 between your prompt and the final answer folds under one row: the tool groups
 and the progress notes the agent wrote along the way. The row reads **Worked
 for…** with the time the turn ended, or **You stopped after…** when you stopped
@@ -144,7 +144,9 @@ the top. **Details** shows this conversation's details: where it runs, its
 branch, what changed, how full its context is once the agent reports it, and what
 is running. A dot on it means Capsule could not read the folder's Git status; the
 reason is in the details. Press the changed-line counts there to open **Review**.
-**Keep computer awake** is in Settings.
+While an agent works, and for a minute after, Capsule keeps your computer from
+sleeping; the display can still turn off. **Keep computer awake** in Settings
+turns that off.
 
 ## Organize conversations
 

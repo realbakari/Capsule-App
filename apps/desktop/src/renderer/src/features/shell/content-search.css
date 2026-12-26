@@ -7,3 +7,14 @@
 }
 .content-search .search-dialog-item .search-dialog-icon { display: none; }
 .content-search .search-dialog-copy > span { font-family: var(--mono); font-size: var(--text-xs); }
+.search-dialog-toggle {
+  flex: none;
+  padding: 0.15rem 0.4rem;
+  border: 1px solid transparent;
+  border-radius: var(--control-radius);
+  background: none;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.search-dialog-toggle:hover { background: var(--bg-hover); color: var(--text); }
+.search-dialog-toggle[aria-pressed="true"] { border-color: var(--border-color); background: var(--bg-active, var(--bg-hover)); color: var(--text); }

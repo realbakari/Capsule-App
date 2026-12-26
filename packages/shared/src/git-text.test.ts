@@ -23,6 +23,8 @@ it("checks what a new pull request may hold", () => {
   expect(() => parseNewPullRequest({ title: "a".repeat(257), exact: true })).toThrow("Shorten the title");
   expect(() => parseNewPullRequest({ body: "a".repeat(65_537) })).toThrow("Shorten the description");
   expect(() => parseNewPullRequest({ draft: "yes" })).toThrow("true or false");
+  expect(parseNewPullRequest({ base: "develop" })).toEqual({ base: "develop" });
+  expect(() => parseNewPullRequest({ base: 1 })).toThrow("must be text");
   expect(() => parseNewPullRequest("title")).toThrow("object");
   expect(() => parseGitTextKind("review")).toThrow("commit message");
   expect(parseGitTextNotes("  ")).toBeUndefined();

@@ -59,4 +59,18 @@ describe("desktop notifications", () => {
     notices.viewed((id) => viewed.get(id));
     expect(shown[0]?.closed).toBe(true);
   });
+
+  it("withdraws a question answered elsewhere, shown or still waiting to be, and nothing else", () => {
+    const { notices, shown, flush } = harness();
+    notices.push({ kind: "needs-approval", sessionId: "a", threadTitle: "Docs" }, true);
+    flush();
+    notices.push({ kind: "finished", sessionId: "b", threadTitle: "Login" }, true);
+    flush();
+    notices.push({ kind: "question", sessionId: "c", threadTitle: "Search" }, true);
+    notices.answered("a");
+    notices.answered("b");
+    notices.answered("c");
+    flush();
+    expect(shown.map((entry) => entry.closed)).toEqual([true, false]);
+  });
 });

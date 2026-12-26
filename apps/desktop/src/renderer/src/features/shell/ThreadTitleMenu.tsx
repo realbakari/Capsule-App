@@ -27,7 +27,7 @@ export function ThreadTitleMenu() {
   useEffect(() => { if (editing !== undefined) input.current?.select(); }, [editing !== undefined]);
   useEffect(() => {
     const start = (event: Event) => {
-      if (session && (event as CustomEvent<string>).detail === session.id) { setAnchor(undefined); setEditing(session.title); }
+      if (session?.state === "active" && (event as CustomEvent<string>).detail === session.id) { setAnchor(undefined); setEditing(session.title); }
     };
     window.addEventListener(RENAME_THREAD_EVENT, start);
     return () => window.removeEventListener(RENAME_THREAD_EVENT, start);
@@ -48,6 +48,7 @@ export function ThreadTitleMenu() {
         ref={input}
         className="thread-title-edit"
         aria-label="Conversation name"
+        dir="auto"
         value={editing}
         onChange={(event) => setEditing(event.target.value)}
         onBlur={commit}
@@ -69,9 +70,9 @@ export function ThreadTitleMenu() {
         aria-haspopup="menu"
         aria-expanded={Boolean(anchor)}
         onClick={(event) => setAnchor(anchor ? undefined : copyAnchor(event.currentTarget.getBoundingClientRect()))}
-        onDoubleClick={() => { setAnchor(undefined); setEditing(session.title); }}
+        onDoubleClick={() => { if (session.state === "archived") return; setAnchor(undefined); setEditing(session.title); }}
       >
-        <span className="truncate">{session.title}</span>
+        <span className="truncate" dir="auto">{session.title}</span>
         <ChevronDownIcon size={12} />
       </button>
       {anchor && (

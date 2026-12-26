@@ -36,7 +36,7 @@ describe("host review Markdown", () => {
 
   it("renders review bodies with headings and links, not escaped HTML dumps", () => {
     const html = renderToStaticMarkup(createElement(MarkdownBody, { content: `#### Review\n\n**Verdict:** Needs work\n\n${badge}`, githubBaseUrl: base }));
-    expect(html).toContain('class="md-h">Review');
+    expect(html).toContain('class="md-h" dir="auto">Review');
     expect(html).toContain("<strong>Verdict:</strong>");
     expect(html).toContain(">Open review</a>");
     expect(html).not.toContain("&lt;a");

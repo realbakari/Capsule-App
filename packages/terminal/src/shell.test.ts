@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { commandShell, interactiveShellArgs } from "./shell.js";
-import { runInDirectory, startPty } from "./index.js";
+import { runInDirectory, startPty, terminalEnvironment } from "./index.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -68,5 +68,22 @@ describe("platform shells", () => {
     const env = await run(["/usr/bin/printenv", "CAPSULE_PTY_PROBE"], { CAPSULE_PTY_PROBE: "signed-in" });
     expect(env.output).toContain("signed-in");
     expect((await run(["/usr/bin/false"])).code).not.toBe(0);
+  });
+});
+
+describe("a terminal's environment", () => {
+  it("says what the terminal can do", () => {
+    expect(terminalEnvironment({ PATH: "/bin" }, undefined, "darwin")).toEqual({
+      PATH: "/bin", TERM: "xterm-256color", TERM_PROGRAM: "Capsule", COLORTERM: "truecolor", LC_CTYPE: "en_US.UTF-8",
+    });
+  });
+  it("replaces the program Capsule was started from, and that program's session", () => {
+    expect(terminalEnvironment({ TERM_PROGRAM: "Apple_Terminal", TERM_PROGRAM_VERSION: "1", TERM_SESSION_ID: "x", LANG: "de_DE.UTF-8" }, undefined, "darwin"))
+      .toEqual({ TERM: "xterm-256color", TERM_PROGRAM: "Capsule", COLORTERM: "truecolor", LANG: "de_DE.UTF-8" });
+  });
+  it("keeps any locale the person set, and adds none elsewhere", () => {
+    for (const name of ["LANG", "LC_ALL", "LC_CTYPE"]) expect(terminalEnvironment({ [name]: "sv_SE.UTF-8" }, undefined, "darwin").LC_CTYPE).toBe(name === "LC_CTYPE" ? "sv_SE.UTF-8" : undefined);
+    expect(terminalEnvironment({}, undefined, "linux").LC_CTYPE).toBeUndefined();
+    expect(terminalEnvironment({}, { LC_ALL: "C" }, "darwin").LC_CTYPE).toBeUndefined();
   });
 });

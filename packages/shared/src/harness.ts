@@ -192,6 +192,8 @@ export interface AcpConfigOption {
 }
 
 export interface AcpStatusSnapshot {
+  /** What the agent still runs after its turn, where it says so. */
+  background?: string[];
   availableCommands?: import("./agent-commands.js").AgentCommand[];
   reported?: import("./agent-reports.js").AgentCapabilityReport;
   contextUsage?: import("./agent-reports.js").ReportedContextUsage;

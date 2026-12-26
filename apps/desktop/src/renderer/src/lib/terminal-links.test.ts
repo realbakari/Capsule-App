@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { splitPathAndPosition } from "./paths.js";
-import { bufferRange, fileReference, findTerminalLinks, logicalLine, osc7Folder, resolveTerminalPath, terminalLinkHint, type BufferLineLike, type TerminalLinkTarget } from "./terminal-links.js";
+import { bufferRange, fileReference, findTerminalLinks, hyperlinkTarget, logicalLine, osc7Folder, resolveTerminalPath, terminalLinkHint, type BufferLineLike, type TerminalLinkTarget } from "./terminal-links.js";
 
 const context = { cwd: "/work/app/packages/web", roots: ["/work/app", "/work/docs"] };
 const targets = (line: string) => findTerminalLinks(line, context).map((link) => [link.text, link.target]);
@@ -86,5 +86,25 @@ describe("fileReference", () => {
     expect(reference).toBe("packages/web/src/app.ts:12:3");
     expect(splitPathAndPosition(reference)).toEqual({ path: "packages/web/src/app.ts", line: "12", column: "3" });
     expect(fileReference({ kind: "file", root: "/work/app", path: "README.md" })).toBe("README.md");
+  });
+});
+
+describe("links a program writes itself", () => {
+  it("opens where the program's address points, not where its text reads", () => {
+    expect(hyperlinkTarget("https://example.com/docs", context)).toEqual({ kind: "external", url: "https://example.com/docs" });
+    expect(hyperlinkTarget("http://localhost:5173/", context)).toEqual({ kind: "browser", url: "http://localhost:5173/" });
+    expect(hyperlinkTarget("file://some-mac/work/app/src/a%20b.ts", context)).toEqual({ kind: "file", root: "/work/app", path: "src/a b.ts" });
+  });
+
+  it("ignores addresses Capsule does not open", () => {
+    for (const address of ["javascript:alert(1)", "ssh://host", "file:///etc/hosts", "file://%", "not an address"]) {
+      expect(hyperlinkTarget(address, context)).toBeUndefined();
+    }
+  });
+
+  it("names the real address, since the text can say anything", () => {
+    const hint = terminalLinkHint({ kind: "external", url: "https://example.com/docs" }, "⌘", true);
+    expect(hint).toContain("https://example.com/docs");
+    expect(hint).toContain("⌘-click");
   });
 });

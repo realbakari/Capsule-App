@@ -32,7 +32,7 @@
   .turn-mode-chip > span { display: none; }
 }
 
-/* Act on this plan / Keep planning, under the latest plan turn and in the task list. */
+/* Act on this plan / Keep planning, under the latest plan turn. */
 .plan-handoff {
   display: flex;
   align-items: center;
@@ -46,11 +46,6 @@
 .plan-handoff .plan-handoff-act { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
 .plan-handoff button.plan-handoff-act:hover:not(:disabled) { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); opacity: 0.88; }
 .plan-handoff button:disabled { opacity: 0.5; cursor: default; }
-.plan-handoff--compact {
-  margin: 0;
-  padding: 0.45rem 0.65rem;
-  border-top: 1px solid var(--border-color);
-}
 
 /* Which modes a model is saved for, on its row; the control for the chosen model sits under the list. */
 .model-mode-mark { flex: none; padding: 0 0.3rem; color: var(--text-muted); font-size: var(--text-2xs); }

@@ -69,7 +69,7 @@ export const KEY_COMMANDS: readonly KeyCommand[] = [
   { id: "history-forward", label: "Forward", group: "Go to", context: "global", keys: "cmd+]" },
   ...JUMP_COMMANDS,
   { id: "settle-and-next", label: "Settle and go to next", group: "Go to", description: "Settles this conversation and opens the next one waiting for you.", context: "global", keys: "cmd+e" },
-  { id: "find-in-thread", label: "Find in conversation", group: "Conversation", description: "In the Browser panel, finds on the page; in Files, searches the tree.", context: "global", keys: "cmd+f" },
+  { id: "find-in-thread", label: "Find in conversation", group: "Conversation", description: "In the Browser panel, an open file, Review or a terminal, finds there instead; in the Files list, searches it.", context: "global", keys: "cmd+f" },
   { id: "jump-to-prompt", label: "Jump to a prompt", group: "Conversation", context: "global", keys: "cmd+shift+j" },
   { id: "previous-turn", label: "Previous turn", group: "Conversation", description: "Scrolls to the prompt before the one you are reading.", context: "global", keys: "cmd+alt+arrowup" },
   { id: "next-turn", label: "Next turn", group: "Conversation", context: "global", keys: "cmd+alt+arrowdown" },
@@ -89,18 +89,20 @@ export const KEY_COMMANDS: readonly KeyCommand[] = [
   { id: "toggle-sidebar", label: "Toggle sidebar", group: "Workspace", context: "global", keys: "cmd+b" },
   { id: "toggle-inspector", label: "Toggle panel", group: "Workspace", context: "global", keys: "cmd+\\" },
   { id: "toggle-terminal", label: "Toggle terminal", group: "Workspace", context: "global", keys: "cmd+j" },
+  { id: "next-terminal-tab", label: "Next terminal tab", group: "Workspace", context: "terminal", keys: "cmd+alt+arrowright" },
+  { id: "previous-terminal-tab", label: "Previous terminal tab", group: "Workspace", context: "terminal", keys: "cmd+alt+arrowleft" },
   { id: "open-review", label: "Toggle Review", group: "Workspace", context: "global", keys: "cmd+shift+d" },
   { id: "open-browser", label: "Toggle Browser", group: "Workspace", context: "global", keys: "cmd+shift+b" },
   { id: "open-side-chat", label: "Toggle Side chat", group: "Workspace", description: "Ask a question beside the conversation while its agent works.", context: "global", keys: "cmd+shift+k" },
   { id: "reopen-panel", label: "Reopen the closed panel", group: "Workspace", context: "global", keys: "cmd+shift+t" },
-  // ⌘O stays Open folder (the menu's); the Option variant opens the conversation's folder in the favourite app.
-  { id: "open-in-favorite", label: "Open in favourite app", group: "Workspace", context: "global", keys: "cmd+alt+o" },
+  // ⌘O stays Open folder (the menu's); the Option variant opens the conversation's folder in the favorite app.
+  { id: "open-in-favorite", label: "Open in favorite app", group: "Workspace", context: "global", keys: "cmd+alt+o" },
 ];
 
 /** Accelerators the application menu declares on every platform, its standard roles included. */
 const MENU_KEYS = [
   "cmd+k", "cmd+n", "cmd+o", "cmd+shift+o", "cmd+,", "cmd+shift+n", "cmd+shift+s", "cmd+shift+r",
-  "cmd+w", "cmd+m", "cmd+r", "cmd+z", "cmd+shift+z", "cmd+x", "cmd+c", "cmd+v", "cmd+a",
+  "cmd+w", "cmd+shift+w", "cmd+=", "cmd+plus", "cmd+-", "cmd+0", "cmd+m", "cmd+r", "cmd+z", "cmd+shift+z", "cmd+x", "cmd+c", "cmd+v", "cmd+a",
 ];
 
 /**

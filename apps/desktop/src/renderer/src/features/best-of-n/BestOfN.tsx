@@ -34,7 +34,7 @@ export function useBestOfN(): BestOfNValue {
 }
 
 export function BestOfNProvider({ children }: { children: ReactNode }) {
-  const { api, sessions, attachments, removeAttachment, setDraft, setProjectId, setView, openInspector, refresh, setNotice, setConfirm } = useWorkspace();
+  const { api, sessions, attachments, removeAttachment, setDraft, setProjectId, setView, openInspector, refresh, setNotice, setConfirm, forgetDrafts } = useWorkspace();
   const applyToLocal = useApplyToLocal();
   const [groups, setGroups] = useState<ThreadGroup[]>([]);
   const [revision, setRevision] = useState(0);
@@ -64,7 +64,10 @@ export function BestOfNProvider({ children }: { children: ReactNode }) {
       setDraft((current) => current === input.prompt ? "" : current);
       for (const attachment of attachments) removeAttachment(attachment.path);
       /* The untouched new conversation the prompt was written in became the comparison; it would stay behind empty. */
-      if (replaceSessionId) await api.deleteSession(replaceSessionId).catch(() => undefined);
+      if (replaceSessionId) {
+        const gone = await api.deleteSession(replaceSessionId).then(() => true, () => false);
+        if (gone) forgetDrafts({ sessionIds: [replaceSessionId] });
+      }
       await refresh();
       setGroups((current) => [result.group, ...current.filter((group) => group.id !== result.group.id)]);
       setProjectId(input.projectId, result.sessionIds[0]);
@@ -93,7 +96,7 @@ export function BestOfNProvider({ children }: { children: ReactNode }) {
   const setAside = useCallback((group: ThreadGroup, count: number) => {
     setConfirm({
       title: `Set aside ${count === 1 ? "the other candidate" : `the other ${count} candidates`}?`,
-      detail: `${count === 1 ? "Its conversation is" : "Their conversations are"} archived and ${count === 1 ? "its worktree is" : "their worktrees are"} removed from disk, with the files saved first. Files Git ignores, such as node_modules and .env, are not saved. Restore a thread from the archive to bring its worktree back.`,
+      detail: `${count === 1 ? "Its conversation is" : "Their conversations are"} archived and ${count === 1 ? "its worktree is" : "their worktrees are"} removed from disk, with the files saved first. Terminals and actions running there stop. Files Git ignores, such as .env, move to the Trash; ones an install makes again, such as node_modules, are deleted. Restore a thread from the archive to bring its worktree back.`,
       confirmLabel: "Set aside",
       onConfirm: () => {
         setConfirm(undefined);

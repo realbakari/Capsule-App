@@ -13,6 +13,7 @@ import {
   type UsageProvider,
   type CodexScanState,
 } from "./transcripts.js";
+import { COMPRESSED } from "../history-lines.js";
 
 /**
  * Walks the CLIs' transcript directories and turns them into usage records.
@@ -153,8 +154,8 @@ const fileCache = new Map<string, CachedFile>();
 const MAX_CACHED_FILES = 256;
 const MAX_CACHED_RECORDS = 200_000;
 const MAX_LINE_BYTES = 8 * 1024 * 1024;
-/** How Codex names a session it has compressed. */
-const COMPRESSED = ".jsonl.zst";
+/** Where Codex moves the sessions it has archived, beside the live ones. */
+export const ARCHIVED_SESSIONS = "archived_sessions";
 
 function cacheFile(file: string, value: CachedFile): void {
   fileCache.delete(file);
@@ -337,9 +338,9 @@ function sessionName(file: string): string {
  * caught in two places, or both plain and compressed, is read once: plain and
  * live first.
  */
-async function codexFiles(root: string, sinceMs: number | undefined, unavailable: () => void): Promise<string[]> {
+export async function codexFiles(root: string, sinceMs: number | undefined, unavailable: () => void): Promise<string[]> {
   const live = await transcriptFilesAsync(root, sinceMs, unavailable, true);
-  const archived = await transcriptFilesAsync(path.join(path.dirname(root), "archived_sessions"), sinceMs, unavailable, true);
+  const archived = await transcriptFilesAsync(path.join(path.dirname(root), ARCHIVED_SESSIONS), sinceMs, unavailable, true);
   const plain = live.filter((file) => !file.endsWith(COMPRESSED));
   const names = new Set(plain.map(sessionName));
   const copies = [...archived.filter((file) => !file.endsWith(COMPRESSED)), ...live.concat(archived).filter((file) => file.endsWith(COMPRESSED))];

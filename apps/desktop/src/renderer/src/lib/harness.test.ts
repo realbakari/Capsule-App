@@ -65,12 +65,12 @@ describe("agentSwitchNotice", () => {
 describe("canSteerTurn", () => {
   const agent = { id: "codex", name: "Codex", runtimeRoute: "openclaw" } as HarnessStatus;
   const live = (key: string) => ({ id: "thread", harnessId: "codex", harnessState: "running", openclawSessionKey: key }) as SessionRef;
-  it("steers a Gateway turn from the desktop", () => {
-    expect(canSteerTurn({ harness: agent, session: live("agent:codex:acp:1"), desktop: true })).toBe(true);
+  it("steers a Gateway turn from the desktop, or a paired device with control", () => {
+    expect(canSteerTurn({ harness: agent, session: live("agent:codex:acp:1"), mayControl: true })).toBe(true);
   });
-  it("queues instead in direct mode, on a paired device, and before the agent is live", () => {
-    expect(canSteerTurn({ harness: agent, session: live("direct:acp:codex:1"), desktop: true })).toBe(false);
-    expect(canSteerTurn({ harness: agent, session: live("agent:codex:acp:1"), desktop: false })).toBe(false);
-    expect(canSteerTurn({ harness: agent, session: { id: "thread" } as SessionRef, desktop: true })).toBe(false);
+  it("queues instead where the agent takes nothing mid-turn, on a read-only device, and before the agent is live", () => {
+    expect(canSteerTurn({ harness: agent, session: live("direct:acp:codex:1"), mayControl: true })).toBe(false);
+    expect(canSteerTurn({ harness: agent, session: live("agent:codex:acp:1"), mayControl: false })).toBe(false);
+    expect(canSteerTurn({ harness: agent, session: { id: "thread" } as SessionRef, mayControl: true })).toBe(false);
   });
 });

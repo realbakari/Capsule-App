@@ -72,3 +72,9 @@ export function actionTabLabel(name: string, used: readonly string[]): string {
   while (used.includes(`${name} ${number}`)) number++;
   return `${name} ${number}`;
 }
+
+/** Asks the terminal that holds `focused` to show the tab `step` places along. */
+export const TERMINAL_TAB_EVENT = "capsule:terminal-tab";
+export function stepTerminalTab(focused: Element | null, step: 1 | -1): void {
+  focused?.closest(".terminal-dock")?.dispatchEvent(new CustomEvent(TERMINAL_TAB_EVENT, { detail: step }));
+}

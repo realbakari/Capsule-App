@@ -42,8 +42,11 @@ export function PermissionsMenu(props: { approval?: ApprovalChoice; agentSetting
     const dismiss = (event: PointerEvent) => {
       if (!anchor.current?.contains(event.target as Node) && !panel.current?.contains(event.target as Node)) { setOpen(false); setPreview(undefined); }
     };
+    /* Escape closes it even when focus has left the panel, such as after a click on its padding. */
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); close(); } };
     document.addEventListener("pointerdown", dismiss);
-    return () => document.removeEventListener("pointerdown", dismiss);
+    document.addEventListener("keydown", escape);
+    return () => { document.removeEventListener("pointerdown", dismiss); document.removeEventListener("keydown", escape); };
   }, [open]);
   if (!props.approval && !props.agentSettings) return null;
   const label = current?.label ?? "Permissions";

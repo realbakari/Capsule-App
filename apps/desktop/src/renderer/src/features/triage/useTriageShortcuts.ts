@@ -13,7 +13,9 @@ import { REOPEN_PANEL_EVENT } from "./useReopenPanel";
  * the keymap, which hands them here by id.
  */
 export function useTriageShortcuts() {
-  const { sessionId, view } = useWorkspace();
+  const { session, view } = useWorkspace();
+  // An archived conversation is read only until it is restored.
+  const sessionId = session?.state === "active" ? session.id : undefined;
   const triage = useThreadTriage();
   const live = useRef({ triage, sessionId, view });
   live.current = { triage, sessionId, view };

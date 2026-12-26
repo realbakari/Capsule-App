@@ -755,5 +755,6 @@ export {
   mergePath,
   parseShellEnvironment,
   readLoginShellEnvironment,
+  SHELL_FIRST,
 } from "./shell-env.js";
 export * from "./store/index.js";

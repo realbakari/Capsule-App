@@ -38,16 +38,16 @@ export function ProviderQuotaCard({ source, now, failed = false }: { source: Pro
   const { report } = source;
   const observed = new Date(report.observedAtMs);
   const trusted = !failed && Math.abs(now - report.observedAtMs) <= STALE_AFTER_MS;
-  const duration = report.window.windowDurationMins;
-  const windowLabel = duration % 60 === 0 ? `${duration / 60}-hour window` : `${duration}-minute window`;
+  const duration = report.window?.windowDurationMins ?? 0;
+  const windowLabel = duration >= 2 * 1440 && duration % 1440 === 0 ? `${duration / 1440}-day window` : duration % 60 === 0 ? `${duration / 60}-hour window` : `${duration}-minute window`;
   const agent = harnessDisplayName(report.providerId);
   return <article className="provider-quota-card" aria-label={`${agent} subscription reported by ${source.title}`}>
-    <header><strong>{agent} <span>· {report.tier}</span></strong><span title={`From ${source.title}. As of ${observed.toLocaleString()}.`}>{quotaObservationLabel(report, now, failed)}</span></header>
+    <header><strong>{agent}{report.tier && <> <span>· {report.tier}</span></>}</strong><span title={`From ${source.title}. As of ${observed.toLocaleString()}.`}>{quotaObservationLabel(report, now, failed)}</span></header>
     {/* The exact time matters once the label says not to rely on the figures. */}
     {!trusted && <p className="provider-quota-observed">As of <time dateTime={observed.toISOString()}>{observed.toLocaleString()}</time></p>}
     <div className="provider-quota-windows">
-      <QuotaWindow label={windowLabel} quota={report.window} durationMins={duration} now={now} />
-      <QuotaWindow label="Weekly window" quota={report.weekly} durationMins={WEEK_MINS} now={now} />
+      {report.window && <QuotaWindow label={windowLabel} quota={report.window} durationMins={duration} now={now} />}
+      {report.weekly && <QuotaWindow label="Weekly window" quota={report.weekly} durationMins={WEEK_MINS} now={now} />}
     </div>
   </article>;
 }
@@ -126,7 +126,7 @@ export function ProviderQuota({ refreshNonce = 0 }: { refreshNonce?: number }) {
     <header className="provider-quotas-heading"><h3>Limits</h3><span className="usage-source">Reported by running agents</span></header>
     {!available ? <p className="muted">Limit reports are unavailable in this connection. Reopen with an updated desktop app.</p>
       : loading && !snapshot ? <p role="status" className="muted">Reading reported limits…</p>
-      : !selected && !error ? <p className="muted">No limits reported. {harnessDisplayName("muse")} reports its plan’s limits while one of its conversations runs. Other agents don’t report limits to Capsule; when a turn stops on one, its conversation says when it resets.</p> : null}
+      : !selected && !error ? <p className="muted">No limits reported yet. {harnessDisplayName("claude")}, {harnessDisplayName("codex")} and {harnessDisplayName("muse")} report their plan’s limits while one of their conversations runs on this computer. When another agent’s turn stops on a limit, its conversation says when it resets.</p> : null}
     {error && <p role="alert" className="settings-keybind-error">Could not read limit reports: {error} Use Refresh to retry. Previous values may be out of date.</p>}
     {reports.length > 1 && <label className="provider-quota-select">Reported by conversation
       <select value={selected?.sessionId} onChange={(event) => setSelectedId(event.target.value)}>
@@ -136,6 +136,6 @@ export function ProviderQuota({ refreshNonce = 0 }: { refreshNonce?: number }) {
     </label>}
     {snapshot?.truncated && <p className="muted">Showing the latest 128 reported sources.</p>}
     {selected && <ProviderQuotaCard source={selected} now={now} failed={Boolean(error)} />}
-    {selected && <p className="provider-quota-others">A report is the agent’s last observation, not a live balance. Other agents don’t report limits to Capsule; when a turn stops on one, its conversation says when it resets.</p>}
+    {selected && <p className="provider-quota-others">A report is the agent’s last observation, not a live balance.</p>}
   </section>;
 }

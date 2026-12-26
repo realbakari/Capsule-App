@@ -73,13 +73,16 @@ async function gitFiles(root: string): Promise<string[] | undefined> {
     return undefined;
   }
   // A failed repository read is not permission to bypass its ignore rules.
-  const listed = await execute(
-    "git",
-    ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-    { cwd: root, encoding: "utf8", timeout: SCAN_TIMEOUT_MS, maxBuffer: 32 * 1024 * 1024 },
-  );
-  // -z, because a file name may contain anything except NUL.
-  return [...new Set(listed.stdout.split("\0").filter(Boolean))];
+  const list = async (...which: string[]) => {
+    const listed = await execute("git", ["ls-files", ...which, "-z"],
+      { cwd: root, encoding: "utf8", timeout: SCAN_TIMEOUT_MS, maxBuffer: 32 * 1024 * 1024 });
+    // -z, because a file name may contain anything except NUL.
+    return listed.stdout.split("\0").filter(Boolean);
+  };
+  // Git still tracks a file that was only deleted from the folder, and it cannot be opened.
+  const [files, deleted] = await Promise.all([list("--cached", "--others", "--exclude-standard"), list("--deleted")]);
+  const gone = new Set(deleted);
+  return [...new Set(files)].filter((file) => !gone.has(file));
 }
 
 async function walkFiles(root: string, limit = 20_000): Promise<string[]> {
@@ -104,7 +107,8 @@ async function walkFiles(root: string, limit = 20_000): Promise<string[]> {
         await walk(path.join(dir, entry.name), rel, depth + 1);
         continue;
       }
-      if (entry.isFile()) out.push(rel);
+      // A linked folder is not walked: it can lead back to where it started.
+      if (entry.isFile() || (entry.isSymbolicLink() && await fs.stat(path.join(dir, entry.name)).then((stat) => stat.isFile(), () => false))) out.push(rel);
     }
   };
   await walk(root, "", 0);

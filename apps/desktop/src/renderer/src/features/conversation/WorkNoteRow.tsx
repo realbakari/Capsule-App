@@ -1,6 +1,6 @@
 import { useOpened } from "../../lib/opened";
 import type { WorkNote } from "../../lib/turn-timeline";
-import { CheckIcon, ChevronRightIcon, GoalIcon, MessageSquareIcon, ShieldCheckIcon, ShieldOffIcon, SparkIcon } from "../shell/icons";
+import { CheckIcon, ChevronRightIcon, GoalIcon, InfoIcon, MessageSquareIcon, ShieldCheckIcon, ShieldOffIcon, SparkIcon } from "../shell/icons";
 import { CompactionDivider } from "./CompactionDivider";
 import { MarkdownBody } from "./MarkdownBody";
 
@@ -20,15 +20,21 @@ function preview(text: string): string {
   return text.trim().split("\n").find((line) => line.trim())?.replace(/[*_`#>]/gu, "").trim().slice(0, 140) ?? "";
 }
 
-/** One quiet row in the work log: a thought, a person's decision, a check of the goal, or a compaction. */
+/** One quiet row in the work log: a thought, a person's decision, a check of the goal, a compaction, or a notice. */
 export function WorkNoteRow({ note, rowKey }: { note: WorkNote; rowKey: string }) {
   const [open, setOpen] = useOpened(`note:${rowKey}`);
   if (note.kind === "compaction") return <CompactionDivider note={note} />;
+  if (note.kind === "notice") {
+    return <div className="work-note work-note-decision">
+      <InfoIcon size={14} aria-hidden />
+      <span className="work-note-subject" dir="auto">{note.text}</span>
+    </div>;
+  }
   if (note.kind === "goal") {
     return <div className="work-note work-note-decision" data-goal={note.outcome}>
       {note.outcome === "met" ? <CheckIcon size={14} aria-hidden /> : <GoalIcon size={14} aria-hidden />}
       <span className="work-note-label">{GOAL_LABEL[note.outcome]}{note.reason ? ":" : ""}</span>
-      {note.reason ? <span className="work-note-subject" title={note.reason}>{note.reason}</span> : null}
+      {note.reason ? <span className="work-note-subject" dir="auto">{note.reason}</span> : null}
     </div>;
   }
   if (note.kind === "decision") {
@@ -36,8 +42,9 @@ export function WorkNoteRow({ note, rowKey }: { note: WorkNote; rowKey: string }
     return <div className="work-note work-note-decision" data-outcome={note.outcome}>
       <Icon size={14} aria-hidden />
       <span className="work-note-label">{DECISION_LABEL[note.outcome]}{note.outcome === "unanswered" ? "" : ":"}</span>
-      {note.outcome === "unanswered" ? null : <span className="work-note-subject" title={note.detail ?? note.subject}>
-        {note.subject}{note.detail && note.outcome !== "answered" ? <span className="mono work-note-detail"> {note.detail}</span> : null}
+      {note.outcome === "unanswered" ? null : <span className="work-note-subject" dir="auto">
+        {/* Several answers are each shown with their question; one is enough on its own. */}
+        {note.outcome === "answered" && note.detail && !note.detail.endsWith(`: ${note.subject}`) ? note.detail : note.subject}{note.detail && note.outcome !== "answered" ? <span className="mono work-note-detail"> {note.detail}</span> : null}
       </span>}
     </div>;
   }

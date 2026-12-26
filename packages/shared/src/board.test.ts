@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   boardCardState,
   createsDependencyCycle,
+  dependencyState,
   groupBoardCards,
   readBoardCardOp,
   readCreateBoardCard,
@@ -61,9 +62,14 @@ describe("which column a card sits in", () => {
     });
   });
 
-  it("does not call a turn that answered, or failed only Capsule's own check, a failure", () => {
+  // A failed turn with text used to go to Review. Any sentence written before a
+  // crash counts as text, so the card looked finished and what waits on it stayed queued.
+  it("calls a turn that failed after writing something a failure, but not one that failed only Capsule's own check", () => {
     const a = card("a");
-    expect(boardCardState(a, context([a], { a: { status: "failed", hasResult: true } }))).toEqual({ column: "review" });
+    const crashed = { a: { status: "failed" as const, hasResult: true, error: "The agent stopped." } };
+    expect(boardCardState(a, context([a], crashed))).toEqual({ column: "needs-you", reason: "failed" });
+    expect(dependencyState("a", context([a], crashed))).toEqual({ id: "a", title: "A", status: "failed" });
+    expect(boardCardState(a, context([a], { a: { status: "failed", hasResult: true, error: "Verification failed" } }))).toEqual({ column: "review" });
     expect(boardCardState(a, context([a], { a: { status: "failed", error: "Verification failed" } }))).toEqual({ column: "review" });
     expect(boardCardState(a, context([a], { a: { status: "failed", error: "spawn ENOENT" } }))).toEqual({ column: "needs-you", reason: "failed" });
   });

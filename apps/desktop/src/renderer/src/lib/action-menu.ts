@@ -30,7 +30,9 @@ export type ActionMenuIcon =
   | "bookmark"
   | "check"
   | "clock"
-  | "dot";
+  | "dot"
+  | "up"
+  | "down";
 
 export interface ActionMenuItem extends PopupMenuItem {
   icon?: ActionMenuIcon;
@@ -70,6 +72,14 @@ export function copyAnchor(rect: {
   };
 }
 
+/** Which ways a pinned conversation or a project can still move; the keyboard's way to what dragging does. */
+export interface MenuMoves { up: boolean; down: boolean }
+
+const moveItems = (move: MenuMoves | undefined): ActionMenuItem[] => move ? [
+  { id: "move-up", label: "Move up", icon: "up", enabled: move.up },
+  { id: "move-down", label: "Move down", icon: "down", enabled: move.down },
+] : [];
+
 /** Thread lifecycle entries; each is absent where it does not apply or the device may only read. */
 export interface ThreadMenuState {
   pause?: "pause" | "resume";
@@ -78,8 +88,17 @@ export interface ThreadMenuState {
   keep?: boolean;
 }
 
+/** What an archived conversation still offers: reading it and copying from it. */
+const ARCHIVED_READS = new Set(["export-markdown", "copy-markdown", "copy-link", "copy-branch", "open-folder", "copy-path"]);
+/** The part of those a device that may only read is offered too. */
+const VIEWER_READS = new Set(["copy-path", "copy-markdown", "copy-branch"]);
+
 export function buildSessionActionMenuItems(state: {
   pinned: boolean;
+  /** Put away: it is read only until Restore. */
+  archived?: boolean;
+  /** Present for a pinned conversation with other pins to move among. */
+  move?: MenuMoves;
   thread?: ThreadMenuState;
   hasFolder?: boolean;
   /** Present for a worktree thread on the desktop; the reason disables it. */
@@ -91,14 +110,16 @@ export function buildSessionActionMenuItems(state: {
   /** A read-only paired device: only the items that copy or read remain. */
   readOnly?: boolean;
   /** Triage needs the desktop; a paired viewer reads but never writes it. */
-  triage?: { unread: boolean; canMarkUnread: boolean; shelf: "active" | "settled" | "snoozed" };
+  triage?: { unread: boolean; canMarkUnread: boolean; markUnreadKeys?: string; shelf: "active" | "settled" | "snoozed" };
   branch?: string;
+  /** This computer's own window, whose conversations a link can open. */
+  desktop?: boolean;
 }): ActionMenuItem[] {
   const triage = state.triage;
   const triageItems: ActionMenuItem[] = triage ? [
     triage.unread
       ? { id: "mark-read", label: "Mark as read", icon: "check" }
-      : { id: "mark-unread", label: "Mark unread", icon: "dot", enabled: triage.canMarkUnread, shortcut: "⇧⌘U" },
+      : { id: "mark-unread", label: "Mark unread", icon: "dot", enabled: triage.canMarkUnread, shortcut: triage.markUnreadKeys },
     triage.shelf === "settled"
       ? { id: "unsettle", label: "Return to active", icon: "refresh" }
       : { id: "settle", label: "Settle", icon: "check" },
@@ -114,8 +135,10 @@ export function buildSessionActionMenuItems(state: {
       label: state.pinned ? "Unpin" : "Pin",
       icon: state.pinned ? "pin-off" : "pin",
     },
+    ...moveItems(state.move),
     ...(state.share?.exportOffered ? [{ id: "export-markdown" as const, label: "Export as Markdown…", icon: "file" as const, separatorBefore: true }] : []),
     { id: "copy-markdown", label: "Copy as Markdown", icon: "copy", separatorBefore: !state.share?.exportOffered },
+    ...(state.desktop ? [{ id: "copy-link" as const, label: "Copy link", icon: "link" as const }] : []),
     ...(state.share?.shareOffered ? [{ id: "share-link" as const, label: "Share read-only link…", icon: "link" as const }] : []),
     ...(state.branch ? [{ id: "copy-branch" as const, label: "Copy branch name", icon: "copy" as const }] : []),
     ...(state.thread?.keep ? [{ id: "keep" as const, label: "Keep this conversation", icon: "bookmark" as const, separatorBefore: true }] : []),
@@ -150,9 +173,15 @@ export function buildSessionActionMenuItems(state: {
     { id: "archive", label: "Archive", icon: "archive", separatorBefore: true },
     { id: "delete", label: "Delete", icon: "trash", destructive: true },
   ];
-  if (!state.readOnly) return items;
-  const reads = items.filter((item) => item.id === "copy-path" || item.id === "copy-markdown" || item.id === "copy-branch");
-  return reads.map((item, index) => ({ ...item, separatorBefore: index > 0 && item.separatorBefore }));
+  const only = (ids: ReadonlySet<string>) => items.filter((item) => ids.has(item.id))
+    .map((item, index) => ({ ...item, separatorBefore: index > 0 && item.separatorBefore }));
+  if (state.readOnly) return only(VIEWER_READS);
+  if (!state.archived) return items;
+  return [
+    { id: "restore", label: "Restore", icon: "refresh" },
+    ...only(ARCHIVED_READS).map((item, index) => index ? item : { ...item, separatorBefore: true }),
+    { id: "delete", label: "Delete", icon: "trash", destructive: true, separatorBefore: true },
+  ];
 }
 
 export function buildProjectActionMenuItems(state: {
@@ -163,11 +192,14 @@ export function buildProjectActionMenuItems(state: {
   canImport?: boolean;
   /** The folder's trust, when known and when its settings files hold something that waits for it. */
   trust?: "trusted" | "untrusted";
+  /** Present when there are other projects to move among and the whole list is on screen. */
+  move?: MenuMoves;
 }): ActionMenuItem[] {
   return [
     { id: "settings", label: "Project settings", icon: "settings" },
     { id: "rename", label: "Rename", icon: "pencil", enabled: state.canRename },
     { id: "new-conversation", label: "New conversation", icon: "plus" },
+    ...moveItems(state.move),
     ...(state.canImport ? [{ id: "import-sessions" as const, label: "Import sessions…", icon: "history" as const, enabled: state.hasFolder, title: state.hasFolder ? undefined : "Attach a folder first. Sessions are matched to the folder they ran in." }] : []),
     {
       id: "change-folder",

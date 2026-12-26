@@ -23,6 +23,13 @@ describe("agent questions", () => {
     expect(requestAnswerPayload({ db: ["SQLite"] })).toEqual({ db: { answers: ["SQLite"] } });
   });
 
+  it("keeps two questions under one id apart, and answers both under it", () => {
+    const twice = readRequestQuestions({ questions: [{ id: "db", question: "Which?" }, { id: "db", question: "Which version?" }, { id: "db-2", question: "Where?" }] });
+    expect(new Set(twice.map((question) => question.id)).size).toBe(3);
+    const answers = validateQuestionAnswers(twice, Object.fromEntries(twice.map((question, index) => [question.id, [`answer ${index}`]])));
+    expect(requestAnswerPayload(answers, twice)).toEqual({ db: { answers: ["answer 0", "answer 1"] }, "db-2": { answers: ["answer 2"] } });
+  });
+
   it("refuses missing answers, two answers to one choice, and choices that were not offered", () => {
     const strict = readRequestQuestions({ questions: [{ id: "db", header: "DB", question: "Which?", options: [{ label: "SQLite", description: "" }] }] });
     expect(() => validateQuestionAnswers(tool, { q0: ["luxon"] })).toThrow(/Checks/);

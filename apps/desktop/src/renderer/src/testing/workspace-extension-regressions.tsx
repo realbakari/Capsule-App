@@ -5,6 +5,8 @@ import { ImagePreview } from "../features/shell/ImagePreview";
 import { ThreadAgents } from "../features/shell/ThreadAgents";
 import { Composer } from "../features/conversation/Composer";
 import { Inspector } from "../features/shell/Inspector";
+import { replaceTyped } from "../lib/draft-delivery";
+import { INSERT_COMMAND_EVENT } from "../lib/keybindings";
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
 async function until(check: () => unknown) {
@@ -21,8 +23,12 @@ function changeSelect(selector: string, value: string) {
 }
 function PasteFixture({ base }: { base: Record<string, unknown> }) {
   const [draft, setDraft] = useState("Keep selection here");
-  const [agentCommandsOpen, setAgentCommandsOpen] = useState(false);
-  window.testWorkspace = { ...base, draft, setDraft, agentCommandsOpen, setAgentCommandsOpen };
+  const replaceDraftText = (at: number, typed: string, text: string) => {
+    const next = replaceTyped(draft, at, typed, text);
+    if (next !== undefined) setDraft(next);
+    return next;
+  };
+  window.testWorkspace = { ...base, draft, setDraft, replaceDraftText };
   return <Composer />;
 }
 
@@ -77,8 +83,7 @@ export async function runWorkspaceExtensionRegressions(host: HTMLElement, base: 
     await until(() => Object.keys(window.testWorkspace.harnessStatuses as object).length === 0);
     assert(!paste().defaultPrevented && !pasted, "Unsupported agent received a text resource");
 
-    let commandSent = "";
-    const commandBase = { ...composerBase, runAgentCommand: async (name: string, input: string) => { commandSent = `${name}:${input}`; return true; } };
+    const commandBase = composerBase;
     const commandState = (names: string[]) => ({ paste: { session: pasteSession, parsed: { reported: { embeddedContext: true, configOptions: [] },
       availableCommands: names.map((name) => ({ name, description: `Run ${name}`, inputHint: "Optional input" })),
     } } });
@@ -90,32 +95,18 @@ export async function runWorkspaceExtensionRegressions(host: HTMLElement, base: 
     assert(!button("Agent commands") && !button("Compact conversation"), "Agent commands and compact are still drawn inside the model picker");
     document.querySelector('.agent-model-picker')!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     await until(() => !document.querySelector('.agent-model-picker'));
-    /* The palette's Agent commands entry opens the same control. */
-    const openAgentCommands = () => (window.testWorkspace.setAgentCommandsOpen as (open: boolean) => void)(true);
-    openAgentCommands();
-    await until(() => document.querySelector<HTMLDetailsElement>(".agent-command-control")?.open && !document.querySelector('.agent-model-picker'));
-    changeSelect('[aria-label="Select agent command"]', "review");
-    await until(() => document.querySelector<HTMLSelectElement>('[aria-label="Select agent command"]')?.value === "review");
-    const commandInput = document.querySelector<HTMLInputElement>('[aria-label="Command input"]')!;
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(commandInput, "Do not lend this to compact");
-    commandInput.dispatchEvent(new Event("input", { bubbles: true }));
-    await until(() => commandInput.value.includes("Do not lend"));
-    root.render(<PasteFixture base={{ ...commandBase, harnessStatuses: commandState(["compact"]) }} />);
-    await until(() => commandInput.value === "");
-    button("Run command").click();
-    await until(() => commandSent === "compact:" && !document.querySelector<HTMLDetailsElement>(".agent-command-control")?.open);
-    assert(document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')?.value === "Keep  here", "Command control consumed the prompt draft");
+    /* An agent's own commands are in the "/" menu; the palette's entry puts the slash there and keeps what was being written. */
+    const setAside: string[] = [];
+    root.render(<PasteFixture base={{ ...commandBase, harnessStatuses: commandState(["compact", "review"]),
+      setAsideDraft: () => { setAside.push(document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!.value); return true; } }} />);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    window.dispatchEvent(new CustomEvent(INSERT_COMMAND_EVENT, { detail: { text: "/" } }));
+    await until(() => Array.from(document.querySelectorAll('.suggest-menu [role="option"]')).some((option) => option.textContent?.includes("review")));
+    const message = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
+    assert(message.value === "/" && document.activeElement === message, "The commands entry did not open the menu in the message box");
+    assert(setAside.length === 1 && setAside[0] === "Keep  here", "Opening the commands dropped the draft");
     assert(!document.querySelector('[aria-label="Add context"], .composer-stash-button'), "Secondary controls still crowd the main composer row");
     assert(document.querySelector('[aria-label="Attach files"]') && document.querySelector('[aria-label="Send message"]'), "Composer hid a primary action");
-    openAgentCommands();
-    await until(() => document.querySelector('.agent-command-popover'));
-    const commandPanel = document.querySelector<HTMLElement>('.agent-command-popover')!;
-    await until(() => getComputedStyle(commandPanel).visibility === "visible");
-    const bounds = commandPanel.getBoundingClientRect();
-    assert(bounds.left >= 0 && bounds.top >= 0 && bounds.right <= innerWidth && bounds.bottom <= innerHeight, "Command panel escaped the viewport");
-    commandPanel.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
-    await until(() => !document.querySelector('.agent-command-popover'));
-    assert(document.activeElement?.getAttribute("aria-label") === "Agent and model", "Command Escape did not restore its visible trigger");
 
     const latest = { id: "latest", sessionId: "history-thread", projectId: "history-project", status: "completed", agentId: "codex", prompt: "Latest" } as Run;
     const old = { ...latest, id: "old", prompt: "Earlier review" };

@@ -21,7 +21,7 @@ export { MarkdownBody } from "./MarkdownBody";
  * reach the system browser. A paired device has no browser panel, so there a
  * link opens in a new tab of that device's browser.
  */
-export function MessageBody({ content, githubBaseUrl, threadImages = false }: { content: string; githubBaseUrl?: string; threadImages?: boolean }) {
+export function MessageBody({ content, githubBaseUrl, threadImages = false, asTyped }: { content: string; githubBaseUrl?: string; threadImages?: boolean; /** The person's own message. */ asTyped?: boolean }) {
   const { api, projectId, project, session, openFile, setBrowserUrl, setInspectorOpen, setInspectorTab, setNotice, setTerminalOpen } = useWorkspace();
   const root = session?.workingDirectory ?? project?.workingDirectory;
   const loadImage = useMemo<LoadImage | undefined>(() => threadImages && projectId && root ? async (path) => {
@@ -67,6 +67,7 @@ export function MessageBody({ content, githubBaseUrl, threadImages = false }: { 
     <MarkdownBody
       content={content}
       githubBaseUrl={githubBaseUrl}
+      asTyped={asTyped}
       onOpenFile={openFile}
       loadImage={loadImage}
       onOpenLink={openLink}
