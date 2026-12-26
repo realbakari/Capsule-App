@@ -729,9 +729,13 @@ export function Composer({
   /** The button goes with its chip, so the keyboard moves to the next one, or back to the message. */
   function removeChip(path: string, event: ReactMouseEvent) {
     const chips = () => Array.from(composerRef.current?.querySelectorAll<HTMLButtonElement>('.composer-attachments button[aria-label^="Remove "]') ?? []);
-    const at = event.detail === 0 ? chips().indexOf(event.currentTarget as HTMLButtonElement) : -1;
+    const button = event.currentTarget as HTMLButtonElement;
+    const at = event.detail === 0 ? chips().indexOf(button) : -1;
     removeAttachment(path);
     requestAnimationFrame(() => {
+      // The frame can come late. A picker opened by then keeps the focus it took.
+      const active = document.activeElement;
+      if (active && active !== document.body && active !== button) return;
       const left = at < 0 ? [] : chips();
       (left[Math.min(at, left.length - 1)] ?? textareaRef.current)?.focus();
     });
