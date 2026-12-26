@@ -344,7 +344,7 @@ struct ContrastTests {
     @Test(arguments: ["TextTertiary", "TextMuted", "Success", "Failure", "SyntaxComment"], [UIUserInterfaceStyle.light, .dark])
     func smallTextReachesAA(_ name: String, _ style: UIUserInterfaceStyle) throws {
         let text = try rgba(name, style), screen = try rgba("Screen", style)
-        for ground in ["Screen", "Card", "CardAlt", "DiffAdd", "DiffRemove", "Subtle", "CodeBackground"] {
+        for ground in ["Screen", "Card", "DiffAdd", "DiffRemove", "Subtle", "CodeBackground"] {
             let top = try rgba(ground, style)
             let under = (0..<3).map { top[$0] * top[3] + screen[$0] * (1 - top[3]) }
             let (a, b) = (luminance(text), luminance(under))

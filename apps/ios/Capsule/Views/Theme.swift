@@ -9,7 +9,6 @@ enum WorkspaceLayout {
 extension Color {
     nonisolated static let screen = Color("Screen")
     nonisolated static let card = Color("Card")
-    nonisolated static let cardAlt = Color("CardAlt")
     nonisolated static let textPrimary = Color("TextPrimary")
     nonisolated static let textSecondary = Color("TextSecondary")
     nonisolated static let textMuted = Color("TextMuted")
@@ -30,8 +29,6 @@ extension Color {
     nonisolated static let diffRemove = Color("DiffRemove")
     nonisolated static let primaryFill = Color("Primary")
     nonisolated static let primaryText = Color("PrimaryText")
-    nonisolated static let brand = Color("Brand")
-    nonisolated static let brandText = Color("BrandText")
 }
 
 // MARK: Icons
