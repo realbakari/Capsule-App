@@ -28,7 +28,13 @@ app.whenReady().then(async () => {
     console.log(result.value);
     for (const width of [380, 900, 1280]) {
       window.setContentSize(width, 800);
-      await window.webContents.executeJavaScript("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+      // The native resize arrives asynchronously, so measure only once the page has it.
+      await window.webContents.executeJavaScript(`new Promise((resolve, reject) => {
+        const deadline = performance.now() + 5000;
+        const look = () => innerWidth === ${width} ? requestAnimationFrame(() => requestAnimationFrame(resolve))
+          : performance.now() > deadline ? reject(new Error("Window stayed at " + innerWidth + ", not ${width}")) : requestAnimationFrame(look);
+        look();
+      })`);
       const landing = await window.webContents.executeJavaScript("window.runLandingRegressions().then(value => ({ value }), error => ({ error: String(error.stack || error) }))");
       if (landing.error) throw new Error(landing.error);
       console.log(landing.value);

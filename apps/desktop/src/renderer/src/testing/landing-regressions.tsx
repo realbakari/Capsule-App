@@ -7,22 +7,42 @@ import { GUIDES, PUBLIC_PAGES } from "../features/landing/site-content";
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
 async function settle() { await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))); }
 
+/** What reaches past the page's own width, so a failure names it. */
+function tooWide(page: HTMLElement): string {
+  const edge = page.clientWidth;
+  const past = Array.from(page.querySelectorAll<HTMLElement>("*")).filter((element) => element.getBoundingClientRect().right > edge + 0.5);
+  return `${page.scrollWidth} in ${edge}, window ${innerWidth}: ${past.slice(0, 5).map((element) => `${element.tagName}.${element.getAttribute("class") ?? ""}`).join(", ") || "nothing measured"}`;
+}
+
 export async function runLandingRegressions() {
   const host = document.getElementById("root");
   const styles = document.querySelector<HTMLStyleElement>("#composer-test-styles");
   assert(host && styles, "Landing test host missing");
   const previousMedia = styles.media;
+  // Another suite may have left the host at a fixed width. The site fills the window.
+  const previousStyle = host.style.cssText;
   const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
   const root = createRoot(host);
   let copied = "";
   try {
     styles.media = "all";
+    host.style.cssText = "";
     root.render(<WebRoot />); await settle();
     const page = host.querySelector<HTMLElement>(".site");
     assert(page, "Public landing page did not render");
-    assert(page.scrollWidth <= page.clientWidth, "Landing page overflows horizontally");
+    assert(Math.abs(page.offsetWidth - innerWidth) <= 1, `Landing page is ${page.offsetWidth} wide in a window of ${innerWidth}`);
+    assert(page.scrollWidth <= page.clientWidth, `Landing page overflows horizontally (${tooWide(page)})`);
     assert(page.scrollHeight > page.clientHeight, "Landing page cannot scroll");
-    assert(Boolean(page.querySelector("iframe")) === (innerWidth >= 900), "Preview does not match the viewport");
+    // Every scene draws one design, the one made for this viewport, and fits its column.
+    const scenes = Array.from(page.querySelectorAll<HTMLElement>("[data-scene]"));
+    assert(scenes.length === 5, `Expected five scenes, found ${scenes.length}`);
+    for (const scene of scenes) {
+      const views = Array.from(scene.querySelectorAll<HTMLElement>(".stage-view"));
+      const fit = views[0]?.querySelector<HTMLElement>(".stage-fit")?.getBoundingClientRect();
+      const drawn = views[0]?.querySelector<HTMLElement>(".stage-canvas")?.getBoundingClientRect();
+      assert(views.length === 1 && views[0]!.dataset.layout === (innerWidth >= 720 ? "wide" : "compact"), `${scene.dataset.scene} does not match the viewport`);
+      assert(fit && drawn && fit.width > 0 && Math.abs(fit.width - drawn.width) < 1 && Math.abs(fit.height - drawn.height) < 1, `${scene.dataset.scene} does not fill its column`);
+    }
     for (const link of Array.from(page.querySelectorAll<HTMLAnchorElement>('a[href^="#"]'))) {
       assert(page.querySelector(link.hash), `Missing section target ${link.hash}`);
     }
@@ -43,10 +63,13 @@ export async function runLandingRegressions() {
     for (const element of Array.from(page.querySelectorAll("summary"))) {
       assert(!element.matches(":not([class]):not([aria-label])"), "A site disclosure picked up the app's summary chevron");
     }
-    // Illustrations are single labelled images; nothing inside them is focusable or read out.
-    for (const art of Array.from(page.querySelectorAll<HTMLElement>(".art"))) {
-      assert(art.getAttribute("role") === "img" && art.getAttribute("aria-label"), "Illustration without a label");
-      assert(!art.querySelector("a, button, input, [tabindex]"), "Focusable control inside an illustration");
+    // Scenes are single labelled images; nothing inside them is focusable or read out, and each can be paused.
+    for (const scene of scenes) {
+      const picture = scene.querySelector('[role="img"]');
+      assert(picture && picture.getAttribute("aria-label"), "Scene without a label");
+      assert(!picture.querySelector("a, button, input, textarea, [tabindex], h1, h2, h3"), "Focusable control or heading inside a scene");
+      assert(picture.querySelector(".stage-canvas")?.hasAttribute("inert"), "Scene content can take focus");
+      assert(scene.querySelector("button.stage-control"), "Scene without a control");
     }
     for (const route of PUBLIC_PAGES) {
       root.render(<PublicPage slug={route.slug} />); await settle();
@@ -65,25 +88,11 @@ export async function runLandingRegressions() {
     summary.click(); await settle();
     assert(!question.open, "Setup answer cannot be closed");
     root.render(<PublicPage slug="features" />); await settle();
-    const tourTabs = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
-    const reviewTab = tourTabs[1];
-    const approvalTab = tourTabs[2];
-    assert(reviewTab && approvalTab, "Tour tabs missing");
-    reviewTab.click(); await settle();
-    assert(host.querySelector('[role="tabpanel"]')?.textContent?.includes("Review changes in context."), "Tour tab did not change its content");
-    reviewTab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); await settle();
-    assert(approvalTab.getAttribute("aria-selected") === "true" && document.activeElement === approvalTab, "Tour keyboard navigation did not move focus and selection");
+    assert(host.querySelectorAll("[data-scene]").length === 4 && !host.querySelector('[role="tab"]'), "Features page does not show its scenes");
     root.render(<PublicPage slug="resources" />); await settle();
-    const category = Array.from(host.querySelectorAll("button")).find((button) => button.textContent === "Connections");
-    category?.click(); await settle();
-    assert(host.querySelectorAll(".site-resource-card").length === 2 && host.textContent?.includes("Open your workspace in a browser"), "Resource category did not filter guides");
-    const search = host.querySelector<HTMLInputElement>('input[type="search"]');
-    assert(search, "Guide search missing");
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(search, "no-such-guide");
-    search.dispatchEvent(new Event("input", { bubbles: true })); await settle();
-    assert(host.textContent?.includes("No matching guides"), "Guide search has no empty result");
-    Array.from(host.querySelectorAll("button")).find((button) => button.textContent === "Show all guides")?.click(); await settle();
-    assert(search.value === "" && host.querySelectorAll(".site-resource-card").length === GUIDES.length, "Guide search cannot recover from an empty result");
+    const guides = Array.from(host.querySelectorAll<HTMLAnchorElement>(".site-guides a"));
+    assert(new Set(guides.map((link) => link.pathname)).size === GUIDES.length, "A guide is missing from the guides page");
+    assert(host.querySelectorAll(".site-guides section").length === new Set(GUIDES.map((guide) => guide.category)).size, "A guide category has no group");
     for (const slug of ["privacy", "security", "terms"]) {
       root.render(<PolicyPage slug={slug} />); await settle();
       const policy = host.querySelector<HTMLElement>(".site");
@@ -94,7 +103,7 @@ export async function runLandingRegressions() {
       assert(getComputedStyle(body).color === "rgb(164, 164, 156)", "Policy text left the site palette (--site-text-2)");
     }
   } finally {
-    root.unmount(); styles.media = previousMedia;
+    root.unmount(); styles.media = previousMedia; host.style.cssText = previousStyle;
     if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
     else Reflect.deleteProperty(navigator, "clipboard");
   }

@@ -7,7 +7,6 @@ const NAVIGATION = [
   { href: "/features", label: "Features" },
   { href: "/docs", label: "Docs" },
   { href: "/updates", label: "Changelog" },
-  { href: "/pricing", label: "Pricing" },
 ];
 
 function Chevron() {
@@ -42,13 +41,13 @@ export function SiteFooter() {
     <div className="site-footer-inner">
       <div className="site-footer-brand">
         <a className="site-mark" href="/"><img src="/icon.png" alt="" width={20} height={20} />Capsule</a>
-        <p>An open source workspace for building software with coding agents.</p>
+        <p>An open source desktop app for coding agents.</p>
         <p className="site-footer-version">Version {RELEASE}</p>
       </div>
       <nav aria-label="Footer">
-        <div><h2>Product</h2><a href="/features">Features</a><a href="/pricing">Pricing</a><a href="/updates">Changelog</a><a href="/roadmap">Roadmap</a><a href="/#download">Download</a></div>
-        <div><h2>Learn</h2><a href="/docs">Documentation</a><a href="/resources">Guides</a><a href="/faq">Questions</a><a href="/about">About</a><a href="/docs/getting-started">Getting started</a></div>
-        <div><h2>Project</h2><a href={REPO}>Source code</a><a href={`${REPO}/issues`}>Issues</a><a href="/support">Support</a><a href="/privacy">Privacy</a><a href="/security">Security</a><a href="/terms">Terms</a></div>
+        <div><h2>Product</h2><a href="/features">Features</a><a href="/updates">Changelog</a><a href="/roadmap">Roadmap</a><a href="/#download">Download</a></div>
+        <div><h2>Learn</h2><a href="/docs">Documentation</a><a href="/resources">Guides</a><a href="/faq">Questions</a><a href="/about">About</a></div>
+        <div><h2>Project</h2><a href={REPO}>Source code</a><a href="/support">Support</a><a href="/privacy">Privacy</a><a href="/security">Security</a><a href="/terms">Terms</a></div>
       </nav>
     </div>
   </footer>;

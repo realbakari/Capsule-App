@@ -1,5 +1,6 @@
 {
   "outputDirectory": "out/renderer",
+  "redirects": [{ "source": "/pricing", "destination": "/faq", "permanent": true }],
   "headers": [
     {
       "source": "/app/:path*",
@@ -18,7 +19,7 @@
     { "source": "/docs", "destination": "/docs/index.html" },
     { "source": "/docs/:slug([a-z0-9-]+)", "destination": "/docs/:slug/index.html" },
     {
-      "source": "/(privacy|security|terms|features|about|updates|roadmap|pricing|resources|faq|support)",
+      "source": "/(privacy|security|terms|features|about|updates|roadmap|resources|faq|support)",
       "destination": "/$1/index.html"
     }
   ]
