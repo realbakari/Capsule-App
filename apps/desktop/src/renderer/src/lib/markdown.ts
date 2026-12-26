@@ -7,6 +7,18 @@ const MAX_NESTING = 24;
 const parser = new MarkdownIt({ html: true, linkify: true, maxNesting: MAX_NESTING });
 const plainParser = new MarkdownIt({ html: false, linkify: true, maxNesting: MAX_NESTING });
 
+/** How much of the text after `file:` is an address on this computer. A sentence's punctuation is not part of it. */
+function fileAddressLength(text: string, from: number): number {
+  let address = /^\/\/(?:localhost)?\/[^\s<>"'`|*]+/i.exec(text.slice(from))?.[0] ?? "";
+  for (;;) {
+    const last = address.at(-1) ?? "";
+    const opens = last === ")" ? "(" : last === "]" ? "[" : undefined;
+    const spare = opens ? address.split(opens).length < address.split(last).length : /[.,;:!]/.test(last);
+    if (!spare) return address.length;
+    address = address.slice(0, -1);
+  }
+}
+
 for (const selected of [parser, plainParser]) {
   selected.use(markdownMath);
   const parseDestination = selected.helpers.parseLinkDestination;
@@ -19,6 +31,7 @@ for (const selected of [parser, plainParser]) {
     return /^[a-z]:\\/i.test(raw) ? { ...result, str: raw } : result;
   } };
   const validateLink = selected.validateLink;
+  selected.linkify.add("file:", { validate: fileAddressLength });
   selected.validateLink = (href) => /^file:/i.test(href) ? markdownFilePath(href) !== undefined : validateLink(href);
 }
 

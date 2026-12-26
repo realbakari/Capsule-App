@@ -20,11 +20,11 @@ it("joins a second press while the first is running, and starts again after a fa
   expect(flights.has("create")).toBe(false);
 });
 
-it("says a file Git is not tracking is deleted for good, and that staged edits go too", () => {
-  expect(discardWording("notes.md", "??")).toMatchObject({ title: "Delete “notes.md”?", detail: expect.stringContaining("permanently") });
+it("says a file Git has no copy of goes to the Trash, and that staged edits go too", () => {
+  expect(discardWording("notes.md", "??")).toMatchObject({ title: "Delete “notes.md”?", detail: expect.stringContaining("Trash") });
   expect(discardWording("new.ts", "AM")).toMatchObject({ title: "Delete “new.ts”?", detail: expect.stringContaining("staged copy") });
   expect(discardWording("app.ts", "MM").detail).toContain("Staged edits are removed too");
-  expect(discardWording("app.ts", undefined).detail).toMatch(/staged edits.*deleted permanently/);
+  expect(discardWording("app.ts", undefined).detail).toMatch(/staged edits.*Trash/);
 });
 
 it("matches a turn's path to Git's without guessing between two files", () => {

@@ -8,6 +8,8 @@ import { useModalFocus } from "../../lib/modal-focus";
 import { KeptMap } from "../../lib/kept-map";
 import { useWorkspace } from "../../lib/workspace";
 import { SecretNotice } from "../conversation/ComposerNotices";
+import { GitCancel } from "../shell/GitCancel";
+import { MenuSelect } from "../shell/MenuSelect";
 import { WriteButton, WriteNote } from "./GitWriting";
 
 interface Words { title: string; body: string }
@@ -29,6 +31,9 @@ function PullRequestForm({ place, suggested, onClose }: { place: string; suggest
   const { api, git, projectId, session, settings, gitCreateBranch, gitCreatePullRequest, gitFailure } = useWorkspace();
   const dialog = useRef<HTMLDivElement>(null);
   const [start, setStart] = useState<PullRequestStart>();
+  const [base, setBase] = useState<string>();
+  /* The words last filled in from the commits: a new base may replace them while they are still as they were. */
+  const filled = useRef<Words>(undefined);
   const [words, setWords] = useState<Words>(() => kept.get(place) ?? { title: "", body: "" });
   const [draft, setDraft] = useState<boolean>();
   const [busy, setBusy] = useState(false);
@@ -36,20 +41,26 @@ function PullRequestForm({ place, suggested, onClose }: { place: string; suggest
   const sessionId = session?.id;
   const change = (next: Words) => { setWords(next); kept.set(place, next.title.trim() || next.body.trim() ? next : undefined); };
   const text = join(words);
-  const writer = useGitWriter(`pull-request:${place}`, { request: { kind: "pull-request" }, text, apply: (value) => change(split(value)), asText: join });
+  const writer = useGitWriter(`pull-request:${place}`, { request: { kind: "pull-request", ...(start?.base ? { base: start.base } : {}) }, text, apply: (value) => change(split(value)), asText: join });
   const close = () => { if (busy) return; writer.stop(); onClose(); };
   useModalFocus(dialog, true, close, "[data-title]");
 
   useEffect(() => {
     let current = true;
-    api.pullRequestStart(projectId!, sessionId).then((value: PullRequestStart) => {
+    setError(undefined);
+    api.pullRequestStart(projectId!, sessionId, base).then((value: PullRequestStart) => {
       if (!current) return;
       setStart(value);
       setDraft((chosen) => chosen ?? value.draft);
-      setWords((now) => now.title || now.body ? now : { title: suggested?.trim().split(/\r?\n/)[0] || value.title, body: value.body });
+      const next = { title: suggested?.trim().split(/\r?\n/)[0] || value.title, body: value.body };
+      setWords((now) => {
+        const untouched = !now.title && !now.body || now.title === filled.current?.title && now.body === filled.current.body;
+        if (untouched) filled.current = next;
+        return untouched ? next : now;
+      });
     }, (failure: unknown) => { if (current) setError(formatUserError(failure)); });
     return () => { current = false; };
-  }, [api, projectId, sessionId, suggested]);
+  }, [api, projectId, sessionId, suggested, base]);
 
   const title = words.title.trim();
   const uncommitted = git?.changed ?? 0;
@@ -62,7 +73,7 @@ function PullRequestForm({ place, suggested, onClose }: { place: string; suggest
     if (reason || busy || writer.busy) return;
     setBusy(true);
     setError(undefined);
-    const ok = (!moving || await gitCreateBranch(moving)) && await gitCreatePullRequest({ title, body: words.body.trim(), draft: Boolean(draft), exact: true });
+    const ok = (!moving || await gitCreateBranch(moving)) && await gitCreatePullRequest({ title, body: words.body.trim(), draft: Boolean(draft), exact: true, ...(start?.base ? { base: start.base } : {}) });
     setBusy(false);
     if (!ok) { setError(gitFailure() ?? "The pull request was not opened. What you wrote is kept."); return; }
     kept.set(place, undefined);
@@ -76,7 +87,11 @@ function PullRequestForm({ place, suggested, onClose }: { place: string; suggest
         <header>
           <div>
             <h3 id="new-pull-request-title">New pull request</h3>
-            <p>{moving ?? start?.head ?? git?.branch}{start?.base ? ` into ${start.base}` : ""}{start?.commits ? `, ${plural(start.commits, "commit").replace(" ", "\u00a0")}` : ""}</p>
+            <div className="new-pull-request-way">{moving ?? start?.head ?? git?.branch}{start?.base ? " into " : ""}{start?.base ? (start.bases?.length ?? 0) > 1
+              ? <MenuSelect value={start.base} options={start.bases!.map((name) => ({ id: name, label: name }))} onChange={setBase} ariaLabel="Branch to merge into"
+                unavailableReason={busy || writer.busy ? "Wait until this finishes." : undefined}
+                search={start.bases!.length > 8 ? { label: "Filter branches", placeholder: "Search branches", empty: "No branch matches." } : undefined} />
+              : start.base : ""}{start?.commits ? `, ${plural(start.commits, "commit").replace(" ", "\u00a0")}` : ""}</div>
           </div>
           <WriteButton labelled writer={writer} what="the title and description" disabled={busy || !start || empty} />
         </header>
@@ -94,7 +109,7 @@ function PullRequestForm({ place, suggested, onClose }: { place: string; suggest
         {error ? <p role="alert">{error}</p> : null}
         <div className="actions">
           <label className="new-pull-request-draft"><input type="checkbox" checked={Boolean(draft)} disabled={busy} onChange={(event) => setDraft(event.target.checked)} />Draft</label>
-          <button className="ghost" type="button" disabled={busy} onClick={close}>Cancel</button>
+          {busy ? <GitCancel className="ghost" /> : <button className="ghost" type="button" onClick={close}>Cancel</button>}
           <button className="send" type="button" disabled={Boolean(reason) || busy || writer.busy} title={reason ?? "Pushes this branch and opens it on GitHub"} onClick={() => void open()}>
             {busy ? "Opening…" : "Open pull request"}
           </button>

@@ -19,6 +19,7 @@ import { openPullRequest } from "../../lib/pull-requests";
 import { pullRequestNotesKey } from "../../lib/pull-request-notes";
 import { sameLine, startReviewDraft, useReviewComments, useReviewDrafts } from "../../lib/review-comments";
 import { PullRequestReview, type ReviewConfirm } from "../pull-request/PullRequestReview";
+import { usePullRequestActions, type PullRequestActionHost } from "../pull-request/usePullRequestActions";
 import { DraftNote, SavedNote } from "../review/ReviewNotes";
 import { mergeLayersThrough, mergePrompt, rebasePrompt, stackActionFromDetail } from "../../lib/pull-request-stack";
 import { MessageBody } from "../conversation/MessageBody";
@@ -36,9 +37,12 @@ import {
   ChevronRightIcon,
   CopyIcon,
   ExternalLinkIcon,
+  GitMergeIcon,
+  GitPullRequestIcon,
   MessageSquareIcon,
   MoreHorizontalIcon,
   RefreshIcon,
+  XIcon,
   WrenchIcon,
   GitBranchIcon,
 } from "./icons";
@@ -158,6 +162,7 @@ export function GitPullRequestDetail({
   stackBusy,
   onWork,
   onPostReview,
+  actions,
   confirm,
 }: {
   summary: GitPullRequest;
@@ -178,6 +183,8 @@ export function GitPullRequestDetail({
   onWork?: () => void;
   /** Post a review to GitHub. Absent where nothing may be posted from. */
   onPostReview?: (review: PullRequestReviewInput) => Promise<PullRequestReviewReceipt>;
+  /** Merge, close, mark ready and re-run checks. Absent where nothing may be changed from. */
+  actions?: PullRequestActionHost;
   confirm?: (request: ReviewConfirm) => void;
 }) {
   const [tab, setTab] = useState<PullRequestTab>("summary");
@@ -232,6 +239,8 @@ export function GitPullRequestDetail({
   const showToast = (msg: string, tone: "success" | "error" | "info" = "success") => {
     showNotice({ key: "pull-request", tone, title: msg });
   };
+
+  const { ask, busy: changing } = usePullRequestActions({ detail, host: actions, confirm, onDone: onRefresh, onNotice: showToast });
 
   const handleCopyLink = async () => {
     try {
@@ -385,6 +394,11 @@ export function GitPullRequestDetail({
                 >
                   <CopyIcon size={16} /> Copy link
                 </button>
+                {ask.close ? (
+                  <button type="button" className="pr-action-item" disabled={Boolean(changing)} onClick={() => { setMenuOpen(false); ask.close?.(); }}>
+                    <XIcon size={16} /> Close pull request…
+                  </button>
+                ) : null}
               </HeaderPopover>
             )}
           </div>
@@ -426,6 +440,13 @@ export function GitPullRequestDetail({
           ) : null}
         </div>
         {mergeNote ? <p className="pr-merge-note">{mergeNote}</p> : null}
+        {ask.merge || ask.ready || changing ? (
+          <div className="pr-stack-actions pr-own-actions">
+            {ask.ready ? <button className="chip" type="button" disabled={Boolean(changing)} onClick={ask.ready}><GitPullRequestIcon size={13} />Ready for review…</button> : null}
+            {ask.merge ? <button className="chip" type="button" disabled={Boolean(changing)} onClick={ask.merge}><GitMergeIcon size={13} />Merge…</button> : null}
+            {changing ? <span className="faint" role="status">{changing}</span> : null}
+          </div>
+        ) : null}
         {membership && !layered ? <p className="pr-stack-kicker faint">{stackPosition}</p> : null}
         {stack && layered ? (
           <div className="pr-stack">
@@ -571,6 +592,7 @@ export function GitPullRequestDetail({
             {checksOpen && (
               <div className="pr-accordion-content">
                 <PullRequestChecks checks={detail.checkRuns} onOpenUrl={onOpenUrl} />
+                {ask.rerun ? <button className="chip pr-rerun" type="button" disabled={Boolean(changing)} onClick={ask.rerun}><RefreshIcon size={13} />Run failed checks again…</button> : null}
               </div>
             )}
           </section> : null}
@@ -657,7 +679,7 @@ export function GitPullRequestDetail({
           {commitError ? <div className="notice" role="alert">{commitError} <button className="chip" type="button" onClick={() => void selectCommit(selectedCommit)}>Retry diff</button></div> : null}
 
           {diffFiles.length > 0 ? (
-            <PagedFileDiffs files={diffFiles} split={split} wrap={wrap} onAddComment={selectedCommit ? undefined : (file, line, side) => { const place = diffPlace(file, line, side); if (place) startReviewDraft(notesKey, place); }}
+            <PagedFileDiffs key={selectedCommit || "all"} files={diffFiles} split={split} wrap={wrap} onAddComment={selectedCommit ? undefined : (file, line, side) => { const place = diffPlace(file, line, side); if (place) startReviewDraft(notesKey, place); }}
               lineNote={selectedCommit ? undefined : noteUnder} viewed={selectedCommit ? undefined : viewed} />
           ) : shownDiff.trim() ? (
             <DiffView text={shownDiff} />

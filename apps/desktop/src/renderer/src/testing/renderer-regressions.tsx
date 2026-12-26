@@ -21,13 +21,17 @@ import { TurnVerification } from "../features/conversation/TurnVerification";
 import { runUiPolishRegressions } from "./ui-polish-regressions";
 import { runCommitControlRegressions, runGitPaletteRegressions, runMergeRegressions } from "./commit-control-regressions";
 import { runOwnershipRegressions } from "./ownership-regressions";
+import { runPullRequestRegressions } from "./pull-request-regressions";
+import { runReadingRegressions } from "./reading-regressions";
+import { runRepositoryRegressions } from "./repository-regressions";
+import { runArchivedConversationRegressions, runBlankConversationRegressions, runAttentionRegressions, runProjectSettingsRegressions, runThreadNavigationRegressions } from "./thread-navigation-regressions";
 import { runScreenshotRegressions } from "./screenshot-regressions";
 import { runRuntimeExtensionRegressions } from "./runtime-extension-regressions";
 import { runInterfaceRegressions } from "./interface-regressions";
 import { runPanelRegressions } from "./panel-regressions";
 import { runChatRecoveryRegressions } from "./chat-recovery-regressions";
 import { runShellRecoveryRegressions } from "./shell-recovery-regressions";
-import { runSidebarNavigationRegressions } from "./sidebar-navigation-regressions";
+import { runSidebarListRegressions, runSidebarNavigationRegressions } from "./sidebar-navigation-regressions";
 import { runActivityRegressions, renderActivityPreview } from "./activity-regressions";
 import { runGitWritingRegressions } from "./git-writing-regressions";
 import { runVisualReplyRegressions } from "./visual-reply-regressions";
@@ -51,6 +55,10 @@ import { runKeybindingsRegressions } from "./keybindings-regressions";
 import { AnalyticsSettings } from "../features/settings/AnalyticsSettings";
 import { runWebAccessRegressions } from "./web-access-regressions";
 import { runOnboardingRegressions } from "./onboarding-regressions";
+import { runTerminalKeyRegressions } from "./keymap-regressions";
+import { runCloseTabRegressions } from "./close-tab-regressions";
+import { runTooltipRegressions } from "./tooltip-regressions";
+import { runThreadSelectionRegressions } from "./thread-selection-regressions";
 import { runWorktreeStorageRegressions } from "./worktree-storage-regressions";
 import { WorktreeStorage } from "../features/settings/WorktreeStorage";
 import { runNavigationRecoveryRegressions } from "./navigation-recovery-regressions";
@@ -222,7 +230,12 @@ window.runRendererRegressions = async () => {
   await until(() => document.querySelector('[aria-label="Agent and model"]') !== pickerTrigger);
   document.querySelector<HTMLButtonElement>('[aria-label="Agent and model"]')!.click();
   await until(() => document.querySelector('[aria-label="All agents"]'));
+  assert(!document.querySelector('.agent-model-rail [aria-label="Codex"]'), "A signed-out agent took a place beside the models from one that can start");
+  root.render(<AgentModelPicker key="all-harnesses" {...pickerProps} agents={[]} harnesses={allHarnesses.filter((item) => item.id === "claude" || item.id === "codex")} models={undefined} liveHarnessId={undefined} availability={{ state: "unavailable", detail: "Start an agent" }} />);
+  await until(() => document.querySelector('.agent-model-rail [aria-label="Codex"]'));
   assert(document.querySelector('.agent-model-rail [aria-label="Codex"]')?.getAttribute("title") === `Codex: Unavailable. ${signedOut}`, "A signed-out agent on the rail does not say why it is unavailable");
+  root.render(<AgentModelPicker key="all-harnesses" {...pickerProps} agents={[]} harnesses={allHarnesses} models={undefined} liveHarnessId={undefined} availability={{ state: "unavailable", detail: "Start an agent" }} />);
+  await until(() => !document.querySelector('.agent-model-rail [aria-label="Codex"]'));
   document.querySelector<HTMLButtonElement>('[aria-label="All agents"]')!.click();
   await until(() => document.querySelectorAll('[data-harness-choice]').length === allHarnesses.length);
   assert(document.querySelector('.agent-model-picker')?.textContent?.includes("Codex") && document.querySelector('.agent-model-picker')?.textContent?.includes("Muse"), "Actual harnesses disappeared with the cached agent list");
@@ -554,7 +567,9 @@ window.runRendererRegressions = async () => {
   assert(JSON.stringify(menuItems) === JSON.stringify(["Find on page", "Hard reload", "Open DevTools", "Clear cache", "Clear cookies and site data"]), `Browser menu repeats other controls: ${JSON.stringify(menuItems)}`);
   document.querySelector<HTMLButtonElement>('button[title="More options"]')!.click();
   // A new tab is the way home: the local-servers page.
-  document.querySelector<HTMLButtonElement>('button[aria-label="New tab"]')!.click(); await until(() => !document.querySelector("webview"));
+  document.querySelector<HTMLButtonElement>('button[aria-label="New tab"]')!.click();
+  assert(document.activeElement?.getAttribute("aria-label") === "Browser address", "A new tab does not put the cursor in its address");
+  await until(() => !document.querySelector("webview"));
   fill('.preview-address-input', "https://example.test/first");
   await until(() => document.querySelector<HTMLInputElement>('.preview-address-input')?.value === "https://example.test/first");
   document.querySelector('.preview-address-input')!.closest('form')!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
@@ -625,7 +640,8 @@ window.runRendererRegressions = async () => {
       hunks: [{ header: "@@ -0,0 +1 @@", oldStart: 0, newStart: 1, lines: [{ kind: "add", text: "new target", newLine: 1 }] }] },
   ];
   for (const split of [false, true]) {
-    root.render(<PagedFileDiffs files={[...samePath]} split={split} />);
+    // Mounted afresh: folds outlast a refresh of the same diff.
+    root.render(<PagedFileDiffs key={String(split)} files={[...samePath]} split={split} />);
     await until(() => document.querySelectorAll(".file-diff-body").length === 2);
     document.querySelector<HTMLButtonElement>(".file-diff-head")!.click();
     await until(() => document.querySelectorAll(".file-diff-body").length === 1);
@@ -660,7 +676,7 @@ window.runRendererRegressions = async () => {
     searchCalls += 1;
     assert(projectId === "search-project" && sessionId === "search-thread", "Search lost thread ownership");
     if (searchCalls === 1) throw new Error("Search temporarily unavailable");
-    return Array.from({ length: 60 }, (_, i) => ({ path: "result.ts", line: 17 + i, text: "the match" }));
+    return { hits: Array.from({ length: 60 }, (_, i) => ({ path: "result.ts", line: 17 + i, text: "the match" })), more: {}, tooLarge: 0, cut: true };
   } } as unknown as typeof window.capsule;
   (document.getElementById("composer-test-styles") as HTMLStyleElement).media = "all";
   root.render(<ContentSearch />);
@@ -1626,6 +1642,12 @@ window.runRendererRegressions = async () => {
   await runScreenshotRegressions(host);
   phase("ownership");
   await runOwnershipRegressions(host);
+  await runThreadNavigationRegressions(host);
+  await runArchivedConversationRegressions(host);
+  await runBlankConversationRegressions(host);
+  await runThreadSelectionRegressions(host);
+  await runProjectSettingsRegressions(host);
+  await runAttentionRegressions(host);
   phase("runtime extensions");
   await runRuntimeExtensionRegressions(host);
   phase("interface");
@@ -1635,6 +1657,7 @@ window.runRendererRegressions = async () => {
   await runGitPaletteRegressions(host, contextBase);
   phase("sidebar navigation");
   await runSidebarNavigationRegressions(host, contextBase);
+  await runSidebarListRegressions(host, contextBase);
   phase("shell recovery");
   await runShellRecoveryRegressions(host, contextBase);
   phase("simulator");
@@ -1665,6 +1688,9 @@ window.runRendererRegressions = async () => {
   await runMuseSettingsRegressions(host, contextBase);
   phase("keyboard shortcuts settings");
   await runKeybindingsRegressions(host, contextBase);
+  await runTerminalKeyRegressions(host);
+  await runCloseTabRegressions(host);
+  await runTooltipRegressions(host);
   await runWebAccessRegressions(host);
   phase("agent store, sign-in and first run");
   await runOnboardingRegressions(host);
@@ -1683,6 +1709,9 @@ window.runRendererRegressions = async () => {
   await runFilesRegressions(host, contextBase);
   phase("review hunk actions");
   await runReviewHunkRegressions(host, contextBase);
+  await runRepositoryRegressions(host);
+  await runPullRequestRegressions(host);
+  await runReadingRegressions(host);
   phase("Markdown rendering and themes");
   await runMarkdownRegressions(host);
   phase("backdrop surfaces");

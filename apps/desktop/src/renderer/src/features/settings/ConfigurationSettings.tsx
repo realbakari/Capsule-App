@@ -8,8 +8,9 @@ import type {
   SandboxMode,
   WebAccess,
 } from "@capsule/shared";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { AdvancedRows, SettingRow, Switch } from "./controls";
+import { keysText } from "../../lib/keybindings";
 
 const WEB_OPTIONS: Array<{ id: WebAccess; label: string }> = [
   { id: "on", label: "On" },
@@ -171,6 +172,24 @@ function notificationPreset(settings: SectionProps["settings"]): NotificationPre
   return match ?? "custom";
 }
 
+/** The system can hide notifications without saying so, and then every switch here looks on while nothing arrives. */
+function NotificationTest() {
+  const [sent, setSent] = useState<boolean>();
+  if (!window.capsule.isDesktop) return null;
+  return (
+    <SettingRow
+      label="Test"
+      hint={sent === undefined ? "Send one desktop notification to check that they reach you." : sent
+        ? "Sent. If nothing appeared, notifications for Capsule are off in your system settings, or a Focus mode is hiding them." : "Notifications are not available on this computer."}
+    >
+      <div className="setting-inline settings-inline-tight">
+        {sent && <button className="chip" type="button" onClick={() => void window.capsule.openNotificationSettings()}>Open system settings</button>}
+        <button className="chip" type="button" onClick={() => void window.capsule.testNotification().then(setSent, () => setSent(false))}>Send a test</button>
+      </div>
+    </SettingRow>
+  );
+}
+
 export function NotificationsCard({ settings, onPatch }: SectionProps) {
   const preset = notificationPreset(settings);
   return (
@@ -199,6 +218,7 @@ export function NotificationsCard({ settings, onPatch }: SectionProps) {
       >
         <Switch checked={settings.inAppNotifications} label="In-app notifications" onChange={(inAppNotifications) => onPatch({ inAppNotifications })} />
       </SettingRow>
+      <NotificationTest />
       <SettingRow label="Notification sound" setting="notificationSound" hint="Play the system sound with each desktop notification. Focus modes can still silence it.">
         <Switch checked={settings.notificationSound} label="Notification sound" onChange={(notificationSound) => onPatch({ notificationSound })} />
       </SettingRow>
@@ -255,13 +275,13 @@ export function ChatCard({ settings, onPatch }: SectionProps) {
       <SettingRow
         label="Send key" setting="composerSendKey"
         hint={sendOnEnter
-          ? "Enter or ⌘Enter sends. Shift+Enter starts a new line. ⌘⇧Enter sends and starts another conversation."
-          : "⌘Enter sends. Enter starts a new line. ⌘⇧Enter sends and starts another conversation."}
+          ? `Enter or ${keysText("cmd+enter")} sends. Shift+Enter starts a new line. ${keysText("cmd+shift+enter")} sends and starts another conversation.`
+          : `${keysText("cmd+enter")} sends. Enter starts a new line. ${keysText("cmd+shift+enter")} sends and starts another conversation.`}
       >
         <Choice
           label="Send key"
           value={settings.composerSendKey}
-          options={[{ id: "enter", label: "Enter" }, { id: "cmd-enter", label: "⌘Enter" }]}
+          options={[{ id: "enter", label: "Enter" }, { id: "cmd-enter", label: keysText("cmd+enter") }]}
           onChange={(composerSendKey) => onPatch({ composerSendKey })}
         />
       </SettingRow>
@@ -293,7 +313,7 @@ export function ConversationsCard({ settings, onPatch }: SectionProps) {
       <SettingRow label="Continue after a restart" setting="continueAfterRestart" hint="If Capsule quits during a turn, queue its prompt again when Capsule reopens. Turns on a Gateway are left alone, since the Gateway may still be running them.">
         <Switch checked={settings.continueAfterRestart} label="Continue after a restart" onChange={(continueAfterRestart) => onPatch({ continueAfterRestart })} />
       </SettingRow>
-      <SettingRow label="Archive inactive conversations" setting="archiveInactiveAfter" hint="Running and pinned conversations are never archived.">
+      <SettingRow label="Archive inactive conversations" setting="archiveInactiveAfter" hint="Running, pinned and unread conversations are never archived.">
         <Choice label="Archive inactive conversations" value={settings.archiveInactiveAfter} options={ARCHIVE_OPTIONS} onChange={(archiveInactiveAfter) => onPatch({ archiveInactiveAfter })} />
       </SettingRow>
       <SettingRow label="Confirm before deleting" setting="confirmDelete" hint="Ask before deleting a conversation. Deleting a project always asks.">

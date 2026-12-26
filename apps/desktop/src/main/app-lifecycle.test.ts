@@ -55,6 +55,18 @@ describe("quitting", () => {
     expect(terminalsPrompt(2, "close")).toMatchObject({ message: "Programs are still running in 2 terminals.", cancelId: 1, defaultId: 1 });
   });
 
+  it("asks about agents still working between turns", () => {
+    const one = host(1, true);
+    expect(confirmQuit(0, one, 0, 1)).toBe(false);
+    expect(one.ask).toHaveBeenCalledWith(expect.objectContaining({ message: "An agent is still working in the background.", detail: "Quitting stops it." }), "window");
+    const more = host(1, true);
+    confirmQuit(0, more, 1, 2);
+    expect(more.ask).toHaveBeenCalledWith(expect.objectContaining({ message: "2 agents are still working in the background.", detail: "A program is still running in a terminal. Quitting stops them." }), "window");
+    const turn = host(1, true);
+    confirmQuit(1, turn, 0, 1);
+    expect(turn.ask).toHaveBeenCalledWith(expect.objectContaining({ message: "A turn is still running.", detail: expect.stringContaining("An agent is still working in the background. Quitting stops agents") }), "window");
+  });
+
   it("counts turns that would be lost", () => {
     expect(liveTurns(["running", "queued", "waiting", "approval_required", "completed", "failed"].map((status) => ({ status })))).toBe(4);
   });

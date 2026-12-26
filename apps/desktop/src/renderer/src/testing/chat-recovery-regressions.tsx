@@ -38,7 +38,8 @@ async function provider(host: HTMLElement, failures: string[]) {
   const calls: string[] = [];
   let hold: Promise<void> | undefined, release = () => {};
   const block = () => { hold = new Promise((resolve) => { release = () => { hold = undefined; resolve(); }; }); };
-  let refuse = false;
+  let refuse = false, refuseSend = false;
+  let flushes = 0;
   let deliver: (() => void) | undefined;
   localStorage.clear();
   window.capsule = {
@@ -65,8 +66,10 @@ async function provider(host: HTMLElement, failures: string[]) {
       return queues.get(id);
     },
     saveClipboardImage: async () => { await hold; return undefined; },
+    validateAttachments: async (files: Array<{ name: string; path: string }>) => { await hold; return files.map((file) => ({ ...file, size: 1, ...(file.path.endsWith(".png") ? { mimeType: "image/png", thumbnail: "data:image/png;base64,AAAA" } : {}) })); },
+    flushStorage: async () => { flushes += 1; },
     steerHarness: async (id: string, text: string) => { calls.push(`steer:${id}:${text}`); await hold; },
-    sendMessage: async (input: { content: string }) => { calls.push(`send:${input.content}`); await new Promise<void>((resolve) => { deliver = resolve; }); },
+    sendMessage: async (input: { content: string }) => { calls.push(`send:${input.content}`); if (refuseSend) throw new Error("The agent did not start."); await new Promise<void>((resolve) => { deliver = resolve; }); },
   } as unknown as typeof original;
   const queued = (id: string, content: string) => queues.set(id, { queue: [{ id: `queued-${id}`, content, attachments: [], createdAt: "2026-01-01T00:00:00Z" }] } as unknown as FollowUps);
   const open = async (id: string) => {
@@ -121,6 +124,15 @@ async function provider(host: HTMLElement, failures: string[]) {
         state.cancelQueuedEdit(); await settle();
         assert((state.draft as string) === "mine", "cancelling did not bring back the draft set aside");
       }],
+      ["Sending only a skill, and failing", async () => {
+        queues.clear(); await open("a"); refuseSend = true;
+        try {
+          state.setDraft(""); state.setSkillId("review"); await settle();
+          await state.send(); await settle();
+          assert(calls.some((call) => call.startsWith("send:Use the ")), `nothing was sent: ${calls.join()}`);
+          assert(state.draft === "" && state.skillId === "review", `the message box now holds “${state.draft}”`);
+        } finally { refuseSend = false; state.setSkillId(undefined); await settle(); }
+      }],
       ["Leaving a queued edit", async () => {
         queues.clear(); queued("a", "old"); await open("a"); await until(() => state.queue.length === 1, "queue");
         state.editQueued("queued-a"); await until(() => state.queuedEdit, "editing");
@@ -174,6 +186,68 @@ async function provider(host: HTMLElement, failures: string[]) {
         release(); await attaching; await settle();
         assert(kept, "the text went to Stash without its picture");
         state.setDraft(""); await settle();
+      }],
+      ["Leaving while a file attaches", async () => {
+        queues.clear(); await open("a"); state.setDraft("look at this"); await settle();
+        block(); const attaching = state.attachFiles(["/tmp/notes.txt"]); await until(() => state.preparingAttachments === 1, "attaching");
+        state.setProjectId("p", "b"); await until(() => state.sessionId === "b", "thread b"); await settle();
+        state.setDraft("something else"); await settle();
+        assert(state.preparingAttachments === 0, "another conversation waits for the file");
+        release(); assert(await attaching, "the file was dropped"); await settle();
+        assert(state.attachments.length === 0 && (state.draft as string) === "something else", "the file landed in the open conversation");
+        state.setDraft(""); await settle();
+        state.setProjectId("p", "a"); await until(() => state.sessionId === "a", "thread a"); await settle();
+        assert(state.attachments[0]?.path === "/tmp/notes.txt" && state.draft === "look at this", `the draft holds “${state.draft}” and ${state.attachments.length} files`);
+        state.removeAttachment("/tmp/notes.txt"); state.setDraft(""); await settle();
+      }],
+      ["Coming back while a file attaches", async () => {
+        await open("a");
+        block(); const attaching = state.attachFiles(["/tmp/notes.txt"]); await until(() => state.preparingAttachments === 1, "attaching");
+        state.setProjectId("p", "b"); await until(() => state.sessionId === "b", "thread b"); await settle();
+        state.setProjectId("p", "a"); await until(() => state.sessionId === "a", "thread a"); await settle();
+        assert(state.preparingAttachments === 1, "the conversation forgot the file it is waiting for");
+        release(); await attaching; await settle();
+        assert(state.attachments.length === 1, "the file did not reach the composer");
+        state.removeAttachment("/tmp/notes.txt"); await settle();
+      }],
+      ["Text a failed action gives back", async () => {
+        await open("a"); const { giveBackText } = state;
+        state.setProjectId("p", "b"); await until(() => state.sessionId === "b", "thread b"); await settle();
+        giveBackText({ prompt: "!make", attachments: [] }); await settle();
+        assert(state.draft === "", "it landed in the open conversation");
+        state.setProjectId("p", "a"); await until(() => state.sessionId === "a", "thread a"); await settle();
+        assert((state.draft as string) === "!make", `the draft holds “${state.draft}”`);
+        giveBackText({ prompt: "!test", attachments: [] }); await settle();
+        assert((state.draft as string) === "!make" && state.promptStashes.some((entry) => entry.prompt === "!test"), "it replaced what was typed since");
+        state.setDraft(""); await settle();
+      }],
+      ["A picture in a draft", async () => {
+        await open("a"); state.setDraft("look"); assert(await state.attachFiles(["/tmp/shot.png"]), "the picture did not attach"); await settle();
+        assert(state.attachments[0]?.thumbnail, "it has no preview");
+        const saved = Object.values({ ...localStorage }).join();
+        assert(saved.includes("/tmp/shot.png") && !saved.includes("base64"), "the draft was saved without its picture, or with the preview in it");
+        state.setProjectId("p", "b"); await until(() => state.sessionId === "b", "thread b"); await settle();
+        state.setProjectId("p", "a"); await until(() => state.sessionId === "a", "thread a");
+        await until(() => state.attachments[0]?.thumbnail, "the preview came back");
+        state.removeAttachment("/tmp/shot.png"); state.setDraft(""); await settle();
+      }],
+      ["Quitting with a queued edit open", async () => {
+        queues.clear(); queued("a", "old"); await open("a"); await until(() => state.queue.length === 1, "queue");
+        const saved = () => Object.entries({ ...localStorage }).filter(([key]) => key.startsWith("capsule.queuedEdit.v1:"));
+        state.editQueued("queued-a"); await until(() => state.queuedEdit, "editing");
+        assert(saved().length === 0, "an unchanged message was kept as an edit");
+        state.setDraft("half a rewrite"); await settle(); window.dispatchEvent(new Event("pagehide"));
+        const [entry] = saved();
+        assert(entry?.[1].includes("half a rewrite"), "the edit was not saved");
+        state.cancelQueuedEdit(); await settle();
+        assert(saved().length === 0, "a cancelled edit would come back");
+        await until(() => flushes > 0, "saved drafts were put on disk");
+        root.render(null); await settle();
+        localStorage.setItem(entry![0], entry![1]);
+        root.render(<ToastProvider><WorkspaceProvider key="again"><Capture /></WorkspaceProvider></ToastProvider>);
+        await until(() => state.promptStashes.some((item) => item.prompt === "half a rewrite"), "the edit came back in Stash");
+        assert(saved().length === 0, "the edit would come back twice");
+        await until(() => state.ready && state.sessionId, "provider ready again"); queues.clear();
       }],
       ["A full stash", async () => {
         for (let index = state.promptStashes.length; index < MAX_PROMPT_STASH_ENTRIES; index++) {
@@ -313,6 +387,74 @@ async function composer(host: HTMLElement, base: Record<string, unknown>, failur
         await enter();
         assert(!calls.includes("send"), "Enter sent the half-typed name");
         void find;
+      } finally { root.unmount(); }
+    }],
+    ["A file name with a space after @", async () => {
+      const searches: string[] = [];
+      const bridge = window.capsule as unknown as { searchFiles?: unknown };
+      bridge.searchFiles = async (_project: string, query: string) => { searches.push(query); return [{ path: "docs/Release notes.md", name: "Release notes.md", type: "file" }, { path: "README.md", name: "README.md", type: "file" }]; };
+      const { root, field, enter } = await mount({ attachFiles: async (paths: string[]) => { calls.push(...paths); return true; } }, "");
+      const type = async (text: string) => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, text);
+        field.setSelectionRange(text.length, text.length); field.dispatchEvent(new Event("input", { bubbles: true })); await settle();
+      };
+      const listed = () => host.querySelector('[role="listbox"]')?.textContent ?? "";
+      try {
+        await type("see @Release"); await until(() => listed().includes("Release notes.md"), "the first word found files");
+        await type("see @Release no"); assert(listed().includes("Release notes.md") && !listed().includes("README"), "the list closed at the space");
+        await enter(); assert(calls.join() === "/tmp/Example Project/docs/Release notes.md" && field.value === "see ", `picking gave “${field.value}” and ${calls.join()}`);
+        // Typed too quickly for the first word to be looked up.
+        await type("see @Release not"); await until(() => listed().includes("Release notes.md"), "a whole name found its file");
+        calls.length = 0;
+        await type("@README please check it"); await new Promise((resolve) => setTimeout(resolve, 200));
+        const asked = searches.length;
+        await type("@README please check it again"); await new Promise((resolve) => setTimeout(resolve, 200));
+        assert(!listed() && searches.length === asked, "a sentence after a mention kept searching");
+        await enter(); assert(calls.join() === "send", `Enter did ${calls.join() || "nothing"}`);
+      } finally { root.unmount(); delete bridge.searchFiles; }
+    }],
+    ["A long paste before the first message", async () => {
+      const long = "word ".repeat(8000);
+      const { root, field } = await mount({ attachPastedText: async (text: string) => { calls.push(`file:${text.length}`); return true; },
+        session: undefined, agentId: "one", harnesses: [{ id: "one", name: "One", readiness: "ready" }], agents: [{ id: "one", name: "One" }],
+        api: { discoverHarness: async () => ({ reported: { embeddedContext: true } }) } }, "");
+      try {
+        await settle(); await settle();
+        const data = new DataTransfer(); data.setData("text/plain", long);
+        const event = new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true });
+        field.dispatchEvent(event); await settle();
+        assert(event.defaultPrevented && calls.join() === `file:${long.length}`, "it stayed in the message box");
+      } finally { root.unmount(); }
+    }],
+    ["Dropping a folder from elsewhere", async () => {
+      const { root, field } = await mount({ api: { getPathForFile: () => "/Users/test/Shared Assets" } }, "Use");
+      try {
+        const data = new DataTransfer(); data.items.add(new File([], "Shared Assets"));
+        const event = new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: data });
+        const entry = DataTransferItem.prototype.webkitGetAsEntry;
+        DataTransferItem.prototype.webkitGetAsEntry = () => ({ isDirectory: true }) as FileSystemEntry;
+        try { field.dispatchEvent(event); await settle(); } finally { DataTransferItem.prototype.webkitGetAsEntry = entry; }
+        assert(field.value === "Use `/Users/test/Shared Assets` ", `the message became “${field.value}”`);
+      } finally { root.unmount(); }
+    }],
+    ["Recalling past the loaded messages", async () => {
+      const row = (id: string, role: string, content: string) => ({ id, role, content, sessionId: "context-thread", createdAt: `2026-01-0${id}T00:00:00Z` });
+      let give!: () => void;
+      const { root, field } = await mount({ messages: [row("5", "user", "newest")], hasOlderMessages: true, api: { listMessagePage: async (_id: string, options: { before: { id: string } }) => {
+        calls.push(options.before.id);
+        if (options.before.id === "5") return { messages: [row("4", "assistant", "reply")], hasMore: true };
+        await new Promise<void>((resolve) => { give = resolve; });
+        return { messages: [row("3", "user", "much older")], hasMore: false };
+      } } }, "");
+      const up = async () => { field.setSelectionRange(0, 0); field.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })); await settle(); };
+      const set = async (text: string) => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, text); field.dispatchEvent(new Event("input", { bubbles: true })); await settle(); };
+      try {
+        await up(); assert(field.value === "newest", "the last prompt did not come back");
+        await up(); await until(() => calls.join() === "5,4", "older pages were read");
+        await set("typed meanwhile"); give(); await settle(); await settle();
+        assert((field.value as string) === "typed meanwhile", "an older prompt replaced what was typed while it loaded");
+        await set(""); await up(); await up();
+        assert((field.value as string) === "much older" && calls.length === 2, `the message box holds “${field.value}”`);
       } finally { root.unmount(); }
     }],
   ], failures);

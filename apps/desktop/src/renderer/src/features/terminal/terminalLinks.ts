@@ -1,6 +1,6 @@
-import type { IDisposable, Terminal } from "@xterm/xterm";
+import type { IDisposable, ILinkHandler, Terminal } from "@xterm/xterm";
 
-import { bufferRange, findTerminalLinks, logicalLine, terminalLinkHint, type TerminalLinkContext, type TerminalLinkTarget } from "../../lib/terminal-links";
+import { bufferRange, findTerminalLinks, hyperlinkTarget, logicalLine, terminalLinkHint, type TerminalLinkContext, type TerminalLinkTarget } from "../../lib/terminal-links";
 
 export interface TerminalLinkHandlers {
   context: () => TerminalLinkContext;
@@ -8,6 +8,30 @@ export interface TerminalLinkHandlers {
   modifier: { label: string; held: (event: MouseEvent) => boolean };
   open: (target: TerminalLinkTarget, outside: boolean) => void;
   hover: (hint: { text: string; x: number; y: number } | undefined) => void;
+}
+
+function follow(target: TerminalLinkTarget, event: MouseEvent, handlers: TerminalLinkHandlers) {
+  const outside = handlers.modifier.held(event);
+  if (target.kind === "external" && !outside) return;
+  handlers.hover(undefined);
+  handlers.open(target, outside);
+}
+
+/** Links a program marks itself. Without this, xterm asks its own question and then opens an empty window. */
+export function terminalHyperlinks(selecting: () => boolean, handlers: TerminalLinkHandlers): ILinkHandler {
+  const target = (address: string) => hyperlinkTarget(address, handlers.context());
+  return {
+    allowNonHttpProtocols: true,
+    activate(event, address) {
+      const found = target(address);
+      if (found && !selecting()) follow(found, event, handlers);
+    },
+    hover(event, address) {
+      const found = target(address);
+      handlers.hover(found && { text: terminalLinkHint(found, handlers.modifier.label, true), x: event.clientX, y: event.clientY });
+    },
+    leave: () => handlers.hover(undefined),
+  };
 }
 
 /**
@@ -30,10 +54,7 @@ export function registerTerminalLinks(terminal: Terminal, handlers: TerminalLink
           activate: (event: MouseEvent) => {
             // A drag that starts and ends on a link is a selection, not a click.
             if (terminal.hasSelection()) return;
-            const outside = handlers.modifier.held(event);
-            if (link.target.kind === "external" && !outside) return;
-            handlers.hover(undefined);
-            handlers.open(link.target, outside);
+            follow(link.target, event, handlers);
           },
           hover: (event: MouseEvent) => handlers.hover({ text: terminalLinkHint(link.target, handlers.modifier.label), x: event.clientX, y: event.clientY }),
           leave: () => handlers.hover(undefined),

@@ -20,6 +20,7 @@ import {
   SECTIONS_WITH_DEFAULTS,
   type SettingsSectionId,
   resetSummary,
+  separateKeys,
 } from "./settings-search";
 import {
   ChatCard,
@@ -169,8 +170,7 @@ export function SettingsView() {
   /* The section reset covers plain settings. A theme, its colours and the status line are saved apart from them. */
   async function restoreDefaults() {
     await resetSection(tab);
-    if (tab !== "appearance") return;
-    for (const key of ["theme", "themeOverrides", "statusLine"]) await setConfigValue({ key, value: undefined, scope: "user" });
+    for (const key of separateKeys(tab)) await setConfigValue({ key, value: undefined, scope: "user" });
   }
 
   function openSource(chip: SettingSourceChip) {
@@ -189,7 +189,7 @@ export function SettingsView() {
       setToken("");
       await api.connectGateway(url.trim() || undefined);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      setError(formatUserError(caught));
     } finally {
       setBusy(false);
     }
@@ -201,7 +201,7 @@ export function SettingsView() {
     try {
       await api.disconnectGateway();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      setError(formatUserError(caught));
     } finally {
       setBusy(false);
     }

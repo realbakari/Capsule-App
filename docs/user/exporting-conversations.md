@@ -10,6 +10,10 @@ sidebar) and choose **Export as Markdown…**, or search the command palette for
 clipboard. **Copy as Markdown** in the same menus copies straight away with the
 options you used last.
 
+**Copy link** in the same menus copies a `capsule://` link to paste into your own
+notes. It opens that conversation in Capsule on this computer and does nothing
+else: it cannot write or send a message, and it works on no other computer.
+
 ## What the file contains
 
 - The conversation's name as the title.

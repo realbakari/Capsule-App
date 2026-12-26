@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import {
   contextSource,
   commandToMarkdown,
@@ -39,6 +39,8 @@ export interface PendingContext {
   id: string;
   kind: ContextKind;
   label: string;
+  /** The conversation it was started in. */
+  owner: string;
   error?: string;
   action?: { label: string; run: () => void };
 }
@@ -47,16 +49,17 @@ type Outcome = ResolvedContext | { error: string; action?: PendingContext["actio
 
 /**
  * Resolves `@` sources and `!` commands into attachments, and tracks the ones
- * still running or failed so the composer can show a chip for each. Work that
- * finishes after the user moved to another conversation is dropped by the
- * workspace's draft scope, so a slow page never lands in the wrong thread.
+ * still running or failed so the composer can show a chip for each. Each
+ * belongs to the conversation it was started in: its chip shows only there, and
+ * the workspace adds the result to that draft even when another is open.
  */
 export function useContextResolver() {
   const workspace = useWorkspace();
   const { api, projectId, session, projects, attachContext, setView } = workspace;
   const [pending, setPending] = useState<PendingContext[]>([]);
   const dismissed = useRef(new Set<string>());
-  useEffect(() => { setPending((current) => { for (const item of current) dismissed.current.add(item.id); return []; }); }, [projectId, session?.id]);
+  const owner = JSON.stringify([projectId, session?.id]);
+  const shown = useMemo(() => pending.filter((item) => item.owner === owner), [pending, owner]);
 
   function dismiss(id: string) {
     dismissed.current.add(id);
@@ -65,7 +68,7 @@ export function useContextResolver() {
 
   async function track(kind: ContextKind, label: string, work: () => Promise<Outcome>): Promise<boolean> {
     const id = crypto.randomUUID();
-    setPending((current) => [...current, { id, kind, label }]);
+    setPending((current) => [...current, { id, kind, label, owner }]);
     let outcome: Outcome;
     try { outcome = await work(); } catch (error) { outcome = { error: formatUserError(error) }; }
     if (dismissed.current.has(id)) return false;
@@ -85,7 +88,7 @@ export function useContextResolver() {
   }
 
   return {
-    pending,
+    pending: shown,
     dismiss,
     attachThread: (thread: Session) => track("thread", thread.title, async () => {
       const messages = await api.listMessages(thread.id) as ChatMessage[];
@@ -121,7 +124,7 @@ export function useContextResolver() {
 export type ContextResolver = ReturnType<typeof useContextResolver>;
 
 /** A context attachment: what it is, a way to read it, and a way to drop it. */
-export function ContextChip({ attachment, context, onRemove }: { attachment: MessageAttachment; context: ContextAttachment; onRemove: () => void }) {
+export function ContextChip({ attachment, context, onRemove }: { attachment: MessageAttachment; context: ContextAttachment; onRemove: (event: ReactMouseEvent) => void }) {
   const [open, setOpen] = useState<"hover" | "pinned">();
   const previewId = useId();
   const chip = useRef<HTMLSpanElement>(null);

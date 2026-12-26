@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ChatMessage, Run, RunEvent } from "@capsule/shared";
 import { turnFacts } from "./next-step.js";
-import { turnTranscript, toolKindFrom, toolKindOrder, toolObservationState, toolLabel } from "./turn-timeline.js";
+import { turnTranscript, toolKindFrom, toolKindOrder, toolObservationState, toolLabel, waitingNotice } from "./turn-timeline.js";
 
 const run = { id: "run", status: "running" } as Run;
 const time = (second: number) => new Date(1_000_000 + second * 1000).toISOString();
@@ -158,6 +158,15 @@ describe("work log notes", () => {
     expect(toolLabel({ title: "Read", details: { locations: ["/work/app/src/router.ts"] } })).toBe("Read router.ts");
     expect(toolLabel({ title: "Edit src/a.ts", details: { locations: ["src/a.ts"] } })).toBe("Edit src/a.ts");
     expect([toolKindFrom(undefined, "WebFetch", false), toolKindFrom(undefined, "WebSearch", false)]).toEqual(["fetch", "search"]);
+  });
+
+  it("says once what was declined for the person, and why the agent waits only until it goes on", () => {
+    const says = (index: number, message: string, data = {}) => note("n", index, "notice", data, message);
+    const events = [says(1, "tracker asked you to open a page."), says(2, "Claude is busy.", { waiting: true }), says(3, "tracker asked you to open a page.")];
+    expect(turnTranscript([], events, run).rows).toMatchObject([{ kind: "note", note: { kind: "notice", text: "tracker asked you to open a page." } }]);
+    expect(waitingNotice(run, events)).toBe("Claude is busy.");
+    expect(waitingNotice(run, [...events, says(4, "", { waiting: false })])).toBeUndefined();
+    expect(waitingNotice({ id: "another" }, events)).toBeUndefined();
   });
 
   it("shows a compaction once, running until it reports its end", () => {

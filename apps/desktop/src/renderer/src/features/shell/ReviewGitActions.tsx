@@ -1,37 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { DEFAULT_CAPSULE_SETTINGS, type GitPullRequest, type GitPullRequestDetail, type PrMergeMethod } from "@capsule/shared";
+import { DEFAULT_CAPSULE_SETTINGS, type GitPullRequest, type GitPullRequestDetail } from "@capsule/shared";
+import { mergeQuestion } from "../pull-request/merge-question";
 import { useWorkspace } from "../../lib/workspace";
 import { plural, pushBlocked, syncState } from "../../lib/git-plan";
 import { ArrowDownIcon, CloudUploadIcon, GitMergeIcon, GitPullRequestIcon } from "./icons";
+import { GitCancel } from "./GitCancel";
 import { useGitActions, type GitRunner } from "./use-git-actions";
-
-const METHOD: Record<PrMergeMethod, { verb: string; label: string }> = {
-  squash: { verb: "squashed into one commit", label: "Squash and merge" },
-  merge: { verb: "joined with a merge commit", label: "Merge" },
-  rebase: { verb: "rebased onto the base branch", label: "Rebase and merge" },
-};
-
-/** What a merge will do, from GitHub's latest answer; without one, what is known and that the rest is not. */
-function mergeQuestion(pullRequest: GitPullRequest, detail: GitPullRequestDetail | undefined, method: PrMergeMethod, auto: boolean) {
-  const base = detail?.baseRefName;
-  const latest = detail ?? pullRequest;
-  const warnings = [
-    detail?.headCommit && pullRequest.headCommit && detail.headCommit !== pullRequest.headCommit ? "New commits have arrived since Capsule last read it." : undefined,
-    detail ? undefined : "Its base branch and checks could not be read from GitHub.",
-    latest.isDraft ? "It is still a draft." : undefined,
-    latest.mergeState === "DIRTY" ? "It conflicts with its base branch." : undefined,
-    latest.checks === "failure" ? "Checks are failing." : latest.checks === "pending" ? "Checks are still running." : undefined,
-  ].filter(Boolean);
-  return {
-    title: base ? `Merge #${pullRequest.number} into ${base}?` : `Merge #${pullRequest.number}?`,
-    detail: [
-      `“${latest.title}” will be ${METHOD[method].verb}${auto ? ", once its requirements are met" : ""}.`,
-      ...warnings,
-      "Capsule cannot undo a merge.",
-    ].join(" "),
-    confirmLabel: METHOD[method].label,
-  };
-}
 
 /** Review's push, pull and pull-request row; the same rules as the header's commit menu. */
 export function ReviewGitActions() {
@@ -86,11 +60,12 @@ export function ReviewGitActions() {
       <button className="chip" type="button" disabled={Boolean(blocked) || Boolean(working)} title={blocked} onClick={() => void actions.push(running("push"))}>
         <CloudUploadIcon size={13} />{working === "push" ? "Pushing…" : sync?.kind === "publish" ? "Publish" : sync?.kind === "ahead" ? `Push ${plural(sync.ahead, "commit")}` : "Push"}
       </button>
-      {git?.pullRequest && git.pullRequest.state === "OPEN" ? (
+      {working ? <GitCancel className="chip" /> : null}
+      {desktop && git?.pullRequest?.state === "OPEN" ? (
         <button className="chip" type="button" disabled={Boolean(merging) || Boolean(working)} title={git.pullRequest.title} onClick={() => void askToMerge(git.pullRequest!)}>
           <GitMergeIcon size={13} />{merging === "merging" ? "Merging…" : `Merge #${git.pullRequest.number}`}
         </button>
-      ) : (
+      ) : desktop ? (
         <button
           className="chip"
           type="button"
@@ -100,7 +75,7 @@ export function ReviewGitActions() {
         >
           <GitPullRequestIcon size={13} />Pull request
         </button>
-      )}
+      ) : null}
     </div>
   );
 }

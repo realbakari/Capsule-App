@@ -17,6 +17,10 @@ prompt, the agent, how many turns it has and when it was last active. Filter
 by agent with the chips above the list. A session you already imported shows
 **Open** instead of **Import**, and opens the thread you made the first time.
 
+Sessions Codex has compressed or archived are listed too. One Codex archived
+opens as history, since it cannot be reopened. If a session's file cannot be
+read, the dialog says how many were left out.
+
 Sessions are matched to the project's folder. A project without a folder has
 nothing to match, so attach one first.
 

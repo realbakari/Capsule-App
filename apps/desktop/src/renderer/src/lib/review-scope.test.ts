@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Run } from "@capsule/shared";
 import {
   changeStatus,
+  fileIsStaged,
   ignoreWhitespaceFor,
   parseScopeValue,
   promptExcerpt,
@@ -49,6 +50,11 @@ describe("review turns", () => {
     rememberIgnoreWhitespace("t1", false, false);
     expect(ignoreWhitespaceFor("t1", true)).toBe(true);
   });
+});
+
+it("offers Unstage only where part of a file is staged", () => {
+  expect(["M ", "MM", "A ", "D ", "R ", "AM"].every(fileIsStaged)).toBe(true);
+  expect(["??", " M", " D", "UU", "AA", "DD", "AU", "DU"].some(fileIsStaged)).toBe(false);
 });
 
 describe("changeStatus", () => {

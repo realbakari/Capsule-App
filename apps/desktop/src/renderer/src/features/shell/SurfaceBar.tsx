@@ -25,7 +25,7 @@ import { AlertTriangleIcon, CheckIcon, ChevronDownIcon, DiffSquareIcon, FolderIc
 export function SurfaceBar() {
   const { api, project, session, gitError, inspectorOpen, openInspector, toggleInspector, terminalOpen, setTerminalOpen, setNotice, keyBindings } = useWorkspace();
   const [details, setDetails] = useState(false);
-  /* Bumped by the Open in shortcut when there is no favourite: details opens with the app list showing. */
+  /* Bumped by the Open in shortcut when there is no favorite: details opens with the app list showing. */
   const [pickApp, setPickApp] = useState(0);
   /* Set by the palette's Commit… and Switch branch… rows: details opens with that menu showing. */
   const [gitMenu, setGitMenu] = useState<{ menu: GitMenu; count: number; }>();
@@ -111,7 +111,7 @@ function SessionDetails({ onReview, onClose, pickApp, gitMenu }: { onReview: () 
   return (
     <div className="session-details-body">
       <section aria-label="Environment">
-        {api.isDesktop === false ? <p className="session-details-row"><LaptopIcon size={14} /><span>Paired device, reading this computer</span></p> : null}
+        {api.isDesktop === false ? <p className="session-details-row"><LaptopIcon size={14} /><span>{api.remoteMode === "control" ? "Paired device, with conversation control" : "Paired device, reading this computer"}</span></p> : null}
         {folder && (
           <div className="session-details-row" title={folder}>
             <FolderIcon size={14} />
@@ -147,11 +147,11 @@ function SessionDetails({ onReview, onClose, pickApp, gitMenu }: { onReview: () 
         </section>
       )}
       {/* What the titlebar used to carry: run an action, commit and push, or start Git. */}
-      {folder && api.isDesktop !== false && (
+      {folder && (api.isDesktop !== false || (api.remoteMode === "control" && git?.isRepo)) && (
         <section className="session-details-actions" aria-label="Workspace actions">
-          <ProjectActionsControl onRun={onClose} />
+          {api.isDesktop !== false && <ProjectActionsControl onRun={onClose} />}
           <CommitControl startOpen={gitMenu === "commit"} />
-          {git?.available && !git.isRepo ? (
+          {api.isDesktop !== false && git?.available && !git.isRepo ? (
             <button type="button" className="session-details-action" onClick={() => void initializeGit()}>
               <GitBranchIcon size={14} /><span>Initialize Git in this folder</span>
             </button>

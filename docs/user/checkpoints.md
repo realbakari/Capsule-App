@@ -76,15 +76,16 @@ branch and Escape closes the list.
 
 Hover one of your own prompts and choose **Edit from here** to try it again
 differently. The prompt and every reply after it leave the conversation, the
-prompt comes back into the composer with its attachments, and earlier turns
-stay. The agent starts a fresh session on the next turn that is given the turns
+prompt comes back into the composer with its attachments and skill, and earlier
+turns stay. Queued messages wait until you send it. The agent starts a fresh session on the next turn that is given the turns
 you kept, not the ones removed. The conversation keeps its agent settings, such
 as model, reasoning effort, permissions and mode, and how it connects to the
 agent.
 **Edit and restore files** does the same and also puts the project folder
-back to how the turn before stood, using that turn's checkpoint. If that turn
-has no checkpoint, Capsule says so and changes nothing, rather than going back
-further and undoing it too. Edit from here is a
+back to how that prompt's turn found it, so anything you changed by hand
+before sending it stays. If that was not saved, as in conversations from older
+versions, the folder goes back to how the turn before left it, and if that is
+missing too Capsule says so and changes nothing. Edit from here is a
 restore too, so Redo brings the removed turns back until you send again.
 
 Restores, Redo and forks wait for a running turn to stop, and are available in

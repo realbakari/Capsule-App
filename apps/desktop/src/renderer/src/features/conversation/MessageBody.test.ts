@@ -70,7 +70,7 @@ describe("chat markdown", () => {
     const html = renderToStaticMarkup(createElement(MarkdownBody, {
       content: "**What you get**\n\nA `3/16` badge and *optional* ~~old~~ text.",
     }));
-    expect(html).toContain('class="md-h md-h-bold">What you get</h4>');
+    expect(html).toContain('class="md-h md-h-bold" dir="auto">What you get</h4>');
     expect(html).toContain("<code>3/16</code>");
     expect(html).not.toContain("file-chip");
     expect(html).toContain("<em>optional</em>");
@@ -92,7 +92,7 @@ describe("chat markdown", () => {
     const html = renderToStaticMarkup(createElement(MarkdownBody, {
       content: "1. First item\n2. Second item with `github-stacks.ts`\n3. Third",
     }));
-    expect(html).toContain('<ol class="md-list" start="1">');
+    expect(html).toContain('<ol class="md-list" dir="auto" start="1">');
     expect(html.match(/<li>/g)).toHaveLength(3);
     expect(html).toContain("First item");
     expect(html).toContain("Third");
@@ -108,5 +108,16 @@ describe("chat markdown", () => {
     expect(html).toContain("Open item");
     expect(html).not.toContain("[x]");
     expect(html).not.toContain("[ ]");
+  });
+  it("starts each block on the side its words read from, and keeps code left to right", () => {
+    const html = renderToStaticMarkup(createElement(MarkdownBody, {
+      content: "Hello\n\n`a.ts` \u0645\u0631\u062d\u0628\u0627\n\n- \u0645\u0631\u062d\u0628\u0627\n\n- Two\n\n> \u05e9\u05dc\u05d5\u05dd\n\n```ts\nconst a = 1;\n```",
+    }));
+    expect(html).toContain('<p class="md-p" dir="auto">Hello</p>');
+    expect(html).toContain('<p class="md-p" dir="rtl"><code');
+    expect(html).toContain('<ul class="md-list" dir="rtl">');
+    expect(html).toContain('<p class="md-p" dir="auto">Two</p>');
+    expect(html).toContain('<blockquote class="md-quote" dir="rtl">');
+    expect(html).toContain('<pre class="msg-code" dir="ltr"');
   });
 });

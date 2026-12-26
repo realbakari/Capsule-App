@@ -60,7 +60,7 @@ The block between the `---` lines is optional. It can hold:
 | `$ARGUMENTS` | Everything you typed after the name. |
 | `$0`, `$1`, … | One argument each, counting from zero. Quotes group words: `/fix "the login page"`. |
 | `$number` | The argument in that position of `arguments`. |
-| `${CAPSULE_PROJECT_DIR}` | The conversation's folder. |
+| `${CAPSULE_PROJECT_DIR}` | The conversation's folder. In a project action, the variable of this name is the project folder instead. |
 
 If the text uses none of these and you typed arguments, Capsule adds them at
 the end on a line starting `ARGUMENTS:`.

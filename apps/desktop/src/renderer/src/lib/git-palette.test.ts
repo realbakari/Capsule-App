@@ -26,3 +26,10 @@ it("names the sync action the branch needs", () => {
   expect(rows(git({ upstream: undefined }))["git-push"]).toMatchObject({ label: "Publish branch", disabledReason: undefined });
   expect(rows(git({ ahead: 3 }))["git-push"]).toMatchObject({ label: "Push 3 commits", disabledReason: undefined });
 });
+
+it("lets a paired device with control commit and push, and nothing that changes the checkout", () => {
+  const paired = Object.fromEntries(gitPaletteRows(git({ ahead: 1 }), { desktop: false, hasProject: true, mayCommit: true }).map((row) => [row.id, row.disabledReason]));
+  expect(paired["git-commit"]).toBeUndefined();
+  expect(paired["git-push"]).toBeUndefined();
+  for (const id of ["git-pull", "git-pull-request", "git-switch-branch", "git-create-branch"]) expect(paired[id], id).toBe("Available in the desktop app.");
+});

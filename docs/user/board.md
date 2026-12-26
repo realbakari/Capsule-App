@@ -15,7 +15,8 @@ conversation.
 - **Draft** — a card with a prompt written but not sent.
 - **Queued** — a card waiting for other cards to be marked done.
 - **Running** — the agent is working.
-- **Needs you** — the agent is waiting for an approval, the turn failed, or the
+- **Needs you** — the agent is waiting for an approval, the turn failed (even
+  if it wrote something first), or the
   card is waiting on a card whose turn failed or was stopped.
 - **Review** — the agent finished. The card stays here until you mark it done.
 - **Done** — you marked it done.
@@ -34,7 +35,9 @@ in the project folder. A project that sets its own default keeps it, and a
 project that is not a Git repository always uses its folder.
 
 **Start now** sends the prompt straight away. **Save as draft** keeps it for
-later; press **Start** on the card when you are ready. Sending a message
+later; press **Start** on the card when you are ready. If you close the form
+with `Esc` or **×**, what you wrote is there when you open it again, until you
+quit Capsule. **Cancel** throws it away. Sending a message
 from the card's conversation also starts it.
 
 ## Chaining cards
@@ -94,4 +97,5 @@ open one.
 ## On another device
 
 A paired device sees the board and can open cards. Making, linking, starting
-and marking cards done happen on this computer only.
+and marking cards done on the board happen on this computer only. A device with
+conversation control can settle a conversation, which moves its card to Done.

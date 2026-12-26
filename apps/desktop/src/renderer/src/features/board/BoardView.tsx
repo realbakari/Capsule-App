@@ -16,11 +16,13 @@ import {
   type BoardScope,
 } from "../../lib/board";
 import { formatUserError } from "../../lib/errors";
+import { moveRadioFocus } from "../../lib/radio-focus";
 import { floatingPlacement } from "../../lib/floating-placement";
 import { AgentGlyph } from "../shell/AgentGlyph";
 import { CheckIcon, GitBranchIcon, LinkIcon, PlayIcon, PlusIcon, SparkIcon, UndoIcon, XIcon } from "../shell/icons";
 import { NewCardDialog } from "./NewCardDialog";
 import { AgentTasksSetting } from "./AgentTasksSetting";
+import { isMac } from "../../lib/keybindings";
 import "./board.css";
 
 const STEP_COLUMNS = new Set(["running", "needs-you", "review"]);
@@ -40,7 +42,7 @@ export function BoardView() {
   const [menuFor, setMenuFor] = useState<string>();
   const [focused, setFocused] = useState<string>();
   const [now, setNow] = useState(() => Date.now());
-  const cardRefs = useRef(new Map<string, HTMLDivElement>());
+  const cardRefs = useRef(new Map<string, HTMLButtonElement>());
 
   const latestRuns = useMemo(() => latestSidebarRuns(projectRuns), [projectRuns]);
   const context = useMemo<BoardContext>(() => ({
@@ -99,7 +101,7 @@ export function BoardView() {
   }
 
   function clickCard(card: BoardCard, event: ReactMouseEvent) {
-    if ((event.target as HTMLElement).closest("button, [role=menu]")) return;
+    if ((event.target as HTMLElement).closest("button:not(.board-card-title), [role=menu]")) return;
     if (canEdit && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
       if (!linkFrom) { setLinkFrom(card.session.id); return; }
@@ -117,12 +119,6 @@ export function BoardView() {
   }
 
   function keyCard(card: BoardCard, event: ReactKeyboardEvent) {
-    if (event.target !== event.currentTarget) return;
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      open(card.session);
-      return;
-    }
     if (event.key.startsWith("Arrow")) {
       event.preventDefault();
       const next = moveBoardFocus(columns.map((column) => column.cards.map((item) => item.session.id)), card.session.id, event.key as BoardKey);
@@ -136,11 +132,11 @@ export function BoardView() {
   return (
     <section className="panel board-page" aria-label="Board">
       <div className="board-toolbar">
-        <div className="board-scope" role="radiogroup" aria-label="Which cards to show">
-          <button type="button" role="radio" aria-checked={!scoped} disabled={!project} className={!scoped ? "active" : ""} onClick={() => changeScope("project")}>
+        <div className="board-scope" role="radiogroup" aria-label="Which cards to show" onKeyDown={moveRadioFocus}>
+          <button type="button" role="radio" aria-checked={!scoped} tabIndex={!scoped ? 0 : -1} disabled={!project} className={!scoped ? "active" : ""} onClick={() => changeScope("project")}>
             {project?.name ?? "This project"}
           </button>
-          <button type="button" role="radio" aria-checked={scoped} className={scoped ? "active" : ""} onClick={() => changeScope("all")}>
+          <button type="button" role="radio" aria-checked={scoped} tabIndex={scoped ? 0 : -1} className={scoped ? "active" : ""} onClick={() => changeScope("all")}>
             All projects
           </button>
         </div>
@@ -154,7 +150,7 @@ export function BoardView() {
       {linkFromTitle && (
         <div className="board-banner" role="status">
           <LinkIcon size={13} />
-          <span>⌘-click the card that should start after “{linkFromTitle}”.</span>
+          <span>{isMac() ? "⌘" : "Ctrl"}-click the card that should start after “{linkFromTitle}”.</span>
           <button type="button" className="ghost" onClick={() => setLinkFrom(undefined)}>Cancel</button>
         </div>
       )}
@@ -226,7 +222,7 @@ function Card({
   menuOpen, setMenuOpen, candidates, onClick, onKeyDown, act,
 }: {
   card: BoardCard;
-  register: (node: HTMLDivElement | null) => void;
+  register: (node: HTMLButtonElement | null) => void;
   tabStop: boolean;
   onFocus: () => void;
   linking: boolean;
@@ -258,24 +254,21 @@ function Card({
 
   return (
     <div
-      ref={register}
-      role="button"
-      tabIndex={tabStop ? 0 : -1}
+      role="group"
       data-card={session.id}
       data-column={state.column}
       className={`board-card${linking ? " linking" : ""}${state.column === "needs-you" ? " needs-you" : ""}`}
-      aria-label={`${session.title}, ${state.column === "needs-you" ? "needs you" : state.column}`}
-      onFocus={onFocus}
+      aria-label={session.title}
       onClick={onClick}
-      onKeyDown={onKeyDown}
     >
-      <div className="board-card-title">
+      {/* The card's one button for opening it; a click anywhere else on the card does the same. */}
+      <button ref={register} type="button" className="board-card-title" tabIndex={tabStop ? 0 : -1} onFocus={onFocus} onKeyDown={onKeyDown}
+        aria-label={`${session.title}, ${state.column === "needs-you" ? "needs you" : state.column}`}>
         <AgentGlyph id={session.harnessId ?? session.agentId} name={agentName} size={13} />
         <span>{session.title}</span>
-      </div>
+      </button>
       <div className="board-card-meta">
-        {branch ? <span className="board-badge" title={`Own worktree on ${branch}`}><GitBranchIcon size={11} /><span>{branch}</span></span>
-          : <span className="board-badge quiet">Local</span>}
+        {branch && <span className="board-badge" title={`Own worktree on ${branch}`}><GitBranchIcon size={11} /><span>{branch}</span></span>}
         {project && <span className="board-badge quiet"><span>{project}</span></span>}
         <time className="board-elapsed" dateTime={state.column === "running" && run ? run.createdAt : threadActivityAt(session, run)}>{elapsed}</time>
       </div>

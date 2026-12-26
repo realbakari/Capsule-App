@@ -40,7 +40,7 @@ The allowlist is `apps/desktop/src/main/share-scope.ts`. Anything not named is
 refused with one message. Thread reads (`listMessages`, `listMessagePage`,
 `threadMarkdown`, `getFollowUps`) require the grant's session id; run reads
 (`getRun`, `listRunEvents`, `listRunEventPage`, `listArtifacts`, `turnDiff`)
-require a run of that session; `messageImage` requires a message of it. The
+require a run of that session; `messageImage` and `messageText` require a message of it. The
 app-wide reads the renderer makes at startup are answered with the thread's
 slice: `listSessions` and `listProjects` return one row each, stripped of
 folders and live agent identities; runs drop `workingDirectory`, `revision`
@@ -154,3 +154,17 @@ Verify with `node scripts/verify-web-access.mjs`. This runs real local-server
 pairing/authorization tests, analytics payload/withdrawal tests with an injected
 transport, and renderer interaction regressions. Tests never contact the live
 analytics project.
+
+## Dead connections
+
+The server pings every socket every 30 seconds and terminates one that has not
+answered since the last ping, so a device that slept is not listed as viewing for
+hours. The browser side cannot see a dead socket either: on `online`, `pageshow`
+and becoming visible, `remote-bridge.ts` dials at once when disconnected, and
+otherwise sends one cheap read and replaces the socket if nothing at all arrives
+within three seconds. Calls give up after two minutes. Nothing is ever resent.
+
+`lanAddresses` drops self-assigned addresses and lists tunnels and virtual
+machine bridges last, because the first address goes into the pairing link. The
+Host check accepts those addresses and `<hostname>.local`; a page asked for under
+any other name gets a short explanation that does not repeat the name.

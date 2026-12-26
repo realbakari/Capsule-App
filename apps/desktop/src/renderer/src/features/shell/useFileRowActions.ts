@@ -40,7 +40,7 @@ export function useFileRowActions(onPreview: (path: string) => void): FileRowAct
         case "mention": mentionFile(fileRowMention(row, session?.workingDirectory ?? project?.workingDirectory)); break;
         case "copy-path": navigator.clipboard.writeText(absolute).catch(fail); break;
         case "copy-relative-path": navigator.clipboard.writeText(row.path).catch(fail); break;
-        // Called directly rather than through the picker's hook, which would make the default app the favourite.
+        // Called directly rather than through the picker's hook, which would make the default app the favorite.
         case "open-in": if (projectId) api.openInApp(settings?.openInFavorite ?? OPEN_IN_DEFAULT_APP, projectId, session?.id, absolute).catch(fail); break;
         case "reveal": if (projectId) api.revealInFolder(projectId, session?.id, absolute).catch(fail); break;
       }

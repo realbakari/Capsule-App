@@ -20,7 +20,13 @@ Use the folder-plus button in the sidebar to add a folder that already exists.
 Use the Git branch button beside it to clone an HTTPS or SSH repository: choose
 the parent directory, optionally change the folder name, then choose **Clone
 and open**. The dialog shows the folder it will create, such as **Creates
-~/Projects/name**, and remembers the parent directory for next time. Capsule creates the project only after Git finishes successfully. For a slow clone, choose **Continue in background**: the project opens when it is ready, and Capsule tells you if it fails.
+~/Projects/name**, and remembers the parent directory for next time. Capsule creates the project only after Git finishes successfully.
+
+The dialog shows how far the clone has got, and **Cancel clone** stops it. Choose
+**Continue in background** to go on working: a notice keeps showing the progress,
+and offers **Open** when the project is ready. If GitHub refuses one way of signing
+in, Capsule tries the other once, HTTPS or SSH. When a clone leaves a folder behind,
+Capsule names it and does not delete it.
 
 Project rows use a common icon found in the project folder when one is
 available. To choose another PNG, JPEG, WebP, AVIF, GIF, ICO, or SVG file, open
@@ -41,12 +47,12 @@ yours may be missing: choose **Add app…** and pick it from Applications. On
 Windows and Linux the system gives no such list, so **Open in** offers the
 default app plus the programs you add.
 
-The app you choose becomes your favourite. The button then reads **Open in**
+The app you choose becomes your favorite. The button then reads **Open in**
 followed by its name, and `⌥⌘O` opens the conversation's folder there. The
 arrow beside it chooses another app.
 
 **Settings → Projects → Open in** lists the apps for folders. The star sets or
-clears the favourite, **Remove** takes an app off the list, and **Show removed
+clears the favorite, **Remove** takes an app off the list, and **Show removed
 apps** brings back the ones macOS reported that you removed.
 
 Open in only opens what belongs to the conversation: its folder, its worktree,
@@ -80,7 +86,13 @@ The composer offers two workspace choices for Git projects:
 You can change this choice while a conversation is still empty. After a
 message, run, or live harness exists, the workspace stays fixed. Deleting a
 clean worktree conversation removes its worktree. If the worktree has
-uncommitted changes, Capsule keeps it on disk rather than deleting the work.
+uncommitted changes, Capsule keeps it on disk rather than deleting the work. See
+[Deleting conversations](./organizing-conversations.md) for what happens to files
+Git ignores.
+
+When the project is a folder inside a larger repository, a new worktree holds the
+whole repository and the conversation works in the same folder inside it.
+Submodules you have in the project folder are filled in too.
 
 Choose the default for new conversations in **Settings → Agents → New
 conversations → Workspace**.
@@ -198,7 +210,10 @@ A paired device cannot run actions: they need a terminal on the computer
 running Capsule.
 
 An action marked to run when a conversation gets its own worktree runs on its
-own, without a terminal tab. It appears under **Background tasks** in the
+own, without a terminal tab. Turn on **Wait for this before the first message**
+to have the agent start only once it has finished. Actions can use
+`CAPSULE_PROJECT_DIR` and `CAPSULE_WORKTREE_DIR`; see
+[capsule.json](./project-file.md#preparing-a-worktree). It appears under **Background tasks** in the
 conversation details, with how long it has run. Open its row to see its latest
 output, or stop it from there.
 
@@ -256,6 +271,9 @@ Returning home and reopening the same address reconnects browser tools to the
 new page. Web popup links stay inside the browser; page-supplied custom app
 schemes are blocked. Use the explicit system-browser button to leave Capsule.
 
+Moving to another side panel, such as Review, keeps this conversation's page as you
+left it. Agent control still ends while it is hidden.
+
 Browser addresses follow the selected thread. Public addresses without a scheme
 use HTTPS; loopback addresses use HTTP. **Fit panel**, **Phone** and **Tablet**
 adjust the preview width for responsive-layout checks, not device emulation.
@@ -276,11 +294,16 @@ closing or hiding Browser, or leaving Chat ends access. Agents cannot silently
 control a different thread's page. Site cookies are shared between Capsule
 browser pages, not separate private profiles per thread.
 
+An agent also reads and uses web components, and frames from the same site as the
+page. A frame from another site, such as a card payment form, is named but not
+read, and the agent is told to take a screenshot instead.
+
 Element references expire when the page changes; the agent must inspect again
 instead of clicking a guessed target. Dispatching an action is not verification
 that the intended result happened. Password entry, uploads, rich-text editing,
 downloads, permission prompts and arbitrary scripts are not automated. Downloads
-and device permissions are blocked in the preview; use the explicit system
+and device permissions are blocked in the preview, and a notice names a download that
+was blocked; use the explicit system
 browser button when needed. Screenshots and console messages can contain
 sensitive page content; diagnostics are requested explicitly and not saved.
 These tools are not injected into Gateway sessions, whose browser capabilities
@@ -353,7 +376,7 @@ letter, and a folder with changes inside shows a dot.
 
 Right-click a file or folder for its menu, or press Shift-F10 or the
 context-menu key on a selected row. A file offers **Open**, which previews it,
-and both offer **Mention in composer**, **Open in** your Open in favourite (the
+and both offer **Mention in composer**, **Open in** your Open in favorite (the
 default app until you choose one), **Reveal in Finder** (File Explorer on
 Windows), **Copy path** and **Copy relative path**. The relative path starts
 at the folder the tree shows. On another device paired with your computer,
@@ -370,6 +393,12 @@ An open file keeps the project, folder and revision it was read from. Navigating
 elsewhere flushes its pending edit to that original file, never the new folder.
 Saving keeps the line endings the file already used.
 Conflicts require an explicit reload or overwrite decision.
+
+A file open in the editor with nothing unsaved follows the disk when an agent
+changes it, and your cursor stays with its text. As soon as you have unsaved
+text, it is left alone.
+
+Press `⌘F` in an open file to find text in it, also while you are editing.
 
 If a branch disappears after you opened the branch picker, checkout fails without
 restoring a same-named file over your local edits.
@@ -429,10 +458,12 @@ or Home and End to jump to the first or last one. Matches are grouped under
 their file; each shows its line of code with the match marked, and the line
 number. The footer counts them, or says when only the first 60 are listed. Press Enter or click a result
 to open that line without adding it to your draft.
+**Aa** matches capital letters exactly. A file with more matches than are listed
+says so, such as **first 3 of 7**.
 Search runs in the background and ignores stale replies when you change the
 query or folder. Git projects use their tracked and non-ignored files. Results
 are limited to 60 matching lines, three per file; binary files and files larger
-than 400 KB are skipped. Files changing during a read may be skipped too.
+than 400 KB are skipped, and the footer says how many were too large. Files changing during a read may be skipped too.
 Search errors are shown separately from an empty result.
 
 The interactive terminal dock keeps a shell per opened folder. Hiding it,
@@ -440,7 +471,10 @@ switching conversations or visiting Settings does not stop it. Close a shell's
 tab explicitly to stop it. If a command is still running there, Capsule asks
 before closing the tab, reloading the window, closing it or quitting; on Windows it closes without asking. Quitting Capsule closes its shells.
 On a Mac, `⌘←` and `⌘→` go to the start and end of the command line, `⌘⌫` clears it, and
-`⌥` with the same keys works by word. The Inspector's
+`⌥` with the same keys works by word. `⌘F` finds text in the terminal's output, and
+`⌥⌘→` and `⌥⌘←` move between tabs; on Windows and Linux open **Find…** from the
+terminal's menu, since `Ctrl+F` belongs to the shell. A path and line printed there,
+such as `src/app.ts:12`, opens in Files. The Inspector's
 Terminal remains a separate one-shot command runner.
 
 Noisy shell output slows its producer until the terminal has rendered the previous
@@ -500,6 +534,21 @@ requests: the title, whether it is open or a draft, and its number. Choose one
 to open it in that project's Review panel, which reads its reviews and checks. The count on the row appears once the list has been
 read, so Capsule does not ask GitHub about every project when it starts.
 
+### Merge, close or re-run checks
+
+Open a pull request to act on it, whichever branch you are on:
+
+- **Merge…** uses the merge method from **Settings › Source control**. A draft offers
+  **Ready for review…** instead, and one that is part of a stack is merged from the
+  stack.
+- **Run failed checks again…**, under **Checks**, starts only the GitHub Actions jobs that
+  failed. Checks from other services are run again on their own pages.
+- **Close pull request…** is in the **···** menu. The branch stays on GitHub.
+
+Each asks first, and is for the commits you were shown. If more have been pushed
+since, nothing is changed and Capsule asks you to refresh. An agent cannot do any
+of these through Capsule. They are on the desktop app only.
+
 ### Hand a pull request back to the agent
 
 The detail view's **···** menu adds **Fix failing checks** when a check is
@@ -507,7 +556,8 @@ failing and **Address review comments** when reviewers commented or asked for
 changes. Each puts a draft in the conversation's message box: the failing
 checks by name with their links, or the reviewers' comments quoted, newest
 last and up to eight, leaving out the author's own and approvals. Nothing is
-sent until you send it. Checks are linked rather than quoted, because Capsule
+sent until you send it. Threads that are resolved or outdated on GitHub are left out.
+Checks are linked rather than quoted, because Capsule
 does not download their logs.
 
 ### Work on a pull request
@@ -515,7 +565,7 @@ does not download their logs.
 Hover a pull request in the list and choose **Work on this**, or choose **Work
 on this PR** from the detail view's **···** menu. Pick where to check it out:
 
-- **New worktree** (the default) fetches the pull request from `origin` into a
+- **New worktree** (the default) fetches the pull request into a
   separate branch and folder. The project folder is not touched.
 - **Project folder** switches the project folder itself to the pull request. It
   refuses while the folder has uncommitted changes.
@@ -525,9 +575,11 @@ request's number, title and link. Finish the sentence and send it.
 
 When the pull request's branch lives in the same repository, the new branch
 takes that name and tracks it, so a push updates the pull request. A pull
-request from a fork gets a branch named `pr-<number>` with no upstream. If the
-pull request no longer exists, or origin is not the repository it was opened
-on, Capsule says so and creates nothing. Fetching uses Git, so it works even
+request from a fork gets a branch named `pr-<number>`. When its author lets
+others push to it, a push from Capsule goes to the fork; otherwise it has nowhere to
+push, and the dialog says so beforehand. If the pull request no longer exists, or
+none of the folder's remotes is the repository it was opened on, Capsule says so and
+creates nothing. Fetching uses Git, so it works even
 where the GitHub CLI is not signed in, but the list itself needs it. A paired
 browser cannot start this.
 
@@ -573,7 +625,8 @@ Comments appear in collapsible cards and can be sorted in either direction.
 Timeline groups consecutive comments and reviews; expand a group to read them,
 or select a commit title to inspect that commit's diff. Merge and close events
 use the dates reported by GitHub. The newest events appear first by default.
-Collapsing a comment only changes this view; it does not resolve a conversation
+Comments on a line show with their replies, and say when the thread is resolved or
+outdated. Collapsing a comment only changes this view; it does not resolve a conversation
 on GitHub. Resolving review threads is not available here.
 
 ### Review a pull request
@@ -601,7 +654,7 @@ Review notes you have not sent are kept when you close the panel or restart Caps
 reaches the **+** once per block of changes, and `↑` and `↓` move it from line to line.
 
 Review reads the changes again when a turn ends and when you come back to the window. **Refresh diff** does it
-now. A file open in Files also follows the disk, unless you are editing it.
+now. A file open in Files also follows the disk, unless it has text you have not saved.
 
 Web links in conversation Markdown also open in the embedded browser. Use the
 browser toolbar's external-open action only when you want the system browser.

@@ -4,6 +4,7 @@ import {
   DIFF_SCOPES,
   hunkActions,
   hunkStage,
+  reverseHunkApply,
   OPEN_IN_DEFAULT_APP,
   parseUnifiedDiff,
   type DiffFile,
@@ -18,9 +19,13 @@ import { displayPrefs } from "../../lib/display-prefs";
 import { formatUserError } from "../../lib/errors";
 import { clearReviewComments, clearReviewDrafts, reviewCommentsBlock, sameLine, startReviewDraft, useReviewComments, useReviewDrafts, type ReviewLine } from "../../lib/review-comments";
 import { hidesTests, isTestPath, rememberHideTests, rememberIgnoreWhitespace, useReviewChoices, type ReviewSelection } from "../../lib/review-scope";
+import { findSummary } from "../../lib/browser-find";
+import { findOffsets, findRanges, paintMatches, usePaneFind } from "../../lib/pane-find";
+import { useToasts } from "../../lib/toasts";
 import { useWorkspace } from "../../lib/workspace";
 import { DIFF_PAGE_FILES, DiffPager } from "../shell/DiffPager";
 import { FileDiff } from "../shell/FileDiff";
+import { FindBar } from "../shell/FindBar";
 import { fileRowAbsolutePath } from "../shell/file-row-actions";
 import { ChevronsDownUpIcon, ChevronsUpDownIcon, CopyIcon, ExternalLinkIcon, RefreshIcon, SearchIcon } from "../shell/icons";
 import { ReviewFileFinder } from "./ReviewFileFinder";
@@ -110,6 +115,7 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
   headerTools?: (file: DiffFile) => ReactNode;
 }) {
   const { api, git, fileRevision, reloadGit, gitApplyHunk, setConfirm, project, session, settings, setDraft, setNotice } = useWorkspace();
+  const toasts = useToasts();
   useReviewChoices();
   const hideTests = hidesTests(thread);
   const comments = useReviewComments(thread);
@@ -201,6 +207,20 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
         await gitApplyHunk(plan);
         refocus.current = { path: file.path, index: hunks[0] ?? 0 };
         setReload((value) => value + 1);
+        if (action === "reject") {
+          toasts.show({
+            key: `reject:${slot}`,
+            title: `Rejected ${hunks.length === 1 ? "a change" : `${hunks.length} changes`} in ${file.path}`,
+            action: { label: "Undo", undo: true, run: async () => {
+              try {
+                await gitApplyHunk(reverseHunkApply(plan));
+                setReload((value) => value + 1);
+              } catch (error) {
+                setNotice(`Could not bring the change back to ${file.path}. ${formatUserError(error)}`);
+              }
+            } },
+          });
+        }
       } catch (error) {
         setProgress((value) => ({ ...value, [slot]: { error: formatUserError(error) } }));
       }
@@ -210,7 +230,7 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
       setConfirm({
         title: file.status === "added" ? `Delete “${file.path}”?` : `Reject every change to “${file.path}”?`,
         detail: file.status === "added"
-          ? "This new file is removed from the working tree. Git has no copy of it to bring back."
+          ? "This new file is removed. Git has no copy of it, but Undo brings it back while the notice is on screen."
           : "The file goes back to how it stands in the last commit.",
         danger: true,
         confirmLabel: file.status === "added" ? "Delete file" : "Reject all",
@@ -258,6 +278,43 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
   const foldLabel = `${allOpen ? "Collapse" : "Expand"} ${visible.length > DIFF_PAGE_FILES ? "page" : "all"}`;
   const fold = (block: string, open: boolean) => setCollapsed(() => ({ key, blocks: new Map(folds).set(block, open) }));
 
+  const [finding, closeFind] = usePaneFind(root);
+  const [query, setQuery] = useState("");
+  const [step, setStep] = useState({ at: 0, count: 0 });
+  /** Every line holding the words, folded files and later pages included. */
+  const linesWith = (text: string) => text.trim() ? visible.flatMap(({ file, key: block }, index) =>
+    file.hunks.flatMap((hunk) => hunk.lines.filter((line) => findOffsets(line.text, text).length).map((line) => ({ line, block, index })))) : [];
+  const found = finding ? linesWith(query) : [];
+  const foundAt = found.length ? Math.min(step.at, found.length - 1) : -1;
+  function goToMatch(at: number, matches = found) {
+    const match = matches[at];
+    setStep(({ count }) => ({ at: Math.max(0, at), count: count + 1 }));
+    if (!match) return;
+    setPage({ key, page: Math.floor(match.index / DIFF_PAGE_FILES) });
+    fold(match.block, true);
+  }
+  useEffect(() => {
+    if (step.count) root.current?.querySelector("[data-found]")?.scrollIntoView({ block: "center" });
+  }, [step]);
+  useEffect(() => {
+    const node = root.current;
+    if (!finding || !query.trim() || !node) return;
+    let clear = () => {};
+    let frame = 0;
+    const paint = () => {
+      frame = 0;
+      const ranges = Array.from(node.querySelectorAll(".diff-row:not(.diff-row--hunk) .diff-text, .diff-text[data-side]")).flatMap((line) => findRanges(line, query));
+      const current = ranges.find((range) => range.startContainer.parentElement?.closest("[data-found]"));
+      clear = paintMatches(ranges, current);
+    };
+    const later = () => { frame ||= requestAnimationFrame(paint); };
+    later();
+    // Files open, pages turn and refreshes arrive while find is open.
+    const observer = new MutationObserver(later);
+    observer.observe(node, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-found"] });
+    return () => { observer.disconnect(); cancelAnimationFrame(frame); clear(); };
+  }, [finding, query]);
+
   function jumpToFile(index: number) {
     reveal.current = index % DIFF_PAGE_FILES;
     setPage({ key, page: Math.floor(index / DIFF_PAGE_FILES) });
@@ -302,6 +359,10 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
             tests={path ? 0 : tests} hideTests={hideTests} onHideTests={(value) => rememberHideTests(thread, value)} />
         </span>
       </div>
+      {finding ? <FindBar label="Find in changes" asked={finding} query={query} summary={findSummary({ activeMatchOrdinal: foundAt + 1, matches: found.length }, query)}
+        onQuery={(text) => { setQuery(text); goToMatch(0, linesWith(text)); }}
+        onStep={(delta) => goToMatch(found.length ? (foundAt + delta + found.length) % found.length : 0)}
+        onClose={() => { closeFind(); root.current?.closest<HTMLElement>("[data-find-pane]")?.focus({ preventScroll: true }); }} /> : null}
       {current?.value?.base ? <p className="faint review-diff-note">Since this branch left {current.value.base}.</p> : null}
       {readOnly && (scope === "uncommitted" || scope === "staged" || scope === "unstaged") ? <p className="faint review-diff-note">Keep and Reject are available on the host.</p> : null}
       {!readOnly && ignoreWhitespace && (scope === "uncommitted" || scope === "staged" || scope === "unstaged") ? <p className="faint review-diff-note">Whitespace is hidden. Turn off Ignore whitespace under View to keep or reject hunks.</p> : null}
@@ -334,11 +395,12 @@ export function ReviewDiff({ projectId, sessionId, thread, selection, ignoreWhit
             const fileActions = actsOnHunks ? Object.keys(hunkActions(scope, diffs, everything)) as HunkAction[] : [];
             const fileSlot = `${file.path}\0all`;
             return (
-              <div key={block} data-review-file={file.path}>
+              <div key={`${key}\0${block}`} data-review-file={file.path}>
                 <FileDiff
                   file={file}
                   split={split}
                   wrap={wrap}
+                  found={found[foundAt]?.block === block ? { line: found[foundAt]!.line, step: step.count } : undefined}
                   expanded={isOpen(file, block)}
                   onExpandedChange={(open) => fold(block, open)}
                   viewed={viewed.isViewed(file)}

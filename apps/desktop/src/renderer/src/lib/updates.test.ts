@@ -13,6 +13,12 @@ describe("updateButtonView", () => {
     expect(updateButtonView(undefined)).toMatchObject({ icon: "idle", action: "check" });
   });
 
+  it("says a restart is waiting for agents, and pressing it takes that back", () => {
+    const waiting = status({ state: "ready-to-install", latest: "0.14.0", waiting: true });
+    expect(updateButtonView(waiting)).toEqual({ icon: "ready", action: "install", tooltip: "Restarts to install 0.14.0 when agents finish. Click to cancel." });
+    expect(updateActionLabel(waiting)).toBe("Cancel restart");
+  });
+
   it("keeps a failed background check quiet and offers another", () => {
     expect(updateButtonView(status({ state: "unreachable", retry: "check", detail: "Offline" })))
       .toEqual({ icon: "idle", action: "check", tooltip: "Check for updates" });

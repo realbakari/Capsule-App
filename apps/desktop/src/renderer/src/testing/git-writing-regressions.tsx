@@ -40,7 +40,7 @@ export async function runGitWritingRegressions(host: HTMLElement) {
       isDesktop: true,
       writeGitText: (...args: unknown[]) => { calls.push(["write", ...args]); return new Promise((resolve, reject) => { answer = { resolve, reject }; }); },
       cancelGitText: async (...args: unknown[]) => { calls.push(["cancel", ...args]); },
-      pullRequestStart: async () => ({ title: "Rate limit", body: "- Add limit\n- Test limit", draft: true, head: "feature", base: "main", commits: 2 }),
+      pullRequestStart: async (_project: string, _session?: string, base = "main") => ({ title: "Rate limit", body: base === "main" ? "- Add limit\n- Test limit" : "- Test limit", draft: true, head: "feature", base, bases: ["develop", "main"], commits: base === "main" ? 2 : 1 }),
     },
     git, harnesses: [claude], projectId: "p", project: { id: "p", workingDirectory: "/work" }, session: { id: "s", title: "Rate limit" }, settings: { branchPrefix: "capsule" },
     pullRequestForm: {}, setPullRequestForm: (value?: object) => { calls.push(["form", value]); },
@@ -88,6 +88,27 @@ export async function runGitWritingRegressions(host: HTMLElement) {
     assert(box().value === "rounding", "A failure lost the message");
     root.unmount();
 
+    // A commit held by a hook can be cancelled from beside its button; when it is too late, that is said instead.
+    for (const stops of [true, false]) {
+      let end!: (ok: boolean) => void;
+      root = createRoot(host);
+      holder.testWorkspace = workspace({ gitCancel: async () => { calls.push(["stop"]); return stops; } });
+      root.render(<ReviewCommitForm files={git.files} folder="/cancel-test" onCommit={() => new Promise((resolve) => { end = resolve; })} failure={() => "Commit cancelled."} />);
+      await until(() => host.querySelector("textarea"));
+      assert(!host.querySelector(".chip"), "Cancel is offered with nothing running");
+      typeInto(box(), "Slow hook");
+      await until(() => !commit().disabled);
+      commit().click();
+      await until(() => host.querySelector(".chip")?.textContent === "Cancel");
+      host.querySelector<HTMLButtonElement>(".chip")!.click();
+      await until(() => host.querySelector(".chip")?.textContent === (stops ? "Stopping…" : "Finishing…"));
+      assert(named("stop").length === (stops ? 1 : 2), "Cancel did not reach the running commit");
+      end(!stops);
+      await until(() => !host.querySelector(".chip"));
+      assert(box().value === (stops ? "Slow hook" : ""), "A cancelled commit lost its message, or a finished one kept it");
+      root.unmount();
+    }
+
     // Nobody to write, or a paired device: no button at all.
     for (const more of [{ harnesses: [{ ...claude, loginState: "logged_out" }] }, { api: { isDesktop: false } }]) {
       root = createRoot(host);
@@ -115,8 +136,19 @@ export async function runGitWritingRegressions(host: HTMLElement) {
     assert(body().value === "- Add limit\n- Test limit" && dialog().textContent?.includes("feature into main, 2\u00a0commits"), `The form starts with ${body().value}`);
     assert(dialog().textContent?.includes("2 changed files aren’t committed, so they stay out."), "Uncommitted work goes unsaid");
     assert(dialog().querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked, "The draft setting is ignored");
+    // Another branch to merge into: the commits are counted again, and words nobody has changed follow them.
+    const into = (name: string) => {
+      dialog().querySelector<HTMLButtonElement>('[aria-label="Branch to merge into"]')!.click();
+      return until(() => document.querySelector(".menu-select-pop")).then(() => Array.from(document.querySelectorAll<HTMLButtonElement>('.menu-select-pop [role="option"]')).find((item) => item.textContent === name)!.click());
+    };
+    await into("develop");
+    await until(() => dialog().textContent?.includes("feature into develop, 1\u00a0commit"));
+    assert(body().value === "- Test limit", `The description still lists the other base's commits: ${body().value}`);
+    await into("main");
+    await until(() => dialog().textContent?.includes("into main, 2\u00a0commits") && body().value === "- Add limit\n- Test limit");
     action("Write with Claude Code").click();
     await until(() => body().readOnly);
+    assert(JSON.stringify(named("write").at(-1)?.[2]).includes('"base":"main"'), "The writer is not told which branch it merges into");
     assert(action("Open pull request").disabled, "It can be opened while it is being written");
     answer!.resolve({ title: "Limit requests", body: "Stops runaway clients.", writer: "Claude Code" });
     await until(() => title().value === "Limit requests" && body().value === "Stops runaway clients.");
@@ -139,7 +171,7 @@ export async function runGitWritingRegressions(host: HTMLElement) {
     opens = true;
     action("Open pull request").click();
     await until(() => named("form").length === 1);
-    assert(JSON.stringify(named("open").at(-1)) === JSON.stringify(["open", { title: "Limit requests", body: "My words", draft: true, exact: true }]), `Opened ${JSON.stringify(named("open").at(-1))}`);
+    assert(JSON.stringify(named("open").at(-1)) === JSON.stringify(["open", { title: "Limit requests", body: "My words", draft: true, exact: true, base: "main" }]), `Opened ${JSON.stringify(named("open").at(-1))}`);
     assert(!named("branch").length, "A branch was made for work already on its own");
     root.unmount();
 

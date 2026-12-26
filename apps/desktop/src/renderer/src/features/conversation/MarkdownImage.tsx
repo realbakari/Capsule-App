@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useState } from "react";
+import { formatUserError } from "../../lib/errors";
 import { displayImageUrl, markdownImageSource } from "../../lib/markdown-media";
 import { GlobeIcon } from "../shell/icons";
 import { ImageZoomDialog } from "./ImageZoomDialog";
@@ -43,7 +44,7 @@ function LocalImage({ path, alt, title, load, onOpenFile }: {
     let live = true;
     readImage(load, path).then(
       (url) => ({ status: "ready" as const, url }),
-      (error: unknown) => ({ status: "failed" as const, reason: (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "") }),
+      (error: unknown) => ({ status: "failed" as const, reason: formatUserError(error) }),
     ).then((value) => { if (live) setState({ path, value }); });
     return () => { live = false; };
   }, [load, path]);

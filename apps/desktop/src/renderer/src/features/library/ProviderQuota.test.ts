@@ -52,3 +52,12 @@ it("marks a window near its limit in words and colour, with the even-use tick in
   expect(html).toContain('aria-valuetext="84% used. Even use would be 58% by now"');
   expect(html).not.toContain("41% used ·");
 });
+
+it("shows only the windows an agent reported", () => {
+  const card = (part: Partial<ProviderSubscriptionUsage>) => renderToStaticMarkup(createElement(ProviderQuotaCard, { source: { sessionId: "one", title: "Source thread", report: { providerId: "codex", observedAtMs: now, ...part } }, now }));
+  const weekly = card({ weekly: { usedPercent: 12, resetsAtMs: now + 86_400_000 } });
+  expect(weekly).toContain("Weekly window");
+  expect(weekly).not.toContain("-hour window");
+  expect(weekly).toContain("<strong>Codex</strong>");
+  expect(card({ window: { usedPercent: 12, resetsAtMs: now + 86_400_000, windowDurationMins: 43_200 } })).toContain("30-day window");
+});

@@ -30,11 +30,11 @@ const messages: ChatMessage[] = [
 ];
 
 /* Find over the messages as the transcript mounts them: one row per message, its reply in `.body`. */
-function FindFixture({ onReveal, onClose }: { onReveal: (match: FindMatch | undefined) => void; onClose: () => void }) {
+function FindFixture({ onReveal, onClose, rows = messages }: { onReveal: (match: FindMatch | undefined) => void; onClose: () => void; rows?: ChatMessage[] }) {
   const scroller = useRef<HTMLDivElement>(null);
   return <>
-    <ThreadFind turns={turnsFromMessages(messages)} scroller={scroller} onReveal={onReveal} onClose={onClose} />
-    <div ref={scroller}>{messages.map((message) => <div key={message.id} data-message-id={message.id}><div className="body"><p className="md-p">{message.content}</p></div></div>)}</div>
+    <ThreadFind turns={turnsFromMessages(rows)} scroller={scroller} onReveal={onReveal} onClose={onClose} />
+    <div ref={scroller}>{rows.map((message) => <div key={message.id} data-message-id={message.id}><div className="body"><p className="md-p">{message.content}</p></div></div>)}</div>
   </>;
 }
 
@@ -81,6 +81,11 @@ async function runTurnMinimapRegressions(root: Root, host: HTMLElement, workspac
     root.render(<Conversation />);
     await until(() => nav() && ticks().length === 12);
     assert(ticks()[1]!.getAttribute("aria-label") === "Turn 2: Prompt number 2 about the build", `Tick label was ${ticks()[1]!.getAttribute("aria-label")}`);
+    // With earlier turns not loaded, the second one here is not turn 2.
+    window.testWorkspace = { ...workspace, messages: long, hasOlderMessages: true }; root.render(<Conversation />);
+    await until(() => ticks()[1]?.getAttribute("aria-label") === "Prompt number 2 about the build");
+    window.testWorkspace = { ...workspace, messages: long }; root.render(<Conversation />);
+    await until(() => ticks()[1]?.getAttribute("aria-label")?.startsWith("Turn 2: "));
     await until(() => ticks()[11]!.hasAttribute("data-in-view") && current() === 11);
     assert(!ticks()[0]!.hasAttribute("data-in-view"), "An off-screen turn was lit");
     assert(ticks().filter((tick) => tick.tabIndex === 0).length === 1, "Ticks are not one tab stop");
@@ -319,6 +324,33 @@ export async function runFollowupRegressions(host: HTMLElement, base: Record<str
     await until(() => host.textContent?.includes("Searching loaded messages"));
     click("Load older");
     await until(() => olderLoads === 1);
+    root.render(null); await settle();
+    // Looking for words that are not loaded reads back until they are found, and can be stopped.
+    const found: string[] = [];
+    let loaded = messages.slice(-1), stall = false;
+    const pages = { read: 0 };
+    const older = [{ ...messages[0]!, id: "p2", content: "nothing here" }, { ...messages[0]!, id: "p1", content: "the buried words" }];
+    const draw = () => {
+      window.testWorkspace = { ...findWorkspace, hasOlderMessages: pages.read < 3, loadingOlder: false, loadOlderMessages: async () => {
+        pages.read += 1;
+        if (stall) return;
+        await settle(); loaded = [older[pages.read - 1]!, ...loaded]; draw();
+      } };
+      root.render(<FindFixture rows={loaded} onReveal={(match) => { if (match) found.push(match.messageId); }} onClose={() => {}} />);
+    };
+    draw(); await settle();
+    const box = host.querySelector<HTMLInputElement>('input[aria-label="Find in conversation"]')!;
+    const look = async (text: string) => { setValue.call(box, text); box.dispatchEvent(new Event("input", { bubbles: true })); await settle(); };
+    await look("buried");
+    click("Search older");
+    await until(() => found.at(-1) === "p1");
+    await until(() => !host.textContent?.includes("Searching older"));
+    assert(pages.read === 2, `Find read ${pages.read} pages`);
+    stall = true;
+    await look("never written"); click("Search older");
+    await until(() => host.textContent?.includes("Searching older messages"));
+    click("Stop"); await settle();
+    assert((pages.read as number) === 3 && host.textContent?.includes("No matches"), "Stop did not stop the search");
     window.testWorkspace = findWorkspace;
     root.render(null); await settle();
 
@@ -328,6 +360,14 @@ export async function runFollowupRegressions(host: HTMLElement, base: Record<str
     await until(() => host.textContent?.includes("On hold: Codex isn't signed in."));
     assert(host.querySelector<HTMLTextAreaElement>(".composer-field")?.placeholder === "Read only on this device", "Read-only composer did not say why its controls are missing");
     assert(!host.querySelector('.queued-prompt [aria-label="Remove from queue"]') && !host.querySelector('.queued-prompt [aria-label="Move down"]'), "Read-only queue offered write controls");
+
+    // One with conversation control picks a model and steers; where a new conversation runs is told, not offered.
+    window.testWorkspace = { ...fixture, api: { ...(base.api as object), isDesktop: false, remoteMode: "control", discoverHarness: async () => ({ models: { availableModels: [{ modelId: "one", name: "One" }], currentModelId: "one" } }) },
+      session: undefined, activeRun: undefined, messages: [], runs: [], queue: [], draft: "", setDraft: () => {},
+      git: { available: true, isRepo: true, branch: "feature/limit", dirty: false, changed: 0, summary: "", files: [], branches: ["main", "feature/limit"] } };
+    root.render(<ComposerFixture base={window.testWorkspace as Record<string, unknown>} />);
+    await until(() => host.querySelector(".composer-context")?.textContent?.includes("feature/limit"));
+    assert(host.querySelector(".composer-context")!.textContent?.includes("Current checkout") && !host.querySelector('[aria-label="Conversation workspace"], [aria-label="Branch"]'), "A paired browser was offered a folder or branch it cannot change");
     window.testWorkspace = findWorkspace;
     root.render(null); await settle();
 
@@ -394,8 +434,8 @@ export async function runFollowupRegressions(host: HTMLElement, base: Record<str
     assert(resolved.join() === "approval-1:denied,approval-2:approved_once", `Approvals resolved as ${resolved.join()}`);
     root.render(null); await settle();
 
-    await runTurnMinimapRegressions(root, host, { ...fixture, activeRun: undefined, runs: [], events: [], steps: [], threadFind: false, setThreadFind: () => {}, promptJump: false, setPromptJump: () => {}, loadSession: async () => {} });
-    await runTranscriptScrollRegressions(root, host, { ...fixture, project: { id: "context-project", name: "Context" }, activeRun: undefined, runs: [], events: [], steps: [], pendingApprovals: [], threadFind: false, setThreadFind: () => {}, promptJump: false, setPromptJump: () => {}, loadSession: async () => {} });
+    await runTurnMinimapRegressions(root, host, { ...fixture, hasOlderMessages: false, activeRun: undefined, runs: [], events: [], steps: [], threadFind: false, setThreadFind: () => {}, promptJump: false, setPromptJump: () => {}, loadSession: async () => {} });
+    await runTranscriptScrollRegressions(root, host, { ...fixture, hasOlderMessages: false, project: { id: "context-project", name: "Context" }, activeRun: undefined, runs: [], events: [], steps: [], pendingApprovals: [], threadFind: false, setThreadFind: () => {}, promptJump: false, setPromptJump: () => {}, loadSession: async () => {} });
     return "Follow-up regressions passed";
   } finally {
     root.unmount();

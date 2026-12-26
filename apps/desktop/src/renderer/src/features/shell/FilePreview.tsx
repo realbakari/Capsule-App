@@ -2,7 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { lineRange, type FilePreview, type SharedSelection } from "@capsule/shared";
 import { lineSpan, rangeForLine } from "../../lib/line-target";
 import { showNativeContextMenu } from "../../lib/bridge";
+import { findSummary } from "../../lib/browser-find";
+import { findOffsets, findRanges, paintMatches, usePaneFind } from "../../lib/pane-find";
 import { registerSelectionReader, selectionContext, touchSelectionSurface } from "../../lib/selection-share";
+import { keptOffset } from "../../lib/kept-offset";
+import { FindBar } from "./FindBar";
 import { PencilIcon, ExternalLinkIcon } from "./icons";
 import { MarkdownBody } from "../conversation/MarkdownBody";
 import { useWorkspace } from "../../lib/workspace";
@@ -55,6 +59,54 @@ export function FilePreviewView({
      preview; the last one made here is kept until another replaces it. */
   const lastSelection = useRef<SharedSelection | undefined>(undefined);
   const text = editing ? contents : doc.contents ?? contents;
+  const pane = useRef<HTMLDivElement>(null);
+  const [finding, closeFind] = usePaneFind(pane, doc.kind === "text");
+  const [query, setQuery] = useState("");
+  const [step, setStep] = useState({ at: 0, count: 0 });
+  const [matches, setMatches] = useState(0);
+  const shownStep = useRef(0);
+  const at = Math.min(step.at, Math.max(0, matches - 1));
+  // Marks cannot be drawn inside a text field, so a find reads the draft beside it and puts the cursor on its match after.
+  const writing = editing && !finding;
+  const resume = useRef<number | undefined>(undefined);
+  const goToMatch = (next: number) => setStep(({ count }) => ({ at: next, count: count + 1 }));
+  useEffect(() => {
+    const host = article.current ?? code.current;
+    if (!finding || !host) return;
+    const ranges = findRanges(host, query);
+    setMatches(ranges.length);
+    const current = ranges[Math.min(step.at, ranges.length - 1)];
+    if (shownStep.current !== step.count) {
+      shownStep.current = step.count;
+      current?.startContainer.parentElement?.scrollIntoView({ block: "center" });
+    }
+    return paintMatches(ranges, current);
+  }, [finding, query, step, text, rendered, doc.path]);
+  useLayoutEffect(() => {
+    const field = area.current;
+    if (!writing || !field || resume.current === undefined) return;
+    field.setSelectionRange(resume.current, resume.current + query.length);
+    resume.current = undefined;
+    field.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [writing]);
+  /* New text from the disk would send the cursor to the end; it stays with the text it was in. Read here, before the field changes. */
+  const shownPath = useRef(doc.path);
+  const cursor = useRef<{ text: string; start: number; end: number } | undefined>(undefined);
+  if (area.current && area.current.value !== contents && shownPath.current === doc.path) {
+    cursor.current = { text: area.current.value, start: area.current.selectionStart, end: area.current.selectionEnd };
+  }
+  useLayoutEffect(() => {
+    const was = cursor.current;
+    cursor.current = undefined;
+    shownPath.current = doc.path;
+    if (was) area.current?.setSelectionRange(keptOffset(was.text, contents, was.start), keptOffset(was.text, contents, was.end));
+  }, [contents, doc.path]);
+  const endFind = () => {
+    if (editing) resume.current = findOffsets(text, query)[at] ?? 0;
+    else pane.current?.focus({ preventScroll: true });
+    closeFind();
+  };
   const [band, setBand] = useState<{ top: number; height: number; for: object }>();
   const bandRef = useRef<HTMLSpanElement>(null);
   const scrolledFor = useRef<object | undefined>(undefined);
@@ -63,7 +115,7 @@ export function FilePreviewView({
   useLayoutEffect(() => {
     const host = code.current;
     const pre = host?.parentElement;
-    if (!line || editing || doc.kind !== "text" || !host || !pre) { setBand(undefined); return undefined; }
+    if (!line || writing || doc.kind !== "text" || !host || !pre) { setBand(undefined); return undefined; }
     const measure = () => {
       const range = rangeForLine(host, line.line);
       if (!range) { setBand(undefined); return; }
@@ -77,7 +129,7 @@ export function FilePreviewView({
     const observer = new ResizeObserver(measure);
     observer.observe(pre);
     return () => observer.disconnect();
-  }, [line, editing, rendered, doc.kind, doc.path, text]);
+  }, [line, writing, rendered, doc.kind, doc.path, text]);
 
   /* Scrolled once per request, so reading on from the line is not pulled back to it. */
   useEffect(() => {
@@ -122,7 +174,7 @@ export function FilePreviewView({
     const unregister = registerSelectionReader("file", () => readSelection() ?? lastSelection.current);
     return () => { document.removeEventListener("selectionchange", remember); unregister(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc.path, doc.kind, editing, rendered, text, api.isDesktop]);
+  }, [doc.path, doc.kind, writing, rendered, text, api.isDesktop]);
 
   async function selectionMenu(event: { preventDefault(): void; clientX: number; clientY: number }) {
     const selection = readSelection();
@@ -137,7 +189,7 @@ export function FilePreviewView({
   }
 
   return (
-    <div className="file-preview" onPointerDown={() => touchSelectionSurface("file")}>
+    <div className="file-preview" ref={pane} data-find-pane tabIndex={-1} onPointerDown={() => touchSelectionSurface("file")}>
       <div className="file-preview-bar">
         <span className="truncate mono" title={doc.path}>
           {doc.path}
@@ -184,6 +236,8 @@ export function FilePreviewView({
           </span>
         ) : null}
       </div>
+      {finding ? <FindBar label="Find in this file" asked={finding} query={query} summary={findSummary({ activeMatchOrdinal: at + 1, matches }, query)}
+        onQuery={(next) => { setQuery(next); goToMatch(0); }} onStep={(delta) => goToMatch(matches ? (at + delta + matches) % matches : 0)} onClose={endFind} /> : null}
       {doc.truncated && doc.kind === "text" ? (
         <div className="faint file-editor-note">Showing the first part of a large file.</div>
       ) : null}
@@ -210,7 +264,7 @@ export function FilePreviewView({
       {doc.kind === "image" && doc.dataUrl ? (
         <ImagePreview key={doc.path} src={doc.dataUrl} name={doc.path} />
       ) : null}
-      {doc.kind === "text" && editing ? (
+      {doc.kind === "text" && writing ? (
         <textarea
           ref={area}
           onContextMenu={(event) => void selectionMenu(event)}
@@ -221,7 +275,7 @@ export function FilePreviewView({
           onChange={(event) => onChange(event.target.value)}
         />
       ) : null}
-      {doc.kind === "text" && !editing && text === "" && !doc.truncated ? (
+      {doc.kind === "text" && !writing && text === "" && !doc.truncated ? (
         <div className="panel-empty-file-state" role="status">
           <h3>This file is empty</h3>
           {canEdit && <button type="button" className="ghost" onClick={onEdit}>Start editing</button>}
@@ -230,10 +284,10 @@ export function FilePreviewView({
         <article key={doc.path} className="file-markdown" ref={article} onContextMenu={(event) => void selectionMenu(event)}>
           <MarkdownBody content={text} />
         </article>
-      ) : doc.kind === "text" && !editing ? (
+      ) : doc.kind === "text" && !writing ? (
         <pre className="mono file-preview-code" onContextMenu={(event) => void selectionMenu(event)}>
           {band && line ? <span ref={bandRef} className="file-preview-line" style={{ top: band.top, height: band.height }} data-line={line.line} aria-hidden /> : null}
-          <code ref={code}><CodeLines text={doc.contents ?? contents} language={doc.language} target={line?.line} /></code>
+          <code ref={code}><CodeLines text={text} language={doc.language} target={line?.line} /></code>
         </pre>
       ) : null}
       {doc.kind === "binary" ? (

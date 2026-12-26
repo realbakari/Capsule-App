@@ -42,8 +42,8 @@ describe("saved outcome placement", () => {
     expect(html).toContain('<h2 class="sr-only">You, steering</h2>');
     expect(html).toContain('<h2 class="sr-only">Agent</h2>');
     expect(html).toContain('<h2 class="sr-only">You</h2>');
-    expect(html).toContain('<h3 class="md-h">Result</h3>');
-    expect(html).toContain('<h4 class="md-h">Details</h4>');
+    expect(html).toContain('<h3 class="md-h" dir="auto">Result</h3>');
+    expect(html).toContain('<h4 class="md-h" dir="auto">Details</h4>');
   });
   it("adds no details row under a settled turn that answered", () => {
     workspace.value.events = [{ id: "e", runId: "r2", type: "tool", message: "read_file source.ts", timestamp: "2026-09-04T00:00:04Z" }];

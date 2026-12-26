@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { LogFile } from "./log-file";
+import { describeError, describeFailure, ErrorLimit, LogFile } from "./log-file";
 
 const directories: string[] = [];
 afterEach(() => { for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true }); });
@@ -62,4 +62,28 @@ it("never throws when the log cannot be written", () => {
   const log = new LogFile(path.join(directory, "missing", "\0"));
   expect(() => log.write("Still running")).not.toThrow();
   expect(existsSync(path.join(directory, "missing"))).toBe(false);
+});
+
+it("says what failed and where in one line, without this computer's folders", () => {
+  const error = new TypeError("Cannot read 'x'\nsecond line");
+  error.stack = "TypeError: Cannot read 'x'\n    at open (/Users/someone/My/app/out/main/index.js:10:5)\n    at async start (file:///Users/someone/app/a.js:1:2)";
+  expect(describeError(error)).toBe("TypeError: Cannot read 'x' [at open (index.js:10:5) < at async start (a.js:1:2)]");
+  expect(describeError("plain")).toBe("plain");
+  expect(describeFailure("Renderer error Error: broke\n    at Row (http://localhost:5173/assets/index.js:3:4)")).toMatch(/^Renderer error Error: broke \[at Row \(.*index\.js:3:4\)\]$/u);
+});
+
+it("lets a page's errors through until it repeats or floods", () => {
+  let now = 0;
+  const limit = new ErrorLimit(2, 1_000, () => now);
+  expect([limit.allows("a"), limit.allows("a"), limit.allows("b"), limit.allows("c")]).toEqual([true, false, true, false]);
+  now = 1_000;
+  expect(limit.allows("a")).toBe(true);
+});
+
+it("reads back the end of the log, and nothing when there is none", () => {
+  const directory = folder();
+  const log = new LogFile(directory);
+  expect(log.tail(5)).toEqual([]);
+  for (const line of ["one", "two", "three"]) log.write(line);
+  expect(log.tail(2).map((line) => line.replace(/^\S+ /u, ""))).toEqual(["two", "three"]);
 });

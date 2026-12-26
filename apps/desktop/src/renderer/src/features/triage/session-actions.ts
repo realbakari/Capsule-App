@@ -1,6 +1,8 @@
 import { threadShelf, unreadWatermark, type Session } from "@capsule/shared";
 import { buildSessionActionMenuItems, type ActionMenuItem } from "../../lib/action-menu";
 import { formatUserError } from "../../lib/errors";
+import { shortcutLabel } from "../../lib/keybindings";
+import { pinnedPlace } from "../../lib/sidebar";
 import { useThreadTriage } from "../../lib/thread-triage";
 import { useToasts } from "../../lib/toasts";
 import { useWorkspace } from "../../lib/workspace";
@@ -11,9 +13,9 @@ import { useThreadActions } from "../threads/ThreadActions";
 
 export const SNOOZE_THREAD_EVENT = "capsule:snooze-thread";
 
-/** Opens the snooze dialog for a thread, from any surface. */
-export function requestSnooze(sessionId: string): void {
-  window.dispatchEvent(new CustomEvent(SNOOZE_THREAD_EVENT, { detail: sessionId }));
+/** Opens the snooze dialog for a thread, or for several at once, from any surface. */
+export function requestSnooze(sessionId: string | readonly string[]): void {
+  window.dispatchEvent(new CustomEvent(SNOOZE_THREAD_EVENT, { detail: [sessionId].flat() }));
 }
 
 /**
@@ -24,7 +26,7 @@ export function requestSnooze(sessionId: string): void {
  * Rename is returned to the caller, because each surface edits in place.
  */
 export function useSessionActions() {
-  const { api, projects, pinSession, archiveSession, deleteSession, openPath, sessionId } = useWorkspace();
+  const { api, projects, sessions, pinSession, movePinnedSession, archiveSession, restoreSession, deleteSession, openPath, sessionId, keyBindings } = useWorkspace();
   const triage = useThreadTriage();
   const toasts = useToasts();
   const applyToLocal = useApplyToLocal();
@@ -37,8 +39,13 @@ export function useSessionActions() {
 
   function items(session: Session): ActionMenuItem[] {
     const latest = triage.latest.get(session.id);
+    // The order of pins belongs to the desktop, as dragging them does.
+    const place = api.isDesktop === false ? undefined : pinnedPlace(sessions, session);
     return buildSessionActionMenuItems({
+      ...(place?.up || place?.down ? { move: { up: Boolean(place.up), down: Boolean(place.down) } } : {}),
+      desktop: api.isDesktop,
       pinned: Boolean(session.pinned),
+      archived: session.state === "archived",
       hasFolder: Boolean(folderOf(session)),
       branch: session.worktreeBranch,
       thread: threadActions.menuState(session),
@@ -50,6 +57,7 @@ export function useSessionActions() {
       triage: triage.writable ? {
         unread: triage.isUnread(session),
         canMarkUnread: Boolean(unreadWatermark(latest)),
+        markUnreadKeys: shortcutLabel("mark-unread", keyBindings),
         shelf: threadShelf(session),
       } : undefined,
     });
@@ -72,15 +80,23 @@ export function useSessionActions() {
       case "rename": return "rename";
       case "pin": void pinSession(session.id, true); break;
       case "unpin": void pinSession(session.id, false); break;
+      case "move-up":
+      case "move-down": {
+        const target = pinnedPlace(sessions, session)?.[action === "move-up" ? "up" : "down"];
+        if (target) void movePinnedSession(session.projectId, session.id, target);
+        break;
+      }
       case "open-folder": if (folder) void openPath(folder); break;
       case "copy-path": if (folder) void copy(folder, "path"); break;
       case "copy-branch": if (session.worktreeBranch) void copy(session.worktreeBranch, "branch name"); break;
+      case "copy-link": void copy(`capsule://thread/${session.id}`, "link"); break;
       case "copy-markdown": share.copyMarkdown(session.id); break;
       case "export-markdown": share.openExport(session.id); break;
       case "share-link": share.openShare(session.id); break;
       case "apply-to-local": if (session.id === sessionId) applyToLocal.apply(); break;
       case "handoff": handoff.openHandoff(session.id); break;
       case "archive": void archiveSession(session.id); break;
+      case "restore": void restoreSession(session.id); break;
       case "delete": deleteSession(session.id); break;
       case "mark-unread": void triage.markUnread(session.id); break;
       case "mark-read": void triage.markRead(session.id); break;

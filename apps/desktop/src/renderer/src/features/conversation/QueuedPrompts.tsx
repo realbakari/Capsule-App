@@ -23,7 +23,7 @@ export function QueuedPrompts() {
   const harness = harnesses.find((item) => item.id === (session?.harnessId ?? agentId));
   // A paired device without conversation control can only read; one with it can tidy the queue but not steer.
   const readOnly = api.isDesktop === false && api.remoteMode !== "control";
-  const canSteer = Boolean(activeRun) && canSteerTurn({ harness, session, status: session ? harnessStatuses?.[session.id] : undefined, desktop: api.isDesktop !== false });
+  const canSteer = Boolean(activeRun) && canSteerTurn({ harness, session, status: session ? harnessStatuses?.[session.id] : undefined, mayControl: !readOnly });
   // With nothing running, a held queue waits for the person; Send now lets one row go first.
   const sendNow = Boolean(followUpsHeld) && !activeRun;
   return (

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { automationFromDraft, describeRRule, nextOccurrence, parseRRule, scheduleRule, WEEKDAYS, type AutomationView, type ScheduleChoice, type Weekday } from "@capsule/shared";
-import { settingsFileTarget, sourceChip, sourceFileTarget } from "../../lib/config-view";
+import { automationFromDraft, automationMessage, describeRRule, nextOccurrence, parseRRule, scheduleChoice, scheduleRule, WEEKDAYS, type AutomationView, type ScheduleChoice, type Weekday } from "@capsule/shared";
+import { PENDING_KIND_LABELS, pendingTrust, settingsFileTarget, sourceChip, sourceFileTarget } from "../../lib/config-view";
 import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
 import { Switch } from "../settings/controls";
@@ -36,14 +36,28 @@ function lastRunText(view: AutomationView): string | undefined {
 
 /** Settings → Automations: prompts and commands on a schedule, with what ran, what is next, and what was missed. */
 export function AutomationsSettings() {
-  const { api, project, projectId, config, configDiagnostics, sessions, setProjectId, setView } = useWorkspace();
+  const { api, project, projectId, config, configDiagnostics, sessions, setProjectId, setView, setConfirm } = useWorkspace();
   const [failure, setFailure] = useState<string>();
-  const [writing, setWriting] = useState(false);
+  /** The form that is open: a new automation, or the key of the one being changed. */
+  const [form, setForm] = useState<string>();
+  const writing = form === "";
   const [busy, setBusy] = useState<string>();
   const desktop = api.isDesktop === true && !config?.safeMode;
   const automations = config?.automations ?? [];
   const here = project?.workingDirectory ? project : undefined;
-  const pending = (configDiagnostics?.trust?.pending ?? []).filter((item) => item.kind === "automation");
+  /* Trust covers the whole folder, so asking for it here names what else it lets run. */
+  const untrusted = pendingTrust(config, configDiagnostics);
+  const pending = untrusted.filter((item) => item.kind === "automation");
+  const trust = () => {
+    const target = config?.project;
+    if (!target) return;
+    setConfirm({
+      title: `Trust ${here?.name ?? "this project"}?`,
+      detail: `Its settings files may then run these on this computer: ${untrusted.map((item) => `${PENDING_KIND_LABELS[item.kind].toLowerCase()} “${item.detail}”`).join("; ")}.`,
+      confirmLabel: "Trust this project",
+      onConfirm: () => { setConfirm(undefined); run("trust", () => api.configTrust(target.projectId, true)); },
+    });
+  };
   const scoped = projectId ? { projectId } : {};
   const run = (label: string, work: () => Promise<unknown>) => {
     setFailure(undefined);
@@ -64,13 +78,13 @@ export function AutomationsSettings() {
         Yours go to the Inbox; a project's go to that project.
       </p>
       <div className="commands-card-actions">
-        <button type="button" className="chip" disabled={!desktop || writing} title={desktop ? undefined : DESKTOP_ONLY} onClick={() => setWriting(true)}>New automation</button>
+        <button type="button" className="chip" disabled={!desktop || form !== undefined} title={desktop ? undefined : DESKTOP_ONLY} onClick={() => setForm("")}>New automation</button>
         <button type="button" className="ghost" disabled={api.isDesktop !== true} onClick={() => run("open", () => api.configOpenFile(settingsFileTarget("user")))}>Open settings.json</button>
       </div>
-      {writing && <NewAutomation projectName={here?.name} projectId={here ? projectId : undefined} onClose={() => setWriting(false)} />}
+      {writing && <AutomationForm projectName={here?.name} projectId={here ? projectId : undefined} onClose={() => setForm(undefined)} />}
       {failure && <p className="commands-card-error" role="alert">{failure}</p>}
       {config?.safeMode && <p className="muted">Safe mode is on, so no automation runs.</p>}
-      {automations.length === 0 && !writing && (
+      {automations.length === 0 && pending.length === 0 && !writing && (
         <div className="commands-card-empty">
           <p>No automations yet. Choose <strong>New automation</strong> to send a prompt or command on a schedule.</p>
         </div>
@@ -92,8 +106,7 @@ export function AutomationsSettings() {
                         onChange={(enabled) => run(view.key, () => api.automationsSetEnabled({ key: view.key, enabled, ...scoped }))} />
                     </label>
                     {desktop && view.source.scope !== "plugin" && view.source.path && (
-                      <button type="button" className="ghost" title={`Opens ${view.source.path}, where you can change or remove it`}
-                        onClick={() => run("open", () => { const target = sourceFileTarget({ kind: "settings", scope: view.source.scope }, view.projectId); return target ? api.configOpenFile(target) : api.openPath(view.source.path!); })}>Edit</button>
+                      <button type="button" className="ghost" aria-label={`Edit ${view.name}`} disabled={form !== undefined || Boolean(busy)} onClick={() => setForm(view.key)}>Edit</button>
                     )}
                     <button type="button" className="chip" disabled={!desktop || view.running || Boolean(view.problem) || Boolean(busy)}
                       title={!desktop ? DESKTOP_ONLY : view.running ? "Still running" : view.problem}
@@ -105,7 +118,18 @@ export function AutomationsSettings() {
                   {view.nextRunAt && <> · next {automationWhen(view.nextRunAt)}</>}
                   {!view.projectId && <> · Inbox</>}
                 </p>
-                {view.prompt && <p className="commands-card-description automation-prompt" title={view.prompt}>{view.prompt}</p>}
+                {form === view.key && (
+                  <AutomationForm editing={view} projectName={here?.name} projectId={view.projectId} onClose={() => setForm(undefined)}
+                    openFile={() => run("open", () => { const target = sourceFileTarget({ kind: "settings", scope: view.source.scope }, view.projectId); return target ? api.configOpenFile(target) : api.openPath(view.source.path!); })}
+                    onRemove={view.source.scope === "project" ? undefined : () => setConfirm({
+                      title: `Remove ${view.name}?`,
+                      detail: `It stops running. Conversations it started stay.${view.projectId ? " If the project shares an automation with the same id, that one takes over again." : ""}`,
+                      confirmLabel: "Remove",
+                      danger: true,
+                      onConfirm: () => { setConfirm(undefined); setForm(undefined); run(view.key, () => api.automationsRemove({ key: view.key, ...scoped })); },
+                    })} />
+                )}
+                {form !== view.key && view.prompt && <p className="commands-card-description automation-prompt" title={view.prompt}>{view.prompt}</p>}
                 {(last || view.skippedAt) && (
                   <p className="automation-last" data-status={view.lastRun?.status}>
                     {last}
@@ -133,6 +157,7 @@ export function AutomationsSettings() {
         <details className="advanced commands-card-problems" open>
           <summary>{pending.length} {pending.length === 1 ? "automation waits" : "automations wait"} until you trust {here?.name ?? "this project"}</summary>
           <ul>{pending.map((item, index) => <li key={`${item.path}-${index}`}><span>{item.detail}</span></li>)}</ul>
+          <button type="button" className="chip" disabled={!desktop || Boolean(busy)} title={desktop ? undefined : DESKTOP_ONLY} onClick={trust}>Trust this project</button>
         </details>
       )}
       <details className="advanced">
@@ -146,7 +171,7 @@ export function AutomationsSettings() {
           <li>Capsule has to be open. An occurrence that passes while it is closed, or while the computer sleeps, is counted as missed and waits here. It never runs on its own later.</li>
           <li>One run at a time. If a run is still going when the next one comes round, that one is skipped and noted.</li>
           <li>A run sends its prompt or command like a message you typed, so commands, hooks and the profile apply.</li>
-          <li>A paired device sees this list. Pausing and running stay on the desktop.</li>
+          <li>A paired device sees this list. Changing, pausing and running stay on the desktop.</li>
         </ul>
       </details>
     </div>
@@ -155,9 +180,10 @@ export function AutomationsSettings() {
 
 const DAY_NAMES: Record<Weekday, string> = { MO: "Monday", TU: "Tuesday", WE: "Wednesday", TH: "Thursday", FR: "Friday", SA: "Saturday", SU: "Sunday" };
 
-type When = ScheduleChoice["kind"];
+/** `written`: a schedule the form has no choice for, kept as the file has it. */
+type When = ScheduleChoice["kind"] | "written";
 
-function choiceOf(when: When, time: string, day: Weekday, every: number): ScheduleChoice {
+function choiceOf(when: ScheduleChoice["kind"], time: string, day: Weekday, every: number): ScheduleChoice {
   const [hour = 9, minute = 0] = time.split(":").map(Number);
   switch (when) {
     case "minutes": return { kind: "minutes", every };
@@ -167,43 +193,62 @@ function choiceOf(when: When, time: string, day: Weekday, every: number): Schedu
   }
 }
 
-/** The form behind New automation: what to send, when, and where its threads go. It is on once created. */
-function NewAutomation({ projectName, projectId, onClose }: { projectName?: string; projectId?: string; onClose: () => void }) {
-  const { api, git } = useWorkspace();
-  const [name, setName] = useState("");
-  const [prompt, setPrompt] = useState("");
-  const [when, setWhen] = useState<When>("weekdays");
-  const [time, setTime] = useState("09:00");
-  const [day, setDay] = useState<Weekday>("MO");
-  const [every, setEvery] = useState(30);
+const clock = (hour: number, minute: number) => `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+
+/** The form behind New automation and Edit: what to send, when, and where its threads go. A new one is on once created. */
+function AutomationForm({ editing, projectName, projectId, onClose, onRemove, openFile }: {
+  editing?: AutomationView; projectName?: string; projectId?: string; onClose: () => void;
+  /** Absent for one the project shares, which is not yours to remove. */
+  onRemove?: () => void; openFile?: () => void;
+}) {
+  const { api, git, setConfirm } = useWorkspace();
+  const known = editing && scheduleChoice(editing.schedule);
+  const [name, setName] = useState(editing?.name ?? "");
+  const [prompt, setPrompt] = useState(editing ? automationMessage(editing) : "");
+  const [when, setWhen] = useState<When>(known?.kind ?? (editing ? "written" : "weekdays"));
+  const [time, setTime] = useState(known && "hour" in known ? clock(known.hour, known.minute) : "09:00");
+  const [day, setDay] = useState<Weekday>(known?.kind === "weekly" ? known.day : "MO");
+  const [every, setEvery] = useState(known?.kind === "minutes" ? known.every : 30);
   const [where, setWhere] = useState<"user" | "local">(projectId ? "local" : "user");
-  const [worktree, setWorktree] = useState(false);
+  const [worktree, setWorktree] = useState(editing?.workspace === "worktree");
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const first = useRef<HTMLInputElement>(null);
   useEffect(() => { first.current?.focus(); }, []);
 
-  const schedule = scheduleRule(choiceOf(when, time, day, every));
+  const schedule = when === "written" ? editing?.schedule ?? "" : scheduleRule(choiceOf(when, time, day, every));
   const parsed = parseRRule(schedule);
   /* The scheduler counts an interval from when it first sees the rule, which is about now. */
   const now = new Date();
-  const next = parsed.ok ? nextOccurrence(parsed.rule, now, now) : undefined;
-  const offerWorktree = where === "local" && git?.isRepo === true;
+  const sameSchedule = editing && (when === "written" || known && schedule === scheduleRule(known));
+  const next = sameSchedule ? editing.nextRunAt : editing && (!editing.enabled || when === "minutes") ? undefined
+    : parsed.ok ? nextOccurrence(parsed.rule, now, now)?.toISOString() : undefined;
+  const offerWorktree = where === "local" && (git?.isRepo === true || editing?.workspace === "worktree");
   const draft = { name, schedule, prompt, ...(offerWorktree && worktree ? { workspace: "worktree" as const } : {}) };
+
+  const touched = editing
+    ? name !== editing.name || prompt !== automationMessage(editing) || !sameSchedule || worktree !== (editing.workspace === "worktree")
+    : Boolean(name.trim() || prompt.trim());
+  const leave = () => {
+    if (!touched) { onClose(); return; }
+    setConfirm({ title: editing ? "Discard your changes?" : "Discard this automation?", detail: "What you typed here is not saved yet.", confirmLabel: "Discard", danger: true,
+      onConfirm: () => { setConfirm(undefined); onClose(); } });
+  };
 
   const submit = () => {
     const read = automationFromDraft(draft);
     if (!read.ok) { setError(read.message); return; }
     setBusy(true);
     setError(undefined);
-    void api.automationsCreate({ draft, scope: where, ...(where === "local" && projectId ? { projectId } : {}) })
+    void (editing ? api.automationsUpdate({ key: editing.key, draft, ...(projectId ? { projectId } : {}) })
+      : api.automationsCreate({ draft, scope: where, ...(where === "local" && projectId ? { projectId } : {}) }))
       .then(onClose, (caught: unknown) => setError(formatUserError(caught)))
       .finally(() => setBusy(false));
   };
 
   return (
-    <form className="automation-form" aria-label="New automation" onSubmit={(event) => { event.preventDefault(); submit(); }}
-      onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); onClose(); } }}>
+    <form className="automation-form" aria-label={editing ? `Edit ${editing.name}` : "New automation"} onSubmit={(event) => { event.preventDefault(); submit(); }}
+      onKeyDown={(event) => { if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); leave(); } }}>
       <label>
         <span>Name</span>
         <input ref={first} type="text" value={name} placeholder="Triage new issues" onChange={(event) => setName(event.target.value)} />
@@ -223,6 +268,7 @@ function NewAutomation({ projectName, projectId, onClose }: { projectName?: stri
             <option value="weekly">Every week</option>
             <option value="hourly">Every hour</option>
             <option value="minutes">Every few minutes</option>
+            {editing && !known && <option value="written">As written in the file</option>}
           </select>
         </label>
         {when === "weekly" && (
@@ -243,17 +289,17 @@ function NewAutomation({ projectName, projectId, onClose }: { projectName?: stri
           <label>
             <span>Every</span>
             <select value={every} onChange={(event) => setEvery(Number(event.target.value))}>
-              {[5, 10, 15, 30].map((value) => <option key={value} value={value}>{value} minutes</option>)}
+              {[...new Set([5, 10, 15, 30, every])].sort((a, b) => a - b).map((value) => <option key={value} value={value}>{value} minutes</option>)}
             </select>
           </label>
         )}
-        <label>
+        {!editing && <label>
           <span>Conversations go to</span>
           <select value={where} onChange={(event) => setWhere(event.target.value as "user" | "local")}>
             <option value="user">Inbox</option>
             {projectId && <option value="local">{projectName}</option>}
           </select>
-        </label>
+        </label>}
       </div>
       {offerWorktree && (
         <label className="automation-form-check">
@@ -262,13 +308,17 @@ function NewAutomation({ projectName, projectId, onClose }: { projectName?: stri
         </label>
       )}
       <p className="automation-form-preview" role="status">
-        {parsed.ok ? `${describeRRule(parsed.rule)}${next ? `. First run ${automationWhen(next.toISOString())}` : ""}.` : parsed.message}
-        {" "}{where === "user" ? "Saved in your settings file." : `Saved in ${projectName}'s local settings, which only you use.`}
+        {parsed.ok ? `${sameSchedule ? editing.scheduleText : describeRRule(parsed.rule)}${next ? `. ${editing ? "Next" : "First"} run ${automationWhen(next)}` : ""}.` : parsed.message}
+        {" "}{editing ? editing.source.scope === "project" ? "The project shares this one. Saving keeps your version in your local settings, so your teammates’ stays as it is." : null
+          : where === "user" ? "Saved in your settings file." : `Saved in ${projectName}'s local settings, which only you use.`}
       </p>
       {error && <p className="commands-card-error" role="alert">{error}</p>}
       <div className="automation-form-actions">
+        {onRemove && <button type="button" className="danger" onClick={onRemove} disabled={busy}>Remove</button>}
+        {openFile && <button type="button" className="ghost" onClick={openFile} disabled={busy}>Open the file</button>}
+        <span className="automation-form-gap" />
         <button type="button" className="ghost" onClick={onClose} disabled={busy}>Cancel</button>
-        <button type="submit" className="send" disabled={busy}>{busy ? "Creating…" : "Create"}</button>
+        <button type="submit" className="send" disabled={busy || Boolean(editing) && !touched}>{editing ? busy ? "Saving…" : "Save" : busy ? "Creating…" : "Create"}</button>
       </div>
     </form>
   );

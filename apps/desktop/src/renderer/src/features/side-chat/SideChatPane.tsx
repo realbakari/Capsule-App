@@ -60,7 +60,8 @@ export function SideChatPane() {
     const element = field.current;
     if (!element) return;
     element.style.height = "auto";
-    element.style.height = `${element.scrollHeight}px`;
+    // A line is a fraction of a pixel taller than scrollHeight says, which is enough to draw a scrollbar when zoomed.
+    element.style.height = `${element.scrollHeight + 1}px`;
   }, [state.draft]);
   if (!parentId) return null;
 
@@ -100,7 +101,7 @@ export function SideChatPane() {
         </TurnTranscript>)}
         {turns.filter((turn) => turn.run?.status === "failed" || turn.run?.status === "blocked").slice(-1).map(({ run }) =>
           run && run.id === state.runs[0]?.id && <p key={run.id} className="side-chat-note" role="status">{agent} could not answer{run.error ? `: ${run.error.split("\n")[0]!.slice(0, 200)}` : "."}</p>)}
-        {state.asking !== undefined && <div className="msg user"><h2 className="sr-only">You</h2><MessageBody content={state.asking} /></div>}
+        {state.asking !== undefined && <div className="msg user"><h2 className="sr-only">You</h2><MessageBody content={state.asking} asTyped /></div>}
         {(state.asking !== undefined || live) && !requests.length && <p className="side-chat-note shimmer-text" role="status">{state.asking !== undefined ? `Starting ${agent}…` : "Reading the conversation…"}</p>}
         {requests.length > 0 && <ApprovalCards key={state.side?.id} requests={requests} session={state.side} readOnly={readOnly} onReply={focusSideChat} />}
       </div>}
@@ -130,7 +131,7 @@ export function SideChatPane() {
 function SideMessage({ message, onQuote }: { message: ChatMessage; onQuote?: () => void }) {
   return <div className={`msg ${message.role}`} data-message-id={message.id}>
     <h2 className="sr-only">{message.role === "user" ? "You" : "Agent"}</h2>
-    <MessageBody content={message.content} />
+    <MessageBody content={message.content} asTyped={message.role === "user"} />
     <div className="who">
       <time className="when" dateTime={message.createdAt} title={formatFullStamp(message.createdAt)}>{formatStamp(message.createdAt)}</time>
       <span className="msg-actions">

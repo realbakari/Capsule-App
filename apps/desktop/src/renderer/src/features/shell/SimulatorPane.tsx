@@ -58,6 +58,11 @@ export function simulatorAttachedTo(threadId: string | undefined): boolean {
   return Boolean(remembered(`${ATTACHED_KEY}:${threadId ?? "inbox"}`));
 }
 
+/** The device a conversation has attached, told to main as the conversation opens so its agent has it before the panel does. */
+export function savedSimulator(threadId: string): string | undefined {
+  return remembered(`${ATTACHED_KEY}:${threadId}`);
+}
+
 function remember(key: string, value: string | undefined): void {
   try {
     if (value) localStorage.setItem(key, value);

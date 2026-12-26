@@ -64,7 +64,9 @@ A run sends its prompt or command as if you had typed it, so commands,
 starts with.
 
 A project's automations run only after you trust the project. Until then
-they are listed in Settings as waiting for trust.
+they are listed in Settings as waiting for trust, including one you just made
+there. **Trust this project** beside them shows everything the project's files
+would then be allowed to run, and asks before it turns any of it on.
 
 ## In Settings
 
@@ -76,8 +78,12 @@ went, with a link to its conversation.
   defines it. An automation from a project's shared settings file is paused
   in your local file, so your teammates are not affected.
 - **Run now** starts it straight away.
-- **Edit** opens the file the automation is written in, to change or remove
-  it.
+- **Edit** changes its name, message, schedule and worktree choice in place. A
+  schedule the form does not offer stays as written until you pick another.
+  Its history and profile are kept. Editing one a project shares saves your
+  own version in your local file.
+- **Remove**, inside **Edit**, takes it out of the file. Conversations it
+  started stay. One a project shares can be paused but not removed here.
 
 The command palette (⌘K) has **Run automation** for each one, and
 **Automations**.
@@ -99,4 +105,4 @@ carries an **Automation** mark in the sidebar. Once the run finishes it shows
 as unread until you open it, like any conversation.
 
 From a paired phone or browser you can read the automations list and the
-threads they started. Pausing, resuming and **Run now** stay on the desktop.
+threads they started. Changing, pausing and **Run now** stay on the desktop.

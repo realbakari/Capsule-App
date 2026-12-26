@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { isMac } from "../../lib/keybindings";
+import { inShell, isMac } from "../../lib/keybindings";
 
 /** Long enough that a quick ⌘C never flashes the numbers. */
 export const JUMP_HINT_DELAY_MS = 200;
@@ -23,7 +23,9 @@ export function useJumpHintsHeld(enabled: boolean): boolean {
       setHeld(false);
     };
     const onDown = (event: KeyboardEvent) => {
-      if (event.key === modifierKey && !event.shiftKey && !event.altKey && !(mac ? event.ctrlKey : event.metaKey)) {
+      if (event.key === modifierKey && !event.shiftKey && !event.altKey && !(mac ? event.ctrlKey : event.metaKey)
+        // Off macOS Control in a shell is the shell's, digits included.
+        && (mac || !inShell(event.target))) {
         timer ??= window.setTimeout(() => setHeld(true), JUMP_HINT_DELAY_MS);
         return;
       }

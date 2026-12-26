@@ -6,7 +6,8 @@ you have read, which you are done with, and which you want to see again later.
 ## Unread
 
 A conversation whose latest turn finished since you last looked at it shows a dot
-beside its name. Opening it marks it read. To come back to it later, choose
+beside its name. When it is out of sight, the dot moves to its folded project or
+to **Show more**. Opening it marks it read. To come back to it later, choose
 **Mark unread** from its menu or press `⇧⌘U`.
 
 When you open a conversation with news, a line marked **New since your last
@@ -27,7 +28,7 @@ count sits where the ages are.
 
 `⌘E` settles the conversation you are in and opens the next one waiting for
 you: a decision first, then anything that finished or failed while you were
-away. If nothing is waiting, you stay where you are.
+away, the most recent first. If nothing is waiting, you stay where you are.
 
 ## Snooze
 
@@ -74,6 +75,10 @@ hit a usage limit (with when it resets, if the agent said), needs your approval
 long command, or is back from snooze. Snoozed and settled conversations stay
 quiet unless they are waiting on your decision.
 
+To check that desktop notifications reach you, choose **Send a test** under
+**Notifications** in Settings. If nothing appears, your system is hiding them:
+**Open system settings** takes you to where that is set.
+
 When several conversations finish or need you at once, they arrive as one
 notification, such as "2 conversations need you", that opens the most urgent
 one. A conversation's newer notification replaces its older one, and a
@@ -85,7 +90,8 @@ counts only the decisions and failures. Its menu starts with what is waiting
 (or says nothing needs you), lists those conversations with their project, and
 then offers **New Conversation**, a **Recent** list, **Show Capsule**,
 **Settings…** and **Quit Capsule**. The window title shows the same count, for example
-"Capsule (3)".
+"Capsule (3)". The conversation you have open is counted too while Capsule is
+behind another app or you are in Settings, since you are not reading it then.
 
 Settings › General starts with **Notify me**, which sets what reaches you while
 Capsule is in the background: **Everything** (finished turns, approvals and long
@@ -108,6 +114,18 @@ not on them. An error notice has a copy button for its text and **Show more**
 when the reason is longer than three lines. When the corner is full, a plain
 notice never pushes out one that offers **Undo** or another action; it waits
 for a free spot instead.
+
+## Work that continues after a reply
+
+Claude Code can leave a task running when its reply ends, such as a server or a
+subagent, and Codex can leave subagents working. A line above the message box says **Running in the background** and
+names it. **Stop** ends everything that conversation left running. **Keep
+computer awake** holds while it runs, and Capsule asks before quitting would
+end it.
+
+While a turn is held up, for example because the provider is overloaded or a
+limit was reached, the working line says why. If the agent moves to another
+model on its own, the turn says so.
 
 ## When an agent asks you something
 
@@ -142,5 +160,6 @@ control › Pull requests › Advanced › **Settle merged conversations**.
 
 ## Arranging projects
 
-Drag a project in the sidebar onto another to put it in that place. A project
-you add later appears at the top until you move it.
+Drag a project in the sidebar onto another to put it in that place, or choose
+**Move up** or **Move down** from its menu. Pinned conversations move the same
+way. A project you add later appears at the top until you move it.

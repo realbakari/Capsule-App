@@ -64,8 +64,10 @@ Undoing the apply also undoes the choice, so you can keep a different one.
 
 Once you have kept one, Compare offers **Set aside the others…**. After you
 confirm, the other agents' conversations are archived and their worktrees are
-removed from disk. Their files are saved first, except files Git ignores,
-such as `node_modules` and `.env`. To bring one back, restore its
+removed from disk. Their files are saved first. Terminals and actions running in
+those folders are stopped, and one that does not stop keeps its folder. Files Git
+ignores, such as `.env`, move to the Trash; those an install makes again, such as
+`node_modules`, are deleted. To bring one back, restore its
 conversation from the archive: its worktree comes back on its branch with its
 files as they were.
 

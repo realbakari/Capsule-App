@@ -1,3 +1,8 @@
+import { ignoreLostOutput } from "./stdio-errors";
+import { UnresponsiveWatch } from "./unresponsive";
+import { coalesce } from "./coalesce";
+import { folderBytes } from "./folder-bytes";
+import { staysInTray } from "./window-close";
 import { trayMenuTemplate, type TrayAction, type TrayMenuInput, type TrayMenuItem } from "./tray-menu";
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -25,10 +30,11 @@ import { DictationHelper } from "./dictation-helper";
 import { ProductAnalytics } from "./analytics";
 import { usedByDraft } from "./draft-references";
 import { readPngBytes } from "./image-attachments";
-import { LogFile } from "./log-file";
+import { conversationPicture, shrinkPicture, withThumbnails } from "./pictures";
+import { describeError, describeFailure, ErrorLimit, LogFile } from "./log-file";
 import { RemoteUploads, remoteControlArgs, phoneApprovals, phoneSkillList, UPLOAD_LIMIT_BYTES } from "./remote-control";
 import { hunkApplies, hunkApply } from "./hunk-args";
-import { commitScope, gitTextRequest } from "./git-args";
+import { commitScope, gitTextRequest, pullRequestAction } from "./git-args";
 import {
   app,
   autoUpdater as nativeAutoUpdater,
@@ -50,7 +56,7 @@ import {
 } from "electron";
 import type { CapsuleEngine } from "@capsule/core";
 import { isDirectSessionKey } from "@capsule/acp";
-import { mergePath, readLoginShellEnvironment } from "@capsule/harness";
+import { mergePath, readLoginShellEnvironment, SHELL_FIRST } from "@capsule/harness";
 import electronUpdater from "electron-updater";
 import { readNavigableUrl, type BrowserTarget } from "./browser-tools";
 import { appMenuTemplate } from "./app-menu";
@@ -99,6 +105,7 @@ import {
   parseThreadTriageAction,
   type MessageAttachment,
   type UpdateCheck,
+  type DiagnosticsSnapshot,
   IPC_EVENTS,
   type ApprovalRequest,
   type CapsuleSettings,
@@ -118,6 +125,7 @@ import {
   type GitTextKind,
   type GitTextRequest,
   type NewPullRequestInput,
+  type PullRequestAction,
   type PullRequestReviewInput,
   type GitCommitScope,
   type GitDiffScope,
@@ -138,8 +146,9 @@ import { startPty, TerminalOutputFlow, type PtySession } from "@capsule/terminal
 import { registerAgentStore } from "./agent-store";
 import { registerAgentSignIn } from "./agent-sign-in";
 import { popupContextMenu } from "./popup-menu";
+import { attachTextMenu } from "./text-menu";
 import { remoteReachFromArgs } from "./remote-args";
-import { pluginName, pluginToken, pluginsConfigureInput, pluginsEnabledInput, pluginsInspectInput, pluginsInstallInput, appRestartInput, automationCreateInput, automationEnabledInput, automationKeyInput, statusLineRequest, commandExpandInput, configFileTarget, keybindingEdit, mcpEnabledInput, mcpTestInput, permissionRuleEdit, profileCreateInput, setConfigValueInput, themeImportInput } from "./config-args";
+import { pluginName, pluginToken, pluginsConfigureInput, pluginsEnabledInput, pluginsInspectInput, pluginsInstallInput, appRestartInput, automationCreateInput, automationUpdateInput, automationEnabledInput, automationKeyInput, statusLineRequest, commandExpandInput, configFileTarget, keybindingEdit, mcpEnabledInput, mcpTestInput, permissionRuleEdit, profileCreateInput, setConfigValueInput, themeImportInput } from "./config-args";
 import { registerBackdropScheme, serveBackdropImages } from "./backdrop-protocol";
 import { configDirFor, relaunchArgs, safeModeFromArgs } from "./launch-config";
 import { RemoteAccessLifecycle } from "./remote-access";
@@ -150,11 +159,16 @@ import {
   isHexColor,
   parseWindowState,
   restoreWindowBounds,
+  stepZoom,
+  trafficLightPosition,
   type WindowState,
+  type ZoomDirection,
 } from "./window-state";
 import { ensureSqliteAbi } from "./sqlite-abi";
 import { Shutdown } from "./shutdown";
 import { Startup } from "./startup";
+
+ignoreLostOutput();
 
 const desktopWindow = new WindowReference<BrowserWindow>();
 const desktopEvents = new EventFanout(desktopWindow);
@@ -198,6 +212,8 @@ const APP_VERSION = ((): string => {
 })();
 
 function loadLocalEnv(): void {
+  // For development only. A released app started from a project folder must not hand that project's secrets to every agent.
+  if (app.isPackaged) return;
   const candidates = [
     path.join(process.cwd(), ".env.local"),
     path.join(process.cwd(), ".env"),
@@ -236,8 +252,7 @@ function loadLocalEnv(): void {
  * on it — two harnesses Capsule ships, invisible when it was not started from
  * a terminal. The list stays as a floor for when the shell cannot be read.
  */
-function augmentPath(): void {
-  loadLocalEnv();
+async function augmentPath(): Promise<void> {
   const extras = [
     "/opt/homebrew/bin",
     "/opt/homebrew/sbin",
@@ -247,43 +262,13 @@ function augmentPath(): void {
     path.join(app.getPath("home"), ".codex", "bin"),
   ].filter((dir) => existsSync(dir));
 
-  const shellEnv = readLoginShellEnvironment();
+  const shellEnv = await readLoginShellEnvironment();
   process.env.PATH = mergePath(shellEnv.PATH, process.env.PATH, extras.join(path.delimiter));
-  // The rest only fills gaps: an explicit value in this process was set on
-  // purpose and outranks the shell's.
+  // The rest only fills gaps, bar the few macOS sets for every app: an explicit
+  // value in this process was set on purpose and outranks the shell's.
   for (const [name, value] of Object.entries(shellEnv)) {
-    if (name !== "PATH" && !process.env[name]) process.env[name] = value;
+    if (name !== "PATH" && (!process.env[name] || SHELL_FIRST.has(name))) process.env[name] = value;
   }
-}
-
-/**
- * Image attachments, with a thumbnail the composer can actually show.
- *
- * nativeImage does the decoding and the downscale, so a 12MP screenshot
- * becomes a couple of kilobytes rather than being inlined whole. Anything that
- * is not a decodable image, or is too big to be worth reading, simply comes
- * back without one and keeps the generic file chip.
- */
-const THUMBNAIL_SOURCE_LIMIT = 20 * 1024 * 1024;
-
-function withThumbnails(attachments: MessageAttachment[]): MessageAttachment[] {
-  return attachments.map((attachment) => {
-    if (!attachment.mimeType?.startsWith("image/")) return attachment;
-    if (attachment.size > THUMBNAIL_SOURCE_LIMIT) return attachment;
-    try {
-      const image = nativeImage.createFromPath(attachment.path);
-      if (image.isEmpty()) return attachment;
-      const { width, height } = image.getSize();
-      if (!width || !height) return attachment;
-      // Height-bounded, so a wide screenshot and a tall one both come back a
-      // sensible size for a row of chips.
-      const scaled = height > 96 ? image.resize({ height: 96, quality: "good" }) : image;
-      return { ...attachment, thumbnail: scaled.toDataURL() };
-    } catch {
-      // A file we cannot decode is still a perfectly good attachment.
-      return attachment;
-    }
-  });
 }
 
 /*
@@ -426,6 +411,8 @@ function ensureUpdater(): Updater {
     reserveInstall: () => {
       const releaseWrites = updateAdmission.reserve();
       try {
+        // A workspace that could not open has nothing running, and the update may be what opens it.
+        if (startFailed) return releaseWrites;
         if (!engine) throw new Error("Capsule is still starting. Try again shortly.");
         const releaseEngine = engine.reserveForUpdate();
         return () => { releaseEngine(); releaseWrites(); };
@@ -433,11 +420,15 @@ function ensureUpdater(): Updater {
     },
     stageInstall: nativeStager ? (signal) => nativeStager.stage(signal) : undefined,
     prepareInstall: async () => {
-      if (terminals.size > 0) throw new Error("Close terminal sessions before restarting to install.");
+      if (startFailed) return;
+      // An idle shell loses nothing, the same as when quitting. Windows cannot say which are idle.
+      const refuseBusy = async () => { if (process.platform === "win32" ? terminals.size : await busyTerminals(terminals.values(), process.platform)) throw new Error("A terminal is still running something. Let it finish, or stop it, before restarting to install."); };
+      await refuseBusy();
       if (backgroundBrowsers.size > 0) throw new Error("Close background browser pages before restarting to install.");
       if (!engine) throw new Error("Capsule is still starting. Try again shortly.");
       await engine.prepareForUpdate();
-      if (terminals.size > 0) throw new Error("Close terminal sessions before restarting to install.");
+      await refuseBusy();
+      stopAllTerminals();
     },
     /*
      * Progress arrives as events, and the renderer asks for the status when
@@ -457,8 +448,28 @@ let updateCheckPending: Promise<UpdateCheck> | undefined;
 let updateTimer: ReturnType<typeof setTimeout> | undefined;
 
 function currentUpdateStatus(): UpdateCheck {
-  return mergeUpdateStatus(ensureUpdater().current(), lastUpdateCheck, releasePageUrl);
+  const status = mergeUpdateStatus(ensureUpdater().current(), lastUpdateCheck, releasePageUrl);
+  return installWhenQuiet && status.state === "ready-to-install" ? { ...status, waiting: true } : status;
 }
+
+/** Someone asked to restart for an update while agents were working. */
+let installWhenQuiet = false;
+let sessionEnding = false;
+let toldAboutTray = false;
+
+/** Restarts to install now, or once agents finish; `false` takes that back. */
+async function installUpdate(when?: unknown): Promise<void> {
+  const wanted = when !== false;
+  const wait = wanted && ensureUpdater().current().state === "ready" && desktopHasWork();
+  if (wanted && !wait) { installWhenQuiet = false; await ensureUpdater().install(); return; }
+  installWhenQuiet = wait;
+  send(IPC_EVENTS.state, { command: "update-status" });
+}
+
+/* A queued follow-up starts right after a turn ends, so quiet has to last a moment. */
+const installOnceQuiet = coalesce(() => {
+  if (installWhenQuiet && !shutdown.started && !desktopHasWork()) void installUpdate();
+}, 4_000);
 
 function checkDesktopUpdates(): Promise<UpdateCheck> {
   if (["downloading", "ready", "installing"].includes(ensureUpdater().current().state)) return Promise.resolve(currentUpdateStatus());
@@ -559,24 +570,60 @@ function readWindowState(): WindowState | undefined {
 let paintedBackground: string | undefined;
 
 function saveWindowState(window: BrowserWindow): void {
-  if (window.isDestroyed() || window.isMinimized() || window.isFullScreen()) return;
+  if (window.isDestroyed()) return;
   const maximized = window.isMaximized() || firstShow.isPending(window);
-  // Its normal frame, not the maximised one: unmaximising has to land
-  // somewhere.
-  const bounds = maximized ? window.getNormalBounds() : window.getBounds();
+  // Minimized or full screen, its frame is not one to come back to: keep the last that was.
+  const state = window.isMinimized() || window.isFullScreen()
+    ? readWindowState()
+    // Its normal frame, not the maximised one: unmaximising has to land
+    // somewhere.
+    : { ...(maximized ? window.getNormalBounds() : window.getBounds()), maximized };
+  if (!state) return;
   try {
     writeFileSync(
       windowStatePath(),
       JSON.stringify({
-        ...bounds,
-        maximized,
+        ...state,
         ...(paintedBackground ? { background: paintedBackground } : {}),
+        zoom: windowZoom === 1 ? undefined : windowZoom,
       }),
       "utf8",
     );
   } catch {
     // A window position is not worth failing over.
   }
+}
+
+/** How large the window draws everything, for this launch and the next. */
+let windowZoom = 1;
+
+function reportZoom(): void {
+  desktopEvents.toWindow(IPC_EVENTS.zoom, windowZoom);
+}
+
+function zoomWindow(direction: ZoomDirection): void {
+  const window = desktopWindow.current;
+  if (!window || window.isDestroyed()) { revealWindow(); return; }
+  windowZoom = stepZoom(windowZoom, direction);
+  window.webContents.setZoomFactor(windowZoom);
+  if (process.platform === "darwin") window.setWindowButtonPosition(trafficLightPosition(windowZoom));
+  reportZoom();
+  saveWindowState(window);
+}
+
+/**
+ * ⌘W. The page knows whether the keyboard is in a terminal or the side panel
+ * and closes that. The window closes when it says neither is, or cannot say.
+ */
+async function closeTabOrWindow(): Promise<void> {
+  const window = BrowserWindow.getFocusedWindow();
+  if (!window) return;
+  if (window === desktopWindow.current && windowCommands.ready && !window.webContents.isCrashed()) {
+    const unhandled = window.webContents.executeJavaScript('window.dispatchEvent(new Event("capsule:close-tab", { cancelable: true }))') as Promise<boolean>;
+    const silent = new Promise<boolean>((resolve) => { setTimeout(() => resolve(true), 1000); });
+    if (!await Promise.race([unhandled, silent]).catch(() => true)) return;
+  }
+  if (!window.isDestroyed()) window.close();
 }
 
 function reloadWorkspace(window: BrowserWindow): void {
@@ -605,6 +652,7 @@ async function checkWorkspacePaint(window: BrowserWindow): Promise<void> {
 function createWindow(): BrowserWindow {
   const saved = readWindowState();
   const restored = restoreWindowBounds(saved, screen.getAllDisplays());
+  windowZoom = saved?.zoom ?? 1;
   const window = new BrowserWindow({
     ...DEFAULT_WINDOW_SIZE,
     ...(restored ?? {}),
@@ -612,7 +660,7 @@ function createWindow(): BrowserWindow {
     minHeight: 640,
     title: "Capsule",
     // Keep native Windows caption controls, resize borders and snap layouts.
-    ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 16, y: 18 } } : {}),
+    ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: trafficLightPosition(windowZoom) } : {}),
     /*
      * The frame the window paints before the renderer has drawn anything. It
      * was always the dark base, so opening the app in light mode flashed
@@ -636,11 +684,15 @@ function createWindow(): BrowserWindow {
       preload: preloadPath(),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
+      zoomFactor: windowZoom,
+      // A sandboxed preload has no Node to ask for the home folder with.
+      additionalArguments: [`--capsule-home=${os.homedir()}`],
       webviewTag: true,
     },
   });
 
+  attachTextMenu(window.webContents);
   window.webContents.on("will-attach-webview", (event, webPreferences, params) => {
     if (!params.src) {
       event.preventDefault();
@@ -663,7 +715,9 @@ function createWindow(): BrowserWindow {
     webPreferences.nodeIntegrationInWorker = false;
     webPreferences.webSecurity = true;
     webPreferences.allowRunningInsecureContent = false;
-    webPreferences.disableDialogs = true;
+    // alert, confirm and prompt belong to the page someone is testing. After the first, Chromium offers to stop a page that keeps asking.
+    webPreferences.disableDialogs = false;
+    webPreferences.safeDialogs = true;
     webPreferences.contextIsolation = true;
     webPreferences.sandbox = true;
     webPreferences.partition = "persist:capsule-browser";
@@ -673,7 +727,7 @@ function createWindow(): BrowserWindow {
     observeBrowser(contents);
     // Sites never acquire camera, microphone, clipboard-read, geolocation or
     // filesystem privileges through a preview. These rules cover redirects too.
-    secureBrowserSession(contents.session);
+    secureBrowserSession(contents.session, (guest, name) => desktopWindow.send(IPC_EVENTS.state, { command: "browser-download-blocked", webContentsId: guest.id, name }));
     browserGuestIds.add(contents.id);
     // A focused page receives ⌘F itself; hand it to the browser's own find bar. ⌘R there means that page, not all of Capsule.
     contents.on("before-input-event", (event, input) => {
@@ -713,7 +767,24 @@ function createWindow(): BrowserWindow {
   window.webContents.on("did-fail-load", (_event, code, description, url) => {
     console.error(`Renderer failed to load (${code}) ${description} ${url}`);
   });
+  const frozen = new UnresponsiveWatch(async (signal) => {
+    writeLog("The window stopped responding");
+    const { response } = await dialog.showMessageBox({
+      type: "warning", buttons: ["Reload window", "Wait"], defaultId: 0, cancelId: 1, signal,
+      message: "Capsule's window stopped responding.",
+      detail: "Agents are still working. Reloading keeps your conversations but closes terminals in this window.",
+    });
+    return response === 0 && !signal.aborted;
+  }, () => {
+    if (window.isDestroyed() || shutdown.started) return;
+    // A stuck page ignores an ordinary reload. Its end is handled below like any other crash, and that reloads it.
+    window.webContents.forcefullyCrashRenderer();
+  });
+  window.on("unresponsive", () => { if (!shutdown.started) frozen.stopped(); });
+  window.on("responsive", () => frozen.settled());
+  window.on("closed", () => frozen.settled());
   window.webContents.on("render-process-gone", (_event, details) => {
+    frozen.settled();
     console.error("Renderer process gone", details);
     writeLog(`The window stopped: ${details.reason} (${details.exitCode})`);
     // Commands wait for the replacement instead of going to a dead page.
@@ -748,6 +819,16 @@ function createWindow(): BrowserWindow {
   /* Closing ends the shells, so it asks first when one is running something. Quitting has already asked. */
   let closeConfirmed = false;
   window.on("close", (event) => {
+    // The last step of quitting closes the window after the database, so nothing here may read it by then.
+    const leaving = quitConfirmed || shutdown.started || sessionEnding || window.webContents.isCrashed();
+    if (!leaving && staysInTray({ platform: process.platform, tray: Boolean(tray), leaving,
+      working: desktopHasWork(), reachable: remoteAccess.reach !== "off", scheduled: engine?.hasScheduledWork() ?? false })) {
+      event.preventDefault();
+      window.hide();
+      if (!toldAboutTray && Notification.isSupported()) new Notification({ title: "Capsule is still running", body: "Agents, automations and paired devices keep working. To stop them, choose Quit from the Capsule icon in the taskbar." }).show();
+      toldAboutTray = true;
+      return;
+    }
     if (closeConfirmed || quitConfirmed || shutdown.started || terminals.size === 0 || window.webContents.isCrashed()) return;
     event.preventDefault();
     void confirmEndingTerminals(window, "close").then((confirmed) => {
@@ -756,13 +837,17 @@ function createWindow(): BrowserWindow {
       window.close();
     });
   });
+  // Windows is signing out or shutting down, and does not wait for a hidden window.
+  window.on("session-end", () => { sessionEnding = true; quitConfirmed = true; app.quit(); });
   window.on("closed", () => { stopAllTerminals(); endBrowserSession(); });
   /* macOS "swipe between pages" with three fingers: left goes back, as in a browser. Two-finger swipes stay wheel events for the sidebar. */
   window.on("swipe", (_event, direction) => {
     if (direction === "left" || direction === "right") window.webContents.send(IPC_EVENTS.state, { command: direction === "left" ? "history-back" : "history-forward" });
   });
-  window.webContents.on("console-message", (_event, ...payload) => {
+  window.webContents.on("console-message", (event, ...payload) => {
     console.error("[renderer]", ...payload);
+    // What broke on screen belongs in the log too, or a report about it says nothing.
+    if (event.level === "error" && pageErrors.allows(event.message)) writeLog(`Window: ${describeFailure(event.message)}`);
   });
 
   window.webContents.setWindowOpenHandler((details) => {
@@ -829,6 +914,7 @@ function createWindow(): BrowserWindow {
   });
   window.webContents.on("did-finish-load", () => {
     reportFullscreen();
+    reportZoom();
     window.webContents.invalidate();
     /*
      * The smoke test needs to know the app got as far as a loaded window.
@@ -875,6 +961,7 @@ const terminalFolders = new Map<string, string>();
  * starting a stopwatch.
  */
 const SAMPLE_INTERVAL_MS = 5_000;
+const IDLE_SAMPLE_INTERVAL_MS = 60_000;
 const HISTORY_WINDOW_MS = 15 * 60_000;
 const MAX_HISTORY_POINTS = Math.ceil(HISTORY_WINDOW_MS / SAMPLE_INTERVAL_MS);
 
@@ -957,7 +1044,13 @@ async function collectResourceSample(): Promise<ResourceSample> {
 
 function startResourceSampling(): void {
   if (sampleTimer) return;
-  const sample = () => { void sampleResources().catch((error) => console.warn("Resource sampling failed:", error)); };
+  let last = 0;
+  const sample = () => {
+    // Nothing running and nobody looking: once a minute keeps the history without spending battery on it.
+    if (Date.now() - last < IDLE_SAMPLE_INTERVAL_MS && !windowFocused() && !desktopHasWork()) return;
+    last = Date.now();
+    void sampleResources().catch((error) => console.warn("Resource sampling failed:", error));
+  };
   sample();
   sampleTimer = setInterval(sample, SAMPLE_INTERVAL_MS);
   // Sampling must never be the reason the app stays awake.
@@ -1036,18 +1129,19 @@ function stopTerminal(id: string): void {
   terminalFolders.delete(id);
 }
 
-function stopTerminalsIn(folder: string): number {
+function terminalsIn(folder: string): string[] {
   const root = path.resolve(folder);
-  let stopped = 0;
-  for (const [id, cwd] of terminalFolders) {
-    const resolved = path.resolve(cwd);
-    if (resolved !== root && !resolved.startsWith(root + path.sep)) continue;
+  return [...terminalFolders].filter(([, cwd]) => { const resolved = path.resolve(cwd); return resolved === root || resolved.startsWith(root + path.sep); }).map(([id]) => id);
+}
+
+function stopTerminalsIn(folder: string, reason = "Stopped because its conversation was paused."): number {
+  const found = terminalsIn(folder);
+  for (const id of found) {
     stopTerminal(id);
     // stopTerminal drops the output flow, so its exit is never announced; the dock still needs to hear it.
-    send(IPC_EVENTS.terminalExit, { id, code: -1, error: "Stopped because its conversation was paused." });
-    stopped += 1;
+    send(IPC_EVENTS.terminalExit, { id, code: -1, error: reason });
   }
-  return stopped;
+  return found.length;
 }
 
 async function confirmEndingTerminals(window: BrowserWindow, action: "reload" | "close"): Promise<boolean> {
@@ -1111,6 +1205,14 @@ function notifyApproval(approval: ApprovalRequest): void {
   notifyThread(approval.sessionId ?? engine?.getRun(approval.runId)?.sessionId, approvalNotice(approval));
 }
 
+/** Answered here, on a phone or by the agent giving up: the notification has nothing left to ask. */
+function approvalAnswered(approval: ApprovalRequest): void {
+  const sessionId = approval.sessionId ?? engine?.getRun(approval.runId)?.sessionId;
+  const session = sessionId ? engine?.repos.getSession(sessionId) : undefined;
+  if (!session || engine?.listApprovals("pending").some((item) => (item.sessionId ?? engine?.getRun(item.runId)?.sessionId) === session.id)) return;
+  desktopNotices.answered(isSideChat(session) && session.origin?.kind === "side" ? session.origin.sessionId : session.id);
+}
+
 function notifyLongCommand(command: { sessionId: string; title: string; seconds: number }): void {
   const notice = longCommandNotice(command);
   // The window has no other way to hear of it, so it gets the notice for its toast.
@@ -1147,7 +1249,7 @@ function refreshDockBadge(): void {
 }
 
 function desktopHasWork(): boolean {
-  return engine ? agentsAtWork(engine.listActiveRuns(), engine.listSessions()) : false;
+  return engine && !shutdown.started ? agentsAtWork(engine.listActiveRuns(), engine.listSessions(), engine.hasBackgroundTasks()) : false;
 }
 
 function applyKeepAwake(settings?: CapsuleSettings): void {
@@ -1210,6 +1312,8 @@ const remoteAccess = new RemoteAccessLifecycle<RemoteServerHandle>(
       }),
       invoke: async (channel, args, caller) => {
         const result = await forwardToHandler(channel, remoteControlArgs(channel, args, { transport: caller.transport, uploads: remoteUploads }));
+        // The saved log is for a report made at this computer.
+        if (channel === "getDiagnostics") return { ...result as DiagnosticsSnapshot, earlierLogs: undefined };
         if (caller.transport !== "phone") return result;
         if (channel === "listSkills") return phoneSkillList(result as import("@capsule/shared").Skill[]);
         if (channel === "listApprovals") return phoneApprovals(result as ApprovalRequest[], runsBeside);
@@ -1402,7 +1506,7 @@ function registerIpc(): void {
     return engine;
   };
 
-  const handle = (channel: string, fn: (...args: unknown[]) => unknown) => {
+  const handle = (channel: string, fn: (...args: unknown[]) => unknown, options: { withoutWorkspace?: boolean } = {}) => {
     const guarded = (...args: unknown[]) => {
       if (shutdown.started) throw new Error("Capsule is shutting down.");
       return updateAdmission.run(channel, () => fn(...args));
@@ -1411,7 +1515,7 @@ function registerIpc(): void {
     ipcMain.handle(channel, async (_event, ...args) => {
       try {
         // Startup, not an error: a call that beat the engine waits for it.
-        if (engineStarted) await engineStarted;
+        if (engineStarted && !(options.withoutWorkspace && startFailed)) await engineStarted;
         return await guarded(...args);
       } catch (error) {
         console.error(`IPC ${channel} failed`, error);
@@ -1476,6 +1580,7 @@ function registerIpc(): void {
   handle(IPC_CHANNELS.cloneRepository, (input) =>
     requireEngine().cloneRepository(input as Parameters<CapsuleEngine["cloneRepository"]>[0]),
   );
+  handleArgs(IPC_CHANNELS.cancelClone, [id], (clone: string) => requireEngine().cancelClone(clone));
   handle(IPC_CHANNELS.listAgents, () => requireEngine().listAgents());
   // The open project too: a skill checked into it is only reachable when the
   // list knows which project is open.
@@ -1503,6 +1608,9 @@ function registerIpc(): void {
   handleArgs(IPC_CHANNELS.setSessionTurnMode, [id, str], (sessionId: string, mode: string) =>
     requireEngine().setSessionTurnMode(sessionId, mode as import("@capsule/shared").TurnMode),
   );
+  handleArgs(IPC_CHANNELS.setSessionModel, [id, str, optStr], (sessionId: string, model: string, agentId: string | undefined) =>
+    requireEngine().setSessionModel(sessionId, model, agentId),
+  );
   handleArgs(IPC_CHANNELS.pauseSession, [id], async (sessionId: string) => {
     const session = await requireEngine().pauseSession(sessionId);
     if (session.workingDirectory) stopTerminalsIn(session.workingDirectory);
@@ -1523,27 +1631,23 @@ function registerIpc(): void {
     return session;
   });
   handleArgs(IPC_CHANNELS.restoreSession, [id], (sessionId: string) => requireEngine().restoreSession(sessionId));
+  handleArgs(IPC_CHANNELS.inspectSessionRemoval, [id], async (sessionId: string) => {
+    const removal = await requireEngine().inspectSessionRemoval(sessionId);
+    return removal && { ...removal, busyTerminals: await busyTerminals(terminalsIn(removal.path).flatMap((item) => terminals.get(item) ?? []), process.platform) };
+  });
   handleArgs(IPC_CHANNELS.deleteSession, [id], async (sessionId: string) => {
-    await requireEngine().deleteSession(sessionId);
+    const outcome = await requireEngine().deleteSession(sessionId);
     backgroundBrowsers.close(sessionId);
+    return outcome;
   });
   handleArgs(IPC_CHANNELS.listMessages, [id], (sessionId: string) =>
     requireEngine().listMessages(sessionId),
   );
+  handleArgs(IPC_CHANNELS.messageText, [id], (messageId: string) => requireEngine().messageText(messageId));
   handleArgs(IPC_CHANNELS.messageImage, [id, num, optBool], async (messageId: string, index: number, full: boolean) => {
     const bytes = await requireEngine().readMessageImage(messageId, index);
     if (!bytes) return undefined;
-    const image = nativeImage.createFromBuffer(bytes);
-    if (image.isEmpty()) return undefined;
-    const { width, height } = image.getSize();
-    if (!width || !height) return undefined;
-    if (full) {
-      const fit = Math.min(1, 2560 / Math.max(width, height));
-      return (fit < 1 ? image.resize({ width: Math.round(width * fit), height: Math.round(height * fit), quality: "best" }) : image).toDataURL();
-    }
-    const ratio = Math.min(1, 320 / width, 180 / height);
-    const thumbnail = image.resize({ width: Math.max(1, Math.round(width * ratio)), height: Math.max(1, Math.round(height * ratio)), quality: "good" }).toDataURL();
-    return thumbnail.length <= 128 * 1024 ? thumbnail : undefined;
+    return conversationPicture(bytes, requireEngine().messageImagePath(messageId, index), Boolean(full));
   });
   handle(IPC_CHANNELS.listMessagePage, (sessionId, options) =>
     requireEngine().listMessagePage(
@@ -1673,8 +1777,12 @@ function registerIpc(): void {
     await applyDesktopSettings(next);
     return next;
   });
-  handle(IPC_CHANNELS.getDiagnostics, () => requireEngine().getDiagnostics());
-  handle(IPC_CHANNELS.search, (query) => requireEngine().search(String(query)));
+  handle(IPC_CHANNELS.getDiagnostics, (): DiagnosticsSnapshot => startFailed
+    ? { capsuleVersion: APP_VERSION, electronVersion: process.versions.electron, macosVersion: process.getSystemVersion(),
+      gatewayStatus: "disconnected", databaseStatus: "disconnected", connectionLogs: logFile?.tail(60) ?? [] }
+    : { ...requireEngine().getDiagnostics(), earlierLogs }, { withoutWorkspace: true });
+  handle(IPC_CHANNELS.search, (query, projectIds) => requireEngine().search(
+    String(query), Array.isArray(projectIds) ? projectIds.slice(0, 500).filter((id): id is string => typeof id === "string") : undefined));
   handle(IPC_CHANNELS.searchFiles, (projectId, query, root) =>
     requireEngine().searchFiles(
       String(projectId),
@@ -1763,6 +1871,8 @@ function registerIpc(): void {
       sessionId ? String(sessionId) : undefined,
     ),
   );
+  handleArgs(IPC_CHANNELS.gitUnstage, [id, str, optStr], (projectId: string, relative: string, sessionId?: string) =>
+    requireEngine().gitUnstage(projectId, relative, sessionId));
   handle(IPC_CHANNELS.gitDiscard, (projectId, relative, sessionId) =>
     requireEngine().gitDiscard(
       String(projectId),
@@ -1803,10 +1913,14 @@ function registerIpc(): void {
     requireEngine().gitPull(projectId, sessionId, mode as GitPullMode));
   handleArgs(IPC_CHANNELS.gitFetch, [id, optStr], (projectId: string, sessionId?: string) =>
     requireEngine().gitFetch(projectId, sessionId));
+  handleArgs(IPC_CHANNELS.gitCancel, [id, optStr], (projectId: string, sessionId?: string) =>
+    requireEngine().gitCancel(projectId, sessionId));
+  handleArgs(IPC_CHANNELS.gitOperation, [id, oneOf("continue", "abort"), optStr], (projectId: string, action: string, sessionId?: string) =>
+    requireEngine().gitOperation(projectId, action as "continue" | "abort", sessionId));
   handleArgs(IPC_CHANNELS.gitCreatePullRequest, [id, parseNewPullRequest], (projectId: string, input: NewPullRequestInput) =>
     requireEngine().gitCreatePullRequest(projectId, input));
-  handleArgs(IPC_CHANNELS.pullRequestStart, [id, optStr], (projectId: string, sessionId?: string) =>
-    requireEngine().pullRequestStart(projectId, sessionId));
+  handleArgs(IPC_CHANNELS.pullRequestStart, [id, optStr, optStr], (projectId: string, sessionId?: string, base?: string) =>
+    requireEngine().pullRequestStart(projectId, sessionId, base));
   handleArgs(IPC_CHANNELS.writeGitText, [id, gitTextRequest, optStr], (projectId: string, request: GitTextRequest, sessionId?: string) =>
     requireEngine().writeGitText(projectId, request, sessionId));
   handleArgs(IPC_CHANNELS.cancelGitText, [id, parseGitTextKind, optStr], (projectId: string, kind: GitTextKind, sessionId?: string) =>
@@ -1821,6 +1935,8 @@ function registerIpc(): void {
   );
   handleArgs(IPC_CHANNELS.gitSubmitPullRequestReview, [id, parsePullRequestReview, optStr], (projectId: string, review: PullRequestReviewInput, sessionId?: string) =>
     requireEngine().gitSubmitPullRequestReview(projectId, review, sessionId));
+  handleArgs(IPC_CHANNELS.gitPullRequestAction, [id, pullRequestAction, optStr], (projectId: string, action: PullRequestAction, sessionId?: string) =>
+    requireEngine().gitPullRequestAction(projectId, action, sessionId));
   handle(IPC_CHANNELS.gitMergePullRequestStack, (projectId, action, sessionId) =>
     requireEngine().gitMergePullRequestStack(
       String(projectId),
@@ -1835,8 +1951,8 @@ function registerIpc(): void {
       sessionId ? String(sessionId) : undefined,
     ),
   );
-  handle(IPC_CHANNELS.searchContents, (projectId, query, sessionId) =>
-    requireEngine().searchContents(String(projectId), String(query), typeof sessionId === "string" ? sessionId : undefined),
+  handle(IPC_CHANNELS.searchContents, (projectId, query, sessionId, matchCase) =>
+    requireEngine().searchContents(String(projectId), String(query), typeof sessionId === "string" ? sessionId : undefined, matchCase === true),
   );
   handle(IPC_CHANNELS.listLocalServers, () => requireEngine().localServers());
   /*
@@ -1960,6 +2076,19 @@ function registerIpc(): void {
     if (!target) throw new Error("Unknown settings pane.");
     return shell.openExternal(`x-apple.systempreferences:${target}`);
   });
+  // macOS does not say when it hides a notification, so the way to know is to send one and look.
+  handle(IPC_CHANNELS.testNotification, () => {
+    if (!Notification.isSupported()) return false;
+    new Notification({ title: "Capsule", body: "Notifications are working.", silent: engine?.getSettings().notificationSound === false }).show();
+    return true;
+  });
+  handle(IPC_CHANNELS.openNotificationSettings, async () => {
+    const target = process.platform === "darwin" ? "x-apple.systempreferences:com.apple.Notifications-Settings.extension"
+      : process.platform === "win32" ? "ms-settings:notifications" : undefined;
+    if (target) await shell.openExternal(target);
+  });
+  handle(IPC_CHANNELS.storageUse, async () => ({ ...requireEngine().storageUse(), attachments: await folderBytes(path.join(app.getPath("userData"), "attachments")) }));
+  handle(IPC_CHANNELS.compactStorage, () => requireEngine().compactStorage());
   handle(IPC_CHANNELS.registerBrowserView, (webContentsId, threadId, domReady) => {
     if (webContentsId !== undefined && (typeof webContentsId !== "number" || !browserGuestIds.has(webContentsId))) {
       throw new Error("That browser page does not belong to Capsule.");
@@ -2142,6 +2271,8 @@ function registerIpc(): void {
   handleArgs(IPC_CHANNELS.automationsSetEnabled, [automationEnabledInput], (input: import("@capsule/shared").AutomationEnabledInput) => requireEngine().setAutomationEnabled(input));
   handleArgs(IPC_CHANNELS.automationsDismissMissed, [automationKeyInput], (input: import("@capsule/shared").AutomationKeyInput) => requireEngine().dismissMissedAutomation(input));
   handleArgs(IPC_CHANNELS.automationsCreate, [automationCreateInput], (input: import("@capsule/shared").AutomationCreateInput) => requireEngine().createAutomation(input));
+  handleArgs(IPC_CHANNELS.automationsUpdate, [automationUpdateInput], (input: import("@capsule/shared").AutomationUpdateInput) => requireEngine().updateAutomation(input));
+  handleArgs(IPC_CHANNELS.automationsRemove, [automationKeyInput], (input: import("@capsule/shared").AutomationKeyInput) => requireEngine().removeAutomation(input));
   // A folder or zip is picked here, so the renderer never names a path to read.
   handleArgs(IPC_CHANNELS.pluginsInspect, [pluginsInspectInput], async (input: import("@capsule/shared").PluginsInspectInput) => {
     if (input.from === "git") return requireEngine().inspectPlugin({ kind: "git", url: input.url! });
@@ -2189,7 +2320,9 @@ function registerIpc(): void {
    * itself; the GitHub check knows what the latest release is even when that
    * release shipped no update feed, which every one before 0.3.0 did.
    */
-  handle(IPC_CHANNELS.checkForUpdates, checkDesktopUpdates);
+  // Reachable when the workspace could not open: a newer version may be what it needs.
+  const withoutWorkspace = { withoutWorkspace: true };
+  handle(IPC_CHANNELS.checkForUpdates, checkDesktopUpdates, withoutWorkspace);
   /*
    * What is already known, for the renderer that just heard the status change.
    *
@@ -2199,12 +2332,12 @@ function registerIpc(): void {
    * an API that allows sixty an hour, and each one reset the download it was
    * reporting on. This reads the state and nothing else.
    */
-  handle(IPC_CHANNELS.updateStatus, currentUpdateStatus);
+  handle(IPC_CHANNELS.updateStatus, currentUpdateStatus, withoutWorkspace);
   handle(IPC_CHANNELS.downloadUpdate, async () => {
     await ensureUpdater().download();
     return currentUpdateStatus();
-  });
-  handle(IPC_CHANNELS.installUpdate, () => ensureUpdater().install());
+  }, withoutWorkspace);
+  handle(IPC_CHANNELS.installUpdate, installUpdate, withoutWorkspace);
   /*
    * Electron's own accounting for this app's process tree. It costs nothing to
    * collect and needs no native code — which is also its limit: per-process
@@ -2244,13 +2377,17 @@ function registerIpc(): void {
     }
     return true;
   });
-  handle(IPC_CHANNELS.remoteStatus, () => ({
+  handle(IPC_CHANNELS.remoteStatus, () => {
+    const pairingUrl = remoteAccess.pairingUrl;
+    // A link used or run out is no longer something to offer.
+    const pairingExpiresAt = pairingUrl ? remoteAccess.handle?.pairingOpenUntil(pairingUrl) : undefined;
+    return {
     reach: remoteAccess.reach,
     ...(remoteReachFromArgs(process.argv, process.env) !== undefined ? { heldByLaunch: true } : {}),
     controlAvailable: remoteAccess.handle?.controlAvailable ?? false,
     phoneAvailable: remoteAccess.handle?.phoneAvailable ?? false,
     ...(remoteAccess.handle ? { url: remoteAccess.handle.url } : {}),
-    ...(remoteAccess.pairingUrl ? { pairingUrl: remoteAccess.pairingUrl } : {}),
+    ...(pairingExpiresAt ? { pairingUrl, pairingExpiresAt } : {}),
     ...(remoteAccess.error ? { error: remoteAccess.error } : {}),
     devices: (remoteAccess.handle?.sessions() ?? []).map((session) => ({
       id: session.id,
@@ -2261,7 +2398,8 @@ function registerIpc(): void {
       lastSeenAt: session.lastSeenAt,
       expiresAt: session.expiresAt,
     })),
-  }));
+    };
+  });
   handle(IPC_CHANNELS.analyticsStatus, () => analytics?.status());
   handle(IPC_CHANNELS.remotePair, (access = "read") => {
     const remote = remoteAccess.handle;
@@ -2290,12 +2428,24 @@ function registerIpc(): void {
     threadPresence: IPC_CHANNELS.threadPresence,
   }, shareContext);
   // Not through `handle`: it waits for an engine that, here, never started. Desktop only.
+  ipcMain.handle(IPC_CHANNELS.flushStorage, (event) => {
+    const window = desktopWindow.current;
+    if (!window || window.isDestroyed() || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) throw new Error("Only the desktop window can save its drafts.");
+    event.sender.session.flushStorageData();
+  });
   ipcMain.handle(IPC_CHANNELS.revealDatabase, () => {
     const file = path.join(userDataDir(), "capsule.sqlite");
     shell.showItemInFolder([file, `${file}-wal`].find((candidate) => existsSync(candidate)) ?? userDataDir());
   });
+  // Every other call waits for the start that failed, so trying again has to come from outside it.
+  ipcMain.handle(IPC_CHANNELS.retryStartup, async () => {
+    if (!startFailed || shutdown.started) return;
+    await startEngine();
+    if (!shutdown.started) await announceRemoteAccess();
+  });
   handle(IPC_CHANNELS.rendererReady, async () => {
     const mainWindow = desktopWindow.current;
+    reportZoom();
     if (mainWindow && !mainWindow.isVisible()) firstShow.show(mainWindow);
     mainWindow?.webContents.invalidate();
     windowCommands.rendererReady();
@@ -2467,6 +2617,9 @@ function registerIpc(): void {
   });
 }
 
+/** Both read every conversation, and a busy turn reports many times a second. */
+const waitingChanged = coalesce(() => { refreshTrayAttention(); refreshDockBadge(); }, 250);
+
 function bindEngineEvents(): void {
   if (!engine) return;
   engine.events.on("connection", (status) => {
@@ -2478,8 +2631,8 @@ function bindEngineEvents(): void {
     send(IPC_EVENTS.run, run);
     notifyRunSettled(run);
     applyKeepAwake(engine?.getSettings());
-    refreshTrayAttention();
-    refreshDockBadge();
+    waitingChanged();
+    if (installWhenQuiet) installOnceQuiet();
   });
   engine.events.on("session-woke", (session: Session) => notifySessionWoke(session));
   engine.events.on("run-event", (event) => send(IPC_EVENTS.run, event));
@@ -2489,16 +2642,17 @@ function bindEngineEvents(): void {
     send(IPC_EVENTS.state, payload);
     // Read, settle and snooze change what is waiting; settings may turn the badge off.
     const command = payload?.command;
-    if (command === "sessions-updated" || command === "settings-updated" || command === "config-updated") { refreshDockBadge(); refreshTrayAttention(); }
-    if (command === "harness-updated") applyKeepAwake(engine?.getSettings());
+    if (command === "sessions-updated" || command === "settings-updated" || command === "config-updated") waitingChanged();
+    if (command === "harness-updated" || command === "harness-configuration") applyKeepAwake(engine?.getSettings());
+    if (command === "harness-configuration" && installWhenQuiet) installOnceQuiet();
     if (command === "sessions-updated") desktopNotices.viewed((sessionId) => engine?.repos.getSession(sessionId)?.lastViewedAt);
     if (command === "config-updated") void applyDesktopSettings(engine?.getSettings());
   });
   engine.events.on("approval", (approval: ApprovalRequest) => {
     send(IPC_EVENTS.approval, approval);
     if (approval.status === "pending") notifyApproval(approval);
-    refreshTrayAttention();
-    refreshDockBadge();
+    else approvalAnswered(approval);
+    waitingChanged();
   });
 }
 
@@ -2528,6 +2682,8 @@ function createMenu(): void {
       if (window.webContents.isCrashed()) { reloadWorkspace(window); return; }
       void confirmEndingTerminals(window, "reload").then((confirmed) => { if (confirmed) reloadWorkspace(window); });
     },
+    closeTab: () => void closeTabOrWindow(),
+    zoom: zoomWindow,
     openUrl: (url) => void shell.openExternal(url),
   })));
 }
@@ -2545,6 +2701,7 @@ function createTray(): void {
     }
     tray = new Tray(image);
     tray.setToolTip("Capsule");
+    trayMenuShown = undefined;
     buildTrayMenu();
   } catch (error) {
     console.warn("Menu bar extra failed", error);
@@ -2583,6 +2740,7 @@ function toElectronMenu(items: TrayMenuItem[]): Electron.MenuItemConstructorOpti
   }));
 }
 
+let trayMenuShown: string | undefined;
 function buildTrayMenu(): void {
   if (!tray) return;
   try {
@@ -2605,7 +2763,12 @@ function buildTrayMenu(): void {
         };
       }
     } catch { /* an empty menu still quits and reopens */ }
-    tray.setContextMenu(Menu.buildFromTemplate(toElectronMenu(trayMenuTemplate(input))));
+    const items = trayMenuTemplate(input);
+    // Most events change nothing here, and a new menu closes one that is open.
+    const shown = JSON.stringify(items);
+    if (shown === trayMenuShown) return;
+    trayMenuShown = shown;
+    tray.setContextMenu(Menu.buildFromTemplate(toElectronMenu(items)));
   } catch (error) {
     console.warn("Menu bar menu failed", error);
   }
@@ -2634,12 +2797,37 @@ function refreshTrayAttention(): void {
   }
 }
 
+/** The last start failed, and nothing it opened is still running. */
+let startFailed = false;
+
 async function startEngine(): Promise<void> {
-  engineStarted = startEngineOnce();
+  startFailed = false;
+  engineStarted = startEngineOnce().catch(async (error: unknown) => {
+    console.error("Capsule engine failed to start", error);
+    writeLog(`Capsule could not start: ${describeError(error)}`);
+    await discardEngine();
+    startFailed = true;
+    // The check normally begins with the workspace, and this is when an update may matter most.
+    if (!shutdown.started) scheduleUpdateCheck();
+    throw error;
+  });
   await engineStarted;
 }
 
+/** Closes what a failed start opened, so the next one is not sharing the file with it. */
+async function discardEngine(): Promise<void> {
+  const half = engine;
+  const servers = [browserMcp, simulatorMcp, tasksMcp];
+  engine = undefined;
+  browserMcp = simulatorMcp = tasksMcp = undefined;
+  for (const result of await Promise.allSettled([half?.stop(), ...servers.map((server) => server?.close())])) {
+    if (result.status === "rejected") console.error("Could not close a failed start", result.reason);
+  }
+}
+
 async function startEngineOnce(): Promise<void> {
+  // Before anything looks for an agent, but after the window: a slow shell profile must not hold it back.
+  await augmentPath();
   await ensureSqliteAbi();
   const { CapsuleEngine } = await import("@capsule/core");
   engine = new CapsuleEngine({
@@ -2658,6 +2846,9 @@ async function startEngineOnce(): Promise<void> {
     }),
     safeMode,
     onLog: writeLog,
+    moveToTrash: (item) => shell.trashItem(item),
+    onWorktreeRemoving: (folder) => { stopTerminalsIn(folder, "Stopped because its conversation’s worktree was removed."); },
+    shrinkPicture,
     attachments: {
       directory: path.join(app.getPath("userData"), "attachments"),
       usedByDraft: (token) => usedByDraft(desktopWindow.current, token),
@@ -2756,17 +2947,22 @@ async function startEngineOnce(): Promise<void> {
 const ownsProfile = app.requestSingleInstanceLock();
 const startup = new Startup(ownsProfile);
 let logFile: LogFile | undefined;
+let earlierLogs: string[] = [];
+const pageErrors = new ErrorLimit();
 /** Capsule's own notes, kept on disk so there is something to read after a crash. */
 function writeLog(message: string): void {
   if (!ownsProfile) return;
-  logFile ??= new LogFile(path.join(app.getPath("userData"), "logs"));
+  if (!logFile) {
+    logFile = new LogFile(path.join(app.getPath("userData"), "logs"));
+    earlierLogs = logFile.tail(60);
+  }
   logFile.write(message);
 }
 // The monitor only watches: what an uncaught error does to the app is unchanged.
-process.on("uncaughtExceptionMonitor", (error) => writeLog(`Uncaught error: ${String(error)}`));
+process.on("uncaughtExceptionMonitor", (error) => writeLog(`Uncaught error: ${describeError(error)}`));
 process.on("unhandledRejection", (reason) => {
   console.error("Unhandled rejection", reason);
-  writeLog(`Unhandled rejection: ${String(reason)}`);
+  writeLog(`Unhandled rejection: ${describeError(reason)}`);
 });
 function commandWindow(payload: { command: string; [key: string]: unknown }): void {
   windowCommands.run(payload);
@@ -2830,7 +3026,7 @@ app.whenReady().then(() => startup.run(async () => {
   serveBackdropImages((token) => engine?.config.backdropImage(token));
   if (process.platform === "win32") app.setAppUserModelId("ai.capsule.desktop");
   app.setAsDefaultProtocolClient(APP_SCHEME);
-  augmentPath();
+  loadLocalEnv();
   applyDockIcon();
   registerIpc();
   powerMonitor.on("suspend", () => { dictation.stopAll(); gatewayWake.suspend(); });
@@ -2874,9 +3070,9 @@ app.whenReady().then(() => startup.run(async () => {
   });
   try {
     await starting;
-  } catch (error) {
-    console.error("Capsule engine failed to start", error);
-    writeLog(`Capsule could not start: ${String(error)}`);
+  } catch {
+    // Written down where it failed. The window says so and offers Retry.
+    return;
   }
   if (shutdown.started) return;
   await announceRemoteAccess();
@@ -2903,7 +3099,8 @@ let pendingRelaunch: string[] | undefined;
  */
 function restartWithSafeMode(on: boolean): void {
   if (!on) delete process.env.CAPSULE_SAFE_MODE;
-  pendingRelaunch = relaunchArgs(process.argv, on);
+  // A link that started this instance has been followed already.
+  pendingRelaunch = relaunchArgs(process.argv.filter((arg) => !arg.startsWith(`${APP_SCHEME}://`)), on);
   app.quit();
 }
 
@@ -2915,6 +3112,9 @@ const shutdown = new Shutdown(async () => {
   // Startup may be opening the database or a server when Quit arrives. Stop
   // those resources after they exist, rather than leaking a late completion.
   await startup.settled();
+  await engineStarted?.catch(() => undefined);
+  waitingChanged.cancel();
+  installOnceQuiet.cancel();
   analytics?.stop();
   applyKeepAwake(undefined);
   if (sampleTimer) clearInterval(sampleTimer);
@@ -2927,6 +3127,9 @@ const shutdown = new Shutdown(async () => {
   for (const result of results) {
     if (result.status === "rejected") console.error("Capsule shutdown cleanup failed", result.reason);
   }
+  // The window saved its drafts when it was told Capsule is closing. Put them on disk before it goes.
+  const window = desktopWindow.current;
+  if (window && !window.isDestroyed()) window.webContents.session.flushStorageData();
 }, (error) => console.error("Capsule shutdown", error));
 
 app.on("before-quit", (event) => {
@@ -2953,7 +3156,7 @@ app.on("before-quit", (event) => {
       reveal: revealWindow,
       focusApp: () => app.focus({ steal: true }),
       ask: (options, window) => window ? dialog.showMessageBoxSync(window, options) : dialog.showMessageBoxSync(options),
-    }, terminalsRunning);
+    }, terminalsRunning, engine?.backgroundAgents() ?? 0);
     if (!confirmed) {
       pendingRelaunch = undefined;
       return;

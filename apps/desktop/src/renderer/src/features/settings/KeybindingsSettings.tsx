@@ -19,6 +19,7 @@ import {
   chordFromEvent,
   CONTEXT_LABELS,
   isMac,
+  keysText,
   registryRows,
   sequenceLabel,
   sequenceStartsWith,
@@ -30,7 +31,8 @@ import "./keybindings.css";
 
 /**
  * Records one or two chords. After the first, a second key within 1.5 s
- * makes a sequence; otherwise the single chord stands. Escape cancels.
+ * makes a sequence; otherwise the single chord stands. Enter, or leaving the
+ * control, finishes at once with what was pressed. Escape cancels.
  */
 function useSequenceRecorder(onDone: (sequence: ChordSequence) => void) {
   const [recorded, setRecorded] = useState<ChordSequence>([]);
@@ -43,7 +45,6 @@ function useSequenceRecorder(onDone: (sequence: ChordSequence) => void) {
     setRecorded([]);
     if (sequence.length) done.current(sequence);
   };
-  /* Leaving the control gives up the keys pressed so far; its timer must not save them later. */
   const cancel = () => {
     window.clearTimeout(timer.current);
     setRecorded([]);
@@ -56,6 +57,8 @@ function useSequenceRecorder(onDone: (sequence: ChordSequence) => void) {
       onCancel();
       return;
     }
+    const plain = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
+    if (event.key === "Enter" && plain && recorded.length) return finish(recorded);
     const chord = chordFromEvent(event.nativeEvent);
     if (!chord) return;
     const next = [...recorded, chord];
@@ -64,8 +67,10 @@ function useSequenceRecorder(onDone: (sequence: ChordSequence) => void) {
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => finish(next), SEQUENCE_TIMEOUT_MS);
   };
-  return { recorded, onKeyDown, cancel };
+  return { recorded, onKeyDown, cancel, leave: () => finish(recorded) };
 }
+
+const NEXT_KEY = "Press a second key, or Enter to finish";
 
 function Keys({ sequence }: { sequence: ChordSequence }) {
   return (
@@ -208,8 +213,14 @@ export function KeybindingsSettings() {
               data-keymap-capture
               ref={(node) => { if (searchingKeys) node?.focus(); }}
               onClick={() => setSearchingKeys(true)}
-              onBlur={() => setSearchingKeys(false)}
-              onKeyDown={(event) => searchingKeys ? searchRecorder.onKeyDown(event, () => setSearchingKeys(false)) : undefined}
+              onBlur={() => { searchRecorder.leave(); setSearchingKeys(false); }}
+              onKeyDown={(event) => {
+                if (searchingKeys) { searchRecorder.onKeyDown(event, () => setSearchingKeys(false)); return; }
+                // Showing a result: Tab still leaves, and any other key starts the next search.
+                if (event.key === "Tab") return;
+                if (event.key !== "Escape") setSearchingKeys(true);
+                searchRecorder.onKeyDown(event, () => setKeySearch(undefined));
+              }}
             >
               {searchRecorder.recorded.length ? <Keys sequence={searchRecorder.recorded} /> : keySearch && !searchingKeys ? <Keys sequence={keySearch} /> : <span className="muted">Press the keys to find…</span>}
             </div>
@@ -254,7 +265,7 @@ export function KeybindingsSettings() {
         )}
         {!desktop && (
           <p className="muted keybindings-note">
-            Shortcuts are changed on the computer running Capsule. In a web browser, the browser may take some keys, such as ⌘T or ⌘W, before Capsule sees them.
+            Shortcuts are changed on the computer running Capsule. In a web browser, the browser may take some keys, such as {keysText("cmd+t")} or {keysText("cmd+w")}, before Capsule sees them.
           </p>
         )}
         {conflicts.length > 0 && (
@@ -368,11 +379,16 @@ function ShortcutRow({ row, desktop, mac, notes, recording, holder, name, onReco
           data-keymap-capture={recording ? "" : undefined}
           title={row.fixed ? "Set by the application menu, which receives this key first." : editable ? "Click, then press one key or two in a row. Esc cancels." : undefined}
           onClick={() => { pending.clear(); recorder.cancel(); onRecord(!recording); }}
-          onBlur={() => { if (!recording) return; recorder.cancel(); onRecord(false); }}
+          onBlur={(event) => {
+            if (!recording) return;
+            // Reset and Unbind beside it are a change of mind, not a way to finish.
+            if (event.currentTarget.parentElement?.contains(event.relatedTarget)) recorder.cancel(); else recorder.leave();
+            onRecord(false);
+          }}
           onKeyDown={(event) => { if (recording) recorder.onKeyDown(event, () => onRecord(false)); }}
         >
           {recording ? (
-            recorder.recorded.length ? <><Keys sequence={recorder.recorded} /><span className="shortcut-capturing">…</span></> : <span className="shortcut-capturing">Press keys…</span>
+            recorder.recorded.length ? <><Keys sequence={recorder.recorded} /><span className="shortcut-capturing">{NEXT_KEY}</span></> : <span className="shortcut-capturing">Press keys…</span>
           ) : row.fixed ? (
             <Keys sequence={row.fixed} />
           ) : row.bindings.length ? (
@@ -421,10 +437,14 @@ function AddBinding({ choices, value, mac, holder, name, onChange, onCancel, onD
           data-keymap-capture={recording ? "" : undefined}
           disabled={!value.action}
           onClick={() => { pending.clear(); recorder.cancel(); setRecording(!recording); }}
-          onBlur={() => { recorder.cancel(); setRecording(false); }}
+          onBlur={(event) => {
+            // Cancel, or a different action or place, gives up the keys pressed so far.
+            if (event.currentTarget.parentElement?.contains(event.relatedTarget)) recorder.cancel(); else recorder.leave();
+            setRecording(false);
+          }}
           onKeyDown={(event) => { if (recording) recorder.onKeyDown(event, () => setRecording(false)); }}
         >
-          {recorder.recorded.length ? <Keys sequence={recorder.recorded} /> : <span className="shortcut-capturing">{recording ? "Press keys…" : "Record keys"}</span>}
+          {recorder.recorded.length ? <><Keys sequence={recorder.recorded} /><span className="shortcut-capturing">{NEXT_KEY}</span></> : <span className="shortcut-capturing">{recording ? "Press keys…" : "Record keys"}</span>}
         </button>
         <button type="button" className="ghost" onClick={onCancel}>Cancel</button>
       </div>

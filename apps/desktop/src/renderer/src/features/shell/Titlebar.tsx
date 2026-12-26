@@ -41,6 +41,7 @@ export function Titlebar() {
     goForward,
     keyBindings,
     settingsTab,
+    setSettingsTab,
   } = useWorkspace();
 
   const label = gatewayConnectionLabel(connected, status?.state);
@@ -94,7 +95,7 @@ export function Titlebar() {
 
         {/* Only when something needs attention; a healthy connection says nothing. */}
         {!connected && settings?.runtimeMode !== "direct" && (
-          <button className="status-dot-btn" title={label} onClick={() => setView("settings")} aria-label={label}>
+          <button className="status-dot-btn" title={label} onClick={() => { setSettingsTab("gateway"); setView("settings"); }} aria-label={label}>
             <span className={`dot ${status?.state === "connecting" ? "warn live" : "off"}`} />
           </button>
         )}

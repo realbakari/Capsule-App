@@ -9,7 +9,7 @@ export function useHarnessDiscovery(api: CapsuleApi, projectId: string | undefin
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<{ key: string; result?: HarnessDiscovery; error?: string }>();
   useEffect(() => {
-    if (!enabled || !projectId || api.isDesktop !== true) return;
+    if (!enabled || !projectId) return;
     if (!api.discoverHarness) { setState({ key, error: "Restart Capsule to load model discovery." }); return; }
     let current = true;
     setState({ key });

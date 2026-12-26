@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { CapsuleSettings } from "@capsule/shared";
+import { formatUserError } from "../../lib/errors";
 import { SettingRow } from "./controls";
 
 export function WorktreeStorage({ settings, chooseFolder, save, editable }: {
@@ -17,7 +18,7 @@ export function WorktreeStorage({ settings, chooseFolder, save, editable }: {
       const directory = reset ? "" : await chooseFolder();
       if (directory !== undefined) await save({ worktreesDirectory: directory });
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not save the worktree location.");
+      setError(formatUserError(caught));
     } finally { setBusy(false); }
   }
   return <div className="card worktree-storage">

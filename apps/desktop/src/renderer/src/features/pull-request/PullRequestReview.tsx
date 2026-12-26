@@ -20,7 +20,7 @@ const TITLES: Record<PullRequestReviewVerdict, (number: number) => string> = {
   "request-changes": (number) => `Request changes on #${number}?`,
 };
 
-export interface ReviewConfirm { title: string; detail: string; confirmLabel: string; onConfirm: () => void }
+export interface ReviewConfirm { title: string; detail: string; confirmLabel: string; danger?: boolean; onConfirm: () => void }
 
 /** What the reader said last time, and whether it was about what they see now. */
 export function lastReviewLabel(detail: Pick<GitPullRequestDetail, "viewer" | "headCommit">): string | undefined {

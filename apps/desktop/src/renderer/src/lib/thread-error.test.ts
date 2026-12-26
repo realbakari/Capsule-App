@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { threadError, threadErrorKey, threadFeedback } from "./thread-error";
+import { stoppedEarly, threadError, threadErrorKey, threadFeedback } from "./thread-error";
 
 const run = (
   sessionId: string,
@@ -137,5 +137,23 @@ describe("threadFeedback", () => {
   it("preserves notice-only preflight failures, drafts, and non-error state", () => {
     expect(threadFeedback({ ...input, runs: [{ ...failure, status: "running" }] })).toMatchObject({ notice: input.notice, failure: undefined });
     expect(threadFeedback({ ...input, notice: "Prompt stashed." })).toMatchObject({ notice: "Prompt stashed.", failure: input.notice });
+  });
+});
+
+describe("a turn that failed after part of a reply", () => {
+  // Lists of turns leave the reply itself out and say only that there is one.
+  const summary = { ...run("s1", "failed", "2026-09-02T10:00:00Z", "ACP error (ACP_TURN_FAILED): Error: Connection lost next: Retry."), hasResult: true };
+  it("is told once, under the turn", () => {
+    expect(threadError({ sessionId: "s1", runs: [summary] })).toBeUndefined();
+    expect(stoppedEarly(summary)).toBe("The agent stopped before finishing: Connection lost");
+  });
+  it("is told by the banner alone when nothing was said", () => {
+    const silent = { ...summary, hasResult: false };
+    expect(threadError({ sessionId: "s1", runs: [silent] })).toBe("Connection lost");
+    expect(stoppedEarly(silent)).toBeUndefined();
+  });
+  it("is not said of a turn that finished and then failed a check", () => {
+    expect(stoppedEarly({ ...summary, error: "Verification failed" })).toBeUndefined();
+    expect(stoppedEarly({ ...summary, status: "completed" })).toBeUndefined();
   });
 });

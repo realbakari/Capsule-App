@@ -11,7 +11,7 @@ import type {
   LocalServer,
 } from "@capsule/shared";
 import { mergePrompt, rebasePrompt } from "../../lib/pull-request-stack";
-import { folderBasename, conversationFolderRoots } from "@capsule/shared";
+import { DEFAULT_CAPSULE_SETTINGS, folderBasename, conversationFolderRoots } from "@capsule/shared";
 import { useRememberedScroll } from "../../lib/remembered-scroll";
 import { FileSaveCoordinator, isConflictError, lineEnding, withLineEnding } from "../../lib/file-save";
 import { fileDrafts, fileOwnerKey } from "../../lib/file-drafts";
@@ -51,6 +51,7 @@ import { useScopedState } from "../../lib/scoped-state";
 import { ReviewScopeBar, useReviewTargets, useReviewTurns } from "../review/ReviewScopeBar";
 import {
   changeStatus,
+  fileIsStaged,
   chooseReview,
   ignoreWhitespaceFor,
   reviewBase,
@@ -65,6 +66,7 @@ import {
   MaximizeIcon,
   MinimizeIcon,
   MousePointerClickIcon,
+  MinusIcon,
   PlusIcon,
   UndoIcon,
   XIcon, PanelRightIcon, } from "./icons";
@@ -84,6 +86,8 @@ const EXPAND_ALL_LIMIT = 200;
 
 /** The width the panel and the conversation share. */
 /** Surfaces that put their own controls in the panel header instead of a title. */
+/** The file last open in each conversation's folder. Settings and other conversations take this panel down with them. */
+const lastFiles = new Map<string, string>();
 const HEAD_SLOT_TOOLS = new Set<InspectorTool>(["simulator", "browser"]);
 
 /** Room for the conversation and the panel together: the window less the sidebar. */
@@ -121,12 +125,15 @@ export function Inspector() {
     setInspectorTab,
     gitCommit,
     gitStage,
+    gitUnstage,
     gitDiscard,
     gitFailure,
     fileRevision,
     gitMergePullRequestStack,
+    reloadGit,
     gitRebasePullRequestStack,
     setConfirm,
+    projectSettings,
     settings,
     browserUrl,
     setBrowserUrl,
@@ -192,6 +199,10 @@ export function Inspector() {
   /* One surface at a time, chosen by the titlebar's icon bar; the workspace holds which. */
   const activeTool = toolFromTab(inspectorTab);
   const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null);
+  /* This conversation's page stays loaded behind the other panels once opened, so a half-filled form is still there on the way back. */
+  const browserKey = `${session?.id ?? projectId ?? "inbox"}:${session?.harnessId ?? ""}:${session?.openclawSessionKey ?? ""}`;
+  const [keptBrowser, setKeptBrowser] = useState<string>();
+  useEffect(() => { if (activeTool === "browser") setKeptBrowser(browserKey); else setKeptBrowser((kept) => kept === browserKey ? kept : undefined); }, [activeTool, browserKey]);
 
   const [fileRoot, setFileRoot] = useState<string>();
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -215,6 +226,8 @@ export function Inspector() {
   const revisionRef = useRef<{ value?: string }>({});
   const fileRequest = useRef(0);
   const fileScope = useRef("");
+  /** The scope a file was already asked for in, so bringing back the last one never replaces it. */
+  const fileAskedIn = useRef("");
 
   const [localServers, setLocalServers] = useState<LocalServer[]>([]);
   const [serversLoading, setServersLoading] = useState(false);
@@ -488,6 +501,7 @@ export function Inspector() {
   }
 
   useLayoutEffect(() => {
+    fileAskedIn.current = "";
     setPreviewDoc(undefined);
     setShowTree(true);
     setPreviewEditing(false);
@@ -657,8 +671,8 @@ export function Inspector() {
     for (const [folder, state] of Object.entries(directoryStates)) {
       if (folder !== "" && !expanded.has(folder)) continue;
       for (const entry of state.entries ?? []) {
-        // An ignored folder such as node_modules can hold tens of thousands; it still opens by hand.
-        if (entry.type !== "directory" || entry.ignored || next.has(entry.path) || next.size >= EXPAND_ALL_LIMIT) continue;
+        // An ignored folder such as node_modules can hold tens of thousands, and a linked one can lead back to itself; both still open by hand.
+        if (entry.type !== "directory" || entry.ignored || entry.link || next.has(entry.path) || next.size >= EXPAND_ALL_LIMIT) continue;
         next.add(entry.path);
         void directoryCache.load(entry.path);
       }
@@ -672,15 +686,17 @@ export function Inspector() {
     void directoryCache.refresh(["", ...expanded]).finally(() => setRefreshingFiles(false));
   }, [directoryCache, expanded, fileSearch, retryFileSearch]);
 
-  const previewFile = useCallback(async (relative: string) => {
+  const previewFile = useCallback(async (relative: string, again = false) => {
     if (!projectId || !activeRoot) return;
     const request = ++fileRequest.current;
     const requestedScope = fileScope.current;
+    fileAskedIn.current = requestedScope;
     const current = () => request === fileRequest.current && requestedScope === fileScope.current;
     try {
       const doc = await api.previewFile(projectId, relative, activeRoot);
       if (!current()) return;
       const recovered = fileDrafts.get({ projectId, root: activeRoot, path: relative });
+      lastFiles.set(requestedScope, relative);
       setPreviewDoc(doc);
       setPreview(recovered?.contents ?? doc.contents ?? "");
       setPreviewEditing(Boolean(recovered));
@@ -701,12 +717,14 @@ export function Inspector() {
 
     } catch (error) {
       if (!current()) return;
+      // Nobody asked for it just now, so a file that has gone is no news.
+      if (again) { lastFiles.delete(requestedScope); return; }
       setPreviewDoc({
         path: relative,
         kind: "binary",
         truncated: false,
         size: 0,
-        detail: error instanceof Error ? error.message : String(error),
+        detail: formatUserError(error),
       });
       setEditing(undefined);
       setSaveState("idle");
@@ -718,21 +736,31 @@ export function Inspector() {
     }
   }, [api, projectId, activeRoot, setInspectorOpen]);
 
-  /* The open file follows the disk when an agent or a restore changes it. A file being edited is left alone: saving it checks for itself. */
-  const shownFile = useRef({ doc: previewDoc, editing: previewEditing });
-  shownFile.current = { doc: previewDoc, editing: previewEditing };
   useEffect(() => {
-    const { doc, editing: busy } = shownFile.current;
-    if (!fileRevision || !doc?.path || busy || !projectId || !activeRoot) return;
+    if (activeTool !== "files" || inspectorOpen === false || fileAskedIn.current === scope) return;
+    const last = lastFiles.get(scope);
+    if (last) void previewFile(last, true);
+  }, [scope, activeTool, inspectorOpen, previewFile]);
+
+  /* The open file follows the disk when an agent or a restore changes it. Unsaved text is left alone: saving it checks for itself. */
+  const shownFile = useRef({ doc: previewDoc, owner: editing });
+  shownFile.current = { doc: previewDoc, owner: editing };
+  useEffect(() => {
+    const { doc, owner } = shownFile.current;
+    const unsaved = () => Boolean(owner && fileDrafts.get(owner));
+    if (!fileRevision || !doc?.path || unsaved() || !projectId || !activeRoot) return;
     const request = fileRequest.current;
     const requestedScope = fileScope.current;
     void api.previewFile(projectId, doc.path, activeRoot).then((next) => {
-      if (request !== fileRequest.current || requestedScope !== fileScope.current || shownFile.current.doc !== doc || shownFile.current.editing) return;
-      if (next.revision ? next.revision === doc.revision : next.size === doc.size && next.contents === doc.contents) return;
+      if (request !== fileRequest.current || requestedScope !== fileScope.current || shownFile.current.doc !== doc || shownFile.current.owner !== owner || unsaved()) return;
+      // A save from this editor moves the revision on without reading the file again.
+      const known = (owner && revisionRef.current.value) ?? doc.revision;
+      if (next.revision ? next.revision === known : next.size === doc.size && next.contents === doc.contents) return;
+      const editable = next.kind === "text" && !next.truncated && next.revision;
       setPreviewDoc(next);
       setPreview(next.contents ?? "");
-      setEditing(next.kind === "text" && !next.truncated && next.revision
-        ? { projectId, root: activeRoot, path: doc.path, truncated: false, revision: next.revision, ending: lineEnding(next.contents ?? "") } : undefined);
+      setEditing(editable ? { projectId, root: activeRoot, path: doc.path, truncated: false, revision: editable, ending: lineEnding(next.contents ?? "") } : undefined);
+      if (!editable) setPreviewEditing(false);
       setSaveState(next.truncated ? "truncated" : "idle");
     }, () => undefined /* Gone or unreadable: what was read stays until it is opened again. */);
   }, [api, fileRevision, projectId, activeRoot]);
@@ -742,6 +770,8 @@ export function Inspector() {
    * hand, is left alone: following must never take a draft away.
    */
   const readOnlyPeer = api.isDesktop === false && api.remoteMode !== "control";
+  // Staging and discarding stay on the computer, whatever a paired device may do.
+  const desktop = api.isDesktop !== false;
   const followAgent = useFollowAgent({
     enabled: settings?.followAgent === true,
     visible: inspectorOpen && activeTool === "files",
@@ -774,11 +804,17 @@ export function Inspector() {
   const expandAllByHand = useCallback(() => { pauseFollow(); setExpandingAll(true); }, [pauseFollow]);
   const collapseAllByHand = useCallback(() => { pauseFollow(); setExpandingAll(false); setExpanded(new Set()); }, [pauseFollow]);
 
-  /** Stage and Discard for one file, on its diff header. A file with nothing left to stage offers only Discard. */
-  function reviewFileActions(file: { path: string }) {
+  /** Stage, Unstage and Discard for one file: only what its Git state allows. The staged diff offers only Unstage. */
+  function reviewFileActions(file: { path: string }, stagedOnly = false) {
     const entry = git?.files?.find((item) => item.path === file.path);
     if (!entry) return null;
     return <>
+      {fileIsStaged(entry.code) ? (
+        <button type="button" className="icon-btn" title="Unstage file" aria-label={`Unstage ${entry.path}`} onClick={() => void gitUnstage(entry.path)}>
+          <MinusIcon size={14} />
+        </button>
+      ) : null}
+      {stagedOnly ? null : <>
       {entry.code[1] !== " " ? (
         <button type="button" className="icon-btn" title="Stage file" aria-label={`Stage ${entry.path}`} onClick={() => void gitStage(entry.path)}>
           <PlusIcon size={14} />
@@ -787,6 +823,7 @@ export function Inspector() {
       <button type="button" className="icon-btn change-row-discard" title="Discard changes" aria-label={`Discard changes to ${entry.path}`} onClick={() => gitDiscard(entry.path)}>
         <UndoIcon size={14} />
       </button>
+      </>}
     </>;
   }
 
@@ -1072,7 +1109,7 @@ export function Inspector() {
         )}
 
         {activeTool === "review" && (
-          <div className="panel-tool-pane" ref={reviewScroll} data-keymap-context="review">
+          <div className="panel-tool-pane" ref={reviewScroll} data-keymap-context="review" data-find-pane tabIndex={-1}>
             {selectedPullRequest ? (
               <PullRequestDetailView
                 key={selectedPullRequest.number}
@@ -1106,6 +1143,14 @@ export function Inspector() {
                 confirm={(request) => setConfirm({ ...request, onConfirm: () => { setConfirm(undefined); request.onConfirm(); } })}
                 onPostReview={api.isDesktop === false || !projectId ? undefined
                   : (review) => api.gitSubmitPullRequestReview(projectId, review, session?.id) as Promise<PullRequestReviewReceipt>}
+                actions={api.isDesktop === false || !projectId ? undefined : {
+                  merge: { method: (projectSettings ?? settings ?? DEFAULT_CAPSULE_SETTINGS).prMergeMethod, auto: (projectSettings ?? settings ?? DEFAULT_CAPSULE_SETTINGS).prAutoMerge },
+                  run: async (action) => {
+                    const said = await api.gitPullRequestAction(projectId, action, session?.id);
+                    void reloadGit();
+                    return said;
+                  },
+                }}
                 stackBusy={stackBusy}
                 onWork={workOnPullRequest ? () => workOnPullRequest(selectedPullRequest) : undefined}
                 onSelectLayer={(number) => {
@@ -1194,14 +1239,7 @@ export function Inspector() {
                       ) : null}
                       <span className="meta" title={changeStatus(entry.code).title}>{changeStatus(entry.code).letter}</span>
                     </button>
-                    {!readOnlyPeer && <span className="change-row-actions">
-                      <button type="button" className="icon-btn" title={`Stage ${entry.path}`} aria-label={`Stage ${entry.path}`} onClick={() => void gitStage(entry.path)}>
-                        <PlusIcon size={14} />
-                      </button>
-                      <button type="button" className="icon-btn change-row-discard" title={`Discard changes to ${entry.path}`} aria-label={`Discard changes to ${entry.path}`} onClick={() => gitDiscard(entry.path)}>
-                        <UndoIcon size={14} />
-                      </button>
-                    </span>}
+                    {desktop && <span className="change-row-actions">{reviewFileActions(entry)}</span>}
                   </div>
               ))}
             </details> : null}
@@ -1210,7 +1248,7 @@ export function Inspector() {
             {git?.isRepo && projectId ? (
               <ReviewDiff key={`${projectId}/${session?.id ?? ""}`} projectId={projectId} sessionId={session?.id} thread={reviewThread}
                 selection={diffScope} ignoreWhitespace={ignoreWhitespace} path={reviewPath} onShowAll={() => setReviewPath(undefined)} onShowFile={showFileDiff}
-                headerTools={readOnlyPeer || (diffScope.kind !== "uncommitted" && diffScope.kind !== "unstaged") ? undefined : reviewFileActions} />
+                headerTools={!desktop || !["uncommitted", "unstaged", "staged"].includes(diffScope.kind) ? undefined : (file) => reviewFileActions(file, diffScope.kind === "staged")} />
             ) : (
               <div className="panel-diff-section">
                 <h4>Diff</h4>
@@ -1244,7 +1282,7 @@ export function Inspector() {
             {/* Pinned to the pane's foot, so committing never waits for the end of a long diff. */}
             {!readOnlyPeer && git?.isRepo !== false && <div className="review-foot">
               {git?.isRepo && <ReviewCommitForm key={`${projectId}/${session?.id ?? ""}/${session?.workingDirectory ?? project?.workingDirectory ?? ""}`}
-                files={git.files ?? []} folder={session?.workingDirectory ?? project?.workingDirectory ?? ""} onCommit={gitCommit} failure={gitFailure} />}
+                files={git.files ?? []} folder={session?.workingDirectory ?? project?.workingDirectory ?? ""} onCommit={gitCommit} failure={gitFailure} operation={Boolean(git.operation)} />}
               <div className="panel-review-header">
                 <ReviewGitActions />
               </div>
@@ -1256,10 +1294,12 @@ export function Inspector() {
           </div>
         )}
 
-        {activeTool === "browser" && (
-          <InspectorHeadSlot.Provider value={headSlot}>
+        {(activeTool === "browser" || keptBrowser === browserKey) && (
+          <InspectorHeadSlot.Provider value={activeTool === "browser" ? headSlot : null}>
+          <div className="inspector-browser" data-behind={activeTool === "browser" ? undefined : ""} inert={activeTool !== "browser"}>
           <EmbeddedBrowser
-            key={`${session?.id ?? projectId ?? "inbox"}:${session?.harnessId ?? ""}:${session?.openclawSessionKey ?? ""}`}
+            key={browserKey}
+            shown={activeTool === "browser"}
             memoryKey={session?.id ?? projectId ?? "inbox"}
             address={browserUrl}
             onAddressChange={setBrowserUrl}
@@ -1269,6 +1309,7 @@ export function Inspector() {
             onRetryServers={() => setServersRefresh((value) => value + 1)}
             onOpenExternal={(url) => void openPath(url)}
           />
+          </div>
           </InspectorHeadSlot.Provider>
         )}
 

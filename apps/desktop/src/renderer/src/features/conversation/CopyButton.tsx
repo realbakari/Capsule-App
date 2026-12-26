@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { CopyIcon } from "../shell/icons";
 
 /** A clipboard write is acknowledged only after the system accepts it. */
-export function CopyButton({ text, label = "Copy message", className = "icon-btn" }: { text: string; label?: string; className?: string }) {
+export function CopyButton({ text, load, label = "Copy message", className = "icon-btn" }: { text: string; /** Reads the text when it is wanted, where `text` is only the start of it. */ load?: () => Promise<string>; label?: string; className?: string }) {
   const [state, setState] = useState<"idle" | "copying" | "copied" | "failed">("idle");
   const generation = useRef(0);
   const busy = useRef(false);
@@ -21,7 +21,7 @@ export function CopyButton({ text, label = "Copy message", className = "icon-btn
     clearTimeout(timer.current);
     setState("copying");
     try {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(load ? await load() : text);
       if (current !== generation.current) return;
       setState("copied");
       timer.current = setTimeout(() => setState("idle"), 1800);

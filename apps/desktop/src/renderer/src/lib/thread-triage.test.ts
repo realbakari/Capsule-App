@@ -5,7 +5,7 @@ import { formatWakeTime, nextTriageThread } from "./thread-triage";
 const thread = (id: string, extra: Partial<Session> = {}): Session => ({
   id, title: id, projectId: "p", state: "active", updatedAt: "2026-11-14T10:00:00.000Z", lastViewedAt: "2026-11-14T09:00:00.000Z", ...extra,
 } as Session);
-const done = (status: Run["status"], at = "2026-11-14T10:00:00.000Z") => ({ status, completedAt: at, updatedAt: at });
+const done = (status: Run["status"], at = "2026-11-14T10:00:00.000Z") => ({ status, completedAt: at, updatedAt: at, createdAt: at });
 
 describe("settle and next", () => {
   it("goes to a decision first, then unread news, never a shelf or the current thread", () => {
@@ -17,6 +17,16 @@ describe("settle and next", () => {
     expect(nextTriageThread(sessions, latest, "current")?.id).toBe("asks");
     latest.set("asks", done("completed", "2026-11-14T08:00:00.000Z"));
     expect(nextTriageThread(sessions, latest, "current")?.id).toBe("news");
+  });
+
+  it("takes the newest result, not the thread whose record changed last", () => {
+    // Renamed after its turn, which moves updatedAt and nothing the person is waiting for.
+    const sessions = [thread("renamed", { updatedAt: "2026-11-14T12:00:00.000Z" }), thread("newest")];
+    const latest = new Map([
+      ["renamed", { ...done("completed", "2026-11-14T10:00:00.000Z"), createdAt: "2026-11-14T09:58:00.000Z" }],
+      ["newest", { ...done("completed", "2026-11-14T11:00:00.000Z"), createdAt: "2026-11-14T10:58:00.000Z" }],
+    ]);
+    expect(nextTriageThread(sessions, latest, "current")?.id).toBe("newest");
   });
 
   it("stays put when nothing is waiting", () => {

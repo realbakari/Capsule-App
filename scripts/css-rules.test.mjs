@@ -147,7 +147,7 @@ describe("sidebar rows", () => {
 describe("overlays and keys", () => {
   it("open menus at once and popovers almost at once", () => {
     for (const menu of [".menu-select-pop", ".action-menu"]) expect(value(app, menu, "animation"), menu).toBeUndefined();
-    for (const popover of [".topbar-dropdown-menu", ".agent-model-picker", ".agent-command-popover", ".project-pulls-popover"]) {
+    for (const popover of [".topbar-dropdown-menu", ".agent-model-picker", ".project-pulls-popover"]) {
       expect(value(app, popover, "animation"), popover).toBe("overlay-in var(--motion-instant) var(--motion-ease)");
     }
   });

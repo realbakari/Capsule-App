@@ -276,6 +276,26 @@ export async function runComposerKeyboardRegressions(host: HTMLElement, base: Re
     key("Enter");
     await until(() => answers.length === 1 && field().value === "", "typed text answered the question");
     assert(JSON.stringify(answers[0]) === JSON.stringify(["ask-1", { q1: ["Celsius, one decimal"] }]) && sent.length === sentBefore, `The answer went elsewhere: ${JSON.stringify(answers)}`);
+    /* A file goes with the answer too, instead of waiting in the queue behind it. */
+    const shot = { name: "shot.png", path: "/tmp/shot.png", size: 9, thumbnail: "data:," };
+    const removed: string[] = [];
+    root.render(<Fixture key="with-file" base={{ ...asking([question]), attachments: [shot], removeAttachment: (path: string) => removed.push(path) }} />);
+    await until(() => document.querySelector(".composer-attachments") && field()?.placeholder.startsWith("Answer the question"), "a file leaves the field answering");
+    typeKeys("Like this"); await pause();
+    key("Enter");
+    await until(() => answers.length === 2, "the file and text answered the question");
+    const withFile = JSON.stringify(answers.pop());
+    assert(withFile === JSON.stringify(["ask-1", { q1: ["Like this"] }, { sessionId: "context-thread", files: { q1: [{ name: "shot.png", path: "/tmp/shot.png", size: 9 }] } }]) && removed.join() === "/tmp/shot.png" && sent.length === sentBefore, `The file did not go with the answer: ${withFile}, removed ${removed.join()}, sent ${sent.length - sentBefore}`);
+    /* Removing an attachment with the keyboard goes on to the next one, then to the message box. */
+    let kept = [shot, { ...shot, name: "two.png", path: "/tmp/two.png" }];
+    const chips = () => root.render(<Fixture key="chips" base={{ ...fixture, attachments: kept, removeAttachment: (path: string) => { kept = kept.filter((item) => item.path !== path); chips(); } }} />);
+    chips();
+    const remove = (name: string) => document.querySelector<HTMLButtonElement>(`.composer-attachments button[aria-label="Remove ${name}"]`);
+    await until(() => remove("two.png"), "two attachments");
+    remove("shot.png")!.focus(); remove("shot.png")!.click();
+    await until(() => !remove("shot.png") && document.activeElement === remove("two.png"), "the next attachment takes the keyboard");
+    remove("two.png")!.click();
+    await until(() => !remove("two.png") && document.activeElement === field(), "the message box takes the keyboard");
     root.render(<Fixture key="fixed" base={asking([{ ...question, allowOther: false }])} />);
     await until(() => field() && !field().placeholder.startsWith("Answer"), "a question with fixed choices keeps its own card");
     typeKeys("Something else"); await pause();

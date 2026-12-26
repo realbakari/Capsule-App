@@ -1,3 +1,4 @@
+import { keysText } from "../../lib/keybindings";
 import type { PlanModeSupport } from "@capsule/shared";
 import { ListTodoIcon, XIcon } from "../shell/icons";
 
@@ -11,7 +12,7 @@ export function TurnModeChip({ support, onTurnOff, disabledReason }: {
   onTurnOff: () => void;
   disabledReason?: string;
 }) {
-  const title = disabledReason ?? `Plan: ${support.label}. ${support.detail} Press to go back to Act (⇧Tab).`;
+  const title = disabledReason ?? `Plan: ${support.label}. ${support.detail} Press to go back to Act (${keysText("shift+tab")}).`;
   return (
     <button type="button" className={`turn-mode-chip is-plan${support.enforced ? "" : " is-asked"}`}
       aria-label="Turn off plan mode" aria-description={support.label}

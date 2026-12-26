@@ -5,25 +5,34 @@ import type { BoardCard, WorkspaceMode } from "@capsule/shared";
 import { useWorkspace } from "../../lib/workspace";
 import { useModalFocus } from "../../lib/modal-focus";
 import { formatUserError } from "../../lib/errors";
+import { moveRadioFocus } from "../../lib/radio-focus";
 import { AgentGlyph } from "../shell/AgentGlyph";
 import { MenuSelect } from "../shell/MenuSelect";
 import { CheckIcon, XIcon } from "../shell/icons";
 
 const DEFAULT_AGENT = "";
 
+/** What was written in a card nobody added, for the next time the form opens. Cancel is the way to throw it away. */
+let unfinished: { title: string; prompt: string } | undefined;
+
 /** Write a card: its prompt, who runs it, where, and what it waits for. */
-export function NewCardDialog({ projectId: initialProject, cards, onClose }: {
+export function NewCardDialog({ projectId: initialProject, cards, onClose: closeDialog }: {
   projectId: string;
   cards: BoardCard[];
   onClose: () => void;
 }) {
   const { api, projects, harnesses } = useWorkspace();
   const ref = useRef<HTMLFormElement>(null);
-  useModalFocus(ref, true, onClose, "textarea");
+  const [title, setTitle] = useState(unfinished?.title ?? "");
+  const [prompt, setPrompt] = useState(unfinished?.prompt ?? "");
+  const written = Boolean(title.trim() || prompt.trim());
+  /** Escape and × put the form away with its text. */
+  const putAway = () => { unfinished = written ? { title, prompt } : undefined; closeDialog(); };
+  /** Added, or cancelled: nothing is left to keep. */
+  const finish = () => { unfinished = undefined; closeDialog(); };
+  useModalFocus(ref, true, putAway, "textarea");
   const [projectId, setProjectId] = useState(initialProject);
   const project = projects.find((item) => item.id === projectId);
-  const [title, setTitle] = useState("");
-  const [prompt, setPrompt] = useState("");
   const [agentId, setAgentId] = useState(DEFAULT_AGENT);
   // Parallel cards need their own checkouts; a project that chose otherwise keeps its choice.
   const [mode, setMode] = useState<WorkspaceMode>(project?.defaultWorkspaceMode ?? "worktree");
@@ -57,7 +66,7 @@ export function NewCardDialog({ projectId: initialProject, cards, onClose }: {
         ...(agentId ? { agentId } : {}),
         ...(start ? { start: true } : {}),
       });
-      onClose();
+      finish();
     } catch (caught) {
       setError(formatUserError(caught));
     } finally {
@@ -66,7 +75,7 @@ export function NewCardDialog({ projectId: initialProject, cards, onClose }: {
   }
 
   return createPortal(
-    <div className="palette-backdrop center" onClick={onClose} role="dialog" aria-modal="true" aria-labelledby="new-card-title">
+    <div className="palette-backdrop center" onClick={() => { if (!written) putAway(); }} role="dialog" aria-modal="true" aria-labelledby="new-card-title">
       <form
         ref={ref}
         className="dialog board-card-dialog"
@@ -78,7 +87,7 @@ export function NewCardDialog({ projectId: initialProject, cards, onClose }: {
             <h3 id="new-card-title">New card</h3>
             <p>A card is a conversation that starts with this prompt.</p>
           </div>
-          <button type="button" className="dialog-close" onClick={onClose} aria-label="Close dialog"><XIcon size={14} /></button>
+          <button type="button" className="dialog-close" onClick={putAway} aria-label="Close dialog"><XIcon size={14} /></button>
         </div>
         <label>
           <span>Title <small>optional</small></span>
@@ -103,9 +112,9 @@ export function NewCardDialog({ projectId: initialProject, cards, onClose }: {
           </div>
           <div className="board-dialog-field">
             <span>Workspace</span>
-            <div className="board-segmented" role="radiogroup" aria-label="Workspace">
-              <button type="button" role="radio" aria-checked={mode === "worktree"} className={mode === "worktree" ? "active" : ""} onClick={() => setMode("worktree")}>Own worktree</button>
-              <button type="button" role="radio" aria-checked={mode === "local"} className={mode === "local" ? "active" : ""} onClick={() => setMode("local")}>Project folder</button>
+            <div className="board-segmented" role="radiogroup" aria-label="Workspace" onKeyDown={moveRadioFocus}>
+              <button type="button" role="radio" aria-checked={mode === "worktree"} tabIndex={mode === "worktree" ? 0 : -1} className={mode === "worktree" ? "active" : ""} onClick={() => setMode("worktree")}>Own worktree</button>
+              <button type="button" role="radio" aria-checked={mode === "local"} tabIndex={mode === "local" ? 0 : -1} className={mode === "local" ? "active" : ""} onClick={() => setMode("local")}>Project folder</button>
             </div>
           </div>
         </div>
@@ -134,7 +143,7 @@ export function NewCardDialog({ projectId: initialProject, cards, onClose }: {
         </fieldset>
         {error ? <p className="notice" role="alert">{error}</p> : null}
         <div className="actions">
-          <button className="ghost" type="button" onClick={onClose} disabled={busy}>Cancel</button>
+          <button className="ghost" type="button" onClick={finish} disabled={busy}>Cancel</button>
           {dependsOn.length === 0 ? (
             <>
               <button className="ghost" type="submit" disabled={!prompt.trim() || busy}>Save as draft</button>

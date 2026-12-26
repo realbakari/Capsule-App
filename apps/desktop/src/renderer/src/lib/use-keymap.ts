@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createChordMatcher, SEQUENCE_TIMEOUT_MS, type ChordMatcher, type EffectiveBinding, type KeyChord, type KeymapContext } from "@capsule/shared";
-import { contextStack, isMac } from "./keybindings";
+import { contextStack, inShell, isMac, reachesShell } from "./keybindings";
 import { modalOpen } from "./modal-focus";
 
 /*
- * Two matchers: one for every binding, and one without the global context
+ * Three matchers: one for every binding, one without what belongs to a shell
+ * while typing in a terminal, and one without the global context
  * for a key pressed in a text field with neither ⌘ nor Control. Typing a
  * letter must stay typing, even when the same letter is a global shortcut,
  * while a binding someone put in the composer context is meant for typing.
  */
 interface Matchers {
   all: ChordMatcher;
+  shell: ChordMatcher;
   field: ChordMatcher;
   contexts: Map<ChordMatcher, string>;
 }
@@ -27,6 +29,7 @@ export function useKeymap(bindings: readonly EffectiveBinding[], run: (action: s
     const mac = isMac();
     return {
       all: createChordMatcher(bindings, { mac }),
+      shell: createChordMatcher(bindings.filter((binding) => reachesShell(binding, mac)), { mac }),
       field: createChordMatcher(bindings.filter((binding) => binding.context !== "global"), { mac }),
       contexts: new Map(),
     };
@@ -43,7 +46,7 @@ export function useKeymap(bindings: readonly EffectiveBinding[], run: (action: s
       if (event.isComposing || (event.target instanceof Element && event.target.closest("[data-keymap-capture]"))) return;
       const typing = event.target instanceof HTMLElement && Boolean(event.target.closest("input, textarea, select, [contenteditable]"));
       // A dialog covers the workspace: only keys bound to something narrower than the whole app still work.
-      const matcher = (typing && !event.metaKey && !event.ctrlKey) || modalOpen() ? matchers.field : matchers.all;
+      const matcher = (typing && !event.metaKey && !event.ctrlKey) || modalOpen() ? matchers.field : inShell(event.target) ? matchers.shell : matchers.all;
       const stack: KeymapContext[] = contextStack(event.target);
       const key = stack.join(" ");
       if (matchers.contexts.get(matcher) !== key) {

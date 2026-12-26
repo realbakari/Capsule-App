@@ -14,6 +14,8 @@ query a provider. Changing an agent's reasoning default remains host-only.
 
 If the connection drops while a request is waiting, Capsule reports the lost
 connection and discards that request. It does not repeat it on reconnect.
+A page that was asleep checks its connection as soon as you return to it and
+reconnects at once if it has gone.
 After reconnecting, the viewer refreshes saved workspace and conversation data
 and reconciles it with live updates. If a device falls behind, its stream is
 closed and reconnected rather than building an unlimited queue on the desktop.
@@ -224,6 +226,13 @@ listener is off. Change the setting again to retry.
 
 **The address does not load on my phone.** The reach is probably **This Mac**.
 Phones cannot reach `127.0.0.1` on your laptop — switch to **This network**.
+
+**The address opens a page saying to use another one.** Capsule answers to this
+computer's address and to its own name on the network, such as `my-mac.local`,
+and to no other name. Use the address shown in **Settings → Remote access**.
+
+**It says it could not reach the computer.** The link has not been used up. Wake
+the computer, join the same network, and choose **Try again**.
 
 **The link says it is invalid.** It has already been used or it is older than
 five minutes. Create another.

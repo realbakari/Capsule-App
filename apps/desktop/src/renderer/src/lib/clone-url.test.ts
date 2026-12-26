@@ -4,7 +4,7 @@ import { cloneFolderName, cloneTargetName, normalizeCloneUrl } from "./clone-url
 
 describe("normalizeCloneUrl", () => {
   it("expands the way people name a GitHub repository", () => {
-    expect(normalizeCloneUrl("pingdotgg/t3code")).toBe("https://github.com/pingdotgg/t3code.git");
+    expect(normalizeCloneUrl("example/weather-app")).toBe("https://github.com/example/weather-app.git");
     expect(normalizeCloneUrl("github.com/owner/repo")).toBe("https://github.com/owner/repo.git");
     expect(normalizeCloneUrl("owner/repo.git")).toBe("https://github.com/owner/repo.git");
   });

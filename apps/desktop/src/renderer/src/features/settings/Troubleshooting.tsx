@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { localTimings, type DiagnosticsSnapshot } from "@capsule/shared";
+import { localTimings, type DiagnosticsSnapshot, type StorageUse } from "@capsule/shared";
 import { formatUserError } from "../../lib/errors";
+import { formatBytes } from "../../lib/process-metrics";
 import { useWorkspace } from "../../lib/workspace";
 import { SettingRow } from "./controls";
 
@@ -64,6 +65,7 @@ export function Troubleshooting() {
             {copied && <span role="status" className="faint">Copied</span>}
           </div>
         </SettingRow>
+        <StorageRow />
         <details className="troubleshooting-log">
           <summary>Recent log{log.length ? ` · ${log.length} ${log.length === 1 ? "line" : "lines"}` : ""}</summary>
           {log.length
@@ -72,5 +74,32 @@ export function Troubleshooting() {
         </details>
       </>}
     </div>
+  );
+}
+
+/** Below this, rewriting the file would not be worth the pause. */
+const WORTH_FREEING = 10 * 1024 * 1024;
+
+function StorageRow() {
+  const { api } = useWorkspace();
+  const [use, setUse] = useState<StorageUse>();
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState<string>();
+  const read = useCallback(() => api.storageUse().then(setUse, () => setUse(undefined)), [api]);
+  useEffect(() => { if (api.isDesktop) void read(); }, [api, read]);
+  if (!use) return null;
+  async function free() {
+    setWorking(true); setError(undefined);
+    try { await api.compactStorage(); await read(); }
+    catch (caught) { setError(formatUserError(caught)); }
+    finally { setWorking(false); }
+  }
+  return (
+    <SettingRow label="Storage" hint={`Conversations take ${formatBytes(use.database)} and attached files ${formatBytes(use.attachments)} on this computer.${use.reclaimable >= WORTH_FREEING ? " Deleted conversations left space that can be given back." : ""}`}>
+      <div className="setting-inline settings-inline-tight">
+        {error && <span role="alert" className="faint">{error}</span>}
+        {use.reclaimable >= WORTH_FREEING && <button className="chip" type="button" disabled={working} onClick={() => void free()}>{working ? "Freeing up…" : `Free up ${formatBytes(use.reclaimable)}`}</button>}
+      </div>
+    </SettingRow>
   );
 }

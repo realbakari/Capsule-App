@@ -1,5 +1,5 @@
 import { isInternalVerdict } from "./thread-error.js";
-import { threadShelf, type ApprovalRequest, type Run, type Session } from "@capsule/shared";
+import { hasTags, matchesTerms, searchTerms, threadShelf, type ApprovalRequest, type Run, type Session } from "@capsule/shared";
 
 export type SidebarGrouping = "project" | "status" | "recent" | "tag";
 export const SIDEBAR_GROUPING_KEY = "capsule.sidebarGrouping";
@@ -23,6 +23,9 @@ export function readFoldedProjects(read: () => string | null): Set<string> {
   }
   catch { return new Set(); }
 }
+
+/** The projects the list is narrowed to, kept across launches; empty shows every project. */
+export const SIDEBAR_PROJECT_FILTER_KEY = "capsule.sidebarProjects";
 
 export function readShowMore(read: () => string | null): Record<string, number> {
   try {
@@ -54,6 +57,25 @@ export function latestSidebarRuns(runs: readonly Run[]): Map<string, Run> {
   return latest;
 }
 
+/**
+ * Whether a thread answers the words typed in search: every one, in any
+ * order, somewhere in its title, project, branch or pull request number.
+ */
+export function threadMatcher(query: string): (session: Pick<Session, "title" | "worktreeBranch" | "pullRequest">, projectName?: string) => boolean {
+  const terms = searchTerms(query);
+  return (session, projectName) => matchesTerms(threadSearchText(session, projectName).join("\n"), terms);
+}
+
+/** What a search reads of a thread besides its messages. */
+export function threadSearchText(session: Pick<Session, "title" | "worktreeBranch" | "pullRequest">, projectName?: string): string[] {
+  return [session.title, projectName, session.worktreeBranch, session.pullRequest && `#${session.pullRequest.number}`].filter((text): text is string => Boolean(text));
+}
+
+/** `#name` in a search is a tag; `#42` is also the pull request with that number. */
+export function matchesThreadTags(session: Pick<Session, "tags" | "pullRequest">, tags: readonly string[]): boolean {
+  return tags.every((tag) => hasTags(session, [tag]) || (session.pullRequest !== undefined && tag === String(session.pullRequest.number)));
+}
+
 export type SidebarStatusGroupId = "attention" | "working" | "review" | "other" | "snoozed" | "settled";
 export interface SidebarStatusGroup {
   id: SidebarStatusGroupId;
@@ -79,17 +101,17 @@ export function groupSidebarThreads(
   const now = Date.now();
   const projectNames = new Map(projects.map((project) => [project.id, project.name]));
   const seen = new Set<string>();
-  const needle = query.trim().toLowerCase();
+  const matches = threadMatcher(query);
   for (const session of sessions) {
     const projectName = projectNames.get(session.projectId);
     if (session.state !== "active" || projectName === undefined || seen.has(session.id)) continue;
     seen.add(session.id);
-    if (needle && !session.title.toLowerCase().includes(needle) && !projectName.toLowerCase().includes(needle)) continue;
+    if (!matches(session, projectName)) continue;
     const run = latestRuns.get(session.id);
     const answered = run?.hasResult ?? Boolean(run?.result?.trim());
     const kind = resolveSidebarThreadKind({
       liveHarness: isWorkingHarnessState(session.harnessState),
-      runStatus: run?.status, runAnswered: answered, runError: run?.error,
+      runStatus: run?.status, runError: run?.error,
     });
     // Work in flight or waiting on a decision is never hidden by a shelf.
     const shelf = kind === "approval" || kind === "working" ? "active" : threadShelf(session, now);
@@ -127,12 +149,12 @@ export function visibleStatusThreads(group: SidebarStatusGroup, expanded: boolea
 
 export type SidebarThreadKind = "working" | "approval" | "failed" | "ready";
 
-/** A collapsed project must not hide a waiting decision behind another turn. */
-export function resolveProjectThreadKind(kinds: readonly SidebarThreadKind[]): SidebarThreadKind | undefined {
+/** A collapsed project must not hide a waiting decision behind another turn, nor a finished one nobody has read. */
+export function resolveProjectThreadKind(kinds: readonly SidebarThreadKind[], unread = false): Exclude<SidebarThreadKind, "ready"> | "unread" | undefined {
   for (const kind of ["approval", "working", "failed"] as const) {
     if (kinds.includes(kind)) return kind;
   }
-  return undefined;
+  return unread ? "unread" : undefined;
 }
 
 /** In-flight ACP only. `waiting` is an idle persistent session, not work. */
@@ -143,8 +165,6 @@ export function isWorkingHarnessState(state: string | undefined): boolean {
 export function resolveSidebarThreadKind(input: {
   liveHarness: boolean;
   runStatus?: string;
-  /** Whether that run left an answer behind. */
-  runAnswered?: boolean;
   /** The error that run stored, if it stored one. */
   runError?: string;
 }): SidebarThreadKind {
@@ -157,16 +177,9 @@ export function resolveSidebarThreadKind(input: {
   ) {
     return "working";
   }
-  // A turn that answered is not a failed thread, whatever a later check
-  // decided about it — nor is one whose only complaint is Capsule's own
-  // contract verdict. The thread reads the same way: see `threadError`.
-  if (
-    input.runStatus === "failed" &&
-    !input.runAnswered &&
-    !isInternalVerdict(input.runError)
-  ) {
-    return "failed";
-  }
+  // Text written before a crash does not make a turn a success. Only Capsule's
+  // own verdict on a turn that did finish is not a failure.
+  if (input.runStatus === "failed" && !isInternalVerdict(input.runError)) return "failed";
   return "ready";
 }
 
@@ -211,6 +224,8 @@ export function splitProjectThreads<T extends { pinned?: boolean; settledAt?: st
   live: T[];
   rest: T[];
   hidden: number;
+  /** Those hidden threads, newest first. */
+  folded: T[];
   /** How many of those the next "Show more" reveals. */
   nextReveal: number;
   /** Threads the person called done, newest first; a shelf, folded by default. */
@@ -243,6 +258,7 @@ export function splitProjectThreads<T extends { pinned?: boolean; settledAt?: st
     live,
     rest,
     hidden: settled.length - rest.length,
+    folded: settled.filter((thread) => !rest.includes(thread)),
     nextReveal: settled.slice(preview, preview + SETTLED_THREAD_PREVIEW).filter((thread) => !rest.includes(thread)).length,
     shelvedSettled,
     shelvedSnoozed,
@@ -293,6 +309,26 @@ export function movePinned(
   order.splice(from, 1);
   order.splice(to, 0, sourceId);
   return order;
+}
+
+/** Pinned threads first, in the order the person gave them within a project; everything else keeps its order. */
+export function pinnedFirst<T extends Pick<Session, "pinned" | "pinOrder">>(threads: readonly T[]): T[] {
+  const place = (thread: T) => thread.pinned ? thread.pinOrder ?? Number.MAX_SAFE_INTEGER : Infinity;
+  return [...threads].sort((left, right) => place(left) === place(right) ? 0 : place(left) - place(right));
+}
+
+/** What sits just above and below an id in a list. */
+export function orderNeighbour(order: readonly string[], id: string): { up?: string; down?: string } {
+  const at = order.indexOf(id);
+  return { up: at > 0 ? order[at - 1] : undefined, down: at < 0 ? undefined : order[at + 1] };
+}
+
+/** The pins of its project a pinned thread can swap places with: those the list shows, not one asleep or put away between them. */
+export function pinnedPlace(sessions: readonly Session[], session: Session, now = Date.now()): { up?: string; down?: string } | undefined {
+  if (!session.pinned) return undefined;
+  const shown = sessions.filter((item) => item.pinned && item.projectId === session.projectId && item.state === "active"
+    && (item.id === session.id || threadShelf(item, now) === "active"));
+  return orderNeighbour(pinnedFirst(shown).map((item) => item.id), session.id);
 }
 
 /** The conversation whose unanswered request has waited longest, among those still listed. */

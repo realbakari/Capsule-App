@@ -1,9 +1,10 @@
+import { keysText } from "../../lib/keybindings";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { ChatMessage } from "@capsule/shared";
 import type { Turn } from "../../lib/turns";
 import { useWorkspace } from "../../lib/workspace";
 import { SearchIcon, XIcon } from "../shell/icons";
-import { alignSegments, collectTextSegments, findInTurns, matchBounds, messageSegments, type FindMatch, targetIndex, type FindTarget } from "./thread-find";
+import { alignSegments, collectTextSegments, findInTurns, lastBefore, matchBounds, messageSegments, type FindMatch, targetIndex, type FindTarget } from "./thread-find";
 
 const ALL = "capsule-find";
 const CURRENT = "capsule-find-current";
@@ -114,7 +115,8 @@ function useFindHighlights(scroller: RefObject<HTMLDivElement | null>, matches: 
  * Markdown), counts every occurrence, highlights each one with the current
  * one apart, and brings the current one into view, opening a folded turn,
  * a turn's folded work or a long prompt to do it. It searches the messages
- * loaded so far, and says so while older pages are not loaded.
+ * loaded so far, says so while older pages are not loaded, and reads back
+ * through them on request until one holds a match.
  */
 export function ThreadFind({ initialQuery = "", initialMessage, turns, scroller, onReveal, onClose }: {
   /** The words a search hit matched, so the thread opens on them. */
@@ -152,6 +154,21 @@ export function ThreadFind({ initialQuery = "", initialMessage, turns, scroller,
   const move = (delta: number) => {
     if (matches.length) select((position + delta + matches.length) % matches.length);
   };
+  /* Reading back page by page. Holds what was oldest when it began, and the page it last asked for. */
+  const [seeking, setSeeking] = useState<{ from: string }>();
+  const asked = useRef<string>(undefined);
+  const oldest = turns.flatMap((turn) => turn.messages).find((message) => !message.id.startsWith("local-"))?.id;
+  const seek = () => { if (!oldest) return; asked.current = undefined; setSeeking({ from: oldest }); };
+  useEffect(() => {
+    if (!seeking || loadingOlder) return;
+    const found = lastBefore(matches, turns, seeking.from);
+    if (found >= 0) { setSeeking(undefined); select(found); return; }
+    // The same page again means it could not be read; the notice says why.
+    if (!hasOlderMessages || !oldest || asked.current === oldest) { setSeeking(undefined); return; }
+    asked.current = oldest;
+    void loadOlderMessages();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `select` only sets state.
+  }, [seeking, loadingOlder, hasOlderMessages, oldest, matches, turns, loadOlderMessages]);
   return (
     <div className="thread-find" role="search" aria-label="Find in conversation">
       <SearchIcon size={13} />
@@ -164,23 +181,26 @@ export function ThreadFind({ initialQuery = "", initialMessage, turns, scroller,
         onChange={(event) => {
           const next = event.target.value;
           setQuery(next);
+          setSeeking(undefined);
           const found = findInTurns(turns, next);
           select(nearestMatch(found, turns, scroller.current), found);
         }}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-          if (event.key === "Enter") { event.preventDefault(); move(event.shiftKey ? -1 : 1); }
+          if (event.key === "Enter") { event.preventDefault(); if (!matches.length && query.trim() && hasOlderMessages) { if (!seeking) seek(); } else move(event.shiftKey ? -1 : 1); }
           if (event.key === "Escape") { event.preventDefault(); onClose(); }
           if (event.key.toLowerCase() === "g" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); event.stopPropagation(); move(event.shiftKey ? -1 : 1); }
         }}
       />
       <span className="thread-find-count" aria-live="polite">{query.trim() ? (matches.length ? `${position + 1} of ${matches.length}` : "No matches") : ""}</span>
       {hasOlderMessages && <>
-        <span className="thread-find-count">Searching loaded messages</span>
-        <button type="button" className="chip" disabled={loadingOlder} onClick={() => void loadOlderMessages()}>{loadingOlder ? "Loading…" : "Load older"}</button>
+        <span className="thread-find-count" role="status">{seeking ? "Searching older messages…" : "Searching loaded messages"}</span>
+        {seeking ? <button type="button" className="chip" onClick={() => setSeeking(undefined)}>Stop</button>
+          : query.trim() ? <button type="button" className="chip" disabled={loadingOlder} title="Load older messages until one matches" onClick={seek}>Search older</button>
+          : <button type="button" className="chip" disabled={loadingOlder} onClick={() => void loadOlderMessages()}>{loadingOlder ? "Loading…" : "Load older"}</button>}
       </>}
-      <button type="button" className="chip" disabled={matches.length === 0} onClick={() => move(-1)} aria-label="Previous match" title="Previous match (⇧Enter or ⇧⌘G)">Previous</button>
-      <button type="button" className="chip" disabled={matches.length === 0} onClick={() => move(1)} aria-label="Next match" title="Next match (Enter or ⌘G)">Next</button>
+      <button type="button" className="chip" disabled={matches.length === 0} onClick={() => move(-1)} aria-label="Previous match" title={`Previous match (${keysText("shift+enter")} or ${keysText("cmd+shift+g")})`}>Previous</button>
+      <button type="button" className="chip" disabled={matches.length === 0} onClick={() => move(1)} aria-label="Next match" title={`Next match (Enter or ${keysText("cmd+g")})`}>Next</button>
       <button type="button" className="icon-btn" aria-label="Close find" onClick={onClose}><XIcon size={12} /></button>
     </div>
   );

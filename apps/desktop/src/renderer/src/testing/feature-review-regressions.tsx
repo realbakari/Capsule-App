@@ -1,6 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { useEffect } from "react";
-import { DEFAULT_CAPSULE_SETTINGS, type ApprovalRequest, type AutomationCreateInput, type Project, type Session } from "@capsule/shared";
+import { DEFAULT_CAPSULE_SETTINGS, type ApprovalRequest, type AutomationCreateInput, type AutomationUpdateInput, type AutomationView, type Project, type Session } from "@capsule/shared";
 import { ApprovalCards } from "../features/conversation/ApprovalCards";
 import { AutomationsSettings } from "../features/automations/AutomationsSettings";
 import { ImportSessionsProvider, useImportSessions } from "../features/import/ImportSessions";
@@ -43,6 +43,7 @@ export async function runFeatureReviewRegressions(host: HTMLElement) {
   const container = host.appendChild(document.createElement("div"));
   const root = createRoot(container);
   const calls: string[] = [];
+  let confirming: { onConfirm: () => void } | undefined;
   const base = {
     api: {
       isDesktop: true,
@@ -50,6 +51,8 @@ export async function runFeatureReviewRegressions(host: HTMLElement) {
       resolveApproval: async (id: string, decision: string) => { calls.push(`${decision}:${id}`); },
       triageSession: async (id: string, action: { kind: string }) => { calls.push(`${action.kind}:${id}`); return sessions[0]; },
       automationsCreate: async (input: AutomationCreateInput) => { calls.push(`create:${JSON.stringify(input)}`); return "/settings.json"; },
+      automationsUpdate: async (input: AutomationUpdateInput) => { calls.push(`update:${JSON.stringify(input)}`); },
+      automationsRemove: async (input: { key: string }) => { calls.push(`remove:${input.key}`); },
       configOpenFile: async () => undefined,
       listImportableSessions: async () => { calls.push("list"); if (calls.filter((call) => call === "list").length === 1) throw new Error("Permission denied reading ~/.codex"); return { sessions: [], sources: [] }; },
     },
@@ -60,6 +63,7 @@ export async function runFeatureReviewRegressions(host: HTMLElement) {
     config: { automations: [], safeMode: false }, configDiagnostics: undefined,
     setProjectId: (project: string, session?: string) => { calls.push(`open:${project}:${session}`); },
     setView: (view: string) => { calls.push(`view:${view}`); },
+    setConfirm: (ask?: { title: string; onConfirm: () => void }) => { confirming = ask; if (ask) calls.push(`ask:${ask.title}`); },
     setNotice: (text?: string) => { if (text) calls.push(`notice:${text}`); },
     refresh: async () => undefined,
   };
@@ -168,6 +172,53 @@ export async function runFeatureReviewRegressions(host: HTMLElement) {
     const created = JSON.parse(calls.find((call) => call.startsWith("create:"))!.slice(7)) as AutomationCreateInput;
     assert(created.scope === "local" && created.projectId === "p" && created.draft.schedule === "RRULE:FREQ=WEEKLY;BYDAY=FR;BYHOUR=17;BYMINUTE=30" && created.draft.workspace === "worktree" && created.draft.prompt === "/flaky-tests",
       `New automation wrote ${JSON.stringify(created)}`);
+
+    calls.length = 0;
+    const saved = (over: Partial<AutomationView>): AutomationView => ({ key: "user:triage", id: "triage", name: "Triage", schedule: "RRULE:FREQ=DAILY;BYHOUR=9;BYMINUTE=0", scheduleText: "Every day at 9:00",
+      command: "triage", enabled: true, running: false, source: { scope: "user", path: "/settings.json" } as AutomationView["source"], ...over });
+    window.testWorkspace = { ...base, config: { safeMode: false, automations: [saved({}), saved({ key: "p:monthly", id: "monthly", name: "Monthly", projectId: "p", schedule: "RRULE:FREQ=MONTHLY;BYMONTHDAY=1", scheduleText: "On the 1st", source: { scope: "project", path: "/p/settings.json" } as AutomationView["source"] })] } } as never;
+    root.render(<AutomationsSettings key="saved" />);
+    await frame();
+    container.querySelector<HTMLButtonElement>("[aria-label='Edit Triage']")!.click();
+    await frame();
+    let edited = container.querySelector<HTMLFormElement>(".automation-form")!;
+    assert(edited.querySelector("textarea")!.value === "/triage" && edited.querySelector<HTMLInputElement>("input[type=time]")!.value === "09:00" && button(edited, "Save")!.disabled, "Edit does not open with what is saved");
+    setValue(edited.querySelector<HTMLInputElement>("input[type=time]")!, "10:00");
+    await frame();
+    edited.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    await frame();
+    assert(calls.includes("ask:Discard your changes?") && container.querySelector(".automation-form"), "Escape dropped a changed automation without asking");
+    button(edited, "Save")!.click();
+    await until(() => !container.querySelector(".automation-form"), "Save did not close the form");
+    const updated = JSON.parse(calls.find((call) => call.startsWith("update:"))!.slice(7)) as AutomationUpdateInput;
+    assert(updated.key === "user:triage" && updated.draft.schedule === "RRULE:FREQ=DAILY;BYHOUR=10;BYMINUTE=0" && updated.draft.prompt === "/triage", `Edit wrote ${JSON.stringify(updated)}`);
+    container.querySelector<HTMLButtonElement>("[aria-label='Edit Monthly']")!.click();
+    await frame();
+    edited = container.querySelector<HTMLFormElement>(".automation-form")!;
+    assert(edited.querySelector("select")!.value === "written" && edited.textContent?.includes("On the 1st") && !button(edited, "Remove"), "A shared automation with its own schedule is not kept as written, or can be removed");
+    button(edited, "Cancel")!.click();
+    await frame();
+    container.querySelector<HTMLButtonElement>("[aria-label='Edit Triage']")!.click();
+    await frame();
+    button(container.querySelector(".automation-form")!, "Remove")!.click();
+    assert(!calls.some((call) => call.startsWith("remove:")), "Remove did not ask first");
+    confirming!.onConfirm();
+    await until(() => calls.includes("remove:user:triage"), "Remove did not take the automation out");
+
+    // One that waits for trust says so in place of the empty state, and can be trusted from here.
+    const folder = "/p";
+    window.testWorkspace = { ...base, api: { ...(base as { api: object }).api, configTrust: async (id: string) => { calls.push(`trust:${id}`); } },
+      config: { safeMode: false, automations: [], project: { projectId: "p", root: folder, trusted: false } },
+      configDiagnostics: { trust: { root: folder, pending: [{ kind: "automation", detail: "Morning check", path: "/p/s.json" }, { kind: "hook", detail: "lint", path: "/p/s.json" }] } } } as never;
+    root.render(<AutomationsSettings key="untrusted" />);
+    await frame();
+    assert(!container.textContent?.includes("No automations yet.") && container.textContent?.includes("1 automation waits until you trust"), "A waiting automation reads as none");
+    button(container, "Trust this project")!.click();
+    assert(!calls.some((call) => call.startsWith("trust:")), "Trust did not ask first");
+    assert(/automation “Morning check”; hook “lint”/u.test(String((confirming as { detail?: string } | undefined)?.detail)), "Trust does not name everything it lets run");
+    confirming!.onConfirm();
+    await until(() => calls.includes("trust:p"), "Trust did nothing");
+    window.testWorkspace = base as never;
 
     calls.length = 0;
     function OpenOnMount() { const { openImport } = useImportSessions(); useEffect(() => openImport("p"), [openImport]); return null; }

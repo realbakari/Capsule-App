@@ -1,3 +1,4 @@
+import { keysText } from "../../lib/keybindings";
 import { useEffect, useRef, useState } from "react";
 import { openPullRequest } from "../../lib/pull-requests";
 import type { GitChange, GitCommitScope, GitStatus } from "@capsule/shared";
@@ -5,8 +6,10 @@ import type { GitChange, GitCommitScope, GitStatus } from "@capsule/shared";
 import { useWorkspace } from "../../lib/workspace";
 import { useCommitWriter, WriteButton, WriteNote } from "../git-writing/GitWriting";
 import { commitMessageUsed, setCommitMessage, useCommitMessage } from "../../lib/commit-draft";
-import { commitPlan, conflictsReason, plural, pushBlocked, syncState, type SyncState } from "../../lib/git-plan";
+import { commitPlan, conflictsReason, operationName, plural, pushBlocked, syncState, type SyncState } from "../../lib/git-plan";
 import { ArrowDownIcon, ArrowUpIcon, CheckIcon, ChevronDownIcon, CloudUploadIcon, GitCommitIcon, GitPullRequestIcon } from "./icons";
+import { GitCancel } from "./GitCancel";
+import { GitStateNotice } from "./GitStateNotice";
 import { HeaderPopover } from "./HeaderPopover";
 import { useGitActions, type GitRunner } from "./use-git-actions";
 
@@ -18,7 +21,7 @@ import { useGitActions, type GitRunner } from "./use-git-actions";
  * takes what Review staged, or the files ticked here when nothing is.
  */
 export function CommitControl({ startOpen = false }: { startOpen?: boolean }) {
-  const { git, gitCommit, gitPull, gitFetch, gitFailure, project, session } = useWorkspace();
+  const { api, git, gitCommit, gitPull, gitFetch, gitFailure, project, session } = useWorkspace();
   const actions = useGitActions();
   const [open, setOpen] = useState(false);
   const folder = session?.workingDirectory ?? project?.workingDirectory ?? "";
@@ -53,6 +56,8 @@ export function CommitControl({ startOpen = false }: { startOpen?: boolean }) {
   if (!git?.isRepo) return null;
 
   const sync = syncState(git);
+  // A paired device commits and pushes. Pulling, rebasing and pull requests stay on the computer.
+  const desktop = api.isDesktop !== false;
   const text = message.trim();
   const ready = Boolean(scope && text) && !busy && !writer.busy;
   const hooks = git.hooks ?? [];
@@ -105,13 +110,14 @@ export function CommitControl({ startOpen = false }: { startOpen?: boolean }) {
       </button>
       {open && (
         <HeaderPopover anchor={anchor} label="Commit changes" className="commit-menu" onClose={() => setOpen(false)}>
-          {plan.kind !== "clean" ? <>
+          {git.operation || plan.kind !== "clean" ? <GitStateNotice message={text} /> : null}
+          {plan.kind !== "clean" && !git.operation ? <>
             <div className="git-write-box">
               <textarea
                 className="commit-menu-message"
                 placeholder="Commit message"
                 aria-label="Commit message"
-                title="The first line is the subject. ⌘Return commits."
+                title={`The first line is the subject. ${keysText("cmd+enter")} commits.`}
                 rows={2}
                 value={message}
                 disabled={Boolean(busy)}
@@ -127,11 +133,11 @@ export function CommitControl({ startOpen = false }: { startOpen?: boolean }) {
             </div>
             <WriteNote writer={writer} text={message} />
           </> : null}
-          {plan.kind === "conflicts" ? <p className="commit-menu-note">{conflictsReason(plan.count)}</p> : null}
-          {plan.kind === "staged" && plan.count < git.files.length ? (
+          {plan.kind === "conflicts" && !git.operation ? <p className="commit-menu-note">{conflictsReason(plan.count)}</p> : null}
+          {plan.kind === "staged" && !git.operation && plan.count < git.files.length ? (
             <p className="commit-menu-note">Only staged changes are committed. The rest stay in the working tree.</p>
           ) : null}
-          {plan.kind === "choose" ? (
+          {plan.kind === "choose" && !git.operation ? (
             <div className="commit-menu-files" aria-label="Files to commit" role="group">
               <div className="commit-menu-files-head">
                 <span>{chosen.length} of {plural(files.length, "file")}</span>
@@ -144,7 +150,7 @@ export function CommitControl({ startOpen = false }: { startOpen?: boolean }) {
               <FileChecks heading="Untracked" files={plan.untracked} excluded={excluded} disabled={Boolean(busy)} onToggle={toggle} />
             </div>
           ) : null}
-          {plan.kind !== "clean" ? <>
+          {plan.kind !== "clean" && !git.operation ? <>
           <button type="button" disabled={!ready} onClick={commit}>
             <GitCommitIcon size={14} />
             {commitLabel}
@@ -159,7 +165,7 @@ export function CommitControl({ startOpen = false }: { startOpen?: boolean }) {
             {sync.kind === "publish" ? "Commit and publish" : "Commit and push"}
           </button>
           </> : null}
-          {sync.kind === "behind" ? (
+          {desktop && sync.kind === "behind" ? (
             <button type="button" disabled={Boolean(busy)} onClick={() => void runner("Pulling…", close)(() => gitPull("ff-only"))}>
               <ArrowDownIcon size={14} />
               Pull {plural(sync.behind, "commit")}
@@ -170,10 +176,10 @@ export function CommitControl({ startOpen = false }: { startOpen?: boolean }) {
               <p className="commit-menu-note">
                 {git.branch} and {sync.upstream} have both changed: {sync.ahead} ahead, {sync.behind} behind.
               </p>
-              <button type="button" disabled={Boolean(busy)} onClick={() => void runner("Rebasing…", close)(() => gitPull("rebase"))}>
+              {desktop && <button type="button" disabled={Boolean(busy)} onClick={() => void runner("Rebasing…", close)(() => gitPull("rebase"))}>
                 <ArrowDownIcon size={14} />
                 Rebase onto {sync.upstream}
-              </button>
+              </button>}
             </>
           ) : null}
           <button
@@ -185,10 +191,10 @@ export function CommitControl({ startOpen = false }: { startOpen?: boolean }) {
             <ArrowUpIcon size={14} />
             {sync.kind === "publish" ? "Publish branch" : `Push${sync.kind === "ahead" ? ` ${plural(sync.ahead, "commit")}` : ""}`}
           </button>
-          {blocked && sync.kind !== "synced" ? <p className="commit-menu-note">{blocked}</p> : null}
+          {blocked && sync.kind !== "synced" && sync.kind !== "operation" ? <p className="commit-menu-note">{blocked}</p> : null}
           {/* Only where `gh` can actually open one: the alternative is a
               button that exists to explain why it does not work. */}
-          {git.ghAvailable && !openPullRequest(git.pullRequest) && (
+          {desktop && git.ghAvailable && !openPullRequest(git.pullRequest) && (
             <button
               type="button"
               disabled={Boolean(busy)}
@@ -203,7 +209,7 @@ export function CommitControl({ startOpen = false }: { startOpen?: boolean }) {
               Pull request #{git.pullRequest.number} is {git.pullRequest.state.toLowerCase()}.
             </div>
           )}
-          {busy ? <p className="commit-menu-status" role="status">{busy}</p> : null}
+          {busy ? <div className="commit-menu-busy"><p className="commit-menu-status" role="status">{busy}</p><GitCancel key={busy} /></div> : null}
           {failed && !busy && gitFailure() ? <p className="commit-menu-error" role="alert">{gitFailure()}</p> : null}
         </HeaderPopover>
       )}
@@ -233,6 +239,7 @@ function FileChecks({ heading, files, excluded, disabled, onToggle }: {
 }
 
 function triggerLabel(git: GitStatus, sync: SyncState): string {
+  if (sync.kind === "operation") { const name = operationName(sync.operation); return `${name[0]!.toUpperCase()}${name.slice(1)} in progress`; }
   if (git.dirty) return sync.kind === "no-remote" || sync.kind === "detached" ? "Commit" : "Commit & push";
   switch (sync.kind) {
     case "behind": return `Pull ${plural(sync.behind, "commit")}`;

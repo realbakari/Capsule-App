@@ -37,6 +37,8 @@ export interface SettingsSearchItem {
   keywords?: string[];
   /** The settings-file key the row edits, which its panel passes as `setting`. */
   key?: FileSettingKey;
+  /** For a row saved apart from the plain settings: the settings-file key it writes, which restoring its section clears too. */
+  separateKey?: "theme" | "themeOverrides" | "statusLine";
 }
 
 export const SETTINGS_SECTION_LABELS: Record<SettingsSectionId, string> = {
@@ -59,11 +61,11 @@ export const SETTINGS_SECTION_LABELS: Record<SettingsSectionId, string> = {
 export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
   { title: "Automations", section: "automations", keywords: ["schedule", "rrule", "cron", "recurring", "nightly", "inbox"] },
   { title: "Plugins", section: "plugins", keywords: ["plugin", "install", "team setup", "git", "zip", "extension", "bundle", "validate"] },
-  { title: "Status line", section: "appearance", keywords: ["statusline", "status bar", "branch", "context", "script", "footer"] },
+  { title: "Status line", section: "appearance", separateKey: "statusLine", keywords: ["statusline", "status bar", "branch", "context", "script", "footer"] },
   { title: "MCP servers", section: "tools", keywords: ["mcp", "tools", "server", "model context protocol", "env"] },
   { title: "Profiles", section: "agents", keywords: ["profile", "preset", "agent", "model", "effort"] },
   { title: "Response style", section: "agents", keywords: ["style", "output detail", "verbose", "concise", "explanatory", "personal instructions", "tone"] },
-  { title: "Open in", section: "projects", key: "openInFavorite", keywords: ["editor", "app", "application", "favourite", "favorite", "open with", "external"] },
+  { title: "Open in", section: "projects", key: "openInFavorite", keywords: ["editor", "app", "application", "favorite", "favourite", "open with", "external"] },
   { title: "Worktree location", section: "sourceControl", key: "worktreesDirectory", keywords: ["storage", "folder", "drive", "directory", "worktrees"] },
   { title: "Launch at login", section: "general", key: "launchAtLogin", keywords: ["startup", "boot", "open"] },
   { title: "Send key", section: "general", key: "composerSendKey", keywords: ["enter", "composer", "submit"] },
@@ -97,7 +99,7 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
   { title: "Confirm before archiving", section: "general", key: "confirmArchive", keywords: ["confirmation", "archive", "ask"] },
 
   { title: "Theme", section: "appearance", key: "appearanceTheme", keywords: ["dark", "light", "system", "dark mode", "colour scheme"] },
-  { title: "Text size", section: "appearance", key: "transcriptSize", keywords: ["font size", "type", "transcript", "zoom"] },
+  { title: "Text size", section: "appearance", key: "transcriptSize", keywords: ["font size", "type", "transcript"] },
   { title: "Code text size", section: "appearance", key: "codeTextSize", keywords: ["font size", "code", "monospace", "diff", "preview"] },
   { title: "Terminal font size", section: "appearance", key: "terminalFontSize", keywords: ["font size", "terminal", "shell", "console"] },
   { title: "Conversation width", section: "appearance", key: "transcriptWidth", keywords: ["column", "measure", "transcript", "chat width"] },
@@ -152,9 +154,10 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
   { title: "Other tools' folders", section: "skills", keywords: ["commands", "prompts", "import"] },
 
   { title: "Shortcuts", section: "shortcuts", keywords: ["keys", "bindings", "keyboard", "keybindings.json", "chord", "vim", "emacs"] },
-  { title: "Themes", section: "appearance", keywords: ["theme", "colours", "colors"] },
+  { title: "Themes", section: "appearance", separateKey: "theme", keywords: ["theme", "colours", "colors"] },
+  { title: "Customize colours", section: "appearance", separateKey: "themeOverrides", keywords: ["customize colors", "palette", "background", "foreground"] },
   { title: "Import and share", section: "appearance", keywords: ["import theme", "share string", "themes folder", "theme file", "copy theme"] },
-  { title: "Backdrop", section: "appearance", keywords: ["background", "wallpaper", "image", "scene", "dim"] },
+  { title: "Backdrop", section: "appearance", separateKey: "theme", keywords: ["background", "wallpaper", "image", "scene", "dim"] },
   { title: "Troubleshooting", section: "diagnostics", keywords: ["logs", "log", "support", "export", "bug report", "copy diagnostics", "version"] },
   { title: "Version", section: "about", keywords: ["build", "release"] },
 ];
@@ -227,6 +230,14 @@ export function isModifiedQuery(query: string): boolean {
   return needle.startsWith(MODIFIED) || (needle.length >= 2 && MODIFIED.startsWith(needle));
 }
 
+const isModified = (item: SettingsSearchItem, modified: ReadonlySet<string>): boolean =>
+  [item.key, item.separateKey].some((key) => key !== undefined && modified.has(key));
+
+/** What restoring a section clears besides its plain settings. */
+export function separateKeys(section: SettingsSectionId): string[] {
+  return [...new Set(SETTINGS_SEARCH_ITEMS.flatMap((item) => item.section === section && item.separateKey ? [item.separateKey] : []))];
+}
+
 /*
  * Every row some settings file set, in panel order, optionally narrowed by
  * the words after the filter. The answer to "what did I change?".
@@ -234,7 +245,7 @@ export function isModifiedQuery(query: string): boolean {
 function modifiedSettings(rest: string, modified: ReadonlySet<string>): SettingsSearchResult[] {
   const sections = Object.keys(SETTINGS_SECTION_LABELS);
   return SETTINGS_SEARCH_ITEMS
-    .filter((item) => item.key && modified.has(item.key))
+    .filter((item) => isModified(item, modified))
     .filter((item) => !rest || [item.title, ...(item.keywords ?? [])].some((word) => word.toLowerCase().includes(rest)))
     .sort((a, b) => sections.indexOf(a.section) - sections.indexOf(b.section))
     .map((item) => ({ ...item, sectionLabel: SETTINGS_SECTION_LABELS[item.section] }));
@@ -242,7 +253,7 @@ function modifiedSettings(rest: string, modified: ReadonlySet<string>): Settings
 
 /** What restoring a section will change, by the names on its rows. */
 export function resetSummary(section: SettingsSectionId, modified: ReadonlySet<string>): string {
-  const names = [...new Set(SETTINGS_SEARCH_ITEMS.filter((item) => item.section === section && item.key && modified.has(item.key)).map((item) => item.title))];
+  const names = [...new Set(SETTINGS_SEARCH_ITEMS.filter((item) => item.section === section && isModified(item, modified)).map((item) => item.title))];
   if (!names.length) return `Every setting in ${SETTINGS_SECTION_LABELS[section]} goes back to its default.`;
   const shown = names.slice(0, 6);
   const rest = names.length - shown.length;

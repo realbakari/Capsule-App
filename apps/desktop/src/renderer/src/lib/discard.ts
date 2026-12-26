@@ -1,26 +1,26 @@
 /**
  * What discarding one file asks, from Git's two-letter status for it. A file
- * Git has never stored cannot come back, so that is said outright.
+ * Git has never stored goes to the Trash, the only place left to get it back.
  */
 export function discardWording(path: string, code: string | undefined): { title: string; detail: string; confirmLabel: string } {
   if (code?.includes("?")) {
     return {
       title: `Delete “${path}”?`,
-      detail: "Git is not tracking this file, so discarding it deletes it permanently. This cannot be undone.",
-      confirmLabel: "Discard and delete",
+      detail: "Git has no copy of this file. Capsule moves it to the Trash, so you can still put it back.",
+      confirmLabel: "Move to Trash",
     };
   }
   // Added but never committed: there is no earlier version, staged or not.
   if (code?.startsWith("A")) {
     return {
       title: `Delete “${path}”?`,
-      detail: "This file has never been committed, so discarding it deletes the file and its staged copy permanently. This cannot be undone.",
-      confirmLabel: "Discard and delete",
+      detail: "This file has never been committed. Capsule moves it to the Trash and removes its staged copy.",
+      confirmLabel: "Move to Trash",
     };
   }
   const detail = code
     ? "The file goes back to its last commit. Staged edits are removed too. This cannot be undone."
-    : "The file goes back to its last commit, and staged edits are removed too. A file Git is not tracking is deleted permanently. This cannot be undone.";
+    : "The file goes back to its last commit, and staged edits are removed too. This cannot be undone. A file Git has no copy of moves to the Trash instead.";
   return { title: `Discard changes to “${path}”?`, detail, confirmLabel: "Discard" };
 }
 

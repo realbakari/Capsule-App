@@ -10,14 +10,17 @@ and tooltips show your own platform's names.
 | Command palette | `⌘K` |
 | New conversation | `⌘N` |
 | Open or attach a folder | `⌘O` |
-| Open the conversation's folder in your favourite app | `⌥⌘O` |
+| Open the conversation's folder in your favorite app | `⌥⌘O` |
 | Mention files from disk | `⇧⌘O` |
 | Search files to mention | `⌘P` |
 | Search in files | `⇧⌘F` |
 | Toggle the sidebar | `⌘B` |
+| Make everything in the window larger or smaller, from 80% to 150% | `⌘+` / `⌘-`; `⌘0` for the actual size |
+| Close the terminal tab or side panel the keyboard is in, otherwise the window | `⌘W` |
+| Close the window | `⇧⌘W` |
 | Toggle the side panel | `⌘\` |
 | Reopen the side panel you closed, on the same surface | `⇧⌘T` |
-| Find in the current conversation | `⌘F` (in the browser panel: find on the page; in the Files tree: search files) |
+| Find in the current conversation | `⌘F` (in Review: find in the diff; in an open file: find in it; in a terminal on a Mac: find in its output; in the browser panel: find on the page; in the Files tree: search files) |
 | Next or previous match in find | `Enter` / `⇧Enter` |
 | Open a reply link in your system browser | `⌥`-click the link |
 | Jump to an earlier prompt in this conversation | `⇧⌘J` |
@@ -40,9 +43,11 @@ and tooltips show your own platform's names.
 | Edit the last queued follow-up in place | `⌥↑` in an empty composer |
 | Move focus to the next region (sidebar, conversation, composer, side panel, notifications) | `F6`, or `⇧F6` to go back |
 | Move through the conversations in the sidebar | `↑` `↓` `Home` `End` while one has focus |
+| Select several conversations in the sidebar | `⌘`-click for one at a time, `⇧`-click or `⇧↑` / `⇧↓` for a run of them, `Esc` to let go |
 | Show every shortcut | `⌘/` |
 | Add the terminal selection to the message | `⌘L` in the terminal (`Ctrl+Shift+L` on Windows and Linux) |
 | Open a terminal link in your default browser | `⌘`-click |
+| Next or previous terminal tab | `⌥⌘→` / `⌥⌘←` in the terminal |
 | Open Review; press again on Review to close the panel | `⇧⌘D` |
 | Open the Browser; press again to close the panel | `⇧⌘B` |
 | Open the side chat; press again to close the panel | `⇧⌘K` |
@@ -58,7 +63,7 @@ and tooltips show your own platform's names.
 | Start or finish dictation (macOS) | `⇧⌘L` |
 
 `⌥⌘O` opens the folder the conversation works in, which is its worktree when it
-has one, in the app you last chose from **Open in**. With no favourite yet, it
+has one, in the app you last chose from **Open in**. With no favorite yet, it
 opens Conversation details with the list of apps showing. `⌘O` stays **Open
 folder**.
 
@@ -75,6 +80,16 @@ rest move the caret as they do everywhere else on macOS. On Windows and Linux,
 a character typed with `AltGr` (such as `ó`, `@` or `€`) stays a character and
 never sets off an `Alt` shortcut.
 
+On Windows and Linux, `Ctrl` with a single letter or number belongs to the shell
+while you type in a terminal, so `Ctrl+E` goes to the end of the line instead of
+settling the conversation. Shortcuts with `Shift` or `Alt`, `Ctrl+Tab`, the key
+that shows or hides the terminal, and anything you gave the terminal yourself
+still work there. Keys the application menu owns, such as `Ctrl+K`, still go to
+the menu.
+
+A terminal tab that is running something asks before it closes. On Windows and
+Linux `Ctrl+W` always asks there, because it also deletes a word in the shell.
+
 ## Changing a shortcut
 
 Your shortcuts live in `keybindings.json` in your settings folder
@@ -87,7 +102,8 @@ bindings**. Each row names the command, says what it does when the name is not
 enough, and shows its keys on the right.
 
 - Click a shortcut and press the keys you want. Press one key, or two in a row
-  for a sequence such as `⌘G` then `⌘S`. `Esc` cancels.
+  for a sequence such as `⌘G` then `⌘S`. `Enter`, or clicking somewhere else,
+  finishes with one key. `Esc` cancels.
 - If the keys you pressed already run another command, the row says which and
   waits: **Use it here** moves the keys, **Keep both as they are** leaves
   everything alone. Keys the application menu owns are refused with the reason.
@@ -105,8 +121,8 @@ names: two commands on the same keys, or a key that fires before a sequence
 starting with it can finish.
 
 Shortcuts that belong to the application menu are fixed: `⌘K`, `⌘N`, `⌘O`,
-`⇧⌘O`, `⌘,`, `⇧⌘N`, `⇧⌘S`, `⇧⌘R`, and the standard ones such as `⌘W`, `⌘Q`,
-`⌘C` and `⌘Z`. On Windows and Linux the menu also owns `Ctrl+Shift+I`
+`⇧⌘O`, `⌘,`, `⇧⌘N`, `⇧⌘S`, `⇧⌘R`, `⌘+`, `⌘-`, `⌘0`, and the standard ones such
+as `⌘W`, `⇧⌘W`, `⌘Q`, `⌘C` and `⌘Z`. On Windows and Linux the menu also owns `Ctrl+Shift+I`
 (developer tools), `F11` (full screen) and `Ctrl+Y` (redo). The menu receives
 those keys before the window does, so a binding that starts with one never
 fires. Settings explains it on the row and Diagnostics names it.
@@ -185,10 +201,10 @@ previous one. `k` keeps the hunk, `u` unstages it and `x` rejects it. See
 
 ## Finding your way around
 
-Archiving a conversation offers **Undo** for ten seconds. After that, choose
-**Archived conversations…** in the command palette and pick the conversation to
-restore it. Messages and the
-agent's session identity are preserved. These actions are desktop-only.
+Archiving a conversation offers **Undo** for ten seconds, which also takes you
+back to it if you had it open. After that, type its name in the command palette,
+or choose **Archived conversations…** there, to open it. See
+[Organizing conversations](organizing-conversations.md#archived-conversations).
 
 Opened with nothing typed, the command palette is short: your eight most
 recently active conversations (with how long ago each moved), then the everyday
@@ -227,6 +243,12 @@ month. When nothing matches what you typed, the palette forgives a small typo:
 `setings` still finds Settings. Message-body matches come last; while you type,
 the previous message results stay until new ones arrive. Choosing one opens the
 conversation with **Find in conversation** already searching for your words.
+Archived conversations are found by name only, after everything else; their
+messages are not searched.
+
+A number finds a pull request: `#42` lists the conversation whose pull request is
+number 42, and any conversation tagged `42`. Accents do not matter, so `resume`
+also finds "Résumé".
 
 Every setting can be found by name, as **Settings** rows that open the setting
 itself, and **New conversation in** each of your projects can be typed straight
@@ -244,7 +266,7 @@ branch…** or **Create branch…** open those menus in **Conversation details**
 straight away, with the same question before pushing to the default branch as
 the commit menu asks. **Create pull request…** opens its form. Each one that cannot run
 says why, such as "Nothing to push" or "Pull first", and on a paired device
-they are all off. Type `git` to list them.
+only commit and push work, with conversation control. Type `git` to list them.
 
 **This conversation** appears while a conversation is open. It holds the same
 actions as the conversation's menu (rename, pin, settle, snooze, mark unread,

@@ -24,7 +24,7 @@ export interface SearchDialogItem {
 }
 
 /** Shared keyboard, focus and result geometry for command and file discovery. */
-export function SearchDialog({ title, placeholder, query, onQueryChange, items, status, error, onRetry, empty, onClose, selectLabel = "Open", className, onBack, summary }: {
+export function SearchDialog({ title, placeholder, query, onQueryChange, items, status, error, onRetry, empty, onClose, selectLabel = "Open", className, onBack, summary, tools }: {
   title: string;
   placeholder: string;
   query: string;
@@ -41,6 +41,8 @@ export function SearchDialog({ title, placeholder, query, onQueryChange, items, 
   onBack?: () => void;
   /** What the list holds, at the end of the footer once nothing is pending. */
   summary?: string;
+  /** Options for the search itself, beside its field. */
+  tools?: ReactNode;
 }) {
   const id = useId();
   const dialog = useRef<HTMLDivElement>(null);
@@ -126,6 +128,7 @@ export function SearchDialog({ title, placeholder, query, onQueryChange, items, 
             if (event.key === "Enter" && items[index]) { event.preventDefault(); void select(items[index]!); }
             if (event.key === "Backspace" && !query && onBack) { event.preventDefault(); onBack(); }
           }} />
+        {tools}
         <button type="button" className="search-dialog-close" aria-label={`Close ${title.toLowerCase()}`} onClick={onClose}><XIcon size={16} /></button>
       </div>
       {(error || actionError) && <div className="search-dialog-feedback" role="alert">

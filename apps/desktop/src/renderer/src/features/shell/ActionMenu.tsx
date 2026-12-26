@@ -14,6 +14,8 @@ import { originToward } from "../../lib/floating-placement";
 import { captureOpener, returnFocus } from "../../lib/focus-return";
 import {
   ArchiveIcon,
+  ArrowDownIcon,
+  ArrowUpIcon,
   BookmarkIcon,
   HashIcon,
   PauseIcon,
@@ -75,6 +77,8 @@ export const ACTION_ICONS: Record<ActionMenuIcon, typeof PencilIcon> = {
   check: CheckIcon,
   clock: ClockIcon,
   dot: DotIcon,
+  up: ArrowUpIcon,
+  down: ArrowDownIcon,
 };
 
 export function ActionMenu({

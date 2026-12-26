@@ -1,9 +1,10 @@
 import { Fragment, createElement, useMemo, type ReactNode } from "react";
 import type { Token } from "markdown-it";
 import { parseMarkdown, markdownHref, markdownFilePath } from "../../lib/markdown";
-import { normalizeGitHubMarkdown } from "../../lib/github-markdown";
+import { normalizeGitHubMarkdown, tagIsText } from "../../lib/github-markdown";
 import { splitGitHubDetails } from "../../lib/github-details";
 import { splitFences } from "../../lib/fences";
+import { startsRightToLeft } from "../../lib/text-direction";
 import { fenceClosed } from "../../lib/markdown-math";
 import { FencedCode } from "./FencedCode";
 import { InlineCode } from "./InlineCode";
@@ -25,6 +26,8 @@ interface MarkdownActions {
   loadImage?: LoadImage;
   /** Types a one-line shell fence into a new terminal; absent where there is no terminal. */
   onTypeCommand?: (command: string) => void;
+  /** The person's own words: every tag shows as it was typed. */
+  asTyped?: boolean;
   inLink?: boolean;
 }
 
@@ -152,6 +155,20 @@ export function withoutPrefix(node: MarkdownNode, prefix: RegExp): MarkdownNode 
   return { ...node, children };
 }
 
+/**
+ * A block starts on the side its first words read from. "auto" alone looks past
+ * any part that sets its own direction, such as a list's paragraphs, and counts
+ * a file name as words, so a right-to-left block is worked out here.
+ */
+function blockDirection(node: MarkdownNode): "rtl" | "auto" {
+  const first = (part: MarkdownNode): boolean | undefined => {
+    if (part.token.type === "text") return startsRightToLeft(part.text ?? part.token.content);
+    for (const child of part.children) { const found = first(child); if (found !== undefined) return found; }
+    return undefined;
+  };
+  return first(node) ? "rtl" : "auto";
+}
+
 function renderNode(node: MarkdownNode, actions: MarkdownActions): ReactNode {
   const { token, children } = node;
   switch (token.type) {
@@ -171,6 +188,8 @@ function renderNode(node: MarkdownNode, actions: MarkdownActions): ReactNode {
       baseUrl={actions.githubBaseUrl} inLink={actions.inLink} loadImage={actions.loadImage} onOpenFile={actions.onOpenFile} onOpenLink={actions.onOpenLink} />;
     case "html_inline":
       if (/^<br\b/i.test(token.content)) return <br />;
+      // Its attributes are words too, so they are not read as Markdown.
+      if (tagIsText(token.content)) return token.content;
       return presentationHtml(token.content, actions, true);
     case "html_block": return presentationHtml(token.content, actions, false);
     case "paragraph_open": {
@@ -178,26 +197,26 @@ function renderNode(node: MarkdownNode, actions: MarkdownActions): ReactNode {
       const parts = (children[0]?.children ?? []).filter((part) => part.token.type !== "text" || part.token.content !== "");
       // Preserve Capsule's compact bold-only section headings.
       if (parts.length === 1 && parts[0]?.token.type === "strong_open") {
-        return <h4 className="md-h md-h-bold">{renderNodes(parts[0].children, actions)}</h4>;
+        return <h4 className="md-h md-h-bold" dir={blockDirection(node)}>{renderNodes(parts[0].children, actions)}</h4>;
       }
-      return <p className="md-p">{renderNodes(children, actions)}</p>;
+      return <p className="md-p" dir={blockDirection(node)}>{renderNodes(children, actions)}</p>;
     }
     case "heading_open": {
       // The conversation and author own h1/h2. Keep reply levels below them.
       const level = Math.min(6, Number(token.tag.slice(1)) + 2);
-      return createElement(`h${level}`, { className: "md-h" }, renderNodes(children, actions));
+      return createElement(`h${level}`, { className: "md-h", dir: blockDirection(node) }, renderNodes(children, actions));
     }
     case "blockquote_open": {
       const marker = ALERT_MARKER.exec(firstInline(node)?.token.content ?? "");
-      if (!marker) return <blockquote className="md-quote">{renderNodes(children, actions)}</blockquote>;
+      if (!marker) return <blockquote className="md-quote" dir={blockDirection(node)}>{renderNodes(children, actions)}</blockquote>;
       const kind = marker[1]!.toLowerCase();
       return <aside className={`md-alert md-alert--${kind}`}>
         <b className="md-alert-title">{kind[0]!.toUpperCase() + kind.slice(1)}</b>
         {renderNodes(withoutPrefix(node, ALERT_PREFIX).children, actions)}
       </aside>;
     }
-    case "bullet_list_open": return <ul className="md-list">{renderNodes(children, actions)}</ul>;
-    case "ordered_list_open": return <ol className="md-list" start={Number(token.attrGet("start") ?? 1)}>{renderNodes(children, actions)}</ol>;
+    case "bullet_list_open": return <ul className="md-list" dir={blockDirection(node)}>{renderNodes(children, actions)}</ul>;
+    case "ordered_list_open": return <ol className="md-list" dir={blockDirection(node)} start={Number(token.attrGet("start") ?? 1)}>{renderNodes(children, actions)}</ol>;
     case "list_item_open": {
       const task = TASK_MARKER.exec(firstInline(node)?.token.content ?? "");
       if (!task) return <li>{renderNodes(children, actions)}</li>;
@@ -211,7 +230,7 @@ function renderNode(node: MarkdownNode, actions: MarkdownActions): ReactNode {
     case "th_open":
     case "td_open": {
       const align = attribute(token, "style")?.match(/^text-align:(left|center|right)$/)?.[1] as "left" | "center" | "right" | undefined;
-      return createElement(token.type === "th_open" ? "th" : "td", { style: align ? { textAlign: align } : undefined }, renderNodes(children, actions));
+      return createElement(token.type === "th_open" ? "th" : "td", { dir: blockDirection(node) === "rtl" ? "rtl" : undefined, style: align ? { textAlign: align } : undefined }, renderNodes(children, actions));
     }
     case "hr": return <hr className="md-hr" />;
     case "thead_open": case "tbody_open": case "tr_open":
@@ -230,12 +249,12 @@ function markdownSections(content: string, actions: MarkdownActions, depth = 0):
       <summary>{parsedContent(section.summary, { ...actions, onOpenFile: undefined }, true)}</summary>
       <div className="md-details-body">{markdownSections(section.text, actions, depth + 1)}</div>
     </details>
-  ) : <Fragment key={index}>{parsedContent(section.text, actions)}</Fragment>);
+  ) : <Fragment key={index}>{parsedContent(section.text, actions, false, !actions.asTyped)}</Fragment>);
 }
 
 /** Safe React nodes shared by chat, review, skills and read-only paired views. */
 export function MarkdownBody({ content, ...actions }: Omit<MarkdownActions, "inLink"> & { content: string }) {
-  const { githubBaseUrl, onOpenFile, onOpenLink, onLinkMenu, onFileMenu, renderText, loadImage, onTypeCommand } = actions;
-  const body = useMemo(() => markdownSections(content, { githubBaseUrl, onOpenFile, onOpenLink, onLinkMenu, onFileMenu, renderText, loadImage, onTypeCommand }), [content, githubBaseUrl, onOpenFile, onOpenLink, onLinkMenu, onFileMenu, renderText, loadImage, onTypeCommand]);
+  const { githubBaseUrl, onOpenFile, onOpenLink, onLinkMenu, onFileMenu, renderText, loadImage, onTypeCommand, asTyped } = actions;
+  const body = useMemo(() => markdownSections(content, { githubBaseUrl, onOpenFile, onOpenLink, onLinkMenu, onFileMenu, renderText, loadImage, onTypeCommand, asTyped }), [content, githubBaseUrl, onOpenFile, onOpenLink, onLinkMenu, onFileMenu, renderText, loadImage, onTypeCommand, asTyped]);
   return <div className="body">{body}</div>;
 }

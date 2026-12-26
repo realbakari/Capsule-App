@@ -16,6 +16,7 @@ import { SurfaceBar } from "../features/shell/SurfaceBar";
 import { TooltipLayer } from "../features/shell/TooltipLayer";
 import { SIDEBAR_GROUPING_KEY } from "../lib/sidebar";
 import { ToastProvider, useToasts } from "../lib/toasts";
+import { Toasts } from "../features/toasts/Toasts";
 import { assert, button, fill, pause, settle, until, workspace } from "./control-harness";
 
 type Values = Record<string, unknown>;
@@ -196,6 +197,30 @@ async function panel(root: Root) {
     root.render(<ToastProvider><div className="workspace-body" style={{ width: 1200, height: 640, display: "flex" }}><Inspector /></div></ToastProvider>); await settle();
   };
   return {
+    "A file open in the editor follows the disk until something is typed": async () => {
+      const text = { now: "one\ntwo\nthree\n", revision: 1 };
+      const request = { path: "/repo/a.ts", root: "/repo", projectId: "p", sessionId: undefined };
+      const values: Values = { inspectorTab: "files", projectId: "p", project: { id: "p", name: "p", workingDirectory: "/repo" }, session: undefined, requestedFile: request,
+        clearRequestedFile: () => { window.testWorkspace.requestedFile = undefined; } };
+      const written: string[] = [];
+      await render(values, { previewFile: async () => ({ path: "a.ts", kind: "text", language: "typescript", contents: text.now, revision: `r${text.revision}`, size: text.now.length, truncated: false }),
+        writeFile: async (_project: string, _path: string, contents: string) => { written.push(contents); throw new Error("not now"); } });
+      const changeOnDisk = async (next: string) => {
+        text.now = next; text.revision += 1;
+        window.testWorkspace = { ...window.testWorkspace, fileRevision: text.revision };
+        root.render(<ToastProvider><div className="workspace-body" style={{ width: 1200, height: 640, display: "flex" }}><Inspector /></div></ToastProvider>);
+        await settle(); await settle();
+      };
+      (await until(() => button(document, "Edit"), "the file did not open")).click(); await settle();
+      const field = () => query<HTMLTextAreaElement>(".file-editor-area")!;
+      field().focus(); field().setSelectionRange(5, 5); await settle();
+      await changeOnDisk("zero\none\ntwo\nthree\n");
+      assert(field().value === text.now, "the editor kept text the agent has since changed");
+      assert(field().selectionStart === 10, `the cursor moved to ${field().selectionStart}`);
+      fill(field() as unknown as HTMLInputElement, "mine\n"); await settle();
+      await changeOnDisk("theirs\n");
+      assert(field().value === "mine\n", "a draft was replaced");
+    },
     "The launcher is a short list": async () => {
       await render({ inspectorTab: "launcher" });
       const items = Array.from(document.querySelectorAll<HTMLButtonElement>(".panel-launcher-row"));
@@ -338,6 +363,32 @@ async function browser(root: Root) {
       button(query(".browser-error")!, "Reload")!.click(); await settle();
       assert(!query(".browser-error"), "a load that was replaced shows as a failure");
     },
+    "A link for a new tab keeps the page it came from, and a hidden page keeps its place": async () => {
+      const listeners: Array<(payload: unknown) => void> = [], control: unknown[][] = [];
+      window.testWorkspace = bar({ inspectorTab: "browser" }, { registerBrowserView: async () => {}, browserCapability: async () => ({ state: "ready" }),
+        setBrowserControl: async (...call: unknown[]) => { control.push(call); }, on: (name: string, listener: (payload: unknown) => void) => { if (name === "state") listeners.push(listener); return () => { listeners.splice(listeners.indexOf(listener), 1); }; } });
+      const start = "http://localhost:3000/";
+      function Fixture({ shown }: { shown: boolean }) { const [address, setAddress] = useState(start); return <EmbeddedBrowser {...({ address, shown, onAddressChange: setAddress, onOpenExternal: () => {}, localServers: [], serversLoading: false } as unknown as Parameters<typeof EmbeddedBrowser>[0])} />; }
+      root.render(null); await settle();
+      root.render(<ToastProvider><Fixture shown /><Toasts /></ToastProvider>);
+      const view = await until(() => query("webview"), "page") as HTMLElement & Record<string, unknown>;
+      const asked: string[] = [];
+      Object.assign(view, { getWebContentsId: () => 7, getURL: () => start, getTitle: () => "Start", canGoBack: () => false, canGoForward: () => false, loadURL: async (url: string) => { asked.push(url); } });
+      const tabs = () => Array.from(document.querySelectorAll('[role="tab"]'), (tab) => `${tab.textContent}${tab.getAttribute("aria-selected") === "true" ? "*" : ""}`).join();
+      const send = async (payload: unknown) => { for (const listener of [...listeners]) listener(payload); await settle(); };
+      await send({ command: "browser-open-tab", webContentsId: 8, url: "http://localhost:3000/other" });
+      assert(tabs() === "localhost:3000*", `another page's link opened here: ${tabs()}`);
+      await send({ command: "browser-open-tab", webContentsId: 7, url: "http://127.0.0.1:4000/help" });
+      assert(tabs() === "localhost:3000,127.0.0.1:4000*" && asked.join() === "http://127.0.0.1:4000/help", `the link gave ${tabs()}`);
+      await send({ command: "browser-open-tab", webContentsId: 7, url: "http://127.0.0.1:5000/", background: true });
+      assert(tabs() === "localhost:3000,127.0.0.1:4000*,127.0.0.1:5000" && asked.length === 1, `a background link gave ${tabs()}`);
+      await send({ command: "browser-download-blocked", webContentsId: 7, name: "report.csv" });
+      assert(document.body.textContent?.includes("does not download files"), "a blocked download says nothing");
+      control.length = 0;
+      root.render(<ToastProvider><Fixture shown={false} /><Toasts /></ToastProvider>); await settle();
+      assert(query("webview") === view, "the page was thrown away while another panel shows");
+      assert(control.some(([, allowed]) => allowed === false), "a hidden page can still be controlled by an agent");
+    },
   };
 }
 
@@ -347,7 +398,7 @@ async function forms(root: Root) {
       localStorage.removeItem("capsule.cloneDestination");
       let cloned: Values | undefined;
       window.testWorkspace = workspace({ cloneRepository: async (input: Values) => { cloned = input; } }, { pickDirectory: async () => "/srv/code" });
-      const show = async () => { root.render(null); await settle(); root.render(<CloneRepositoryDialog onClose={() => {}} />); await settle(); };
+      const show = async () => { root.render(null); await settle(); root.render(<ToastProvider><CloneRepositoryDialog onClose={() => {}} /></ToastProvider>); await settle(); };
       await show();
       const dialog = () => query(".clone-repository-dialog")!;
       const inputs = () => dialog().querySelectorAll<HTMLInputElement>("input");
@@ -403,23 +454,26 @@ async function finding(root: Root) {
   return {
     "Content matches are grouped by file with the match marked": async () => {
       const previous = window.capsule, opened: string[] = [];
-      window.capsule = { searchContents: async (_project: string, text: string) => text === "many"
-        ? Array.from({ length: 60 }, (_, index) => ({ path: `f${index % 30}.ts`, line: index + 1, text: "many things" }))
-        : [{ path: "src/a.ts", line: 4, text: "const Total = 1" }, { path: "src/b.ts", line: 9, text: "total + total" }, { path: "src/a.ts", line: 7, text: "return total" }] } as unknown as typeof window.capsule;
+      window.capsule = { searchContents: async (_project: string, text: string, _session?: string, matchCase?: boolean) => text === "many"
+        ? { hits: Array.from({ length: 60 }, (_, index) => ({ path: `f${index % 30}.ts`, line: index + 1, text: "many things" })), more: {}, tooLarge: 0, cut: true }
+        : matchCase ? { hits: [], more: {}, tooLarge: 2, cut: false }
+        : { hits: [{ path: "src/a.ts", line: 4, text: "const Total = 1" }, { path: "src/b.ts", line: 9, text: "total + total" }, { path: "src/a.ts", line: 7, text: "return total" }], more: { "src/b.ts": 6 }, tooLarge: 1, cut: false } } as unknown as typeof window.capsule;
       try {
         window.testWorkspace = bar({ contentSearch: true, setContentSearch: () => {}, openFile: (path: string) => { opened.push(path); } });
         root.render(null); await settle(); root.render(<ContentSearch />);
         fill(await until(() => query<HTMLInputElement>('[role="combobox"]'), "the field"), "total");
         await until(() => document.querySelectorAll('[role="option"]').length === 3, "matches");
         const headings = Array.from(document.querySelectorAll(".search-dialog-section"), (node) => node.textContent);
-        assert(headings.join() === "src/a.ts,src/b.ts", `the headings are ${headings.join()}`);
+        assert(headings.join() === "src/a.ts,src/b.ts (first 1 of 7)", `the headings are ${headings.join()}`);
         const rows = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="option"]'));
         assert(rows[0]!.querySelector(".search-dialog-copy")!.textContent === "const Total = 1" && rows[0]!.querySelector("mark")?.textContent === "Total", "a row does not lead with its code and mark the match");
         assert(rows[2]!.querySelectorAll("mark").length === 2 && rows[1]!.querySelector(".search-dialog-meta")?.textContent === "7", "a second match or the line number is missing");
         assert(rows[0]!.getAttribute("aria-label") === "src/a.ts, line 4: const Total = 1", `a row is named ${rows[0]!.getAttribute("aria-label")}`);
-        assert(query(".palette-hints")!.textContent?.includes("3 matches in 2 files"), "the footer does not count the matches");
+        assert(query(".palette-hints")!.textContent?.includes("9 matches in 2 files · 1 large file not searched"), "the footer does not count the matches and what was left out");
         rows[1]!.click(); await settle();
         assert(opened.join() === "src/a.ts:7", `a row opened ${opened.join()}`);
+        query<HTMLButtonElement>('[aria-label="Match case"]')!.click();
+        await until(() => query(".palette-empty")?.textContent === "No matches. 2 files were too large to search.", "a search that skipped files says so");
         root.render(null); await settle(); root.render(<ContentSearch />);
         fill(await until(() => query<HTMLInputElement>('[role="combobox"]'), "the field"), "many");
         await until(() => query(".palette-hints")?.textContent?.includes("First 60 matches"), "a cut list says so");

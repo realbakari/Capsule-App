@@ -16,7 +16,7 @@ export interface FileRowMenuContext {
   /** False on a paired device: opening in an app and revealing happen on the host. */
   host: boolean;
   platform?: string;
-  /** The Open in favourite's location on disk, or the default app. */
+  /** The Open in favorite's location on disk, or the default app. */
   favorite?: string;
 }
 
@@ -46,7 +46,7 @@ export function revealLabel(platform: string | undefined): string {
   return "Reveal in file manager";
 }
 
-/** The favourite by the name its bundle or program carries, as Open in lists it. */
+/** The favorite by the name its bundle or program carries, as Open in lists it. */
 function openInLabel(favorite: string | undefined): string {
   if (!favorite || favorite === OPEN_IN_DEFAULT_APP) return "Open with default app";
   const name = favorite.replace(/[\\/]+$/, "").split(/[\\/]/).at(-1)?.replace(/\.(app|exe)$/i, "");

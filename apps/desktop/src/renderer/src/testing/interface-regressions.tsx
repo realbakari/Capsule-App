@@ -208,6 +208,7 @@ export async function runInterfaceRegressions(host: HTMLElement, base: Record<st
     let updateEvent: (payload: unknown) => void = () => {};
     let checks = 0, downloads = 0, confirmTitle = "";
     const restoredIds: string[] = [];
+    const openedIds: Array<string | undefined> = [];
     let toasts: Toast[] = [];
     const ToastCapture = () => { toasts = useToasts().toasts; return null; };
     const sidebarWorkspace = window.testWorkspace as Record<string, unknown>;
@@ -257,7 +258,7 @@ export async function runInterfaceRegressions(host: HTMLElement, base: Record<st
       project: { id: "project", name: "Example workspace" }, projects: [{ id: "project", name: "Example workspace" }],
       sessions: [{ id: "thread", projectId: "project", title: "Review accessibility", state: "active", createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" },
         { id: "shelved", projectId: "project", title: "An archived thread", state: "archived", createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" }],
-      restoreSession: async (id: string) => { restoredIds.push(id); }, setProjectId: () => {}, setView: () => {} }} /><ToastCapture /></ToastProvider>);
+      restoreSession: async (id: string) => { restoredIds.push(id); }, setProjectId: (_project: string, id?: string) => { openedIds.push(id); }, setView: () => {} }} /><ToastCapture /></ToastProvider>);
     await until(() => document.querySelector('[aria-label="Search workspace"]'));
     const headers = Array.from(document.querySelectorAll(".search-dialog-section"), (node) => node.textContent);
     assert(headers[0] === "Recent conversations" && new Set(headers).size === headers.length, `Palette groups repeat or recent conversations do not lead: ${headers.join(", ")}`);
@@ -281,7 +282,9 @@ export async function runInterfaceRegressions(host: HTMLElement, base: Record<st
     const shelvedRow = () => Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find((option) => option.textContent?.startsWith("An archived thread"));
     await until(shelvedRow);
     shelvedRow()!.click();
-    await until(() => restoredIds.includes("shelved"));
+    // Choosing one used to restore it, so reading it put it back in the sidebar. It opens read only, with Restore there.
+    await until(() => openedIds.includes("shelved"));
+    assert(!restoredIds.length, "Opening an archived conversation restored it");
   } finally {
     root.unmount();
     if (clipboard) Object.defineProperty(navigator.clipboard, "writeText", clipboard);

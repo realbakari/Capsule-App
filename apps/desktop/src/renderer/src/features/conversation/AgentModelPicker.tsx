@@ -6,7 +6,8 @@ import { AgentGlyph } from "../shell/AgentGlyph";
 import { CheckIcon, SearchIcon, StarIcon } from "../shell/icons";
 import { useAnchoredPopover } from "../../lib/anchored-popover";
 import { agentReadinessReason } from "../../lib/harness-preflight";
-import { isMac } from "../../lib/keybindings";
+import { isMac, keysText } from "../../lib/keybindings";
+import { matchesEveryWord, railAgents, shownModels } from "../../lib/model-picker";
 
 /* ⌘1 to ⌘9 pick the first visible models while the picker is open. */
 const JUMP_KEYS = 9;
@@ -33,6 +34,8 @@ export function AgentModelPicker(props: {
   modeModels?: { plan?: string; act?: string }; onModeModel?: (mode: TurnMode, modelId: string) => void;
   /** Profiles start a new conversation, so they sit above the raw agents. */
   profiles?: ProfileSummary[]; onProfile?: (id: string) => void;
+  /** The agents of recent conversations, newest first. */
+  recentAgents?: readonly string[];
   /** What else shapes the turn, such as effort, shown after the model on the trigger. */
   detail?: string;
   /** The Reasoning column's body: effort levels, or why there are none here. */
@@ -57,20 +60,20 @@ export function AgentModelPicker(props: {
   const harness = props.harnesses.find((item) => item.id === props.agentId);
   /* A model list that failed for want of a login is a dead end without the way to sign in. */
   const needsSignIn = harness?.readiness === "needs_login" || /auth|sign.?in|log.?in/i.test(props.error ?? "");
-  const preferred = agents.filter((item) => item.id === props.agentId || ["codex", "claude", "grok"].includes(item.id));
-  const rail = preferred.length ? preferred.slice(0, 4) : agents.slice(0, 4);
+  const rail = railAgents<Agent | HarnessStatus>(agents, props.agentId, props.recentAgents);
   const knownModel = props.models?.availableModels.find((item) => item.modelId === props.currentModel);
   const modelName = knownModel?.name ?? (props.currentModel || agent?.name);
   const models = props.models?.availableModels ?? [];
-  const needle = query.trim().toLowerCase();
+  const needle = query.trim();
   const favorite = (id: string) => favorites.includes(modelFavoriteKey(props.agentId, id));
-  const filtered = models.filter((model) => (!favoritesOnly || favorite(model.modelId)) && (!model.isLegacy || showLegacy || Boolean(needle))
-    && `${model.name} ${model.modelId}`.toLowerCase().includes(needle));
+  const filtered = shownModels(models, { query, current: props.currentModel, favoritesOnly, showLegacy, favorite });
   const modelsLocked = props.disabled || props.availability.state === "unavailable";
   /* With no models and no effort to set there is nothing to search or compare, so the popover is the agents and one line. */
   const noModels = !choosingHarness && !favoritesOnly && !props.loading && !models.length && !props.settingLabels?.includes("Reasoning effort");
   const jumpable = modelsLocked ? [] : filtered.slice(0, JUMP_KEYS);
-  function close() { setOpen(false); setQuery(""); anchor.current?.querySelector<HTMLButtonElement>("button")?.focus(); }
+  /* It opens on the current agent's models each time, not on whatever was last looked at. */
+  function reset() { setOpen(false); setQuery(""); setFavoritesOnly(false); setChoosingHarness(false); setShowLegacy(false); }
+  function close() { reset(); anchor.current?.querySelector<HTMLButtonElement>("button")?.focus(); }
   function pick(modelId: string) { props.onModel(modelId); close(); }
   function railTitle(item: { id: string; name: string }) {
     if (props.liveHarnessId && props.liveHarnessId !== item.id) return `${item.name}: Start a new conversation to switch agents.`;
@@ -89,7 +92,7 @@ export function AgentModelPicker(props: {
     if (!open) return;
     /* A setting's own popover opens outside the panel; choosing from it is not a click away. */
     const insideNested = (target: EventTarget | null) => target instanceof Element && Boolean(target.closest(".menu-select-pop, .permissions-pop"));
-    const dismiss = (event: PointerEvent) => { if (!anchor.current?.contains(event.target as Node) && !panel.current?.contains(event.target as Node) && !insideNested(event.target)) { setOpen(false); setQuery(""); } };
+    const dismiss = (event: PointerEvent) => { if (!anchor.current?.contains(event.target as Node) && !panel.current?.contains(event.target as Node) && !insideNested(event.target)) reset(); };
     /* Escape closes it even when focus has left the panel (a click on its padding, a disabled row), but a nested popover closes first. */
     const escape = (event: KeyboardEvent) => { if (event.key === "Escape" && !event.defaultPrevented && !document.querySelector(".menu-select-pop, .permissions-pop")) { event.preventDefault(); close(); } };
     document.addEventListener("pointerdown", dismiss);
@@ -100,7 +103,7 @@ export function AgentModelPicker(props: {
     <button type="button" className="menu-select-trigger agent-model-trigger" aria-label="Agent and model" aria-haspopup="dialog" aria-expanded={open}
       data-settings={props.settingLabels?.join("|") || undefined}
       title={open ? undefined : [modelName, props.detail].filter(Boolean).join(" · ") || undefined}
-      onClick={() => setOpen((value) => !value)}>
+      onClick={() => open ? reset() : setOpen(true)}>
       {agent && <AgentGlyph id={agent.id} name={agent.name} />}<span>{modelName || "Choose agent"}</span>
       {props.detail ? <span className="agent-model-trigger-detail">{props.detail}</span> : null}
     </button>
@@ -111,6 +114,12 @@ export function AgentModelPicker(props: {
         if (jumpModifier && !event.shiftKey && !event.altKey && /^[1-9]$/.test(event.key) && !choosingHarness) {
           const target = jumpable[Number(event.key) - 1];
           if (target) { event.preventDefault(); event.stopPropagation(); pick(target.modelId); }
+          return;
+        }
+        /* Enter in the search box takes the first result, unless it is confirming a word still being composed. */
+        if (event.key === "Enter" && event.target === search.current && needle && !event.nativeEvent.isComposing) {
+          event.preventDefault();
+          panel.current?.querySelector<HTMLButtonElement>("[data-model-choice]:not(:disabled), [data-harness-choice]:not(:disabled)")?.click();
           return;
         }
         if (event.key === "Tab") {
@@ -155,9 +164,9 @@ export function AgentModelPicker(props: {
           <div className="agent-model-rows">
           {props.disabled && props.disabledReason ? <small className="agent-model-note">{props.disabledReason}</small> : null}
           {choosingHarness ? <>
-            {props.onProfile && props.profiles?.some((profile) => `${profile.name} ${profile.description ?? ""}`.toLowerCase().includes(needle)) && <>
+            {props.onProfile && props.profiles?.some((profile) => matchesEveryWord(`${profile.name} ${profile.description ?? ""}`, needle)) && <>
               <p className="agent-model-heading">Profiles</p>
-              {props.profiles.filter((profile) => `${profile.name} ${profile.description ?? ""}`.toLowerCase().includes(needle)).map((profile) =>
+              {props.profiles.filter((profile) => matchesEveryWord(`${profile.name} ${profile.description ?? ""}`, needle)).map((profile) =>
                 <button type="button" className="agent-harness-choice agent-profile-choice" data-harness-choice key={profile.id} disabled={props.disabled}
                   title={profile.description} onClick={() => { close(); props.onProfile?.(profile.id); }}>
                   <span className="profile-dot" style={profile.color ? { "--profile-color": profile.color } as CSSProperties : undefined} aria-hidden="true" />
@@ -166,7 +175,7 @@ export function AgentModelPicker(props: {
             </>}
             <p className="agent-model-heading">Agents</p>
             {props.liveHarnessId && <small className="agent-model-note">Start a new conversation to switch agents.</small>}
-            {agents.filter((item) => item.name.toLowerCase().includes(needle)).map((item) => {
+            {agents.filter((item) => matchesEveryWord(item.name, needle)).map((item) => {
               const status = props.harnesses.find((candidate) => candidate.id === item.id);
               return <button type="button" className="agent-harness-choice" data-harness-choice key={item.id}
                 disabled={props.disabled || Boolean(props.liveHarnessId && props.liveHarnessId !== item.id)}
@@ -190,7 +199,7 @@ export function AgentModelPicker(props: {
               {(["plan", "act"] as const).filter((mode) => props.modeModels?.[mode] === model.modelId)
                 .map((mode) => <span key={mode} className="model-mode-mark" title={`Used for ${MODE_LABELS[mode]} mode`}>{MODE_LABELS[mode]}</span>)}
               <button type="button" className={`model-favorite${starred ? " is-chosen" : ""}`} aria-label={`${starred ? "Unfavorite" : "Favorite"} ${model.name}`} aria-pressed={starred}
-                disabled={!props.onToggleFavorite} title="Favorite. Cycle favorites (⌥⌘M)"
+                disabled={!props.onToggleFavorite} title={`Favorite. Cycle favorites (${keysText("cmd+alt+m")})`}
                 onClick={() => props.onToggleFavorite?.(model.modelId)}><StarIcon size={13} /></button>
               {jump >= 0 ? <kbd className="agent-model-jump" aria-hidden="true">{isMac() ? "⌘" : "Ctrl+"}{jump + 1}</kbd> : null}
             </div>;

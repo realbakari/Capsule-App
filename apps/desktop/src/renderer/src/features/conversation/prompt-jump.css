@@ -45,6 +45,8 @@
   cursor: pointer;
 }
 .prompt-jump-panel li[aria-selected="true"] { background: var(--bg-hover); color: var(--text); }
+/* No numbers while earlier prompts are not loaded. */
+.prompt-jump-panel li:has(> .prompt-jump-text:first-child) { grid-template-columns: minmax(0, 1fr); }
 .prompt-jump-number { color: var(--text-faint); font-size: var(--text-xs); font-variant-numeric: tabular-nums; text-align: right; }
 .prompt-jump-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .prompt-jump-empty { margin: 0; padding: 0.6rem 0.45rem; color: var(--text-muted); font-size: var(--text-ui); }

@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { isThreadUnread, threadShelf, type Run, type Session, type ThreadTriageAction } from "@capsule/shared";
 import { formatUserError } from "./errors";
-import { latestSidebarRuns } from "./sidebar";
+import { latestSidebarRuns, threadActivityAt } from "./sidebar";
 import { useToasts } from "./toasts";
 import { useWorkspace } from "./workspace";
 
-type RunSummary = Pick<Run, "status" | "completedAt" | "updatedAt">;
+type RunSummary = Pick<Run, "status" | "createdAt" | "completedAt" | "updatedAt">;
 
 /**
  * Where "Settle and next" goes: what wants the person most, after this one.
  *
- * A decision first, then an unread finish, then a failure, newest first in
- * each. Shelved threads are not next. Nothing waiting returns undefined and
+ * A decision first, then an unread finish, then a failure, newest turn first
+ * in each. Shelved threads are not next. Nothing waiting returns undefined and
  * the caller stays put rather than jumping somewhere arbitrary.
  */
 export function nextTriageThread(
@@ -27,12 +27,13 @@ export function nextTriageThread(
     if (isThreadUnread(session, run)) return run?.status === "failed" ? 2 : 1;
     return undefined;
   };
-  let best: { session: Session; rank: number } | undefined;
+  let best: { session: Session; rank: number; at: string } | undefined;
   for (const session of sessions) {
     if (session.id === currentId || session.state !== "active") continue;
     const value = rank(session);
     if (value === undefined) continue;
-    if (!best || value < best.rank || (value === best.rank && session.updatedAt > best.session.updatedAt)) best = { session, rank: value };
+    const at = threadActivityAt(session, latest.get(session.id));
+    if (!best || value < best.rank || (value === best.rank && at > best.at)) best = { session, rank: value, at };
   }
   return best?.session;
 }
@@ -55,7 +56,7 @@ export function formatWakeTime(iso: string, now = new Date(), timeFormat?: "syst
 export function useThreadTriage() {
   const { api, sessions, projectRuns, sessionId, setProjectId, setView, setNotice, settings } = useWorkspace();
   const toasts = useToasts();
-  const writable = api.isDesktop !== false;
+  const writable = api.isDesktop !== false || api.remoteMode === "control";
   const latest = useMemo(() => latestSidebarRuns(projectRuns ?? []), [projectRuns]);
 
   const apply = useCallback(async (id: string, action: ThreadTriageAction): Promise<Session | undefined> => {
@@ -117,11 +118,11 @@ export function useThreadTriage() {
 /**
  * Marks the thread on screen read while the window has focus: on opening it,
  * on focus returning, and when one of its turns finishes in front of you.
- * A paired viewer never writes; it only reads the desktop's state.
+ * A read-only viewer never writes; it only reads the desktop's state.
  */
 export function useMarkThreadViewed(visible: boolean) {
   const { api, session, projectRuns } = useWorkspace();
-  const writable = api.isDesktop !== false;
+  const writable = api.isDesktop !== false || api.remoteMode === "control";
   const run = useMemo(() => session && projectRuns ? latestSidebarRuns(projectRuns).get(session.id) : undefined, [projectRuns, session]);
   const latestFinish = run ? `${run.id}:${run.status}` : "";
   const sent = useRef<string>("");

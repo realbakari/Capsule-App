@@ -358,19 +358,62 @@ still the running version and `target` is not (`notAppliedVersion`), the
 install starts. `UpdateButton` shows `updateNotAppliedToast` once with
 **Retry**, the button reads "Capsule X didn’t install. Click to try again." and
 About says the same; Retry checks and then downloads (`retryInstall` in
-`useUpdates`) before the usual restart offer. The restart confirm names the version. A development
+`useUpdates`) before the usual restart offer. The restart confirm names the version.
+
+`installUpdate` in main waits instead of refusing when `desktopHasWork()`: it
+sets `installWhenQuiet`, reported as `waiting` on the merged status, and
+`installOnceQuiet` tries again a few seconds after a run ends, because a queued
+follow-up starts right behind it. `installUpdate(false)` stops waiting. Idle
+shells are ended by `prepareInstall`; busy ones still refuse.
+
+**Opening the workspace.** The window is created before the engine starts and
+before the login shell is read, so neither holds it back. `startEngine` keeps one
+promise every `handle` call waits on. When it fails, `discardEngine` closes what
+was opened and `startFailed` is set. `retryStartup` is registered with plain
+`ipcMain.handle`, since anything behind the failed promise can only repeat it.
+Channels marked `withoutWorkspace` (update status, check, download, install and
+diagnostics) answer without an engine. A pending migration first runs
+`VACUUM INTO capsule.sqlite.before-update`. The main window runs with
+`sandbox: true`, so its preload cannot import Node modules; the home folder
+arrives through `additionalArguments`.
+
+A development
 build is `development` on the merged status from the first read (main seeds
 `Updater` as unavailable when it cannot install): the button is not drawn;
 About's button is disabled and gives the reason. The button is not rendered on a paired
 device (`api.isDesktop === false`), since checking, downloading and installing
 are write channels that act on the host.
 
+**Interface size.** `ZOOM_STEPS` in `main/window-state.ts` (80 to 150 percent)
+backs Zoom In, Zoom Out and Actual Size, and is saved with the window's frame.
+macOS draws the traffic lights at a fixed size, so main moves them with
+`trafficLightPosition` and the renderer divides their inset by `--window-zoom`,
+which the `zoom` event sets. Coordinates sent to a native menu are scaled by
+`popupPoint`. Pages in the built-in browser follow the window.
+
+**Radio rows.** `moveRadioFocus` (`lib/radio-focus.ts`) gives a row of
+`role="radio"` buttons one Tab stop with arrows, Home and End. Moving does not
+choose, since choosing writes a setting.
+
+**Unsent text.** Drafts and open queued edits are stored per project and thread.
+`forgetDrafts` removes them after a thread or project is deleted; an archived
+thread keeps its own.
+
+**Close Tab.** `⌘W` dispatches a cancelable `capsule:close-tab` in the page
+(`useCloseTab`): a focused terminal closes its tab, asking first when it is busy,
+and focus in the side panel closes the panel. Main closes the window only when
+nothing took the event or the page does not answer within a second. The window
+closes from main, so its own close checks still run.
+
 `TooltipLayer`, mounted once in `App`, gives every element with a `title` a
 styled tooltip on hover or keyboard focus. It holds the `title` aside while
 the tip shows so the native one does not appear too, and draws a trailing
 shortcut such as "(⌘J)" as a key. The first tip waits and fades in; moving to
 the next control while one is up shows it at once with no entrance
-(`data-instant`). It is placed in a layout effect, so it never paints at the
+(`data-instant`). The tip joins the control's `aria-describedby`, next to any
+description it already had; only the key does when the text repeats the name, and
+a control named by its `title` alone keeps that name while the tip shows. It is
+placed in a layout effect, so it never paints at the
 wrong position first.
 
 `scripts/check-css-tokens.mjs` runs in `pnpm lint`. Besides colours it fails
@@ -455,7 +498,7 @@ attachment validation still receives the original native path.
 
 ## Sidebar
 
-- **Group conversations → Filter projects…** narrows every conversation grouping and message search to the selected projects. The filter stays in memory until cleared or the sidebar unmounts. Opening an excluded thread clears the filter. Board and global search keep their own scope. The project picker supports search, arrow keys, Enter and Escape.
+- **Group conversations → Filter projects…** narrows every conversation grouping and message search to the selected projects. The filter is saved in guarded localStorage (`capsule.sidebarProjects`) until cleared. Opening an excluded thread adds its project to the filter. Board and global search keep their own scope. The project picker supports search, arrow keys, Enter and Escape.
 
 - **Recent** is the default list: one flat list across projects in two sizes.
   What waits on you comes first, in one tray (`.sidebar-waiting`): each
@@ -480,6 +523,7 @@ attachment validation still receives the original native path.
   reviewable, not verified; unread is its own state (see Thread triage). Live groups are
   uncapped; settled groups show 20 rows plus expansion, keeping selection visible.
   Pinned rows precede recency/ID ordering; drag reorder is project-mode only.
+  Projects nobody has dragged come first, newest created first, so editing one does not move it.
 
 - Project rows are a four-column grid: chevron, icon, title, status. Thread rows
   have three (`sidebar-rows.css`): one lead slot, title, status, so a title
@@ -524,6 +568,20 @@ attachment validation still receives the original native path.
   current binding in place of its age. The model picker numbers its own rows
   with the same keys while focus is inside it; the workspace skips the jump
   then, and the hints hide.
+- Off macOS, a shell keeps Control chords: `inShell` and `reachesShell`
+  (`lib/keybindings.ts`) let through only terminal bindings, toggle-terminal,
+  chords with Shift or Alt, and `Ctrl+Tab`.
+- Picking rows (`lib/thread-selection.ts`) is sidebar state on the desktop only:
+  primary-modifier click, Shift-click over `readSidebarOrder`, Shift with the
+  arrows, Escape to let go. A selection drops threads that leave the list. With
+  two or more picked, the row menu comes from `features/triage/bulk-actions.ts`:
+  actions run one after another and share one toast with one Undo, failures are
+  named, and Delete inspects each worktree before its one confirmation.
+- New conversation reuses a blank one (`blankConversation` in
+  `lib/workspace-selection.ts`) with the same project, agent, route, workspace,
+  permissions and turn mode. Drafts, queued work, runs, messages, a pin, a tag
+  or a given name rule it out, and so does a worktree over a day old, whose
+  branch starts from an older base.
 - When the selected thread changes, its project unfolds and its row scrolls
   into view; folding the project that holds the open thread still sticks.
   Recent keeps the open thread listed past its cut. Folded projects
@@ -536,6 +594,10 @@ attachment validation still receives the original native path.
   opens its thread through `findInThread`, which selects it and opens
   `ThreadFind` seeded with the query. Find state carries the thread it belongs
   to, so selecting another thread closes it without an effect racing the seed.
+  Text is folded for case and accents (`foldText` in shared, registered in SQLite
+  as `capsule_fold`). `searchMessages` stops at its limit and leaves archived
+  threads out, and both lists say so. `search()` no longer loads runs; the empty
+  `runs` field stays for clients that decode it.
 - Search with nothing found says so, and shows how many more matches a folded
   project holds. The sidebar edge is a separator: drag it, or focus it and use
   the arrow keys. The width is saved on release.
@@ -614,9 +676,12 @@ attachment validation still receives the original native path.
   Export writes.
 - Archiving offers a ten-second Undo toast and Cmd/Ctrl-Z outside text inputs
   and dialogs. The palette's **Archived conversations…** opens a page of every
-  archived thread (with its project) where choosing one restores it and opens
-  it; there is no separate History view. Restore preserves messages and
-  runtime identity; paired devices cannot archive or restore.
+  archived thread (with its project) where choosing one opens it, and typing a
+  name finds one from the first page; there is no separate History view. An
+  archived thread is read only: `ArchivedBar` (Restore, Delete…) stands in for
+  the composer, turn actions are gone and `sendBlockReason` refuses a send.
+  Restore preserves messages and runtime identity; paired devices cannot archive
+  or restore. `archiveInactiveSessions` leaves unread threads alone.
 - Header popovers and model menus clamp to viewport edges and flip above their
   anchor when needed. Resize and scroll recompute placement without moving focus.
 - A settled turn folds every row between its prompt and its last assistant
@@ -651,7 +716,11 @@ attachment validation still receives the original native path.
   `question.answered`: "Denied: …", "Not answered", "Answered: <answer>". An
   allowed request adds no row, since the step it allowed is already there. `compaction` from `compaction` events,
   consecutive frames merged; it renders as a `CompactionDivider` outside the
-  Worked-for fold.
+  Worked-for fold. `notice` from `notice` events: one quiet line per cause, left
+  out of copied replies. A `waiting` notice adds no row; `TurnStatusLine` shows it
+  until the next output.
+- `BackgroundWork` draws the same status line between turns, naming what the
+  agent still runs, with **Stop** (hidden for the read-only viewer).
 - A tool step shows a red `exit N` for a non-zero `details.exitCode`. Output
   split into `output` and `outputTail` renders head, an italic "… N lines not
   kept …" marker, then tail, with "Showing the first H and last T lines" under
@@ -687,8 +756,13 @@ attachment validation still receives the original native path.
 - Pinned threads sort by `sessions.pin_order` (schema v9) and can be reordered
   with drag and drop. Unpinning clears the order value.
 - The folder-plus control adds a local project. The adjacent Git control opens
-  repository cloning; clone is delegated to `git clone -- <url> <destination>`
-  with no shell, and a project row is inserted only after it succeeds.
+  repository cloning; clone is delegated to
+  `git clone --progress -- <url> <destination>` with no shell, and a project row is
+  inserted only after it succeeds. The dialog names the clone with an `id`: main
+  sends `clone-progress` state events for it, and `cancelClone(id)` ends that
+  clone's own process group. A dialog closed over a running clone hands over to a
+  keyed notice and no longer switches project. GitHub refusing a sign-in is tried
+  once by the other protocol. A leftover folder is named, never deleted.
 - The titlebar carries the project's mark and name, the conversation's name (a
   menu), three controls (details, terminal, panel),
   and the connection dot only while the Gateway is down. It has no Stop: the
@@ -918,7 +992,7 @@ needs a comparison thread.
 - **Row menu.** Right-click a tree row, or press Shift-F10 or the context-menu
   key on a focused one. The items come from one table, `ROW_ACTIONS` in
   `features/shell/file-row-actions.ts`, filtered by row kind and host:
-  Open (preview; files only), Mention in composer, Open in *favourite* (or
+  Open (preview; files only), Mention in composer, Open in *favorite* (or
   Open with default app), Reveal in Finder / File Explorer / file manager by
   `api.platform`, Copy path, Copy relative path (relative to the folder the
   tree shows). `useFileRowActions` runs them through the workspace as it is at
@@ -928,7 +1002,7 @@ needs a comparison thread.
   `ActionMenu` anchored under the row and focused, and Escape returns focus to
   the row. The row is marked `data-menu-open` while its menu is up.
   Open in calls `openInApp` with `settings.openInFavorite` (or `default`)
-  directly, not through `useOpenIn`, so using it never changes the favourite.
+  directly, not through `useOpenIn`, so using it never changes the favorite.
   Reveal is the write channel `revealInFolder(projectId, sessionId?, path?)`:
   the engine's `resolveOpenTarget` containment, then `shell.showItemInFolder`.
   A paired viewer has neither item; Open, Mention and the copies stay.
@@ -1063,7 +1137,8 @@ needs a comparison thread.
   `writeGitText` for both boxes; its state is kept outside the components so a
   commit message being written survives closing the menu. `gitPull` is `--ff-only` unless
   the menu offers **Rebase onto** for a diverged branch; a conflicting rebase
-  is aborted. `gitFetch` is a write channel the desktop renderer calls on
+  is aborted. See [Git safety](#git-safety-decisions) for refusals, Cancel and
+  operations left half-done. `gitFetch` is a write channel the desktop renderer calls on
   project load and when the menu opens; main throttles it per remote (two
   minutes, ten after a failure), runs it with no prompts and
   `--no-write-fetch-head`, and the renderer re-reads status only when it ran.
@@ -1267,12 +1342,16 @@ needs a comparison thread.
   Public schemeless addresses default to HTTPS, loopback to HTTP. Toolbar controls
   are DOM-ready-gated, wrap at narrow widths, offer recoverable crash/load errors
   and provide fill/390px/768px preview widths (not device emulation).
+  The conversation's guest stays mounted behind other panels (`inert`,
+  `.inspector-browser[data-behind]`), so its page and scroll position are kept.
   Agent control is opt-in for the visible thread, revoked on hide/unmount or
   leaving Chat, and never available in the paired viewer. Main routes first-open
   readiness by thread identity. Per-process tokens, isolated-world element refs,
   bounded interaction/screenshot/diagnostic tools and transport rules are described
   in [harness.md](harness.md#embedded-browser-tools). Permission handlers deny device
-  and clipboard access; downloads and dialogs are disabled. Storage still belongs
+  and clipboard access. Downloads are blocked, with a notice naming the file.
+  The visible guest shows page dialogs (`safeDialogs` on); background pages keep
+  them off, since nobody could answer. Storage still belongs
   to the shared foreground browser partition, not a per-thread browser profile.
   An **Agent control** toolbar disclosure (the shield; a dot when on) contains
   permission details and the
@@ -1601,8 +1680,10 @@ target's last message, with the runs they belong to; both does the two.
 **Edit from here** (`rewindSession`) is a conversation restore cut at the
 chosen prompt, to the newest kept run, that also returns the prompt and its
 attachments for the composer; with `restoreFiles` the folder goes to the
-newest kept run's checkpoint, and the restore refuses when that run has none
-rather than reach past it to an older one, which would also undo it. All
+removed run's own base snapshot, which every turn records as it starts. Runs
+from before that was recorded use the newest kept run's checkpoint, and the
+restore refuses when that run has none rather than reach past it to an older
+one, which would also undo it. All
 refuse while a run in the thread is
 live, and the files half keeps the folder guards described under checkpoints
 below.
@@ -1887,7 +1968,8 @@ reasoning column, says why in the list, and focus starts on the rail. The rail
 sets `data-tooltip-side="start"`, so its tips open beside it:
 
 - **Rail** (`.agent-model-rail`): a favorites star, a hairline, up to four
-  agents and **…** for the full agent list with profiles and **Manage
+  agents (`railAgents` in `lib/model-picker.ts`: the current one, then ready
+  ones, recently used first among each) and **…** for the full agent list with profiles and **Manage
   agents**. The selected agent is marked by a 3px accent bar at the button's
   right edge, not a filled tile. An agent `agentReadinessReason` calls
   unavailable is titled "<Agent>: Unavailable. <harness detail>"; an agent a
@@ -1897,7 +1979,10 @@ sets `data-tooltip-side="start"`, so its tips open beside it:
   and Act buttons appear on row hover or focus and stay once chosen; Plan and
   Act take no width until then. The first nine enabled rows carry `⌘1`–`⌘9`
   badges and those keys pick them while the picker has focus. **Show more**
-  toggles models the agent marks `isLegacy`; a search always covers them. The
+  toggles models the agent marks `isLegacy`; a search always covers them, and the
+  current model is always listed. `shownModels` matches each search word on its
+  own, and Enter in the search box takes the first row. Closing the picker by any
+  route resets the search, favorites and agent list. The
   foot of the column (`.agent-model-footnote`) holds the sign-in hint and
   **Retry**, **Open Agents** or **Set up harness** when they apply. Capsule
   knows no per-model minimum versions, so it carries nothing else.
@@ -1908,7 +1993,9 @@ sets `data-tooltip-side="start"`, so its tips open beside it:
   the Gateway route." A direct agent that reports none says so; while draft
   discovery runs it says it is loading.
 - **Footer**: only `PermissionsMenu`, right-aligned, reading the approval
-  preset's icon and name with a chevron.
+  preset's icon and name with a chevron, and only once the conversation has a
+  message. Before that the row under the composer has the same control, so it is
+  offered once.
 
 `PermissionsMenu` opens a 18rem popover (`.permissions-pop`): a **Permissions**
 heading, the presets as an icon-only radiogroup (lock for Ask, shield-check for
@@ -1926,7 +2013,8 @@ thread's chip and the permissions entry in the row under a new conversation.
 Plan mode, **Compact conversation**, **Agent commands** and
 `CapabilityDetails` are not in the picker: plan mode has the chip, `⇧Tab`,
 `/plan` and the palette; compact has `/compact` and the context card; agent
-commands have the palette; capabilities are in Agents.
+commands have the `/` menu, which the palette row opens through
+`INSERT_COMMAND_EVENT`; capabilities are in Agents.
 
 Keyboard: Up and Down move within the rail, the model list or a `ChoiceRows`
 group; Right from a model reaches the Reasoning column's tab stop, Left comes
@@ -2043,7 +2131,7 @@ with a 16 MB budget; on truncation the patch is cut at the last whole file and
 `--name-only` lists the rest as `limit`. Those come back as
 `ScopedDiff.omitted`, which `OmittedFiles` lists (20, then "N more files not
 shown") with **Show** (a path-scoped read, through `onShowFile`) for `limit`
-and **Open in editor** (`openInApp` with the favourite or default) for both. The
+and **Open in editor** (`openInApp` with the favorite or default) for both. The
 kind of scope is per project in renderer local storage (`lib/review-scope.ts`);
 the turn picked is per thread for the window's life, falling back to the
 newest checkpointed turn (`reviewSelection`). One renderer, `ReviewDiff`,
@@ -2124,7 +2212,7 @@ thread's empty composer, or to Stash if the composer is in use. During a turn,
 `send()` holds the submission key and clears the composer before awaiting, so a
 repeated Enter cannot steer or queue twice; it steers only when
 `canSteerTurn` (lib/harness.ts, shared with `QueuedPrompts`) allows, so agents
-that cannot steer and paired devices queue without a notice, and `continueToNew` opens a new
+that cannot steer queue without a notice (a paired device with conversation control steers like the desktop), and `continueToNew` opens a new
 thread after the message is queued or steered. A Stop the agent does not
 confirm shows a toast whose **Close agent** calls `closeHarness`.
 Direct permissions become persisted approvals with approve-once/deny callbacks;
@@ -2212,7 +2300,7 @@ project and by token type on one baseline, and a model table capped at fifteen r
 via `aria-busy`. Transcript tokens carry the label "From transcripts on this
 computer", and a line naming the agents counted (`PROVIDER_LABELS`) and saying
 other agents' transcripts are not read yet; limits carry "Reported by running
-agents". Only native Muse reports limits today; the card's agent name comes from
+agents". Direct Claude, Codex and Muse sessions report limits; tier and each window are optional. The card's agent name comes from
 the report's `providerId` through `harnessDisplayName`. Its header gives the
 report's age, with the source conversation and exact time in the tooltip; the
 exact time is a visible line only when the report is stale, failed or from a
@@ -2532,6 +2620,29 @@ the `usage updated: <used>/<limit>` status frames the harness already sends.
 It warns at 75% and turns critical at 90%; below that a meter people learn to
 ignore is worse than none.
 
+### Drafts, long messages and text direction
+
+`lib/draft-recovery.ts` queues draft writes for 300 ms and flushes them when the
+window hides, loses focus, switches conversation or the app quits. Chromium
+writes local storage to disk on its own schedule, so the renderer then calls
+`flushStorage` (a write channel, accepted only from the desktop window's main
+frame), and shutdown flushes once more. An open queued edit is saved apart from
+the draft and restored to Stash at the next start.
+
+`listMessagePage` cuts very long messages. `messageText` (a read channel) returns
+one message whole; `share-scope.ts` limits a share link to messages of its own
+conversation.
+
+A failed turn is told once: `threadError` gives the banner when nothing was
+said, and `stoppedEarly` the line under the turn when part of a reply arrived.
+Turn numbers are left out while earlier turns are not loaded, because a count
+from the first loaded turn would change.
+
+Markdown blocks set `dir`: `rtl` when their first prose letter is from a
+right-to-left script, otherwise `auto` (`blockDirection` in `MarkdownBody.tsx`).
+`auto` alone skips parts with their own `dir` and counts inline code as words.
+Code is always `ltr`.
+
 ### RedoPoint storage
 
 `restore_points` (migration 21) holds one row per restore: target run, scope,
@@ -2670,7 +2781,7 @@ No WSL agent bridge is provided. See the release verification contract in
 
 ### Verification receipts and workspace ownership
 
-Completed turns render a collapsed `TurnVerification` disclosure only when the
+Completed turns (not stopped ones) render a collapsed `TurnVerification` disclosure only when the
 run's project has a saved action or the run has evidence (or a check in
 progress); otherwise it renders nothing. It lists saved project actions from the run's project, shows the
 command before explicit execution, and supports cancel, rerun, and evidence-only
@@ -2885,7 +2996,11 @@ notice; `terminalIdle`, like every terminal channel, is a write.
 
 The headless runner (`startInDirectory`, `engine.runProjectAction`) is left
 for actions marked `runOnWorktreeCreate`, which the engine starts when it
-creates a worktree, with no dock to run in. It keeps bounded combined output in
+creates a worktree, with no dock to run in. It sets `CAPSULE_PROJECT_DIR` and, in a
+worktree, `CAPSULE_WORKTREE_DIR`. With `waitBeforeFirstTurn` the first turn waits for
+it (`setup-wait.ts`); a failure asks **Run it again** or **Continue without it** and
+sends nothing until answered. The wait is kept in memory, so a restart does not
+block a conversation. It keeps bounded combined output in
 memory for **Background tasks** and exposes list / stop IPC channels; process
 groups are terminated on Stop, pause, project or conversation deletion, and app
 shutdown. Checks (`@diagnostics`, turn verification) use `runInDirectory`,
@@ -3857,7 +3972,7 @@ conversation. The home screen is unchanged.
 - **Columns.** `groupBoardCards` / `boardCardState` in `@capsule/shared/board`
   derive Draft, Queued, Running, Needs you, Review and Done from the thread and
   its latest run summary. A draft waiting on a card whose latest turn failed
-  (unanswered, not a contract verdict) or was cancelled is Needs you with
+  (not a contract verdict, whatever text it left) or was cancelled is Needs you with
   `blockedBy`. Review is "the agent finished and nobody has marked it done";
   uncommitted changes and pull requests are not read. Threads with no turns and
   no `pendingStart` are left out.
@@ -3872,7 +3987,7 @@ conversation. The home screen is unchanged.
   thread prunes it from every `dependsOn`; a card left with no prerequisites
   waits for a person. Links that close a loop are refused. Draft threads are
   never auto-archived.
-- **Card.** Agent glyph and title, branch badge (or "Local"), project name in
+- **Card.** A group with one button, its title; a click elsewhere on it opens the thread too. Agent glyph, branch badge for a worktree only, project name in
   All projects, elapsed time (live while running), the latest step from the
   latest run's events via `activityFromEvents` (polled every 4 s while running,
   at most 40 cards; a finished turn shows the first line of its reply), and the needs-you reason. Drafts show their prompt's first
@@ -3888,7 +4003,9 @@ conversation. The home screen is unchanged.
 - **New card.** Title (optional, defaults to the prompt's first line), prompt,
   project (when there is more than one), agent (project default or a harness),
   workspace (own worktree by default, or the project's own default), depends on,
-  and auto-start (shown once something is picked). ⌘Enter submits.
+  and auto-start (shown once something is picked). ⌘Enter submits. Once there is
+  text a click outside does nothing, and Escape or × keeps it in memory for the
+  next opening. Cancel discards it.
 - **Not supported.** Dragging cards between columns: the column follows from
   links and runs, so a drag would have no real state to change.
 - **Routes and harnesses.** The board starts turns through the normal send path,
@@ -3931,11 +4048,10 @@ Agent mode rows drop the plan choice (`withoutPlanChoice`), and disappear when
 the agent's only other choice is the act mode.
 
 `PlanHandoff` renders **Act on this plan** and **Keep planning** under the
-latest completed plan turn and, compact, at the foot of `ComposerTasks`. Act
+latest completed plan turn. Act
 switches the thread to Act (applying the Act model) and sends
 `ACT_ON_PLAN_PROMPT`. Keep planning stays in Plan and focuses the prompt. Both
-are hidden from a read-only viewer and from a running turn. They appear once:
-in the Tasks card when the plan left a task list, otherwise under the turn.
+are hidden from a read-only viewer and from a running turn.
 
 Under the model list, **Use <model> for** has one **Plan** and one **Act** button
 for the chosen model. They save it in `settings.modeModels[agentId]`; pressing a
@@ -4402,11 +4518,87 @@ against a throwaway profile.
   consulted; other remotes appear in the list but never become the default.
 - Same-repository detection compares commits rather than asking the GitHub CLI,
   so the checkout path needs only Git. A fork head is fetched from the base
-  repository’s `refs/pull/<n>/head`, which needs no access to the fork.
+  repository’s `refs/pull/<n>/head`, which needs no access to the fork. The base is
+  whichever remote matches the pull request's address, with SSH host aliases
+  resolved by `ssh -G`. When the fork takes changes, the branch's push
+  settings name its URL; no remote is added.
+- A worktree of a project that is a subfolder of its repository is made at the
+  repository's top, and the thread's `workingDirectory` is the same subfolder in it.
+  `worktreeTop` finds the top from the path alone. Threads stored with the top as
+  their folder keep working. Checkpoints cover the working folder, so in such a
+  thread they cover the subfolder only.
+- Submodules are filled only where the project folder has them, from its own copy.
 - PR heads land under `refs/capsule/pull/`, beside checkpoints, so they never
   appear in branch lists or the base picker.
 - Success opens the new thread with its draft and a success toast naming the
   branch; the dialog shows failures inline and keeps the choice so the user can switch target and retry.
+
+## Git safety: decisions
+
+- **A folder in use.** `assertCheckoutFree` (`checkout-use.ts`) refuses branch
+  switch, pull, and continue or abort while a turn or action works anywhere in the
+  same checkout, and names it. There is no override; the person can stop it.
+- **Order.** `inRepository` queues work per common Git directory. Reads may run
+  beside a step waiting on a hook or the network; writes and snapshots never do, so
+  a snapshot cannot catch a half-written tree.
+- **Cancel.** `gitCancel` ends the process group of the commit, push or pull Capsule
+  started for that folder. Once a pull starts rewriting files it is past cancelling
+  and the button says so.
+- **Hooks and language.** Capsule's own refs are written with hooks off. Commands
+  whose output is read run with `LC_ALL=C`; ones that can run a person's hooks keep
+  the person's language. Pull reads divergence from an exit code, not from text.
+- **Large changes.** Paths go to Git through standard input, never as arguments. A
+  checkpoint starts from the last one's index, so unchanged files are not read
+  again: on 6,000 files (55 MB), 496–1,190 ms became 118–160 ms with an identical tree.
+- **Half-done operations.** `readGitOperation` names a merge, rebase, cherry-pick,
+  revert or `am` from Git's own files. Continue is off while a file is in conflict.
+- **Nothing is deleted unnamed.** Discard and Reject move files Git has no copy of to
+  the Trash. `inspectSessionRemoval` says what a worktree holds before the
+  question is asked, and `removeWorktree` reads it again before acting.
+- **Ending work first.** Before a worktree goes, `endWorkIn` stops its actions and
+  terminals and waits up to five seconds on `FolderActivity.quiet`. The folder is
+  then read again, because a program may write on its way out.
+- **When Git lets go of a folder it could not empty**, it has already dropped its record
+  and nothing can be done with the rest, so that goes to the Trash. Without a
+  Trash, the message names the folder and the ref of the saved copy.
+
+## Changing a pull request: decisions
+
+- `gitPullRequestAction` is one write channel for merge, ready, close and re-run
+  (`pull-request-actions.ts`). It takes the address, number and full head commit
+  that were on screen. The address must be one of the folder's remotes, but need not
+  be the branch checked out. State and head are read again, and a mismatch sends
+  nothing. Merge also passes `--match-head-commit`.
+- Each is sent once. A time-out or a 5xx says it may have happened.
+- Re-run lists Actions runs by commit and re-runs only failed jobs. Checks from other
+  services have no such command.
+- Every action asks first. No agent tool or hook reaches the channel, and a paired
+  viewer is not offered it. Closing leaves the branch.
+- Review threads come from GraphQL, which says what is resolved or outdated. Replying
+  and resolving are not offered.
+
+## Find: decisions
+
+- `⌘F` goes to the pane with focus. A pane marked `data-find-pane` that answers
+  `usePaneFind` takes it; otherwise the conversation's find opens.
+- Review searches the parsed diff, not the page, because most of it is not mounted.
+  A match opens its page and file. Files and the conversation paint matches with
+  the CSS Highlight API.
+- While a file is being edited, find shows the draft as text and puts the cursor on the
+  match when it closes, since a text field cannot be painted.
+- Off macOS, `Ctrl+F` in a terminal stays the shell's; the menu has **Find…**.
+
+## Reading while an agent works: decisions
+
+- Diff pages and folds are kept by path, status and occurrence, and clamped when the
+  diff shrinks. Keying them by object sent a reader back to page 1 on every
+  refresh.
+- The editor follows the disk while `fileDrafts` has nothing for the file.
+  `keptOffset` moves the cursor with its text.
+- Diff markers cannot be selected, and a side-by-side selection is held to the column it
+  began in.
+- Patches are read with fixed prefixes, no colour and `--submodule=short`, whatever the
+  person's Git settings say.
 
 ## Open in
 
@@ -4424,7 +4616,8 @@ Files preview bar (target: the previewed file).
   for icons (`app.getFileIcon` returns one generic icon for every bundle).
   No native module and no list of app names. Results are
   cached per kind of target (folder, or file extension) for a minute. An app
-  installed twice is listed once (`onePerApp`, by bundle id). Capsule's
+  installed twice is listed once (`onePerApp`, by bundle id), and one that only
+  exists in a build or hidden folder is left out unless it is the favorite. Capsule's
   own bundle is left out. Elsewhere the list is a `default` entry
   (`shell.openPath`) plus added programs.
 - `openInApp(appId, projectId, sessionId?, path?)` and `addOpenInApp()` are
@@ -4435,9 +4628,9 @@ Files preview bar (target: the previewed file).
   `open -a <bundle> <path>`; elsewhere the program is spawned with the path and
   no shell.
 - Settings: `openInApps` (added paths), `openInHidden` (system apps removed),
-  `openInFavorite`. Choosing an app in the list makes it the favourite.
+  `openInFavorite`. Choosing an app in the list makes it the favorite.
 - `⌥⌘O` (`open-in-favorite` in `lib/keybindings.ts`) dispatches
-  `OPEN_IN_EVENT`; `SurfaceBar` opens the favourite, or opens Conversation
+  `OPEN_IN_EVENT`; `SurfaceBar` opens the favorite, or opens Conversation
   details with the list showing. `chordKey` reads `event.code` while Option is
   held, because macOS turns ⌥O into "ø" in `event.key`.
 - Paired viewer: the button and the Settings card render nothing.

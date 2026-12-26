@@ -13,7 +13,7 @@ const direct: GitRunner = (work) => work();
  * on a new branch named from it. Every surface that pushes goes through here.
  */
 export function useGitActions() {
-  const { git, settings, session, setConfirm, gitCommit, gitPush, gitFailure, gitCreateBranch, setPullRequestForm, setNotice } = useWorkspace();
+  const { api, git, settings, session, setConfirm, gitCommit, gitPush, gitFailure, gitCreateBranch, setPullRequestForm, setNotice } = useWorkspace();
 
   async function onBranch(target: Target, work: (toDefaultBranch: boolean) => Promise<boolean>): Promise<boolean> {
     if (typeof target === "object" && !await gitCreateBranch(target.branch)) return false;
@@ -35,13 +35,15 @@ export function useGitActions() {
     };
     const where = git.pushRemote ? `${git.pushRemote}/${branch}` : branch;
     const ahead = git.ahead ?? 0;
+    const desktop = api?.isDesktop !== false;
     setConfirm({
       title: kind === "commit" ? `Commit and push to ${branch}?` : `Push to ${branch}?`,
       detail: kind === "commit"
-        ? `${branch} is the default branch, so this commit goes straight to ${where}. A new branch keeps it off ${branch} until it is reviewed.`
-        : `${branch} is the default branch, so ${ahead ? plural(ahead, "commit") : "this"} goes straight to ${where}. A new branch keeps ${ahead === 1 ? "it" : "them"} off ${branch} until reviewed.`,
+        ? `${branch} is the default branch, so this commit goes straight to ${where}.${desktop ? ` A new branch keeps it off ${branch} until it is reviewed.` : ""}`
+        : `${branch} is the default branch, so ${ahead ? plural(ahead, "commit") : "this"} goes straight to ${where}.${desktop ? ` A new branch keeps ${ahead === 1 ? "it" : "them"} off ${branch} until reviewed.` : ""}`,
       confirmLabel: `Push to ${branch}`,
-      secondary: { label: kind === "commit" ? `Commit on ${name}` : `Push to ${name}`, onConfirm: choose({ branch: name }) },
+      // A new branch changes the checkout, which stays on the computer.
+      ...(desktop ? { secondary: { label: kind === "commit" ? `Commit on ${name}` : `Push to ${name}`, onConfirm: choose({ branch: name }) } } : {}),
       onConfirm: choose("default"),
     });
     return Promise.resolve(false);

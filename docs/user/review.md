@@ -49,7 +49,9 @@ and Review says so instead of guessing.
 
 The diff comes first and covers every changed file. Point at a file's header, or
 focus it, for **Stage** and **Discard** (with Uncommitted or Unstaged chosen),
-beside copying its path and opening it. Discard asks before it changes anything.
+beside copying its path and opening it. **Unstage** appears when part of the file
+is staged. Discard asks before it changes anything, and says what happens: a
+new file moves to the Trash, and a changed one goes back to the last commit.
 
 **Changed files** above the diff is a folded list. Open it and select a file to
 see just that file; **All files** goes back. Each row in
@@ -82,8 +84,16 @@ changing its Viewed mark. Files hidden by **Hide test files** or left out of the
 diff won’t appear in the results.
 
 A file header shows **Copy path** and **Open in editor** when you point at it
-or tab to it. **Open in editor** uses your favourite app from **Open in**, or
+or tab to it. **Open in editor** uses your favorite app from **Open in**, or
 the system default. A binary file is marked **Binary** instead of line counts.
+
+Text copied from a diff has no `+` or `-` in front, so it pastes as code. Side by
+side, a selection stays in the column where you began it. The page you are on and
+the files you folded stay as they are while an agent keeps changing the folder.
+
+Press `⌘F` in Review to find text in the diff. It looks through every page and
+folded file, opens the one with the match and marks it. `Enter` and `⇧Enter` move
+between matches, and `Escape` closes the bar.
 
 A very large change still shows. Review reads up to 16 MB of diff and up to 200
 new files at once, smallest first; a new file over 1 MB is not read. Everything
@@ -130,7 +140,11 @@ A file with more than one hunk also has **Keep all**, **Unstage all** and
 **Reject all**. Rejecting every hunk of a file asks first.
 
 A new file that Git does not track yet is a single hunk. **Keep** stages it.
-**Reject** deletes it after asking, because Git has no copy to bring back.
+**Reject** moves it to the Trash after asking, because Git has no copy to bring
+back.
+
+After a **Reject**, a notice offers **Undo** for that change. If the file has
+changed in the same place since, nothing is touched and Capsule says so.
 
 After an action, the diff refreshes in place and keeps your position. If the
 file changed underneath and the hunk no longer matches, nothing is changed: the
@@ -199,6 +213,10 @@ in **Settings › Source control**, and says if checks are failing or it
 conflicts. It merges the commits the question was about: if more are pushed
 before you answer, the merge is refused. Capsule cannot undo a merge.
 
+To merge another pull request, or to mark one ready, close it or run its failed
+checks again, open it from the list. See
+[Pull requests](./projects-and-previews.md#merge-close-or-re-run-checks).
+
 ## Committing, pushing and pulling
 
 Commit from the box at the foot of Review, which stays in view while you scroll, or from **Commit & push** in
@@ -241,7 +259,8 @@ the branch has nowhere to push. Its menu still offers
 
 A commit or push can run your repository's hooks, which may take minutes. The
 menu says **Running commit hooks…** while they do, and Capsule waits up to ten
-minutes. If a hook stops the commit, its output is shown under the buttons and
+minutes. **Cancel** stops the commit, push or pull and the hooks it started. A
+pull that has begun to change your files finishes first. If a hook stops the commit, its output is shown under the buttons and
 your message is kept. Files Capsule staged for that commit are unstaged again,
 so the next try picks up your fix.
 
@@ -258,9 +277,10 @@ message (under your branch prefix) and push that.
 branch's commits. Edit them, or choose **Write with** to have them written from
 the whole branch, following your repository's pull request template if it has
 one. **Draft** starts as your setting says. The form shows which branch goes into
-which, and how many changed files are not committed and so stay out. **Open pull
-request** pushes the branch and opens it on GitHub. On the default branch the work
-gets a new branch first, since a pull request needs one of its own. If you close
+which, and you can pick another branch to merge into. It also shows how many
+changed files are not committed and so stay out. **Open pull request** pushes the
+branch and opens it on GitHub. On the default branch the work gets a new branch
+first, since a pull request needs one of its own. If you close
 the form, your changes to it are kept for that branch.
 
 Capsule fetches from the remote now and then in the background, and when you
@@ -273,6 +293,22 @@ silent and never asks for a password. When the remote has commits you lack:
   **Rebase onto** the remote branch, which replays your commits on top. If that
   meets a conflict, Capsule stops and leaves your branch as it was; resolve it
   in the terminal.
+
+### When Git is in the middle of something
+
+If a merge, rebase, cherry-pick or revert stopped part-way, Review names it, with
+how far a rebase has got. Resolve the files and stage them, then choose
+**Continue**. **Abort** goes back to how the branch was, after asking.
+
+When no branch is checked out, Review says so and offers **New branch**, because a
+commit made there is easily lost.
+
+### While an agent works in the folder
+
+Switching branch and pulling both change the files an agent is reading. Capsule
+refuses either while a conversation or an action is working in that folder, and
+names it. Stop it, or wait for it to finish, then try again. A conversation in its
+own worktree does not get in the way.
 
 ## On another device
 

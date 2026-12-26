@@ -27,7 +27,7 @@ interface ThreadActionsValue {
   allTags: string[];
   /** Adds or removes tags. Edits to one thread save in order, each on top of the last. */
   editTags: (session: Session, edit: TagEdit) => Promise<void>;
-  openTags: (sessionId: string) => void;
+  openTags: (sessionIds: string | readonly string[]) => void;
   /** Persist a temporary thread. */
   keep: (sessionId: string) => Promise<void>;
   /** Pick an open issue of the project's repository to start a thread from. */
@@ -55,7 +55,7 @@ export function ThreadActionsProvider({ children }: { children: ReactNode }) {
   const { api, refresh, sessions, projectId, projects } = useWorkspace();
   const { show } = useToasts();
   const writable = api.isDesktop !== false;
-  const [tagging, setTagging] = useState<string>();
+  const [tagging, setTagging] = useState<readonly string[]>();
   const [picking, setPicking] = useState<string>();
   const openIssuePicker = useCallback((target?: string) => {
     const chosen = target ?? projectId ?? projects[0]?.id;
@@ -79,7 +79,7 @@ export function ThreadActionsProvider({ children }: { children: ReactNode }) {
     tagSaves.current.set(session.id, next);
     return next;
   }, [api, refresh, failed]);
-  const openTags = useCallback((sessionId: string) => { if (writable) setTagging(sessionId); }, [writable]);
+  const openTags = useCallback((sessionIds: string | readonly string[]) => { if (writable) setTagging([sessionIds].flat()); }, [writable]);
 
   const keep = useCallback(async (sessionId: string) => {
     try {
@@ -126,26 +126,28 @@ export function ThreadActionsProvider({ children }: { children: ReactNode }) {
   return (
     <ThreadActionsContext.Provider value={value}>
       {children}
-      {tagging && <TagsDialog sessionId={tagging} onClose={() => setTagging(undefined)} />}
+      {tagging && <TagsDialog sessionIds={tagging} onClose={() => setTagging(undefined)} />}
       {picking && <IssuePicker projectId={picking} onClose={() => setPicking(undefined)} />}
     </ThreadActionsContext.Provider>
   );
 }
 
-/** Tags for one thread, from its menu. Each change is saved as it is made. */
-function TagsDialog({ sessionId, onClose }: { sessionId: string; onClose: () => void }) {
+/** Tags for one thread from its menu, or for several picked together: the ones they share. Each change is saved as it is made. */
+function TagsDialog({ sessionIds, onClose }: { sessionIds: readonly string[]; onClose: () => void }) {
   const { sessions } = useWorkspace();
   const { allTags, editTags } = useThreadActions();
-  const session = sessions.find((item) => item.id === sessionId);
+  const chosen = sessions.filter((item) => sessionIds.includes(item.id));
   const dialog = useRef<HTMLDivElement>(null);
   useModalFocus(dialog, true, onClose, "input");
-  if (!session) return null;
+  const [first, ...rest] = chosen;
+  if (!first) return null;
+  const tags = (first.tags ?? []).filter((tag) => rest.every((item) => item.tags?.includes(tag)));
   return (
     <div className="palette-backdrop center" onClick={onClose}>
       <div className="dialog tags-dialog" ref={dialog} role="dialog" aria-modal="true" aria-labelledby="tags-title" tabIndex={-1} onClick={(event) => event.stopPropagation()}>
         <h3 id="tags-title">Tags</h3>
-        <p className="tags-dialog-lede">For “{session.title}”. Group by tag in the sidebar, or search with #tag.</p>
-        <TagEditor tags={session.tags ?? []} suggestions={allTags} autoFocus onEdit={(edit) => void editTags(session, edit)} />
+        <p className="tags-dialog-lede">{rest.length ? `The tags these ${chosen.length} conversations share. A change here is made to all of them.` : `For “${first.title}”.`} Group by tag in the sidebar, or search with #tag.</p>
+        <TagEditor tags={tags} suggestions={allTags} autoFocus onEdit={(edit) => { for (const session of chosen) void editTags(session, edit); }} />
         <div className="actions">
           <button className="send" data-cancel onClick={onClose}>Done</button>
         </div>

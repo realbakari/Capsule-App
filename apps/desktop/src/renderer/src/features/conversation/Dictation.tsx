@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { DictationEvent, DictationOutcome, DictationSettingsPane } from "@capsule/shared";
-import { anchorAt, dictationUnavailableReason, isDictating, recordingClock, spliceDictation, TOGGLE_DICTATION_EVENT, type DictationState } from "../../lib/dictation";
+import { anchorAt, dictationUnavailableReason, isDictating, keepCaret, moveAnchor, recordingClock, spliceDictation, TOGGLE_DICTATION_EVENT, type DictationAnchor, type DictationState } from "../../lib/dictation";
+import { formatUserError } from "../../lib/errors";
 import { shortcutLabel } from "../../lib/keybindings";
 import { useWorkspace } from "../../lib/workspace";
 import { MicIcon, StopIcon, XIcon } from "../shell/icons";
@@ -30,7 +31,9 @@ function parseEvent(payload: unknown): DictationEvent | undefined {
 
 /**
  * Composer dictation: spoken text replaces itself at the caret as it refines,
- * Escape puts the draft back, and the chord or the button keeps it.
+ * Escape puts the draft back, and the chord or the button keeps it. A
+ * mention, quote or drop added meanwhile stays either way; replacing the spoken
+ * words ends it.
  */
 export function useDictation({ api, draft, setDraft, field, scope }: {
   api: DictationApi;
@@ -48,10 +51,20 @@ export function useDictation({ api, draft, setDraft, field, scope }: {
   draftRef.current = draft;
   const caret = useRef<number | undefined>(undefined);
 
+  /* The anchor as the draft is now, and the draft as dictation last left it. */
+  const live = useRef<{ anchor: DictationAnchor; shown: string; typed: boolean }>(undefined);
+
   const place = useCallback((value: { draft: string; caret: number }) => {
-    caret.current = value.caret;
+    const current = live.current;
+    caret.current = current?.typed && field.current ? keepCaret(current.anchor, current.shown, field.current.selectionStart, value) : value.caret;
+    if (current) current.shown = value.draft;
+    draftRef.current = value.draft;
     setDraft(value.draft);
-  }, [setDraft]);
+  }, [field, setDraft]);
+  const restore = useCallback(() => {
+    if (live.current) place({ draft: live.current.anchor.original, caret: live.current.anchor.before.length });
+    live.current = undefined;
+  }, [place]);
 
   useLayoutEffect(() => {
     if (caret.current === undefined || !field.current) return;
@@ -64,10 +77,22 @@ export function useDictation({ api, draft, setDraft, field, scope }: {
     if (!isDictating(current)) return;
     generation.current++;
     void api.cancelDictation?.().catch(() => {});
-    place({ draft: current.anchor.original, caret: current.anchor.before.length });
+    restore();
     setState({ phase: "idle" });
     field.current?.focus();
-  }, [api, field, place]);
+  }, [api, field, restore]);
+
+  /* What is added while speaking, such as a mention or a quote, is the person's: it moves the anchor, or ends dictation when it was the spoken words. */
+  useLayoutEffect(() => {
+    const current = live.current;
+    if (!current || draft === current.shown || draft !== draftRef.current) return;
+    const anchor = moveAnchor(current.anchor, current.shown, draft);
+    if (anchor) { live.current = { anchor, shown: draft, typed: true }; return; }
+    live.current = undefined;
+    generation.current++;
+    void api.cancelDictation?.().catch(() => {});
+    setState({ phase: "idle" });
+  }, [api, draft]);
 
   const finish = useCallback(() => {
     const current = stateRef.current;
@@ -84,28 +109,31 @@ export function useDictation({ api, draft, setDraft, field, scope }: {
     const value = draftRef.current;
     const anchor = anchorAt(value, element?.selectionStart ?? value.length, element?.selectionEnd ?? value.length);
     const run = ++generation.current;
+    live.current = { anchor, shown: value, typed: false };
     setState({ phase: "starting", anchor });
     const off = api.on("dictation", (payload) => {
       const event = parseEvent(payload);
       if (!event || run !== generation.current) return;
       if (event.phase === "listening") setState({ phase: "listening", anchor, text: "", level: 0, startedAt: Date.now(), limitMs: event.limitMs });
       else if (event.phase === "partial") {
-        place(spliceDictation(anchor, event.text));
+        if (live.current) place(spliceDictation(live.current.anchor, event.text));
         setState((current) => current.phase === "listening" || current.phase === "finishing" ? { ...current, text: event.text } : current);
       } else if (event.phase === "level") setState((current) => current.phase === "listening" ? { ...current, level: event.value } : current);
     });
     void api.startDictation().then((outcome): DictationOutcome => outcome, (error: unknown): DictationOutcome => ({
-      kind: "error", message: error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : "Dictation stopped unexpectedly.",
+      kind: "error", message: error instanceof Error ? formatUserError(error) : "Dictation stopped unexpectedly.",
     })).then((outcome) => {
       off();
       if (run !== generation.current) return;
       generation.current++;
-      if (outcome.kind === "text") place(spliceDictation(anchor, outcome.text));
-      else place({ draft: anchor.original, caret: anchor.before.length });
+      if (outcome.kind === "text") {
+        if (live.current) place(spliceDictation(live.current.anchor, outcome.text));
+        live.current = undefined;
+      } else restore();
       setState(outcome.kind === "error" ? { phase: "error", message: outcome.message, ...(outcome.settings ? { settings: outcome.settings } : {}) } : { phase: "idle" });
       field.current?.focus();
     });
-  }, [api, field, place]);
+  }, [api, field, place, restore]);
 
   const toggle = useCallback(() => {
     const phase = stateRef.current.phase;
@@ -134,6 +162,7 @@ export function useDictation({ api, draft, setDraft, field, scope }: {
   }, [active, cancel, finish, field]);
 
   useEffect(() => () => {
+    live.current = undefined;
     if (!isDictating(stateRef.current)) return;
     generation.current++;
     void api.cancelDictation?.().catch(() => {});

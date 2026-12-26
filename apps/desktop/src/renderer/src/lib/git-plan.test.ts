@@ -9,6 +9,7 @@ const status = (patch: Partial<GitStatus>): GitStatus => ({
 describe("sync state", () => {
   it.each([
     [{ branch: "HEAD" }, "detached"],
+    [{ branch: "HEAD", operation: { kind: "rebase", branch: "feature" } }, "operation"],
     [{}, "no-remote"],
     [{ pushRemote: "fork" }, "publish"],
     [{ upstream: "origin/feature", ahead: 0, behind: 0 }, "synced"],

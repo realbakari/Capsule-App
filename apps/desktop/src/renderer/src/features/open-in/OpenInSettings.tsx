@@ -9,7 +9,7 @@ import { AppIcon, useOpenInChord } from "./OpenInPicker";
 import { useOpenInCatalog } from "./useOpenIn";
 import "./open-in.css";
 
-/** Settings › Projects: the apps Open in offers for folders, the favourite, and the way to add or remove one. */
+/** Settings › Projects: the apps Open in offers for folders, the favorite, and the way to add or remove one. */
 export function OpenInSettings() {
   const { api, settings, updateSettings } = useWorkspace();
   const state = useOpenInCatalog(undefined);
@@ -41,7 +41,7 @@ export function OpenInSettings() {
       <h3>Open in <SettingSource setting="openInFavorite" /></h3>
       <p className="muted">
         Apps that can open a project folder or file, as {state.catalog?.discovery === "manual" ? "you add them" : "the system reports them, plus any you add"}.
-        Choosing one makes it the favourite{chord ? <>, which {chord} opens the conversation’s folder in</> : ""}.
+        Choosing one makes it the favorite{chord ? <>, which {chord} opens the conversation’s folder in</> : ""}.
       </p>
       {state.status === "loading" && apps.length === 0 ? <p className="faint" role="status">Asking the system which apps can open folders…</p> : null}
       {state.status === "error" ? <p className="notice" role="alert">{state.error}</p> : null}
@@ -64,8 +64,8 @@ export function OpenInSettings() {
                   type="button"
                   className={`icon-btn open-in-star${favorite ? " active" : ""}`}
                   aria-pressed={favorite}
-                  aria-label={favorite ? `${app.name} is the favourite` : `Make ${app.name} the favourite`}
-                  title={favorite ? "Favourite. Click to clear." : "Make favourite"}
+                  aria-label={favorite ? `${app.name} is the favorite` : `Make ${app.name} the favorite`}
+                  title={favorite ? "Favorite. Click to clear." : "Make favorite"}
                   onClick={() => void save({ openInFavorite: favorite ? undefined : app.id })}
                 >
                   <StarIcon size={14} />

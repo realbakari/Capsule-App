@@ -54,7 +54,7 @@ function matchEntry(words: readonly string[], entry: PaletteEntry, typos?: Map<s
     if (label) {
       score += label.score;
       for (const position of label.positions) positions.add(position);
-    } else if (keywords.some((keyword) => keyword.startsWith(word))) score += KEYWORD_SCORE;
+    } else if (keywords.some((keyword) => keyword.startsWith(word)) || (/[\-_./]/.test(word) && entry.keywords?.toLowerCase().includes(word))) score += KEYWORD_SCORE;
     else if (typos && (nearMiss(word, entry.label, typos) || nearMiss(word, entry.keywords ?? "", typos))) score += TYPO_SCORE;
     else return undefined;
   }
@@ -98,7 +98,8 @@ export function rankPalette(entries: readonly PaletteEntry[], query: string, { l
     return [...groups.values()].flat();
   }
 
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  /* Quotes ask for a phrase in message text; here they only stand around words. */
+  const words = query.toLowerCase().split(/["“”\s]+/).filter(Boolean);
   type Scored = { entry: RankedEntry; score: number; rank: number; index: number };
   const collect = (typos?: Map<string, boolean>) => {
     const groups = new Map<string, Scored[]>();

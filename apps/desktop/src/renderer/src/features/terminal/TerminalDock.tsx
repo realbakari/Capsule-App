@@ -9,12 +9,17 @@ import { formatUserError } from "../../lib/errors";
 import { projectFolderName } from "../../lib/paths";
 import { useWorkspace } from "../../lib/workspace";
 import { withShortcut } from "../../lib/keybindings";
+import { CLOSE_TERMINAL_TAB_EVENT } from "../triage/useCloseTab";
 import { showNativeContextMenu } from "../../lib/bridge";
 import { registerSelectionReader, selectionContext, touchSelectionSurface } from "../../lib/selection-share";
-import { actionTabCandidates, actionTabLabel, onTerminalCommand, takeTerminalCommand, terminalInput, type ActionTab, type TerminalRequest } from "../../lib/terminal-requests";
+import { TERMINAL_TAB_EVENT, actionTabCandidates, actionTabLabel, onTerminalCommand, takeTerminalCommand, terminalInput, type ActionTab, type TerminalRequest } from "../../lib/terminal-requests";
 import { fileReference, osc7Folder, type TerminalLinkTarget } from "../../lib/terminal-links";
+import { findSummary } from "../../lib/browser-find";
+import { findInPane, usePaneFind } from "../../lib/pane-find";
+import { FindBar } from "../shell/FindBar";
+import { findInTerminal } from "./terminalFind";
 import { insertBlock, terminalSnippet } from "../../lib/terminal-selection";
-import { registerTerminalLinks } from "./terminalLinks";
+import { registerTerminalLinks, terminalHyperlinks, type TerminalLinkHandlers } from "./terminalLinks";
 import "./terminal.css";
 
 const MIN_HEIGHT = 140;
@@ -137,12 +142,14 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
       if (folder) shellFolders.current.set(handle.id, folder);
       return false;
     });
-    registerTerminalLinks(terminal, {
+    const linkHandlers: TerminalLinkHandlers = {
       context: () => ({ cwd: shellFolders.current.get(handle.id) ?? cwd, roots: links.current.roots }),
       modifier: { label: mac ? "⌘" : "Ctrl", held: (event) => mac ? event.metaKey : event.ctrlKey },
       open: (target, outside) => openLinkRef.current(target, outside),
       hover: (next) => setHint(next && placeHintRef.current(next)),
-    });
+    };
+    registerTerminalLinks(terminal, linkHandlers);
+    terminal.options.linkHandler = terminalHyperlinks(() => terminal.hasSelection(), linkHandlers);
     terminal.onSelectionChange(() => { if (!selecting.current) placeChipRef.current(handle.id); });
     terminal.onScroll(() => placeChipRef.current(handle.id));
     terminal.attachCustomKeyEventHandler((event) => {
@@ -395,8 +402,10 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
    * foreground asks first. Windows cannot tell the two apart; asking about
    * every idle shell there would only teach people to click through.
    */
-  const requestClose = async (pane: Pane) => {
-    if (pane.exitCode === undefined && api.platform !== "win32" && !await api.terminalIdle(pane.id).catch(() => false)) {
+  const requestClose = async (pane: Pane, byKey = false) => {
+    // Off macOS the key that closes a tab also deletes a word in a shell, so pressing it always asks.
+    const meantForShell = byKey && api.platform !== "darwin";
+    if (pane.exitCode === undefined && (meantForShell || (api.platform !== "win32" && !await api.terminalIdle(pane.id).catch(() => false)))) {
       // It can end by itself while main looks.
       if (!alive.current || panesRef.current.find((item) => item.id === pane.id)?.exitCode !== undefined) return;
       if (!panesRef.current.some((item) => item.id === pane.id)) return;
@@ -411,6 +420,48 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
     }
     closePaneRef.current(pane.id, true);
   };
+  const requestCloseRef = useRef(requestClose);
+  requestCloseRef.current = requestClose;
+  useEffect(() => {
+    const element = dock.current;
+    const close = () => {
+      const pane = panesRef.current.find((item) => item.id === activeIdRef.current);
+      if (pane) void requestCloseRef.current(pane, true);
+    };
+    element?.addEventListener(CLOSE_TERMINAL_TAB_EVENT, close);
+    return () => element?.removeEventListener(CLOSE_TERMINAL_TAB_EVENT, close);
+  }, []);
+
+  useEffect(() => {
+    const element = dock.current;
+    const step = (event: Event) => {
+      const at = panesRef.current.findIndex((item) => item.id === activeIdRef.current);
+      const count = panesRef.current.length;
+      if (count > 1) showPane(panesRef.current[(at + (event as CustomEvent<number>).detail + count) % count]!);
+    };
+    element?.addEventListener(TERMINAL_TAB_EVENT, step);
+    return () => element?.removeEventListener(TERMINAL_TAB_EVENT, step);
+  }, [showPane]);
+
+  const [finding, closeFind] = usePaneFind(dock);
+  const [query, setQuery] = useState("");
+  const [found, setFound] = useState({ at: 0, count: 0 });
+  /** Reads the output again each time, as it grows and drops its oldest lines. */
+  const goToMatch = (text: string, choose: (count: number) => number) => {
+    const terminal = panesRef.current.find((item) => item.id === activeIdRef.current)?.terminal;
+    if (!terminal) return;
+    const matches = findInTerminal(terminal.buffer.active, terminal.cols, text);
+    const at = matches.length ? (choose(matches.length) + matches.length) % matches.length : 0;
+    setFound({ at, count: matches.length });
+    const match = matches[at];
+    if (!match) { terminal.clearSelection(); return; }
+    terminal.select(match.column, match.row, match.length);
+    terminal.scrollToLine(Math.max(0, match.row - Math.floor(terminal.rows / 2)));
+  };
+  // Another tab has its own output, so its matches are counted afresh, from the latest.
+  const goToMatchRef = useRef(goToMatch);
+  goToMatchRef.current = goToMatch;
+  useEffect(() => { if (finding && query.trim()) goToMatchRef.current(query, (count) => count - 1); }, [finding, query, activeId]);
 
   /* A new size from Appearance applies to the shells already open. */
   useEffect(() => {
@@ -550,7 +601,8 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
       { id: "copy", label: "Copy", enabled: selection, separatorBefore: true },
       { id: "paste", label: "Paste" },
       { id: "select-all", label: "Select All" },
-      { id: "bottom", label: "Scroll to Bottom", separatorBefore: true },
+      { id: "find", label: "Find…", separatorBefore: true },
+      { id: "bottom", label: "Scroll to Bottom" },
       { id: "clear", label: "Clear" },
     ], { x: event.clientX, y: event.clientY });
     if (picked === "add") addToChat(pane.id);
@@ -558,6 +610,7 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
     else if (picked === "copy") void navigator.clipboard.writeText(pane.terminal.getSelection()).catch(() => undefined);
     else if (picked === "paste") void navigator.clipboard.readText().then((text) => pane.terminal.paste(text)).catch(() => undefined);
     else if (picked === "select-all") pane.terminal.selectAll();
+    else if (picked === "find") { findInPane(dock.current); return; }
     else if (picked === "bottom") pane.terminal.scrollToBottom();
     else if (picked === "clear") pane.terminal.clear();
     if (picked && picked !== "add" && picked !== "send" && picked !== "unavailable") pane.terminal.focus();
@@ -606,7 +659,7 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
   heightRef.current = height;
 
   return (
-    <section ref={dock} className="terminal-dock" style={{ height }} aria-label="Terminal" data-keymap-context="terminal">
+    <section ref={dock} className="terminal-dock" style={{ height }} aria-label="Terminal" data-keymap-context="terminal" data-find-pane>
       {error && <div role="alert" className="notice notice-dismissable">
         <span>{error}</span>
         <button type="button" className="icon-btn" aria-label="Dismiss" title="Dismiss" onClick={() => setError(undefined)}><XIcon size={12} /></button>
@@ -666,6 +719,9 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
           <ChevronDownIcon size={14} />
         </button>
       </div>
+      {finding ? <FindBar label="Find in terminal" asked={finding} query={query} summary={findSummary({ activeMatchOrdinal: found.at + 1, matches: found.count }, query)}
+        onQuery={setQuery} onStep={(delta) => goToMatch(query, () => found.at + delta)}
+        onClose={() => { closeFind(); activePane?.terminal.focus(); }} /> : null}
       <div className="terminal-panes" ref={panesBox} onPointerDown={() => touchSelectionSurface("terminal")}>
         {panes.map((pane) => (
           <div
@@ -678,7 +734,7 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
             onContextMenu={(event) => void onPaneContextMenu(event, pane)}
           />
         ))}
-        {chip && chip.paneId === activeId && (
+        {chip && !finding && chip.paneId === activeId && (
           <button
             type="button"
             className="terminal-add-to-chat"

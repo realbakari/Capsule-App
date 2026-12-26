@@ -133,6 +133,11 @@ export async function runApprovalRegressions(host: HTMLElement) {
     await digit("1"); await digit("3");
     await press("Enter");
     const why = await until(() => container.querySelector<HTMLInputElement>(".question-other"), "Enter unpicked a choice instead of continuing");
+    assert(why instanceof HTMLTextAreaElement, "A typed answer cannot hold more than one line");
+    fill(why, "It is"); await settle();
+    const oneLine = why.getBoundingClientRect().height;
+    fill(why, "It is\nsmall\nand local"); await settle();
+    assert(why.getBoundingClientRect().height > oneLine, "The answer field did not grow with its lines");
     fill(why, "It is small"); await settle();
     await show([], "elsewhere");
     await show([ask], "ask-again");

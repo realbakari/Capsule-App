@@ -27,6 +27,7 @@ const emitters = new Set<(event: string, payload: unknown) => void>();
 
 const HANDLERS: Record<string, (args: unknown[]) => unknown> = {
   listMessages: ([id]) => engine.listMessages(String(id)),
+  messageText: ([id]) => engine.messageText(String(id)),
   listMessagePage: ([id, options]) => engine.listMessagePage(String(id), options as never),
   listRunPage: ([query]) => engine.listRunPage(query as never),
   getRun: ([id]) => engine.getRun(String(id)),
@@ -140,6 +141,13 @@ describe("share links", () => {
       await vi.waitFor(() => expect(viewer.frames[0]?.type).toBe("ready"));
       expect((await viewer.call("listMessages", [other.id])).error).toBe(SHARE_REFUSAL);
       expect((await viewer.call("listMessagePage", [other.id, { limit: 10 }])).error).toBe(SHARE_REFUSAL);
+      const own = engine.listMessages(shared.id)[0]!, secret = engine.listMessages(other.id)[0]!;
+      expect((await viewer.call("messageText", [own.id])).result).toBe("Explain the build");
+      for (const args of [[secret.id], [{ id: secret.id }], [], [own.id, secret.id]]) {
+        const answer = await viewer.call("messageText", args);
+        expect(JSON.stringify(answer)).not.toContain("Secret plan");
+        if (args[0] !== own.id) expect(answer.error).toBe(SHARE_REFUSAL);
+      }
       expect((await viewer.call("listRunPage", [{}])).error).toBe(SHARE_REFUSAL);
       expect((await viewer.call("listRunPage", [{ sessionId: other.id }])).error).toBe(SHARE_REFUSAL);
       expect((await viewer.call("getRun", [otherRun.id])).error).toBe(SHARE_REFUSAL);

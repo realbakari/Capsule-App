@@ -56,7 +56,7 @@ your own title is preserved.
 During a turn, compact tool groups sit between the agent's progress updates.
 Expand a group for its reported steps. If the agent reports a plan or todo
 list, a **Tasks** card sits above the composer with the current step, a
-completed count, and an expandable list. After the turn finishes, everything
+completed count, and an expandable list. It goes when the turn ends; the turn keeps the finished plan. After that, everything
 between your prompt and the final answer folds under one row: the tool groups
 and the progress notes the agent wrote along the way. The row reads **Worked
 for…** with the time the turn ended, or **You stopped after…** when you stopped

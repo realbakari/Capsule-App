@@ -20,6 +20,8 @@ export interface ThreadErrorInput {
     status: string;
     error?: string;
     result?: string;
+    /** Lists of turns leave the reply out and say only whether there is one. */
+    hasResult?: boolean;
     createdAt: string;
   }>;
 }
@@ -33,6 +35,15 @@ function latestThreadRun(input: ThreadErrorInput): ThreadErrorInput["runs"][numb
   return latest;
 }
 
+const replied = (run: { result?: string; hasResult?: boolean }) => Boolean(run.hasResult || run.result?.trim());
+
+/** What to say under a turn that failed after part of a reply. One that said nothing is the banner's to explain. */
+export function stoppedEarly(run: { status: string; error?: string; result?: string; hasResult?: boolean }): string | undefined {
+  if (run.status !== "failed" || !replied(run) || isInternalVerdict(run.error)) return undefined;
+  const reason = run.error?.trim() ? formatUserError(run.error.trim()).slice(0, 160) : "";
+  return reason ? `The agent stopped before finishing: ${reason}` : "The agent stopped before finishing.";
+}
+
 /** What to show for this thread, if anything. */
 export function threadError(input: ThreadErrorInput): string | undefined {
   if (!input.sessionId) return undefined;
@@ -40,9 +51,8 @@ export function threadError(input: ThreadErrorInput): string | undefined {
   // Only the newest run: an older failure that a later turn moved past is
   // history, not the state of the conversation.
   if (!latest || (latest.status !== "failed" && latest.status !== "blocked")) return undefined;
-  // A turn that answered is not a failure worth shouting about, whatever a
-  // later check decided.
-  if (latest.result?.trim()) return undefined;
+  // One that got part of a reply out says so under the turn, with its own Retry.
+  if (replied(latest)) return undefined;
   const message = latest.error?.trim();
   if (!message || isInternalVerdict(message)) return undefined;
   return formatUserError(message);

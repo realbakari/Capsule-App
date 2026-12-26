@@ -8,6 +8,11 @@ export function filesInFolder(git: Pick<GitStatus, "files" | "prefix"> | undefin
     .map((file) => file.path.slice(prefix.length));
 }
 
+/** A folder outside the project, written for the agent to read. Nothing in it is attached, and its own permissions still apply. */
+export function folderReference(path: string): string {
+  return `\`${path.replace(/(?<=.)[\\/]+$/, "")}\``;
+}
+
 /** A dropped folder's path inside the project, ending in a slash; nothing for one outside it. */
 export function relativeFolder(path: string, root: string | undefined): string | undefined {
   if (!root) return undefined;

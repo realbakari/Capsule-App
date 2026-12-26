@@ -1,4 +1,4 @@
-import type { ContentHit, FileEntry, PopupMenuItem, PopupMenuRequest } from "@capsule/shared";
+import type { ContentSearchResult, FileEntry, PopupMenuItem, PopupMenuRequest } from "@capsule/shared";
 
 type CapsuleApi = typeof window.capsule;
 
@@ -32,10 +32,10 @@ export async function searchProjectFiles(
   return [];
 }
 
-export async function searchProjectContents(projectId: string, query: string, sessionId?: string): Promise<ContentHit[]> {
+export async function searchProjectContents(projectId: string, query: string, sessionId?: string, matchCase = false): Promise<ContentSearchResult> {
   const capsule = api() as CapsuleApi & Record<string, unknown>;
   if (isFn(capsule.searchContents)) {
-    return (await capsule.searchContents(projectId, query, sessionId)) as ContentHit[];
+    return (await capsule.searchContents(projectId, query, sessionId, matchCase)) as ContentSearchResult;
   }
   throw new Error("Content search is unavailable in this window. Restart Capsule to load the current bridge.");
 }

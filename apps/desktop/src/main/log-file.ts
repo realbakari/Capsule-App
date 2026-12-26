@@ -1,4 +1,4 @@
-import { appendFileSync, chmodSync, mkdirSync, renameSync, statSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, readFileSync, renameSync, statSync } from "node:fs";
 import path from "node:path";
 
 const LIMIT_BYTES = 1024 * 1024;
@@ -26,6 +26,35 @@ export function withoutSecrets(line: string): string {
   return SECRETS.reduce((text, [pattern, replacement]) => text.replace(pattern, replacement), line);
 }
 
+/** What failed and where, on one line: the message, then the first few calls that led to it. */
+export function describeError(error: unknown): string {
+  return error instanceof Error ? describeFailure(String(error), error.stack) : describeFailure(String(error));
+}
+
+/** The same for text that already holds its stack, as a page's console sends it. */
+export function describeFailure(message: string, stack = message): string {
+  const frames = stack.split("\n").filter((line) => /^\s+at /u.test(line)).slice(0, 8)
+    // The calls matter, not where on this computer Capsule is kept.
+    .map((line) => line.trim().replace(/(?:file:\/\/)?(?:\/|[A-Z]:\\)[^\s()]*[/\\]([^/\\\s()]+)/gu, "$1"));
+  const [first = ""] = message.split("\n", 1);
+  return frames.length ? `${first} [${frames.join(" < ")}]` : first;
+}
+
+/** Lets a page's errors through until it repeats itself or floods. */
+export class ErrorLimit {
+  private seen = new Map<string, number>();
+
+  constructor(private readonly most = 20, private readonly windowMs = 60_000, private readonly now: () => number = Date.now) {}
+
+  allows(message: string): boolean {
+    const at = this.now();
+    for (const [text, time] of this.seen) if (at - time >= this.windowMs) this.seen.delete(text);
+    if (this.seen.has(message) || this.seen.size >= this.most) return false;
+    this.seen.set(message, at);
+    return true;
+  }
+}
+
 /**
  * Capsule's own notes, on disk as each is made, so a crash leaves a record.
  * Two files at most: the current one and the one before it.
@@ -38,6 +67,12 @@ export class LogFile {
   constructor(private readonly directory: string, private readonly limit = LIMIT_BYTES) {
     this.file = path.join(directory, "capsule.log");
     this.previous = path.join(directory, "capsule.1.log");
+  }
+
+  /** The last lines written, including those from before this launch. */
+  tail(lines: number): string[] {
+    try { return readFileSync(this.file, "utf8").trimEnd().split("\n").slice(-lines); }
+    catch { return []; }
   }
 
   write(message: string): void {

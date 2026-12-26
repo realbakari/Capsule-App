@@ -1,0 +1,156 @@
+import { createRoot } from "react-dom/client";
+import { parseUnifiedDiff, type FilePreview } from "@capsule/shared";
+import { DIFF_PAGE_ROWS } from "../features/shell/DiffPager";
+import { PagedFileDiffs } from "../features/shell/PagedFileDiffs";
+import { DiffView } from "../features/shell/DiffView";
+import { FilePreviewView } from "../features/shell/FilePreview";
+import { ReviewDiff } from "../features/review/ReviewDiff";
+import { PersistentTerminals } from "../features/terminal/TerminalDock";
+import { findInPane } from "../lib/pane-find";
+import { stepTerminalTab } from "../lib/terminal-requests";
+import { ToastProvider } from "../lib/toasts";
+import { assert, button, fill, settle, until, workspace } from "./control-harness";
+
+/** Reading a long diff or an open file: its place, what a copy holds, and find. */
+export async function runReadingRegressions(host: HTMLElement) {
+  await keepsThePage(host);
+  await copiesOnlyCode(host);
+  await findsInReview(host);
+  await findsInAFile(host);
+  await stepsThroughTerminals(host);
+}
+
+const find = (label: string) => document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);
+const count = () => document.querySelector(".browser-find-count")?.textContent;
+const press = (node: Element, key: string, shiftKey = false) => node.dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true }));
+
+/** Lines on a later page and in a folded file are found, and shown. */
+async function findsInReview(host: HTMLElement) {
+  const root = createRoot(host);
+  const patch = longPatch(DIFF_PAGE_ROWS + 20) + longPatch(3, "other.ts");
+  window.testWorkspace = workspace({ git: { files: [] }, reloadGit: async () => {} }, { gitScopedDiff: async () => ({ patch }) });
+  try {
+    root.render(<ToastProvider><div data-find-pane tabIndex={-1}><ReviewDiff projectId="p" sessionId="s" thread="find-thread" selection={{ kind: "unstaged" }} ignoreWhitespace={false} onShowAll={() => {}} /></div></ToastProvider>);
+    const heads = await until(() => { const found = host.querySelectorAll<HTMLButtonElement>(".file-diff-head"); return found.length === 2 && found; }, "The diff did not open");
+    heads[1]!.click(); await settle();
+    assert(!findInPane(document.body), "Find opened in a pane that has no focus");
+    host.querySelector<HTMLElement>("[data-find-pane]")!.focus();
+    assert(findInPane(document.activeElement), "Review does not take the find key"); await settle();
+    const field = await until(() => find("Find in changes"), "Review has no find");
+    fill(field, "LINE2 "); await settle();
+    assert(count() === "1 of 2", `Find counted ${count()}`);
+    press(field, "Enter"); await settle();
+    assert(count() === "2 of 2" && host.querySelector('[data-review-file="other.ts"] [data-found]')?.textContent?.includes("line2 "), "The match in a folded file was not opened");
+    fill(field, `line${DIFF_PAGE_ROWS + 9} `); await settle();
+    assert(host.querySelector('[data-review-file="long.ts"] [data-found]')?.textContent?.includes(`line${DIFF_PAGE_ROWS + 9} `), "The page holding the match did not open");
+    press(field, "Escape"); await settle();
+    assert(!find("Find in changes") && !host.querySelector("[data-found]") && document.activeElement?.hasAttribute("data-find-pane"), "Escape did not close find and return the keyboard");
+  } finally { root.unmount(); await settle(); }
+}
+
+async function findsInAFile(host: HTMLElement) {
+  const root = createRoot(host);
+  const noop = () => {};
+  const doc: FilePreview = { path: "a.ts", kind: "text", language: "ts", truncated: false, size: 40, revision: "1", contents: "const total = 1;\nreturn Total;\n" };
+  window.testWorkspace = workspace({}, {});
+  const show = (editing: boolean, contents = doc.contents!) => root.render(<FilePreviewView doc={{ ...doc, contents }} editing={editing} contents={contents} saveState="idle"
+    onChange={noop} onMention={noop} onOpen={noop} onEdit={noop} onView={noop} onReload={noop} onOverwrite={noop} />);
+  try {
+    show(false); await settle();
+    findInPane(host.querySelector(".file-preview-code")); await settle();
+    fill(await until(() => find("Find in this file"), "An open file has no find"), "total"); await settle();
+    assert(count() === "1 of 2", `Find counted ${count()}`);
+    press(find("Find in this file")!, "Enter", true); await settle();
+    assert(count() === "2 of 2", `The match before the first is ${count()}`);
+    press(find("Find in this file")!, "Escape"); await settle();
+    show(true, "draft\nmore draft\n"); await settle();
+    findInPane(host.querySelector("textarea")); await settle();
+    fill(find("Find in this file")!, "draft"); await settle();
+    press(find("Find in this file")!, "Enter"); await settle();
+    assert(count() === "2 of 2" && host.querySelector(".file-preview-code")?.textContent?.startsWith("draft"), "Find does not read the draft");
+    press(find("Find in this file")!, "Escape"); await settle();
+    const area = host.querySelector("textarea")!;
+    assert(document.activeElement === area && area.selectionStart === 11 && area.selectionEnd === 16, `Closing find left the cursor at ${area.selectionStart}`);
+  } finally { root.unmount(); await settle(); }
+}
+
+async function stepsThroughTerminals(host: HTMLElement) {
+  const root = createRoot(host);
+  let started = 0;
+  const data: Array<(event: unknown) => void> = [];
+  window.testWorkspace = workspace({ setDraft: () => {}, openFile: () => {} }, {
+    platform: "darwin", terminalStart: async () => ({ id: `t${++started}` }), terminalStop: async () => {}, terminalInput: async () => {}, terminalResize: async () => {},
+    terminalAcknowledge: async () => {}, terminalIdle: async () => true, on: (name: string, listener: (event: unknown) => void) => { if (name === "terminalData") data.push(listener); return () => {}; },
+  });
+  const active = () => host.querySelector(".terminal-tab.active")?.textContent;
+  try {
+    root.render(<PersistentTerminals cwd="/fixture/app" visible onClose={() => {}} />);
+    await until(() => active() === "Terminal 1", "No first terminal");
+    host.querySelector<HTMLButtonElement>('[aria-label="New terminal"]')!.click();
+    await until(() => active() === "Terminal 2", "No second terminal");
+    const dock = host.querySelector(".terminal-dock")!;
+    stepTerminalTab(dock, 1); await settle();
+    assert(active() === "Terminal 1", `Next went to ${active()}`);
+    stepTerminalTab(dock, -1); await settle();
+    assert(active() === "Terminal 2", `Previous went to ${active()}`);
+    data.at(-1)!({ id: "t2", data: "first error\r\nok\r\nsecond Error\r\n" }); await settle();
+    findInPane(dock); await settle();
+    fill(await until(() => find("Find in terminal"), "The terminal has no find"), "error");
+    await until(() => count() === "2 of 2", "Find did not start from the latest output");
+    press(find("Find in terminal")!, "Enter", true); await settle();
+    assert(count() === "1 of 2", `The match before is ${count()}`);
+  } finally { root.unmount(); await settle(); }
+}
+
+const longPatch = (rows: number, name = "long.ts") => `diff --git a/${name} b/${name}\n--- a/${name}\n+++ b/${name}\n@@ -0,0 +1,${rows} @@\n${Array.from({ length: rows }, (_, index) => `+const line${index + 1} = ${index + 1};`).join("\n")}\n`;
+const pageField = (label: string) => document.querySelector<HTMLInputElement>(`input[aria-label="${label} page"]`);
+
+async function keepsThePage(host: HTMLElement) {
+  const root = createRoot(host);
+  window.testWorkspace = workspace({}, {});
+  const show = (rows: number) => root.render(<PagedFileDiffs files={parseUnifiedDiff(longPatch(rows) + longPatch(3, "other.ts"))} split={false} />);
+  try {
+    show(DIFF_PAGE_ROWS * 3);
+    const next = await until(() => button(host, "Next"), "A long file is not paged");
+    next.click(); await settle();
+    assert(pageField("Diff rows")?.value === "2", "The second page did not open");
+    button(host, "Collapse all")!.click(); await settle();
+    show(DIFF_PAGE_ROWS * 3 + 5); await settle();
+    assert(button(host, "Expand all"), "A refresh opened files that were folded");
+    button(host, "Expand all")!.click(); await settle();
+    button(host, "Next")!.click(); await settle();
+    show(DIFF_PAGE_ROWS * 3 + 9); await settle();
+    assert(pageField("Diff rows")?.value === "2", `A refresh moved the reader to page ${pageField("Diff rows")?.value}`);
+    show(DIFF_PAGE_ROWS + 1); await settle();
+    assert(pageField("Diff rows")?.value === "2" && host.textContent?.includes(`line${DIFF_PAGE_ROWS + 1} `), "A shorter diff lost its last page");
+
+    const raw = (rows: number) => root.render(<DiffView text={longPatch(rows)} />);
+    raw(DIFF_PAGE_ROWS * 3); await settle();
+    button(host, "Next")!.click(); await settle();
+    raw(DIFF_PAGE_ROWS * 3 + 1); await settle();
+    assert(pageField("Diff lines")?.value === "2", "A refresh moved the raw diff back to its first page");
+  } finally { root.unmount(); await settle(); }
+}
+
+async function copiesOnlyCode(host: HTMLElement) {
+  const root = createRoot(host);
+  window.testWorkspace = workspace({}, {});
+  const files = parseUnifiedDiff("diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1,3 +1,3 @@\n one\n-old();\n+fresh();\n three\n");
+  const copied = (from: Element, to: Element) => {
+    const selection = window.getSelection()!;
+    selection.setBaseAndExtent(from, 0, to, to.childNodes.length);
+    return selection.toString();
+  };
+  try {
+    root.render(<PagedFileDiffs files={files} split={false} />);
+    const rows = await until(() => { const found = host.querySelectorAll(".diff-row:not(.diff-row--hunk) .diff-text"); return found.length === 4 && found; }, "The diff did not open");
+    const unified = copied(rows[0]!, rows[3]!);
+    assert(unified.split("\n").map((line) => line.trimEnd()).join("|") === "one|old();|fresh();|three", `A copy holds ${JSON.stringify(unified)}`);
+    root.render(<PagedFileDiffs files={files} split />); await settle();
+    const right = Array.from(host.querySelectorAll('.diff-text[data-side="right"]'));
+    assert(right.length === 3, `${right.length} lines are on the right`);
+    right[0]!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+    const split = copied(right[0]!, right[2]!);
+    assert(!split.includes("old") && split.includes("fresh();") && split.match(/one/g)?.length === 1, `A copy from the right column holds ${JSON.stringify(split)}`);
+  } finally { window.getSelection()?.removeAllRanges(); root.unmount(); await settle(); }
+}

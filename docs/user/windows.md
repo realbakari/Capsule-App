@@ -35,6 +35,11 @@ spaces are supported; changing shell syntax automatically would be unsafe.
 Folder and attachment labels show their names, not the full Windows path.
 File mentions inside the selected project use project-relative paths.
 
+Closing the window while an agent is working, a device can connect or an
+automation is due hides it instead of ending them, and Capsule says so once.
+Click its icon in the taskbar to bring the window back, or choose **Quit** there
+to stop everything. With nothing going on, closing the window ends Capsule.
+
 Compatible Windows updates use the Windows release feed and ask before
 restarting. This initial unsigned release does not establish publisher identity
 for later updates. The signed macOS feed remains separate. See [Updating](updating.md).

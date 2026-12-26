@@ -14,6 +14,8 @@ export interface WindowBounds {
 
 export interface WindowState extends WindowBounds {
   maximized: boolean;
+  /** How large everything is drawn. Left out at 100%. */
+  zoom?: number;
   /**
    * The colour the app paints, as the renderer last resolved it. The window's
    * own background is drawn before any stylesheet or setting has loaded, and
@@ -33,6 +35,32 @@ const MIN_WIDTH = 960;
 const MIN_HEIGHT = 640;
 /** How much of the window has to land on a display for it to be reachable. */
 const MIN_VISIBLE = 80;
+
+/** The sizes View, Zoom In and Zoom Out move through. */
+export const ZOOM_STEPS = [0.8, 0.9, 1, 1.1, 1.25, 1.5] as const;
+export type ZoomDirection = "in" | "out" | "reset";
+
+export function stepZoom(current: number, direction: ZoomDirection): number {
+  if (direction === "reset") return 1;
+  return (direction === "in"
+    ? ZOOM_STEPS.find((step) => step > current)
+    : ZOOM_STEPS.filter((step) => step < current).at(-1)) ?? current;
+}
+
+/**
+ * macOS draws the window buttons at one size whatever the zoom. Only their
+ * height moves, to stay in the middle of a titlebar that grows and shrinks;
+ * the stylesheet keeps the same width clear beside them.
+ */
+export function trafficLightPosition(zoom: number): { x: number; y: number } {
+  return { x: 16, y: Math.round(26 * zoom - 8) };
+}
+
+/** A point in the page as a point in the window, which does not zoom. */
+export function popupPoint(point: { x?: unknown; y?: unknown }, zoom: number): { x?: number; y?: number } {
+  const scaled = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? Math.round(value * zoom) : undefined;
+  return { x: scaled(point.x), y: scaled(point.y) };
+}
 
 /** Only a plain hex colour: this value is handed straight to Electron. */
 export function isHexColor(value: unknown): value is string {
@@ -60,6 +88,7 @@ export function parseWindowState(raw: unknown): WindowState | undefined {
     width: Math.round(value.width!),
     height: Math.round(value.height!),
     maximized: value.maximized === true,
+    ...(value.zoom !== 1 && ZOOM_STEPS.some((step) => step === value.zoom) ? { zoom: value.zoom } : {}),
     ...(isHexColor(value.background) ? { background: value.background } : {}),
   };
 }

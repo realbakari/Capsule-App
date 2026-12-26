@@ -1,4 +1,3 @@
-import os from "node:os";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import {
   IPC_CHANNELS,
@@ -8,6 +7,7 @@ import {
   type MessagePage,
   type PopupMenuRequest,
   type ProviderUsageSnapshot,
+  type StorageUse,
 } from "@capsule/shared";
 
 /*
@@ -61,12 +61,13 @@ const api = {
   shareChannelHarnessReply: (id: string, content: string): Promise<import("@capsule/shared").ChannelHarnessJob> => ipcRenderer.invoke(IPC_CHANNELS.shareChannelHarnessReply, id, content),
   /* Resolved once at preload time so path display can abbreviate the home
      directory without an IPC round trip on every render. */
-  homeDir: os.homedir(),
+  homeDir: process.argv.find((arg) => arg.startsWith("--capsule-home="))?.slice("--capsule-home=".length) ?? "",
   platform: process.platform as NodeJS.Platform,
   getPathForFile: (file: File): string => webUtils.getPathForFile(file),
   listProjects: () => ipcRenderer.invoke(IPC_CHANNELS.listProjects),
   createProject: (input: unknown) => ipcRenderer.invoke(IPC_CHANNELS.createProject, input),
   cloneRepository: (input: unknown) => ipcRenderer.invoke(IPC_CHANNELS.cloneRepository, input),
+  cancelClone: (id: string): Promise<boolean> => ipcRenderer.invoke(IPC_CHANNELS.cancelClone, id),
   listAgents: () => ipcRenderer.invoke(IPC_CHANNELS.listAgents),
   listSkills: (projectId?: string, sessionId?: string) => ipcRenderer.invoke(IPC_CHANNELS.listSkills, projectId, sessionId),
   listSkillFiles: (skillId: string, relative = ".", projectId?: string, sessionId?: string) =>
@@ -82,7 +83,12 @@ const api = {
   checkForUpdates: () => ipcRenderer.invoke(IPC_CHANNELS.checkForUpdates),
   updateStatus: () => ipcRenderer.invoke(IPC_CHANNELS.updateStatus),
   downloadUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.downloadUpdate),
-  installUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.installUpdate),
+  /** Now, or once agents finish. `false` stops waiting. */
+  installUpdate: (when?: false) => ipcRenderer.invoke(IPC_CHANNELS.installUpdate, when),
+  testNotification: (): Promise<boolean> => ipcRenderer.invoke(IPC_CHANNELS.testNotification),
+  openNotificationSettings: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.openNotificationSettings),
+  storageUse: (): Promise<StorageUse> => ipcRenderer.invoke(IPC_CHANNELS.storageUse),
+  compactStorage: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.compactStorage),
   processMetrics: () => ipcRenderer.invoke(IPC_CHANNELS.processMetrics),
   hostState: () => ipcRenderer.invoke(IPC_CHANNELS.hostState),
   sourceControlTools: () => ipcRenderer.invoke(IPC_CHANNELS.sourceControlTools),
@@ -132,11 +138,15 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.renameSession, id, title),
   setSessionTurnMode: (id: string, mode: import("@capsule/shared").TurnMode): Promise<{ session: import("@capsule/shared").Session; detail?: string }> =>
     ipcRenderer.invoke(IPC_CHANNELS.setSessionTurnMode, id, mode),
+  setSessionModel: (id: string, model: string, agentId?: string): Promise<import("@capsule/shared").Session> =>
+    ipcRenderer.invoke(IPC_CHANNELS.setSessionModel, id, model, agentId),
   archiveSession: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.archiveSession, id),
   restoreSession: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.restoreSession, id),
-  deleteSession: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.deleteSession, id),
+  inspectSessionRemoval: (id: string): Promise<import("@capsule/shared").WorktreeRemoval | undefined> => ipcRenderer.invoke(IPC_CHANNELS.inspectSessionRemoval, id),
+  deleteSession: (id: string): Promise<import("@capsule/shared").SessionDeletion | undefined> => ipcRenderer.invoke(IPC_CHANNELS.deleteSession, id),
   listMessages: (sessionId: string) => ipcRenderer.invoke(IPC_CHANNELS.listMessages, sessionId),
   messageImage: (messageId: string, index: number, full?: boolean): Promise<string | undefined> => ipcRenderer.invoke(IPC_CHANNELS.messageImage, messageId, index, full),
+  messageText: (messageId: string): Promise<string | undefined> => ipcRenderer.invoke(IPC_CHANNELS.messageText, messageId),
   listMessagePage: (
     sessionId: string,
     options?: { limit?: number; before?: { createdAt: string; id: string; }; },
@@ -174,6 +184,8 @@ const api = {
   rendererReady: () => ipcRenderer.invoke(IPC_CHANNELS.rendererReady),
   /** Shows the workspace file in the file manager. Works when the workspace could not open. */
   revealDatabase: () => ipcRenderer.invoke(IPC_CHANNELS.revealDatabase),
+  /** Opens the workspace again after it could not be opened. */
+  retryStartup: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.retryStartup),
   remoteStatus: () => ipcRenderer.invoke(IPC_CHANNELS.remoteStatus),
   remoteMode: "desktop" as "desktop" | "read" | "control" | "connecting" | "share",
   remoteError: undefined as string | undefined,
@@ -252,6 +264,10 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.automationsDismissMissed, input),
   automationsCreate: (input: import("@capsule/shared").AutomationCreateInput): Promise<string> =>
     ipcRenderer.invoke(IPC_CHANNELS.automationsCreate, input),
+  automationsUpdate: (input: import("@capsule/shared").AutomationUpdateInput): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.automationsUpdate, input),
+  automationsRemove: (input: import("@capsule/shared").AutomationKeyInput): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.automationsRemove, input),
   /** Copies or fetches a plugin and lists exactly what it adds. Folders and zips are picked here in main; undefined when the pick is cancelled. */
   pluginsInspect: (input: import("@capsule/shared").PluginsInspectInput): Promise<import("@capsule/shared").PluginInspection | undefined> =>
     ipcRenderer.invoke(IPC_CHANNELS.pluginsInspect, input),
@@ -264,7 +280,7 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.pluginsConfigure, input),
   pluginsUninstall: (name: string): Promise<import("@capsule/shared").ConfigSnapshot> => ipcRenderer.invoke(IPC_CHANNELS.pluginsUninstall, name),
   backdropChooseImage: (): Promise<import("@capsule/shared").ConfigSnapshot | undefined> => ipcRenderer.invoke(IPC_CHANNELS.backdropChooseImage),
-  search: (query: string) => ipcRenderer.invoke(IPC_CHANNELS.search, query),
+  search: (query: string, projectIds?: readonly string[]) => ipcRenderer.invoke(IPC_CHANNELS.search, query, projectIds),
   updateProject: (id: string, patch: unknown) =>
     ipcRenderer.invoke(IPC_CHANNELS.updateProject, id, patch),
   deleteProject: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.deleteProject, id),
@@ -285,6 +301,8 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.gitCommit, projectId, message, sessionId, scope),
   gitStage: (projectId: string, relative: string, sessionId?: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.gitStage, projectId, relative, sessionId),
+  gitUnstage: (projectId: string, relative: string, sessionId?: string): Promise<import("@capsule/shared").GitStatus> =>
+    ipcRenderer.invoke(IPC_CHANNELS.gitUnstage, projectId, relative, sessionId),
   gitDiscard: (projectId: string, relative: string, sessionId?: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.gitDiscard, projectId, relative, sessionId),
   gitScopedDiff: (projectId: string, scope: import("@capsule/shared").GitDiffScope, relative?: string, sessionId?: string, options?: import("@capsule/shared").GitDiffOptions): Promise<import("@capsule/shared").ScopedDiff> =>
@@ -303,10 +321,14 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.gitPull, projectId, sessionId, mode ?? "ff-only"),
   gitFetch: (projectId: string, sessionId?: string): Promise<boolean> =>
     ipcRenderer.invoke(IPC_CHANNELS.gitFetch, projectId, sessionId),
+  gitCancel: (projectId: string, sessionId?: string): Promise<boolean> =>
+    ipcRenderer.invoke(IPC_CHANNELS.gitCancel, projectId, sessionId),
+  gitOperation: (projectId: string, action: "continue" | "abort", sessionId?: string): Promise<import("@capsule/shared").GitStatus> =>
+    ipcRenderer.invoke(IPC_CHANNELS.gitOperation, projectId, action, sessionId),
   gitCreatePullRequest: (projectId: string, input?: import("@capsule/shared").NewPullRequestInput) =>
     ipcRenderer.invoke(IPC_CHANNELS.gitCreatePullRequest, projectId, input),
-  pullRequestStart: (projectId: string, sessionId?: string): Promise<import("@capsule/shared").PullRequestStart> =>
-    ipcRenderer.invoke(IPC_CHANNELS.pullRequestStart, projectId, sessionId),
+  pullRequestStart: (projectId: string, sessionId?: string, base?: string): Promise<import("@capsule/shared").PullRequestStart> =>
+    ipcRenderer.invoke(IPC_CHANNELS.pullRequestStart, projectId, sessionId, base),
   writeGitText: (projectId: string, request: import("@capsule/shared").GitTextRequest, sessionId?: string): Promise<import("@capsule/shared").GitTextDraft> =>
     ipcRenderer.invoke(IPC_CHANNELS.writeGitText, projectId, request, sessionId),
   cancelGitText: (projectId: string, kind: import("@capsule/shared").GitTextKind, sessionId?: string): Promise<void> =>
@@ -315,12 +337,14 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.gitMergePullRequest, projectId, sessionId, target, headCommit),
   gitSubmitPullRequestReview: (projectId: string, review: unknown, sessionId?: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.gitSubmitPullRequestReview, projectId, review, sessionId),
+  gitPullRequestAction: (projectId: string, action: unknown, sessionId?: string): Promise<string> =>
+    ipcRenderer.invoke(IPC_CHANNELS.gitPullRequestAction, projectId, action, sessionId),
   gitMergePullRequestStack: (projectId: string, action: unknown, sessionId?: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.gitMergePullRequestStack, projectId, action, sessionId),
   gitRebasePullRequestStack: (projectId: string, action: unknown, sessionId?: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.gitRebasePullRequestStack, projectId, action, sessionId),
-  searchContents: (projectId: string, query: string, sessionId?: string) =>
-    ipcRenderer.invoke(IPC_CHANNELS.searchContents, projectId, query, sessionId),
+  searchContents: (projectId: string, query: string, sessionId?: string, matchCase?: boolean) =>
+    ipcRenderer.invoke(IPC_CHANNELS.searchContents, projectId, query, sessionId, matchCase),
   listLocalServers: () => ipcRenderer.invoke(IPC_CHANNELS.listLocalServers),
   listSimulators: (): Promise<import("@capsule/shared").SimulatorInventory> => ipcRenderer.invoke(IPC_CHANNELS.listSimulators),
   listSimulatorApps: (udid: string): Promise<import("@capsule/shared").SimulatorApp[]> => ipcRenderer.invoke(IPC_CHANNELS.listSimulatorApps, udid),
@@ -362,6 +386,7 @@ const api = {
   startDictation: (): Promise<import("@capsule/shared").DictationOutcome> => ipcRenderer.invoke(IPC_CHANNELS.startDictation),
   finishDictation: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.finishDictation),
   cancelDictation: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.cancelDictation),
+  flushStorage: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.flushStorage),
   openDictationSettings: (pane: import("@capsule/shared").DictationSettingsPane): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.openDictationSettings, pane),
   validateAttachments: (attachments: Array<{ name: string; path: string; }>) =>
     ipcRenderer.invoke(IPC_CHANNELS.validateAttachments, attachments),

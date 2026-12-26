@@ -1,5 +1,5 @@
 import { displayPrefs } from "../../lib/display-prefs";
-import { Fragment, memo, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, memo, useLayoutEffect, useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { splitRows, type DiffFile, type DiffHunk, type DiffLine } from "@capsule/shared";
 import { highlight } from "../../lib/highlight";
 import { DIFF_PAGE_ROWS, DiffPager } from "./DiffPager";
@@ -84,10 +84,12 @@ function UnifiedHunk({
   filePath,
   onAddComment,
   lineNote,
+  found,
 }: {
   hunk: DiffHunk;
   index: number;
   slot?: HunkSlot;
+  found?: DiffLine;
   filePath?: string;
   onAddComment?: (filePath: string, line: number, side: "left" | "right") => void;
   lineNote?: LineNote;
@@ -127,7 +129,7 @@ function UnifiedHunk({
                 </button>
               ) : null}
             </span>
-            <code className="diff-text">
+            <code className="diff-text" data-found={line === found ? "" : undefined}>
               <span className="diff-marker" aria-hidden>
                 {line.kind === "add" ? "+" : line.kind === "del" ? "−" : " "}
               </span>
@@ -148,7 +150,9 @@ function SplitCell({
   first = false,
   filePath,
   onAddComment,
+  found,
 }: {
+  found?: DiffLine;
   line?: DiffLine;
   side: "left" | "right";
   /** Holds the hunk's one Tab stop. */
@@ -185,7 +189,7 @@ function SplitCell({
           </button>
         ) : null}
       </span>
-      <code className={`diff-text ${tone} ${edge}`}><DiffText text={line?.text ?? ""} filePath={filePath} /></code>
+      <code className={`diff-text ${tone} ${edge}`} data-side={side} data-found={line && line === found ? "" : undefined}><DiffText text={line?.text ?? ""} filePath={filePath} /></code>
     </>
   );
 }
@@ -198,7 +202,9 @@ function SplitHunk({
   filePath,
   onAddComment,
   lineNote,
+  found,
 }: {
+  found?: DiffLine;
   hunk: DiffHunk;
   index: number;
   slot?: HunkSlot;
@@ -221,6 +227,7 @@ function SplitHunk({
               <SplitCell
                 line={row.left}
                 side="left"
+                found={found}
                 first={index === 0 && Boolean(row.left)}
                 filePath={filePath}
                 onAddComment={onAddComment}
@@ -228,6 +235,7 @@ function SplitHunk({
               <SplitCell
                 line={row.right}
                 side="right"
+                found={found}
                 first={index === 0 && !row.left}
                 filePath={filePath}
                 onAddComment={onAddComment}
@@ -242,7 +250,11 @@ function SplitHunk({
   );
 }
 
-function FileDiffBody({ file, split, wrap, hunkSlot, onAddComment, lineNote }: {
+/** One line, and which step of the find asked for it. */
+export interface FoundLine { line: DiffLine; step: number }
+
+function FileDiffBody({ file, split, wrap, hunkSlot, onAddComment, lineNote, found }: {
+  found?: FoundLine;
   file: DiffFile; split: boolean; wrap: boolean; hunkSlot?: HunkSlot;
   onAddComment?: (filePath: string, line: number, side: "left" | "right") => void;
   lineNote?: LineNote;
@@ -257,21 +269,36 @@ function FileDiffBody({ file, split, wrap, hunkSlot, onAddComment, lineNote }: {
     });
     return { hunks, count };
   }, [file, split]);
-  const [selection, setSelection] = useState({ file, split, page: 0 });
-  const page = selection.file === file && selection.split === split ? selection.page : 0;
+  // Kept through a refresh, which brings a new object for the same file. The two layouts have different rows.
+  const [asked, setAsked] = useState({ split, page: 0 });
+  const pages = Math.ceil(prepared.count / DIFF_PAGE_ROWS);
+  const page = asked.split === split ? Math.min(asked.page, Math.max(0, pages - 1)) : 0;
+  // Once per step of a find, so a refresh does not pull the reader back to the match.
+  useLayoutEffect(() => {
+    if (!found) return;
+    for (const { hunk, rows, start } of prepared.hunks) {
+      const at = split ? rows.findIndex((row) => row.left === found.line || row.right === found.line) : hunk.lines.indexOf(found.line);
+      if (at >= 0) setAsked({ split, page: Math.floor((start + at) / DIFF_PAGE_ROWS) });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [found?.step]);
+  // A drag that starts in one column copies only that column.
+  const holdColumn = (event: MouseEvent<HTMLDivElement>) => {
+    if (split) event.currentTarget.dataset.selecting = (event.target as Element).closest<HTMLElement>("[data-side]")?.dataset.side ?? "";
+  };
   const start = page * DIFF_PAGE_ROWS;
   const end = start + DIFF_PAGE_ROWS;
   return <>
-    <DiffPager page={page} pages={Math.ceil(prepared.count / DIFF_PAGE_ROWS)} label="Diff rows" onChange={(page) => setSelection({ file, split, page })} />
-    <div className={`file-diff-body ${split ? "is-split" : "is-unified"} ${wrap ? "is-wrapped" : "is-scrollable"}`} tabIndex={wrap ? undefined : 0} role={wrap ? undefined : "region"} aria-label={wrap ? undefined : `Scrollable diff for ${file.path}`}>
+    <DiffPager page={page} pages={pages} label="Diff rows" onChange={(page) => setAsked({ split, page })} />
+    <div className={`file-diff-body ${split ? "is-split" : "is-unified"} ${wrap ? "is-wrapped" : "is-scrollable"}`} onMouseDown={holdColumn} tabIndex={wrap ? undefined : 0} role={wrap ? undefined : "region"} aria-label={wrap ? undefined : `Scrollable diff for ${file.path}`}>
       {prepared.hunks.filter((item) => item.end > start && item.start < end).map((item) => {
         const from = Math.max(0, start - item.start);
         const to = Math.min(item.end, end) - item.start;
         // A hunk continued from the previous page keeps its heading, not its controls.
         const slot = from === 0 ? hunkSlot : undefined;
         return split
-          ? <SplitHunk key={item.start} hunk={item.hunk} index={item.index} slot={slot} rows={item.rows.slice(from, to)} filePath={file.path} onAddComment={onAddComment} lineNote={lineNote} />
-          : <UnifiedHunk key={item.start} hunk={{ ...item.hunk, lines: item.hunk.lines.slice(from, to) }} index={item.index} slot={slot} filePath={file.path} onAddComment={onAddComment} lineNote={lineNote} />;
+          ? <SplitHunk key={item.start} hunk={item.hunk} index={item.index} slot={slot} rows={item.rows.slice(from, to)} found={found?.line} filePath={file.path} onAddComment={onAddComment} lineNote={lineNote} />
+          : <UnifiedHunk key={item.start} hunk={{ ...item.hunk, lines: item.hunk.lines.slice(from, to) }} index={item.index} slot={slot} found={found?.line} filePath={file.path} onAddComment={onAddComment} lineNote={lineNote} />;
       })}
     </div>
   </>;
@@ -292,7 +319,10 @@ export function FileDiff({
   viewed = false,
   onViewedChange,
   headless = false,
+  found,
 }: {
+  /** The line a find is on: its page opens and the line is marked. */
+  found?: FoundLine;
   file: DiffFile;
   split: boolean;
   wrap?: boolean;
@@ -378,7 +408,7 @@ export function FileDiff({
         ) : (
           <>
             {tools}
-            <FileDiffBody file={file} split={split} wrap={wrap} hunkSlot={hunkSlot} onAddComment={onAddComment} lineNote={lineNote} />
+            <FileDiffBody file={file} split={split} wrap={wrap} hunkSlot={hunkSlot} onAddComment={onAddComment} lineNote={lineNote} found={found} />
           </>
         )
       ) : null}

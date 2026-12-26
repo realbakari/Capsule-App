@@ -22,10 +22,12 @@ import { hasToolDetails, ToolBody, toolRowKey } from "./InlineActivity";
 import { TurnMinimap } from "./TurnMinimap";
 import { goalCommand, detectUsageLimit, formatResetTime, tasksFromRunEvents } from "@capsule/shared";
 import { useWorkspace } from "../../lib/workspace";
+import { BackgroundWork } from "./BackgroundWork";
 import { useScopedState } from "../../lib/scoped-state";
 import { formatUserError } from "../../lib/errors";
 import { ViewErrorBoundary } from "../shell/ErrorBoundary";
 import { Composer } from "./Composer";
+import { ArchivedBar } from "../threads/ArchivedBar";
 import { PersistentTerminals } from "../terminal/TerminalDock";
 import {
   formatDuration,
@@ -37,7 +39,7 @@ import { RunSummary } from "./RunSummary";
 import { runActivityLabel } from "@capsule/shared";
 import { summariseWork, extractTouchedFiles } from "../../lib/activity";
 import { outcomesByTurn } from "../../lib/turn-outcomes";
-import { threadFeedback } from "../../lib/thread-error";
+import { stoppedEarly, threadFeedback } from "../../lib/thread-error";
 import { composerPageDirection, glideScroll, PAGE_OVERLAP_PX, shouldFollowLatest } from "../../lib/composer-rest";
 import { ApprovalCards } from "./ApprovalCards";
 import { ShelfNote } from "../triage/ShelfNote";
@@ -56,7 +58,7 @@ import { MessageBody } from "./MessageBody";
 import { MessageAttachments } from "./MessageAttachments";
 import { VirtualTurns } from "./VirtualTurns";
 import { CopyButton } from "./CopyButton";
-import { toolLabel, toolObservationState, turnTranscript, type ToolObservation } from "../../lib/turn-timeline";
+import { toolLabel, toolObservationState, turnTranscript, waitingNotice, type ToolObservation } from "../../lib/turn-timeline";
 import { TurnTranscript } from "./TurnTranscript";
 import { useBranching } from "./branching/use-branching";
 import { TurnMenu, type TurnAction } from "./branching/TurnMenu";
@@ -81,6 +83,7 @@ const MessageRow = memo(function MessageRow({
   onTurnAction,
   onQuote,
   onNotice,
+  loadText,
 }: {
   message: ChatMessage;
   isNew: boolean;
@@ -94,14 +97,29 @@ const MessageRow = memo(function MessageRow({
   /** Put the whole reply in the message as a quote. Absent where nothing can be sent. */
   onQuote?: (content: string) => void;
   onNotice: (text: string) => void;
+  /** Reads all of a message this conversation holds only the start of. */
+  loadText: (messageId: string) => Promise<string>;
 }) {
+  const [whole, setWhole] = useState<string>();
+  const [loading, setLoading] = useState(false);
+  const shown = whole ?? message.content;
+  const cut = Boolean(message.contentTruncated) && whole === undefined;
+  /* What acts on the message acts on all of it, whatever part is on screen. */
+  const withText = (use: (text: string) => unknown, failed: string) => {
+    if (!cut) return use(shown);
+    return loadText(message.id).then(use).catch(() => onNotice(failed));
+  };
+  const showAll = () => {
+    setLoading(true);
+    void loadText(message.id).then(setWhole).catch(() => onNotice("Couldn’t load the rest of this message. Try again.")).finally(() => setLoading(false));
+  };
   const reading = useReading(message.id);
   const command = message.role === "user" ? goalCommand(message.content) : undefined;
   const goal = command?.type === "set" || command?.type === "resume" ? command : undefined;
   const reply = message.role === "assistant" && message.content ? {
-    quote: onQuote ? () => onQuote(message.content) : undefined,
-    copyPlain: () => { navigator.clipboard.writeText(plainText(message.content)).catch(() => onNotice("Couldn’t copy the reply.")); },
-    read: canReadAloud() ? () => { if (reading) { stopReading(); return; } const problem = readAloud(message.id, message.content); if (problem) onNotice(problem); } : undefined,
+    quote: onQuote ? () => void withText(onQuote, "Couldn’t quote the reply. Try again.") : undefined,
+    copyPlain: () => void Promise.resolve(withText((text) => navigator.clipboard.writeText(plainText(text)), "Couldn’t copy the reply.")).catch(() => onNotice("Couldn’t copy the reply.")),
+    read: canReadAloud() ? () => { if (reading) { stopReading(); return; } void withText((text) => { const problem = readAloud(message.id, text); if (problem) onNotice(problem); }, "Couldn’t load the reply to read it. Try again."); } : undefined,
     reading,
   } : undefined;
   return (
@@ -111,10 +129,10 @@ const MessageRow = memo(function MessageRow({
       </h2>
       {message.content ? message.role === "user"
         ? <LongPrompt messageId={message.id}>{goal
-          ? <div className="goal-prompt"><span className="goal-prompt-label"><GoalIcon size={13} aria-hidden />{goal.type === "set" ? "Goal" : "Resumed the goal"}</span>{goal.type === "set" ? <MessageBody content={goal.objective} threadImages /> : null}</div>
-          : <MessageBody content={message.content} threadImages />}</LongPrompt>
-        : <MessageBody content={message.content} threadImages /> : null}
-      {message.contentTruncated ? <p className="faint">Display excerpt. The full message is retained in local history.</p> : null}
+          ? <div className="goal-prompt"><span className="goal-prompt-label"><GoalIcon size={13} aria-hidden />{goal.type === "set" ? "Goal" : "Resumed the goal"}</span>{goal.type === "set" ? <MessageBody content={goal.objective} threadImages asTyped /> : null}</div>
+          : <MessageBody content={shown} threadImages asTyped />}</LongPrompt>
+        : <MessageBody content={shown} threadImages /> : null}
+      {cut ? <p className="faint">This message is long, so only the start is shown. <button type="button" className="chip" disabled={loading} onClick={showAll}>{loading ? "Loading…" : "Show all"}</button></p> : null}
       <MessageAttachments message={message} onOpen={onOpenAttachment} />
       {/* Visual alignment carries authorship; the heading exposes it to
           assistive navigation. The time and actions follow the message, so
@@ -123,7 +141,7 @@ const MessageRow = memo(function MessageRow({
         {message.kind === "steer" && <span className="tag">Steer</span>}
         <time className="when" dateTime={message.createdAt} title={formatFullStamp(message.createdAt)}>{formatStamp(message.createdAt)}</time>
         <span className="msg-actions">
-          <CopyButton text={message.content} />
+          <CopyButton text={shown} load={cut ? () => loadText(message.id) : undefined} />
           {message.role === "user" && message.kind !== "steer" && onRewind && !message.id.startsWith("local-") ? (
             <button type="button" className="icon-btn" title="Edit from here" aria-label="Edit from here" onClick={() => onRewind(message)}>
               <HistoryIcon size={13} />
@@ -131,7 +149,7 @@ const MessageRow = memo(function MessageRow({
           ) : null}
           {message.kind !== "steer" && <TurnMenu reply={reply}
             onAction={message.runId && onTurnAction && !message.id.startsWith("local-") ? (action) => onTurnAction(message, action) : undefined}
-            onContinue={message.role === "user" && message.content && onContinue ? () => onContinue(message.content) : undefined} />}
+            onContinue={message.role === "user" && message.content && onContinue ? () => void withText(onContinue, "Couldn’t load this message. Try again.") : undefined} />}
         </span>
         {reading && <button type="button" className="chip msg-reading" onClick={stopReading}><VolumeIcon size={12} />Stop reading</button>}
       </div>
@@ -158,6 +176,7 @@ function TurnStatusLine({
   stopping,
   lastEventAt,
   helpers = [],
+  waiting,
   onOpenFile,
 }: {
   run: Run;
@@ -171,6 +190,8 @@ function TurnStatusLine({
   lastEventAt?: string;
   /** Subagents still working for this turn. */
   helpers?: readonly DelegatedTask[];
+  /** Why the agent is waiting, when it said so. */
+  waiting?: string;
 }) {
   // The agent's own most recent step when there is one; otherwise the honest
   // answer, which is that nothing has come back yet.
@@ -192,13 +213,13 @@ function TurnStatusLine({
     return () => window.clearInterval(timer);
   }, []);
   /* Long silence is normal for a build or a hard problem, so this states it and leaves the judgement to the person. */
-  const quiet = run.status === "running" && !stopping && !asking ? quietMinutes(lastEventAt ?? run.createdAt, now) : undefined;
+  const quiet = run.status === "running" && !stopping && !asking && !waiting ? quietMinutes(lastEventAt ?? run.createdAt, now) : undefined;
   const key = session?.id === run.sessionId ? session.openclawSessionKey : undefined;
   const force = FORCE_STOP[key?.startsWith("direct:") ? "direct" : key && session?.harnessId ? "gateway" : "none"];
   const [open, setOpen] = useOpened(tool && toolRowKey(run, tool), false);
-  const opens = Boolean(tool && !stopping && hasToolDetails(tool));
+  const opens = Boolean(tool && !stopping && !waiting && hasToolDetails(tool));
   const label = stuck ? "Not responding to Stop" : stopping ? "Stopping" : asking || run.status === "approval_required" ? runActivityLabel(run, false, asking)
-    : tool ? toolLabel(tool) : activity?.trim() || `Waiting for ${agentName}`;
+    : waiting ? waiting : tool ? toolLabel(tool) : activity?.trim() || `Waiting for ${agentName}`;
   const line = <>
     <span className="turn-status-pulse" aria-hidden />
     <span className={stuck ? "turn-status-state turn-status-stuck" : "turn-status-state"} title={label}>{label}</span>
@@ -282,8 +303,7 @@ export function Conversation() {
     openPath,
     terminalOpen,
     setDraft,
-    setAsideDraft,
-    attachFiles,
+    takeBackPrompt,
     threadFind,
     setThreadFind,
     threadFindQuery,
@@ -306,9 +326,12 @@ export function Conversation() {
     reloadThread,
     projectSettings,
   } = useWorkspace();
-  /* A paired device that can only read: write controls are hidden or explain why. */
-  const readOnlyViewer = api.isDesktop === false && api.remoteMode !== "control";
+  /* A paired device that can only read, or an archived conversation: write controls are hidden or explain why. */
+  const archived = session?.state === "archived";
+  const readOnlyViewer = archived || (api.isDesktop === false && api.remoteMode !== "control");
   const branching = useBranching({ withBranches: true });
+  /* Restoring files and branching change the conversation, so an archived one offers neither. */
+  const canBranch = branching.writable && !archived;
   const [restoreTarget, setRestoreTarget] = useState<RestoreTarget>();
   const [dismissedRedo, setDismissedRedo] = useState<string>();
 
@@ -421,6 +444,7 @@ export function Conversation() {
    * with a spinner.
    */
   const lastEventAt = useMemo(() => activeRun && events.reduce<string | undefined>((latest, event) => event.runId === activeRun.id && (!latest || event.timestamp > latest) ? event.timestamp : latest, undefined), [activeRun?.id, events]);
+  const waiting = useMemo(() => activeRun && waitingNotice(activeRun, events), [activeRun?.id, events]);
   const helpers = useMemo(() => activeRun ? workingAgents(delegatedTasks(activeRun, events)) : [], [activeRun, events]);
   const liveActivity = useMemo(() => {
     const step = steps.at(-1)?.label;
@@ -501,10 +525,7 @@ export function Conversation() {
         if (!result.ok) { setNotice(result.detail); return; }
         branching.setRedo(result.redo);
         await reloadThread(target);
-        const kept = setAsideDraft();
-        setDraft(result.prompt ?? message.content);
-        const paths = (result.attachments ?? []).map((file) => file.path);
-        if (paths.length) await attachFiles(paths);
+        const kept = takeBackPrompt({ prompt: result.prompt ?? message.content, attachments: result.attachments ?? [], ...(result.skillId ? { skillId: result.skillId } : {}) });
         setNotice(kept ? `${result.detail} What you were writing is in Stash.` : result.detail);
       } catch (error) {
         setNotice(formatUserError(error));
@@ -512,20 +533,22 @@ export function Conversation() {
     };
     setConfirm({
       title: "Edit from here?",
-      detail: "This prompt and every reply after it leave the conversation, and the prompt goes back into the composer. The agent starts a fresh session on the next turn that is given the turns you keep, not the ones removed. Files stay as they are unless you also restore them to how the turn before stood. Redo puts everything back until you send another message.",
+      detail: "This prompt and every reply after it leave the conversation, and the prompt goes back into the composer. The agent starts a fresh session on the next turn that is given the turns you keep, not the ones removed. Files stay as they are unless you also restore them to how they were when you sent it. Redo puts everything back until you send another message.",
       confirmLabel: "Edit from here",
       danger: true,
       onConfirm: () => void perform(false),
       secondary: { label: "Edit and restore files", onConfirm: () => void perform(true) },
     });
-  }, [api, attachFiles, branching.setRedo, reloadThread, session?.id, setAsideDraft, setConfirm, setDraft, setNotice]);
+  }, [api, branching.setRedo, reloadThread, session?.id, takeBackPrompt, setConfirm, setNotice]);
   /* Turn numbers as the thread counts them, oldest first, for menus and the redo banner. */
-  const turnNumbers = useMemo(() => new Map([...runs].sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0)).map((run, index) => [run.id, index + 1])), [runs]);
+  const turnOrder = useMemo(() => new Map([...runs].sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0)).map((run, index) => [run.id, index + 1])), [runs]);
+  /* With earlier turns not loaded, a count from here would be a different number later. */
+  const turnNumber = (id: string | undefined) => id && !hasOlderMessages ? turnOrder.get(id) : undefined;
   const { fork } = branching;
   const openRestore = useCallback((run: Run, scope: RestoreTarget["scope"]) => {
-    const number = turnNumbers.get(run.id) ?? 0;
-    setRestoreTarget({ run, turnNumber: number, laterTurns: Math.max(0, turnNumbers.size - number), scope });
-  }, [turnNumbers]);
+    const place = turnOrder.get(run.id) ?? 0;
+    setRestoreTarget({ run, turnNumber: hasOlderMessages ? undefined : place, laterTurns: Math.max(0, turnOrder.size - place), scope });
+  }, [turnOrder, hasOlderMessages]);
   const turnAction = useCallback((message: ChatMessage, action: TurnAction) => {
     const run = runs.find((item) => item.id === message.runId);
     if (!run) { setNotice("That turn is no longer in this conversation."); return; }
@@ -539,6 +562,11 @@ export function Conversation() {
     return group ? <BranchSwitcher key={`branches-${runId}`} group={group} onOpen={setSessionId} /> : null;
   };
   const quoteReply = useCallback((content: string) => insertIntoComposer(setDraft, quoteMarkdown(content)), [setDraft]);
+  const loadText = useCallback(async (messageId: string) => {
+    const text = await api.messageText(messageId);
+    if (text === undefined) throw new Error("That message is no longer here.");
+    return text;
+  }, [api]);
   /* A reply being read belongs to the conversation on screen. */
   useEffect(() => stopReading, [session?.id]);
   const continueInNewConversation = useCallback((content: string) => {
@@ -672,7 +700,7 @@ export function Conversation() {
         </div>
       )}
       <SideChatWatch />
-      {api.isDesktop !== false && <QuoteSelection key={session?.id ?? "new"} scroller={scroller} />}
+      {api.isDesktop !== false && !archived && <QuoteSelection key={session?.id ?? "new"} scroller={scroller} />}
       <TrustNotice />
       {threadFind && <ThreadFind key={`${threadFindMessage ?? ""}:${threadFindQuery}`} initialQuery={threadFindQuery} initialMessage={threadFindMessage} turns={turns} scroller={scroller} onReveal={revealMatch} onClose={() => setThreadFind(false)} />}
       <div
@@ -756,23 +784,23 @@ export function Conversation() {
                     current={turn.id === activeTurnId && showClock ? currentTool?.id : undefined}
                     details={(() => {
                       const run = transcripts.get(turn.id)?.run;
-                      return run && (run.status === "completed" || run.status === "cancelled") && <TurnVerification run={run} />;
+                      return run?.status === "completed" && <TurnVerification run={run} />;
                     })()}>
                     {(message) => {
                       return <>
                         <MessageRow message={message}
                           isNew={!seenMessages.current.ids.has(message.id)}
                           onOpenAttachment={openAttachment} onContinue={continueInNewConversation}
-                          onQuote={readOnlyViewer ? undefined : quoteReply} onNotice={setNotice}
+                          onQuote={readOnlyViewer ? undefined : quoteReply} onNotice={setNotice} loadText={loadText}
                           /* Rewinding or forking needs a settled conversation on this computer. */
-                          onRewind={activeRun || api.isDesktop === false ? undefined : rewindFrom}
-                          onTurnAction={branching.writable && !activeRun ? turnAction : undefined} />
+                          onRewind={activeRun || archived || api.isDesktop === false ? undefined : rewindFrom}
+                          onTurnAction={canBranch && !activeRun ? turnAction : undefined} />
                     </>;
                     }}
                   </TurnTranscript>
                     {turn.id === activeTurnId && activeRun && showClock && <TurnStatusLine
                       run={activeRun} agentName={harnessDisplayName(harnesses, session?.harnessId, "the agent")} tool={currentTool} onOpenFile={openTurnFile}
-                      activity={liveActivity} lastEventAt={lastEventAt} helpers={helpers} stopping={stoppingRunIds?.includes(activeRun.id)} />}
+                      activity={liveActivity} lastEventAt={lastEventAt} helpers={helpers} waiting={waiting} stopping={stoppingRunIds?.includes(activeRun.id)} />}
                     {(turnOutcomes.get(turn.id) ?? []).map((run) => {
                       const answered = turn.messages.some((message) => message.role === "assistant");
                       /* What a turn did folds under its own "Worked for" row. */
@@ -780,16 +808,16 @@ export function Conversation() {
                       return <Fragment key={run.id}>
                       {run.status === "completed" && !run.hasResult && !run.result?.trim() && !turn.messages.some((message) => message.role === "assistant") && <p className="muted turn-missing-reply" role="status">The agent finished without replying.{run.prompt && !readOnlyViewer ? <> <button type="button" className="chip" onClick={() => retryPrompt(run.prompt!, run.id)}>Send again</button></> : null}</p>}
                       {/* A failure after part of a reply raises no banner (the reply is there), so say here that it stopped early. */}
-                      {run.status === "failed" && (run.result?.trim() || turn.messages.some((message) => message.role === "assistant")) && <p className="muted turn-missing-reply" role="status">The agent stopped before finishing{run.error ? `: ${run.error.split("\n")[0]!.slice(0, 160)}` : "."}{run.prompt && !readOnlyViewer ? <> <button type="button" className="chip" onClick={() => retryPrompt(run.prompt!, run.id)}>Retry</button></> : null}</p>}
+                      {stoppedEarly(run) && <p className="muted turn-missing-reply" role="status">{stoppedEarly(run)}{run.prompt && !readOnlyViewer ? <> <button type="button" className="chip" onClick={() => retryPrompt(run.prompt!, run.id)}>Retry</button></> : null}</p>}
                       {run.status === "cancelled" && !run.error?.startsWith("Interrupted") && !answered && !worked && run.id !== activeRun?.id && <p className="muted turn-missing-reply" role="status">You stopped this turn.</p>}
                       {/* Interrupted by Capsule quitting is not the same as a Stop you pressed: say so, and offer to send it again. */}
                       {run.status === "cancelled" && run.error?.startsWith("Interrupted") && <p className="muted turn-missing-reply" role="status">Interrupted when Capsule quit.{run.prompt && !readOnlyViewer ? <> <button type="button" className="chip" onClick={() => retryPrompt(run.prompt!, run.id)}>Send again</button></> : null}</p>}
-                      <TurnOutcome run={run} cwd={terminalCwd} onRestore={branching.writable ? () => openRestore(run, "files") : undefined} />
+                      <TurnOutcome run={run} cwd={terminalCwd} onRestore={canBranch ? () => openRestore(run, "files") : undefined} />
                       {/* The log of a normal turn sits inside its "Worked for" fold. It
                           stays its own row only where the turn went wrong or left no
                           answer, which is when someone needs it. */}
                       {(run.status === "failed" || run.status === "blocked" || (run.status === "completed" && !answered && !worked)) && run.id !== activeRun?.id && <RunSummary run={run} label="Turn details">
-                        {(run.status === "failed" || run.status === "blocked") && <RunEventLog runId={run.id} />}
+                        <RunEventLog runId={run.id} />
                         <TurnVerification run={run} />
                       </RunSummary>}
                     </Fragment>; })}
@@ -812,6 +840,7 @@ export function Conversation() {
                   activity={liveActivity}
                   lastEventAt={lastEventAt}
                   helpers={helpers}
+                  waiting={waiting}
                   stopping={stoppingRunIds?.includes(activeRun.id)}
                 />
               ) : null}
@@ -869,10 +898,9 @@ export function Conversation() {
               </RunSummary>}
             </div>
           )}
-          {/* The composer's Tasks strip carries the same two buttons when the plan left a task list. */}
-          {tasksFromRunEvents(workspaceEvents).length === 0 && <PlanHandoff />}
-          {branching.redo && branching.redo.sessionId === session?.id && dismissedRedo !== branching.redo.id && (
-            <RedoBanner point={branching.redo} turnNumber={branching.redo.targetRunId ? turnNumbers.get(branching.redo.targetRunId) : undefined}
+          {!archived && <PlanHandoff />}
+          {!archived && branching.redo && branching.redo.sessionId === session?.id && dismissedRedo !== branching.redo.id && (
+            <RedoBanner point={branching.redo} turnNumber={turnNumber(branching.redo.targetRunId)}
               onRedo={branching.redoLast} onDismiss={() => setDismissedRedo(branching.redo?.id)} />
           )}
           {restoreTarget && (
@@ -931,6 +959,7 @@ export function Conversation() {
               </button>
             </div>
           ) : null}
+          <BackgroundWork key={`background:${session?.id}`} readOnly={readOnlyViewer} />
           {threadRequests.length > 0 && <ViewErrorBoundary compact label="Requests">
             <ApprovalCards key={session?.id} requests={threadRequests} session={session} readOnly={readOnlyViewer} />
           </ViewErrorBoundary>}
@@ -939,7 +968,7 @@ export function Conversation() {
 
         </div>
       </div>
-      {session && <TurnMinimap turns={turns} scroller={scroller} onJump={(item) => jumpToPrompt(item.messageId)} />}
+      {session && <TurnMinimap turns={turns} numbered={!hasOlderMessages} scroller={scroller} onJump={(item) => jumpToPrompt(item.messageId)} />}
       {/* A zero-height anchor: the pill floats above the composer instead of taking room from the transcript. */}
       <div className="jump-latest-anchor">
         {!stick && messages.length > 0 && (
@@ -964,7 +993,7 @@ export function Conversation() {
         )}
       </div>
       <ViewErrorBoundary compact label="Composer">
-        <Composer awayFromLatest={!stick && visibleMessageCount > 0} />
+        {archived ? <ArchivedBar /> : <Composer awayFromLatest={!stick && visibleMessageCount > 0} />}
       </ViewErrorBoundary>
       <ViewErrorBoundary compact label="Terminal">
         <PersistentTerminals cwd={terminalCwd} visible={terminalOpen && view === "chat"} onClose={() => setTerminalOpen(false)} />

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { enqueuePrompt, loadQueue, moveQueued, recallablePrompts, removeQueued, saveQueue, takeNext } from "./prompt-queue.js";
+import { earlierPrompts, enqueuePrompt, loadQueue, moveQueued, recallablePrompts, removeQueued, saveQueue, takeNext } from "./prompt-queue.js";
 
 function memoryStorage(): Storage {
   const map = new Map<string, string>();
@@ -53,5 +53,24 @@ describe("prompt queue", () => {
       { role: "user", kind: "steer", content: "steer" }, { role: "user", content: "two" }, { role: "user", content: "  " },
     ]);
     expect(prompts).toEqual(["two", "one"]);
+  });
+
+  it("reaches back past one page of prompts, and leaves out one it holds only the start of", () => {
+    expect(recallablePrompts(Array.from({ length: 80 }, (_, index) => ({ role: "user", content: `ask ${index}` })))).toHaveLength(80);
+    expect(recallablePrompts([{ role: "user", content: "whole" }, { role: "user", content: "the start of", contentTruncated: true }])).toEqual(["whole"]);
+  });
+
+  it("reads older pages until one has a prompt, and stops at the start or when no longer wanted", async () => {
+    const row = (id: string, role: "user" | "assistant") => ({ id, role, content: id, sessionId: "s", createdAt: `t-${id}` });
+    const pages = [{ messages: [row("a3", "assistant")], hasMore: true }, { messages: [row("u1", "user"), row("a2", "assistant")], hasMore: false }];
+    const asked: unknown[] = [];
+    const read = (before: unknown) => { asked.push(before); return Promise.resolve(pages[asked.length - 1]!); };
+    const found = await earlierPrompts(read, row("a4", "assistant"), () => true);
+    expect(found.messages.map((item) => item.id)).toEqual(["u1", "a2", "a3"]);
+    expect(found.hasMore).toBe(false);
+    expect(asked).toEqual([{ createdAt: "t-a4", id: "a4" }, { createdAt: "t-a3", id: "a3" }]);
+    let reads = 0;
+    await earlierPrompts(() => { reads++; return Promise.resolve(pages[0]!); }, row("a4", "assistant"), () => reads < 2);
+    expect(reads).toBe(2);
   });
 });

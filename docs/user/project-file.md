@@ -53,8 +53,34 @@ Each action takes:
 | `command` | What it runs, from the project root. Required. |
 | `previewUrl` | Opened in Capsule's browser panel when the action runs. |
 | `runOnWorktreeCreate` | Runs once, automatically, when a conversation gets its own worktree. For the install step a fresh checkout needs. |
+| `waitBeforeFirstTurn` | Set to `true`, with `runOnWorktreeCreate`, to hold the first message until this has finished. Off unless you set it. |
 | `openPreview` | Set to `false` to keep the preview from opening by itself. |
 | `check` | Set to `true` to make this the project's check: `@diagnostics` in the composer runs it and attaches the output. |
+
+### Preparing a worktree
+
+A new worktree has only what Git tracks. An action can reach the rest through two
+variables Capsule sets for it:
+
+| Variable | Folder |
+| --- | --- |
+| `CAPSULE_PROJECT_DIR` | The project folder you added to Capsule. |
+| `CAPSULE_WORKTREE_DIR` | The conversation's own folder. Not set when it works in the project folder. |
+
+For example, this copies a local settings file and installs before the agent
+starts:
+
+```json
+{
+  "name": "Setup",
+  "command": "cp \"$CAPSULE_PROJECT_DIR/.env\" . && pnpm install",
+  "runOnWorktreeCreate": true,
+  "waitBeforeFirstTurn": true
+}
+```
+
+While it runs, the conversation says what it is waiting for. If it fails, your
+message is not sent. Capsule asks whether to run it again or go on without it.
 
 Each prompt takes:
 
