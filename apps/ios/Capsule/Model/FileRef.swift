@@ -23,6 +23,11 @@ nonisolated struct FileRef: Equatable, Sendable {
     nonisolated(unsafe) private static let product = #/^[A-Z][a-z]+\.js$/#
     /// A version ("v1.2", "1.2.3") is not a file name.
     nonisolated(unsafe) private static let version = #/(?i)^v?\d+(\.\d+)+$/#
+    /// `src/**` and `{a,b}.ts` name many files. Square brackets stay: a route is a file called `[id].tsx`.
+    nonisolated(unsafe) private static let pattern = #/[*?]|\{[^}]*,[^}]*\}/#
+    /// `anthropic/claude-3.5-sonnet` and `bin/python3.12` end in a version, not an extension.
+    nonisolated(unsafe) private static let endsInVersion = #/[0-9]\.[0-9]+([-_][A-Za-z0-9_-]+)?$/#
+    nonisolated(unsafe) private static let fullPath = #/^([\/\\~]|[A-Za-z]:[\/\\])/#
     nonisolated(unsafe) private static let scheme_ = #/(?i)^[a-z][a-z0-9+.-]*:\/\//#
     nonisolated(unsafe) private static let location = #/^(.*?)(?::(\d+)(?::\d+)?)?$/#
 
@@ -32,9 +37,10 @@ nonisolated struct FileRef: Equatable, Sendable {
               let match = value.wholeMatch(of: location) else { return nil }
         let path = String(match.1)
         let line = match.2.flatMap { Int($0) }
-        guard !path.hasSuffix("/"), !path.hasSuffix("\\") else { return nil }
+        guard !path.hasSuffix("/"), !path.hasSuffix("\\"), path.firstMatch(of: pattern) == nil else { return nil }
         let segments = path.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "/" || $0 == "\\" }).map(String.init)
-        guard let name = segments.last, !name.isEmpty, name.wholeMatch(of: version) == nil else { return nil }
+        guard let name = segments.last, !name.isEmpty, name.wholeMatch(of: version) == nil,
+              path.firstMatch(of: fullPath) != nil || name.firstMatch(of: endsInVersion) == nil else { return nil }
         if segments.count > 1 {
             if segments[0].wholeMatch(of: host) != nil { return nil }
             return name.firstMatch(of: anyExtension) != nil || knownNames.contains(name) ? FileRef(path: path, line: line, name: name) : nil

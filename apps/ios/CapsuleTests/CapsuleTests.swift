@@ -872,6 +872,8 @@ struct NoticeTests {
 struct SmallRuleTests {
     @Test(arguments: [
         ("src/app.ts", "src/app.ts", nil as Int?), ("Package.swift:12", "Package.swift", 12), ("README.md", "README.md", nil),
+        ("docs/v1.2.3.md", "docs/v1.2.3.md", nil), ("web/next.config.mjs:3", "web/next.config.mjs", 3), ("app/[id].tsx", "app/[id].tsx", nil),
+        ("app/[[...slug]]/page.tsx", "app/[[...slug]]/page.tsx", nil), ("notes/plan-1.2-final.md", "notes/plan-1.2-final.md", nil), ("/usr/bin/python3.12", "/usr/bin/python3.12", nil),
     ])
     func filesInCodeSpans(_ value: String, _ path: String, _ line: Int?) throws {
         let ref = try #require(FileRef.read(value))
@@ -880,7 +882,8 @@ struct SmallRuleTests {
         #expect(FileRef(url: try #require(ref.url)) == ref)
     }
 
-    @Test(arguments: ["fix/login", "Node.js", "v1.2.3", "github.com/a/b.c", "tmp/", "npm run build", "https://x.dev/a.ts"])
+    @Test(arguments: ["fix/login", "Node.js", "v1.2.3", "github.com/a/b.c", "tmp/", "npm run build", "https://x.dev/a.ts",
+        "./src/**/*.ts", "src/{a,b}.ts", "src/file?.ts", "*.tsx", "anthropic/claude-3.5-sonnet", "openai/gpt-4.1", "bin/python3.12", "python3.12:4"])
     func notFiles(_ value: String) {
         #expect(FileRef.read(value) == nil)
     }
