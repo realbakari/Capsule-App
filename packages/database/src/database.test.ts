@@ -512,7 +512,7 @@ describe("the copy kept before an update changes the file", () => {
     const db = new CapsuleDatabase(file);
     expect(existsSync(`${file}.before-update`)).toBe(false);
     db.sqlite.exec("CREATE TABLE marker (word TEXT); INSERT INTO marker VALUES ('before')");
-    db.sqlite.prepare("DELETE FROM schema_migrations WHERE version = 144").run();
+    db.sqlite.prepare("DELETE FROM schema_migrations WHERE version >= 144").run();
     db.close();
     return file;
   };
@@ -593,7 +593,7 @@ it("makes Settled and Done one state on update, without releasing a card that wa
   thread("next", { pendingStart: { prompt: "Go", dependsOn: ["awaited"], autoStart: true, createdAt: at } });
   db.sqlite.prepare("UPDATE sessions SET done_at = ? WHERE id = 'done'").run(at);
   db.sqlite.prepare("UPDATE sessions SET settled_at = ? WHERE id IN ('settled', 'awaited')").run(at);
-  db.sqlite.prepare("DELETE FROM schema_migrations WHERE version = 144").run();
+  db.sqlite.prepare("DELETE FROM schema_migrations WHERE version >= 144").run();
   db.close();
   const after = new CapsuleDatabase(file);
   const rows = after.sqlite.prepare("SELECT id, settled_at IS NOT NULL AS settled, done_at IS NOT NULL AS done FROM sessions ORDER BY id").all();

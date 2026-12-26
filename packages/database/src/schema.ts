@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3";
+import { MESSAGE_SEARCH_SCHEMA } from "./message-search.js";
 
 export interface Migration {
   version: number;
@@ -560,5 +561,11 @@ export const MIGRATIONS: Migration[] = [
     sql: `UPDATE sessions SET settled_at = done_at WHERE done_at IS NOT NULL AND settled_at IS NULL AND snoozed_until IS NULL;
       UPDATE sessions SET done_at = settled_at WHERE settled_at IS NOT NULL AND done_at IS NULL AND pending_start IS NULL
         AND NOT EXISTS (SELECT 1 FROM sessions waiting WHERE instr(waiting.pending_start, sessions.id) > 0);`,
+  },
+  {
+    // Message search read every message, on the thread every window waits on.
+    // The messages already there are added after opening, not here.
+    version: 145,
+    sql: MESSAGE_SEARCH_SCHEMA,
   },
 ];

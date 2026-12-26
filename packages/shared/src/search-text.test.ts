@@ -18,6 +18,17 @@ describe("search text", () => {
     expect(searchTerms('  "" ')).toEqual([]);
   });
 
+  it("reads curly quotes and apostrophes as straight ones, both ways, at the same length", () => {
+    expect(matchesTerms("Why it doesn’t start", searchTerms("doesn't"))).toBe(true);
+    expect(matchesTerms("Why it doesn't start", searchTerms("doesn’t"))).toBe(true);
+    expect(matchesTerms("The “safe” mode", ['"safe"'])).toBe(true);
+    const text = "‘a’ “b” don’t";
+    expect(foldText(text)).toBe("'a' \"b\" don't");
+    expect(foldText(text)).toHaveLength(text.length);
+    const found = findTerm("Why it doesn’t start", foldText("doesn't"))!;
+    expect("Why it doesn’t start".slice(found.start, found.end)).toBe("doesn’t");
+  });
+
   it("points at the match in the original text", () => {
     const at = (text: string, term: string) => { const found = findTerm(text, foldText(term))!; return text.slice(found.start, found.end); };
     expect(at("Visite de l'École demain", "ecole")).toBe("École");
