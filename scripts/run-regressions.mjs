@@ -24,16 +24,16 @@ export function runElectron(directory, args, limit, profile = "profile") {
   });
 }
 
-/** Bundles <name>.tsx from the renderer and a page with these renderer stylesheets into `directory`. Returns the bundle. */
-export async function bundleRegressions(directory, name, styles, styleAttributes = "") {
+/** Bundles <name>.tsx from the renderer and a page with these renderer stylesheets into `directory`. Returns the bundle. With `wholeApp`, components read the real workspace, not `window.testWorkspace`. */
+export async function bundleRegressions(directory, name, styles, styleAttributes = "", wholeApp = false) {
   const bundle = await build({
     entryPoints: [`${source}/${name}.tsx`],
     bundle: true, write: false, platform: "browser", format: "iife", jsx: "automatic",
     loader: { ".css": "empty" },
     define: { "process.env.NODE_ENV": '"test"' },
-    plugins: [{ name: "test-workspace", setup(builder) {
+    plugins: wholeApp ? [] : [{ name: "test-workspace", setup(builder) {
       builder.onResolve({ filter: /(?:\/lib\/workspace|^\.\/workspace)$/ }, () => ({ path: "workspace", namespace: "test" }));
-      builder.onLoad({ filter: /.*/, namespace: "test" }, () => ({ contents: "export const useWorkspace = () => window.testWorkspace;", loader: "js", resolveDir: process.cwd() }));
+      builder.onLoad({ filter: /.*/, namespace: "test" }, () => ({ contents: "export const useWorkspace = () => window.testWorkspace; export const useComposerDraft = useWorkspace;", loader: "js", resolveDir: process.cwd() }));
     } }],
   });
   const bundlePath = path.join(directory, "test.js");
@@ -44,10 +44,10 @@ export async function bundleRegressions(directory, name, styles, styleAttributes
 }
 
 /** Bundles <name>.tsx from the renderer with these renderer stylesheets and runs it in a hidden Electron. */
-export async function runRegressions(name, styles, { limit }) {
+export async function runRegressions(name, styles, { limit, wholeApp }) {
   const directory = await mkdtemp(path.join(os.tmpdir(), `capsule-${path.basename(name)}-`));
   try {
-    const bundle = await bundleRegressions(directory, name, styles);
+    const bundle = await bundleRegressions(directory, name, styles, "", wholeApp);
     return await runElectron(directory, [path.resolve("scripts/control-regressions.cjs"), `--renderer-test-bundle=${bundle}`], limit);
   } finally { await rm(directory, { recursive: true, force: true }); }
 }

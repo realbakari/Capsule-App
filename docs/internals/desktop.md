@@ -158,12 +158,13 @@ Colours, type, corners, control heights, layers and motion all come from
 - F6 moves between regions (`lib/regions.ts`).
 - In a radio row, moving does not choose (`moveRadioFocus`), because choosing
   writes a setting.
-- An Enter that confirms IME text never sends a message or saves a name.
+- An Enter that confirms IME text never sends a message or saves a name (`saveOnEnter`).
 - `TooltipLayer`, mounted once in `App`, styles every `title`. A control named only
   by its `title` keeps that name while the tip shows.
 - `ThreadAnnouncer` is the one polite live region for a conversation. Its first
   snapshot is silent, so opening a conversation does not read it all out. It has no
-  `role="status"`, which would announce twice.
+  `role="status"`, which would announce twice. **Read replies to a screen reader** adds
+  the finished reply, up to 900 characters. It is off by default.
 - When an action takes a sidebar row away, focus goes to the row now in its place.
 - Text direction is set per block with `dir`. Code is always left to right.
 
@@ -211,7 +212,9 @@ Colours, type, corners, control heights, layers and motion all come from
 
 Delivery is in [updating.md](./updating.md). The interface keeps these rules:
 
-- **Main owns the checks**, every 6 hours, or 15 minutes after a failure.
+- **Main owns the checks**, every 6 hours, or 15 minutes after a failure, and on waking
+  when one is overdue. With an update ready, a check is silent and replaces it only with
+  a newer one. If the downloaded file has gone, the download is offered again.
 - **A restart always needs a yes, and waits for work.** `installWhenQuiet` tries
   again a few seconds after a run ends, because a queued message can start right
   behind it. Turns, checks, terminals and writes all count as work.
@@ -275,8 +278,13 @@ group by recent, project, status or tag.
   index again.** Until older messages are indexed, a search reads them all.
 - Arrow keys move a highlight while focus stays in the field, and a live region
   names the result.
-- **Search in files** needs two characters and shows up to 60 matches. It reads
-  four files at a time, 400 KB of each, with three matches per file.
+- **Search in files** needs two characters and lists 60 matches, three per file.
+  It reads four files at a time and skips those over 400 KB. **Show more** asks
+  again with a higher `limit` or the file named in `whole`, and a changed query
+  starts short again. A pattern runs in its own context with a 250 ms limit per
+  file (`search.ts`), since it runs on the main process's thread.
+- **Go to file opens on Return, and ⌘Return or ⌘click mentions.** Names match by
+  substring first. Letters in order, such as `fpv`, rank below every real match.
 - **Find** (`⌘F`) goes to the pane that has focus (`usePaneFind`). It uses the CSS
   Highlight API, because rewriting the DOM would break React and selection.
 - Find covers only messages that are loaded, and says so. `thread-find.ts` walks
@@ -393,7 +401,15 @@ Everything an agent writes is untrusted.
   **Run scripts** adds `allow-scripts` and nothing else, so the page still has no network,
   no preload and an origin of its own.
 - Markdown nested more than 24 levels deep shows as source.
-- Code is highlighted up to 20,000 characters, and the language is never guessed.
+- **Copying gives the text as it was written**, with lists, links, tables and
+  fences (`reply-selection.ts`). Emphasis marks are left out.
+- **A reply is shown while it is written.** Main sends `capsule:reply` with the text
+  so far, the renderer keeps it outside React state (`reply-progress.ts`), and only
+  the last Markdown block is drawn again. The stored message replaces it.
+- **Show earlier steps** loads the activity of a long turn a page at a time. Until all
+  of it is here, a count says "at least".
+- Code in a reply is highlighted up to 20,000 characters and in the file view up to
+  400,000, long files when the window is idle. The language is never guessed.
   Diagrams and formulas are drawn once, when their fence closes.
 - Inline math needs a `$` with no space after it, so prices and shell variables stay text.
 - Inline code becomes a file link only when it ends in a known file extension. Branch
@@ -427,7 +443,9 @@ end, permissions.
 - The agent's own permission mode is a row inside that menu. It is hidden when the
   approval choice already sets the mode, because two controls would disagree.
 - **Models are listed only as the agent reports them.** There is no built-in list
-  to go stale. Effort is in the picker, and only on direct routes.
+  to go stale. Effort is in the picker, and only on direct routes. A model that reports a faster
+  speed offers it under the effort with its cost, and the closed picker names it
+  while it is on.
 - **A started conversation cannot change its agent.** A new agent means a new
   conversation or a handoff.
 - The workspace menu offers **Current checkout**, **Worktree** and
@@ -471,6 +489,8 @@ engine owns the queue** (`FollowUpService`), so it runs with the window closed.
 place, it goes to the Stash, which holds 20, and the composer says so. A failed send
 keeps the draft and its attachments.
 
+- The text being typed lives in `DraftContext`, apart from the workspace, so a keystroke
+  does not draw the conversation again.
 - Drafts are saved every 300 ms and flushed on quit. They are kept per project and
   conversation, up to 32 drafts or 8 MiB for recovery. Deleting a conversation
   deletes its draft, and archiving keeps it.
@@ -495,7 +515,9 @@ of up to 200 KB, saved as an ordinary attachment.
   redirects. Loopback works only when the person typed it.
 - `!` runs a command for up to 60 seconds, and diagnostics for 180. Both keep the
   last 64 KB. A strict sandbox refuses them. They are writes, for the desktop only.
-- Send waits while a source is still being read, and names it.
+- Send waits while a source is still being read, and names it. Send pressed while a file
+  is still being added goes when the file is ready. It is dropped when the text changes,
+  the conversation is left or the file is refused.
 
 ## Requests and permissions
 
@@ -671,6 +693,14 @@ its label.
 - Folders open in place. There is no step into a folder and back.
 - The tree is one Tab stop, and arrow keys walk its rows. Below 480px of panel width it
   takes the full width.
+- Text is read whole up to 1 MB. Above that the first 1 MB shows, and the file cannot be
+  edited.
+- The reading position is kept per conversation, file and view (`kept-scroll.ts`). A line
+  that was asked for wins over it.
+- **PDF, sound and video files are streamed, never read whole.** Main hands the window a
+  random address on `capsule-media://` for one file, checks the path again on each request
+  and answers ranges, which seeking needs. A PDF opens in its own page and partition with
+  no preload, no permissions and no navigation. Paired devices get neither.
 - `CodeLines` keeps line numbers out of the text, so selections, copies and offsets match
   the file.
 - **Follow agent** is off by default and pauses for the turn when the person navigates. It
@@ -684,7 +714,17 @@ app.
 
 - It uses its own partition, `persist:capsule-browser`. The preload is removed, there
   is no Node, and only http and https load.
-- Downloads are blocked, and every permission a page asks for is denied.
+- Downloads are blocked. A visible page may write text to the clipboard and go full
+  screen, which fills the panel (`browser-security.ts`). Everything else is refused,
+  and the person is told. A background page is given nothing, so an agent cannot
+  replace the clipboard.
+- **Only a person can accept a certificate** (`browser-certificates.ts`), for one address on
+  this computer and one exact certificate, until Capsule quits. `wss` is covered too.
+- A project action's page waits up to a minute for a server that refuses the connection
+  (`awaited-server.ts`). No other page is asked for again.
+- Local servers are read while an empty tab shows. Each listener is asked once per process
+  and port, and one that is not a site at most five times, because every question is a
+  line in someone's log. A list that could not be read says so.
 - A page may open one popup for signing in, and it keeps `window.opener`. The
   `allowpopups` attribute must be a string, or React leaves it out.
 - At most 20 tabs open from links.
@@ -693,6 +733,9 @@ app.
   script must be self-contained, since it runs inside the page.
 - The device sizes need the view's size passed explicitly, or the page keeps its old one.
   They change neither the user agent nor touch input.
+- **A page that asks to stay is asked about** (`browser-leave.ts`). Staying puts the tab and
+  address back. An agent is told that the page refused, and the person is not asked. Opening
+  a blank tab or closing the last one does not ask.
 - Tabs share one live page, so a page's own state does not survive a switch.
 - An agent can use the visible page only when the person turns it on for the conversation
   in view. Hiding the browser takes it back.
@@ -733,7 +776,12 @@ the dock ends nothing.
 - A plain click on a link stays in Capsule, and `⌘`-click leaves it, for every kind of
   link.
 - xterm cannot parse translucent colours, so the selection colour is mixed first.
-- Closing a busy terminal asks first.
+- Closing a busy terminal asks first. It hangs up, then ends the program on screen and
+  its shell if they are still there after a second. A detached program is left alone.
+  Quitting waits for this.
+- **A command waits for the shell's prompt** (`PtySession.ready`), which is when the shell
+  turns the system's line editing off. Before that, macOS drops part of a line over 1,023
+  characters. After 20 seconds the command is not sent, and the dock says so.
 - **A terminal holds a lease on its folder**, which keeps a restore from running
   under it.
 - A strict sandbox is checked at the start and again on input.
@@ -767,6 +815,8 @@ list of app names to maintain. It is hidden on paired devices.
   it. A new setting needs an entry in the settings search.
 - **Saves are serialized, in one SQLite transaction.** A Keychain write is undone when
   the transaction fails. If that also fails, the person is asked to enter it again.
+- A text setting saves when its field is left. A shortcut that changes the page leaves the
+  field first (`leaveSavedField`), because React says nothing when a focused field goes.
 - Tokens are never sent to the renderer, and Restore defaults never resets them.
 - Settings that also live in a file show where the value comes from. See
   [Writing back](./config.md#writing-back).

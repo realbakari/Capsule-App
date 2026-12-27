@@ -87,7 +87,8 @@ import { RuntimeModeRow } from "../features/settings/RuntimeModeRow";
 import { Conversation } from "../features/conversation/Conversation";
 import { ThreadAgents } from "../features/shell/ThreadAgents";
 import { GATEWAY_CONNECTION_REQUIRED } from "../lib/harness-preflight";
-import { WorkspaceProvider, useWorkspace as useRealWorkspace } from "../lib/workspace.js";
+import { WorkspaceProvider } from "../lib/workspace.js";
+import { useRealWorkspace } from "./real-workspace";
 import { appearanceCssVars, modelFavoriteKey, DEFAULT_DARK_PALETTE, DEFAULT_LIGHT_PALETTE, DEFAULT_CAPSULE_SETTINGS, PRESET_HARNESSES, type Session, type Run, type RunEvent, type ChatMessage, type DiffFile } from "@capsule/shared";
 import type { Skill, Agent, HarnessStatus } from "@capsule/shared";
 
@@ -681,7 +682,7 @@ window.runRendererRegressions = async (part) => {
     searchCalls += 1;
     assert(projectId === "search-project" && sessionId === "search-thread", "Search lost thread ownership");
     if (searchCalls === 1) throw new Error("Search temporarily unavailable");
-    return { hits: Array.from({ length: 60 }, (_, i) => ({ path: "result.ts", line: 17 + i, text: "the match" })), more: {}, tooLarge: 0, cut: true };
+    return { hits: Array.from({ length: 60 }, (_, i) => ({ path: "result.ts", line: 17 + i, text: "the match" })), more: {}, tooLarge: 0, cut: false };
   } } as unknown as typeof window.capsule;
   (document.getElementById("composer-test-styles") as HTMLStyleElement).media = "all";
   root.render(<ContentSearch />);
@@ -812,7 +813,7 @@ window.runRendererRegressions = async (part) => {
       return () => { terminalListeners.splice(terminalListeners.indexOf(entry), 1); };
     },
     terminalStart: async ({ cwd }: { cwd: string }) => { shells.push(cwd); const id = `${cwd}#${shells.length}`; shellIds.push(id); return { id, cwd, pid: 1 }; },
-    terminalStop: async (id: string) => { stopped.push(id); }, terminalInput: async () => {}, terminalResize: async () => {},
+    terminalStop: async (id: string) => { stopped.push(id); }, terminalInput: async () => {}, terminalReady: async () => true, terminalResize: async () => {},
   } };
   root.render(<PersistentTerminals cwd="/fixture/a" visible onClose={() => {}} />);
   await until(() => document.querySelector('.terminal-tab'));

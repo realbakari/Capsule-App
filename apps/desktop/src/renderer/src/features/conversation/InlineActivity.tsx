@@ -1,4 +1,5 @@
 import { useOpened } from "../../lib/opened";
+import { TurnPictures } from "./TurnPictures";
 import { displayPrefs } from "../../lib/display-prefs";
 import { useMemo, type ComponentType, type SVGProps } from "react";
 import { changedLines, ENDED_RUN_STATUSES, parseUnifiedDiff, summarizeToolRun, type DiffFile, type Run, type ToolFileChange } from "@capsule/shared";
@@ -75,7 +76,7 @@ export function InlineActivity({ tools: observed, run, stopping, current, onOpen
   /* Settings › Appearance › Tool calls: folded to one line, or listed from the start. */
   const [open, setOpen] = useOpened(observed[0] && `tools:${run.id}:${observed[0].id}`, displayPrefs().toolCallDisplay === "expanded");
   if (!tools.length) return null;
-  const step = (tool: ToolObservation) => <ToolStep tool={tool} rowKey={toolRowKey(run, tool)} state={toolObservationState(tool, run, stopping)} root={run.workingDirectory} onOpenFile={onOpenFile} />;
+  const step = (tool: ToolObservation) => <ToolStep tool={tool} runId={run.id} rowKey={toolRowKey(run, tool)} state={toolObservationState(tool, run, stopping)} root={run.workingDirectory} onOpenFile={onOpenFile} />;
   const only = tools.length === 1 ? tools[0]! : undefined;
   if (only) return <div className="inline-activity" data-state={toolObservationState(only, run, stopping)}>{step(only)}</div>;
   const failedCount = tools.filter((tool) => tool.status === "failed").length;
@@ -105,10 +106,10 @@ export function InlineActivity({ tools: observed, run, stopping, current, onOpen
 export const toolRowKey = (run: Run, tool: ToolObservation) => `tool:${run.id}:${tool.id}`;
 
 export function hasToolDetails(tool: ToolObservation): boolean {
-  return Boolean(tool.allowed || tool.details?.input || tool.details?.output || tool.details?.changes?.length || tool.details?.locations?.length);
+  return Boolean(tool.allowed || tool.details?.input || tool.details?.output || tool.details?.pictures?.length || tool.details?.missedPictures || tool.details?.changes?.length || tool.details?.locations?.length);
 }
 
-function ToolStep({ tool, rowKey, state, root, onOpenFile }: { tool: ToolObservation; rowKey: string; state: string; root?: string; onOpenFile?: (path: string) => void }) {
+function ToolStep({ tool, runId, rowKey, state, root, onOpenFile }: { tool: ToolObservation; runId?: string; rowKey: string; state: string; root?: string; onOpenFile?: (path: string) => void }) {
   const [open, setOpen] = useOpened(rowKey, false);
   const details = tool.details;
   const hasDetails = hasToolDetails(tool);
@@ -129,12 +130,12 @@ function ToolStep({ tool, rowKey, state, root, onOpenFile }: { tool: ToolObserva
       {heading}
       <ChevronRightIcon size={12} className={open ? "open" : ""} aria-hidden />
     </button> : <div className="activity-step-toggle activity-step-static">{heading}</div>}
-    {open && hasDetails && <ToolBody tool={tool} root={root} onOpenFile={onOpenFile} />}
+    {open && hasDetails && <ToolBody tool={tool} runId={runId} root={root} onOpenFile={onOpenFile} />}
   </div>;
 }
 
 /** What a step was given and gave back. */
-export function ToolBody({ tool, root, onOpenFile }: { tool: ToolObservation; /** The folder the turn worked in, which every path in it is read from. */ root?: string; onOpenFile?: (path: string) => void }) {
+export function ToolBody({ tool, runId, root, onOpenFile }: { tool: ToolObservation; /** The turn it is a step of, which its pictures are read by. */ runId?: string; /** The folder the turn worked in, which every path in it is read from. */ root?: string; onOpenFile?: (path: string) => void }) {
   const details = tool.details;
   // The change itself says more than the texts the edit was given, or the sentence that says it worked.
   if (details?.changes?.length && tool.status !== "failed") return <div className="activity-step-body activity-changes">
@@ -144,6 +145,8 @@ export function ToolBody({ tool, root, onOpenFile }: { tool: ToolObservation; /*
   return <div className="activity-step-body">
     {details?.input && <ToolText label={tool.command ? "Command" : "Input"} text={details.input} language={tool.command ? "shell" : undefined} />}
     {details?.output && <ToolText label="Output" text={details.output} tail={details.outputTail} omitted={details.omittedLines} />}
+    {runId && details?.pictures?.length ? <TurnPictures runId={runId} pictures={details.pictures} /> : null}
+    {details?.missedPictures ? <p className="muted">{details.missedPictures === 1 ? "A picture this step returned could not be kept." : `${details.missedPictures} pictures this step returned could not be kept.`}</p> : null}
     {details?.locations?.length ? <div className="activity-step-files" aria-label="Reported files">{details.locations.map((path, index) =>
       onOpenFile ? <button type="button" className="activity-file" key={`${index}:${path}`} title={path} onClick={() => onOpenFile(path)}><FileIcon size={13} />{path}</button>
         : <span key={`${index}:${path}`}>{path}</span>)}</div> : null}

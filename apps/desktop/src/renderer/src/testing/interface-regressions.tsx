@@ -123,7 +123,7 @@ export async function runInterfaceRegressions(host: HTMLElement, base: Record<st
 
     // File discovery belongs to the selected checkout, even within one project.
     let oldFiles!: (value: unknown) => void;
-    let fileReads = 0, attached = "";
+    let fileReads = 0, attached = "", opened = "", shown = "";
     const paths: string[] = [];
     window.capsule = { ...originalApi, searchFiles: async (_id: string, _query: string, directory?: string) => {
       paths.push(directory ?? ""); fileReads++;
@@ -133,7 +133,8 @@ export async function runInterfaceRegressions(host: HTMLElement, base: Record<st
     } } as typeof originalApi;
     window.testWorkspace = { ...base, api: window.capsule, filePicker: true, projectId: "project",
       project: { id: "project", workingDirectory: "/project" }, session: { id: "first", projectId: "project", workingDirectory: "/checkout/first" },
-      mentionFile: (path: string) => { attached = path; }, setFilePicker: () => {},
+      mentionFile: (path: string) => { attached = path; }, openFile: (path: string, root?: string) => { opened = `${root}:${path}`; },
+      setView: (view: string) => { shown = view; }, setFilePicker: () => {},
     };
     root.render(<FilePicker />);
     await until(() => oldFiles);
@@ -148,7 +149,11 @@ export async function runInterfaceRegressions(host: HTMLElement, base: Record<st
     await until(() => document.querySelector('[role="option"]')?.textContent?.includes("current.ts"));
     assert(paths.join(",") === "/checkout/first,/checkout/second,/checkout/second", "File picker searched the project root instead of the worktree");
     key(combobox(), "Enter");
+    await until(() => opened === "/checkout/second:src/current.ts");
+    assert(!attached, "Return put the file in the message instead of opening it");
+    combobox().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: true, ctrlKey: true, bubbles: true, cancelable: true }));
     await until(() => attached === "src/current.ts");
+    assert(shown === "chat", "The file was mentioned in a message box that is not on screen");
 
     let navigations = 0;
     window.capsule = { ...originalApi, showContextMenu: undefined } as unknown as typeof originalApi;

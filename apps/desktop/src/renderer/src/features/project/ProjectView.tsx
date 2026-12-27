@@ -18,6 +18,7 @@ import { copyText } from "../share/copy-text";
 import { ProjectActionDialog, useProjectActionEdits } from "../shell/ProjectActionDialog";
 import { CopyIcon, FolderIcon, PlusIcon, TerminalIcon, TrashIcon } from "../shell/icons";
 import { fromProjectFile } from "../../lib/config-view";
+import { saveOnEnter } from "../../lib/saved-field";
 
 /** Everything that belongs to one project, in one place. */
 export function ProjectView() {
@@ -105,9 +106,7 @@ export function ProjectView() {
               disabled={isInbox}
               onChange={(event) => setName(event.target.value)}
               onBlur={() => void commitName()}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") event.currentTarget.blur();
-              }}
+              onKeyDown={saveOnEnter}
             />
           </SettingRow>
           <SettingRow

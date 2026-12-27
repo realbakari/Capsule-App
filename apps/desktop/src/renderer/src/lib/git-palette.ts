@@ -46,6 +46,7 @@ export function gitPaletteRows(git: GitStatus | undefined, context: { hasProject
     { id: "git-pull", label: pull.label, detail: pull.detail, keywords: "git pull rebase fetch update remote", action: pull.action, disabledReason: blocked ?? pull.reason },
     { id: "git-pull-request", label: "Create pull request…", keywords: "git pr github open", action: "pull-request",
       disabledReason: blocked ?? (openPullRequest(git?.pullRequest) ? `Pull request #${git!.pullRequest!.number} is already open.`
+        : git?.pullRequestHost ? `Capsule opens pull requests on GitHub only. This branch goes to ${git.pullRequestHost}.`
         : git?.ghAvailable === false ? "The GitHub CLI (gh) is not installed or not signed in." : undefined) },
     { id: "git-switch-branch", label: "Switch branch…", keywords: "git checkout branch remote", action: "branch-menu", disabledReason: blocked },
     { id: "git-create-branch", label: "Create branch…", keywords: "git new branch", action: "branch-menu", disabledReason: blocked },

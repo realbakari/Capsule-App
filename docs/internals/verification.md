@@ -31,7 +31,7 @@ A pull request runs its checks on eleven machines at once.
 | Tests 1 to 4 | Linux | Every test except the interface checks, a quarter each |
 | Mac interface 1 and 2 | Mac | Renderer, browser, feature and shell checks in Electron, split between the two |
 | Mac files | Mac | Git, worktrees, large folders and running programs |
-| Mac programs and controls | Mac | Terminals, agents, the simulator, the main process, and the control, sidebar and showcase checks |
+| Mac programs and controls | Mac | Terminals, agents, the simulator, the main process, and the control, sidebar, showcase, whole app and media checks |
 | Mac app | Mac | Build and the desktop smoke test |
 | Windows interface | Windows | Renderer checks in Electron |
 

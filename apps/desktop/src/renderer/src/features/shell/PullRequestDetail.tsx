@@ -22,7 +22,7 @@ import { pullRequestNotesKey } from "../../lib/pull-request-notes";
 import { sameLine, startReviewDraft, useReviewComments, useReviewDrafts } from "../../lib/review-comments";
 import { PullRequestReview, type ReviewConfirm } from "../pull-request/PullRequestReview";
 import { usePullRequestActions, type PullRequestActionHost } from "../pull-request/usePullRequestActions";
-import { DraftNote, SavedNote } from "../review/ReviewNotes";
+import { DraftNote, OmittedFiles, SavedNote } from "../review/ReviewNotes";
 import { copyText } from "../share/copy-text";
 import { mergePrompt, rebasePrompt, stackActionFromDetail } from "../../lib/pull-request-stack";
 import { MessageBody } from "../conversation/MessageBody";
@@ -687,6 +687,7 @@ export function GitPullRequestDetail({
               ) : null}
             </div>
           ) : null}
+          {!selectedCommit && detail.diffOmitted?.length ? <OmittedFiles omitted={detail.diffOmitted} /> : null}
         </div>
       ) : null}
 

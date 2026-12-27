@@ -6,7 +6,8 @@ import { QuoteSelection } from "../features/conversation/QuoteSelection";
 import { INSERT_COMMAND_EVENT } from "../lib/keybindings";
 import { MAX_PROMPT_STASH_ENTRIES } from "../lib/prompt-stash";
 import { ToastProvider } from "../lib/toasts";
-import { WorkspaceProvider, useWorkspace } from "../lib/workspace.js";
+import { WorkspaceProvider } from "../lib/workspace.js";
+import { useRealWorkspace as useWorkspace } from "./real-workspace";
 import { assert, each, fill, settle, until } from "./control-harness";
 
 /** Queue, retry, steer, first send and stash, through the real provider. */

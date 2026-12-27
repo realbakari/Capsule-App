@@ -11,6 +11,7 @@ import type {
 import { useState, type ReactNode } from "react";
 import { AdvancedRows, SettingRow, Switch } from "./controls";
 import { keysText } from "../../lib/keybindings";
+import { saveOnEnter } from "../../lib/saved-field";
 
 const WEB_OPTIONS: Array<{ id: WebAccess; label: string }> = [
   { id: "on", label: "On" },
@@ -85,9 +86,7 @@ function TextSetting({ value, placeholder, label, multiline, onSave }: {
       placeholder={placeholder}
       spellCheck={false}
       onBlur={(event) => save(event.target.value)}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") event.currentTarget.blur();
-      }}
+      onKeyDown={saveOnEnter}
     />
   );
 }
@@ -395,9 +394,7 @@ export function SkillCatalogCard({ settings, onPatch }: SectionProps) {
             const next = event.target.value.trim();
             if (next) onPatch({ skillsShToken: next });
           }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") event.currentTarget.blur();
-          }}
+          onKeyDown={saveOnEnter}
         />
       </SettingRow>
       {settings.skillsShToken === TOKEN_FROM_ENVIRONMENT_MASK ? (

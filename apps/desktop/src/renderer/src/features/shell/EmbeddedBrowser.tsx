@@ -3,6 +3,7 @@ import { useWorkspace } from "../../lib/workspace";
 import { useToasts } from "../../lib/toasts";
 import { formatUserError } from "../../lib/errors";
 import { BROWSER_FIND_EVENT } from "../../lib/browser-find";
+import { isAwaited, stopAwaiting } from "../../lib/awaited-server";
 import { TabNavigations } from "../../lib/browser-tabs";
 import { BrowserFindBar } from "./BrowserFindBar";
 import { useCallback, useContext, useEffect, useRef, useState, type CSSProperties } from "react";
@@ -81,6 +82,11 @@ const LOAD_FAILURES: Array<[RegExp, string]> = [
   [/^ERR_SSL_PROTOCOL_ERROR$/, "it does not speak HTTPS. Try http:// instead."],
   [/^ERR_TOO_MANY_REDIRECTS$/, "it keeps redirecting to itself."],
 ];
+
+/** A dev server's own certificate, on this computer: a person may open it anyway. Main checks this again. */
+export function mayOpenAnyway(description: string | undefined, url: string): boolean {
+  return /^ERR_CERT_(AUTHORITY_INVALID|COMMON_NAME_INVALID|DATE_INVALID)$/.test(description?.trim() ?? "") && /^https:\/\/(localhost|[^/:]+\.localhost|127(\.\d{1,3}){3}|\[::1\])(?=[:/]|$)/i.test(url);
+}
 
 /** A failed page load in plain words; the network code stays at the end for anyone searching it. */
 export function describeLoadFailure(description: string | undefined, url: string): string {
@@ -206,6 +212,10 @@ export function EmbeddedBrowser({
   const [error, setError] = useState<string>();
   /* The address that did not load, which never became the page's own; Reload asks for it again. */
   const [failedUrl, setFailedUrl] = useState<string>();
+  /* The page of an action whose server has not answered yet. */
+  const [waitingFor, setWaitingFor] = useState<string>();
+  /* A page on this computer refused for its certificate, which a person may open. */
+  const [untrusted, setUntrusted] = useState<string>();
   const [pickActive, setPickActive] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [devToolsOpen, setDevToolsOpen] = useState(false);
@@ -238,6 +248,8 @@ export function EmbeddedBrowser({
       if (message.webContentsId === undefined || message.webContentsId !== mountedView?.getWebContentsId?.()) return;
       if (message.command === "browser-find") open();
       if (message.command === "browser-open-tab" && message.url) openLinkRef.current(message.url, message.background === true);
+      if (message.command === "browser-stayed") stayedRef.current();
+      if (message.command === "browser-permission-refused" && message.name) refusedRef.current(message.name);
       if (message.command === "browser-download-blocked") showBlockedRef.current(message.name);
     });
     window.addEventListener(BROWSER_FIND_EVENT, open);
@@ -283,11 +295,25 @@ export function EmbeddedBrowser({
   const { show: showNotice } = toasts;
   /* A page's own links and downloads, passed on by main. */
   const openLinkRef = useRef((_url: string, _background: boolean) => {});
+  /* What showed before the page was asked to go elsewhere. One with unsaved changes may stay, and then the tabs and address go back to it. */
+  const leaving = useRef<{ tabs: BrowserTab[]; active: string; title?: string; url: string } | undefined>(undefined);
+  const stayedRef = useRef(() => {});
+  const rememberPageRef = useRef(() => {});
   const showBlockedRef = useRef((_name?: string) => {});
   showBlockedRef.current = (name) => {
     const url = webviewRef.current?.getURL();
     showNotice({ key: "browser", tone: "info", title: `This browser does not download files, so ${name ? `“${name}”` : "the file"} was not saved.`,
       action: url && normalizedBrowserUrl(url) ? { label: "Open page in your browser", run: () => onOpenExternal(url) } : undefined });
+  };
+  /* A page asks again each time its button is pressed. Once for each page says enough. */
+  const toldRefused = useRef("");
+  const refusedRef = useRef((_wanted: string) => {});
+  refusedRef.current = (wanted) => {
+    const url = webviewRef.current?.getURL() ?? "", told = `${hostOf(url)} ${wanted}`;
+    if (toldRefused.current === told) return;
+    toldRefused.current = told;
+    showNotice({ key: "browser", tone: "info", title: `This page asked to ${wanted}. Pages in this browser cannot.`,
+      action: normalizedBrowserUrl(url) ? { label: "Open page in your browser", run: () => onOpenExternal(url) } : undefined });
   };
   const showToast = useCallback((message: string, tone: "success" | "error" = "success") => {
     showNotice({ key: "browser", tone, title: message });
@@ -316,15 +342,43 @@ export function EmbeddedBrowser({
     };
   }, [moreMenuOpen]);
 
+  const loadFailed = useCallback((code: string | undefined, url: string) => {
+    setFailedUrl(normalizedBrowserUrl(url) || undefined);
+    if (code?.trim() === "ERR_CONNECTION_REFUSED" && isAwaited(url)) { setWaitingFor(url); return; }
+    setWaitingFor(undefined);
+    setUntrusted(mayOpenAnyway(code, url) ? url : undefined);
+    setError(describeLoadFailure(code, url));
+  }, []);
+
   const loadPage = useCallback((view: WebviewTag, url: string) => {
     void view.loadURL(url).catch((error) => {
       const reason = formatUserError(error);
       // Another load took this one's place, here or in another tab: nothing failed.
       if (/ERR_ABORTED|\(-3\)/.test(reason) || normalizedBrowserUrl(publishedAddress.current) !== url) return;
-      setFailedUrl(url);
-      setError(describeLoadFailure(/ERR_[A-Z0-9_]+/.exec(reason)?.[0] ?? reason, url));
+      loadFailed(/ERR_[A-Z0-9_]+/.exec(reason)?.[0] ?? reason, url);
     });
-  }, []);
+  }, [loadFailed]);
+
+  /* Asks again each second until the server answers, the person goes elsewhere, or a minute has passed. */
+  useEffect(() => {
+    if (!waitingFor) return undefined;
+    const timer = window.setInterval(() => {
+      const view = webviewRef.current;
+      if (!view || normalizedBrowserUrl(publishedAddress.current) !== normalizedBrowserUrl(waitingFor)) { setWaitingFor(undefined); return; }
+      if (!view.isLoading()) loadPage(view, normalizedBrowserUrl(waitingFor));
+    }, 1_000);
+    return () => window.clearInterval(timer);
+  }, [waitingFor, loadPage]);
+  const stopWaiting = () => { stopAwaiting(); if (waitingFor) loadFailed("ERR_CONNECTION_REFUSED", waitingFor); };
+
+  const openAnyway = async (url: string) => {
+    try {
+      const view = webviewRef.current;
+      if (!view) return;
+      await api.allowBrowserCertificate(view.getWebContentsId(), url);
+      navigate(url);
+    } catch (error) { setError(formatUserError(error)); }
+  };
 
   useEffect(() => {
     if (address === publishedAddress.current) return;
@@ -332,7 +386,7 @@ export function EmbeddedBrowser({
     const next = normalizedBrowserUrl(address);
     if (!next || next === currentUrl) return;
     setError(undefined);
-    if (webviewRef.current) loadPage(webviewRef.current, next);
+    if (webviewRef.current) { rememberPageRef.current(); loadPage(webviewRef.current, next); }
     else { setGuestUrl(next); setCurrentUrl(next); patchTab(front.current, { url: next }); }
   }, [address, currentUrl, loadPage, patchTab]);
 
@@ -378,6 +432,7 @@ export function EmbeddedBrowser({
       setPickActive(false);
       setLoading(true);
       setError(undefined);
+      setUntrusted(undefined);
     };
     const stopped = () => {
       setLoading(false);
@@ -391,6 +446,8 @@ export function EmbeddedBrowser({
     const navigated = (event: Event) => {
       const next = (event as Event & { url?: string }).url;
       if (next && (event as Event & { isMainFrame?: boolean }).isMainFrame !== false) {
+        leaving.current = undefined;
+        setWaitingFor(undefined);
         const owner = navigations.committed(front.current);
         patchTab(owner, { url: next });
         if (owner === front.current) { setCurrentUrl(next); publishAddress(next); }
@@ -402,8 +459,7 @@ export function EmbeddedBrowser({
       if (detail.errorCode === -3 || detail.isMainFrame === false) return;
       setLoading(false);
       const url = (event as Event & { validatedURL?: string }).validatedURL || view.getURL();
-      setFailedUrl(normalizedBrowserUrl(url) || undefined);
-      setError(describeLoadFailure(detail.errorDescription, url));
+      loadFailed(detail.errorDescription, url);
     };
     const crashed = () => { setFailedUrl(undefined); setLoading(false); setReady(false); setError("The page process stopped. Reload to recover it."); };
     view.addEventListener("render-process-gone", crashed);
@@ -444,7 +500,7 @@ export function EmbeddedBrowser({
       view.removeEventListener("page-title-updated", rememberCurrentPage);
       view.removeEventListener("did-fail-load", failed);
     };
-  }, [mountedView, api, publishAddress, ownerId, navigations, patchTab]);
+  }, [mountedView, api, publishAddress, ownerId, navigations, patchTab, loadFailed]);
 
   /* "Send selection to conversation": the page's selected text and where it came from. The guest keeps its selection while the palette has focus. */
   const attachRef = useRef(attachContext);
@@ -479,6 +535,21 @@ export function EmbeddedBrowser({
     return () => { unregister(); view.removeEventListener("focus", touched); view.removeEventListener("context-menu", menu); };
   }, [api.isDesktop, mountedView, readPageSelection, shown]);
 
+  const rememberPage = () => { if (currentUrl) leaving.current = { tabs, active: activeTab, title: pageTitle, url: currentUrl }; };
+  rememberPageRef.current = rememberPage;
+  stayedRef.current = () => {
+    const before = leaving.current;
+    leaving.current = undefined;
+    navigations.stayed();
+    setLoading(false);
+    setTyped(undefined);
+    if (!before) return;
+    front.current = before.active;
+    setTabs(before.tabs);
+    setActiveTab(before.active);
+    setPageTitle(before.title);
+    publishAddress(before.url);
+  };
   const showTab = (tab: BrowserTab) => {
     setActiveTab(tab.id);
     front.current = tab.id;
@@ -513,7 +584,9 @@ export function EmbeddedBrowser({
       return;
     }
     setError(undefined);
+    setWaitingFor(undefined);
     setTyped(undefined);
+    rememberPage();
     publishAddress(next);
     navigations.request(front.current, next);
     if (webviewRef.current) loadPage(webviewRef.current, next);
@@ -938,7 +1011,8 @@ export function EmbeddedBrowser({
         {loading && <div className="preview-loading-bar" />}
       </div>
 
-      {error ? <div className="browser-error" role="alert"><span>{error}</span>{(failedUrl ?? currentUrl) && <button type="button" className="chip" onClick={() => navigate((failedUrl ?? currentUrl)!)}>Reload</button>}</div> : null}
+      {waitingFor ? <div className="browser-error" role="status"><span>Waiting for the server at {hostOf(waitingFor)}…</span><button type="button" className="chip" onClick={stopWaiting}>Stop waiting</button></div> : null}
+      {error ? <div className="browser-error" role="alert"><span>{error}</span>{untrusted && <button type="button" className="chip" title="Opens this site with this certificate until Capsule quits." onClick={() => void openAnyway(untrusted)}>Open anyway</button>}{(failedUrl ?? currentUrl) && <button type="button" className="chip" onClick={() => navigate((failedUrl ?? currentUrl)!)}>Reload</button>}</div> : null}
 
       {finding && currentUrl ? <BrowserFindBar view={mountedView} onClose={() => { setFinding(false); mountedView?.focus(); }} /> : null}
       {currentUrl ? (
@@ -988,7 +1062,8 @@ export function EmbeddedBrowser({
                 <h4>Local servers</h4>
                 <p className="faint">Select a live app to open it in this browser tab.</p>
               </div>
-              {serversLoading ? <span className="faint local-server-status" role="status">Checking…</span> : null}
+              {serversLoading ? <span className="faint local-server-status" role="status">Checking…</span>
+                : onRetryServers && !serversError ? <button type="button" className="icon-btn" aria-label="Check local servers again" title="Check again" onClick={onRetryServers}><RefreshIcon size={12} /></button> : null}
             </div>
             {serversError ? <div className="notice" role="alert">
               <span>Could not refresh local servers: {serversError}</span>

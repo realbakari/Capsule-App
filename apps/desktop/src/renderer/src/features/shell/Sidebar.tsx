@@ -2,9 +2,9 @@ import "./sidebar-rows.css";
 import { ProjectMark } from "./ProjectMark";
 import { UpdateButton } from "./UpdateButton";
 import { ProjectPullRequests } from "./ProjectPullRequests";
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from "react";
 import { flushSync } from "react-dom";
-import { hasPromptDraft } from "../../lib/prompt-stash";
+import { hasPromptDraft, unsentMarks } from "../../lib/prompt-stash";
 import { DEFAULT_SIDEBAR_WIDTH, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, clampSidebarWidth, usePanelResize } from "../../lib/panel-resize";
 import { groupThreadsByTag, matchesTerms, parseThreadQuery, pullRequestBadge, searchTerms, threadShelf, type Session } from "@capsule/shared";
 import { useSessionActions } from "../triage/session-actions";
@@ -187,6 +187,8 @@ function toggled<T>(set: ReadonlySet<T>, id: T): Set<T> {
 }
 
 export function Sidebar() {
+  // Drawn again when a conversation gains or loses its unsent mark.
+  useSyncExternalStore(unsentMarks.subscribe, unsentMarks.version);
   const {
     projects,
     sessions,

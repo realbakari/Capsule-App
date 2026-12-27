@@ -25,6 +25,8 @@ const TOKEN_KEY = "capsule.remote.token";
 const PROBE_MS = 3_000;
 /** Longer than any answer should take. Past it, the page stops waiting; the computer may still finish. */
 const CALL_MS = 120_000;
+/** What a computer takes in one request when it does not say. */
+const OLD_MAX_REQUEST = 64 * 1024;
 
 function readToken(hash: string, prefix: string): string | undefined {
   return hash.startsWith(prefix) ? hash.slice(prefix.length).trim() || undefined : undefined;
@@ -128,6 +130,7 @@ export function createRemoteBridge(token: string, options: RemoteBridgeOptions =
   let queue: string[] = [];
   let ready = false;
   let control = false;
+  let maxRequest = OLD_MAX_REQUEST;
   let authError: string | undefined;
   let ending: RemoteEnding | undefined;
   let version: string | undefined;
@@ -152,6 +155,19 @@ export function createRemoteBridge(token: string, options: RemoteBridgeOptions =
     for (const listener of listeners.get("connection") ?? []) listener({ state: "disconnected" });
     // A listener may have ended it for good just now.
     if (retry && !options.signal?.aborted) redial = setTimeout(connect, Math.min(30_000, 1_500 * 2 ** Math.min(failures++, 5)));
+  }
+
+  /** The computer ends a connection that sends more than it takes, and everything waiting on it. Say so instead. */
+  function refuseLong(message: string): boolean {
+    if (message.length * 3 <= maxRequest || new TextEncoder().encode(message).length <= maxRequest) return false;
+    const { id } = JSON.parse(message) as { id: number };
+    const waiting = pending.get(id);
+    pending.delete(id);
+    if (waiting) {
+      clearTimeout(waiting.timer);
+      waiting.reject(new Error("This is too long to send from a browser. Shorten it, or send it from Capsule on the computer."));
+    }
+    return true;
   }
 
   function sendFrame(connection: WebSocket, message: string) {
@@ -191,6 +207,7 @@ export function createRemoteBridge(token: string, options: RemoteBridgeOptions =
         payload?: unknown;
         scopes?: string[];
         protocol?: number;
+        maxRequest?: number;
         version?: string;
       };
       try {
@@ -213,12 +230,13 @@ export function createRemoteBridge(token: string, options: RemoteBridgeOptions =
         }
         clearTimeout(handshake); failures = 0;
         control = Array.isArray(frame.scopes) && frame.scopes.includes("control");
+        maxRequest = typeof frame.maxRequest === "number" ? frame.maxRequest : OLD_MAX_REQUEST;
         ready = true;
         const messages = queue;
         queue = [];
         for (const message of messages) {
           if (socket !== connection) break;
-          sendFrame(connection, message);
+          if (!refuseLong(message)) sendFrame(connection, message);
         }
         // Events missed during disconnection require a fresh read, not replayed writes.
         for (const listener of listeners.get("connection") ?? []) listener({ state: "connected" });
@@ -298,7 +316,7 @@ export function createRemoteBridge(token: string, options: RemoteBridgeOptions =
       }, CALL_MS);
       pending.set(id, { resolve, reject, timer });
     });
-    if (ready && socket?.readyState === WebSocket.OPEN) sendFrame(socket, message);
+    if (ready && socket?.readyState === WebSocket.OPEN) { if (!refuseLong(message)) sendFrame(socket, message); }
     else queue.push(message);
     return promise;
   }

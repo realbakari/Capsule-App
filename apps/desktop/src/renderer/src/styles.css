@@ -80,6 +80,9 @@
 .agent-model-reasoning > header { justify-content: space-between; color: var(--text-muted); }
 .agent-model-reasoning-model { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); }
 .agent-model-reasoning-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0.625rem 0.5rem 0.375rem; }
+.agent-model-speed { margin-top: 0.5rem; padding-top: 0.5rem; border-top: 1px solid var(--border-color); }
+.agent-model-speed > p { margin: 0 0.5rem 0.25rem; color: var(--text-muted); font-size: var(--text-xs); font-weight: 500; }
+.agent-model-speed > small { display: block; margin: 0.25rem 0.5rem; color: var(--text-muted); font-size: var(--text-xs); line-height: 1.5; }
 .agent-model-reasoning-note { margin: 0.375rem 0.5rem; color: var(--text-muted); font-size: var(--text-xs); line-height: 1.5; }
 /* One agent setting as rows with a check on the current one. */
 .choice-rows { display: flex; flex-direction: column; gap: 0.125rem; }
@@ -3824,6 +3827,21 @@ select:focus,
 .file-markdown .md-table :is(th, td) { overflow-wrap: normal; word-break: normal; padding: 0.55rem 0.75rem; }
 .file-markdown .md-table th { background: var(--bg-hover); color: var(--text); }
 .file-markdown .md-table :is(th, td) + :is(th, td) { border-left: 1px solid var(--border-color); }
+.media-preview-pdf {
+  display: flex;
+  flex: 1;
+  min-height: 24rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.media-preview-audio { width: 100%; }
+.media-preview-video {
+  max-width: 100%;
+  min-height: 0;
+  background: #000;
+  border-radius: var(--radius-md);
+}
 .file-preview-frame {
   display: flex;
   justify-content: center;
@@ -3885,12 +3903,13 @@ select:focus,
   pointer-events: none;
 }
 .file-preview-code > code { position: relative; }
-/* The gutter sits in the block's left padding. Each number is pulled out of
+/* The gutter sits in each chunk's left padding. Each number is pulled out of
    the text flow, so a wrapped line continues under its code, not its number. */
-.code-lines {
-  display: block;
-  padding-left: calc(var(--line-digits) * 1ch + 1rem);
-}
+.code-lines,
+.code-chunk { display: block; }
+.code-chunk { padding-left: calc(var(--line-digits) * 1ch + 1rem); }
+/* Only what is on screen is laid out. The rest holds a guessed height until it is seen. */
+.code-lines[data-long] > .code-chunk { content-visibility: auto; contain-intrinsic-height: auto calc(var(--chunk-lines) * 1.5em); }
 .code-line::before {
   content: attr(data-line);
   position: absolute;

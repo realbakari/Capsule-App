@@ -149,11 +149,13 @@ export async function runModelPickerRegressions(host: HTMLElement, base: Record<
   const options: string[] = [];
   const approvals: string[] = [];
   const models = { currentModelId: "model-one", availableModels: [{ modelId: "model-one", name: "Reasoning model" }, { modelId: "model-two", name: "Fast model" }] };
+  let speed: string | undefined;
   const live = (key: string) => {
     const session = { id: "picker-thread", projectId: "app", harnessId: "codex", harnessState: "running", openclawSessionKey: key };
     return { session, sessionId: session.id, harnessStatuses: { [session.id]: { session, parsed: { models, reported: { configOptions: [
       { id: "model", category: "model", name: "Model", currentValue: "model-one", choices: [{ value: "model-one", name: "Reasoning model" }, { value: "model-two", name: "Fast model" }] },
       { id: "reasoning_effort", category: "thought_level", name: "Reasoning effort", currentValue: "high", choices: [{ value: "low", name: "low" }, { value: "high", name: "high" }] },
+      ...(speed ? [{ id: "speed", category: "speed", name: "Speed", currentValue: speed, description: "Fast: 2x speed, increased usage.", choices: [{ value: "default", name: "Standard" }, { value: "priority", name: "Fast" }] }] : []),
     ] } } } } };
   };
   const render = (key: string, api: Record<string, unknown> = {}, started = true) => {
@@ -188,6 +190,21 @@ export async function runModelPickerRegressions(host: HTMLElement, base: Record<
     key(picker()!, isMac() ? { key: "2", metaKey: true } : { key: "2", ctrlKey: true }); await settle();
     assert(options.includes("model=model-two") && !picker(), "⌘2 did not pick the second model and close");
     await until(() => document.activeElement === trigger(), "Jump key lost the trigger focus");
+
+    /* A model with a faster speed offers it under the effort, says what it costs, and shows it only while it is on. */
+    speed = "default"; render("direct:codex:codex:picker"); await settle();
+    assert(trigger().textContent === "Reasoning modelHigh", `The standard speed is named on the closed picker: "${trigger().textContent}"`);
+    trigger().click(); await settle();
+    const pace = picker()!.querySelector<HTMLElement>(".agent-model-speed")!;
+    assert(pace.textContent?.includes("increased usage"), "Speed does not say what it costs");
+    assert(pace.getBoundingClientRect().right <= picker()!.getBoundingClientRect().right + 1 && pace.scrollWidth <= pace.clientWidth + 1, "Speed does not fit the picker");
+    assert(effort("Standard").getAttribute("aria-checked") === "true", "Speed does not check the current one");
+    effort("Fast").click(); await settle();
+    assert(JSON.stringify(writes.at(-1)) === JSON.stringify(["picker-thread", "speed", "priority"]), "Speed did not write the reported option");
+    key(picker()!, { key: "Escape" }); await until(() => !picker(), "Escape did not close the picker");
+    speed = "priority"; render("direct:codex:codex:picker"); await settle();
+    assert(trigger().textContent === "Reasoning modelHigh · Fast", `The closed picker does not say the faster speed is on: "${trigger().textContent}"`);
+    speed = undefined; render("direct:codex:codex:picker"); await settle();
 
     /* One Permissions control, in the row under the composer, once the conversation has started as before it. */
     const permissionControls = () => Array.from(document.querySelectorAll<HTMLButtonElement>('[data-setting="Permissions"]'));

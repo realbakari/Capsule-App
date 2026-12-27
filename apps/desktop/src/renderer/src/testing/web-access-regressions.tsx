@@ -206,14 +206,14 @@ export async function runWebAccessRegressions(host: HTMLElement) {
     assert(revoked.join() === "share_1" && host.querySelector(".share-settings")?.textContent?.includes("None yet. Share a conversation"), "Revoking a share link did not take it off the list");
     const now = Date.now();
     status = { ...status, devices: [
-      { id: "d1", label: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", transport: "browser", scopes: ["read"], createdAt: now - 3_600_000, lastSeenAt: now - 120_000, expiresAt: now + 11 * 3_600_000 },
+      { id: "d1", label: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", transport: "browser", scopes: ["read"], createdAt: now - 3_600_000, connected: true, lastSeenAt: now - 3_600_000, expiresAt: now + 11 * 3_600_000 },
       { id: "d2", label: "Pixel", transport: "phone", scopes: ["read", "control"], createdAt: now - 3 * 86_400_000, lastSeenAt: now - 2 * 86_400_000, expiresAt: now + 365 * 86_400_000 },
     ] };
     root.render(<RemoteAccessSettings settings={{ ...DEFAULT_CAPSULE_SETTINGS, remoteAccess: "loopback" }} patch={patch} />); await settle(); await settle();
     const devices = await until(() => host.querySelector(".remote-devices-heading")?.parentElement, "Paired devices never listed");
     assert(devices.textContent?.includes("Safari on iPhone") && !devices.textContent.includes("Mozilla"), "A paired browser was named by its raw user agent");
-    assert(devices.textContent?.includes("Read only · last active 2m ago · expires in 11h"), "A browser pairing did not say what it may do and when it ends");
-    assert(devices.textContent?.includes("Phone, encrypted · Conversation control · last active 2 days ago") && !devices.textContent.includes("read, control"), "A phone pairing showed raw scopes");
+    assert(devices.textContent?.includes("Read only · connected now · expires in 11h"), "A browser pairing did not say what it may do and when it ends");
+    assert(devices.textContent?.includes("Phone, encrypted · Conversation control · last active 2 days ago · paired ") && !devices.textContent.includes("read, control"), "A phone pairing showed raw scopes");
     Array.from(devices.querySelectorAll("button")).find((button) => button.textContent === "Revoke all")!.click(); await settle(); await settle();
     assert(revokedDevices.join() === "d1,d2" && !confirmOpen, "Revoke all did not end every pairing and close its confirmation");
     await until(() => host.textContent?.includes("None yet. A device appears here"), "Revoked devices stayed listed");

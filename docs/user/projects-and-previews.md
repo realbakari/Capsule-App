@@ -106,7 +106,7 @@ An action is a saved command, such as `npm run dev`.
 
 The action runs in the conversation's folder, in its own terminal tab. Press
 `⌃C` or close the tab to stop it. With a preview URL, the browser panel opens
-that address.
+that address and waits up to a minute for the server to answer.
 
 - An action can also run when a conversation gets its own worktree. Turn on
   **Wait for this before the first message** to hold the agent until it
@@ -128,8 +128,12 @@ Simulator](simulator.md).
 - **Capture screenshot** copies the page as an image. Choose **Attach to
   message** in the notice to add it to your message.
 - `⌘F` finds text on the page.
-- Downloads and requests for the camera, microphone, location and clipboard are
+- A page can copy text from its own buttons, and full screen fills the panel.
+  Downloads, reading the clipboard, and the camera, microphone and location are
   blocked. Use **Open in system browser** when a page needs them.
+- If a server on this computer uses its own HTTPS certificate, choose **Open
+  anyway**. Capsule remembers that until you quit it or clear cookies and site
+  data. If the certificate changes, it asks again.
 
 All browser pages in Capsule share cookies. **Clear cookies and site data** in
 **More options** can sign you out of every site.
@@ -171,10 +175,15 @@ text, Capsule asks you to reload or overwrite. If a save fails, the text stays
 in the window only until Capsule quits, so copy it or save again before you
 quit.
 
-- `⌘P` finds a file by name and `⇧⌘F` searches inside files. A search lists up
-  to 60 matching lines, three per file, and skips binary files and files over
-  400 KB.
-- Text files over 1 MB and images over 6 MB do not preview.
+- `⌘P` finds a file by name. Return opens it, and `⌘Return` mentions it in your
+  message. A few letters in order are enough: `fpv` finds `FilePreview`.
+- `⇧⌘F` searches inside files. It lists 60 matching lines, three per file, and
+  you can show more. Match case, whole words or a regular expression with the
+  buttons beside the search. Binary files and files over 400 KB are skipped.
+- PDFs, sound and video open in the panel on this computer. A paired device
+  shows only their name and size.
+- A text file over 1 MB shows its first part and cannot be edited. Images over
+  6 MB do not preview.
 - **Follow agent** opens each file the agent reads or edits, if the agent
   reports it. Opening a file yourself pauses it for that turn.
 

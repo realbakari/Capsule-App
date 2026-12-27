@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { DEFAULT_CAPSULE_SETTINGS, type Session } from "@capsule/shared";
-import { WorkspaceProvider, useWorkspace } from "../lib/workspace.js";
+import { WorkspaceProvider } from "../lib/workspace.js";
+import { useRealWorkspace as useWorkspace } from "./real-workspace";
 import { VirtualTurns } from "../features/conversation/VirtualTurns";
 import type { Turn } from "../lib/turns";
 import { assert, until } from "./control-harness";

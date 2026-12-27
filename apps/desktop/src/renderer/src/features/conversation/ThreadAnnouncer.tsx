@@ -7,7 +7,8 @@ const QUIET_MS = 1500;
 /**
  * The open thread's polite live region. It speaks changes, never streamed
  * text: a turn that finished, failed, or stopped, and a request that starts
- * waiting. Sentences that land close together are spoken as one write, since
+ * waiting. With the setting on, the finished reply is part of the first of
+ * these. Sentences that land close together are spoken as one write, since
  * a second write replaces the first before it is heard.
  */
 export function ThreadAnnouncer({ activity }: { activity: ThreadActivity }) {

@@ -164,6 +164,11 @@ export async function runCommitControlRegressions(host: HTMLElement) {
     assert(menuButton("Pull request"), "A merged pull request blocks creating the next one");
     root.unmount();
 
+    // A host the GitHub command line has no account on: pushing works, and nothing offers a form that cannot.
+    root = await show({ ...base, dirty: false, files: [], ahead: 1, ghAvailable: true, pullRequestHost: "gitlab.com" });
+    assert(menuButton("Push 1 commit") && !menuButton("Pull request"), "A pull request is offered on a host that cannot take one");
+    root.unmount();
+
     // Diverged: rebase is offered by name.
     calls.length = 0;
     root = await show({ ...base, dirty: false, files: [], ahead: 1, behind: 1 });

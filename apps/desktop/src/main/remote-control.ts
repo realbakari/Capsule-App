@@ -16,9 +16,9 @@ export function phoneApprovals<T extends { runId: string }>(approvals: readonly 
   return approvals.filter((approval) => !besideOnly(approval.runId));
 }
 
-/** What a phone may upload: photos and plain text, decoded size capped. */
+/** What a phone may upload: photos, PDFs and plain text, decoded size capped. */
 export const UPLOAD_LIMIT_BYTES = 3 * 1024 * 1024;
-const UPLOAD_TYPES = new Set(["image/jpeg", "image/png", "text/plain", "text/markdown", "application/json"]);
+export const UPLOAD_TYPES: ReadonlySet<string> = new Set(["image/jpeg", "image/png", "application/pdf", "text/plain", "text/markdown", "application/json"]);
 
 /*
  * Files a phone uploaded, by thread. A phone attaches a file by naming the
@@ -70,7 +70,7 @@ export function remoteControlArgs(channel: string, args: unknown[], { transport,
   if (channel === "uploadAttachment") {
     if (transport !== "phone") throw new Error(NO_ATTACHMENTS);
     const mimeType = str(args[2], channel, 2);
-    if (!UPLOAD_TYPES.has(mimeType)) throw new Error("A phone can attach photos and plain text files.");
+    if (!UPLOAD_TYPES.has(mimeType)) throw new Error("A phone can attach photos, PDFs and plain text files.");
     const data = str(args[3], channel, 3);
     // base64 is 4/3 the size; reject before decoding anything large.
     if (data.length > Math.ceil(UPLOAD_LIMIT_BYTES / 3) * 4 + 4) throw new Error("That file is over 3 MB.");
@@ -123,7 +123,9 @@ export function remoteControlArgs(channel: string, args: unknown[], { transport,
     // The person's own defaults decide permission and workspace here, as they do in the window. It may only ask for a worktree.
     if (transport === "terminal") {
       return [{ ...common, projectId: id(field("projectId"), channel, 0), title: optStr(field("title"), channel, 0),
-        ...(field("workspaceMode") === "worktree" ? { workspaceMode: "worktree" } : {}), ...(profileId ? { profileId } : {}) }];
+        ...(field("workspaceMode") === "worktree" ? { workspaceMode: "worktree" } : {}), ...(profileId ? { profileId } : {}),
+        // Named by the command when an agent runs it. It only ever takes freedom away.
+        ...(optStr(field("startedFrom"), channel, 0) ? { startedFrom: optStr(field("startedFrom"), channel, 0) } : {}) }];
     }
     // A profile may pick the agent and model; the paired device still cannot loosen permission or leave the checkout.
     return [{ ...common, projectId: id(field("projectId"), channel, 0),

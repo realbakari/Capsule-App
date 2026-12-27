@@ -42,6 +42,17 @@ describe("capsule run", () => {
     expect(await turn.over).toBe(EXIT.failed);
     expect([turn.out(), turn.err()]).toEqual(["", "No credit left.\n"]);
   });
+  it("says which conversation's agent is running it", async () => {
+    const before = process.env.CAPSULE_THREAD;
+    process.env.CAPSULE_THREAD = "thread-a";
+    try {
+      const host = app();
+      const turn = await run(host);
+      host.say("run", { ...started, status: "completed" });
+      await turn.over;
+      expect(host.calls[0]).toEqual(["createSession", expect.objectContaining({ startedFrom: "thread-a" })]);
+    } finally { if (before === undefined) delete process.env.CAPSULE_THREAD; else process.env.CAPSULE_THREAD = before; }
+  });
   it("never answers a request itself", async () => {
     const host = app({ listApprovals: () => [approval] });
     const turn = await run(host, { wait: false });
@@ -110,6 +121,8 @@ describe("capsule run", () => {
   it("sends what was piped in after the words", () => {
     expect(fullPrompt("Review this", "diff\n")).toBe("Review this\n\ndiff");
     expect(() => fullPrompt(undefined, " \n")).toThrow(/Say what to do/u);
+    // Longer on the wire than as typed: every line break is two characters there.
+    expect(() => fullPrompt("Read this", "\n".repeat(2 * 1024 * 1024) + "x")).toThrow(/too much text/u);
   });
 });
 

@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
-import type { FileEntry } from "@capsule/shared";
+import { fuzzyScore, type FileEntry } from "@capsule/shared";
 import { searchProjectFiles } from "../../lib/bridge";
 import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
 import { FileIcon } from "./icons";
+import { matchIndices } from "./ContentSearch";
 import { SearchDialog } from "./SearchDialog";
 
 export function FilePicker() {
-  const { api, filePicker, setFilePicker, projectId, project, session, mentionFile, pickProjectDirectory, pickFilesToMention } = useWorkspace();
+  const { api, filePicker, setFilePicker, projectId, project, session, mentionFile, openFile, setView, pickProjectDirectory, pickFilesToMention } = useWorkspace();
   const [query, setQuery] = useState("");
   const [retry, setRetry] = useState(0);
   const root = session && session.projectId === projectId ? session.workingDirectory ?? project?.workingDirectory : project?.workingDirectory;
@@ -31,6 +32,8 @@ export function FilePicker() {
 
   useEffect(() => { if (!filePicker) setQuery(""); }, [filePicker]);
   if (!filePicker) return null;
+  // A paired device that can only read has no message to mention a file in.
+  const canWrite = api.isDesktop !== false || api.remoteMode === "control";
   const files = currentResult?.files?.filter((file) => file.type === "file").slice(0, 40) ?? [];
   const empty = root ? "No matching files in this checkout." : <div>
     <p>Attach a project folder to search its files.</p>
@@ -39,11 +42,13 @@ export function FilePicker() {
       <button type="button" disabled={api.isDesktop === false} onClick={() => { setFilePicker(false); void pickFilesToMention(); }}>Open files</button>
     </div>
   </div>;
-  return <SearchDialog key={JSON.stringify([projectId, root])} title="Search files" placeholder="Search files in this checkout…" query={query} selectLabel="Mention"
+  return <SearchDialog key={JSON.stringify([projectId, root])} title="Search files" placeholder="Search files in this checkout…" query={query} selectLabel="Open" alternateLabel={canWrite ? "Mention" : undefined}
     onQueryChange={setQuery} status={projectId && root && !currentResult ? "Searching this checkout…" : undefined}
     error={currentResult?.error} onRetry={() => setRetry((value) => value + 1)} empty={empty}
     items={files.map((file) => ({
       id: file.path, label: file.name, detail: file.path, group: "Current checkout", icon: <FileIcon size={16} />,
-      onSelect: () => mentionFile(file.path),
+      matches: matchIndices(file.name, query).length ? matchIndices(file.name, query) : fuzzyScore(query, file.name)?.positions,
+      onSelect: () => openFile(file.path, root),
+      ...(canWrite ? { onAlternate: () => { setView("chat"); mentionFile(file.path); } } : {}),
     }))} onClose={() => { setFilePicker(false); setQuery(""); }} />;
 }

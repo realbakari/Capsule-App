@@ -1,4 +1,5 @@
-import { Fragment, createElement, useMemo, type ReactNode } from "react";
+import { Fragment, createElement, memo, useMemo, type ReactNode } from "react";
+import { markdownBlocks } from "../../lib/markdown-blocks";
 import type { Token } from "markdown-it";
 import { parseMarkdown, markdownHref, markdownFilePath } from "../../lib/markdown";
 import { normalizeGitHubMarkdown, tagIsText } from "../../lib/github-markdown";
@@ -266,8 +267,18 @@ function markdownSections(content: string, actions: MarkdownActions, depth = 0):
   ) : <Fragment key={index}>{parsedContent(section.text, actions, false, !actions.asTyped)}</Fragment>);
 }
 
+type BodyProps = Omit<MarkdownActions, "inLink"> & { content: string };
+/** Parsed once for as long as its text stays the same. */
+const MarkdownBlock = memo(function MarkdownBlock({ content, ...actions }: BodyProps) { return <>{markdownSections(content, actions)}</>; });
+
 /** Safe React nodes shared by chat, review, skills and read-only paired views. */
-export function MarkdownBody({ content, ...actions }: Omit<MarkdownActions, "inLink"> & { content: string }) {
+export function MarkdownBody({ streaming, ...props }: BodyProps & { /** The text is still growing: only its last block is read again. */ streaming?: boolean }) {
+  if (!streaming) return <FinishedBody {...props} />;
+  const { content, ...actions } = props;
+  return <div className="body">{markdownBlocks(content).map((block, index) => <MarkdownBlock key={index} content={block} {...actions} />)}</div>;
+}
+
+function FinishedBody({ content, ...actions }: BodyProps) {
   const { githubBaseUrl, onOpenFile, onOpenLink, onLinkMenu, onFileMenu, renderText, loadImage, onTypeCommand, asTyped } = actions;
   const body = useMemo(() => markdownSections(content, { githubBaseUrl, onOpenFile, onOpenLink, onLinkMenu, onFileMenu, renderText, loadImage, onTypeCommand, asTyped }), [content, githubBaseUrl, onOpenFile, onOpenLink, onLinkMenu, onFileMenu, renderText, loadImage, onTypeCommand, asTyped]);
   return <div className="body">{body}</div>;

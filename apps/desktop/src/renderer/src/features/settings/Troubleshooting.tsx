@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { localTimings, type DiagnosticsSnapshot, type StorageUse } from "@capsule/shared";
+import { CLEAR_OUTPUT_AFTER_DAYS, localTimings, type DiagnosticsSnapshot, type StorageUse } from "@capsule/shared";
 import { formatUserError } from "../../lib/errors";
 import { formatBytes } from "../../lib/process-metrics";
 import { useWorkspace } from "../../lib/workspace";
@@ -77,6 +77,43 @@ export function Troubleshooting() {
 /** Below this, rewriting the file would not be worth the pause. */
 const WORTH_FREEING = 10 * 1024 * 1024;
 
+const AGES: Record<(typeof CLEAR_OUTPUT_AFTER_DAYS)[number], string> = { 30: "a month", 90: "3 months", 365: "a year" };
+
+/** Tool output is most of what a conversation takes, and is seldom read again. Nothing removes it but this. */
+function ToolOutputRow({ cleared }: { cleared: () => Promise<unknown> }) {
+  const { api, setConfirm } = useWorkspace();
+  const [days, setDays] = useState<(typeof CLEAR_OUTPUT_AFTER_DAYS)[number]>(90);
+  const [working, setWorking] = useState(false);
+  const [said, setSaid] = useState<{ text: string; failed?: boolean }>();
+  async function clear() {
+    setConfirm(undefined);
+    setWorking(true); setSaid(undefined);
+    try {
+      const { steps } = await api.clearToolOutput(days);
+      setSaid({ text: steps ? `Cleared ${steps} ${steps === 1 ? "step" : "steps"}.` : "Nothing to clear." });
+      await cleared();
+    } catch (caught) { setSaid({ text: formatUserError(caught), failed: true }); }
+    finally { setWorking(false); }
+  }
+  return (
+    <SettingRow label="Old tool output" hint="Remove what commands and tools printed in conversations you have not used for a while. Messages, steps, failures and changed files stay.">
+      <div className="setting-inline settings-inline-tight">
+        {said && <span role={said.failed ? "alert" : "status"} className="faint">{said.text}</span>}
+        <select className="field-select" aria-label="Conversations not used for" value={days} disabled={working} onChange={(event) => setDays(Number(event.target.value) as typeof days)}>
+          {CLEAR_OUTPUT_AFTER_DAYS.map((item) => <option key={item} value={item}>Unused for {AGES[item]}</option>)}
+        </select>
+        <button className="chip" type="button" disabled={working} onClick={() => setConfirm({
+          title: "Clear old tool output?",
+          detail: `What commands and tools printed is removed from every conversation not used for ${AGES[days]}. Messages, steps, failures and changed files stay. This cannot be undone.`,
+          confirmLabel: "Clear output",
+          danger: true,
+          onConfirm: () => void clear(),
+        })}>{working ? "Clearing…" : "Clear…"}</button>
+      </div>
+    </SettingRow>
+  );
+}
+
 function StorageRow() {
   const { api } = useWorkspace();
   const [use, setUse] = useState<StorageUse>();
@@ -92,11 +129,14 @@ function StorageRow() {
     finally { setWorking(false); }
   }
   return (
-    <SettingRow label="Storage" hint={`Conversations take ${formatBytes(use.database)} ${use.attachments ? `and attached files ${formatBytes(use.attachments)} ` : ""}on this computer.${use.reclaimable >= WORTH_FREEING ? " Deleted conversations left space that can be given back." : ""}`}>
+    <>
+    <SettingRow label="Storage" hint={`Conversations take ${formatBytes(use.database)} ${use.attachments ? `and files and pictures ${formatBytes(use.attachments)} ` : ""}on this computer.${use.reclaimable >= WORTH_FREEING ? " Deleted conversations left space that can be given back." : ""}`}>
       <div className="setting-inline settings-inline-tight">
         {error && <span role="alert" className="faint">{error}</span>}
         {use.reclaimable >= WORTH_FREEING && <button className="chip" type="button" disabled={working} onClick={() => void free()}>{working ? "Freeing up…" : `Free up ${formatBytes(use.reclaimable)}`}</button>}
       </div>
     </SettingRow>
+    <ToolOutputRow cleared={read} />
+    </>
   );
 }

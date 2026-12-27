@@ -60,6 +60,10 @@ Claude Code can leave a server or a subagent running after its reply, and Codex
 can leave subagents working. A line above the message box says so. **Stop** ends
 everything that conversation left running.
 
+When a Codex subagent finishes after the reply, its answer appears as a new
+reply. If the agent closes before the work is done, the conversation says what
+stopped, and the agent hears it with your next message.
+
 Quitting ends this work, and Capsule asks first. **Keep computer awake** in
 **Settings > General** stops the computer from sleeping while it runs.
 

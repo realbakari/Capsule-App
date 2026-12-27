@@ -26,6 +26,7 @@ import { ThemesCard } from "../appearance/ThemePicker";
 import { formatUserError } from "../../lib/errors";
 import { themeVars } from "../../lib/theme-apply";
 import { useWorkspace } from "../../lib/workspace";
+import { saveOnEnter } from "../../lib/saved-field";
 
 /** The token each palette colour stands for, when a theme other than the built-in is chosen. */
 const COLOUR_TOKENS = { accent: "accent", background: "base", foreground: "text" } as const;
@@ -234,6 +235,9 @@ export function AppearanceSettings({
             <option value="expanded">Listed in full</option>
           </select>
         </SettingRow>
+        <SettingRow label="Read replies to a screen reader" setting="announceReplies" hint="VoiceOver hears each finished reply in the open conversation. Otherwise it hears only that the reply finished.">
+          <Switch label="Read replies to a screen reader" checked={settings.announceReplies} onChange={(announceReplies) => onPatch({ announceReplies })} />
+        </SettingRow>
         <InterfaceFontRow light={light} dark={dark} onPatch={onPatch} />
         <CodeFontRow settings={settings} light={light} dark={dark} onPatch={onPatch} />
       </div>
@@ -330,7 +334,7 @@ function CodeFontRow({ settings, light, dark, onPatch }: {
               setNaming(false);
               if (next !== saved) onPatch({ customCodeFont: next });
             }}
-            onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
+            onKeyDown={saveOnEnter}
           />
         )}
       </div>

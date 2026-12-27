@@ -11,6 +11,7 @@ import { resetAgentStore } from "../features/harness/agent-store";
 import { InstalledAgents } from "../features/harness/InstalledAgents";
 import { ToastProvider, useToasts } from "../lib/toasts";
 import { McpServersSettings } from "../features/customization/McpServersSettings";
+import { Troubleshooting } from "../features/settings/Troubleshooting";
 import { ProviderQuota } from "../features/library/ProviderQuota";
 import { UsageView } from "../features/library/UsageView";
 import { ProcessMonitor } from "../features/settings/ProcessMonitor";
@@ -575,6 +576,22 @@ export async function runSettingsRegressions(host: HTMLElement) {
     assert(!removed.length && confirm, "A server was removed without asking");
     confirm!.onConfirm(); await settle();
     assert(removed.join() === "docs", "Confirming did not remove the server");
+  });
+
+  await check("old tool output is cleared only after asking, for the age that was chosen", async (scope, render) => {
+    const cleared: number[] = [];
+    let confirm: { detail?: string; onConfirm: () => void } | undefined;
+    await render(<Troubleshooting />, { setConfirm: (next: typeof confirm) => { confirm = next; } },
+      { isDesktop: true, getDiagnostics: async () => ({ connectionLogs: [] }), storageUse: async () => ({ database: 5_000_000, reclaimable: 0, attachments: 0 }),
+        clearToolOutput: async (days: number) => { cleared.push(days); return { steps: 12 }; } });
+    await until(() => button(scope, "Clear…"), "Storage has no way to clear old tool output");
+    const age = scope.querySelector<HTMLSelectElement>('[aria-label="Conversations not used for"]')!;
+    age.value = "365"; age.dispatchEvent(new Event("change", { bubbles: true })); await settle();
+    button(scope, "Clear…")!.click(); await settle();
+    assert(!cleared.length && confirm?.detail?.includes("a year") && confirm.detail.includes("cannot be undone"), "Output was cleared without asking, or the question leaves out what it does");
+    confirm!.onConfirm();
+    await until(() => scope.textContent!.includes("Cleared 12 steps."), "It does not say what was cleared");
+    assert(cleared.join() === "365", `Cleared for ${cleared.join()}`);
   });
 
   if (failures.length) throw new Error(`${failures.length} settings checks failed:\n- ${failures.join("\n- ")}`);

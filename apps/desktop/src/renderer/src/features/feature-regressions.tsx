@@ -68,7 +68,7 @@ async function runLogin(render: Render) {
   await render(<SignInDialog harness={claude} onClose={() => {}} />, { refresh: async () => {}, setTerminalOpen: () => {} }, {
     on: (name: string, handler: (payload: unknown) => void) => { handlers.set(name, handler); return () => {}; },
     agentSignInOptions: async () => options, agentLoginTerminalStart: async () => ({ id: "login", argv: [] }),
-    terminalInput: async () => {}, terminalResize: async () => {}, terminalStop: async () => {}, terminalAcknowledge: async () => {},
+    terminalInput: async () => {}, terminalReady: async () => true, terminalResize: async () => {}, terminalStop: async () => {}, terminalAcknowledge: async () => {},
   });
   const dialog = await until(() => document.querySelector<HTMLElement>(".sign-in-dialog"), "No dialog");
   const subtitle = () => dialog.querySelector(".dialog-header p")?.textContent ?? "";

@@ -20,6 +20,8 @@ interface Props {
   partial?: boolean;
   /** An earlier turn whose steps have not been read; opening its work reads them. */
   unread?: UnreadSteps;
+  /** Reads the steps before the ones listed, when `partial`. */
+  earlierSteps?: UnreadSteps;
   /** The run's last reported plan; shown once the turn has settled. */
   plan?: readonly RunTask[];
   /** The turn's checks, kept at the foot of the folded work. */
@@ -44,7 +46,7 @@ function workLabel(run: Run | undefined, elapsed: number): string {
  * prompt and the answer folds under one row: tool calls and the progress
  * notes the agent wrote along the way. Only the answer stays open.
  */
-export function TurnTranscript({ rows, run, stopping, current, partial, unread, plan, details, onOpenFile, reveal, children }: Props) {
+export function TurnTranscript({ rows, run, stopping, current, partial, unread, earlierSteps, plan, details, onOpenFile, reveal, children }: Props) {
   const [expanded, setExpanded] = useOpened(run && ENDED_RUN_STATUSES.has(run.status) ? `turn:${run.id}` : undefined);
   // Once opened, the fold stays mounted while closed, so what was opened inside it stays open.
   const [visited, setVisited] = useState(expanded);
@@ -79,7 +81,10 @@ export function TurnTranscript({ rows, run, stopping, current, partial, unread, 
     setRevealed(reveal);
     if (work.some((row) => row.kind === "message" && row.message.id === reveal)) { setVisited(true); setExpanded(true); }
   }
-  const earlier = partial && <p className="faint">Showing recent activity.{run?.status === "failed" || run?.status === "blocked" ? " Turn details below have the rest." : ""}</p>;
+  const earlier = partial && (earlierSteps
+    ? <p className="faint" role={earlierSteps.state === "error" ? "alert" : undefined}>{earlierSteps.state === "error" ? `Couldn’t load the earlier steps. ${earlierSteps.detail ?? ""} ` : "Showing the latest steps. "}
+      <button type="button" className="chip" disabled={earlierSteps.state === "loading"} onClick={earlierSteps.load}>{earlierSteps.state === "loading" ? "Loading earlier steps…" : earlierSteps.state === "error" ? "Retry" : "Show earlier steps"}</button></p>
+    : <p className="faint">Showing recent activity.{run?.status === "failed" || run?.status === "blocked" ? " Turn details below have the rest." : ""}</p>);
   const planCard = settled && plan?.length ? <TurnPlan tasks={plan} /> : null;
   const foldable = Boolean(run) && (finalIndex >= 0 || unanswered) && (Boolean(unread) || asked);
   if (!settled || (work.length === 0 && !foldable)) return <>{earlier}{rows.slice(0, promptEnd).map(renderRow)}{planCard}{rows.slice(promptEnd).map(renderRow)}</>;
@@ -87,7 +92,7 @@ export function TurnTranscript({ rows, run, stopping, current, partial, unread, 
   const answer = rows[finalIndex]?.kind === "message" ? (rows[finalIndex] as Extract<TranscriptRow, { kind: "message" }>).message : undefined;
   const startedAt = run?.createdAt ?? prompt?.createdAt ?? "";
   const endedAt = run?.completedAt ?? answer?.createdAt ?? "";
-  const steps = stepSummary(work.flatMap((row) => row.kind === "activity" ? row.tools : []));
+  const steps = stepSummary(work.flatMap((row) => row.kind === "activity" ? row.tools : []), partial);
   const elapsed = Date.parse(endedAt) - Date.parse(startedAt);
   return <>
     {rows.slice(0, promptEnd).map(renderRow)}

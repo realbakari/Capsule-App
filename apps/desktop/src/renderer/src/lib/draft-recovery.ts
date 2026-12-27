@@ -1,4 +1,4 @@
-import { isDraftOf, readPromptDraft, writePromptDraft, type DraftOwner, type PromptDraft, type PromptStorage } from "./prompt-stash";
+import { forgetPromptDraft, isDraftOf, readPromptDraft, writePromptDraft, type DraftOwner, type PromptDraft, type PromptStorage } from "./prompt-stash";
 
 export type DraftSaved = "saved" | "temporary" | "full";
 interface Waiting { storage: PromptStorage; value: PromptDraft; done?: (result: DraftSaved) => void }
@@ -50,7 +50,7 @@ export class DraftRecovery {
       if (!isDraftOf(key, of)) continue;
       this.waiting.delete(key);
       this.drafts.delete(key);
-      storage.removeItem(key);
+      forgetPromptDraft(storage, key);
     }
   }
 

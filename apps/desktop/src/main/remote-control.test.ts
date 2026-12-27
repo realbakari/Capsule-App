@@ -60,6 +60,7 @@ it("lets a paired device tidy threads, but not delete them", () => {
 it("accepts phone uploads within limits, and attaches only files it stored for that thread", () => {
   expect(() => remoteControlArgs("uploadAttachment", ["s", "a.png", "image/png", "AAAA"], { transport: "browser" })).toThrow("desktop");
   expect(() => remoteControlArgs("uploadAttachment", ["s", "a.exe", "application/octet-stream", "AAAA"], { transport: "phone" })).toThrow("photos");
+  expect(remoteControlArgs("uploadAttachment", ["s", "a.pdf", "application/pdf", "AAAA"], { transport: "phone" })).toEqual(["s", "a.pdf", "application/pdf", "AAAA"]);
   expect(() => remoteControlArgs("uploadAttachment", ["s", "a.png", "image/png", "A".repeat(5_000_000)], { transport: "phone" })).toThrow("3 MB");
   expect(remoteControlArgs("uploadAttachment", ["s", "../../etc/passwd", "text/plain", "aGk="], { transport: "phone" }))
     .toEqual(["s", ".._.._etc_passwd", "text/plain", "aGk="]);
@@ -148,5 +149,8 @@ it("lets this computer's own terminal use the person's defaults, and nothing it 
   expect(made).toMatchObject({ projectId: "p", agentId: "claude", title: "New", workspaceMode: "worktree" });
   expect(made).not.toHaveProperty("permissionProfile");
   expect(made).not.toHaveProperty("workingDirectory");
+  // An agent's own use of the command says so. A paired device has no such word.
+  expect(remoteControlArgs("createSession", [{ ...input, startedFrom: "t" }], caller)[0]).toMatchObject({ startedFrom: "t" });
+  expect(remoteControlArgs("createSession", [{ ...input, startedFrom: "t" }])[0]).not.toHaveProperty("startedFrom");
   expect(remoteControlArgs("createSession", [{ ...input, workspaceMode: "elsewhere" }], caller)[0]).not.toHaveProperty("workspaceMode");
 });

@@ -107,6 +107,7 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
   { title: "Conversation width", section: "appearance", key: "transcriptWidth", keywords: ["column", "measure", "transcript", "chat width"] },
   { title: "Time format", section: "appearance", key: "timeFormat", keywords: ["clock", "12-hour", "24-hour", "timestamp"] },
   { title: "Tool calls", section: "appearance", key: "toolCallDisplay", keywords: ["activity", "commands", "folded", "compact"] },
+  { title: "Read replies to a screen reader", section: "appearance", key: "announceReplies", keywords: ["voiceover", "accessibility", "announce", "speak", "blind"] },
   { title: "Accent", section: "appearance", keywords: ["colour", "color", "palette"] },
   { title: "Code font", section: "appearance", key: "customCodeFont", keywords: ["mono", "monospace", "custom code font", "sf mono", "menlo", "jetbrains", "terminal", "editor"] },
   { title: "Interface font", section: "appearance", keywords: ["ui font", "rounded", "serif", "typeface"] },

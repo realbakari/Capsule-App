@@ -20,6 +20,9 @@ export class NativeUpdateStager {
     native.on("error", () => { this.pending = false; });
   }
 
+  /** A newer download took the place of the one prepared, so it is prepared again. */
+  reset(): void { this.ready = false; }
+
   stage(signal: AbortSignal): Promise<void> {
     if (signal.aborted) return Promise.reject(new Error("Update preparation was cancelled."));
     if (this.ready) return Promise.resolve();

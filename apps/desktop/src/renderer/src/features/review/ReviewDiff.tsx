@@ -34,6 +34,7 @@ import { copyText } from "../share/copy-text";
 import { ReviewFileFinder } from "./ReviewFileFinder";
 import { ReviewViewMenu } from "./ReviewViewMenu";
 import { DraftNote, NotesTray, OmittedFiles, SavedNote } from "./ReviewNotes";
+import { turnNote } from "../../lib/turn-outcomes";
 import { diffBlockKeys } from "../shell/PagedFileDiffs";
 import { HunkTools, type HunkProgress } from "./HunkTools";
 import { useViewedFiles } from "./useViewedFiles";
@@ -82,7 +83,7 @@ async function readScope(api: Api, projectId: string, sessionId: string | undefi
     if (!selection.runId) return { ...none, files: [], note: "No turn in this conversation has saved changes yet." };
     const result = await api.turnDiff(selection.runId, { relative: path, ignoreWhitespace });
     if (result.available === false) return { ...none, files: [], note: "This turn has no earlier saved snapshot to compare against, so its changes cannot be told apart from what came before it." };
-    return { ...none, files: parseUnifiedDiff(result.patch), note: result.patchTruncated ? "Preview limited to 512 KB. Select a file to see all of its changes." : undefined };
+    return { ...none, files: parseUnifiedDiff(result.patch), note: turnNote(result) };
   }
   if (selection.kind === "uncommitted") {
     const [shown, staged, unstaged] = await Promise.all([

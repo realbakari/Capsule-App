@@ -1,0 +1,232 @@
+import MarkdownIt from "markdown-it";
+import { fixtureMessage, fixtureRun, fixtureSession, openApp } from "./app-fixture";
+import { assert, each, fill, settle, until } from "./control-harness";
+
+declare global { interface Window { runControlRegressions: () => Promise<string> } }
+
+const running = () => ({
+  sessions: [fixtureSession("a", { harnessState: "running" }), fixtureSession("b")],
+  messages: [fixtureMessage("ask", "a", "user", "Write a plan", "run-a"), fixtureMessage("old", "b", "user", "Earlier", "run-b"), fixtureMessage("old-reply", "b", "assistant", "Done **earlier**", "run-b")],
+  runs: [fixtureRun("run-a", "a", { status: "running", completedAt: undefined, result: undefined }), fixtureRun("run-b", "b")],
+});
+
+async function showsAReplyAsItIsWritten() {
+  const app = await openApp(running());
+  try {
+    await app.open("a");
+    const live = () => app.host.querySelector<HTMLElement>(".live-reply");
+    assert(!live(), "a reply shows before there is one");
+    await app.emit("reply", { sessionId: "a", runId: "run-a", text: "# Plan\n\nFirst **step** and" });
+    const shown = await until(live, "the text did not show while it was written");
+    assert(shown.querySelector("h1, h2.md-h, .md-h")?.textContent === "Plan" && shown.querySelector("strong")?.textContent === "step", `it shows “${shown.innerHTML}”`);
+    assert(/Writing/.test(app.host.querySelector(".turn-status")?.textContent ?? ""), `the status line says “${app.host.querySelector(".turn-status")?.textContent}”`);
+    const heading = shown.querySelector(".md-h");
+    await app.emit("reply", { sessionId: "a", runId: "run-a", text: "# Plan\n\nFirst **step** and the second." });
+    assert(live()?.textContent?.includes("and the second.") && live()!.querySelector(".md-h") === heading, "the finished part was drawn again");
+    assert(!live()!.closest("[aria-live], [role=status], [role=log]"), "a screen reader would hear every piece");
+
+    // Another conversation is not disturbed, and this one still has its text on the way back.
+    await app.open("b");
+    assert(!live(), "it shows in another conversation");
+    await app.open("a");
+    await until(live, "the text was gone after looking at another conversation");
+
+    // Never both, and never neither, in any frame.
+    const counts = new Set<number>();
+    const count = () => counts.add(Array.from(app.host.querySelectorAll(".msg.assistant")).filter((node) => node.textContent?.includes("and the second.")).length);
+    const observer = new MutationObserver(count);
+    observer.observe(app.host, { childList: true, subtree: true, characterData: true });
+    const finished = fixtureMessage("reply-a", "a", "assistant", "# Plan\n\nFirst **step** and the second.", "run-a");
+    await app.emit("message", finished);
+    await until(() => app.host.querySelector('[data-message-id="reply-a"]'), "the finished message");
+    observer.disconnect(); count();
+    assert([...counts].join() === "1", `the reply was on screen ${[...counts].join(" then ")} times`);
+    assert(!app.host.querySelector('[data-message-id="reply-a"]')!.classList.contains("motion-enter-conversation"), "the text already read animates in again");
+
+    await app.emit("reply", { sessionId: "a", runId: "run-a", text: "One more" });
+    assert(live()?.textContent?.includes("One more"), "the next message did not show");
+    await app.emit("run", { ...fixtureRun("run-a", "a"), status: "cancelled", updatedAt: "2027-01-01T00:00:00Z" });
+    await until(() => !live(), "text of a stopped turn stayed");
+  } finally { app.close(); }
+}
+
+async function typingReadsNoMessageAgain() {
+  const app = await openApp({ ...running(), messages: [...running().messages, ...Array.from({ length: 6 }, (_, index) => fixtureMessage(`long-${index}`, "b", "assistant", `Paragraph ${index} with \`code\` and **words**.`, "run-b"))] });
+  try {
+    await app.open("b");
+    const field = await until(() => app.host.querySelector<HTMLTextAreaElement>(".composer-field"), "the message box");
+    await settle();
+    const parse = MarkdownIt.prototype.parse;
+    let reads = 0;
+    MarkdownIt.prototype.parse = function (...args) { reads += 1; return parse.apply(this, args); };
+    const stored = Storage.prototype.getItem;
+    const looked: string[] = [];
+    Storage.prototype.getItem = function (key) { if (key.startsWith("capsule.promptDraft") && !key.endsWith(":b")) looked.push(key); return stored.call(this, key); };
+    try { for (const text of ["H", "He", "Hel", "Hell", "Hello"]) { fill(field, text); await settle(); } }
+    finally { Storage.prototype.getItem = stored; MarkdownIt.prototype.parse = parse; }
+    assert(field.value === "Hello", "the message box lost what was typed");
+    assert(reads === 0, `typing five letters read ${reads} messages again`);
+    assert(!looked.length, `typing read other conversations' drafts: ${looked.join()}`);
+    // Leaving an unsent message marks its row.
+    await app.open("a");
+    await until(() => /Holds an unsent message/.test(app.host.querySelector("[data-thread-id=b]")!.parentElement!.innerHTML), "the conversation left with text in it has no mark");
+  } finally { app.close(); }
+}
+
+const REPLY = [
+  "The fix is in `apps/web/src/lib/session.ts:42`, see [the guide](https://example.com/guide) for **more** words.",
+  "3. Read `src/index.ts`\n4. Run it\n   - with care\n5. Done",
+  "- [x] Tested\n- [ ] Shipped",
+  "```ts\nconst a = 1;\nconst b = 2;\n```",
+  "| Name | Path |\n| --- | --- |\n| One | `packages/core/src/one.ts` |\n| Two | none |",
+  "> A quoted line",
+].join("\n\n");
+
+/** What a person selects is what was written: whole paths, markers, fences and addresses. */
+async function copiesWhatWasWritten() {
+  const app = await openApp({ ...running(), messages: [fixtureMessage("ask", "b", "user", "Show me", "run-b"), fixtureMessage("rich", "b", "assistant", REPLY, "run-b")] });
+  try {
+    await app.open("b");
+    const body = await until(() => app.host.querySelector<HTMLElement>('[data-message-id="rich"] .body'), "the reply");
+    const find = (text: string) => { const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT); while (walker.nextNode()) { const at = (walker.currentNode as Text).data.indexOf(text); if (at >= 0) return { node: walker.currentNode, at }; } throw new Error(`no “${text}”`); };
+    const copy = (from: string, to: string) => {
+      const start = find(from), end = find(to);
+      document.getSelection()!.setBaseAndExtent(start.node, start.at, end.node, end.at + to.length);
+      const data = new DataTransfer();
+      const event = new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData: data });
+      start.node.parentElement!.dispatchEvent(event);
+      return { text: event.defaultPrevented ? data.getData("text/plain") : undefined, html: data.getData("text/html") };
+    };
+    const said = (from: string, to: string, wanted: string) => { const { text } = copy(from, to); assert(text === wanted, `“${from}” to “${to}” copies ${JSON.stringify(text)}`); };
+    said("fix is", "more", "fix is in apps/web/src/lib/session.ts:42, see [the guide](https://example.com/guide) for more");
+    said("Read", "Done", "3. Read src/index.ts\n4. Run it\n   - with care\n5. Done");
+    said("Tested", "Shipped", "- [x] Tested\n- [ ] Shipped");
+    said("Shipped", " b =", "- [ ] Shipped\n\n```ts\nconst a = 1;\nconst b =\n```");
+    said("One", "none", "| One | packages/core/src/one.ts |\n| --- | --- |\n| Two | none |");
+    said("Two", "quoted line", "| Two | none |\n| --- | --- |\n\n> A quoted line");
+    assert(copy(" a =", " b =").text === undefined, "code picked inside one block is changed on its way out");
+    const { html } = copy("Read", "Done");
+    assert(/^<ol[^>]*><li>.*src\/index\.ts/.test(html) && !/class=|style=|aria/.test(html), `an app that takes formatting gets ${html}`);
+    // The toolbar over a selection says the same, with a word cut in half made whole.
+    copy("ix is", "mor"); document.dispatchEvent(new Event("selectionchange"));
+    const quote = await until(() => Array.from(app.host.querySelectorAll<HTMLButtonElement>(".quote-selection button")).find((item) => item.textContent === "Quote"), "the toolbar over a selection");
+    quote.click(); await settle();
+    const field = app.host.querySelector<HTMLTextAreaElement>(".composer-field")!;
+    await until(() => field.value.startsWith("> fix is in apps/web/src/lib/session.ts:42, see [the guide](https://example.com/guide) for more\n"), `the quote is ${JSON.stringify(field.value)}`);
+  } finally { app.close(); }
+}
+
+/** A long turn's first steps can be reached, and until they are the count does not claim to be all of them. */
+async function opensEarlierSteps() {
+  const at = (step: number) => new Date(Date.UTC(2026, 0, 1, 0, 2, 0, step)).toISOString();
+  const events = Array.from({ length: 450 }, (_, step) => ({ id: `e${step}`, runId: "run-b", timestamp: at(step), type: "tool.completed", message: `Read file${step}.ts`,
+    data: { streamKind: "tool.completed", toolCallId: `call-${step}`, name: "Read", status: "completed", input: { file_path: `file${step}.ts` } } }));
+  let refuse = false;
+  const app = await openApp(running(), { listRunEventPage: async (id: string, before?: { id: string }) => {
+    if (id !== "run-b") return { events: [], hasMore: false };
+    if (refuse) { refuse = false; throw new Error("The computer is asleep"); }
+    const end = before ? events.findIndex((event) => event.id === before.id) : events.length;
+    const page = events.slice(Math.max(0, end - 200), end);
+    return { events: page, hasMore: end > 200, ...(end > 200 ? { before: { timestamp: page[0]!.timestamp, id: page[0]!.id } } : {}) };
+  } });
+  try {
+    await app.open("b");
+    const work = await until(() => app.host.querySelector<HTMLElement>(".turn-work-toggle"), "the finished work");
+    if (work.getAttribute("aria-expanded") !== "true") work.click();
+    const more = () => Array.from(app.host.querySelectorAll<HTMLButtonElement>(".turn-work-body button")).find((item) => /earlier steps|Retry/.test(item.textContent ?? ""));
+    await until(more, "nothing offers the earlier steps");
+    assert(/at least 100 steps/.test(work.textContent!), `the heading says “${work.textContent}”`);
+    refuse = true;
+    more()!.click();
+    await until(() => app.host.querySelector(".turn-work-body [role=alert]")?.textContent?.includes("The computer is asleep"), "a failed read says nothing");
+    more()!.click();
+    await until(() => /at least 400 steps/.test(work.textContent!), `after one page the heading says “${work.textContent}”`);
+    more()!.click();
+    await until(() => /· 450 steps/.test(work.textContent!) && !more(), `with everything read the heading says “${work.textContent}”`);
+  } finally { app.close(); }
+}
+
+/** A setting still being typed is saved when a shortcut leaves the page, and by Return unless that only accepts typed characters. */
+async function keepsASettingLeftHalfway() {
+  const app = await openApp({ ...running() });
+  const press = (target: EventTarget, init: KeyboardEventInit) => target.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
+  const settings = async () => { await app.emit("state", { command: "settings" }); };
+  const field = async (label: string, tab: string) => {
+    (await until(() => Array.from(app.host.querySelectorAll<HTMLButtonElement>("button")).find((item) => item.textContent?.trim() === tab), `Settings has no ${tab}`)).click(); await settle();
+    return until(() => { document.querySelectorAll<HTMLDetailsElement>("details").forEach((item) => { item.open = true; }); return app.host.querySelector<HTMLInputElement>(`[aria-label="${label}"]`); }, `no ${label} field`);
+  };
+  try {
+    await app.open("b"); await settings();
+    const text = await field("Commit instructions", "Source control");
+    text.focus(); fill(text, "Say why"); await settle();
+    assert(app.state.settings.commitInstructions === undefined, "it saved while typing");
+    await app.emit("state", { command: "history-back" });
+    await until(() => !text.isConnected, "Back did not leave Settings");
+    assert(app.state.settings.commitInstructions === "Say why", "what was typed is lost");
+    await settings();
+    const line = await field("Gateway URL", "Gateway");
+    line.focus(); fill(line, "ws://127.0.0.1:1"); await settle();
+    press(line, { key: "Enter", isComposing: true }); await settle();
+    assert(app.state.settings.gatewayUrl === undefined && document.activeElement === line, "a Return that accepts typed characters saved the field");
+    press(line, { key: "Enter" }); await settle();
+    assert(app.state.settings.gatewayUrl === "ws://127.0.0.1:1", "Return did not save");
+  } finally { app.close(); }
+}
+
+/** Return pressed while a file is still being added sends once it is there, and never sends anything else. */
+async function sendsWhenTheFileIsReady() {
+  const sent: Array<Record<string, any>> = [];
+  let finish: Array<(ready: boolean) => void> = [];
+  const app = await openApp({ ...running(), sessions: [fixtureSession("a"), fixtureSession("b")], runs: [fixtureRun("run-b", "b")], messages: running().messages.slice(1) }, {
+    getPathForFile: (file: File) => `/tmp/${file.name}`,
+    validateAttachments: (files: Array<{ name: string; path: string }>) => new Promise((resolve, reject) => { finish.push((ready) => ready ? resolve(files.map((file) => ({ ...file, size: 10, mime: "text/plain" }))) : reject(new Error("It is too large."))); }),
+    sendMessage: async (input: Record<string, any>) => { sent.push(input); },
+  });
+  try {
+    await app.open("b");
+    const field = await until(() => app.host.querySelector<HTMLTextAreaElement>(".composer-field"), "the message box");
+    const attach = async (name: string) => {
+      const data = new DataTransfer(); data.items.add(new File(["x"], name));
+      field.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
+      await until(() => /Preparing 1 attachment/.test(app.host.querySelector(".composer")!.textContent!), "the file is not being added");
+    };
+    const enter = async () => { field.focus(); field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); await settle(); };
+    const waits = () => /Sends when the attachment is ready/.test(app.host.querySelector(".composer")!.textContent!);
+    const ready = async (ok = true) => { for (const done of finish) done(ok); finish = []; await settle(); await settle(); };
+
+    await attach("one.txt"); fill(field, "Look at this"); await settle(); await enter();
+    assert(waits() && !sent.length, "Return while a file is added is refused or sends without it");
+    await ready();
+    await until(() => sent.length === 1, "the message never went");
+    assert(sent[0]!.content === "Look at this" && sent[0]!.attachments?.[0]?.path === "/tmp/one.txt", `it sent ${JSON.stringify(sent[0])}`);
+
+    const kept = async (what: string, change: () => unknown, ok = true) => {
+      await until(() => field.value === "", `the box holds “${field.value}”`);
+      await attach(`${what}.txt`); fill(field, "Look at this"); await settle(); await enter();
+      assert(waits(), `${what}: nothing says it waits`);
+      await change(); await settle();
+      if (ok) assert(!waits(), `${what}: it still waits`);
+      await ready(ok); await new Promise((resolve) => setTimeout(resolve, 50));
+      assert(sent.length === 1 && field.value.startsWith("Look at this"), `${what}: it was sent, or the text was lost`);
+      app.host.querySelector<HTMLButtonElement>('.composer [aria-label^="Remove"]')?.click(); fill(field, ""); await settle();
+    };
+    await kept("edited", () => fill(field, "Look at this instead"));
+    await kept("cancelled", () => Array.from(app.host.querySelectorAll<HTMLButtonElement>(".composer button")).find((item) => item.textContent === "Cancel")!.click());
+    await kept("refused", () => undefined, false);
+    assert(/too large/.test(app.host.textContent!), "a refused file does not say why");
+  } finally { app.close(); }
+}
+
+window.runControlRegressions = async () => {
+  const failures: string[] = [];
+  await each([
+    ["A reply while it is written", showsAReplyAsItIsWritten],
+    ["Typing", typingReadsNoMessageAgain],
+    ["Sending while a file is added", sendsWhenTheFileIsReady],
+    ["Settings left halfway", keepsASettingLeftHalfway],
+    ["Copying part of a reply", copiesWhatWasWritten],
+    ["Earlier steps of a long turn", opensEarlierSteps],
+  ], failures);
+  if (failures.length) throw new Error(`App: ${failures.join(" | ")}`);
+  return "App regressions passed";
+};

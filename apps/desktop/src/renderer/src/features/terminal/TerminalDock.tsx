@@ -174,8 +174,15 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
   /* A typed command waits for the person to press Return; an action's runs at once. */
-  const typeInto = useCallback((pane: Pane, request: TerminalRequest) => {
-    void api.terminalInput(pane.id, terminalInput(request)).catch((error) => setError(formatUserError(error)));
+  const typeInto = useCallback(async (pane: Pane, request: TerminalRequest) => {
+    try {
+      // A shell still starting would drop part of a long line, or hand it to a question its profile asks.
+      if (!await api.terminalReady(pane.id)) {
+        if (alive.current && panesRef.current.includes(pane)) setError(`The shell did not reach its prompt, so ${request.kind === "run" ? `“${request.tab.label}” was not run` : "the command was not typed"}. Answer what it asks, then try again.`);
+        return;
+      }
+      await api.terminalInput(pane.id, terminalInput(request));
+    } catch (error) { setError(formatUserError(error)); }
   }, [api]);
 
   /* Named as it joins the list, which is synchronous, so two shells starting together never share a name. */
@@ -249,7 +256,7 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
       // Opened to run something: the first shell takes it, named after the action that asked.
       const request = visibleRef.current ? takeTerminalCommand() : undefined;
       admitPane(pane, request?.kind === "run" ? request.tab : undefined, startFocused.current || Boolean(request));
-      if (request) typeInto(pane, request);
+      if (request) void typeInto(pane, request);
     }).catch((error) => { if (!unmounted) setError(formatUserError(error)); })
       .finally(() => { openingPanes.current--; });
     return () => {
@@ -280,7 +287,7 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
     pane ??= await openPane(request.kind === "run" ? request.tab : undefined);
     if (!pane) return;
     showPane(pane);
-    typeInto(pane, request);
+    void typeInto(pane, request);
   }, [api, cwd, openPane, showPane, typeInto]);
 
   /* While the first shell is still starting, a request waits for it instead. */

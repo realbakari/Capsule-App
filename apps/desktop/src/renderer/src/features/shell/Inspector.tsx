@@ -362,15 +362,19 @@ export function Inspector() {
   }, [project?.workingDirectory, projectId, session?.workingDirectory]);
 
   useEffect(() => {
-    if (activeTool !== "browser") return undefined;
+    // The list shows only on an empty tab, and nobody reads it behind another window.
+    if (activeTool !== "browser" || browserUrl) return undefined;
+    let again = serversRefresh > 0;
     let disposed = false;
     let running = false;
     const refreshServers = () => {
-      if (running) return;
+      if (running || document.hidden) return;
       running = true;
       setServersLoading(true);
+      const asked = again;
+      again = false;
       void api
-        .listLocalServers()
+        .listLocalServers(asked)
         .then((servers) => {
           if (!disposed) { setLocalServers(servers as LocalServer[]); setServersError(undefined); }
         })
@@ -382,11 +386,13 @@ export function Inspector() {
     };
     refreshServers();
     const timer = window.setInterval(refreshServers, 5_000);
+    document.addEventListener("visibilitychange", refreshServers);
     return () => {
       disposed = true;
+      document.removeEventListener("visibilitychange", refreshServers);
       window.clearInterval(timer);
     };
-  }, [activeTool, api, serversRefresh]);
+  }, [activeTool, api, Boolean(browserUrl), serversRefresh]);
 
   useEffect(() => {
     if (activeTool !== "review" || !projectId || !git?.isRepo) {
@@ -1015,6 +1021,8 @@ export function Inspector() {
                 {previewDoc ? (
                   <FilePreviewView
                     doc={previewEditing ? { ...previewDoc, contents: preview } : previewDoc}
+                    folder={scope}
+                    root={activeRoot}
                     line={previewLine?.path === previewDoc.path ? previewLine : undefined}
                     editing={previewEditing}
                     contents={preview}

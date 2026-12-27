@@ -20,6 +20,7 @@ export async function runProjectActionRegressions(host: HTMLElement) {
     const shells: string[] = [];
     const inputs: Array<[string, string]> = [];
     const idle = new Set<string>();
+    let stuck = "";
     const stopped: string[] = [];
     let asked: ConfirmState | undefined;
     const exits = new Set<(payload: unknown) => void>();
@@ -29,7 +30,7 @@ export async function runProjectActionRegressions(host: HTMLElement) {
       terminalStart: async () => { const id = `shell-${shells.length + 1}`; shells.push(id); return { id, cwd: "/fixture/app", pid: 1 }; },
       terminalInput: async (id: string, data: string) => { inputs.push([id, data]); },
       terminalIdle: async (id: string) => idle.has(id),
-      terminalStop: async (id: string) => { stopped.push(id); }, terminalResize: async () => {},
+      terminalStop: async (id: string) => { stopped.push(id); }, terminalReady: async (id: string) => id !== stuck, terminalResize: async () => {},
     } };
     const tabs = () => Array.from(container.querySelectorAll<HTMLElement>(".terminal-tab")).map((tab) => tab.textContent ?? "");
     const activeTab = () => container.querySelector(".terminal-tab.active")?.textContent ?? "";
@@ -57,6 +58,14 @@ export async function runProjectActionRegressions(host: HTMLElement) {
     requestTerminalCommand({ kind: "type", command: "codex login" });
     await until(() => sent("shell-4").length === 1 && tabs().length === 4, "a typed command did not get a fresh shell");
     assert(sent("shell-4")[0] === "codex login" && tabs().at(-1) === "Terminal 1", `A typed command ran, or its tab was misnamed: ${tabs().join()}`);
+
+    // A shell whose profile asks a question never gets the command as its answer.
+    stuck = "shell-5";
+    run({ ...dev, id: "slow", name: "slow" });
+    await until(() => container.textContent?.includes("“slow” was not run. Answer what it asks"), "a shell that never came to its prompt says nothing");
+    assert(!sent("shell-5").length, "the command went to a shell that was not ready");
+    for (const listener of [...exits]) listener({ id: "shell-5", code: 0 });
+    await until(() => tabs().length === 4, "the tab did not close");
 
     // Resizing the dock, or another tab ending, leaves the keyboard where the person is typing.
     const composer = container.parentElement!.appendChild(document.createElement("textarea"));
@@ -94,9 +103,9 @@ export async function runProjectActionRegressions(host: HTMLElement) {
     // Windows cannot tell an idle shell from a busy one, so it never asks.
     (window.testWorkspace as { api: { platform: string } }).api.platform = "win32";
     requestTerminalCommand({ kind: "type", command: "claude login" });
-    await until(() => sent("shell-5").length === 1 && tabs().length === 3, "a Windows shell did not open");
+    await until(() => sent("shell-6").length === 1 && tabs().length === 3, "a Windows shell did not open");
     close("Terminal 2");
-    await until(() => stopped.includes("shell-5") && tabs().length === 2, "a Windows shell did not close");
+    await until(() => stopped.includes("shell-6") && tabs().length === 2, "a Windows shell did not close");
     assert(!asked, "A Windows shell asked without knowing whether anything runs");
     root.render(<></>);
 

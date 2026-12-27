@@ -76,7 +76,7 @@ export function ReviewGitActions({ lead, disabled = false }: { lead?: ReactNode;
         <button className="chip" type="button" disabled={Boolean(merging) || busy} title={git.pullRequest.title} onClick={() => void askToMerge(git.pullRequest!)}>
           <GitMergeIcon size={13} />{merging === "merging" ? "Merging…" : `Merge #${git.pullRequest.number}`}
         </button>
-      ) : desktop && !local ? (
+      ) : desktop && !local && !git?.pullRequestHost ? (
         <button
           className="chip"
           type="button"

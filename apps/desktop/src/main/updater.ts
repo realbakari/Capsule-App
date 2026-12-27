@@ -1,4 +1,5 @@
-import type { UpdateCheck } from "@capsule/shared";
+import { existsSync } from "node:fs";
+import { isNewerRelease, type UpdateCheck } from "@capsule/shared";
 
 export type UpdaterState = "idle" | "checking" | "available" | "downloading" | "ready" | "installing" | "unavailable";
 export interface UpdaterStatus {
@@ -34,6 +35,8 @@ export interface UpdaterOptions {
   reserveInstall?: () => () => void;
   /** macOS local staging, without registering a future automatic quit. */
   stageInstall?: (signal: AbortSignal) => Promise<void>;
+  /** A download finished, so anything prepared from an earlier one is out of date. */
+  downloaded?: () => void;
   /** The version the previous launch quit to install and did not come back on. */
   notApplied?: string;
   /** Remembers the version being installed, so the next launch can tell whether it applied. */
@@ -45,6 +48,10 @@ const DEVELOPMENT_BUILD = "This is a development build. Updates install in the r
 export class Updater {
   private status: UpdaterStatus;
   private checking?: Promise<UpdaterStatus>;
+  /** Where the finished download is, as the library reported it. */
+  private files: string[] = [];
+  /** A check made while an update is already waiting: it may find a newer one, and otherwise changes nothing. */
+  private quiet = false;
   private installation?: { controller: AbortController; release?: () => void };
   constructor(private readonly options: UpdaterOptions) {
     // A build that cannot replace itself says so from the first read, before anyone presses check.
@@ -54,10 +61,11 @@ export class Updater {
     updater.autoDownload = false;
     updater.autoInstallOnAppQuit = false;
     updater.on("update-available", ((info: { version?: string; releaseNotes?: unknown }) => {
-      if (["downloading", "ready", "installing"].includes(this.status.state)) return;
+      const replaces = this.status.state === "ready" && Boolean(info.version && this.status.latest && isNewerRelease(info.version, this.status.latest));
+      if (["downloading", "ready", "installing"].includes(this.status.state) && !replaces) return;
       this.set({ state: "available", latest: info.version, detail: undefined, retry: undefined, percent: undefined,
         notes: typeof info.releaseNotes === "string" ? info.releaseNotes : undefined });
-      if (this.options.canInstall && this.options.autoDownload?.()) void this.download();
+      if (this.options.canInstall && (replaces || this.options.autoDownload?.())) void this.download();
     }) as never);
     updater.on("update-not-available", (() => {
       if (["downloading", "ready", "installing"].includes(this.status.state)) return;
@@ -69,9 +77,10 @@ export class Updater {
     }) as never);
     updater.on("update-downloaded", ((info: { version?: string }) => {
       if (this.status.state === "installing") return;
+      this.options.downloaded?.();
       this.set({ state: "ready", latest: info.version ?? this.status.latest, percent: 100, detail: undefined, retry: undefined });
     }) as never);
-    updater.on("error", ((error: Error) => this.fail(error)) as never);
+    updater.on("error", ((error: Error) => { if (!this.quiet || this.status.state !== "ready") this.fail(error); }) as never);
   }
 
   current(): UpdaterStatus { return this.status; }
@@ -81,26 +90,31 @@ export class Updater {
       this.set({ state: "unavailable", detail: DEVELOPMENT_BUILD, retry: undefined });
       return Promise.resolve(this.status);
     }
-    if (["downloading", "ready", "installing"].includes(this.status.state)) return Promise.resolve(this.status);
+    if (["downloading", "installing"].includes(this.status.state)) return Promise.resolve(this.status);
     if (this.checking) return this.checking;
-    this.set({ state: "checking", detail: undefined, retry: undefined });
+    const quiet = this.quiet = this.status.state === "ready";
+    if (!quiet) this.set({ state: "checking", detail: undefined, retry: undefined });
     const operation = Promise.resolve().then(() => this.options.updater.checkForUpdates())
-      .catch((error) => this.fail(error)).then(() => this.status);
+      .catch((error) => { if (!quiet) this.fail(error); }).then(() => this.status);
     this.checking = operation;
-    void operation.finally(() => { if (this.checking === operation) this.checking = undefined; });
+    void operation.finally(() => { if (this.checking === operation) { this.checking = undefined; this.quiet = false; } });
     return operation;
   }
 
   async download(): Promise<UpdaterStatus> {
     if (!this.options.canInstall || this.status.state !== "available") return this.status;
     this.set({ state: "downloading", percent: 0, detail: undefined, retry: undefined });
-    try { await this.options.updater.downloadUpdate(); }
+    try {
+      const files = await this.options.updater.downloadUpdate();
+      this.files = Array.isArray(files) ? files.filter((file): file is string => typeof file === "string") : [];
+    }
     catch (error) { this.fail(error, "download"); }
     return this.status;
   }
 
   async install(): Promise<boolean> {
     if (!this.options.canInstall || this.status.state !== "ready") return false;
+    if (this.offerAgainIfGone()) return false;
     const attempt = { controller: new AbortController(), release: undefined as (() => void) | undefined };
     this.installation = attempt;
     this.set({ state: "installing", detail: undefined, retry: undefined, notApplied: undefined });
@@ -130,6 +144,7 @@ export class Updater {
       attempt.controller.abort();
       attempt.release?.();
     }
+    if (this.offerAgainIfGone()) return;
     // Duplicate library error events must not discard the offer or downloaded file.
     const hasDownloadedUpdate = this.status.state === "ready" || this.status.state === "installing";
     const retry = hasDownloadedUpdate ? "install"
@@ -139,6 +154,13 @@ export class Updater {
       retry,
       detail: error instanceof Error ? error.message : String(error),
     });
+  }
+  /** A cleaner can take the download away before it is installed. Trying the same install again would never work. */
+  private offerAgainIfGone(): boolean {
+    if (!["ready", "installing"].includes(this.status.state) || !this.files.some((file) => !existsSync(file))) return false;
+    this.files = [];
+    this.set({ state: "available", percent: undefined, retry: undefined, detail: "The downloaded update is no longer on this computer. Download it again." });
+    return true;
   }
   private set(patch: Partial<UpdaterStatus>): void {
     this.status = { ...this.status, ...patch, current: this.options.currentVersion };

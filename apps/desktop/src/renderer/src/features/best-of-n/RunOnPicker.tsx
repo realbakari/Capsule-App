@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { BEST_OF_N_MAX, BEST_OF_N_MIN, PRIMARY_HARNESS_IDS, harnessCanStart, isFeaturedHarness, type BestOfNCandidate, type HarnessReadiness, type HarnessStatus, TEAM_ROLE_LIMIT } from "@capsule/shared";
 import { useAnchoredPopover } from "../../lib/anchored-popover";
 import { RUN_ON_EVENT, takeRunOnRequest } from "../../lib/best-of-n";
-import { useWorkspace } from "../../lib/workspace";
+import { useComposerDraft, useWorkspace } from "../../lib/workspace";
 import { AgentGlyph } from "../shell/AgentGlyph";
 import { CompareIcon, PlusIcon, XIcon } from "../shell/icons";
 import { useBestOfN } from "./BestOfN";
@@ -38,7 +38,8 @@ export interface RunOnState {
 
 /** The composer's "Run on…" selection, cleared when the conversation changes. */
 export function useRunOn(): RunOnState {
-  const { api, projectId, session, messages, runs, git, draft, attachments, skillId, workspaceMode, setNotice } = useWorkspace();
+  const { api, projectId, session, messages, runs, git, skillId, workspaceMode, setNotice } = useWorkspace();
+  const { draft, attachments } = useComposerDraft();
   const { start: startComparison } = useBestOfN();
   const { start: startTeam } = useTeams();
   const canCompare = git?.isRepo === true;

@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import { Updater, mergeUpdateStatus, notAppliedVersion, type AutoUpdaterLike, type UpdaterStatus } from "./updater";
@@ -48,6 +51,49 @@ describe("updating in place", () => {
     expect(mergeUpdateStatus(updater.current(), { state: "update-available", current: "0.6.0", url: "https://example.test/release" })).toMatchObject({ state: "update-available", canInstall: true, retry: "download", detail: "Network interrupted" });
     await updater.download();
     expect(api.downloadUpdate).toHaveBeenCalledTimes(2);
+  });
+
+  it("offers the download again when the file has gone, before installing and after a failure", async () => {
+    const api = fakeUpdater();
+    const file = path.join(mkdtempSync(path.join(tmpdir(), "capsule-update-")), "Capsule.zip");
+    writeFileSync(file, "zip");
+    vi.mocked(api.downloadUpdate).mockImplementation(async () => { writeFileSync(file, "zip"); api.emit("update-downloaded", { version: "0.7.0" }); return [file]; });
+    let removeWhile = false;
+    const updater = new Updater({ updater: api, currentVersion: "0.6.0", canInstall: true, onStatus: () => {},
+      stageInstall: async () => { if (removeWhile) { rmSync(file); throw new Error("ENOENT"); } } });
+    const gone = { state: "available", latest: "0.7.0", retry: undefined, detail: expect.stringMatching(/no longer on this computer/) };
+    api.emit("update-available", { version: "0.7.0" });
+    await updater.download();
+    rmSync(file);
+    expect(await updater.install()).toBe(false);
+    expect(updater.current()).toMatchObject(gone);
+    await updater.download();
+    removeWhile = true;
+    expect(await updater.install()).toBe(false);
+    expect(updater.current()).toMatchObject(gone);
+    removeWhile = false;
+    await updater.download();
+    expect(await updater.install()).toBe(true);
+  });
+
+  it("looks for a newer release while one waits, and replaces it only then", async () => {
+    const api = fakeUpdater();
+    const downloaded = vi.fn();
+    const states: string[] = [];
+    const updater = new Updater({ updater: api, currentVersion: "0.6.0", canInstall: true, onStatus: ({ state }) => { states.push(state); }, downloaded });
+    api.emit("update-downloaded", { version: "0.7.0" });
+    states.length = 0;
+    vi.mocked(api.checkForUpdates).mockImplementationOnce(async () => { api.emit("update-available", { version: "0.7.0" }); });
+    await updater.check();
+    vi.mocked(api.checkForUpdates).mockImplementationOnce(async () => { api.emit("error", new Error("offline")); throw new Error("offline"); });
+    await updater.check();
+    expect(updater.current()).toMatchObject({ state: "ready", latest: "0.7.0", detail: undefined });
+    expect(states).toEqual([]);
+    vi.mocked(api.downloadUpdate).mockImplementationOnce(async () => { api.emit("update-downloaded", { version: "0.7.1" }); });
+    vi.mocked(api.checkForUpdates).mockImplementationOnce(async () => { api.emit("update-available", { version: "0.7.1" }); });
+    await updater.check();
+    await vi.waitFor(() => expect(updater.current()).toMatchObject({ state: "ready", latest: "0.7.1" }));
+    expect(downloaded).toHaveBeenCalledTimes(2);
   });
 
   it("reserves install once, blocks active work, and retains the downloaded update", async () => {

@@ -2,10 +2,16 @@ import { execFile } from "node:child_process";
 import { lstatSync, readlinkSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import path from "node:path";
-import { LOCAL_PROTOCOL, LOCAL_SOCKET_NAME, lineReader } from "@capsule/shared";
+import { AGENT_THREAD_ENV, LOCAL_PROTOCOL, LOCAL_SOCKET_NAME, lineReader } from "@capsule/shared";
 
 /** A message for the person, with what they can do about it. */
 export class CommandError extends Error { override readonly name = "CommandError"; }
+
+/** Which conversation's agent is running this command, so what it starts gets no more freedom than it has. */
+export function startedFrom(env: NodeJS.ProcessEnv = process.env): { startedFrom?: string } {
+  const thread = env[AGENT_THREAD_ENV];
+  return thread ? { startedFrom: thread } : {};
+}
 
 type Handler = (event: string, payload: unknown) => void;
 

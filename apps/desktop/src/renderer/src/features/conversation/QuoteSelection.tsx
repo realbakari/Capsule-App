@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { quoteMarkdown, wholeWords } from "../../lib/quote";
+import { messageRange, writtenHtml, writtenText } from "../../lib/reply-selection";
 import { insertBlock } from "../../lib/terminal-selection";
 import { useWorkspace } from "../../lib/workspace";
 import { copyText } from "../share/copy-text";
@@ -23,7 +24,31 @@ function readSelection(root: HTMLElement): Picked | undefined {
   const inCode = (node: Node) => Boolean(node.parentElement?.closest("pre, code"));
   const before = range.startContainer instanceof Text && !inCode(range.startContainer) ? range.startContainer.data.slice(0, range.startOffset) : "";
   const after = range.endContainer instanceof Text && !inCode(range.endContainer) ? range.endContainer.data.slice(range.endOffset) : "";
-  return { text, quote: wholeWords(before, selection.toString(), after).trim(), top: rect.top, left: rect.left + rect.width / 2 };
+  const picked = selection.toString();
+  const whole = range.cloneRange();
+  const head = wholeWords(before, picked, "").length - picked.length, tail = wholeWords("", picked, after).length - picked.length;
+  if (head) whole.setStart(range.startContainer, range.startOffset - head);
+  if (tail) whole.setEnd(range.endContainer, range.endOffset + tail);
+  return { text: writtenText(range)?.trim() || text, quote: writtenText(whole)?.trim() || wholeWords(before, picked, after).trim(), top: rect.top, left: rect.left + rect.width / 2 };
+}
+
+/** Copying part of a message keeps what is drawn as something else: paths, list markers, fences, links and formulas. */
+export function useWrittenCopy(scroller: RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    const root = scroller.current;
+    if (!root) return undefined;
+    const copy = (event: ClipboardEvent) => {
+      if (event.defaultPrevented || !event.clipboardData || (event.target instanceof Element && event.target.closest("input, textarea"))) return;
+      const range = messageRange(root);
+      const text = range && writtenText(range);
+      if (!range || !text) return;
+      event.preventDefault();
+      event.clipboardData.setData("text/plain", text);
+      event.clipboardData.setData("text/html", writtenHtml(range));
+    };
+    root.addEventListener("copy", copy);
+    return () => root.removeEventListener("copy", copy);
+  }, [scroller]);
 }
 
 /** Puts a block of Markdown in the message at the caret, with the caret after it. */

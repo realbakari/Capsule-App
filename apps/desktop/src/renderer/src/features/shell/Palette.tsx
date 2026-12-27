@@ -3,7 +3,7 @@ import { ACTIVE_RUN_STATUSES, APPROVAL_PRESETS, approvalPreset, BROWSER_DEVICES,
 import { requestBrowserCommand } from "../../lib/browser-commands";
 import { chooseReview } from "../../lib/review-scope";
 import { requestPluginIntent } from "../plugins/plugin-intent";
-import { useWorkspace } from "../../lib/workspace";
+import { useComposerDraft, useWorkspace } from "../../lib/workspace";
 import { formatUserError } from "../../lib/errors";
 import { INSERT_COMMAND_EVENT, KEY_COMMAND_EVENT, keysText, shortcutLabel } from "../../lib/keybindings";
 import { rankPalette, type PaletteEntry } from "../../lib/palette";
@@ -134,8 +134,9 @@ function PaletteDialog({ updates }: { updates?: ReturnType<typeof useUpdates> })
     sessions, session, setProjectId, setAboutOpen, openInspector, setFilePicker, setContentSearch,
     project, terminalOpen, setTerminalOpen, sidebarCollapsed, setSidebarCollapsed, inspectorOpen, setInspectorOpen, inspectorTab, refresh,
     setPromptJump, runs, turnMode, setTurnMode, attachContext, setNotice, setPermissionProfile, draftApproval, setDraftApproval,
-    draft, setDraft, setAsideDraft, commands, config, setSettingsTab, openAgents, startWithProfile, keyBindings, projectRuns, findInThread,
+    setDraft, setAsideDraft, commands, config, setSettingsTab, openAgents, startWithProfile, keyBindings, projectRuns, findInThread,
   } = workspace;
+  const { draft } = useComposerDraft();
   const branching = useBranching();
   const lastTurn = useMemo(() => runs
     .filter((run) => run.sessionId === session?.id && !ACTIVE_RUN_STATUSES.has(run.status))

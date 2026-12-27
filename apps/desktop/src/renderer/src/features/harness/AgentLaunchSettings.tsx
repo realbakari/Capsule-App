@@ -11,6 +11,7 @@ import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
 import { SettingRow, Switch } from "../settings/controls";
 import { displayCommand } from "./agent-store-model";
+import { saveOnEnter } from "../../lib/saved-field";
 
 /** What the folded launch options set, so a changed agent says so without opening them. */
 export function launchSummary(override: AgentOverride | undefined): string | undefined {
@@ -95,7 +96,7 @@ function LaunchOptions({ harness, override, editable, save }: {
         aria-label={`${harness.name} binary path`}
         onChange={(event) => setBinary(event.target.value)}
         onBlur={() => { if (binary.trim() !== savedBinary) save({ binaryPath: binary.trim() || undefined }); }}
-        onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
+        onKeyDown={saveOnEnter}
       />
     </SettingRow>
     <SettingRow label="Extra arguments" hint="Added after the ones Capsule passes. Quote an argument that has spaces." stacked>
@@ -111,7 +112,7 @@ function LaunchOptions({ harness, override, editable, save }: {
           const next = splitArguments(args);
           if (displayCommand(next) !== savedArgs) save({ args: next.length ? next : undefined });
         }}
-        onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
+        onKeyDown={saveOnEnter}
       />
     </SettingRow>
     <SettingRow

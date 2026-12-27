@@ -29,7 +29,7 @@ import { AgentSetupNotice } from "./AgentSetupNotice";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import type { AcpConfigOption, ChatMessage, FileEntry, Skill } from "@capsule/shared";
 import { searchProjectFiles } from "../../lib/bridge";
-import { useWorkspace } from "../../lib/workspace";
+import { useComposerDraft, useWorkspace } from "../../lib/workspace";
 import { formatProjectRoot } from "../../lib/paths";
 import { WorktreeBasePicker } from "../worktree-base/WorktreeBasePicker";
 import { MenuSelect } from "../shell/MenuSelect";
@@ -145,6 +145,8 @@ const PICTURE_NAME = /\.(?:png|jpe?g|gif|webp|heic|heif)$/i;
 const ESCAPE_SETTLE_MS = 600;
 
 /** A drag or drop, from React or from the page. */
+/** What a held message does once its files are ready: send, send and start another, or go into the running turn. */
+type HeldSend = "send" | "next" | "queue" | "steer";
 type Dropped = { dataTransfer: DataTransfer; preventDefault: () => void };
 
 export function Composer({
@@ -157,8 +159,8 @@ export function Composer({
   const threadActions = useThreadActions();
   const handoff = useHandoff();
   const { contextUsage } = workspace;
+  const { draft, attachments } = useComposerDraft();
   const {
-    draft,
     setDraft,
     send,
     sendAndContinue,
@@ -199,7 +201,6 @@ export function Composer({
     workspaceMode,
     setWorkspaceMode,
     events,
-    attachments,
     harnesses,
     promptStashes,
     pickAttachments,
@@ -619,13 +620,36 @@ export function Composer({
     catch (error) { workspace.setNotice(formatUserError(error)); }
   }
 
+  /*
+   * Sending while a file is still being added waits for the file. It is dropped
+   * when the message changes, when the conversation is left, or when a file was
+   * refused, which its own notice says: what goes is only ever what was there.
+   */
+  const heldScope = JSON.stringify([projectId, session?.id]);
+  const [held, setHeld] = useState<{ scope: string; draft: string; files: number; how: HeldSend }>();
+  const holding = held?.scope === heldScope && held.draft === draft ? held : undefined;
+  const waitForFiles = (how: HeldSend): boolean => {
+    if (!workspace.preparingAttachments) return false;
+    setHeld({ scope: heldScope, draft, files: attachments.length + workspace.preparingAttachments, how });
+    return true;
+  };
+  const sendHeld = useRef((_how: HeldSend) => {});
+  sendHeld.current = (how) => { if (how === "queue" || how === "steer") void workspace.sendFollowUp(how); else void submit(how === "next"); };
+  useEffect(() => {
+    if (!held) return;
+    const files = attachments.length + workspace.preparingAttachments;
+    if (!holding) setHeld(undefined);
+    else if (files > held.files) setHeld({ ...held, files });
+    else if (!workspace.preparingAttachments) { setHeld(undefined); if (files === held.files) sendHeld.current(held.how); }
+  }, [held, holding, attachments, workspace.preparingAttachments]);
+
   async function submit(continueToNew = false) {
     // An @ source or ! command still running would be left behind by this send, or by this edit.
     if (contextWait) { workspace.setNotice(contextWait); return; }
+    if (waitForFiles(continueToNew ? "next" : "send")) return;
     if (workspace.queuedEdit) { await workspace.saveQueuedEdit(); return; }
     // The agent hears nothing until its question is answered, so what is written now is the answer.
     if (answering && (draft.trim() || attachments.length) && !skillId && !/^\s*[/!]/u.test(draft)) {
-      if (workspace.preparingAttachments) { workspace.setNotice("Attachments are still being prepared. Wait for them before sending."); return; }
       const { request, question } = answering, text = draft, files = attachments;
       setDraft("");
       for (const file of files) workspace.removeAttachment(file.path);
@@ -872,7 +896,11 @@ export function Composer({
   const effortOption = directRoute ? controls.effort : undefined;
   const effortValue = effortOption ? harnessLive ? effortOption.currentValue : draftConfiguration.options[effortOption.id] ?? effortOption.currentValue : undefined;
   const effortName = effortOption?.choices.find((choice) => choice.value === effortValue)?.name;
-  const effortLabel = effortName ? sentenceCase(effortName) : undefined;
+  /* A faster speed can cost more, so the closed picker says while one is on. */
+  const speedOption = directRoute ? controls.speed : undefined;
+  const speedValue = speedOption ? harnessLive ? speedOption.currentValue : draftConfiguration.options[speedOption.id] ?? speedOption.currentValue : undefined;
+  const speedName = speedValue === speedOption?.choices[0]?.value ? undefined : speedOption?.choices.find((choice) => choice.value === speedValue)?.name;
+  const settingsLabel = [effortName, speedName].filter((name) => name !== undefined).map(sentenceCase).join(" · ") || undefined;
   /* The modes Claude Code and Codex report are permission modes, so they sit with approvals rather than effort. */
   const agentModeOption = directRoute ? modeControl : undefined;
   const agentPermissionsOption = directRoute ? permissionsControl : undefined;
@@ -897,10 +925,11 @@ export function Composer({
   const settingLabels = effortOption ? ["Reasoning effort"] : [];
   const recentAgents = useMemo(() => [...new Set([...workspace.sessions ?? []].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1)).flatMap((item) => item.harnessId ?? []))], [workspace.sessions]);
   /* The Reasoning column says why it is empty rather than vanishing. */
-  const reasoning = effortOption ? settingRows(effortOption, "Reasoning effort")
+  const effortRows = effortOption ? settingRows(effortOption, "Reasoning effort")
     : <p className="agent-model-reasoning-note">{capabilities.route === "openclaw" ? "Effort isn't adjustable on the Gateway route."
       : directRoute && !harnessLive && discovery.loading ? "Loading effort levels…"
       : directRoute ? "This agent reports no effort levels." : "Effort isn't adjustable here."}</p>;
+  const reasoning = speedOption ? <>{effortRows}<div className="agent-model-speed"><p>Speed</p>{settingRows(speedOption, "Speed")}{speedOption.description && <small>{speedOption.description}</small>}</div></> : effortRows;
 
   /* Send stays Send while a turn runs; an empty draft is what turns it into Stop. */
   const hasContent = Boolean(draft.trim()) || attachments.length > 0 || Boolean(skillId);
@@ -958,7 +987,7 @@ export function Composer({
       if (!running || primary.kind === "run-command" || !hasContent) { void submit(); return; }
       if (readOnlyViewer) { workspace.setNotice("This device can only read."); return; }
       if (contextWait) { workspace.setNotice(contextWait); return; }
-      if (primary.kind === "steer") { void workspace.sendFollowUp("queue"); return; }
+      if (primary.kind === "steer") { if (!waitForFiles("queue")) void workspace.sendFollowUp("queue"); return; }
       if (!canSteerDraft) {
         workspace.setNotice(attachments.length || skillId ? "Files and skills can't go into a running turn, so this one waits in the queue." : `${harnessDisplayName(harnesses, session?.harnessId, "This agent")} can't take messages mid-turn here.`);
         return;
@@ -1146,7 +1175,9 @@ export function Composer({
         {contextPicker && !picker && <ContextPicker kind={contextPicker} resolver={resolver} onClose={() => { setContextPicker(undefined); textareaRef.current?.focus(); }} />}
         {template && !picker && !contextPicker && <TemplateForm key={template.name} template={template} onCancel={() => { setTemplate(undefined); textareaRef.current?.focus(); }} onFill={fillFromTemplate} />}
         {expanding && <div className="meta" role="status">Expanding {commandInDraft(draft, commands) ? `/${commandInDraft(draft, commands)!.name}` : "the command"} for review…</div>}
-        {workspace.preparingAttachments > 0 && <div className="meta" role="status">Preparing {workspace.preparingAttachments} attachment{workspace.preparingAttachments === 1 ? "" : "s"}…</div>}
+        {workspace.preparingAttachments > 0 && <div className="meta" role="status">{holding
+          ? <>Sends when the {workspace.preparingAttachments === 1 ? "attachment is" : "attachments are"} ready. <button type="button" className="chip" onClick={() => { setHeld(undefined); textareaRef.current?.focus(); }}>Cancel</button></>
+          : `Preparing ${workspace.preparingAttachments} attachment${workspace.preparingAttachments === 1 ? "" : "s"}…`}</div>}
         {!picker && <ComposerMenu
           id={menuId}
           items={items}
@@ -1462,7 +1493,7 @@ export function Composer({
                 void workspace.updateSettings({ modeModels: { ...current, [agentId]: row } }).catch((error: unknown) => workspace.setNotice(formatUserError(error)));
               }}
               profiles={workspace.config?.profiles} onProfile={(id) => void workspace.startWithProfile(id)}
-              recentAgents={recentAgents} detail={effortLabel} settingLabels={settingLabels} reasoning={reasoning} />}
+              recentAgents={recentAgents} detail={settingsLabel} settingLabels={settingLabels} reasoning={reasoning} />}
           </div>
           <div className="composer-prompt-actions">
             {!viewing && <DictationButton state={dictation.state} unavailable={dictationUnavailableReason(api)} onToggle={dictation.toggle} />}

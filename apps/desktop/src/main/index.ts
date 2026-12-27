@@ -33,8 +33,7 @@ import { readPngBytes } from "./image-attachments";
 import { conversationPicture, shrinkPicture, withThumbnails } from "./pictures";
 import { describeError, describeFailure, ErrorLimit, LogFile } from "./log-file";
 import { deviceView } from "./device-view";
-import { readContentSearch } from "./content-search-options";
-import { RemoteUploads, remoteControlArgs, phoneApprovals, phoneSkillList, UPLOAD_LIMIT_BYTES } from "./remote-control";
+import { RemoteUploads, remoteControlArgs, phoneApprovals, phoneSkillList, UPLOAD_LIMIT_BYTES, UPLOAD_TYPES } from "./remote-control";
 import { hunkApplies, hunkApply } from "./hunk-args";
 import { commitScope, gitTextRequest, pullRequestAction } from "./git-args";
 import {
@@ -53,6 +52,7 @@ import {
   safeStorage,
   screen,
   powerSaveBlocker,
+  protocol,
   shell,
   webContents,
 } from "electron";
@@ -63,12 +63,15 @@ import electronUpdater from "electron-updater";
 import { watchPageMessages, type BrowserTarget } from "./browser-tools";
 import { appMenuTemplate } from "./app-menu";
 import { externalLinkTarget, isAppDocument } from "./app-navigation";
+import { readContentSearch } from "./content-search-options";
 import { BrowserAccess } from "./browser-access";
+import { LEAVE_PAGE, askBeforeLeaving } from "./browser-leave";
 import { RunNotifications } from "./run-notifications";
 import { folderArgument, installCommand, removeCommand, TerminalAccess } from "./terminal-command";
 import { DesktopNotices } from "./desktop-notices";
 import { observeBrowser } from "./browser-diagnostics";
 import { browserPopups, isWebAddress } from "./browser-popups";
+import { BrowserCertificates } from "./browser-certificates";
 import { secureBrowserSession } from "./browser-security";
 import { startBrowserMcpServer, type BrowserMcpServer } from "./browser-mcp";
 import { startSimulatorMcpServer, type SimulatorMcpServer } from "./simulator-mcp";
@@ -89,6 +92,7 @@ import { busyTerminals, confirmQuit, terminalsPrompt } from "./quit-prompt";
 import { RendererRecovery } from "./renderer-recovery";
 import { flashUntilFocused } from "./window-attention";
 import {
+  MEDIA_PARTITION,
   IPC_CHANNELS,
   isRemoteEvent,
   isSideChat,
@@ -149,8 +153,9 @@ import {
   type AgentLoginTerminal,
   MAX_THEME_FILE_BYTES,
   LOCAL_SOCKET_NAME,
+  CLEAR_OUTPUT_AFTER_DAYS,
 } from "@capsule/shared";
-import { readAgentProcesses } from "@capsule/filesystem";
+import { readBoundedFile, readAgentProcesses } from "@capsule/filesystem";
 import { loadOrCreateTlsIdentity, phonePortFile, phoneSessionFile, startLocalAccess, startRemoteServer, type RemoteServerHandle } from "@capsule/remote";
 import { startPty, TerminalOutputFlow, type PtySession } from "@capsule/terminal";
 import { registerAgentStore } from "./agent-store";
@@ -159,7 +164,8 @@ import { popupContextMenu } from "./popup-menu";
 import { attachTextMenu } from "./text-menu";
 import { remoteReachFromArgs } from "./remote-args";
 import { pluginName, pluginToken, pluginsConfigureInput, pluginsEnabledInput, pluginsInspectInput, pluginsInstallInput, appRestartInput, automationCreateInput, automationUpdateInput, automationEnabledInput, automationKeyInput, statusLineRequest, commandExpandInput, configFileTarget, keybindingEdit, mcpAddInput, mcpEnabledInput, mcpServerName, mcpTestInput, permissionRuleEdit, profileCreateInput, setConfigValueInput, themeImportInput } from "./config-args";
-import { registerBackdropScheme, serveBackdropImages } from "./backdrop-protocol";
+import { confineMediaView, isMediaAddress, isMediaSession, MediaFiles, mediaScheme } from "./media-protocol";
+import { backdropScheme, serveBackdropImages } from "./backdrop-protocol";
 import { configDirFor, relaunchArgs, safeModeFromArgs } from "./launch-config";
 import { RemoteAccessLifecycle } from "./remote-access";
 import { registerShareHandlers, remoteShareOptions, type ShareContext } from "./share-ipc";
@@ -422,6 +428,7 @@ function ensureUpdater(): Updater {
         return () => { releaseEngine(); releaseWrites(); };
       } catch (error) { releaseWrites(); throw error; }
     },
+    downloaded: () => nativeStager?.reset(),
     stageInstall: nativeStager ? (signal) => nativeStager.stage(signal) : undefined,
     prepareInstall: async () => {
       if (startFailed) return;
@@ -433,6 +440,7 @@ function ensureUpdater(): Updater {
       await engine.prepareForUpdate();
       await refuseBusy();
       stopAllTerminals();
+      await Promise.all(endingTerminals);
     },
     /*
      * Progress arrives as events, and the renderer asks for the status when
@@ -476,7 +484,7 @@ const installOnceQuiet = coalesce(() => {
 }, 4_000);
 
 function checkDesktopUpdates(): Promise<UpdateCheck> {
-  if (["downloading", "ready", "installing"].includes(ensureUpdater().current().state)) return Promise.resolve(currentUpdateStatus());
+  if (["downloading", "installing"].includes(ensureUpdater().current().state)) return Promise.resolve(currentUpdateStatus());
   if (updateCheckPending) return updateCheckPending;
   const operation = (async () => {
     const status = await ensureUpdater().check();
@@ -489,13 +497,18 @@ function checkDesktopUpdates(): Promise<UpdateCheck> {
   return operation;
 }
 
+/** Timers stand still while a computer sleeps, so this says when a check is overdue on waking. */
+let updatesCheckedAt = Date.now();
+const UPDATE_CHECK_MS = 6 * 60 * 60_000;
+
 /** Lives with the app, not a sidebar which can unmount or stay open for days. */
 function scheduleUpdateCheck(delay = 4000): void {
   if (!app.isPackaged) return;
   clearTimeout(updateTimer);
   updateTimer = setTimeout(() => {
+    updatesCheckedAt = Date.now();
     void checkDesktopUpdates().then((status) => {
-      scheduleUpdateCheck(status.state === "unreachable" ? 15 * 60_000 : 6 * 60 * 60_000);
+      scheduleUpdateCheck(status.state === "unreachable" ? 15 * 60_000 : UPDATE_CHECK_MS);
     }, () => scheduleUpdateCheck(15 * 60_000));
   }, delay);
   updateTimer.unref();
@@ -604,6 +617,13 @@ function zoomWindow(direction: ZoomDirection): void {
   saveWindowState(window);
 }
 
+/** ⌘W held down closes one thing, not every tab in turn and then the window. */
+function ignoreHeldClose(contents: Electron.WebContents): void {
+  contents.on("before-input-event", (event, input) => {
+    if (input.type === "keyDown" && input.isAutoRepeat && (input.meta || input.control) && !input.alt && input.key.toLowerCase() === "w") event.preventDefault();
+  });
+}
+
 /**
  * ⌘W. The page knows whether the keyboard is in a terminal or the side panel
  * and closes that. The window closes when it says neither is, or cannot say.
@@ -642,6 +662,9 @@ async function checkWorkspacePaint(window: BrowserWindow): Promise<void> {
   throw new Error("Workspace did not paint after reload");
 }
 
+const mediaFiles = new MediaFiles();
+const browserCertificates = new BrowserCertificates();
+
 function createWindow(): BrowserWindow {
   const saved = readWindowState();
   const restored = restoreWindowBounds(saved, screen.getAllDisplays());
@@ -677,10 +700,13 @@ function createWindow(): BrowserWindow {
       // A sandboxed preload has no Node to ask for the home folder with.
       additionalArguments: [`--capsule-home=${os.homedir()}`],
       webviewTag: true,
+      // A page that asks for the full screen fills the panel. Both the window and the page have to say so.
+      disableHtmlFullscreenWindowResize: true,
     },
   });
 
   attachTextMenu(window.webContents);
+  ignoreHeldClose(window.webContents);
   window.webContents.on("will-attach-webview", (event, webPreferences, params) => {
     if (!params.src) {
       event.preventDefault();
@@ -693,7 +719,8 @@ function createWindow(): BrowserWindow {
       event.preventDefault();
       return;
     }
-    if (protocol !== "http:" && protocol !== "https:") {
+    const media = isMediaAddress(params.src);
+    if (protocol !== "http:" && protocol !== "https:" && !media) {
       event.preventDefault();
       return;
     }
@@ -708,16 +735,32 @@ function createWindow(): BrowserWindow {
     webPreferences.safeDialogs = true;
     webPreferences.contextIsolation = true;
     webPreferences.sandbox = true;
-    webPreferences.partition = "persist:capsule-browser";
+    webPreferences.partition = media ? MEDIA_PARTITION : "persist:capsule-browser";
+    webPreferences.disableHtmlFullscreenWindowResize = true;
+    // Chromium's own PDF view, in a page that holds nothing else.
+    webPreferences.plugins = media;
   });
 
   window.webContents.on("did-attach-webview", (_event, contents) => {
+    if (isMediaSession(contents.session)) {
+      confineMediaView(contents, (url) => { const target = externalLinkTarget(url); if (target) void shell.openExternal(target).catch(() => undefined); });
+      return;
+    }
     observeBrowser(contents);
     watchPageMessages(contents);
+    askBeforeLeaving(contents, {
+      ask: () => dialog.showMessageBoxSync(window, LEAVE_PAGE) === 0,
+      stayed: () => desktopWindow.send(IPC_EVENTS.state, { command: "browser-stayed", webContentsId: contents.id }),
+    });
     // Sites never acquire camera, microphone, clipboard-read, geolocation or
     // filesystem privileges through a preview. These rules cover redirects too.
-    secureBrowserSession(contents.session, (guest, name) => desktopWindow.send(IPC_EVENTS.state, { command: "browser-download-blocked", webContentsId: guest.id, name }));
+    secureBrowserSession(contents.session, {
+      download: (guest, name) => desktopWindow.send(IPC_EVENTS.state, { command: "browser-download-blocked", webContentsId: guest.id, name }),
+      permission: (guest, wanted) => desktopWindow.send(IPC_EVENTS.state, { command: "browser-permission-refused", webContentsId: guest.id, name: wanted }),
+    });
+    browserCertificates.watch(contents);
     browserGuestIds.add(contents.id);
+    ignoreHeldClose(contents);
     // A focused page receives ⌘F itself; hand it to the browser's own find bar. ⌘R there means that page, not all of Capsule.
     contents.on("before-input-event", (event, input) => {
       if (input.type === "keyDown" && input.key.toLowerCase() === "r" && (input.meta || input.control) && !input.shift && !input.alt) {
@@ -1090,10 +1133,17 @@ function openTerminal(spec: {
   }
 }
 
+/** How long a shell may take to reach its first prompt before a command waiting for it is given up on. */
+const TERMINAL_READY_MS = 20_000;
+
+/** Programs still being ended after their terminal went. Quitting waits for them, a few seconds at most. */
+const endingTerminals = new Set<Promise<void>>();
+
 function stopTerminal(id: string): void {
   terminalOutputs.get(id)?.dispose();
   terminalOutputs.delete(id);
-  terminals.get(id)?.kill();
+  const ending = terminals.get(id)?.kill();
+  if (ending) { endingTerminals.add(ending); void ending.finally(() => endingTerminals.delete(ending)); }
   terminals.delete(id);
   terminalFolders.delete(id);
 }
@@ -1322,6 +1372,7 @@ const remoteAccess = new RemoteAccessLifecycle<RemoteServerHandle>(
         phonePortStore: phonePortFile(path.join(app.getPath("userData"), "remote")),
         advertise: advertisePhoneListener,
         phonePort: remotePort(process.env.CAPSULE_REMOTE_PHONE_PORT),
+        phoneUploads: [...UPLOAD_TYPES],
       }),
       invoke: async (channel, args, caller) => {
         const result = deviceView(channel, await forwardToHandler(channel, remoteControlArgs(channel, args, { transport: caller.transport, uploads: remoteUploads })));
@@ -1333,7 +1384,8 @@ const remoteAccess = new RemoteAccessLifecycle<RemoteServerHandle>(
         return result;
       },
       subscribe: (emit, caller) => subscribeRemote(caller?.transport === "phone"
-        ? (event, payload) => { if (event !== IPC_EVENTS.approval || phoneApprovals([payload as ApprovalRequest], runsBeside).length) emit(event, payload); }
+        // The phone app shows finished messages only, so the ones still being written would cost it data for nothing.
+        ? (event, payload) => { if (event !== IPC_EVENTS.reply && (event !== IPC_EVENTS.approval || phoneApprovals([payload as ApprovalRequest], runsBeside).length)) emit(event, payload); }
         : emit),
       onChange: () => send(IPC_EVENTS.state, { command: "remote-updated" }),
       ...remoteShareOptions(shareContext),
@@ -1482,6 +1534,8 @@ async function saveRemoteUpload(sessionId: string, name: string, mimeType: strin
   const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
   if (mimeType === "image/jpeg" && !isJpeg) throw new Error("That photo isn't a JPEG.");
   if (mimeType === "image/png" && !readPngBytes(new Uint8Array(bytes))) throw new Error("That image isn't a PNG.");
+  // Other programs accept the mark anywhere in the first kilobyte, so some files start with something else.
+  if (mimeType === "application/pdf" && !bytes.subarray(0, 1024).includes("%PDF-")) throw new Error("That file isn't a PDF.");
   if (mimeType.startsWith("text/") || mimeType === "application/json") {
     if (bytes.includes(0)) throw new Error("That file isn't plain text.");
   }
@@ -1669,10 +1723,14 @@ function registerIpc(): void {
     if (!bytes) return undefined;
     return conversationPicture(bytes, requireEngine().messageImagePath(messageId, index), Boolean(full));
   });
+  handleArgs(IPC_CHANNELS.toolPicture, [id, str, optBool], async (runId: string, pictureId: string, full: boolean) => {
+    const file = requireEngine().toolPictureFile(runId, pictureId);
+    return file && conversationPicture(await readBoundedFile(file, 10 * 1024 * 1024), file, Boolean(full));
+  });
   handle(IPC_CHANNELS.listMessagePage, (sessionId, options) =>
     requireEngine().listMessagePage(
       String(sessionId),
-      options as { limit?: number; before?: { createdAt: string; id: string; }; } | undefined,
+      options as { limit?: number; before?: { createdAt: string; id: string; }; around?: string; } | undefined,
     ),
   );
   handle(IPC_CHANNELS.sendMessage, (input) =>
@@ -1715,6 +1773,8 @@ function registerIpc(): void {
       root ? String(root) : undefined,
     ),
   );
+  handle(IPC_CHANNELS.mediaAddress, (projectId, relative, root) =>
+    mediaFiles.addressFor(requireEngine().mediaFolder(String(projectId), root ? String(root) : undefined), String(relative)));
   handle(IPC_CHANNELS.writeFile, (projectId, relative, content, options) => {
     const given = options as { origin?: "user" | "agent"; expectedRevision?: string; root?: string } | undefined;
     return requireEngine().writeFile(String(projectId), String(relative), String(content), {
@@ -1763,6 +1823,7 @@ function registerIpc(): void {
     return true;
   });
   // A project action takes over its old tab only while that shell sits at its prompt.
+  handle(IPC_CHANNELS.terminalReady, async (id) => await terminals.get(String(id))?.ready(TERMINAL_READY_MS) ?? false);
   handle(IPC_CHANNELS.terminalIdle, async (id) => await terminals.get(String(id))?.idle() ?? false);
   handle(IPC_CHANNELS.stopProjectAction, (projectId, actionId, sessionId) =>
     requireEngine().stopProjectAction(
@@ -1969,7 +2030,7 @@ function registerIpc(): void {
   handle(IPC_CHANNELS.searchContents, (projectId, query, sessionId, options) =>
     requireEngine().searchContents(String(projectId), String(query), typeof sessionId === "string" ? sessionId : undefined, readContentSearch(options)),
   );
-  handle(IPC_CHANNELS.listLocalServers, () => requireEngine().localServers());
+  handle(IPC_CHANNELS.listLocalServers, (again) => requireEngine().localServers(again === true));
   /*
    * The Simulator surface. Everything here is a write for a paired viewer:
    * a boot, a tap and a screenshot all reach the machine, and the viewer has
@@ -2068,8 +2129,12 @@ function registerIpc(): void {
       : process.platform === "win32" ? "ms-settings:notifications" : undefined;
     if (target) await shell.openExternal(target);
   });
-  handle(IPC_CHANNELS.storageUse, async () => ({ ...requireEngine().storageUse(), attachments: await folderBytes(path.join(app.getPath("userData"), "attachments")) }));
+  handle(IPC_CHANNELS.storageUse, async () => ({ ...requireEngine().storageUse(), attachments: (await Promise.all([path.join(app.getPath("userData"), "attachments"), requireEngine().toolPicturesFolder].map(folderBytes))).reduce((sum, bytes) => sum + bytes, 0) }));
   handle(IPC_CHANNELS.compactStorage, () => requireEngine().compactStorage());
+  handle(IPC_CHANNELS.clearToolOutput, (idleDays) => {
+    if (!CLEAR_OUTPUT_AFTER_DAYS.some((days) => days === idleDays)) throw new Error("Choose how old the conversations must be.");
+    return requireEngine().clearToolOutput(idleDays as number);
+  });
   // The page the browser pane shows, and undefined when it closes: a stale id
   // would let a tool drive a page nobody is looking at.
   handle(IPC_CHANNELS.registerBrowserView, (webContentsId, threadId, domReady) => {
@@ -2119,6 +2184,11 @@ function registerIpc(): void {
     if (kind !== "cache" && kind !== "storage") throw new Error("Unknown browser data operation.");
     const { clearBrowserData } = await import("./browser-data.js");
     await clearBrowserData(guest.session, kind);
+    if (kind === "storage") browserCertificates.clear();
+    return true;
+  });
+  handle(IPC_CHANNELS.allowBrowserCertificate, (id, address) => {
+    browserCertificates.allow(openGuest(id), String(address));
     return true;
   });
   handle(IPC_CHANNELS.copyBrowserScreenshot, async (id) => {
@@ -2361,6 +2431,7 @@ function registerIpc(): void {
       ...(session.hosted ? { hosted: true } : {}),
       scopes: session.scopes,
       createdAt: session.createdAt,
+      connected: session.connected,
       lastSeenAt: session.lastSeenAt,
       expiresAt: session.expiresAt,
     })),
@@ -2627,6 +2698,7 @@ function bindEngineEvents(): void {
   engine.events.on("run-event", (event) => send(IPC_EVENTS.run, event));
   engine.events.on("long-command", notifyLongCommand);
   engine.events.on("message", (message) => send(IPC_EVENTS.message, message));
+  engine.events.on("reply", (progress) => send(IPC_EVENTS.reply, progress));
   engine.events.on("state", (payload: { command?: string } | undefined) => {
     send(IPC_EVENTS.state, payload);
     // Read, settle and snooze change what is waiting; settings may turn the badge off.
@@ -2986,10 +3058,12 @@ app.on("open-url", (event, url) => {
   handleDeepLink(url);
 });
 
-registerBackdropScheme();
+// Once, before the app is ready: a second call would replace the first.
+protocol.registerSchemesAsPrivileged([backdropScheme, mediaScheme]);
 
 app.whenReady().then(() => startup.run(async () => {
   app.setName("Capsule");
+  mediaFiles.serve();
   serveBackdropImages((token) => engine?.config.backdropImage(token));
   if (process.platform === "win32") app.setAppUserModelId("ai.capsule.desktop");
   // A build run from source would take the links away from the installed app, and keep them.
@@ -3021,6 +3095,8 @@ app.whenReady().then(() => startup.run(async () => {
    * connected before — an app deliberately left offline stays offline.
    */
   powerMonitor.on("resume", () => {
+    // Half a minute, for the network to come back.
+    if (!shutdown.started && Date.now() - updatesCheckedAt > UPDATE_CHECK_MS) scheduleUpdateCheck(30_000);
     void (async () => {
       try {
         if (shutdown.started || !gatewayWake.shouldReconnect) return;
@@ -3090,6 +3166,7 @@ const shutdown = new Shutdown(async () => {
   stopAllTerminals();
   backgroundBrowsers.closeAll();
   const results = await Promise.allSettled([
+    ...endingTerminals,
     engine?.stop(), browserMcp?.close(), simulatorMcp?.close(), tasksMcp?.close(), notesMcp?.close(), teamMcp?.close(), remoteAccess.set("off"), terminalAccess.stop(), import("./simulator.js").then((m) => m.stopSimulatorBridges()),
   ]);
   for (const result of results) {

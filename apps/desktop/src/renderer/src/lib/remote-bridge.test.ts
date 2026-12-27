@@ -56,6 +56,18 @@ describe("paired commands across disconnects", () => {
   });
   afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
+  it("refuses a message the computer would hang up on, and keeps the connection", async () => {
+    const bridge = createRemoteBridge("token");
+    const queued = expect(bridge.sendMessage({ sessionId: "s", content: "é".repeat(40_000) })).rejects.toThrow("too long to send from a browser");
+    const socket = TestSocket.connections[0]!; socket.open(); socket.frame({ type: "ready" });
+    await queued;
+    socket.frame({ type: "ready", maxRequest: 100_000 });
+    void bridge.sendMessage({ sessionId: "s", content: "é".repeat(40_000) });
+    await expect(bridge.sendMessage({ sessionId: "s", content: "é".repeat(60_000) })).rejects.toThrow("Shorten it");
+    expect(socket.sent.map((frame) => frame.channel)).toEqual([undefined, "sendMessage"]);
+    expect(bridge.remoteMode).toBe("read");
+  });
+
   it("waits for pairing confirmation even when the socket is open", async () => {
     const bridge = createRemoteBridge("pairing-token");
     const socket = TestSocket.connections[0]!;

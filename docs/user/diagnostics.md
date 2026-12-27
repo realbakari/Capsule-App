@@ -12,7 +12,9 @@ Capsule removes tokens, pairing links and sign-in details that it recognizes, an
 
 The log is `logs/capsule.log` in Capsule's data folder, which on a Mac is inside Application Support in your Library. It holds up to 1 MB, plus one earlier file.
 
-**Storage** shows how much space your conversations and attachments use. **Free up** appears when deleted conversations left space to give back.
+**Storage** shows how much space your conversations, attached files and pictures use. **Free up** appears when deleted conversations left space to give back.
+
+**Old tool output** removes what commands and tools printed in conversations you have not used for a month, 3 months or a year. Messages, steps, failures and changed files stay. Capsule never does this by itself, and you cannot undo it.
 
 ## When Capsule does not open your workspace
 

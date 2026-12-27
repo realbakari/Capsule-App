@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { BestOfNCandidate, GroupComparison, ThreadGroup } from "@capsule/shared";
 import { formatUserError } from "../../lib/errors";
-import { useWorkspace } from "../../lib/workspace";
+import { useComposerDraft, useWorkspace } from "../../lib/workspace";
 import { useApplyToLocal } from "../apply/ApplyToLocal";
 
 /*
@@ -34,7 +34,8 @@ export function useBestOfN(): BestOfNValue {
 }
 
 export function BestOfNProvider({ children }: { children: ReactNode }) {
-  const { api, sessions, attachments, removeAttachment, setDraft, setProjectId, setView, openInspector, refresh, setNotice, setConfirm, forgetDrafts } = useWorkspace();
+  const { api, sessions, removeAttachment, setDraft, setProjectId, setView, openInspector, refresh, setNotice, setConfirm, forgetDrafts } = useWorkspace();
+  const { attachments } = useComposerDraft();
   const applyToLocal = useApplyToLocal();
   const [groups, setGroups] = useState<ThreadGroup[]>([]);
   const [revision, setRevision] = useState(0);
