@@ -30,6 +30,8 @@ export interface WorktreeOptions {
   baseRef?: GitRefName;
   /** Remote-tracking branch to set as the new branch's upstream. */
   upstream?: string;
+  /** The branch exists and nothing on it would be lost, so it is moved to the base instead of made. */
+  reuse?: boolean;
 }
 
 /** A remote-tracking ref fetched within this window is not fetched again. */
@@ -135,10 +137,11 @@ export async function createWorktree(
     fs.mkdirSync(path.dirname(destination), { recursive: true });
     // A commit, not the ref: Git would otherwise make the remote default
     // branch this branch's upstream, and a push would aim at main.
-    const existed = await refExists(repository, `refs/heads/${branch}`);
-    const added = await addWorktree(root.stdout.trim(), ["--no-track", "-b", branch, destination, base.commit], destination, branch);
+    const before = (await git(repository, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])).stdout.trim();
+    const added = await addWorktree(root.stdout.trim(), ["--no-track", options.reuse ? "-B" : "-b", branch, destination, base.commit], destination, branch);
     // Git makes the branch before the folder; only the one this call made, still at its base, goes.
-    if (!added.ok && !existed) await git(repository, ["update-ref", "-d", `refs/heads/${branch}`, base.commit]);
+    if (!added.ok && !before) await git(repository, ["update-ref", "-d", `refs/heads/${branch}`, base.commit]);
+    if (!added.ok && before && options.reuse && before !== base.commit) await git(repository, ["update-ref", `refs/heads/${branch}`, before, base.commit]);
     if (!added.ok) return { ok: false, detail: added.detail || "Could not create worktree." };
     if (options.upstream) await git(destination, ["branch", `--set-upstream-to=${options.upstream}`, branch]);
     const unfilled = await fillSubmodules(root.stdout.trim(), destination);
@@ -170,7 +173,7 @@ export async function rebaseFreshWorktree(repository: string, worktree: string, 
     if (!base.ok) return { ok: false, detail: base.detail };
     const { missing } = await projectSubfolder(repository, base);
     if (missing) return { ok: false, detail: missing };
-    const moved = await git(worktree, ["reset", "--keep", base.commit]);
+    const moved = await git(worktree, ["reset", "--keep", base.commit], process.env, FOLDER_WRITE_TIMEOUT);
     if (!moved.ok) return { ok: false, detail: moved.stderr || "Could not move the worktree to the new base." };
     const unmoved = await moveSubmodules(worktree);
     const unfilled = await fillSubmodules(await repositoryRoot(repository), worktree);

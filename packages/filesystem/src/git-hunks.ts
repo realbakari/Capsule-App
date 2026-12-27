@@ -5,7 +5,8 @@ import type { GitDiffOptions, GitDiffScope, HunkApply, PatchApplication, ScopedD
 import { git, inRepository, repositoryRoot } from "./git-process.js";
 import { readCommitPatch, readReviewPatch, readWorkingTreePatch, reviewBase } from "./review-diff.js";
 
-export async function readScopedDiff(cwd: string, scope: GitDiffScope, relative?: string, options: GitDiffOptions = {}): Promise<ScopedDiff> {
+/** `from` is the branch the work was started from, measured from when no base was chosen. */
+export async function readScopedDiff(cwd: string, scope: GitDiffScope, relative?: string, options: GitDiffOptions & { from?: string } = {}): Promise<ScopedDiff> {
   const read = { ignoreWhitespace: options.ignoreWhitespace };
   return inRepository(cwd, async () => {
     const result = await (async (): Promise<ScopedDiff> => {
@@ -13,14 +14,14 @@ export async function readScopedDiff(cwd: string, scope: GitDiffScope, relative?
       if (scope === "staged") return readReviewPatch(cwd, ["--cached"], relative, { ...read, untracked: false });
       if (scope === "unstaged") return readReviewPatch(cwd, [], relative, { ...read, untracked: true });
       if (scope === "commit") return readCommitPatch(cwd, options.commit ?? "", relative, options);
-      const base = await reviewBase(cwd, options.base);
+      const base = await reviewBase(cwd, options.base, options.from);
       if (!base) throw new Error(options.base ? `${options.base} no longer exists, and no default branch was found to compare against.` : "No default branch was found. Choose a branch to compare against.");
       const mergeBase = await git(cwd, ["merge-base", "--end-of-options", base, "HEAD"]);
       if (!mergeBase.ok) throw new Error(`This branch shares no history with ${base}.`);
       return { base, ...await readReviewPatch(cwd, [mergeBase.stdout.trim()], relative, { ...read, untracked: true }) };
     })();
     return { patch: result.patch, ...(result.base ? { base: result.base } : {}), ...(result.omitted?.length ? { omitted: result.omitted } : {}) };
-  }, JSON.stringify(["readScopedDiff", cwd, scope, relative, Boolean(options.ignoreWhitespace), options.base ?? "", options.commit ?? ""]));
+  }, JSON.stringify(["readScopedDiff", cwd, scope, relative, Boolean(options.ignoreWhitespace), options.base ?? "", options.from ?? "", options.commit ?? ""]));
 }
 
 type Target = "index" | "worktree";

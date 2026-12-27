@@ -268,7 +268,7 @@ export async function readClientHooks(cwd: string): Promise<string[]> {
 }
 
 const TERMINAL_STYLE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*[A-Za-z]`, "g");
-const GIT_OWN_FAILURE = /nothing (added )?to commit|no changes added to commit|please tell me who you are|unable to auto-detect email|index\.lock|partial commit during a merge|pathspec .* did not match|\[rejected\]|non-fast-forward|fetch first|authentication failed|could not read (username|password)|could not resolve host|repository not found|permission denied/i;
+const GIT_OWN_FAILURE = /nothing (added )?to commit|no changes added to commit|please tell me who you are|unable to auto-detect email|index\.lock|partial commit during a merge|pathspec .* did not match|\[rejected\]|\[remote rejected\]|non-fast-forward|fetch first|authentication failed|could not read (username|password)|could not resolve host|repository not found|permission denied/i;
 
 /**
  * A hook's own words when a hook stopped the work, or undefined when Git's

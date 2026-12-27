@@ -99,7 +99,7 @@ export { readProjectFile } from "./project-file.js";
 export { createWorktree, listWorktreeBases, rebaseFreshWorktree, removeWorktree, restoreWorktree, setAsideWorktree } from "./worktrees.js";
 export { readRemovalState, type MoveToTrash } from "./worktree-removal.js";
 export { restorePausedWorktree, savePausedWorktree } from "./pause-snapshot.js";
-export { availableBranchName, checkoutPullRequestLocally, forkPushNote } from "./pull-request-checkout.js";
+export { availableBranchName, canReuseBranch, checkoutPullRequestLocally, forkPushNote, trackPullRequest } from "./pull-request-checkout.js";
 export {
   readProjectIconDataUrl,
   resolveProjectIconPath,

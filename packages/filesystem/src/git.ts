@@ -195,6 +195,19 @@ function sumStat(files: GitChange[], key: "added" | "removed"): number | undefin
   return counted.reduce((total, file) => total + (file[key] ?? 0), 0);
 }
 
+/**
+ * A checkout given minutes, since one stopped part-way leaves the folder half
+ * written. The project's post-checkout hook runs after Git has finished, so
+ * its failure does not undo the switch and is not reported as one.
+ */
+async function switchBranch(cwd: string, args: string[], target: string): Promise<{ ok: boolean; note: string; stdout: string; stderr: string }> {
+  const on = async () => (await git(cwd, ["symbolic-ref", "--short", "--quiet", "HEAD"])).stdout.trim();
+  const before = await on();
+  const result = await git(cwd, args, process.env, FOLDER_WRITE_TIMEOUT);
+  const onlyHook = !result.ok && before !== target && await on() === target;
+  return { ok: result.ok || onlyHook, note: onlyHook ? " The project's post-checkout hook reported an error." : "", stdout: result.stdout, stderr: result.stderr };
+}
+
 export async function checkoutBranch(workingDirectory: string, branch: string): Promise<{ ok: boolean; detail: string; }> {
   return inRepository(workingDirectory, async () => {
 
@@ -205,8 +218,9 @@ export async function checkoutBranch(workingDirectory: string, branch: string): 
     // A branch deleted since the menu loaded must fail, never become a
     // same-named path checkout that silently discards working-tree edits.
     // A remote branch becomes a local one that tracks it.
-    const result = await git(workingDirectory, remote ? ["checkout", "--track", name, "--"] : ["checkout", name, "--"]);
-    if (result.ok) return { ok: true, detail: `Checked out ${remote ? name.slice(name.indexOf("/") + 1) : name}.` };
+    const target = remote ? name.slice(name.indexOf("/") + 1) : name;
+    const result = await switchBranch(workingDirectory, remote ? ["checkout", "--track", name, "--"] : ["checkout", name, "--"], target);
+    if (result.ok) return { ok: true, detail: `Checked out ${target}.${result.note}` };
     return { ok: false, detail: checkoutFailure(name, result.stderr || result.stdout) };
 
   });
@@ -403,8 +417,8 @@ export async function createBranch(workingDirectory: string, branch: string): Pr
 
     const name = branch.trim();
     if (!name || name.startsWith("-")) return { ok: false, detail: "Choose a valid branch name." };
-    const result = await git(workingDirectory, ["checkout", "-b", name]);
-    if (result.ok) return { ok: true, detail: `Created ${name}.` };
+    const result = await switchBranch(workingDirectory, ["checkout", "-b", name], name);
+    if (result.ok) return { ok: true, detail: `Created ${name}.${result.note}` };
     return { ok: false, detail: result.stderr || "Could not create branch." };
 
   });

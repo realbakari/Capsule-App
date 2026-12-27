@@ -94,12 +94,12 @@ function runAsync(
 }
 
 /*
- * Whether `gh` exists, asked once.
- *
- * enrichGitStatus runs on every git refresh, and the answer is fixed for the
- * life of the app.
+ * Whether `gh` exists. enrichGitStatus asks on every git refresh, so a yes is
+ * kept for the life of the app. A no may only be a busy computer, or come
+ * before someone installs it, so it is asked again after a while.
  */
-let ghPresent: boolean | undefined;
+const GH_RETRY_MS = 30_000;
+let ghPresent: { ok: boolean; at: number } | undefined;
 let ghProbe: Promise<boolean> | undefined;
 
 const pullRequestCache = new Map<string, { value?: GitPullRequest; at: number; }>();
@@ -110,14 +110,12 @@ let pullRequestEpoch = 0;
 const readBackoff = new ReadBackoff();
 
 export async function ghAvailable(): Promise<boolean> {
-  if (ghPresent === undefined) {
-    ghProbe ??= runAsync("gh", ["--version"], process.cwd(), 1500).then((result) => result.ok);
-    const pending = ghProbe;
-    const available = await pending;
-    if (ghProbe === pending) ghPresent = available;
-    return available;
-  }
-  return ghPresent;
+  if (ghPresent && (ghPresent.ok || Date.now() - ghPresent.at < GH_RETRY_MS)) return ghPresent.ok;
+  ghProbe ??= runAsync("gh", ["--version"], process.cwd(), 5_000).then((result) => result.ok);
+  const pending = ghProbe;
+  const ok = await pending;
+  if (ghProbe === pending) { ghPresent = { ok, at: Date.now() }; ghProbe = undefined; }
+  return ok;
 }
 
 /** Forgets the cached answer, for a Doctor run that re-checks the environment. */

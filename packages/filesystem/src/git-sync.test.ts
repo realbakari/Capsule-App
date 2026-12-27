@@ -151,6 +151,8 @@ it("quotes a hook without terminal colour or remote credentials, and leaves Git'
   expect(quoted).toBe("The pre-push hook stopped the push. Its output:\ntests failed");
   expect(hookFailure("! [rejected] main -> main (fetch first)", "pre-push", "push")).toBeUndefined();
   expect(hookFailure("anything", undefined, "commit")).toBeUndefined();
+  // The host refused it after the project's own hook had let it through.
+  expect(hookFailure("remote: error: GH006: Protected branch update failed\n ! [remote rejected] main -> main (protected branch hook declined)", "pre-push", "push")).toBeUndefined();
 });
 
 describe("tracking", () => {

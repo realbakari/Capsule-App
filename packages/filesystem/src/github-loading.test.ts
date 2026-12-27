@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearGhCache, listPullRequests, mergePullRequest, pollPullRequest, pollPullRequestList, pullRequestListFailure, readPullRequestDetail, readCommitDiff, viewPullRequest, createPullRequest } from "./github.js";
+import { clearGhCache, enrichGitStatus, listPullRequests, mergePullRequest, pollPullRequest, pollPullRequestList, pullRequestListFailure, readPullRequestDetail, readCommitDiff, viewPullRequest, createPullRequest } from "./github.js";
 
 const mocks = vi.hoisted(() => ({ spawn: vi.fn() }));
 vi.mock("node:child_process", async (original) => ({ ...await original<typeof import("node:child_process")>(), spawn: mocks.spawn }));
@@ -191,5 +191,25 @@ describe("GitHub read lifecycle", () => {
   it("rejects invalid commit IDs before starting any process", async () => {
     await expect(readCommitDiff("/repo", "--help")).rejects.toThrow("full commit ID");
     expect(mocks.spawn).not.toHaveBeenCalled();
+  });
+});
+
+describe("looking for the GitHub command", () => {
+  const status = { isRepo: true, available: true, dirty: false, changed: 0, summary: "", files: [] } as unknown as Parameters<typeof enrichGitStatus>[0];
+  const probes = () => mocks.spawn.mock.calls.filter((call) => call[0] === "gh" && call[1]?.[0] === "--version").length;
+
+  it("asks again after one slow or failed look, and remembers a good one", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(0);
+    answers.push({ code: 1 });
+    expect((await enrichGitStatus(status, "/repo")).ghAvailable).toBe(false);
+    expect((await enrichGitStatus(status, "/repo")).ghAvailable).toBe(false);
+    expect(probes()).toBe(1);
+    vi.setSystemTime(31_000);
+    answers.push({ stdout: "gh version 2" });
+    expect((await enrichGitStatus(status, "/repo")).ghAvailable).toBe(true);
+    vi.setSystemTime(10 * 60_000);
+    expect((await enrichGitStatus(status, "/repo")).ghAvailable).toBe(true);
+    expect(probes()).toBe(2);
   });
 });
