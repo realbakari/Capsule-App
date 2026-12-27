@@ -7,7 +7,7 @@ import { parseGitRefName } from "@capsule/shared";
 import { CapsuleEngine } from "./engine.js";
 
 function git(cwd: string, ...args: string[]) {
-  return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  return execFileSync("git", ["-c", "user.name=Capsule Test", "-c", "user.email=fixture@example.test", ...args], { cwd, encoding: "utf8" }).trim();
 }
 
 function commitFile(cwd: string, file: string, text: string) {

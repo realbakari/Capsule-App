@@ -670,6 +670,8 @@ it("puts a push to the person while Claude reviews its own actions, and leaves i
 });
 
 it("puts what PowerShell cannot undo to the person too, and reads folders from where Claude works now", async () => {
+  // Linux keeps temporary folders in /tmp, where deleting never asks.
+  vi.stubEnv("TMPDIR", "/var/tmp");
   const moved = path.join(mkdtempSync(path.join(tmpdir(), "capsule-claude-moved-")), "folder");
   vi.stubEnv("CAPSULE_CLAUDE_TEST_CWD", moved);
   const asks = async (scenario: string, before?: (cwd: string) => void) => {

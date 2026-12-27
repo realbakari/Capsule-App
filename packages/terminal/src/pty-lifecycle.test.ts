@@ -52,8 +52,8 @@ describe.skipIf(process.platform === "win32" || !existsSync(shell))("a shell in 
     const held = Number(readFileSync(path.join(dir, "held"), "utf8")), kept = Number(readFileSync(path.join(dir, "kept"), "utf8"));
     try {
       await session.kill();
-      expect(alive(held)).toBe(false);
-      expect(alive(session.pid)).toBe(false);
+      // A dead program keeps its number until the system clears it, a moment after its group is gone.
+      await until(() => !alive(held) && !alive(session.pid), "something was left running", 1_000);
       expect(alive(kept)).toBe(true);
     } finally { for (const pid of [held, kept]) if (alive(pid)) process.kill(pid, "SIGKILL"); }
   }, 20_000);
