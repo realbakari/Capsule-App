@@ -90,6 +90,13 @@ describe("ranking", () => {
     expect(rankFiles(files, "zzz")).toEqual([]);
   });
 
+  it("finds a name by its initials or with a letter left out, below every real match", () => {
+    const names = ["src/shell/FilePreview.tsx", "src/lib/workspace.tsx", "src/fpv-notes.md", "docs/flat-provider.md"];
+    expect(rankFiles(names, "fpv").map((file) => file.path)).toEqual(["src/fpv-notes.md", "src/shell/FilePreview.tsx", "docs/flat-provider.md"]);
+    expect(rankFiles(names, "wksp").map((file) => file.path)).toEqual(["src/lib/workspace.tsx"]);
+    expect(rankFiles(names, "orkspc")).toEqual([]);
+  });
+
   it("scores a name before the folders above it", () => {
     expect(scorePath("a/b/index.ts", "index")).toBeLessThan(scorePath("index/other.ts", "index")!);
   });

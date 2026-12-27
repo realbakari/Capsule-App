@@ -253,6 +253,7 @@ import {
   type CreateProjectInput,
   type CreateSessionInput,
   type DiagnosticsSnapshot,
+  type ContentSearchOptions,
   type ContentSearchResult,
   type FileEntry,
   type GitStatus,
@@ -2532,9 +2533,9 @@ export class CapsuleEngine {
     return discoverLocalServers();
   }
 
-  async searchContents(projectId: string, query: string, sessionId?: string, matchCase = false): Promise<ContentSearchResult> {
+  async searchContents(projectId: string, query: string, sessionId?: string, options: ContentSearchOptions = {}): Promise<ContentSearchResult> {
     const project = this.readableProject(projectId);
-    return searchContents(this.workingDirectoryFor(project, sessionId), query, { matchCase });
+    return searchContents(this.workingDirectoryFor(project, sessionId), query, options);
   }
 
   /**

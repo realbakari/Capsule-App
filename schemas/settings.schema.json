@@ -406,6 +406,10 @@
       ],
       "description": "How a turn's tool calls first appear."
     },
+    "announceReplies": {
+      "type": "boolean",
+      "description": "A screen reader reads out each finished reply in the open conversation. User settings only."
+    },
     "followUpBehavior": {
       "type": "string",
       "enum": [

@@ -33,6 +33,7 @@ import { readPngBytes } from "./image-attachments";
 import { conversationPicture, shrinkPicture, withThumbnails } from "./pictures";
 import { describeError, describeFailure, ErrorLimit, LogFile } from "./log-file";
 import { deviceView } from "./device-view";
+import { readContentSearch } from "./content-search-options";
 import { RemoteUploads, remoteControlArgs, phoneApprovals, phoneSkillList, UPLOAD_LIMIT_BYTES } from "./remote-control";
 import { hunkApplies, hunkApply } from "./hunk-args";
 import { commitScope, gitTextRequest, pullRequestAction } from "./git-args";
@@ -1965,8 +1966,8 @@ function registerIpc(): void {
       sessionId ? String(sessionId) : undefined,
     ),
   );
-  handle(IPC_CHANNELS.searchContents, (projectId, query, sessionId, matchCase) =>
-    requireEngine().searchContents(String(projectId), String(query), typeof sessionId === "string" ? sessionId : undefined, matchCase === true),
+  handle(IPC_CHANNELS.searchContents, (projectId, query, sessionId, options) =>
+    requireEngine().searchContents(String(projectId), String(query), typeof sessionId === "string" ? sessionId : undefined, readContentSearch(options)),
   );
   handle(IPC_CHANNELS.listLocalServers, () => requireEngine().localServers());
   /*

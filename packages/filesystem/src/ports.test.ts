@@ -4,7 +4,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { listListeningPorts, parseLsofPorts, parsePageTitle, probeLocalServer } from "./ports.js";
+import { forgetLocalServers, listListeningPorts, listLocalServers, parseLsofPorts, parseNetstatPorts, parseTasklist, parsePageTitle, probeLocalServer } from "./ports.js";
 
 // Shaped exactly as lsof -F prints it, including the repeated descriptor.
 const sample = ["p4662", "cnode", "f11", "n*:5173", "f14", "n*:5173", "f21", "n127.0.0.1:18789"].join("\n");
@@ -100,11 +100,55 @@ describe("listListeningPorts", () => {
     expect(ticks).toBeGreaterThan(10);
   });
 
-  it("returns nothing when lsof is not installed", async () => {
+  it("says that it could not look when lsof is not installed", async () => {
     const empty = mkdtempSync(path.join(tmpdir(), "capsule-empty-"));
     dirs.push(empty);
     process.env.PATH = empty;
+    await expect(listListeningPorts()).rejects.toThrow("could not list what is running, because lsof could not be run");
+  });
+
+  it("finds nothing when lsof says that nothing listens", async () => {
+    fakeLsof("", 0);
+    writeFileSync(path.join(dirs.at(-1)!, "lsof"), "#!/bin/sh\nexit 1\n");
     expect(await listListeningPorts()).toEqual([]);
+  });
+});
+
+describe("Windows listeners", () => {
+  const names = parseTasklist('"System","4","Services","0","1,024 K"\r\n"node.exe","9120","Console","1","80,000 K"\r\n"svchost.exe","1200","Services","0","9,000 K"\r\n');
+  it("reads netstat in any language, with program names", () => {
+    const table = ["", "Aktive Verbindungen", "", "  Proto  Lokale Adresse         Remoteadresse          Status           PID",
+      "  TCP    0.0.0.0:135            0.0.0.0:0              ABHÖREN         1200", "  TCP    127.0.0.1:5173         0.0.0.0:0              ABHÖREN         9120",
+      "  TCP    [::1]:3000             [::]:0                 ABHÖREN         9120", "  TCP    [::]:3000              [::]:0                 ABHÖREN         9120",
+      "  TCP    192.168.1.4:8080       0.0.0.0:0              ABHÖREN         9120", "  TCP    127.0.0.1:50000        127.0.0.1:5173         HERGESTELLT     9120",
+      "  TCP    0.0.0.0:7000           0.0.0.0:0              ABHÖREN         777", "  UDP    0.0.0.0:500            *:*                                    1200"].join("\r\n");
+    expect(parseNetstatPorts(table, names)).toEqual([{ port: 3000, command: "node", pid: 9120 }, { port: 5173, command: "node", pid: 9120 }, { port: 7000, command: "", pid: 777 }]);
+  });
+});
+
+describe("asking what is running", () => {
+  afterEach(() => forgetLocalServers());
+  it("asks a listener once, again when its process changes, and never a database", async () => {
+    let asked = 0, html = true;
+    const server = http.createServer((_request, response) => { asked++; response.setHeader("content-type", html ? "text/html" : "application/json"); response.end("<title>App</title>"); });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    let pid = 1, time = 0;
+    const look = (again = false) => listLocalServers({ again, now: () => time, list: async () => [{ port, command: "node", pid }, { port: 5432, command: "postgres", pid: 9 }] });
+    try {
+      expect(await look()).toMatchObject([{ port, title: "App" }]);
+      time += 60_000;
+      expect(await look()).toMatchObject([{ port, title: "App" }]);
+      expect(asked).toBe(1);
+      pid = 2; await look(); expect(asked).toBe(2);
+      await look(true); expect(asked).toBe(3);
+      // One that is not a site is asked less and less, then left alone.
+      html = false; pid = 3; asked = 0;
+      for (let tick = 0; tick < 200; tick++) { time += 5_000; expect(await look()).toEqual([]); }
+      expect(asked).toBeLessThanOrEqual(5);
+      expect(asked).toBeGreaterThan(2);
+      html = true; expect(await look(true)).toHaveLength(1);
+    } finally { await new Promise((resolve) => server.close(resolve)); }
   });
 });
 

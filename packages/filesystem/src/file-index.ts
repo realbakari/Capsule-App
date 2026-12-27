@@ -1,3 +1,4 @@
+import { fuzzyScore } from "@capsule/shared";
 import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -120,7 +121,10 @@ export function scorePath(relative: string, needle: string): number | undefined 
   // apps/web/src/composerDraftStore.ts.
   const parts = needle.split(/[\s/]+/).filter(Boolean);
   if (parts.length > 1 && parts.every((part) => lowerPath.includes(part))) return 4;
-  return undefined;
+  // Initials, or a letter left out: "fpv" for FilePreview.tsx. Below every real match, the closest first.
+  if (needle.length < 2 || parts.length > 1) return undefined;
+  const loose = fuzzyScore(needle, relative.slice(relative.lastIndexOf("/") + 1));
+  return loose && 5 + 1 / (1 + Math.max(0, loose.score));
 }
 
 export interface RankedFile {

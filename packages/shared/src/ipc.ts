@@ -48,6 +48,7 @@ export const IPC_CHANNELS = {
   listMessages: "capsule:listMessages",
   listMessagePage: "capsule:listMessagePage",
   messageImage: "capsule:messageImage",
+  toolPicture: "capsule:toolPicture",
   /** All of a message the transcript shows only the start of. */
   messageText: "capsule:messageText",
   sendMessage: "capsule:sendMessage",
@@ -66,6 +67,7 @@ export const IPC_CHANNELS = {
   resolveApproval: "capsule:resolveApproval",
   readFile: "capsule:readFile",
   previewFile: "capsule:previewFile",
+  mediaAddress: "capsule:mediaAddress",
   writeFile: "capsule:writeFile",
   listFiles: "capsule:listFiles",
   openTerminal: "capsule:openTerminal",
@@ -76,6 +78,7 @@ export const IPC_CHANNELS = {
   openNotificationSettings: "capsule:openNotificationSettings",
   storageUse: "capsule:storageUse",
   compactStorage: "capsule:compactStorage",
+  clearToolOutput: "capsule:clearToolOutput",
   remoteStatus: "capsule:remoteStatus",
   /** Whether the capsule command is installed, and where. This computer only. */
   terminalCommandStatus: "capsule:terminalCommandStatus",
@@ -89,6 +92,7 @@ export const IPC_CHANNELS = {
   terminalResize: "capsule:terminalResize",
   terminalStop: "capsule:terminalStop",
   terminalIdle: "capsule:terminalIdle",
+  terminalReady: "capsule:terminalReady",
   stopProjectAction: "capsule:stopProjectAction",
   listProjectActionRuns: "capsule:listProjectActionRuns",
   getStatus: "capsule:getStatus",
@@ -120,6 +124,7 @@ export const IPC_CHANNELS = {
   inspectBackgroundBrowser: "capsule:inspectBackgroundBrowser",
   readSharedBrowser: "capsule:readSharedBrowser",
   clearBrowserData: "capsule:clearBrowserData",
+  allowBrowserCertificate: "capsule:allowBrowserCertificate",
   copyBrowserScreenshot: "capsule:copyBrowserScreenshot",
   /* Inspect mode saves the picked element's pixels; device presets set the page's pixel ratio. */
   captureBrowserElement: "capsule:captureBrowserElement",
@@ -357,6 +362,8 @@ export const IPC_EVENTS = {
   state: "capsule:event:state",
   run: "capsule:event:run",
   message: "capsule:event:message",
+  /** The message a direct agent is still writing. */
+  reply: "capsule:event:reply",
   approval: "capsule:event:approval",
   connection: "capsule:event:connection",
   fullscreen: "capsule:event:fullscreen",

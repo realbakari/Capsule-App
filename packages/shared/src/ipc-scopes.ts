@@ -28,6 +28,7 @@ const READ_CHANNELS: ChannelName[] = [
   "listMessages",
   "listMessagePage",
   "messageImage",
+  "toolPicture",
   "messageText",
   "readSharedBrowser",
   "getRun",

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cancellableGit, cancelGit, RepositoryQueue } from "./git-process.js";
+import { captureCheckpoint } from "./checkpoints.js";
 import { commitChanges, readGitStatus, stageFile } from "./git.js";
 import { pullCurrentBranch, pushCurrentBranch } from "./git-sync.js";
 
@@ -163,5 +164,42 @@ describe("reads beside a long step", () => {
     await next;
     expect(order).toEqual(["read", "write"]);
     expect(await fresh).toBe("new");
+  });
+
+  it("let a snapshot of another worktree by, never one of the same worktree", async () => {
+    const queue = new RepositoryQueue();
+    const slow = gate();
+    const order: string[] = [];
+    const write = queue.run("a", () => queue.letReadsBy(() => slow.promise), undefined, { worktree: "one" });
+    const same = queue.run("a", async () => { order.push("same"); }, undefined, { worktree: "one", snapshot: true });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(order).toEqual([]);
+    // The one ahead belongs to another worktree, and so does the step: neither can change these files.
+    await queue.run("a", async () => { order.push("other"); }, undefined, { worktree: "two", snapshot: true });
+    expect(order).toEqual(["other"]);
+    const change = queue.run("a", async () => { order.push("change"); }, undefined, { worktree: "two" });
+    const after = queue.run("a", async () => { order.push("after"); }, undefined, { worktree: "two", snapshot: true });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(order).toEqual(["other"]);
+    slow.open(); await Promise.all([write, same, change, after]);
+    expect(order).toEqual(["other", "same", "change", "after"]);
+  });
+
+  it("save another worktree's files while a commit hook runs", async () => {
+    const { root, work, git, hook, started } = repository();
+    const other = path.join(root, "other");
+    git("worktree", "add", "-q", "-b", "other", other);
+    writeFileSync(path.join(work, "app.txt"), "two\n");
+    writeFileSync(path.join(other, "app.txt"), "elsewhere\n");
+    hook("pre-commit");
+    const commit = cancellableGit(work, () => commitChanges(work, "Change", { paths: ["app.txt"] }));
+    let committed = false;
+    void commit.then(() => { committed = true; });
+    await started();
+    const saved = await captureCheckpoint(other, "refs/capsule/checkpoints/test");
+    expect(saved.ok).toBe(true);
+    expect(committed).toBe(false);
+    cancelGit(work); await commit;
+    expect(git("show", "refs/capsule/checkpoints/test:app.txt")).toBe("elsewhere");
   });
 });

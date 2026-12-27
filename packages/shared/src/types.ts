@@ -1,4 +1,5 @@
 import type { HarnessPermissionProfile } from "./harness.js";
+import type { OmittedDiffFile } from "./review-hunks.js";
 
 export type ConnectionState =
   | "connected"
@@ -623,6 +624,20 @@ export interface ContentHit {
   path: string;
   line: number;
   text: string;
+  /** Where the match is in `text`, when it takes more than the typed letters to find it again. */
+  match?: { start: number; length: number };
+}
+
+export interface ContentSearchOptions {
+  matchCase?: boolean;
+  /** Only where the text stands on its own, not inside a longer word. */
+  wholeWord?: boolean;
+  /** The text is a regular expression, read one line at a time. */
+  pattern?: boolean;
+  /** Matches to list before stopping, 60 unless asked for more. */
+  limit?: number;
+  /** Files to list every match of, not only the first few. */
+  whole?: string[];
 }
 
 /** Matching lines, and what the list leaves out. */
@@ -634,6 +649,8 @@ export interface ContentSearchResult {
   tooLarge: number;
   /** The list stopped at its limit, so other files may match too. */
   cut: boolean;
+  /** Why the search stopped early or never began, such as a pattern that cannot be read. */
+  problem?: string;
 }
 
 export interface GitPullRequestStackMembership {
@@ -797,6 +814,8 @@ export interface GitPullRequestDetail extends GitPullRequest {
    * other end that no amount of retrying will move.
    */
   diffUnavailable?: string;
+  /** Changed files left out of `diff`, when Capsule had to work it out here and it held too much. */
+  diffOmitted?: OmittedDiffFile[];
 }
 
 /** Something a person does to a pull request on GitHub, tied to the commit they were looking at. */
@@ -859,6 +878,8 @@ export interface GitStatus {
   pullRequest?: GitPullRequest;
   /** True once a pull-request reading has landed; `pullRequest` undefined then means there is none. */
   pullRequestKnown?: boolean;
+  /** Where this branch is pushed, when the GitHub command line has no account there and cannot open a pull request. */
+  pullRequestHost?: string;
 }
 
 export interface MessageAttachment {
@@ -891,6 +912,14 @@ export interface ChatMessage {
   kind?: "steer";
   runId?: string;
   createdAt: string;
+}
+
+/** What a direct agent has written of a message it has not finished. Never saved: the finished message replaces it. */
+export interface ReplyProgress {
+  sessionId: string;
+  runId: string;
+  /** Everything so far, so one that was missed costs nothing. */
+  text: string;
 }
 
 /** One page of a conversation, oldest-first, with a cursor for the page before it. */
@@ -991,6 +1020,8 @@ export interface WorkspaceRevision {
   tree: string;
   /** Repositories inside the folder with no commit yet. Git cannot record them, so `tree` leaves them out. */
   unsavedRepositories?: string[];
+  /** New files too large for a turn's snapshot, from the repository root. `tree` leaves them out. */
+  unsavedFiles?: string[];
 }
 
 export type VerificationState = "passed" | "failed" | "unverified" | "stale";
@@ -1057,6 +1088,8 @@ export interface TurnDiffResult {
   filesTruncated?: boolean;
   /** False when a pair of saved snapshots is unavailable; never a live diff. */
   available?: boolean;
+  /** New files this turn's snapshot left out for their size, so nothing here says whether they changed. */
+  unsavedFiles?: string[];
 }
 
 export interface Run {
@@ -1079,6 +1112,8 @@ export interface Run {
   workingDirectory?: string;
   revision?: WorkspaceRevision;
   verification?: VerificationResult;
+  /** Pictures the turn was asked to make, shown with its answer. */
+  pictures?: import("./tool-pictures.js").ToolPicture[];
   /** The mode the turn ran in, so a plan turn can be acted on later. */
   turnMode?: import("./plan-mode.js").TurnMode;
   createdAt: string;
@@ -1136,7 +1171,16 @@ export interface CreateSessionInput {
   branchName?: string;
   /** An agent profile's id. Its agent, mode, permission, workspace and model apply unless the input names its own. */
   profileId?: string;
+  /** The conversation whose agent asked for this one, through the capsule command. It gets no more freedom than that one has. */
+  startedFrom?: string;
 }
+
+/**
+ * Set in the environment of every agent Capsule starts itself: its
+ * conversation's id. An agent could unset it, so what follows from it is a
+ * guard against accidents and not a boundary.
+ */
+export const AGENT_THREAD_ENV = "CAPSULE_THREAD";
 
 export interface AgentMessage {
   sessionId: string;
@@ -1207,6 +1251,9 @@ export interface StorageUse {
   reclaimable: number;
   attachments: number;
 }
+
+/** How long a conversation must have been idle, in days, before its tool output may be cleared. */
+export const CLEAR_OUTPUT_AFTER_DAYS = [30, 90, 365] as const;
 
 export type Unsubscribe = () => void;
 
@@ -1282,6 +1329,8 @@ export interface RemoteAccessStatus {
     label: string;
     /** "phone" for a device paired with a phone code. */
     transport?: "browser" | "phone";
+    /** Its connection is open right now. */
+    connected?: boolean;
     /** Paired from the web app at cpcl.dev. */
     hosted?: boolean;
     scopes: string[];

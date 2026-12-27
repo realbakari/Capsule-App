@@ -141,6 +141,9 @@ request** in Review, check the title, description and target branch, then choose
 **Open pull request**. This pushes the branch and opens the pull request on
 GitHub. Uncommitted files stay out.
 
+If the project is on a host that `gh` is not signed in to, you can still commit
+and push, and Capsule does not offer to open a pull request.
+
 ## Work with open pull requests
 
 **Open pull requests** in Review lists up to 50 for the repository. Select one

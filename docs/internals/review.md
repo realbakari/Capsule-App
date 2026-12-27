@@ -133,6 +133,12 @@ and stores no GitHub token.
 - A read retries once on 502, 503 or 504. **A write never retries**, because the
   first attempt may have landed.
 - Empty JSON from `gh` counts as a failed read, not as an empty list.
+- **A branch's pull request is looked up by owner and branch** as well as by
+  branch, so one opened from a fork is found.
+- **A host that `gh` has no account on gets no pull request button.** A pull
+  request form that pushed first and failed after would be worse than none.
+- GitHub refuses the diff of a very large pull request. The diff is then worked
+  out from the fetched commits, and files past the limit are named.
 - An unknown reading changes nothing on the conversation's saved mark
   (`Session.pullRequest`), which only `setSessionPullRequest` writes.
 - Host Markdown is normalised. No HTML is injected and no remote image loads.
@@ -288,6 +294,10 @@ branch or history changes.
   is recorded and `turnDiff` rejects with it.
 - Index locks are retried after 100 and 200 ms, for known lock errors only.
 - A clean folder reuses `HEAD^{tree}`.
+- **A turn's checkpoint leaves out new files over 50 MB**, and the turn names
+  them. A tracked file is always saved, whatever its size. Pausing and setting
+  aside a worktree save every file, because they remove the folder.
+- Index files a crash left behind are removed after an hour.
 - **With `core.filemode` off, staged executable bits are copied into the
   snapshot.** Git reads that bit from the index there, and a fresh index would
   lose it.
@@ -300,6 +310,8 @@ The interface offers files, the conversation, or both. The owner is
 
 - **A redo point is written before anything changes.** Restore is refused while a
   run is live.
+- **What leaves the conversation and the copy Redo needs are saved in one
+  transaction.** If it fails, the files go back and nothing is removed.
 - Files go through a private index under a folder lock. The lock covers turns,
   checks, project actions and terminals, in overlapping folders too. It cannot
   cover an outside editor.
@@ -341,7 +353,8 @@ desktop.
   override.
 - **One repository, one queue.** `inRepository` queues by the common Git folder,
   so worktrees of one repository share it. A read may run beside a waiting hook.
-  A write or snapshot never does.
+  A write never does. A snapshot may pass work in another worktree, but not in its
+  own.
 - `gitCancel` ends the process group Capsule started. It does nothing once a pull
   has begun to rewrite files, because stopping there leaves the tree half done.
 - Capsule's own refs are written with hooks off. A person's hooks run only for a

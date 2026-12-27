@@ -3,6 +3,7 @@ import {
   type GitPullRequestActivity, type PullRequestReviewInput, type PullRequestReviewReceipt, type PullRequestReviewVerdict, type PullRequestViewer,
 } from "@capsule/shared";
 import type { CommandResult } from "./github-read.js";
+import { diffTooLarge, readPullRequestPatch } from "./pull-request-diff.js";
 import { checkoutGithubRepos, githubRepoFromPullRequestUrl, sameGithubRepo, type GithubRepoRef } from "./github-stacks.js";
 import { remoteCommandFailure } from "./remote-errors.js";
 
@@ -15,7 +16,7 @@ const POSTED: Record<PullRequestReviewVerdict, string> = { comment: "Review post
 const UNSURE = "GitHub did not confirm the review. It may have been posted. Refresh before trying again.";
 
 const VIEWER_QUERY = "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){"
-  + "state headRefOid viewerDidAuthor viewerLatestReview{state commit{oid}} reviews(states:PENDING,first:1){totalCount}}}}";
+  + "state headRefOid baseRefOid viewerDidAuthor viewerLatestReview{state commit{oid}} reviews(states:PENDING,first:1){totalCount}}}}";
 
 const THREADS_QUERY = "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){"
   + "reviewThreads(last:100){nodes{isResolved isOutdated path line comments(first:50){nodes{databaseId body createdAt author{login}}}}}}}}";
@@ -58,6 +59,7 @@ export async function readReviewThreads(cwd: string, url: string, number: number
 export interface Standing extends PullRequestViewer {
   state: string;
   head: string;
+  base?: string;
 }
 
 function parseStanding(raw: string): Standing | undefined {
@@ -68,6 +70,7 @@ function parseStanding(raw: string): Standing | undefined {
   const pending = (row.reviews as { totalCount?: unknown } | null | undefined)?.totalCount;
   return {
     state: row.state, head: row.headRefOid, author: row.viewerDidAuthor,
+    ...(typeof row.baseRefOid === "string" ? { base: row.baseRefOid } : {}),
     ...(typeof pending === "number" && pending > 0 ? { pending: true } : {}),
     ...(typeof last?.state === "string" ? { review: { state: last.state, ...(typeof last.commit?.oid === "string" ? { commit: last.commit.oid } : {}) } } : {}),
   };
@@ -93,7 +96,7 @@ export async function readPullRequestViewer(cwd: string, url: string, number: nu
   const repo = githubRepoFromPullRequestUrl(url);
   const standing = repo && await readStanding(cwd, repo, number, run);
   if (!standing) return undefined;
-  const { state: _state, head: _head, ...viewer } = standing;
+  const { state: _state, head: _head, base: _base, ...viewer } = standing;
   return viewer;
 }
 
@@ -117,8 +120,10 @@ export async function submitPullRequestReview(cwd: string, review: PullRequestRe
   }
   if (review.comments.length) {
     const patch = await run("gh", ["pr", "diff", String(review.number), "--repo", `${repo.host}/${repo.owner}/${repo.repo}`, "--color=never"], cwd, READ_TIMEOUT_MS);
-    if (!patch.ok) throw new Error("The diff could not be read again to place your line notes. Nothing was posted. Try again.");
-    const files = parseUnifiedDiff(patch.stdout);
+    const text = patch.ok ? patch.stdout : diffTooLarge(patch.stderr) && standing.base
+      ? (await readPullRequestPatch(cwd, { number: review.number, url: review.url, base: standing.base, head: standing.head }, run))?.patch : undefined;
+    if (text === undefined) throw new Error("The diff could not be read again to place your line notes. Nothing was posted. Try again.");
+    const files = parseUnifiedDiff(text);
     const lost = review.comments.find((comment) => !inDiff(files, comment));
     if (lost) throw new Error(`${lost.path}:${lost.line} is no longer in this diff as you read it. Nothing was posted. Refresh and check that note.`);
   }
