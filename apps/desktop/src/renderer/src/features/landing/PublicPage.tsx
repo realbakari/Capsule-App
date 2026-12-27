@@ -49,17 +49,17 @@ function About() {
 function Updates() {
   return <div className="site-changelog">
     <article className="site-release">
-      <aside><span className="site-release-version">{RELEASE}</span><time dateTime={RELEASE_DATE}>December 27, 2026</time></aside>
+      <aside><span className="site-release-version">{RELEASE}</span><time dateTime={RELEASE_DATE}>December 28, 2026</time></aside>
       <div>
-        <h2>Agents that work as a team</h2>
+        <h2>Agents that ask less, and ask when it matters</h2>
         <ul>
-          <li>Two to four agents can work on one goal in one folder and talk on a <a href="/docs/teams">shared board</a>.</li>
-          <li>Type <code>/remember</code> to give every agent in a project a <a href="/docs/memory">note</a>. Agents can suggest notes, and you decide.</li>
-          <li>Ask another agent for a second opinion on the changes in Review.</li>
-          <li>Add and remove tool servers in Settings.</li>
-          <li>Permission rules also match commands in brackets, so you may see more requests.</li>
-          <li>The way your workspace is stored changes. Capsule 0.20.2 and older cannot open it after the update.</li>
-          <li>New in 0.20: Capsule in your terminal and browser, checks after each turn, and faster search.</li>
+          <li>In Auto, Claude Code reviews its own actions and Codex works in a sandbox. Risky commands, such as pushing or deleting outside the folder, still ask.</li>
+          <li>Replies appear as they are written, and long conversations stay quick.</li>
+          <li>Details starts with what changed, and Review marks the words that changed.</li>
+          <li>PDFs, sound and video open in the panel, and agents’ pictures show in the reply.</li>
+          <li>Unread messages, late results and slow Git commands are no longer lost or cut off.</li>
+          <li>The way your workspace is stored changes. Capsule 0.21.0 and older cannot open it after the update.</li>
+          <li>New in 0.21: agent <a href="/docs/teams">teams</a>, <a href="/docs/memory">project notes</a> and second opinions.</li>
         </ul>
         <p className="site-fine">Your projects, conversations, and settings carry over when you update. The macOS app is signed and notarized. The Windows preview is unsigned.</p>
         <div className="site-release-links"><a className="site-text-link" href={RELEASE_URL}>Full release notes and checksums<Arrow external /></a><a className="site-text-link" href="/docs/updating">Updating Capsule<Arrow /></a></div>
