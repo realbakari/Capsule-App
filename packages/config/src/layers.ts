@@ -1,9 +1,11 @@
 import {
+  approvalPreset,
   HOOK_EVENTS,
   isMcpServerPatch,
   normalizeCapsuleSettings,
   settingSpec,
   SETTINGS_SCHEMA,
+  stricterPermission,
   type CapsuleSettings,
   type ConfigKey,
   type ConfigProblem,
@@ -163,6 +165,25 @@ export function emptyExtendedConfig(): EffectiveExtendedConfig {
     commandSources: {},
     plugins: {},
   };
+}
+
+/**
+ * A folder nobody has trusted may ask for more care than the person does, not
+ * less. Takes each looser `defaultPermission` out of its project layer and
+ * returns it as something that waits.
+ */
+export function holdLooserPermissions(layers: readonly Layer[], defaults: CapsuleSettings): PendingTrustItem[] {
+  const held: PendingTrustItem[] = [];
+  let current = defaults.defaultPermission;
+  for (const layer of [...layers].sort((a, b) => PRECEDENCE[a.scope] - PRECEDENCE[b.scope])) {
+    const next = layer.values.defaultPermission as CapsuleSettings["defaultPermission"] | undefined;
+    if (!next) continue;
+    if ((layer.scope === "project" || layer.scope === "local") && stricterPermission(current, next) !== next) {
+      delete layer.values.defaultPermission;
+      held.push({ kind: "permission", detail: `${approvalPreset(next).label} for new conversations`, path: layer.path });
+    } else current = next;
+  }
+  return held;
 }
 
 /** Merge validated layers over the defaults, in precedence order. */

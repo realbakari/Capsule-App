@@ -150,6 +150,9 @@ Until then:
 - `disableAllHooks` applies, and `true` from any file wins. It can only turn
   hooks off.
 - Turning an MCP server off applies. Turning one on waits.
+- `defaultPermission` applies only where it is stricter than the value beneath
+  it (`holdLooserPermissions`), and a project profile's `permission` is held to
+  the same value. What was asked for is listed as a pending `permission`.
 
 Some keys are never read from a project file, trusted or not. The registry's
 `scope` covers whole keys such as `commandSources`, `plugins`, `themeOverrides`
@@ -218,6 +221,10 @@ belongs to skills and is not read here.
 - On the first turn a command's `mode`, `workspace` and `profile` apply, from
   any device. A paired device cannot create a worktree conversation itself, but
   it can send a command that the desktop user or the team wrote.
+- A command's profile may loosen the conversation's permission only for the
+  person at this computer. `AgentMessage.outside` marks a message from a paired
+  device or a channel, and the queue keeps that mark. A task an agent made and a
+  command from an untrusted project are treated the same.
 - `mode` must be an `AgentMode` and is checked when the file is parsed.
 - Steering would bypass expansion, so `steerHarness` refuses a command and the
   renderer queues it.

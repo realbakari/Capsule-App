@@ -11,6 +11,8 @@ A profile starts a conversation with an agent, a model, permissions, a workspace
 
 A paired device with conversation control can also start one. It always uses **Ask** permissions and the project's own folder, whatever the profile says.
 
+A command that names a profile can give a conversation more freedom only when you send it on this computer. From a paired device, from a channel, in a task an agent made, or from a project you have not trusted, it can only make permissions stricter.
+
 ## Write a profile
 
 Put a Markdown file in `~/.capsule/profiles/`, or in a project's `.capsule/profiles/` to share it. A project's profile wins over yours of the same name. **New profile** in Settings writes one from a template, and **Duplicate** copies one.

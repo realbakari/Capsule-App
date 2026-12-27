@@ -17,7 +17,9 @@ it("creates supervised local threads, never trusting a requested cwd or elevated
 });
 it("allows text and once-only decisions, but rejects file paths and permanent approvals", () => {
   expect(remoteControlArgs("sendMessage", [{ sessionId: "s", content: "Hello", attachments: [], extra: "ignored" }]))
-    .toEqual([{ sessionId: "s", content: "Hello", agentId: undefined, mode: undefined, skillId: undefined }]);
+    .toEqual([{ sessionId: "s", content: "Hello", agentId: undefined, mode: undefined, skillId: undefined, outside: true }]);
+  // The terminal command is the person at this computer.
+  expect(remoteControlArgs("sendMessage", [{ sessionId: "s", content: "Hello", outside: true }], { transport: "terminal" })[0]).not.toHaveProperty("outside");
   expect(() => remoteControlArgs("sendMessage", [{ sessionId: "s", content: "Hello", attachments: [{ path: "/private" }] }])).toThrow("desktop");
   expect(remoteControlArgs("resolveApproval", ["a", "approved_once"])).toEqual(["a", "approved_once"]);
   expect(() => remoteControlArgs("resolveApproval", ["a", "approved_session"])).toThrow("once-only");
@@ -32,12 +34,12 @@ it("lets a paired device queue text follow-ups but never attach a file or schedu
   expect(() => remoteControlArgs("updateFollowUps", ["s", { type: "schedule", resume: { runId: "r", prompt: "again", attachments: [file], at: 1 } }])).toThrow("desktop");
   expect(() => remoteControlArgs("updateFollowUps", ["s", { type: "schedule", resume: { runId: "r", prompt: "again", attachments: [], at: 1 } }])).toThrow("desktop");
   expect(remoteControlArgs("updateFollowUps", ["s", { type: "add", prompt: { content: "next", attachments: [], extra: 1 } }]))
-    .toEqual(["s", { type: "add", prompt: { content: "next", attachments: [] } }]);
+    .toEqual(["s", { type: "add", prompt: { content: "next", attachments: [], outside: true } }]);
   expect(remoteControlArgs("updateFollowUps", ["s", { type: "add", prompt: { content: "next" } }]))
-    .toEqual(["s", { type: "add", prompt: { content: "next", attachments: [] } }]);
+    .toEqual(["s", { type: "add", prompt: { content: "next", attachments: [], outside: true } }]);
   // One put back after it could not be sent keeps its place.
   expect(remoteControlArgs("updateFollowUps", ["s", { type: "add", prompt: { content: "next" }, before: "q2" }]))
-    .toEqual(["s", { type: "add", prompt: { content: "next", attachments: [] }, before: "q2" }]);
+    .toEqual(["s", { type: "add", prompt: { content: "next", attachments: [], outside: true }, before: "q2" }]);
   expect(remoteControlArgs("updateFollowUps", ["s", { type: "remove", id: "q1" }])).toEqual(["s", { type: "remove", id: "q1" }]);
   expect(() => remoteControlArgs("updateFollowUps", ["s", { type: "add", prompt: { content: "  " } }])).toThrow();
   expect(() => remoteControlArgs("updateFollowUps", ["s", { type: "explode" }])).toThrow();
@@ -67,12 +69,12 @@ it("accepts phone uploads within limits, and attaches only files it stored for t
   const caller = { transport: "phone" as const, uploads };
   expect(remoteControlArgs("sendMessage", [{ sessionId: "s", content: "see", attachments: [{ path: "/cap/attachments/remote/s/1-shot.png", name: "evil" }] }], caller))
     .toEqual([{ sessionId: "s", content: "see", agentId: undefined, mode: undefined, skillId: undefined,
-      attachments: [{ name: "shot.png", path: "/cap/attachments/remote/s/1-shot.png", size: 10, mimeType: "image/png" }] }]);
+      attachments: [{ name: "shot.png", path: "/cap/attachments/remote/s/1-shot.png", size: 10, mimeType: "image/png" }], outside: true }]);
   // Another thread's upload, or any other path, is refused.
   expect(() => remoteControlArgs("sendMessage", [{ sessionId: "t", content: "x", attachments: [{ path: "/cap/attachments/remote/s/1-shot.png" }] }], caller)).toThrow("desktop");
   expect(() => remoteControlArgs("sendMessage", [{ sessionId: "s", content: "x", attachments: [{ path: "/Users/me/.ssh/id_rsa" }] }], caller)).toThrow("desktop");
   expect(remoteControlArgs("updateFollowUps", ["s", { type: "add", prompt: { content: "", attachments: [{ name: "x", path: "/cap/attachments/remote/s/1-shot.png", size: 1 }] } }], caller))
-    .toEqual(["s", { type: "add", prompt: { content: "", attachments: [{ name: "shot.png", path: "/cap/attachments/remote/s/1-shot.png", size: 10, mimeType: "image/png" }] } }]);
+    .toEqual(["s", { type: "add", prompt: { content: "", attachments: [{ name: "shot.png", path: "/cap/attachments/remote/s/1-shot.png", size: 10, mimeType: "image/png" }], outside: true } }]);
 });
 it("lets a paired device answer a question with plain answers only", () => {
   expect(remoteControlArgs("answerAgentQuestion", ["a", { q0: ["Yes"], q1: ["one", "two"] }, "extra"]))

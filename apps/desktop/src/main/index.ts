@@ -32,6 +32,7 @@ import { usedByDraft } from "./draft-references";
 import { readPngBytes } from "./image-attachments";
 import { conversationPicture, shrinkPicture, withThumbnails } from "./pictures";
 import { describeError, describeFailure, ErrorLimit, LogFile } from "./log-file";
+import { deviceView } from "./device-view";
 import { RemoteUploads, remoteControlArgs, phoneApprovals, phoneSkillList, UPLOAD_LIMIT_BYTES } from "./remote-control";
 import { hunkApplies, hunkApply } from "./hunk-args";
 import { commitScope, gitTextRequest, pullRequestAction } from "./git-args";
@@ -1322,7 +1323,7 @@ const remoteAccess = new RemoteAccessLifecycle<RemoteServerHandle>(
         phonePort: remotePort(process.env.CAPSULE_REMOTE_PHONE_PORT),
       }),
       invoke: async (channel, args, caller) => {
-        const result = await forwardToHandler(channel, remoteControlArgs(channel, args, { transport: caller.transport, uploads: remoteUploads }));
+        const result = deviceView(channel, await forwardToHandler(channel, remoteControlArgs(channel, args, { transport: caller.transport, uploads: remoteUploads })));
         // The saved log is for a report made at this computer.
         if (channel === "getDiagnostics") return { ...result as DiagnosticsSnapshot, earlierLogs: undefined };
         if (caller.transport !== "phone") return result;

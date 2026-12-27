@@ -78,7 +78,7 @@ export interface ConfigProblem {
 
 /** Something a project file wants to run, held until the folder is trusted. */
 export interface PendingTrustItem {
-  kind: "hook" | "command-shell" | "mcp-server" | "automation" | "permission-allow" | "status-line";
+  kind: "hook" | "command-shell" | "mcp-server" | "automation" | "permission-allow" | "permission" | "status-line";
   /** What would run, in words a person can judge: a command line or a URL. */
   detail: string;
   path: string;

@@ -47,7 +47,9 @@ These settings are yours alone, and Capsule ignores them in a project's files: r
 
 Hooks, MCP servers, automations and `allow` rules in a project's files wait until you trust the folder, because they can run code or approve work. These apply without trust: plain preferences, `deny` and `ask` rules, `"disableAllHooks": true`, and turning an MCP server off.
 
-A note above the conversation says that something is waiting. **What would run** lists each item and its file. Choose **Trust this project** only after you read the list. You can revoke trust in **Settings → Diagnostics** or the command palette. Capsule remembers trust per folder on this computer.
+Permissions work the same way. A project can ask for more care than you do at once. A setting or a profile that asks for more freedom, such as **Full**, waits until you trust the folder.
+
+A note above the conversation says that something is waiting. **Show list** names each item and its file. Choose **Trust this project** only after you read the list. You can revoke trust in **Settings → Diagnostics** or the command palette. Capsule remembers trust per folder on this computer.
 
 ## In the Settings screen
 

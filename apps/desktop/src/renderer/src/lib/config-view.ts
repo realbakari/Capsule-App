@@ -143,6 +143,7 @@ export const PENDING_KIND_LABELS: Record<PendingTrustItem["kind"], string> = {
   "mcp-server": "MCP server",
   automation: "Automation",
   "permission-allow": "Allow rule",
+  permission: "Permission",
   "status-line": "Status line command",
 };
 

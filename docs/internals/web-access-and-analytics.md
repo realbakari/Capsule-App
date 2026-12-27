@@ -21,6 +21,11 @@ are forced to local workspace mode and strict permissions. Approval decisions
 are once-only or deny. Existing conversations retain their host permissions.
 Agents may still execute commands and edit files under those permissions.
 
+`device-view.ts` rewrites what a device reads of the settings: variable values,
+launch arguments, header values and what a hook printed are left out, and an
+address keeps only its host, because a path can hold a key. No device can write
+settings, so a hidden value is never saved back.
+
 Unknown channels default to denied. Scope checks run before main's validated
 argument projection. Socket expiry and revocation recheck queued execution and
 outbound replies. Revocation blocks new work, but does not cancel an already

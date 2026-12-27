@@ -381,3 +381,42 @@ it("writes through a linked personal settings file, but never through a project'
   expect(readFileSync(mine, "utf8")).toContain('"transcriptSize": "l"');
   expect(readFileSync(outside, "utf8")).toBe("{}\n");
 });
+
+describe("a project that asks for more freedom than the person gives", () => {
+  it("waits for trust, while one that asks for less applies at once", () => {
+    const { open, write, userFile, projectFile, localFile, project } = fixture();
+    const service = open();
+    const permission = (own: string, projects: string, local?: string) => {
+      write(userFile, JSON.stringify({ defaultPermission: own }));
+      write(projectFile, JSON.stringify({ defaultPermission: projects }));
+      write(localFile, JSON.stringify(local ? { defaultPermission: local } : {}));
+      service.reload();
+      return service.forProject(project).settings.defaultPermission;
+    };
+    expect(permission("approve-all", "strict")).toBe("strict");
+    expect(permission("strict", "strict", "approve-all")).toBe("strict");
+    expect(permission("strict", "approve-all")).toBe("strict");
+    expect(service.forProject(project).provenance.defaultPermission?.scope).toBe("user");
+    const diagnostics = service.diagnostics(project);
+    expect(diagnostics.trust?.pending).toEqual([{ kind: "permission", detail: "Full for new conversations", path: projectFile }]);
+    expect(diagnostics.sources.find((source) => source.path === projectFile)?.state).toBe("untrusted");
+    service.trust(project, true);
+    expect(service.forProject(project).settings.defaultPermission).toBe("approve-all");
+    expect(service.diagnostics(project).trust?.pending).toEqual([]);
+  });
+
+  it("holds a project profile to the person's own permission until then", () => {
+    const { open, write, userDir, userFile, project } = fixture();
+    write(userFile, JSON.stringify({ defaultPermission: "default" }));
+    write(path.join(userDir, "profiles", "mine.md"), "---\nname: Mine\npermission: approve-all\n---\n");
+    const file = path.join(project, ".capsule", "profiles", "reviewer.md");
+    write(file, "---\nname: Reviewer\npermission: approve-all\n---\n");
+    write(path.join(project, ".capsule", "profiles", "careful.md"), "---\nname: Careful\npermission: strict\n---\n");
+    const service = open();
+    const permissions = () => Object.fromEntries(service.profiles(project).profiles.map((entry) => [entry.profile.id, entry.profile.permission]));
+    expect(permissions()).toEqual({ mine: "approve-all", reviewer: "default", careful: "strict" });
+    expect(service.diagnostics(project).trust?.pending).toEqual([{ kind: "permission", detail: "Full for the profile Reviewer", path: file }]);
+    service.trust(project, true);
+    expect(permissions()).toEqual({ mine: "approve-all", reviewer: "approve-all", careful: "strict" });
+  });
+});
