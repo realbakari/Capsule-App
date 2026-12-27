@@ -26,15 +26,17 @@ export function LongPrompt({ messageId, children }: { messageId: string; childre
   useLayoutEffect(() => {
     const node = box.current;
     if (!node) return undefined;
+    // The bubble's own scrollHeight is its full height even while clipped. A
+    // wrapper around it, such as a goal's label, shrinks with the fold, so
+    // measuring that would open the fold again.
+    const content = node.querySelector(".body") ?? node.firstElementChild ?? node;
     const measure = () => {
       const limit = FOLD_REM * parseFloat(getComputedStyle(document.documentElement).fontSize || "16");
-      // The bubble's own scrollHeight is its full height even while clipped.
-      const content = node.firstElementChild ?? node;
       setTall(shouldFoldPrompt(content.scrollHeight, limit));
     };
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(node.firstElementChild ?? node);
+    observer.observe(content);
     return () => observer.disconnect();
   }, []);
   const folded = tall && !open;

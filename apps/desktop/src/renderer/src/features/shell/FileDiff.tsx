@@ -1,7 +1,7 @@
 import { displayPrefs } from "../../lib/display-prefs";
 import { Fragment, memo, useLayoutEffect, useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { splitRows, type DiffFile, type DiffHunk, type DiffLine } from "@capsule/shared";
-import { highlight } from "../../lib/highlight";
+import { changedWords, splitRows, type DiffFile, type DiffHunk, type DiffLine } from "@capsule/shared";
+import { highlight, markRanges } from "../../lib/highlight";
 import { DIFF_PAGE_ROWS, DiffPager } from "./DiffPager";
 import { FileTypeIcon } from "./FileTypeIcon";
 import { hunkPlace, hunkSection } from "./hunk-place";
@@ -20,9 +20,28 @@ export function nameOf(path: string): string {
 
 // Memoize by text/path: collapsing a sibling or drafting a note should not
 // tokenize the whole patch again. The highlighter emits React text, not HTML.
-const DiffText = memo(function DiffText({ text, filePath }: { text: string; filePath: string }) {
-  return <>{highlight(text || " ", filePath.split(".").pop())}</>;
+const DiffText = memo(function DiffText({ text, filePath, was, became }: {
+  text: string;
+  filePath: string;
+  /** The line this one replaced, or the line that replaced it: the words that differ are marked. */
+  was?: string;
+  became?: string;
+}) {
+  const code = highlight(text || " ", filePath.split(".").pop());
+  const words = was !== undefined ? changedWords(was, text).after : became !== undefined ? changedWords(text, became).before : [];
+  return <>{words.length ? markRanges(code, words, "diff-word") : code}</>;
 });
+
+/** The other half of each edited line, as the side-by-side view pairs them. */
+type LinePairs = ReadonlyMap<DiffLine, DiffLine>;
+
+function LineText({ line, pairs, filePath }: { line: DiffLine; pairs: LinePairs; filePath: string }) {
+  const other = pairs.get(line)?.text;
+  return <>
+    <span className="diff-marker" aria-hidden>{line.kind === "add" ? "+" : line.kind === "del" ? "−" : " "}</span>
+    <DiffText text={line.text} filePath={filePath} was={line.kind === "add" ? other : undefined} became={line.kind === "del" ? other : undefined} />
+  </>;
+}
 
 const STATUS_LABEL: Record<DiffFile["status"], string> = {
   added: "Added",
@@ -103,11 +122,13 @@ function UnifiedHunk({
   onAddComment,
   lineNote,
   found,
+  pairs,
 }: {
   hunk: DiffHunk;
   index: number;
   slot?: HunkSlot;
   found?: DiffLine;
+  pairs: LinePairs;
   filePath: string;
   onAddComment?: (filePath: string, line: number, side: "left" | "right") => void;
   lineNote?: LineNote;
@@ -131,10 +152,7 @@ function UnifiedHunk({
               ) : null}
             </span>
             <code className="diff-text" data-found={line === found ? "" : undefined}>
-              <span className="diff-marker" aria-hidden>
-                {line.kind === "add" ? "+" : line.kind === "del" ? "−" : " "}
-              </span>
-              <DiffText text={line.text} filePath={filePath} />
+              <LineText line={line} pairs={pairs} filePath={filePath} />
             </code>
           </div>
           {note ? <div className="diff-line-note">{note}</div> : null}
@@ -152,8 +170,10 @@ function SplitCell({
   filePath,
   onAddComment,
   found,
+  pairs,
 }: {
   found?: DiffLine;
+  pairs: LinePairs;
   line?: DiffLine;
   side: "left" | "right";
   /** Holds the hunk's one Tab stop. */
@@ -177,7 +197,7 @@ function SplitCell({
           <NoteButton line={target.line} tabStop={first} onAdd={() => onAddComment(filePath, target.line!, target.side)} />
         ) : null}
       </span>
-      <code className={`diff-text ${tone} ${edge}`} data-side={side} data-found={line && line === found ? "" : undefined}><DiffText text={line?.text ?? ""} filePath={filePath} /></code>
+      <code className={`diff-text ${tone} ${edge}`} data-side={side} data-found={line && line === found ? "" : undefined}>{line ? <LineText line={line} pairs={pairs} filePath={filePath} /> : " "}</code>
     </>
   );
 }
@@ -191,8 +211,10 @@ function SplitHunk({
   onAddComment,
   lineNote,
   found,
+  pairs,
 }: {
   found?: DiffLine;
+  pairs: LinePairs;
   hunk: DiffHunk;
   index: number;
   slot?: HunkSlot;
@@ -214,6 +236,7 @@ function SplitHunk({
                 line={row.left}
                 side="left"
                 found={found}
+                pairs={pairs}
                 first={index === 0 && Boolean(row.left)}
                 filePath={filePath}
                 onAddComment={onAddComment}
@@ -222,6 +245,7 @@ function SplitHunk({
                 line={row.right}
                 side="right"
                 found={found}
+                pairs={pairs}
                 first={index === 0 && !row.left}
                 filePath={filePath}
                 onAddComment={onAddComment}
@@ -247,13 +271,15 @@ function FileDiffBody({ file, split, wrap, hunkSlot, onAddComment, lineNote, fou
 }) {
   const prepared = useMemo(() => {
     let count = 0;
+    const pairs = new Map<DiffLine, DiffLine>();
     const hunks = file.hunks.map((hunk, index) => {
-      const rows = split ? splitRows(hunk) : [];
+      const rows = splitRows(hunk);
+      for (const { left, right } of rows) if (left && right && left !== right) pairs.set(left, right).set(right, left);
       const start = count;
       count += split ? rows.length : hunk.lines.length;
       return { hunk, index, rows, start, end: count };
     });
-    return { hunks, count };
+    return { hunks, count, pairs };
   }, [file, split]);
   // Kept through a refresh, which brings a new object for the same file. The two layouts have different rows.
   const [asked, setAsked] = useState({ split, page: 0 });
@@ -282,8 +308,8 @@ function FileDiffBody({ file, split, wrap, hunkSlot, onAddComment, lineNote, fou
         // A hunk continued from the previous page keeps its heading, not its controls.
         const slot = from === 0 ? hunkSlot : undefined;
         return split
-          ? <SplitHunk key={item.start} hunk={item.hunk} index={item.index} slot={slot} rows={item.rows.slice(from, to)} found={found?.line} filePath={file.path} onAddComment={onAddComment} lineNote={lineNote} />
-          : <UnifiedHunk key={item.start} hunk={{ ...item.hunk, lines: item.hunk.lines.slice(from, to) }} index={item.index} slot={slot} found={found?.line} filePath={file.path} onAddComment={onAddComment} lineNote={lineNote} />;
+          ? <SplitHunk key={item.start} hunk={item.hunk} index={item.index} slot={slot} rows={item.rows.slice(from, to)} pairs={prepared.pairs} found={found?.line} filePath={file.path} onAddComment={onAddComment} lineNote={lineNote} />
+          : <UnifiedHunk key={item.start} hunk={{ ...item.hunk, lines: item.hunk.lines.slice(from, to) }} index={item.index} slot={slot} pairs={prepared.pairs} found={found?.line} filePath={file.path} onAddComment={onAddComment} lineNote={lineNote} />;
       })}
     </div>
   </>;

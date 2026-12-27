@@ -18,12 +18,18 @@ export interface ApprovalPresetSpec {
 
 export const APPROVAL_PRESETS: readonly ApprovalPresetSpec[] = [
   { id: "strict", label: "Ask", summary: "Every edit and command asks first." },
-  { id: "default", label: "Auto", summary: "Everyday work inside the workspace goes ahead, including tests and builds. Anything risky or unfamiliar asks." },
+  { id: "default", label: "Auto", summary: "The agent works on its own and asks before anything risky." },
   { id: "approve-all", label: "Full", summary: "Nothing asks. The agent edits and runs commands on its own." },
 ];
 
 export function approvalPreset(profile: string | undefined): ApprovalPresetSpec {
   return APPROVAL_PRESETS.find((preset) => preset.id === profile) ?? APPROVAL_PRESETS[1]!;
+}
+
+/** The one of two permissions that asks more. */
+export function stricterPermission(one: HarnessPermissionProfile, other: HarnessPermissionProfile): HarnessPermissionProfile {
+  const freedom = (id: HarnessPermissionProfile) => APPROVAL_PRESETS.findIndex((preset) => preset.id === id);
+  return freedom(one) < freedom(other) ? one : other;
 }
 
 export type ApprovalRoute = "direct" | "gateway" | "mock";
@@ -39,14 +45,25 @@ export interface ApprovalCarrier {
 }
 
 /*
- * The agent's own modes that line up with each preset. Direct mode does not
- * switch them: plan mode owns the agent's mode option, and the agent decides
- * what it asks about from that mode. They are named so a person can line the
- * two up in Agent settings.
+ * The agent's own permission that lines up with each preset, so a person can
+ * line the two up in Agent settings.
  */
 const AGENT_MODES: Readonly<Record<string, Record<HarnessPermissionProfile, string>>> = {
-  claude: { strict: "default", default: "acceptEdits", "approve-all": "bypassPermissions" },
-  codex: { strict: "read-only", default: "auto", "approve-all": "full-access" },
+  claude: { strict: "default", default: "auto", "approve-all": "bypassPermissions" },
+  codex: { strict: "supervised", default: "auto", "approve-all": "full-access" },
+};
+
+/** An agent's `permissions` setting: the value that asks about everything, and the one that asks only about risk. */
+export interface OwnReview { asks: string; reviews: string }
+
+/**
+ * Agents that can tell routine work from risk better than a list of commands
+ * can: Claude Code judges each action, and Codex works inside a sandbox and
+ * asks to leave it. Auto hands the judging to them. The rest ask Capsule.
+ */
+export const OWN_REVIEW: Readonly<Record<string, OwnReview>> = {
+  claude: { asks: "default", reviews: "auto" },
+  codex: { asks: "supervised", reviews: "auto" },
 };
 
 const GATEWAY: Record<HarnessPermissionProfile, ApprovalCarrier> = {
@@ -68,14 +85,12 @@ export function approvalCarrier(
   const withMode = (carrier: ApprovalCarrier): ApprovalCarrier => (agentMode ? { ...carrier, agentMode } : carrier);
   if (preset === "approve-all") return withMode({ carry: "enforced", detail: "Capsule allows every request the agent makes." });
   if (target.harnessId === "claude") {
-    return withMode({ carry: "enforced", detail: preset === "strict" ? "Capsule shows you every request the agent makes." : "Capsule allows everyday work inside the workspace and shows you the rest." });
+    return withMode({ carry: "enforced", detail: preset === "strict" ? "Capsule shows you every request the agent makes." : "Claude reviews each action and asks you about the risky ones." });
   }
   if (target.harnessId === "codex") {
     return withMode({
-      carry: "approximated",
-      detail: preset === "strict"
-        ? "In its own auto mode Codex still edits workspace files without asking; its read-only mode matches Ask."
-        : "In its own auto mode Codex also runs sandboxed commands without asking.",
+      carry: "enforced",
+      detail: preset === "strict" ? "Codex works read-only and asks to do more." : "Codex works in a sandbox around the folder and asks to go beyond it.",
     });
   }
   return withMode({ carry: "approximated", detail: "The agent's own mode decides what it asks about, so some actions may not reach you." });
@@ -105,15 +120,23 @@ export interface PermissionAsk {
   insists?: boolean;
   /** The turn is only planning, so nothing should change yet. */
   planning?: boolean;
+  /** An MCP tool as `server/tool`, when its server is one Capsule itself gave the agent. */
+  ownTool?: string;
 }
+
+/** Capsule's own tools that change nothing outside Capsule: the team board, and notes a person still has to keep. */
+const OWN_READS = new Set(["capsule-team/list_team", "capsule-team/read_messages", "capsule-notes/read_notes"]);
+const OWN_WRITES = new Set(["capsule-team/post_message", "capsule-notes/remember"]);
 
 const READ_KINDS = new Set(["read", "search", "think"]);
 const EDIT_KINDS = new Set(["edit", "move"]);
 
 /**
  * Whether Capsule answers a direct agent's permission request itself or shows
- * it. Only Full allows something it cannot place. Auto needs every location
- * inside the workspace and a command it recognises, and deleting always asks.
+ * it. Only Full allows something it cannot place. Under Auto this is what is
+ * left after an agent's own review (`OWN_REVIEW`), and everything from an agent
+ * without one: it needs every location inside the workspace and a command it
+ * recognises, and deleting always asks.
  */
 export function directApprovalDecision(
   profile: string | undefined,
@@ -122,7 +145,12 @@ export function directApprovalDecision(
 ): "allow" | "ask" {
   const preset = approvalPreset(profile).id;
   if (preset === "approve-all") return "allow";
-  if (preset === "strict" || !workspaceRoot || !ask.kind || ask.insists) return "ask";
+  if (ask.insists) return "ask";
+  // Reading what Capsule already holds is neither an edit nor a command, so Ask has nothing to ask.
+  if (ask.ownTool && OWN_READS.has(ask.ownTool)) return "allow";
+  if (preset === "strict") return "ask";
+  if (ask.ownTool && OWN_WRITES.has(ask.ownTool)) return "allow";
+  if (!workspaceRoot || !ask.kind) return "ask";
   const inside = ask.locations.every((location) => isInsideFolder(location, workspaceRoot));
   if (READ_KINDS.has(ask.kind)) return inside ? "allow" : "ask";
   if (ask.kind === "fetch") return ask.url && isPlainPage(ask.url) ? "allow" : "ask";

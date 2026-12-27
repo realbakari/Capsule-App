@@ -84,7 +84,7 @@ function answerWithFiles({ answer, files }: { answer: string; files?: unknown })
 const MAX_VISIBLE_TOOLS = 100;
 
 /** One invocation stays at its first observation, even when completion arrives later. */
-export function turnTranscript(messages: ChatMessage[], events: RunEvent[], run: Run, options?: { reasoning?: ReasoningSummary }) {
+export function turnTranscript(messages: ChatMessage[], events: RunEvent[], run: Run, options?: { reasoning?: ReasoningSummary; /** List every step there is, not only the latest. */ all?: boolean }) {
   const calls = new Map<string, ToolObservation>();
   const notes: WorkNote[] = [];
   /* What a person answered, by the tool call it was for. An older record names only the request. */
@@ -114,8 +114,9 @@ export function turnTranscript(messages: ChatMessage[], events: RunEvent[], run:
     const previous = calls.get(id);
     calls.set(id, readToolStep(data, { id, type: event.type, timestamp: event.timestamp, message: event.message }, previous));
   }
-  const partial = calls.size > MAX_VISIBLE_TOOLS || events.some((event) => event.runId === run.id && event.data?.earlierEvents);
-  const tools = [...calls.values()].slice(-MAX_VISIBLE_TOOLS).map((tool): ToolObservation => {
+  const limit = options?.all ? Infinity : MAX_VISIBLE_TOOLS;
+  const partial = calls.size > limit || events.some((event) => event.runId === run.id && event.data?.earlierEvents);
+  const tools = [...calls.values()].slice(-limit).map((tool): ToolObservation => {
     const outcome = answers.get(tool.id)?.outcome;
     if (!outcome) return tool;
     return outcome !== "denied" ? { ...tool, allowed: outcome } : tool.status === "completed" ? tool : { ...tool, status: "denied" };

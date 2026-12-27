@@ -2,6 +2,7 @@ import { parseGitRefName, type GitRefName } from "@capsule/shared";
 import type { ReadCommand } from "./github-read.js";
 import { githubRemotes, githubRepoFromPullRequestUrl, sameGithubRepo } from "./github-stacks.js";
 import { FOLDER_WRITE_TIMEOUT, git, inRepository } from "./git-process.js";
+import { trackForkBranch } from "./git-sync.js";
 import { remoteCommandFailure } from "./remote-errors.js";
 import { BASE_FETCH_TIMEOUT_MS, fetchBranchArgs } from "./worktrees.js";
 
@@ -114,6 +115,28 @@ export function forkPushNote(fork: PullRequestFork | undefined): string {
   return fork.url ? ` Pushing updates ${fork.repository}:${fork.branch}.` : ` Pushing will not update the pull request: it comes from ${fork.repository}, which does not take changes from others.`;
 }
 
+/**
+ * Whether a branch already here can hold the pull request as it is: nobody
+ * has it checked out, and it is only behind, so moving it on loses nothing.
+ */
+export async function canReuseBranch(repository: string, branch: string, commit: string): Promise<boolean> {
+  const found = await git(repository, ["for-each-ref", "--format=%(refname)%00%(worktreepath)", `refs/heads/${branch}`]);
+  const [name, worktree] = found.stdout.trim().split("\0");
+  return found.ok && name === `refs/heads/${branch}` && !worktree && (await git(repository, ["merge-base", "--is-ancestor", name, commit])).ok;
+}
+
+/** Point a checked-out pull request's branch at where its pushes belong, and say so. `head` is the pull request's own branch. */
+export async function trackPullRequest(repository: string, branch: string, fetched: Extract<FetchedPullRequest, { ok: true }>, head: string | undefined): Promise<string> {
+  const { fork, upstream, remote, commit } = fetched;
+  if (fork?.url) await trackForkBranch(repository, branch, { url: fork.url, branch: fork.branch, commit });
+  if (fork || !upstream || !head || branch === head) return forkPushNote(fork);
+  // A second name for the pull request's own branch: without this a push would only make a new branch.
+  const url = (await git(repository, ["remote", "get-url", "--push", remote])).stdout.trim();
+  if (!url) return "";
+  await trackForkBranch(repository, branch, { url, branch: head, commit });
+  return ` Your own ${head} was left as it is. Pushing updates the pull request.`;
+}
+
 /** First free name among `base`, `base-2`, `base-3`… */
 export async function availableBranchName(repository: string, base: string): Promise<string> {
   for (let attempt = 1; attempt < 50; attempt += 1) {
@@ -143,7 +166,7 @@ export async function checkoutPullRequestLocally(
     if ((await git(repository, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`])).ok) {
       // An earlier checkout of the same pull request. Reuse it, unless a
       // worktree holds it, in which case this checkout gets its own name.
-      const switched = await git(repository, ["switch", "--no-guess", branch]);
+      const switched = await git(repository, ["switch", "--no-guess", branch], process.env, FOLDER_WRITE_TIMEOUT);
       if (switched.ok) {
         const at = (await git(repository, ["rev-parse", "HEAD"])).stdout.trim();
         if (at === fetched.commit) return { ok: true, branch, detail: `Switched to ${branch}.` };
@@ -154,7 +177,7 @@ export async function checkoutPullRequestLocally(
       }
       name = await availableBranchName(repository, branch);
     }
-    const created = await git(repository, ["switch", "--no-track", "-c", name, fetched.commit]);
+    const created = await git(repository, ["switch", "--no-track", "-c", name, fetched.commit], process.env, FOLDER_WRITE_TIMEOUT);
     if (!created.ok) return { ok: false, detail: created.stderr || `Could not create ${name}.` };
     if (fetched.upstream && name === branch) await git(repository, ["branch", `--set-upstream-to=${fetched.upstream}`, name]);
     return { ok: true, branch: name, detail: `Checked out ${name}.` };

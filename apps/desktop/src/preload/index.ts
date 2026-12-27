@@ -90,6 +90,7 @@ const api = {
   openNotificationSettings: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.openNotificationSettings),
   storageUse: (): Promise<StorageUse> => ipcRenderer.invoke(IPC_CHANNELS.storageUse),
   compactStorage: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.compactStorage),
+  clearToolOutput: (idleDays: number): Promise<{ steps: number }> => ipcRenderer.invoke(IPC_CHANNELS.clearToolOutput, idleDays),
   processMetrics: () => ipcRenderer.invoke(IPC_CHANNELS.processMetrics),
   hostState: () => ipcRenderer.invoke(IPC_CHANNELS.hostState),
   sourceControlTools: (): Promise<ToolStatus[]> => ipcRenderer.invoke(IPC_CHANNELS.sourceControlTools),
@@ -154,10 +155,11 @@ const api = {
   deleteSession: (id: string): Promise<import("@capsule/shared").SessionDeletion | undefined> => ipcRenderer.invoke(IPC_CHANNELS.deleteSession, id),
   listMessages: (sessionId: string) => ipcRenderer.invoke(IPC_CHANNELS.listMessages, sessionId),
   messageImage: (messageId: string, index: number, full?: boolean): Promise<string | undefined> => ipcRenderer.invoke(IPC_CHANNELS.messageImage, messageId, index, full),
+  toolPicture: (runId: string, pictureId: string, full?: boolean): Promise<string | undefined> => ipcRenderer.invoke(IPC_CHANNELS.toolPicture, runId, pictureId, full),
   messageText: (messageId: string): Promise<string | undefined> => ipcRenderer.invoke(IPC_CHANNELS.messageText, messageId),
   listMessagePage: (
     sessionId: string,
-    options?: { limit?: number; before?: { createdAt: string; id: string; }; },
+    options?: { limit?: number; before?: { createdAt: string; id: string; }; around?: string; },
   ): Promise<MessagePage> => ipcRenderer.invoke(IPC_CHANNELS.listMessagePage, sessionId, options),
   sendMessage: (input: unknown) => ipcRenderer.invoke(IPC_CHANNELS.sendMessage, input),
   stopRun: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.stopRun, id),
@@ -178,6 +180,9 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.readFile, projectId, relative, root),
   previewFile: (projectId: string, relative: string, root?: string): Promise<FilePreview> =>
     ipcRenderer.invoke(IPC_CHANNELS.previewFile, projectId, relative, root),
+  /** An address only this window can read, for a project's PDF, sound or video. */
+  mediaAddress: (projectId: string, relative: string, root?: string): Promise<string> =>
+    ipcRenderer.invoke(IPC_CHANNELS.mediaAddress, projectId, relative, root),
   writeFile: (
     projectId: string,
     relative: string,
@@ -212,6 +217,8 @@ const api = {
   windowBackground: (color: string) => ipcRenderer.invoke(IPC_CHANNELS.windowBackground, color),
   terminalStart: (input: { cwd: string; cols?: number; rows?: number; }) =>
     ipcRenderer.invoke(IPC_CHANNELS.terminalStart, input),
+  /** Whether the shell came to its prompt, waiting for one that is still starting. */
+  terminalReady: (id: string): Promise<boolean> => ipcRenderer.invoke(IPC_CHANNELS.terminalReady, id),
   terminalInput: (id: string, data: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.terminalInput, id, data),
   terminalAcknowledge: (id: string, sequence: number) =>
@@ -354,9 +361,10 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.gitMergePullRequestStack, projectId, action, sessionId),
   gitRebasePullRequestStack: (projectId: string, action: unknown, sessionId?: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.gitRebasePullRequestStack, projectId, action, sessionId),
-  searchContents: (projectId: string, query: string, sessionId?: string, matchCase?: boolean) =>
-    ipcRenderer.invoke(IPC_CHANNELS.searchContents, projectId, query, sessionId, matchCase),
-  listLocalServers: () => ipcRenderer.invoke(IPC_CHANNELS.listLocalServers),
+  searchContents: (projectId: string, query: string, sessionId?: string, options?: import("@capsule/shared").ContentSearchOptions) =>
+    ipcRenderer.invoke(IPC_CHANNELS.searchContents, projectId, query, sessionId, options),
+  /** `again` asks every listener afresh, for a person who pressed Refresh. */
+  listLocalServers: (again?: boolean) => ipcRenderer.invoke(IPC_CHANNELS.listLocalServers, again),
   listSimulators: (): Promise<import("@capsule/shared").SimulatorInventory> => ipcRenderer.invoke(IPC_CHANNELS.listSimulators),
   listSimulatorApps: (udid: string): Promise<import("@capsule/shared").SimulatorApp[]> => ipcRenderer.invoke(IPC_CHANNELS.listSimulatorApps, udid),
   simulatorScreen: (udid: string): Promise<import("@capsule/shared").SimulatorFrame> => ipcRenderer.invoke(IPC_CHANNELS.simulatorScreen, udid),
@@ -391,6 +399,8 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.captureBrowserElement, webContentsId, rect),
   emulateBrowserDevice: (webContentsId: number, device: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.emulateBrowserDevice, webContentsId, device),
+  /** Opens a page on this computer whose certificate was just refused. Only a person chooses this. */
+  allowBrowserCertificate: (id: number, address: string): Promise<boolean> => ipcRenderer.invoke(IPC_CHANNELS.allowBrowserCertificate, id, address),
   copyBrowserScreenshot: (webContentsId: number) =>
     ipcRenderer.invoke(IPC_CHANNELS.copyBrowserScreenshot, webContentsId),
   getDictationStatus: (): Promise<import("@capsule/shared").DictationAvailability> => ipcRenderer.invoke(IPC_CHANNELS.getDictationStatus),

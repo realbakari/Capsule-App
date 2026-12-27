@@ -24,6 +24,9 @@ and one component, `ReviewDiff`, draws them all.
 - **A turn choice lasts for the window only.** Reopening Review on an old turn
   would read as the current state. The base for Branch is kept per project in
   `capsule.reviewBase.v1`.
+- **Branch measures from the newer copy.** Of the local branch and `origin`'s
+  copy, the one HEAD left later is the base, or merged work would show as this
+  branch's own. A worktree uses the branch it started from (`reviewBase`).
 - **A saved diff never falls back to the current status.** If the checkpoint is
   missing, Review says so, because today's changes are not that turn's.
 - **Size never fails a diff.** `readReviewPatch`
@@ -95,6 +98,13 @@ request or past turn for the working tree.
 - `commitPlan` reports unmerged files as conflicts and offers no commit.
 - Commit and remote commands each have 10 minutes, because hooks can run a whole
   test suite.
+- **A command that rewrites the folder has 10 minutes**, a branch switch
+  included, because one stopped part-way leaves it half written. A failed
+  `post-checkout` hook does not undo a switch, so it is a note, not an error.
+- `remoteCommandFailure` gives advice for refusals it knows and otherwise quotes
+  the host's `remote:` lines, without addresses, codes or keys.
+- A missing `gh` is looked for again after 30 seconds, since one slow answer is
+  not proof that it is absent.
 - **Upstream counts are used only when the upstream has the same branch name.**
   A branch cut from `main` would otherwise look ready to push to it.
 - **A push to the default branch asks for its own yes.** The engine refuses
@@ -123,6 +133,12 @@ and stores no GitHub token.
 - A read retries once on 502, 503 or 504. **A write never retries**, because the
   first attempt may have landed.
 - Empty JSON from `gh` counts as a failed read, not as an empty list.
+- **A branch's pull request is looked up by owner and branch** as well as by
+  branch, so one opened from a fork is found.
+- **A host that `gh` has no account on gets no pull request button.** A pull
+  request form that pushed first and failed after would be worse than none.
+- GitHub refuses the diff of a very large pull request. The diff is then worked
+  out from the fetched commits, and files past the limit are named.
 - An unknown reading changes nothing on the conversation's saved mark
   (`Session.pullRequest`), which only `setSessionPullRequest` writes.
 - Host Markdown is normalised. No HTML is injected and no remote image loads.
@@ -141,11 +157,19 @@ and stores no GitHub token.
   them.
 - The new pull request form sends the text exactly as shown. Project writing
   instructions (`prInstructions`) guide the draft and never go into the body.
-- **Watch** allows one operation per project and works in the checkout of the
-  conversation that started it. Stop makes any late result invalid.
 - Prompts for failed checks or review comments are built from sanitised text,
   with at most eight items. Checks are linked, not quoted, because a log is
   untrusted text.
+
+### Watching
+
+`prWatches` holds one watch per checkout, keyed by project and folder, so
+worktree threads do not end each other's. It works in the checkout of the
+conversation that started it, one reading at a time. Stop, or deleting the
+thread, pauses that checkout only and makes any late result invalid. What was done about a pull request is kept by its address in
+`prHistory`: a failure is named by its commit, so the same check failing after a
+push is asked about again and the same reading is not. After three requests in a
+row the watch says so and stops asking until the checks have passed.
 
 ## Folders
 
@@ -190,6 +214,9 @@ A worktree starts from a resolved commit. The default is `origin/HEAD`, then
 - A fetch has 15 seconds and counts as fresh for 5 minutes per ref. When it
   fails, the local copy is used and the interface says so.
 - `listWorktreeBases` is a read and never fetches.
+- A pull request's own branch is reused when it is only behind and nobody has it
+  checked out (`canReuseBranch`). Otherwise the second branch's push goes to the
+  pull request's branch (`trackPullRequest`).
 - `setSessionWorktreeBase` uses `reset --keep`. It is refused when the worktree
   has changes or commits of its own, or when the new base lacks the project's
   subfolder. Submodules move to the commits the new base records.
@@ -267,6 +294,10 @@ branch or history changes.
   is recorded and `turnDiff` rejects with it.
 - Index locks are retried after 100 and 200 ms, for known lock errors only.
 - A clean folder reuses `HEAD^{tree}`.
+- **A turn's checkpoint leaves out new files over 50 MB**, and the turn names
+  them. A tracked file is always saved, whatever its size. Pausing and setting
+  aside a worktree save every file, because they remove the folder.
+- Index files a crash left behind are removed after an hour.
 - **With `core.filemode` off, staged executable bits are copied into the
   snapshot.** Git reads that bit from the index there, and a fresh index would
   lose it.
@@ -279,6 +310,8 @@ The interface offers files, the conversation, or both. The owner is
 
 - **A redo point is written before anything changes.** Restore is refused while a
   run is live.
+- **What leaves the conversation and the copy Redo needs are saved in one
+  transaction.** If it fails, the files go back and nothing is removed.
 - Files go through a private index under a folder lock. The lock covers turns,
   checks, project actions and terminals, in overlapping folders too. It cannot
   cover an outside editor.
@@ -320,7 +353,8 @@ desktop.
   override.
 - **One repository, one queue.** `inRepository` queues by the common Git folder,
   so worktrees of one repository share it. A read may run beside a waiting hook.
-  A write or snapshot never does.
+  A write never does. A snapshot may pass work in another worktree, but not in its
+  own.
 - `gitCancel` ends the process group Capsule started. It does nothing once a pull
   has begun to rewrite files, because stopping there leaves the tree half done.
 - Capsule's own refs are written with hooks off. A person's hooks run only for a

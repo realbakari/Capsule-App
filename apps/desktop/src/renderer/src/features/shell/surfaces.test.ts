@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SURFACES, applies, looksLikeMobileApp, offered, type SurfaceState } from "./surfaces.js";
+import { SURFACES, applies, looksLikeMobileApp, offered, surfaceFact, type SurfaceFacts, type SurfaceState } from "./surfaces.js";
 
 const reasons = (state: { projectId?: string; git?: { isRepo?: boolean }; groupId?: string; team?: boolean; started?: boolean }) =>
   Object.fromEntries(SURFACES.map((s) => [s.tool, s.blockedBy(state)]));
@@ -87,5 +87,34 @@ describe("inspector surfaces", () => {
 
   it("names each surface once", () => {
     expect(new Set(SURFACES.map((s) => s.tool)).size).toBe(SURFACES.length);
+  });
+
+  it("finds every key in its own name, where the launcher underlines it", () => {
+    for (const surface of SURFACES) expect(surface.label.toLowerCase(), surface.tool).toContain(surface.key);
+  });
+
+  const fact = (tool: string, facts: SurfaceFacts = {}) => surfaceFact(SURFACES.find((s) => s.tool === tool)!, facts);
+
+  it("says what is in each panel now", () => {
+    const dirty = { isRepo: true, available: true, branch: "main", branches: [], dirty: true, changed: 3, summary: "", files: [] };
+    expect(fact("review", { git: dirty })).toBe("3 files changed");
+    expect(fact("review", { git: { ...dirty, dirty: false, changed: 0 } })).toBe("No changes");
+    expect(fact("review", { git: { ...dirty, dirty: false, changed: 0, upstream: "origin/main", ahead: 2, behind: 0 } })).toBe("No changes, 2 to push");
+    expect(fact("review", { git: dirty, gitError: "Not readable" })).toBe("Git status could not be read");
+    expect(fact("browser", { browserUrl: "http://localhost:5173/cart?step=2" })).toBe("localhost:5173/cart");
+    expect(fact("browser", { browserUrl: "https://example.com/" })).toBe("example.com");
+    expect(fact("simulator", { simulatorAttached: true })).toBe("Attached to this conversation");
+    expect(fact("files", { lastFile: "src/cart.ts" })).toBe("src/cart.ts");
+    expect(fact("side", { side: { working: true, questions: 1 } })).toBe("Answering");
+    expect(fact("side", { side: { working: false, questions: 2 } })).toBe("2 questions so far");
+    expect(fact("agents", { agentsWorking: 2 })).toBe("2 working");
+    expect(fact("compare", { compared: 3 })).toBe("3 agents on one prompt");
+    expect(fact("team", { teamMembers: 1 })).toBe("1 member");
+  });
+
+  it("says what a panel is for while there is nothing in it", () => {
+    for (const surface of SURFACES) expect(surfaceFact(surface, {}), surface.tool).toBe(surface.detail.slice(0, -1));
+    expect(fact("browser", { browserUrl: "not an address" })).toBe("Open a local app or URL");
+    expect(fact("side", { side: { working: false, questions: 0 } })).toBe("Ask a quick question while the agent works");
   });
 });

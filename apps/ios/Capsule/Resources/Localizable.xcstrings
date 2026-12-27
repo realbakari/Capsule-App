@@ -13,11 +13,15 @@
     "%@\n\nOpen it in a browser there." : {
 
     },
-    "%@ doesn't offer a choice right now. Some agents only do once a conversation has started." : {
-
-    },
-    "%@ is this project's default branch, so everyone who works from it gets these commits." : {
-
+    "%@ %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ %2$@"
+          }
+        }
+      }
     },
     "%@ Tap to try again, or remove it to send without it." : {
 
@@ -25,8 +29,34 @@
     "%@ asks" : {
 
     },
+    "%@ doesn't offer a choice right now. Some agents only do once a conversation has started." : {
+
+    },
+    "%@ in %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ in %2$@"
+          }
+        }
+      }
+    },
     "%@ is outside this conversation's project, so it can't be opened from your phone." : {
 
+    },
+    "%@ is this project's default branch, so everyone who works from it gets these commits." : {
+
+    },
+    "%@ · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@"
+          }
+        }
+      }
     },
     "%@ · %lld unviewed" : {
       "localizations" : {
@@ -47,6 +77,16 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@, %2$@"
+          }
+        }
+      }
+    },
+    "%@: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@: %2$@"
           }
         }
       }
@@ -89,6 +129,12 @@
     "%lld comments" : {
 
     },
+    "%lld conversations finished" : {
+
+    },
+    "%lld conversations need you" : {
+
+    },
     "%lld failed" : {
 
     },
@@ -124,6 +170,9 @@
 
     },
     "%lld min ago" : {
+
+    },
+    "%lld more" : {
 
     },
     "%lld need you" : {
@@ -184,12 +233,6 @@
     "%lld steps so far" : {
 
     },
-    "%lld conversations finished" : {
-
-    },
-    "%lld conversations need you" : {
-
-    },
     "%lld working" : {
 
     },
@@ -234,6 +277,9 @@
     "1 comment" : {
 
     },
+    "1 conversation needs you" : {
+
+    },
     "1 file" : {
 
     },
@@ -247,9 +293,6 @@
 
     },
     "1 step so far" : {
-
-    },
-    "1 conversation needs you" : {
 
     },
     "A %@ is in progress. Finish it on your computer before you commit." : {
@@ -340,10 +383,16 @@
     "Allow the microphone for Capsule in Settings to dictate." : {
 
     },
+    "Also tries" : {
+
+    },
     "Another computer needs you" : {
 
     },
     "Another time" : {
+
+    },
+    "Answer" : {
 
     },
     "Answer this on your computer. This device can read but not answer." : {
@@ -449,7 +498,7 @@
     "Capsule can offer it again the next time you open the app." : {
 
     },
-    "Capsule can take pictures and text files here." : {
+    "Capsule can take pictures, PDFs and text files here." : {
 
     },
     "Capsule couldn't save the pairing securely on this device (error %@)." : {
@@ -473,16 +522,16 @@
     "Checks" : {
 
     },
-    "Choose all" : {
+    "Choose Pair a phone to show the code." : {
 
     },
-    "Choose Pair a phone to show the code." : {
+    "Choose a conversation" : {
 
     },
     "Choose a project" : {
 
     },
-    "Choose a conversation" : {
+    "Choose all" : {
 
     },
     "Choose an answer, or type one." : {
@@ -569,6 +618,9 @@
     "Conversation not found" : {
 
     },
+    "Conversations" : {
+
+    },
     "Conversations from your computer appear in the list." : {
 
     },
@@ -584,13 +636,13 @@
     "Copy code" : {
 
     },
+    "Copy conversation title" : {
+
+    },
     "Copy link" : {
 
     },
     "Copy path" : {
-
-    },
-    "Copy conversation title" : {
 
     },
     "Copy shortened text" : {
@@ -624,6 +676,9 @@
 
     },
     "Couldn't load this file" : {
+
+    },
+    "Couldn't load what comes next · Try again" : {
 
     },
     "Couldn't put it back in the queue. Its text is in the message box." : {
@@ -729,6 +784,9 @@
 
     },
     "Done dictating" : {
+
+    },
+    "Draft" : {
 
     },
     "Earlier steps are on your computer." : {
@@ -1075,6 +1133,12 @@
     "Next week" : {
 
     },
+    "No conversations match this filter." : {
+
+    },
+    "No conversations yet" : {
+
+    },
     "No description available." : {
 
     },
@@ -1114,12 +1178,6 @@
     "No project" : {
 
     },
-    "No conversations match this filter." : {
-
-    },
-    "No conversations yet" : {
-
-    },
     "No tool steps were recorded." : {
 
     },
@@ -1148,9 +1206,6 @@
 
     },
     "Not responding to Stop" : {
-
-    },
-    "Not sent to your computer yet." : {
 
     },
     "Nothing here" : {
@@ -1208,6 +1263,9 @@
 
     },
     "Only whitespace changed" : {
+
+    },
+    "Open" : {
 
     },
     "Open %@" : {
@@ -1637,6 +1695,9 @@
     "Show viewed files" : {
 
     },
+    "Show what comes next" : {
+
+    },
     "Showing the first matches. Type more to narrow them." : {
 
     },
@@ -1724,6 +1785,9 @@
     "Text file" : {
 
     },
+    "That file is over 2 MB, the most this agent takes. Put it in the project folder and name it in your message." : {
+
+    },
     "That file is over 3 MB." : {
 
     },
@@ -1734,9 +1798,6 @@
 
     },
     "The agent" : {
-
-    },
-    "the agent" : {
 
     },
     "The agent asks" : {
@@ -1797,6 +1858,9 @@
 
     },
     "The pairing code's security fingerprint is invalid. Create a new one on your computer." : {
+
+    },
+    "The question closed before you answered. What you wrote is in the message box." : {
 
     },
     "The rest of this file is on your computer." : {
@@ -1886,6 +1950,9 @@
     "This project's folder isn't tracked by Git." : {
 
     },
+    "This step returned a picture. Open it in Capsule on your computer." : {
+
+    },
     "This turn" : {
 
     },
@@ -1899,9 +1966,6 @@
 
     },
     "Thought" : {
-
-    },
-    "Conversations" : {
 
     },
     "Title" : {
@@ -1994,6 +2058,9 @@
     "Update Capsule on your computer for everything in this app to work." : {
 
     },
+    "Update Capsule on your computer to send it PDFs." : {
+
+    },
     "Updating…" : {
 
     },
@@ -2013,6 +2080,9 @@
 
     },
     "Used from your next message." : {
+
+    },
+    "Value" : {
 
     },
     "Version" : {
@@ -2096,10 +2166,10 @@
     "Your computer closed the connection." : {
 
     },
-    "Your computer couldn't load this pull request's changes. Open it on the web to see them." : {
+    "Your computer couldn't load conversations" : {
 
     },
-    "Your computer couldn't load conversations" : {
+    "Your computer couldn't load this pull request's changes. Open it on the web to see them." : {
 
     },
     "Your computer didn't accept this pairing code. Create a new one and try again." : {
@@ -2162,6 +2232,9 @@
     "iOS is keeping Capsule off your local network. Turn on Local Network for Capsule in iOS Settings." : {
 
     },
+    "in %@" : {
+
+    },
     "less than a minute ago" : {
 
     },
@@ -2188,6 +2261,9 @@
 
     },
     "renamed" : {
+
+    },
+    "the agent" : {
 
     },
     "untracked" : {

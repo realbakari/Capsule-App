@@ -304,3 +304,108 @@ it("keeps the saved Claude session when it is slow to reopen, and resumes the sa
   expect(saved()).toBe(identity);
   await vi.waitFor(() => expect(f.state.engine.getRun(next.run.id)?.status).toBe("completed"));
 });
+
+it("has Claude review its own actions under Auto, and ask again at once for Ask or a new rule", async () => {
+  const directory = agentDirectory("capsule-review-flow-");
+  useScriptedAgent("claude", "approval");
+  const configDir = path.join(directory, "home", ".capsule");
+  mkdirSync(configDir, { recursive: true });
+  const engine = engineIn(directory, { autoConnect: true, configDir });
+  await engine.start();
+  const project = engine.createProject({ name: "Review fixture", workingDirectory: directory });
+  const { session } = await engine.spawnHarness({ projectId: project.id, harnessId: "claude" });
+  const turn = async (during?: () => unknown) => {
+    const { run } = await engine.sendMessage({ sessionId: session.id, content: "Work", agentId: "claude", mode: "chat" });
+    if (during) {
+      await vi.waitFor(() => expect(engine.listApprovals("pending")).toHaveLength(1));
+      await during();
+      await engine.resolveApproval(engine.listApprovals("pending")[0]!.id, "approved_once");
+    }
+    await vi.waitFor(() => expect(engine.getRun(run.id)?.status).toBe("completed"));
+    return JSON.parse(engine.listMessages(session.id).filter((message) => message.role === "assistant").at(-1)!.content).permissions as string;
+  };
+  // From the first message, before Claude has said which model it is using.
+  expect(await turn()).toBe("auto");
+  await engine.setPermissionProfile(session.id, "strict");
+  expect(await turn(() => undefined)).toBe("default");
+  // Loosened while it works: the change waits for the next turn.
+  expect(await turn(() => engine.setPermissionProfile(session.id, "default"))).toBe("default");
+  expect(await turn()).toBe("auto");
+  const reported = () => engine.harnessStatus(session.id).then((status) => status.parsed?.reported?.configOptions?.find((option) => option.id === "permissions")?.currentValue);
+  writeFileSync(path.join(configDir, "settings.json"), JSON.stringify({ permissions: { deny: ["execute(git push *)"] } }));
+  engine.reloadConfig();
+  await vi.waitFor(async () => expect(await reported()).toBe("default"));
+  expect(await turn()).toBe("default");
+  writeFileSync(path.join(configDir, "settings.json"), "{}");
+  engine.reloadConfig();
+  expect(await turn()).toBe("auto");
+  await engine.setPermissionProfile(session.id, "strict");
+  expect(await reported()).toBe("default");
+  // An answer nobody defined leaves the request waiting rather than allowing it.
+  await turn(async () => {
+    const waiting = engine.listApprovals("pending")[0]!;
+    await expect(engine.resolveApproval(waiting.id, "rejected" as never)).rejects.toThrow("not an answer");
+    expect(engine.listApprovals("pending").map((item) => item.id)).toEqual([waiting.id]);
+  });
+  // Nothing here was the person's own choice of permission, so none is saved as one.
+  expect(engine.listSessions().find((item) => item.id === session.id)?.directSession?.configuration?.permissions).toBeUndefined();
+});
+
+it.each([[true, 0], [false, 1]])("lets an agent post to its team's board under Auto only when Capsule gave it the board (%s)", async (given, asks) => {
+  const directory = agentDirectory("capsule-board-flow-");
+  useScriptedAgent("claude", "board");
+  const engine = engineIn(directory, { autoConnect: true });
+  engine.offerDirectMcpServers(() => ({ servers: given ? [{ type: "http", name: "capsule-team", url: "http://127.0.0.1:1/mcp" }] : [], dispose: () => {} }));
+  await engine.start();
+  const project = engine.createProject({ name: "Board fixture", workingDirectory: directory });
+  const { session } = await engine.spawnHarness({ projectId: project.id, harnessId: "claude" });
+  const { run } = await engine.sendMessage({ sessionId: session.id, content: "Work", agentId: "claude", mode: "chat" });
+  await vi.waitFor(() => expect(engine.getRun(run.id)?.completedAt ?? engine.listApprovals("pending")[0]).toBeTruthy());
+  expect(engine.listApprovals("pending")).toHaveLength(asks);
+});
+
+it("puts the earlier conversation in front of a command of Claude's own, and keeps it for later when the command has no use for it", async () => {
+  const f = await claudeFixture("normal");
+  const turn = async (content: string) => {
+    const { engine } = f.state;
+    const { run } = await engine.sendMessage({ sessionId: f.session.id, content, agentId: "claude", mode: "chat" });
+    await vi.waitFor(() => expect(engine.getRun(run.id)?.status).toBe("completed"));
+    const projects = path.join(f.directory, "cli-state", "projects");
+    const native = engine.listSessions().find((item) => item.id === f.session.id)!.directSession!.sessionId;
+    const lines = readFileSync(path.join(projects, readdirSync(projects)[0]!, `${native}.jsonl`), "utf8").trim().split("\n");
+    return (JSON.parse(lines.at(-1)!) as { message: { content: string | Array<{ type: string; text: string }> } }).message.content;
+  };
+  const lose = async () => { await f.reopen(); rmSync(path.join(f.directory, "cli-state"), { recursive: true, force: true }); };
+  await turn("Remember the word marmalade");
+  await lose();
+  expect(await turn("/review the last change")).toEqual([{ type: "text", text: expect.stringContaining("marmalade") }, { type: "text", text: "/review the last change" }]);
+  await lose();
+  expect(await turn("/compact")).toBe("/compact");
+  expect(await turn("Which word?")).toEqual(expect.stringContaining("marmalade"));
+  expect(await turn("Again?")).toBe("Again?");
+});
+
+it.each(["Capsule closes", "the agent closes"])("says once what was left running when %s, and tells the agent with the next message", async (how) => {
+  const f = await claudeFixture("task");
+  const send = async (content: string) => {
+    const { engine } = f.state;
+    const { run } = await engine.sendMessage({ sessionId: f.session.id, content, agentId: "claude", mode: "chat" });
+    await vi.waitFor(() => expect(engine.getRun(run.id)?.status).toBe("completed"));
+    return run.id;
+  };
+  const notices = (runId: string) => f.state.engine.listRunEvents(runId).filter((event) => event.type === "notice").map((event) => event.message);
+  const first = await send("Build it");
+  await vi.waitFor(() => expect(f.state.engine.hasBackgroundTasks()).toBe(true));
+  expect(notices(first)).toEqual([]);
+  // Nothing is left running by the answers that follow.
+  useScriptedAgent("claude", "normal");
+  if (how === "Capsule closes") await f.reopen(); else await f.state.engine.closeHarness(f.session.id);
+  await vi.waitFor(() => expect(notices(first)).toEqual([`Work still running in the background stopped when ${how === "Capsule closes" ? "Capsule" : "the agent"} closed: Watch the build`]));
+  const sent = vi.spyOn(DirectClaudeSession.prototype, "prompt");
+  await send("Is it done?");
+  await send("Thanks");
+  const texts = sent.mock.calls.map(([prompt]) => typeof prompt === "string" ? prompt : prompt.map((block) => block.type === "text" ? block.text : "").join(""));
+  sent.mockRestore();
+  expect(texts[0]).toMatch(/will not report back: Watch the build\..*\n\n.*Is it done\?/su);
+  expect(texts[1]).not.toContain("Watch the build");
+});

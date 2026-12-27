@@ -1,4 +1,7 @@
+import { rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { expect, it, vi } from "vitest";
+import { DirectCodexSession } from "@capsule/codex";
 import { agentDirectory, engineIn, useScriptedAgent } from "./test-fixture.js";
 
 it("keeps what was declined after the reply on that reply's turn", async () => {
@@ -104,4 +107,72 @@ it("runs the next turn on the model chosen for a conversation, before its agent 
   await engine.start();
   await engine.setSessionModel(session.id, "model-two");
   expect(await ask(session.id, "Third")).toBe("Hello model-two");
+});
+
+it("asks a reviewer for its findings, in the read-only sandbox, and an ordinary plan turn for a plan", async () => {
+  const directory = agentDirectory("capsule-codex-review-");
+  useScriptedAgent("codex", "settings");
+  const engine = engineIn(directory, { autoConnect: true });
+  await engine.start();
+  const project = engine.createProject({ name: "Review fixture", workingDirectory: directory });
+  const { session } = await engine.spawnHarness({ projectId: project.id, harnessId: "codex" });
+  const sent = vi.spyOn(DirectCodexSession.prototype, "prompt");
+  const done = (sessionId: string) => vi.waitFor(() => expect(engine.listRuns(sessionId).every((run) => run.completedAt)).toBe(true));
+  await engine.setSessionTurnMode(session.id, "plan");
+  await engine.sendMessage({ sessionId: session.id, content: "Add a greeting", agentId: "codex", mode: "chat" });
+  await done(session.id);
+  expect(JSON.stringify(sent.mock.lastCall)).toContain("[Plan mode]");
+  const review = await engine.startSecondOpinion({ sessionId: session.id, harnessId: "codex" });
+  await done(review.id);
+  expect(JSON.stringify(sent.mock.lastCall)).toContain("List what you find");
+  expect(JSON.stringify(sent.mock.lastCall)).not.toContain("[Plan mode]");
+  const answer = engine.listMessages(review.id).filter((message) => message.role === "assistant").at(-1)!.content;
+  expect(JSON.parse(answer)).toMatchObject({ approvalPolicy: "never", sandboxPolicy: { type: "readOnly" } });
+});
+
+it("never replaces a conversation that is open in Codex somewhere else, however often it is tried", async () => {
+  const directory = agentDirectory("capsule-codex-elsewhere-");
+  useScriptedAgent("codex", "normal");
+  const open = () => engineIn(directory, { autoConnect: true });
+  let engine = open();
+  await engine.start();
+  const project = engine.createProject({ name: "Native protocol fixture", workingDirectory: directory });
+  const { session } = await engine.spawnHarness({ projectId: project.id, harnessId: "codex" });
+  const send = async (content: string) => {
+    const outcome = await engine.sendMessage({ sessionId: session.id, content, agentId: "codex", mode: "chat" }).then(({ run }) => run.id, (error: unknown) => String(error));
+    await vi.waitFor(() => expect(engine.listRuns(session.id).every((run) => run.completedAt)).toBe(true));
+    const latest = engine.listRuns(session.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]!;
+    return `${outcome} ${latest.status} ${engine.listRunEvents(latest.id).map((event) => event.message).join(" ")}`;
+  };
+  expect(await send("First")).toContain("completed");
+  await engine.stop();
+  const held = path.join(directory, "held-elsewhere");
+  writeFileSync(held, "");
+  engine = open(); await engine.start();
+  for (let index = 0; index < 3; index += 1) {
+    expect(await send("Go on")).toMatch(/open in Codex somewhere else\. Quit Codex there\. Your saved agent session is kept; send again/u);
+  }
+  rmSync(held);
+  const back = await send("Go on");
+  expect(back).toContain("completed");
+  expect(back).not.toContain("Started a new agent session");
+});
+
+it("reports subagents that finish after the reply, each as a turn of its own, and settles their steps where they began", async () => {
+  const directory = agentDirectory("capsule-codex-report-");
+  useScriptedAgent("codex", "helpers-report");
+  const engine = engineIn(directory, { autoConnect: true });
+  await engine.start();
+  const project = engine.createProject({ name: "Native protocol fixture", workingDirectory: directory });
+  const { session } = await engine.spawnHarness({ projectId: project.id, harnessId: "codex" });
+  const { run } = await engine.sendMessage({ sessionId: session.id, content: "First", agentId: "codex", mode: "chat" });
+  await vi.waitFor(() => expect(engine.listRuns(session.id).filter((item) => item.status === "completed")).toHaveLength(3), 4000);
+  // A subagent of a subagent answers the one that started it, not the person.
+  const said = engine.listMessages(session.id).filter((message) => message.role === "assistant" && message.runId !== run.id);
+  expect(said.map((message) => message.content)).toEqual(["The subagent Euler finished:\n\nThe answer is 42", "The subagent Noether finished:\n\nAll tests pass"]);
+  expect(new Set(said.map((message) => message.runId)).size).toBe(2);
+  const steps = (runId: string) => engine.listRunEvents(runId).filter((event) => event.type === "tool" && event.data?.delegation);
+  const last = new Map(steps(run.id).map((event) => [event.data!.toolCallId, event.data!.status]));
+  expect([...last]).toEqual([["agent:child-thread", "completed"], ["agent:second-child", "completed"], ["agent:grandchild", "completed"]]);
+  for (const message of said) expect(steps(message.runId!)).toEqual([]);
 });

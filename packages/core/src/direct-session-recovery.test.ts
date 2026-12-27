@@ -117,3 +117,18 @@ it("keeps the saved agent session when resuming it is slow, and resumes the same
   expect(next.session.directSession?.sessionId).toBe(identity.sessionId);
   await vi.waitFor(() => expect(engine.getRun(next.run.id)?.status).toBe("completed"));
 });
+
+it("refuses a file an agent on this computer cannot take before anything is on record, whoever sent it", async () => {
+  const directory = localDirectory("capsule-direct-size-");
+  const engine = engineIn(directory, { autoConnect: true });
+  await engine.start();
+  await engine.updateSettings({ runtimeMode: "direct" });
+  const project = engine.createProject({ name: "Size fixture", workingDirectory: directory });
+  const thread = await engine.createSession({ projectId: project.id, agentId: "grok", mode: "chat" });
+  const log = path.join(directory, "server.log");
+  writeFileSync(log, "x".repeat(2.5 * 1024 * 1024));
+  await expect(engine.sendMessage({ sessionId: thread.id, agentId: "grok", content: "Read this", mode: "chat", attachments: [{ name: "server.log", path: log, size: 2.5 * 1024 * 1024, mimeType: "text/plain" }] }))
+    .rejects.toThrow("server.log is 2.5 MB. This agent takes files up to 2 MB.");
+  expect(engine.listMessages(thread.id)).toEqual([]);
+  expect(engine.repos.listRuns(thread.id)).toEqual([]);
+});

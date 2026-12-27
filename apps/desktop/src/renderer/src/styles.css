@@ -80,6 +80,9 @@
 .agent-model-reasoning > header { justify-content: space-between; color: var(--text-muted); }
 .agent-model-reasoning-model { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); }
 .agent-model-reasoning-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0.625rem 0.5rem 0.375rem; }
+.agent-model-speed { margin-top: 0.5rem; padding-top: 0.5rem; border-top: 1px solid var(--border-color); }
+.agent-model-speed > p { margin: 0 0.5rem 0.25rem; color: var(--text-muted); font-size: var(--text-xs); font-weight: 500; }
+.agent-model-speed > small { display: block; margin: 0.25rem 0.5rem; color: var(--text-muted); font-size: var(--text-xs); line-height: 1.5; }
 .agent-model-reasoning-note { margin: 0.375rem 0.5rem; color: var(--text-muted); font-size: var(--text-xs); line-height: 1.5; }
 /* One agent setting as rows with a check on the current one. */
 .choice-rows { display: flex; flex-direction: column; gap: 0.125rem; }
@@ -2574,6 +2577,7 @@ select:focus,
 .inspector-rail:active {
   background: color-mix(in srgb, var(--text) 12%, transparent);
 }
+.inspector-rail:focus-visible { outline: none; box-shadow: inset 2px 0 var(--ring); }
 
 /* Heading navigation without changing transcript layout or copied text. */
 .sr-only {
@@ -2639,18 +2643,6 @@ select:focus,
   display: flex;
   flex-direction: column;
   background: var(--bg);
-}
-
-.panel-launcher {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 2rem 1.5rem;
-  min-height: 0;
-  overflow-y: auto;
-  container-type: inline-size;
 }
 
 /* Files keep navigation separate from preview content at every panel width. */
@@ -3706,9 +3698,10 @@ select:focus,
 .review-commit-note[role="alert"] { color: var(--red); }
 .review-check { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; margin-bottom: .5rem; font-size: var(--text-xs); color: var(--text-muted); }
 .review-check > span { flex: 1; min-width: 0; }
-.review-check > .second-opinion-open { flex: 1; min-width: 0; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-muted); font: inherit; text-align: start; }
-.review-check > .second-opinion-open:hover { color: var(--text); text-decoration: underline; text-underline-offset: 0.2em; }
-.review-check > .second-opinion-open:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+.second-opinion { display: flex; align-items: center; gap: .5rem; min-width: 0; font-size: var(--text-xs); }
+.second-opinion-open { min-width: 0; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-muted); font: inherit; text-align: start; }
+.second-opinion-open:hover { color: var(--text); text-decoration: underline; text-underline-offset: 0.2em; }
+.second-opinion-open:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
 .review-check[data-state="failed"] > span { color: var(--red); }
 .review-check .review-commit-note { flex-basis: 100%; margin: 0; }
 .review-commit-button:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
@@ -3834,6 +3827,21 @@ select:focus,
 .file-markdown .md-table :is(th, td) { overflow-wrap: normal; word-break: normal; padding: 0.55rem 0.75rem; }
 .file-markdown .md-table th { background: var(--bg-hover); color: var(--text); }
 .file-markdown .md-table :is(th, td) + :is(th, td) { border-left: 1px solid var(--border-color); }
+.media-preview-pdf {
+  display: flex;
+  flex: 1;
+  min-height: 24rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.media-preview-audio { width: 100%; }
+.media-preview-video {
+  max-width: 100%;
+  min-height: 0;
+  background: #000;
+  border-radius: var(--radius-md);
+}
 .file-preview-frame {
   display: flex;
   justify-content: center;
@@ -3895,12 +3903,13 @@ select:focus,
   pointer-events: none;
 }
 .file-preview-code > code { position: relative; }
-/* The gutter sits in the block's left padding. Each number is pulled out of
+/* The gutter sits in each chunk's left padding. Each number is pulled out of
    the text flow, so a wrapped line continues under its code, not its number. */
-.code-lines {
-  display: block;
-  padding-left: calc(var(--line-digits) * 1ch + 1rem);
-}
+.code-lines,
+.code-chunk { display: block; }
+.code-chunk { padding-left: calc(var(--line-digits) * 1ch + 1rem); }
+/* Only what is on screen is laid out. The rest holds a guessed height until it is seen. */
+.code-lines[data-long] > .code-chunk { content-visibility: auto; contain-intrinsic-height: auto calc(var(--chunk-lines) * 1.5em); }
 .code-line::before {
   content: attr(data-line);
   position: absolute;
@@ -5953,6 +5962,7 @@ body:has(> #root .palette-backdrop > [role="alertdialog"]) > :is(.header-popover
   max-height: min(32rem, calc(100vh - 5rem));
   overflow: auto;
 }
+.project-actions-menu button:focus-visible { outline-offset: var(--focus-offset-inset); }
 .project-actions-empty { margin: 0; padding: 0.5rem 0.65rem; }
 .project-action-row {
   display: grid;
@@ -8214,13 +8224,28 @@ a.pr-check:hover { background: var(--bg-hover); }
 }
 .diff-text { white-space: pre; padding: 0 0.6rem; font: inherit; }
 /* The sign has a column of its own, so a line that wraps comes back under its code and not under the sign. */
-.diff-row > .diff-text { padding-left: calc(0.35rem + 2ch); text-indent: -2ch; }
+.diff-row > .diff-text,
+.diff-split-row > .diff-text { padding-left: calc(0.35rem + 2ch); text-indent: -2ch; }
 .diff-marker { display: inline-block; width: 2ch; text-indent: 0; color: var(--code-muted); user-select: none; }
 /* A copy from one column of a side-by-side diff leaves the other out. */
 .file-diff-body[data-selecting="left"] .diff-text[data-side="right"],
 .file-diff-body[data-selecting="right"] .diff-text[data-side="left"] { user-select: none; }
-.diff-row--add .diff-marker { color: var(--syntax-added); }
-.diff-row--del .diff-marker { color: var(--syntax-removed); }
+.diff-row--add .diff-marker,
+.diff-half--add .diff-marker { color: var(--syntax-added); }
+.diff-row--del .diff-marker,
+.diff-half--del .diff-marker { color: var(--syntax-removed); }
+/* The words an edited line gained or lost: a bar under them. A tint strong enough to see
+   would take comments and strings below readable contrast in some themes. */
+.diff-word {
+  --word: var(--syntax-added);
+  background: color-mix(in srgb, var(--word) 6%, transparent);
+  box-shadow: inset 0 -0.125rem color-mix(in srgb, var(--word) 75%, transparent);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.diff-row--del .diff-word,
+.diff-half--del .diff-word { --word: var(--syntax-removed); }
+@media (forced-colors: active) { .diff-word { text-decoration: underline; } }
 
 /* The tint goes on the cells, since the row itself no longer draws a box. */
 .diff-row--add > *,
@@ -9294,28 +9319,6 @@ details[open] > summary > .pr-disclosure-caret { transform: none; }
 .inspector-title > span:first-child { color: var(--text); font-weight: 500; }
 .inspector-head .panel-chrome-actions { margin-left: auto; }
 
-/* Conversation details, from the icon bar's list icon. */
-.session-details { width: min(22rem, calc(100vw - 2rem)); padding: 0.25rem 0; }
-.session-details-body { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
-.session-details-body section { padding: 0.65rem 0.9rem; border-top: 1px solid var(--border-color); }
-/* Rows that act carry their own height, so a section of them needs less room around it. */
-.session-details-body section:is(:first-child, .session-details-actions, .session-details-changes-row) { padding-block: 0.3rem; }
-.session-details-body section:first-child { border-top: 0; }
-.session-details-body h4 { margin: 0 0 0.45rem; font-size: var(--text-ui); font-weight: 500; color: var(--text); }
-.session-details-row { display: flex; align-items: center; gap: 0.55rem; margin: 0.3rem 0 0; min-width: 0; font-size: var(--text-ui); color: var(--text); }
-.session-details-body .session-details-row { min-height: var(--control-h-md); margin: 0; }
-.session-details-row svg { flex-shrink: 0; color: var(--text-muted); }
-.session-details-row.faint { color: var(--text-muted); }
-/* A long folder path shrinks to an ellipsis instead of widening the popover. */
-.session-details-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.session-details { overflow-x: hidden; }
-.session-details-changes { display: inline-flex; align-items: center; gap: 0.45rem; font-size: var(--text-ui); }
-.session-details-changes svg { color: var(--text-muted); }
-.session-details-changes .added { color: var(--green); }
-.session-details-changes .removed { color: var(--red); }
-/* Why Git status could not be read: wraps, since the reason is the useful part. */
-.session-details-note { display: flex; align-items: flex-start; gap: 0.55rem; margin: 0; font-size: var(--text-ui); color: var(--text-muted); overflow-wrap: anywhere; }
-.session-details-note svg { flex-shrink: 0; margin-top: 0.15rem; color: var(--yellow); }
 /* The list icon carries a dot while Conversation details holds a problem. */
 .surface-bar-details .icon-btn.has-notice { position: relative; }
 .surface-bar-details .icon-btn.has-notice::after { content: ""; position: absolute; top: 0.3rem; right: 0.3rem; width: 0.375rem; height: 0.375rem; border-radius: var(--radius-full); background: var(--yellow); }
@@ -9400,8 +9403,7 @@ details[open] > summary > .pr-disclosure-caret { transform: none; }
 .shortcuts-row kbd,
 .palette-hints kbd,
 .app-tooltip kbd,
-.terminal-add-to-chat kbd,
-.panel-launcher-kbd {
+.terminal-add-to-chat kbd {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -9519,27 +9521,6 @@ details[open] > summary > .pr-disclosure-caret { transform: none; }
 .thread-title-edit:focus { outline: var(--focus-ring); outline-offset: 0; }
 
 /* Background tasks in the conversation details: one row per running thing. */
-.background-task { border-radius: var(--radius-md); }
-.background-task[data-open] { background: color-mix(in srgb, var(--text) 4%, transparent); }
-.background-task-row { display: flex; align-items: center; gap: 0.25rem; }
-.background-task-toggle {
-  display: flex; align-items: center; gap: 0.45rem; flex: 1; min-width: 0;
-  height: var(--control-h-md); padding: 0 0.4rem; border: 0; border-radius: var(--radius-md);
-  background: transparent; color: var(--text); font: inherit; font-size: var(--text-ui); text-align: left;
-}
-.background-task-toggle:hover { background: var(--bg-hover); }
-.background-task-toggle:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); }
-.background-task-toggle > svg:first-child { flex-shrink: 0; color: var(--text-faint); transition: transform var(--motion-fast) var(--ease-in-out); }
-.background-task-toggle[aria-expanded="true"] > svg:first-child { transform: rotate(90deg); }
-.background-task-toggle > svg { flex-shrink: 0; color: var(--text-muted); }
-.background-task-toggle .truncate { flex: 1; min-width: 0; }
-.background-task-time { flex-shrink: 0; color: var(--text-faint); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
-.background-task-output {
-  margin: 0; padding: 0.35rem 0.6rem 0.6rem 1.9rem; max-height: 12rem; overflow: auto;
-  font-family: var(--mono); font-size: var(--text-xs); line-height: 1.5; color: var(--text-muted);
-  white-space: pre-wrap; word-break: break-word;
-}
-
 /* A popover that takes focus itself (nothing focusable inside) is not a control; no ring around the whole panel. */
 .header-popover:focus,
 .header-popover:focus-visible { outline: none; }
@@ -9631,29 +9612,6 @@ details[open] > summary > .pr-disclosure-caret { transform: none; }
 .settings-nav-group { margin: 0.75rem 0.45rem 0.2rem; font-size: var(--text-2xs); font-weight: var(--weight-medium); color: var(--text-faint); }
 
 /* Conversation details rows that act: run an action, commit and push, start Git. */
-.session-details-actions { display: grid; }
-.session-details-anchor { position: relative; }
-.session-details-action {
-  display: flex; align-items: center; gap: 0.55rem; width: 100%;
-  min-height: var(--control-h-md); padding: 0 0.4rem; margin: 0 -0.4rem; box-sizing: content-box;
-  border: 0; border-radius: var(--radius-sm); background: transparent;
-  color: var(--text); font: inherit; font-size: var(--text-ui); text-align: left; cursor: default;
-}
-.session-details-action > svg:first-child { flex-shrink: 0; color: var(--text-muted); }
-.session-details-action > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.session-details-action > svg:last-child:not(:first-child) { flex-shrink: 0; color: var(--text-faint); }
-.session-details-action:hover, .session-details-action[aria-expanded="true"] { background: var(--bg-hover); }
-.session-details-action:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset-inset); }
-/* The last action run, one click away; the rest behind the chevron. */
-.project-action-split { display: flex; align-items: center; gap: 0.1rem; }
-.project-action-split > .session-details-action { flex: 1; width: auto; min-width: 0; margin-right: 0; }
-.project-action-split > .session-details-action:disabled { background: transparent; color: var(--text-faint); }
-.project-action-split > .icon-btn { flex-shrink: 0; width: 1.6rem; height: 1.6rem; }
-.session-details-row-actions { display: inline-flex; gap: 0.1rem; margin-left: auto; flex-shrink: 0; }
-/* The label clips; the buttons beside it must not, or their focus ring is cut off. */
-.session-details-row > .session-details-row-actions { overflow: visible; padding: 2px; margin-right: -2px; }
-.session-details-row-actions .icon-btn { width: 1.6rem; height: 1.6rem; }
-
 /* The panel is a full-height column beside the workspace. Its header shares the
    titlebar's row: same height, a window drag region, controls exempt. */
 @media not (max-width: 1100px) { .app > .inspector { height: 100%; } }

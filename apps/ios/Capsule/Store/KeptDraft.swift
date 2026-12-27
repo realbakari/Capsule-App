@@ -73,8 +73,7 @@ nonisolated enum DraftFiles {
         let files = kept.files.compactMap { file -> PendingAttachment? in
             guard let data = try? Data(contentsOf: folder.appending(path: file.id.uuidString)), !data.isEmpty else { return nil }
             let preview = file.mimeType.hasPrefix("image/") ? UIImage(data: data)?.scaledDown(toLongSide: 240) : nil
-            return PendingAttachment(id: file.id, name: file.name, mimeType: file.mimeType, data: data, preview: preview, uploaded: file.uploaded,
-                                     error: file.uploaded == nil ? String(localized: "Not sent to your computer yet.") : nil)
+            return PendingAttachment(id: file.id, name: file.name, mimeType: file.mimeType, data: data, preview: preview, waiting: file.uploaded == nil, uploaded: file.uploaded)
         }
         return (kept, files)
     }

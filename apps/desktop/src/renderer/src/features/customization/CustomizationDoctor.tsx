@@ -146,13 +146,13 @@ export function CustomizationDoctor() {
           {trust.trusted ? (
             <div className="doctor-trust">
               <span>
-                This project is trusted{trust.trustedAt ? ` since ${new Date(trust.trustedAt).toLocaleDateString()}` : ""}. Its hooks, MCP servers, automations and allow rules apply.
+                This project is trusted{trust.trustedAt ? ` since ${new Date(trust.trustedAt).toLocaleDateString()}` : ""}. Its hooks, MCP servers, automations, allow rules and permissions apply.
               </span>
               {canWrite && <button type="button" className="ghost" onClick={() => run(() => api.configTrust(projectId, false))}>Revoke trust</button>}
             </div>
           ) : (
             <div className="doctor-trust is-pending">
-              <span>This project's files want to run {trust.pending.length === 1 ? "one thing" : `${trust.pending.length} things`}. Nothing runs until you trust the folder.</span>
+              <span>This project's files ask for {trust.pending.length === 1 ? "one thing" : `${trust.pending.length} things`} you have not allowed. Nothing on the list applies until you trust the folder.</span>
               <TrustItems items={trust.pending} />
               {canWrite && <button type="button" className="chip" onClick={() => run(() => api.configTrust(projectId, true))}>Trust this project</button>}
             </div>

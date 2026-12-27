@@ -208,7 +208,7 @@ const checks: Record<string, Body> = {
     const apps = () => details()?.querySelector('[aria-haspopup][aria-expanded="true"]:not([title="Switch or create a branch"])');
     window.dispatchEvent(new Event(OPEN_IN_EVENT));
     await until(apps, "Open in did not show the apps");
-    const reveal = details()!.querySelector(".session-details-row-actions button")!;
+    const reveal = details()!.querySelector('[aria-label^="Reveal"]')!;
     assert(reveal.getAttribute("aria-label") === "Reveal in File Explorer" && reveal.getAttribute("title") === "Reveal in File Explorer", `The folder button says ${reveal.getAttribute("aria-label")}`);
     const dismiss = async () => { document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); await until(() => !details(), "Details stayed open"); };
     await dismiss();

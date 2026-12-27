@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { languageFromFilename } from "@capsule/shared";
 import { highlight, highlightLines } from "./highlight.js";
 
 const render = (code: string, lang?: string) =>
@@ -17,6 +18,16 @@ describe("highlight", () => {
     expect(render('SELECT name FROM users; -- note', "sql")).toContain('class="tok-kw"');
     expect(render('-old\n+new', "diff")).toContain('class="tok-add"');
     expect(render('const value = 1;', "not-a-language")).toBe('const value = 1;');
+  });
+  it("colours every language a project's files are named for", () => {
+    const samples: Record<string, string> = {
+      swift: "func go() -> Int { return 1 }", kt: "fun go(): Int = 1", java: "public class A { }", c: "int main() { return 0; }", cpp: "class A { };", cs: "public class A { }",
+      rb: "def go\nend", php: "<?php function go() { return 1; }", scss: "$a: 1px; .b { color: $a; }", md: "# Title", lua: "local a = 1", dart: "class A { }", graphql: "type A { b: Int }", r: "if (TRUE) 1",
+      m: "@interface A\n@end", ex: "def go, do: 1", scala: "object A", ps1: "if ($a) { 1 }",
+    };
+    for (const [extension, code] of Object.entries(samples)) expect(render(code, languageFromFilename(`file.${extension}`)), extension).toContain("tok-");
+    expect(render("FROM node:22", languageFromFilename("Dockerfile"))).toContain("tok-");
+    expect(render("all: build\n\techo $(NAME)", languageFromFilename("Makefile"))).toContain("tok-");
   });
   it("colours strings, comments, numbers and keywords", () => {
     const html = render('const x = "hi"; // note\nconst n = 42;', "js");

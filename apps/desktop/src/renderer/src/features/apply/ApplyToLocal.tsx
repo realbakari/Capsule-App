@@ -6,7 +6,8 @@ import { useModalFocus } from "../../lib/modal-focus";
 import { compactRelativeTime } from "../../lib/sidebar";
 import { useWorkspace } from "../../lib/workspace";
 import { UNTITLED } from "../../lib/workspace-selection";
-import { AlertTriangleIcon, CheckIcon, GitMergeIcon, UndoIcon } from "../shell/icons";
+import { AlertTriangleIcon, CheckIcon, UndoIcon } from "../shell/icons";
+import { DetailRow } from "../shell/DetailRow";
 import "./apply-to-local.css";
 
 /*
@@ -254,16 +255,16 @@ export function ApplyToLocalRow({ onApply }: { onApply?: () => void }) {
   if (!offered) return null;
   const last = status?.lastApply;
   return (
-    <div className="apply-local" role="group" aria-label="Apply to local checkout">
+    <DetailRow label="Apply"><div className="apply-local">
       <button
         type="button"
         className="session-details-action"
+        aria-label={`${busy === "apply" ? "Applying" : "Apply"} to local checkout${last && busy !== "apply" ? " again" : ""}`}
         disabled={Boolean(disabledReason)}
         aria-describedby={disabledReason ? "apply-local-reason" : undefined}
         onClick={() => { onApply?.(); apply(); }}
       >
-        <GitMergeIcon size={14} />
-        <span>{busy === "apply" ? "Applying to local checkout…" : last ? "Apply to local checkout again" : "Apply to local checkout"}</span>
+        <span className="detail-text">{busy === "apply" ? "Applying…" : last ? "to local checkout again" : "to local checkout"}</span>
         {!disabledReason && status ? <span className="apply-local-count">{plural(status.files, "file")}</span> : null}
       </button>
       {disabledReason && busy !== "apply" ? <p id="apply-local-reason" className="apply-local-reason">{disabledReason}</p> : null}
@@ -277,6 +278,6 @@ export function ApplyToLocalRow({ onApply }: { onApply?: () => void }) {
           <button type="button" className="link-btn" disabled={busy === "undo"} onClick={() => undo(last.undoRef)}>{busy === "undo" ? "Undoing…" : "Undo"}</button>
         </p>
       ) : null}
-    </div>
+    </div></DetailRow>
   );
 }

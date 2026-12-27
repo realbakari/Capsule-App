@@ -1,7 +1,7 @@
 import type { ApprovalRequest, ChatMessage, Project, Run, RunEvent, Session } from "@capsule/shared";
-import { readToolStep, toolLabel } from "@capsule/shared";
+import { LOCAL_MAX_LINE, readToolStep, toolLabel } from "@capsule/shared";
 import { UsageError } from "./args.js";
-import type { Client } from "./client.js";
+import { startedFrom, type Client } from "./client.js";
 import { shortId, type AgentChoice } from "./folder.js";
 import { clean, cleanLine, reveal } from "./text.js";
 
@@ -101,7 +101,7 @@ export async function runOnce(options: RunOptions, output: Output, interrupted: 
   /** The app's answer, or nothing once this command has ended. */
   const reply = <T>(work: Promise<T>): Promise<T | undefined> => Promise.race([work, over.then(() => undefined)]);
 
-  session ??= await reply(client.call<Session>("createSession", { projectId: options.project.id, agentId: options.agent.id, title: "New conversation", ...(options.worktree ? { workspaceMode: "worktree" } : {}) }));
+  session ??= await reply(client.call<Session>("createSession", { projectId: options.project.id, agentId: options.agent.id, title: "New conversation", ...startedFrom(), ...(options.worktree ? { workspaceMode: "worktree" } : {}) }));
   if (!session) return over;
   if (options.model) await reply(client.call("setSessionModel", session.id, options.model));
   if (stopped) return over;
@@ -122,8 +122,13 @@ export async function runOnce(options: RunOptions, output: Output, interrupted: 
 }
 
 /** What to send: the words given, then whatever was piped in. */
+/** Room for the call around the text, and for how JSON writes line breaks and quotes. */
+const MAX_PROMPT = LOCAL_MAX_LINE - 1024;
+
 export function fullPrompt(words: string | undefined, piped: string): string {
   const text = [words?.trim() ?? "", piped.trim() ? piped.trimEnd() : ""].filter(Boolean).join("\n\n");
   if (!text) throw new UsageError('Say what to do, such as: capsule run "Fix the failing test"');
+  // Before a conversation is made for it: the app hangs up on a longer line.
+  if (JSON.stringify(text).length > MAX_PROMPT) throw new UsageError("That is too much text for one message (4 MB at most). Save it in the project folder and name the file instead.");
   return text;
 }

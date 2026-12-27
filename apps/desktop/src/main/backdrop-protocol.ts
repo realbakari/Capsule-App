@@ -5,10 +5,8 @@ import { BACKDROP_IMAGE_EXTENSIONS, BACKDROP_SCHEME, MAX_BACKDROP_IMAGE_BYTES } 
 
 const TYPES: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif" };
 
-/** Before the app is ready. CORS lets the renderer sample the image's colours for the readability veil. */
-export function registerBackdropScheme(): void {
-  protocol.registerSchemesAsPrivileged([{ scheme: BACKDROP_SCHEME, privileges: { standard: true, secure: true, corsEnabled: true, supportFetchAPI: true } }]);
-}
+/** CORS lets the renderer sample the image's colours for the readability veil. */
+export const backdropScheme: Electron.CustomScheme = { scheme: BACKDROP_SCHEME, privileges: { standard: true, secure: true, corsEnabled: true, supportFetchAPI: true } };
 
 /**
  * Serves only files the config service checked and handed out a token for.

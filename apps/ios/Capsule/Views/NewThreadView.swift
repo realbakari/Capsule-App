@@ -152,8 +152,8 @@ struct NewThreadView: View {
             files += places
             for place in places { Task { await read(place) } }
         }
-        .fullScreenCover(isPresented: $showCamera) { CameraPicker { add($0) }.ignoresSafeArea() }
-        .fileImporter(isPresented: $showFiles, allowedContentTypes: Array(PastedFiles.types.dropFirst())) { result in
+        .fullScreenCover(isPresented: $showCamera) { CameraPicker { image in add { await PhotoReducer.shared.reduce(image) } }.ignoresSafeArea() }
+        .fileImporter(isPresented: $showFiles, allowedContentTypes: PastedFiles.files(pdf: workspace.takesPDF)) { result in
             guard case .success(let url) = result else { return }
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -400,7 +400,7 @@ struct NewThreadView: View {
                 if UIImagePickerController.isSourceTypeAvailable(.camera) {
                     Button("Take photo", systemImage: "camera") { showCamera = true }
                 }
-                Button("Text file", systemImage: "doc.text") { showFiles = true }
+                Button(workspace.takesPDF ? "File" : "Text file", systemImage: "doc.text") { showFiles = true }
                 if UIPasteboard.general.hasImages {
                     Button("Paste image", systemImage: "doc.on.clipboard") { add(UIPasteboard.general.itemProviders) }
                 }
@@ -462,21 +462,26 @@ struct NewThreadView: View {
             var file = file
             file.uploaded = nil
             file.error = nil
+            file.waiting = false
             return file
         }
         skill = kept.draft.skill
     }
 
-    private func add(_ image: UIImage) {
+    private func add(_ reduce: @escaping () async -> PhotoReducer.Photo?) {
         guard hasRoom() else { return }
-        var photo = PendingAttachment(name: "", mimeType: "image/jpeg", data: Data(), preview: nil)
-        photo.fill(with: image)
+        let photo = PendingAttachment(name: "", mimeType: "image/jpeg", data: Data(), preview: nil, reading: true)
         files.append(photo)
+        Task {
+            let reduced = await reduce()
+            change(photo.id) { $0.fill(with: reduced) }
+        }
     }
 
     private func add(_ data: Data, name: String) {
         guard hasRoom() else { return }
-        guard data.count <= SharedInbox.maxFileSize else { error = String(localized: "That file is over 3 MB."); return }
+        // Which agent takes it is known once the conversation is made; `start` looks again then.
+        if let refusal = workspace.refusal(size: data.count, mimeType: PastedFiles.mimeType(name), direct: false) { error = refusal; return }
         files.append(PendingAttachment(name: name, mimeType: PastedFiles.mimeType(name), data: data))
     }
 
@@ -484,9 +489,9 @@ struct NewThreadView: View {
         for provider in providers {
             Task {
                 switch await PastedFiles.read(provider) {
-                case .image(let image): add(image)
-                case .text(let data, let name): add(data, name: name)
-                case nil: error = String(localized: "Capsule can take pictures and text files here.")
+                case .image(let image): add { await PhotoReducer.shared.reduce(image) }
+                case .file(let data, let name): add(data, name: name)
+                case nil: error = String(localized: "Capsule can take pictures, PDFs and text files here.")
                 }
             }
         }
@@ -495,8 +500,8 @@ struct NewThreadView: View {
     /// Loads a picked photo into the place it holds.
     private func read(_ place: PendingAttachment) async {
         change(place.id) { $0.reading = true; $0.error = nil }
-        let data = try? await place.picked?.loadTransferable(type: Data.self)
-        change(place.id) { $0.fill(with: data.flatMap(UIImage.init(data:))) }
+        let photo = await place.fetched()
+        change(place.id) { $0.fill(with: photo) }
     }
 
     private func change(_ id: UUID, _ change: (inout PendingAttachment) -> Void) {
@@ -517,6 +522,12 @@ struct NewThreadView: View {
 
     private func start() async {
         guard let project, !filesRefused else { return }
+        // A shared file came before anything was known about this computer.
+        if let refusal = files.lazy.compactMap({ workspace.refusal(size: $0.data.count, mimeType: $0.mimeType, direct: false) }).first {
+            error = refusal
+            Haptics.warning()
+            return
+        }
         working = true
         error = nil
         defer { working = false }
@@ -534,6 +545,11 @@ struct NewThreadView: View {
         do {
             // Before the message, which must not go to another model, or as anything but a plan.
             if let chosen = self.model { try await workspace.setModel(chosen.id, threadID: thread.id, agentID: modelAgent) }
+            for index in files.indices {
+                guard let refusal = workspace.refusal(size: files[index].data.count, mimeType: files[index].mimeType, direct: thread.isDirect) else { continue }
+                files[index].error = refusal
+                throw RemoteError(message: refusal)
+            }
             let detail = planning ? try await workspace.setPlanning(true, threadID: thread.id) : nil
             func upload(_ index: Int) async throws -> MessageAttachment {
                 let file = files[index]
@@ -560,7 +576,7 @@ struct NewThreadView: View {
             model.attachments = files.enumerated().map { index, file in
                 var file = file
                 file.name = file.isImage ? "Photo \(index + 1).jpg" : file.name
-                if file.uploaded == nil { file.error = String(localized: "Not sent to your computer yet.") }
+                file.waiting = file.uploaded == nil && file.error == nil
                 return file
             }
             model.sendFailed(error)

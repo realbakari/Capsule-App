@@ -66,6 +66,8 @@ You can Redo either one until you send.
   commit.
 - A checkpoint holds every file that Git does not ignore, including untracked
   ones. It stays on this computer, and normal pushes leave it out.
+- New files over 50 MB that Git does not track yet are left out. The turn names
+  them, and a restore does not touch them.
 - Deleting a conversation deletes its checkpoints. A fork keeps its own copies.
 
 If a checkpoint could not be saved, for example because the folder is too large,

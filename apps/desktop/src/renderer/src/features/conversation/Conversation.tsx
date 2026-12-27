@@ -7,7 +7,7 @@ import { requestsFor, threadEnd, waitingBelow, type ThreadEnd } from "../../lib/
 import { changedFiles } from "../../lib/discard";
 import { harnessDisplayName } from "../../lib/harness";
 import { useMarkThreadViewed } from "../../lib/thread-triage";
-import { insertIntoComposer, QuoteSelection } from "./QuoteSelection";
+import { insertIntoComposer, QuoteSelection, useWrittenCopy } from "./QuoteSelection";
 import { quoteMarkdown } from "../../lib/quote";
 import { plainText } from "../../lib/spoken-text";
 import { canReadAloud, readAloud, stopReading, useReading } from "../../lib/read-aloud";
@@ -58,12 +58,15 @@ import { ThreadOrigin } from "../import/ThreadOrigin";
 import { EmptyThreadFolder } from "./EmptyThreadFolder";
 import { needsSignIn } from "./sign-in-failure";
 import { TurnFilesCard } from "./TurnFilesCard";
+import { LiveReply } from "./LiveReply";
 import { MessageBody } from "./MessageBody";
+import { replyProgress, useWriting } from "../../lib/reply-progress";
 import { MessageAttachments } from "./MessageAttachments";
 import { VirtualTurns } from "./VirtualTurns";
 import { CopyButton } from "./CopyButton";
 import { toolLabel, toolObservationState, turnTranscript, waitingNotice, type ToolObservation } from "../../lib/turn-timeline";
 import { TurnTranscript } from "./TurnTranscript";
+import { TurnPictures } from "./TurnPictures";
 import { useBranching } from "./branching/use-branching";
 import { TurnMenu, type TurnAction } from "./branching/TurnMenu";
 import { RestoreDialog, type RestoreTarget } from "./branching/RestoreDialog";
@@ -218,20 +221,23 @@ function TurnStatusLine({
     const timer = window.setTimeout(() => setUnanswered(true), STOP_UNANSWERED_MS);
     return () => window.clearTimeout(timer);
   }, [stopping, run.id]);
+  const writing = useWriting(run.sessionId, run.id);
   const stuck = Boolean(stopping && unanswered);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 15_000);
     return () => window.clearInterval(timer);
   }, []);
+  // Text is news too: an agent writing a long answer is not quiet.
+  const textAt = replyProgress.heardAt(run.sessionId);
   /* Long silence is normal for a build or a hard problem, so this states it and leaves the judgement to the person. */
-  const quiet = run.status === "running" && !stopping && !asking && !waiting ? quietMinutes(lastEventAt ?? run.createdAt, now) : undefined;
+  const quiet = run.status === "running" && !stopping && !asking && !waiting ? quietMinutes([lastEventAt ?? run.createdAt, textAt ? new Date(textAt).toISOString() : ""].sort().at(-1), now) : undefined;
   const key = session?.id === run.sessionId ? session.openclawSessionKey : undefined;
   const force = FORCE_STOP[key?.startsWith("direct:") ? "direct" : key && session?.harnessId ? "gateway" : "none"];
   const [open, setOpen] = useOpened(tool && toolRowKey(run, tool), false);
   const opens = Boolean(tool && !stopping && !waiting && hasToolDetails(tool));
   const label = stuck ? "Not responding to Stop" : stopping ? "Stopping" : asking || run.status === "approval_required" ? runActivityLabel(run, false, asking)
-    : waiting ? waiting : tool ? toolLabel(tool) : helpers.length ? `Waiting for ${helpers.length === 1 ? "a subagent" : `${helpers.length} subagents`}` : activity?.trim() || `Waiting for ${agentName}`;
+    : waiting ? waiting : tool ? toolLabel(tool) : writing ? "Writing" : helpers.length ? `Waiting for ${helpers.length === 1 ? "a subagent" : `${helpers.length} subagents`}` : activity?.trim() || `Waiting for ${agentName}`;
   const line = <>
     <span className="turn-status-pulse" aria-hidden />
     <span className={stuck ? "turn-status-state turn-status-stuck" : "turn-status-state"} title={label}>{label}</span>
@@ -248,7 +254,7 @@ function TurnStatusLine({
         {forcing ? "Stopping…" : force.label}
       </button>}
     </div>
-    {opens && open && <ToolBody tool={tool!} root={run.workingDirectory} onOpenFile={onOpenFile} />}
+    {opens && open && <ToolBody tool={tool!} runId={run.id} root={run.workingDirectory} onOpenFile={onOpenFile} />}
     {helpers.length > 0 && !stopping && <ul className="turn-status-agents" aria-label={`${helpers.length} ${helpers.length === 1 ? "subagent" : "subagents"} working`}>
       {helpers.slice(0, 4).map((task) => <li key={task.id}><button type="button" title={`Show in Subagents: ${task.title}`} onClick={() => openInspector("agents")}>
         <CpuIcon size={14} aria-hidden />
@@ -408,16 +414,17 @@ export function Conversation() {
   const turnOutcomes = useMemo(() => outcomesByTurn(turns, runs, session?.id, project?.id), [turns, runs, session?.id, project?.id]);
   /* Settings › reasoning: hidden keeps thoughts out of the work log too. */
   const reasoning = projectSettings?.reasoningSummary;
-  const turnEvents = useTurnEvents(session?.id, events, (runId) => api.listRunEventPage(runId));
+  const turnEvents = useTurnEvents(session?.id, events, (runId, before) => api.listRunEventPage(runId, before));
   const transcripts = useMemo(() => {
     const currentRuns = activeRun ? [activeRun, ...runs.filter((run) => run.id !== activeRun.id)] : runs;
     const owners = outcomesByTurn(turns, currentRuns, session?.id, project?.id, { includeInFlight: true });
     return new Map(turns.flatMap((turn) => {
       const run = (owners.get(turn.id) ?? []).find((item) => item.id === turn.prompt?.runId)
         ?? owners.get(turn.id)?.[0];
-      return run ? [[turn.id, { ...turnTranscript(turn.messages, turnEvents.byRun.get(run.id) ?? [], run, { reasoning }), run, plan: tasksFromRunEvents(turnEvents.byRun.get(run.id) ?? []) }] as const] : [];
+      return run ? [[turn.id, { ...turnTranscript(turn.messages, turnEvents.byRun.get(run.id) ?? [], run, { reasoning, all: turnEvents.asked(run.id) }), run, plan: tasksFromRunEvents(turnEvents.byRun.get(run.id) ?? []) }] as const] : [];
     }));
   }, [turns, runs, activeRun, turnEvents.byRun, session?.id, project?.id, reasoning]);
+  const earlierSteps = (turnId: string) => { const run = transcripts.get(turnId)?.run; return run && turnEvents.earlier(run); };
   const unreadSteps = (turnId: string) => { const run = transcripts.get(turnId)?.run; return run && turnEvents.unread(run, latestRun?.id); };
   const activeTurnId = activeRun && [...transcripts].find(([, transcript]) => transcript.run.id === activeRun.id)?.[0];
 
@@ -580,6 +587,7 @@ export function Conversation() {
   }, [createTask]);
 
   const scroller = useRef<HTMLDivElement>(null);
+  useWrittenCopy(scroller);
   const endSpace = useRef<HTMLDivElement>(null);
   // Page through requests in the order the agent asked.
   const threadRequests = useMemo(() => requestsFor(pendingApprovals, runs, session?.id)
@@ -598,8 +606,9 @@ export function Conversation() {
   const announced = useMemo(() => ({
     threadId: session?.id,
     run: latestRun && { id: latestRun.id, status: latestRun.status },
+    reply: settings?.announceReplies && latestRun ? messages.findLast((message) => message.role === "assistant" && message.runId === latestRun.id)?.content : undefined,
     requests: threadRequests.map((request) => ({ id: request.id, question: Boolean(request.details?.questions?.length), agent: harnessDisplayName(harnesses, request.agentName, request.agentName), action: request.action })),
-  }), [session?.id, latestRun, threadRequests, harnesses]);
+  }), [session?.id, latestRun, threadRequests, harnesses, settings?.announceReplies, messages]);
   /* PageUp and PageDown in the composer page the transcript, so reading back never means leaving the draft. */
   const stopGlide = useRef(() => {});
   const pageFromComposer = (event: React.KeyboardEvent) => {
@@ -783,7 +792,7 @@ export function Conversation() {
                   <TurnTranscript key={transcripts.get(turn.id)?.run.id ?? turn.id}
                     onOpenFile={openFile} reveal={findReveal?.turnId === turn.id ? findReveal.messageId : undefined}
                     rows={transcripts.get(turn.id)?.rows ?? turn.messages.map((message) => ({ kind: "message" as const, id: message.id, message }))}
-                    run={transcripts.get(turn.id)?.run} partial={transcripts.get(turn.id)?.partial} unread={unreadSteps(turn.id)} plan={transcripts.get(turn.id)?.plan}
+                    run={transcripts.get(turn.id)?.run} partial={transcripts.get(turn.id)?.partial} unread={unreadSteps(turn.id)} earlierSteps={earlierSteps(turn.id)} plan={transcripts.get(turn.id)?.plan}
                     stopping={stoppingRunIds?.includes(transcripts.get(turn.id)?.run.id ?? "")}
                     current={turn.id === activeTurnId && showClock ? currentTool?.id : undefined}
                     details={(() => {
@@ -791,13 +800,14 @@ export function Conversation() {
                       return run?.status === "completed" && <TurnVerification run={run} />;
                     })()}>
                     {(message) => <MessageRow message={message}
-                      isNew={!seenMessages.current.ids.has(message.id)}
+                      isNew={!seenMessages.current.ids.has(message.id) && replyProgress.get(message.sessionId)?.finishedBy !== message.id}
                       onOpenAttachment={openAttachment} onContinue={continueInNewConversation}
                       onQuote={readOnlyViewer ? undefined : quoteReply} onNotice={setNotice} loadText={loadText}
                       /* Rewinding or forking needs a settled conversation on this computer. */
                       onRewind={activeRun || archived || api.isDesktop === false ? undefined : rewindFrom}
                       onTurnAction={canBranch && !activeRun ? turnAction : undefined} />}
                   </TurnTranscript>
+                    {turn.id === activeTurnId && !hasNewerMessages && <LiveReply sessionId={session?.id} runId={activeRun?.id} shown={messageOffsets} />}
                     {turn.id === activeTurnId && turnStatus}
                     {(turnOutcomes.get(turn.id) ?? []).map((run) => {
                       const answered = turn.messages.some((message) => message.role === "assistant");
@@ -810,6 +820,7 @@ export function Conversation() {
                       {run.status === "cancelled" && !run.error?.startsWith("Interrupted") && !answered && !worked && run.id !== activeRun?.id && <p className="muted turn-missing-reply" role="status">You stopped this turn.</p>}
                       {/* Interrupted by Capsule quitting is not the same as a Stop you pressed: say so, and offer to send it again. */}
                       {run.status === "cancelled" && run.error?.startsWith("Interrupted") && <p className="muted turn-missing-reply" role="status">Interrupted when Capsule quit.{resend(run, "Send again")}</p>}
+                      {run.pictures?.length ? <TurnPictures runId={run.id} pictures={run.pictures} made /> : null}
                       <TurnOutcome run={run} cwd={terminalCwd} onRestore={canBranch ? () => openRestore(run, "files") : undefined} />
                       {/* The log of a normal turn sits inside its "Worked for" fold. It
                           stays its own row only where the turn went wrong or left no
@@ -825,6 +836,7 @@ export function Conversation() {
               }</VirtualTurns>
             </>
           )}
+          {activeRun && !activeTurnId && !hasNewerMessages && <LiveReply sessionId={session?.id} runId={activeRun.id} shown={messageOffsets} />}
           {activeRun && (showLog || (showClock && !activeTurnId)) && (
             <div className="msg active-run-msg">
               {!activeTurnId && turnStatus}

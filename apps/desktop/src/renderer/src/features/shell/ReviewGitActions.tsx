@@ -67,7 +67,8 @@ export function ReviewGitActions({ lead, disabled = false }: { lead?: ReactNode;
           <ArrowDownIcon size={13} />{working === "pull" ? "Rebasing…" : `Rebase onto ${sync.upstream}`}
         </button>
       ) : null}
-      {local ? null : <button className="chip" type="button" disabled={Boolean(blocked) || busy} title={blocked} onClick={() => void actions.push(running("push"))}>
+      {/* With every commit already pushed, Commit and push is the only push there is. */}
+      {local || (lead && sync?.kind === "synced") ? null : <button className="chip" type="button" disabled={Boolean(blocked) || busy} title={blocked} onClick={() => void actions.push(running("push"))}>
         <CloudUploadIcon size={13} />{working === "push" ? git?.hooks?.includes("pre-push") ? "Running the pre-push hook…" : "Pushing…" : sync?.kind === "publish" ? "Publish" : sync?.kind === "ahead" ? `Push ${plural(sync.ahead, "commit")}` : "Push"}
       </button>}
       {working ? <GitCancel className="chip" /> : null}
@@ -75,7 +76,7 @@ export function ReviewGitActions({ lead, disabled = false }: { lead?: ReactNode;
         <button className="chip" type="button" disabled={Boolean(merging) || busy} title={git.pullRequest.title} onClick={() => void askToMerge(git.pullRequest!)}>
           <GitMergeIcon size={13} />{merging === "merging" ? "Merging…" : `Merge #${git.pullRequest.number}`}
         </button>
-      ) : desktop && !local ? (
+      ) : desktop && !local && !git?.pullRequestHost ? (
         <button
           className="chip"
           type="button"

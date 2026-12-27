@@ -72,7 +72,7 @@ export function toolKindFrom(kind: unknown, title: string, command: boolean): To
   if (/\b(edit|write|patch|strreplace|apply_patch)\b/.test(text)) return "edit";
   if (/\b(grep|glob|search|find|websearch)\b/.test(text)) return "search";
   if (/\b(web|fetch|webfetch|http|browse)\b/.test(text)) return "fetch";
-  if (/\b(bash|shell|exec|command|terminal)\b/.test(text)) return "execute";
+  if (/\b(bash|powershell|shell|exec|command|terminal)\b/.test(text)) return "execute";
   if (/\bthink\b/.test(text)) return "think";
   if (/\b(delete|unlink)\b/.test(text)) return "delete";
   if (/\b(move|rename)\b/.test(text)) return "move";

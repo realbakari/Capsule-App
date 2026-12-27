@@ -15,14 +15,16 @@ A pairing lasts thirty days from the last time the phone connected. Turning remo
 
 The phone connects encrypted and checks your computer's certificate, so it can control conversations over your network. If you paste a **browser** link into the app instead, the connection is read-only and is not encrypted.
 
-To connect through a VPN, tap the computer in the app's **Settings**, choose **Edit address**, and enter its IP address and port. The app does not accept a computer name there.
+To connect through a VPN, tap the computer in the app's **Settings**, choose **Edit address**, and enter its IP address and port. The app does not accept a computer name there. It keeps that address along with the one it uses at home and tries both, so you set it once. **Also tries** lists the others.
+
+Pairing the same phone again replaces its earlier pairing.
 
 ## Answer what waits for you
 
 **Waiting on you** lists each conversation that needs an answer.
 
 - **Approvals.** Read the request, then choose **Allow once** or **Deny**. If the preview is shortened, check the full request on your computer. A red edge names a known risk, such as **Deletes files**. No warning does not mean that a request is safe. **More choices** has **Deny and reply** and, for some agents, **Allow for this conversation**, which lasts until the agent session ends.
-- **Questions.** Pick an answer or type your own, then **Send answer**. **Don't answer** lets the agent use its own judgment.
+- **Questions.** Pick an answer or type your own, then **Send answer**. **Don't answer** lets the agent use its own judgment. If a question closes before you answer, what you wrote moves to the message box.
 
 If the app cannot confirm an answer, it says so and does not send it again.
 
@@ -31,11 +33,11 @@ If the app cannot confirm an answer, it says so and does not send it again.
 - **Send** during a turn puts your message into that turn. Touch and hold it for **Send after this turn**. Messages with files or a skill, commands, and agents that cannot take a message mid-turn always wait.
 - **Queued messages** show above the message box. Reorder, edit, remove or send them from there.
 - **Stop** ends the turn. If the agent does not respond, choose **Force stop**, which ends the agent on your computer.
-- **+** adds photos, text files or a skill, asks for a plan first, or changes the **Model**. The model changes from your next message.
+- **+** adds photos, PDFs, text files or a skill, asks for a plan first, or changes the **Model**. The model changes from your next message.
 - Type **@** to name a project file, or **/** for commands and skills.
 - The microphone turns speech into text on the phone. Nothing is sent until you tap **Send**.
 
-You can attach eight files to a message, up to 3 MB each. Photos are reduced before they are sent. Capsule keeps the files in its own folder on your computer.
+You can attach eight files to a message, up to 3 MB each. Some agents take no more than 2 MB, and the app tells you. Photos are reduced before they are sent. Files you choose while offline show a clock and go to your computer when it is reachable. The message itself waits for you. Capsule keeps the files in its own folder on your computer.
 
 **New conversation** uses your most recent project. Touch and hold the button to pick another. New conversations use **Ask** permissions, which the phone calls **Supervised**. Change them on your computer.
 
@@ -53,7 +55,7 @@ Editing files, discarding changes, switching branches, reviewing or merging pull
 
 ## Keep the list in order
 
-Swipe a conversation to pin it, mark it read, settle it, snooze it or archive it. You cannot put away one that is working or waiting for you. Settling and snoozing match your computer. Search covers titles and, while connected, the text of messages.
+Swipe a conversation to pin it, mark it read, settle it, snooze it or archive it. You cannot put away one that is working or waiting for you. Settling and snoozing match your computer. Search covers titles and, while connected, the text of messages. A result far back opens at that message. **Show what comes next** loads the messages after it.
 
 ## Notifications
 
@@ -66,7 +68,7 @@ A Live Activity shows a running turn on the Lock Screen. iOS starts one only whi
 ## Several computers, sharing and iPad
 
 - **Several computers.** The phone stays connected to the one you are looking at and up to three others. An approval on another computer notifies you too.
-- **Sharing.** Choose **Capsule** in another app's share sheet to keep text, a link, up to four photos or up to four text files. Open the app to start a conversation with them. Nothing is sent before that, and unused items are removed after a week.
+- **Sharing.** Choose **Capsule** in another app's share sheet to keep text, a link, up to four photos, or up to four PDFs or text files. Open the app to start a conversation with them. Nothing is sent before that, and unused items are removed after a week.
 - **iPad.** Projects and changes open beside the conversation. Hold `⌘` to see keyboard shortcuts.
 - **Sample.** **Try a sample workspace** opens made-up conversations that send nothing.
 

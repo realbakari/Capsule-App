@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,6 +24,9 @@ it("discovers installed models without sending a prompt, saving a session, runni
   try {
     await f.session.discover();
     expect(f.session.models.availableModels.map((row) => row.modelId)).toEqual(["one", "two"]);
+    // Nothing is chosen yet, but what it will start with is known.
+    expect(f.session.models).toMatchObject({ currentModelId: undefined, startingModelId: "one" });
+    expect(f.session.reportedCapabilities.configOptions.find((row) => row.id === "effort")?.choices.map((choice) => choice.value)).toEqual(["low", "high"]);
     expect(f.session.sessionId).toBeUndefined();
     expect(f.wire()).toContain("--no-session-persistence");
     expect(f.wire()).toContain("disableAllHooks");
@@ -79,6 +83,30 @@ it("reports the context window held after each turn, not the turn's summed reque
     expect(usage).toHaveBeenLastCalledWith(expect.objectContaining({ context: { source: "agent", used: 1235, size: 200000 } }));
     await f.session.prompt("Second");
     expect(f.session.reportedContext).toEqual({ source: "agent", used: 2235, size: 200000 });
+  } finally { await f.cleanup(); }
+});
+
+it("takes an effort for the model it starts with, before any model is chosen", async () => {
+  const f = setup("default-model");
+  try {
+    await f.session.start();
+    await f.session.setConfig("effort", "high");
+    expect(f.session.reportedCapabilities.configOptions.find((row) => row.id === "effort")).toMatchObject({ currentValue: "high" });
+    await f.session.prompt("Report configuration");
+    expect(JSON.parse(f.output.join(""))).toMatchObject({ effort: "high" });
+    // Claude does not repeat it when a turn begins. That is not a change.
+    expect(f.session.reportedCapabilities.configOptions.find((row) => row.id === "effort")).toMatchObject({ currentValue: "high" });
+  } finally { await f.cleanup(); }
+});
+
+it("names the model behind Claude's default", async () => {
+  const f = setup("default-model");
+  try {
+    await f.session.start();
+    expect(f.session.models.availableModels.map((row) => row.name)).toEqual(["Big (default)", "Big", "Small"]);
+    expect(f.session.models.startingModelId).toBe("default");
+    await f.session.setConfig("model", "small");
+    expect(f.session.models).toMatchObject({ currentModelId: "small", startingModelId: undefined });
   } finally { await f.cleanup(); }
 });
 
@@ -387,14 +415,14 @@ it("keeps the agent when something that listens to it fails", async () => {
   } finally { await f.cleanup(); }
 });
 
-it("shows the command a request would run, and anything that changes what it may do", async () => {
-  const f = setup("approval");
+it.each([["approval", "Bash"], ["approval-powershell", "PowerShell"]])("shows the command a request would run, and anything that changes what it may do (%s)", async (scenario, title) => {
+  const f = setup(scenario);
   try {
     const asked: Array<{ details?: { preview?: string; toolCallId?: string } }> = [];
     f.session.on("permission", (request) => { asked.push(request); request.allow(); });
     await f.session.start();
     await f.session.prompt("Work");
-    expect(asked[0]?.details).toMatchObject({ toolCallId: "tool", preview: "pwd", kind: "execute", command: "pwd", insists: false, subject: { kind: "execute", title: "Bash", command: "pwd", paths: [] } });
+    expect(asked[0]?.details).toMatchObject({ toolCallId: "tool", preview: "pwd", kind: "execute", command: "pwd", insists: false, subject: { kind: "execute", title, command: "pwd", paths: [] } });
   } finally { await f.cleanup(); }
   expect(readableInput({ command: "rm -rf build", description: "Clean up", run_in_background: false, dangerouslyDisableSandbox: true })).toBe("rm -rf build\ndangerouslyDisableSandbox: true");
   expect(readableInput({ url: "https://example.com", prompt: "Summarize" })).toBe("https://example.com\nprompt: Summarize");
@@ -432,7 +460,9 @@ it.each([["steer-stop", true], ["steer-stuck", false]] as const)("hands back wha
   const f = setup(scenario);
   try {
     const unread: string[] = [];
+    const waiting: string[][] = [];
     f.session.on("unread", ({ texts }) => unread.push(...texts));
+    f.session.on("steers", (event) => waiting.push([...event.unread]));
     await f.session.start();
     const turn = f.session.prompt("Work");
     await vi.waitFor(() => expect(f.wire()).toContain('"content":"Work"'));
@@ -441,6 +471,8 @@ it.each([["steer-stop", true], ["steer-stuck", false]] as const)("hands back wha
     await f.session.cancel();
     expect(await turn).toEqual({ stopReason: "cancelled" });
     expect(unread).toEqual(["Also the tests"]);
+    // Said while it waits, so a restart can hand it back too, and withdrawn once the turn is over.
+    expect(waiting).toEqual([["Also the tests"], []]);
     expect(f.wire()).toContain('"cancel_queued":true');
     // Claude that would still run it is closed, so it never does.
     expect(f.session.running).toBe(running);
@@ -596,5 +628,195 @@ it("reports the account's limits as Claude sends them", async () => {
     await f.session.prompt("Work");
     expect(f.session.reportedSubscriptionUsage).toMatchObject({ providerId: "claude", window: { usedPercent: 100, windowDurationMins: 300, resetsAtMs: 1893495600000 } });
     expect(changed).toHaveBeenCalledOnce();
+  } finally { await f.cleanup(); }
+});
+
+it("asks about every action again in the middle of a turn, and says what its own review blocked", async () => {
+  const f = setup("approval");
+  try {
+    await f.session.start();
+    await f.session.setConfig("permissions", "auto");
+    let answer!: () => void;
+    f.session.on("permission", (item) => { answer = () => item.allow(); });
+    const turn = f.session.prompt("Work");
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    await expect(f.session.setConfig("permissions", "default")).rejects.toThrow("Wait");
+    await f.session.tighten();
+    answer(); await turn;
+    expect(f.session.reportedCapabilities.configOptions.find((row) => row.id === "permissions")?.currentValue).toBe("default");
+    expect(JSON.parse(f.output.join(""))).toMatchObject({ permissions: "default" });
+  } finally { await f.cleanup(); }
+  const g = setup("blocked");
+  try {
+    const notices: string[] = [];
+    g.session.on("notice", (item) => notices.push(item.text));
+    await g.session.start(); await g.session.prompt("Work");
+    expect(notices).toEqual(["Claude's own review blocked Bash: It sends a file to a site you did not name."]);
+  } finally { await g.cleanup(); }
+});
+
+it("puts a push to the person while Claude reviews its own actions, and leaves its own mode alone otherwise", async () => {
+  const f = setup("push");
+  try {
+    const asked: Array<string | undefined> = [];
+    f.session.on("permission", (item) => { asked.push(item.details?.reason); expect(item.details?.insists).toBe(true); item.allow(); });
+    await f.session.start();
+    await f.session.prompt("Work");
+    expect(asked).toEqual([]);
+    await f.session.setConfig("permissions", "auto");
+    await f.session.prompt("Work");
+    expect(asked).toEqual(["It pushes commits to a remote."]);
+  } finally { await f.cleanup(); }
+});
+
+it("puts what PowerShell cannot undo to the person too, and reads folders from where Claude works now", async () => {
+  // Linux keeps temporary folders in /tmp, where deleting never asks.
+  vi.stubEnv("TMPDIR", "/var/tmp");
+  const moved = path.join(mkdtempSync(path.join(tmpdir(), "capsule-claude-moved-")), "folder");
+  vi.stubEnv("CAPSULE_CLAUDE_TEST_CWD", moved);
+  const asks = async (scenario: string, before?: (cwd: string) => void) => {
+    const f = setup(scenario);
+    try {
+      const asked: Array<string | undefined> = [];
+      f.session.on("permission", (item) => { asked.push(item.details?.reason); item.allow(); });
+      before?.(f.cwd);
+      await f.session.start(); await f.session.setConfig("permissions", "auto"); await f.session.prompt("Work");
+      return asked;
+    } finally { await f.cleanup(); }
+  };
+  const outside = ["It deletes something outside this folder."];
+  try {
+    expect(await asks("push-powershell")).toEqual(outside);
+    expect(await asks("push-home")).toEqual([]);
+    expect(await asks("push-home", (cwd) => {
+      const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], { cwd, stdio: "ignore" });
+      git("init"); git("commit", "--allow-empty", "-m", "start"); git("worktree", "add", ".claude/worktrees/probe", "-b", "probe");
+      writeFileSync(moved, path.join(cwd, ".claude/worktrees/probe"));
+    })).toEqual(outside);
+  } finally { rmSync(path.dirname(moved), { recursive: true, force: true }); }
+});
+
+it("gives Claude's own reason when the account has no access, instead of asking to sign in again", async () => {
+  const f = setup("no-access");
+  try {
+    await f.session.start();
+    const failure = await f.session.prompt("Hello").catch((error: unknown) => error as Error);
+    expect(failure).toMatchObject({ name: "Error", message: expect.stringContaining("Contact your administrator") });
+  } finally { await f.cleanup(); }
+});
+
+it("still names a step and its exit code after hundreds of others in the turn", async () => {
+  const f = setup("many-steps");
+  try {
+    const tools: Array<Parameters<DirectAcpEvents["tool"]>[0]> = []; f.session.on("tool", (tool) => tools.push(tool));
+    await f.session.start(); await f.session.prompt("Hello");
+    expect(tools.at(-1)).toMatchObject({ toolCallId: "b299", title: "Bash", status: "failed", details: { exitCode: 3 } });
+  } finally { await f.cleanup(); }
+});
+
+it("keeps the plan Claude makes one task at a time, across turns, and starts a new one after it is done", async () => {
+  const f = setup("tasks");
+  try {
+    const plans: string[][] = []; f.session.on("plan", ({ entries }) => plans.push(entries.map((entry) => `${entry.content}: ${entry.status}`)));
+    await f.session.start(); await f.session.prompt("Hello");
+    expect(plans.at(-1)).toEqual(["Read the code: completed", "Change it: pending"]);
+    expect(plans).toHaveLength(3);
+    await f.session.prompt("Go on");
+    expect(f.wire()).toContain('"planTools":"1"');
+    expect(plans.slice(3)).toEqual([["Read the code: completed", "Change it: completed"], ["Ship it: pending"]]);
+  } finally { await f.cleanup(); }
+});
+
+it("gives Claude a command last, after the files and history that come with it, and leaves other messages as they are", async () => {
+  const f = setup();
+  try {
+    await f.session.start();
+    const image = { type: "image" as const, mimeType: "image/png", data: "aW1hZ2U=" };
+    await f.session.prompt([{ type: "text", text: "Earlier" }, { type: "text", text: "/review this" }, image]);
+    await f.session.prompt([{ type: "text", text: "/usr/bin is empty" }, image]);
+    const sent = f.wire().split("\n").filter((line) => line.includes('"type":"user"')).map((line) => (JSON.parse(line) as { message: { content: Array<{ type: string; text?: string }> } }).message.content.map((block) => block.text ?? block.type));
+    expect(sent).toEqual([["Earlier", "image", "/review this"], ["/usr/bin is empty", "image"]]);
+  } finally { await f.cleanup(); }
+});
+
+it("drops what a lost connection cut off once Claude writes the reply again, and keeps it when nothing follows", async () => {
+  const replies = async (scenario: string) => {
+    const f = setup(scenario);
+    try {
+      const said: string[] = [""];
+      f.session.on("text", ({ text, thought }) => { if (!thought) said[said.length - 1] += text; }); f.session.on("message-end", () => said.push(""));
+      f.session.on("text-withdrawn", () => { said[said.length - 1] = ""; });
+      await f.session.start();
+      await f.session.prompt("Work").catch(() => undefined);
+      return said.filter(Boolean);
+    } finally { await f.cleanup(); }
+  };
+  const [whole, ...more] = await replies("reply-again");
+  expect(JSON.parse(whole!)).toMatchObject({ permissions: "default" });
+  expect(more).toEqual([]);
+  expect(await replies("reply-lost")).toEqual(["Half a rep"]);
+});
+
+it("goes on when Claude moves into a worktree of the same repository, after a restart too, and never into another folder", async () => {
+  const moved = path.join(mkdtempSync(path.join(tmpdir(), "capsule-claude-moved-")), "folder");
+  vi.stubEnv("CAPSULE_CLAUDE_TEST_CWD", moved);
+  const f = setup();
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], { cwd: f.cwd, stdio: "ignore" });
+  try {
+    git("init"); git("commit", "--allow-empty", "-m", "start");
+    git("worktree", "add", ".claude/worktrees/probe", "-b", "probe");
+    const notices: string[] = []; f.session.on("notice", ({ text }) => notices.push(text));
+    await f.session.start();
+    await f.session.prompt("First");
+    writeFileSync(moved, path.join(f.cwd, ".claude/worktrees/probe"));
+    for (let turn = 0; turn < 2; turn += 1) expect(await f.session.prompt("Go on")).toEqual({ stopReason: "end_turn" });
+    const says = "Claude now works in a worktree of its own, .claude/worktrees/probe. Files and Review still show this conversation's folder.";
+    expect(notices).toEqual([says]);
+    writeFileSync(moved, f.cwd);
+    await f.session.prompt("Back");
+    expect(notices).toEqual([says, "Claude is back in this conversation's folder."]);
+    writeFileSync(moved, realpathSync(tmpdir()));
+    await expect(f.session.prompt("Elsewhere")).rejects.toThrow("different session or working folder");
+  } finally { await f.cleanup(); rmSync(path.dirname(moved), { recursive: true, force: true }); }
+});
+
+it("offers fast mode only for a model that has it, off until chosen, and never carries it to another model", async () => {
+  const speed = (f: ReturnType<typeof setup>) => f.session.reportedCapabilities.configOptions.find((row) => row.id === "speed");
+  const asked = (f: ReturnType<typeof setup>) => f.wire().split("\n").filter((line) => line.includes("fastMode")).map((line) => JSON.parse(line).request.settings);
+  const plain = setup();
+  try {
+    await plain.session.start(); await plain.session.setConfig("model", "one");
+    expect(speed(plain)).toBeUndefined();
+    await expect(plain.session.setConfig("speed", "fast")).rejects.toThrow("reported");
+  } finally { await plain.cleanup(); }
+  const f = setup("fast");
+  try {
+    await f.session.start(); await f.session.setConfig("model", "one"); await f.session.prompt("Work");
+    expect(speed(f)).toMatchObject({ currentValue: "default", choices: [{ value: "default", name: "Standard" }, { value: "fast", name: "Fast" }] });
+    expect(asked(f)).toEqual([]);
+    await f.session.setConfig("speed", "fast");
+    expect(speed(f)?.currentValue).toBe("fast");
+    await f.session.setConfig("model", "two");
+    expect(speed(f)).toBeUndefined();
+    await f.session.setConfig("model", "one");
+    expect(speed(f)?.currentValue).toBe("default");
+    expect(asked(f)).toEqual([{ fastMode: true }, { fastMode: false }]);
+  } finally { await f.cleanup(); }
+});
+
+it.each([
+  ["fast-paused", ["Fast mode is paused after a rate limit. Claude replies at standard speed until it is back.", "Fast mode is paused after a rate limit. Claude replies at standard speed until it is back."]],
+  ["fast-refused", ["Claude did not use fast mode, because extra usage is turned off for this account. It replied at standard speed."]],
+  ["fast", []],
+])("says once when fast mode was asked for and not used (%s)", async (scenario, expected) => {
+  const f = setup(scenario);
+  try {
+    const notices: string[] = []; f.session.on("notice", ({ text }) => notices.push(text));
+    await f.session.start(); await f.session.setConfig("model", "one"); await f.session.setConfig("speed", "fast");
+    for (let turn = 0; turn < (scenario === "fast-refused" ? 2 : 4); turn += 1) await f.session.prompt("Work");
+    expect(notices).toEqual(expected);
+    // Nobody asked for it, so nothing is said when it is off.
+    await f.session.setConfig("speed", "default"); await f.session.prompt("Work");
+    expect(notices).toEqual(expected);
   } finally { await f.cleanup(); }
 });

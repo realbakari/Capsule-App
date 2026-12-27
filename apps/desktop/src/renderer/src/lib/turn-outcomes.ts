@@ -81,3 +81,13 @@ export async function loadTurnOutcome(run: Run, cwd: string | undefined, reader:
     partial: page ? page.hasMore || page.events.some((event) => event.data?.payloadTruncated === true) : false,
   };
 }
+
+/** What a saved turn does not show, in words. */
+export function turnNote({ patchTruncated, unsavedFiles }: Pick<TurnDiffResult, "patchTruncated" | "unsavedFiles">): string | undefined {
+  const notes = patchTruncated ? ["Preview limited to 512 KB. Select a file to see all of its changes."] : [];
+  if (unsavedFiles?.length) {
+    const [first, ...rest] = unsavedFiles;
+    notes.push(`${first}${rest.length ? ` and ${rest.length} more` : ""} ${rest.length ? "are" : "is"} over 50 MB, so saved turns leave ${rest.length ? "them" : "it"} out. Changes there are not shown, and a restore does not touch ${rest.length ? "them" : "it"}.`);
+  }
+  return notes.join(" ") || undefined;
+}

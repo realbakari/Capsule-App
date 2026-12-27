@@ -322,6 +322,50 @@ export async function runReviewHunkRegressions(host: HTMLElement, base: Record<s
     viewed.click();
     window.testWorkspace = workspace;
 
+    // An edited line says which of its words changed, and each column says whether its line came or went.
+    const worded = head + "@@ -1,3 +1,3 @@\n import { round } from './round';\n-const tax = subtotal * 0.2;\n+const tax = subtotal * rate;\n done\n";
+    window.testWorkspace = { ...workspace, api: { ...api, gitScopedDiff: async () => ({ patch: worded }) } };
+    const showWords = (key: string) => root.render(<ReviewDiff key={key} projectId="review-fixture" sessionId="review-thread" thread="review-words" selection={{ kind: "unstaged" }} ignoreWhitespace={false} onShowAll={() => {}} />);
+    showWords("words");
+    await until(() => host.querySelector(".diff-row--add"));
+    const changedIn = (selector: string) => Array.from(host.querySelectorAll(`${selector} .diff-word`)).map((word) => word.textContent).join("|");
+    assert(changedIn(".diff-row--del") === "0.2" && changedIn(".diff-row--add") === "rate", `The changed words read ${changedIn(".diff-row--del")} and ${changedIn(".diff-row--add")}`);
+    assert(!host.querySelector(".diff-row--context .diff-word") && host.querySelector(".diff-row--add .diff-text")?.textContent === "+const tax = subtotal * rate;", "Marking words changed the line's own text");
+    assert(host.querySelector(".diff-row--add .tok-kw")?.textContent === "const", "Marking words lost the code's colours");
+    const barUnder = (selector: string) => getComputedStyle(host.querySelector(`${selector} .diff-word`)!).boxShadow;
+    assert(barUnder(".diff-row--add") !== "none" && barUnder(".diff-row--add") !== barUnder(".diff-row--del"), "A changed word looks like the rest of its line");
+    viewTrigger().click();
+    await until(() => viewOption("Side by side"));
+    viewOption("Side by side")!.click();
+    await until(() => host.querySelector(".file-diff-body.is-split"));
+    viewOption("Wrap long lines")!.click();
+    await until(() => host.querySelector(".file-diff-body.is-scrollable"));
+    const sign = (side: string, kind: string) => host.querySelector(`.diff-half--${kind}.diff-text[data-side="${side}"] .diff-marker`)?.textContent;
+    assert(sign("left", "del") === "−" && sign("right", "add") === "+", "Side by side tells an added line from a removed one by colour alone");
+    assert(changedIn(".diff-half--del") === "0.2" && changedIn(".diff-half--add") === "rate", "Side by side does not mark the changed words");
+
+    // Looking at another panel takes Review away; it comes back as it was left.
+    host.querySelector<HTMLButtonElement>(".file-diff-head")!.click();
+    await until(() => !host.querySelector(".file-diff-body"));
+    root.render(null);
+    await until(() => !host.querySelector(".review-diff"));
+    showWords("words-again");
+    await until(() => host.querySelector(".file-diff-head"));
+    assert(!host.querySelector(".file-diff-body"), "Review forgot which files were folded");
+    host.querySelector<HTMLButtonElement>(".file-diff-head")!.click();
+    await until(() => host.querySelector(".file-diff-body"));
+    assert(host.querySelector(".file-diff-body.is-split.is-scrollable"), "Review forgot how its diff was laid out");
+    // A viewed file folds; when an agent changes it again the mark goes, and so does the fold.
+    host.querySelector<HTMLInputElement>('[aria-label="Viewed app.ts"]')!.click();
+    await until(() => !host.querySelector(".file-diff-body"));
+    root.render(null);
+    await until(() => !host.querySelector(".review-diff"));
+    window.testWorkspace = { ...workspace, api: { ...api, gitScopedDiff: async () => ({ patch: worded.replace("rate;", "taxRate;") }) } };
+    showWords("words-changed");
+    await until(() => host.querySelector(".file-diff-head"));
+    assert(host.querySelector(".file-diff-body") && !host.querySelector<HTMLInputElement>('[aria-label="Viewed app.ts"]')!.checked, "A file that changed after it was viewed stayed folded");
+    window.testWorkspace = workspace;
+
     // Each scope is a palette command that selects it and opens Review.
     let opened: string | undefined;
     window.testWorkspace = { ...workspace, palette: true, paletteQuery: "review", setPaletteQuery: () => {}, setPalette: () => {},

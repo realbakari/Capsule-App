@@ -17,13 +17,13 @@ export function workingAgents(tasks: readonly DelegatedTask[]): DelegatedTask[] 
   return tasks.filter((task) => task.status === "running" || task.status === "pending" || (task.status === "completed" && task.background && !task.finished));
 }
 
-/** "14 steps, 2 failed" beside how long a finished turn worked. */
-export function stepSummary(tools: readonly { status: string }[]): string | undefined {
+/** "14 steps, 2 failed" beside how long a finished turn worked. `partial`: there were more than are listed. */
+export function stepSummary(tools: readonly { status: string }[], partial = false): string | undefined {
   if (!tools.length) return undefined;
   const count = (status: string) => tools.filter((tool) => tool.status === status).length;
   const failed = count("failed");
   const denied = count("denied");
-  return `${tools.length} ${tools.length === 1 ? "step" : "steps"}${failed ? `, ${failed} failed` : ""}${denied ? `, ${denied} denied` : ""}`;
+  return `${partial ? "at least " : ""}${tools.length} ${tools.length === 1 ? "step" : "steps"}${failed ? `, ${failed} failed` : ""}${denied ? `, ${denied} denied` : ""}`;
 }
 
 /** What an agent left running after its reply. */

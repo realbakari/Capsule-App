@@ -1,9 +1,9 @@
 import type { Session } from "@capsule/shared";
-import type { useWorkspace } from "../lib/workspace";
+import type { useRealWorkspace } from "./real-workspace";
 import { assert, until } from "./control-harness";
 
 /** Exercise admission through the real provider, not a mocked composer action. */
-export async function runDraftAdmissionRegressions(get: () => ReturnType<typeof useWorkspace>, threads: Session[]) {
+export async function runDraftAdmissionRegressions(get: () => ReturnType<typeof useRealWorkspace>, threads: Session[]) {
   const api = window.capsule;
   const original = { validate: api.validateAttachments, send: api.sendMessage, save: api.saveTextAttachment, status: api.harnessStatus, spawn: api.spawnHarness, configure: api.setHarnessConfig, option: api.setHarnessOption };
   const thread = threads.find((item) => item.id === get().sessionId)!;

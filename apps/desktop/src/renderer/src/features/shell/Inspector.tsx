@@ -21,7 +21,7 @@ import { formatUserError } from "../../lib/errors";
 import { clampPanelWidth, fitPanelWidth, restorePanelWidth } from "../../lib/panel-size";
 import { formatProjectRoot, owningRoot, splitPathAndPosition, toWorkspaceRelative } from "../../lib/paths";
 import { useWorkspace } from "../../lib/workspace";
-import { shortcutLabel, withShortcut } from "../../lib/keybindings";
+import { withShortcut } from "../../lib/keybindings";
 import { DiffView } from "./DiffView";
 import { ReviewDiff } from "../review/ReviewDiff";
 import { EmbeddedBrowser } from "./EmbeddedBrowser";
@@ -42,7 +42,7 @@ import { SURFACES, applies, offered, tabForTool, toolFromTab, type InspectorTool
 import { InspectorHeadSlot } from "./inspector-slot";
 import { useFollowAgent } from "./use-follow-agent";
 import "./follow-agent.css";
-import "./launcher.css";
+import { PanelLauncher } from "./PanelLauncher";
 import { MenuSelect } from "./MenuSelect";
 import "./review-panel.css";
 import { GitPullRequestDetail as PullRequestDetailView } from "./PullRequestDetail";
@@ -80,6 +80,7 @@ import {
 /* The panel's own bounds, and what the conversation keeps beside it. */
 const PANEL_MIN_WIDTH = 340;
 const PANEL_MAX_WIDTH = 1080;
+const PANEL_DEFAULT_WIDTH = 520;
 const CONVERSATION_MIN_WIDTH = 480;
 const FILES_SPLIT_MIN_WIDTH = 480;
 /** How many folders "Expand all folders" opens before it stops, so a large tree stays responsive. */
@@ -145,9 +146,9 @@ export function Inspector() {
 
   const [panelWidth, setPanelWidth] = useState<number>(() => {
     try {
-      return restorePanelWidth(localStorage.getItem("capsule.inspectorWidth"), PANEL_MIN_WIDTH, PANEL_MAX_WIDTH, 520);
+      return restorePanelWidth(localStorage.getItem("capsule.inspectorWidth"), PANEL_MIN_WIDTH, PANEL_MAX_WIDTH, PANEL_DEFAULT_WIDTH);
     } catch {
-      return 520;
+      return PANEL_DEFAULT_WIDTH;
     }
   });
   /*
@@ -361,15 +362,19 @@ export function Inspector() {
   }, [project?.workingDirectory, projectId, session?.workingDirectory]);
 
   useEffect(() => {
-    if (activeTool !== "browser") return undefined;
+    // The list shows only on an empty tab, and nobody reads it behind another window.
+    if (activeTool !== "browser" || browserUrl) return undefined;
+    let again = serversRefresh > 0;
     let disposed = false;
     let running = false;
     const refreshServers = () => {
-      if (running) return;
+      if (running || document.hidden) return;
       running = true;
       setServersLoading(true);
+      const asked = again;
+      again = false;
       void api
-        .listLocalServers()
+        .listLocalServers(asked)
         .then((servers) => {
           if (!disposed) { setLocalServers(servers as LocalServer[]); setServersError(undefined); }
         })
@@ -381,11 +386,13 @@ export function Inspector() {
     };
     refreshServers();
     const timer = window.setInterval(refreshServers, 5_000);
+    document.addEventListener("visibilitychange", refreshServers);
     return () => {
       disposed = true;
+      document.removeEventListener("visibilitychange", refreshServers);
       window.clearInterval(timer);
     };
-  }, [activeTool, api, serversRefresh]);
+  }, [activeTool, api, Boolean(browserUrl), serversRefresh]);
 
   useEffect(() => {
     if (activeTool !== "review" || !projectId || !git?.isRepo) {
@@ -572,7 +579,7 @@ export function Inspector() {
   };
   const PanelMark = SURFACES.find((surface) => surface.tool === activeTool)?.icon ?? PanelRightIcon;
   const launcherSurfaces = SURFACES.filter((surface) => applies(surface, launcherState));
-  /* While the chooser shows, a surface's letter opens it, as the hint on each card says; typing in a field stays typing. */
+  /* While the chooser shows, a surface's letter opens it, as the underline in each name says; typing in a field stays typing. */
   const launcherKeys = useRef<(event: KeyboardEvent) => void>(() => undefined);
   launcherKeys.current = (event) => {
     if (activeTool !== "launcher" || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -590,9 +597,10 @@ export function Inspector() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  function resizeBy(delta: number) {
+  const resizeBy = (delta: number) => resizeTo(panelWidth - delta);
+  function resizeTo(requested: number) {
     setPanelWidth((current) => clampPanelWidth({
-      requested: panelWidth - delta,
+      requested,
       current,
       available: available(),
       min: PANEL_MIN_WIDTH,
@@ -862,7 +870,27 @@ export function Inspector() {
       data-resizing={resizing || sizing ? "true" : undefined}
       style={!isMaximized ? { width: `${panelWidth}px` } : undefined}
     >
-      <div className="inspector-rail" onPointerDown={(event) => startResize(event, resizeBy)} title="Drag to resize pane" />
+      {isMaximized ? null : <div
+        className="inspector-rail"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize panel"
+        aria-valuenow={panelWidth}
+        aria-valuemin={PANEL_MIN_WIDTH}
+        aria-valuemax={PANEL_MAX_WIDTH}
+        tabIndex={0}
+        onPointerDown={(event) => startResize(event, resizeBy)}
+        onDoubleClick={() => resizeTo(PANEL_DEFAULT_WIDTH)}
+        onKeyDown={(event) => {
+          // The panel is on the right, so its edge moves left to widen it.
+          const next = event.key === "ArrowLeft" ? panelWidth + 16 : event.key === "ArrowRight" ? panelWidth - 16
+            : event.key === "Home" ? PANEL_MIN_WIDTH : event.key === "End" ? PANEL_MAX_WIDTH : undefined;
+          if (next === undefined || event.metaKey || event.ctrlKey || event.altKey) return;
+          event.preventDefault();
+          resizeTo(next);
+        }}
+        title="Drag to resize. Double-click to reset."
+      />}
 
       {/*
         * One row: what this surface is on the left, the panel's own controls on
@@ -961,37 +989,7 @@ export function Inspector() {
 
       <div className="panel-inspector-content">
         {activeTool === "launcher" && (
-          <div className="panel-launcher">
-            {/*
-              * A short list: icon, name, key. What a panel is for sits in its
-              * tooltip; one that cannot open says why on the row, because a
-              * disabled control with no reason is a dead end.
-              */}
-            <div className="panel-launcher-list">
-              {launcherSurfaces.map((surface) => {
-                const Icon = surface.icon;
-                const blocked = surface.blockedBy(launcherState);
-                const keys = surface.command ? shortcutLabel(surface.command, keyBindings) : undefined;
-                return (
-                  <button
-                    key={surface.tool}
-                    type="button"
-                    className="panel-launcher-row"
-                    disabled={Boolean(blocked)}
-                    aria-keyshortcuts={blocked ? undefined : surface.key.toUpperCase()}
-                    title={blocked ? undefined : `${surface.detail}${keys ? ` (${keys})` : ""}`}
-                    onClick={() => selectTool(surface.tool)}
-                  >
-                    <Icon size={16} />
-                    <span className="panel-launcher-name">{surface.label}</span>
-                    {surface.tool === "review" && !blocked && git?.dirty ? <span className="panel-launcher-fact"><span className="sr-only">{git.added ?? 0} lines added, {git.removed ?? 0} removed</span><span aria-hidden><span className="review-diff-add">+{git.added ?? 0}</span> <span className="review-diff-del">−{git.removed ?? 0}</span></span></span> : null}
-                    {blocked ? <span className="panel-launcher-reason">{blocked}</span>
-                      : <kbd className="panel-launcher-kbd" aria-hidden>{surface.key.toUpperCase()}</kbd>}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          <PanelLauncher surfaces={launcherSurfaces} state={launcherState} lastFile={lastFiles.get(scope)} onOpen={selectTool} />
         )}
 
         {activeTool === "files" && (
@@ -1023,6 +1021,8 @@ export function Inspector() {
                 {previewDoc ? (
                   <FilePreviewView
                     doc={previewEditing ? { ...previewDoc, contents: preview } : previewDoc}
+                    folder={scope}
+                    root={activeRoot}
                     line={previewLine?.path === previewDoc.path ? previewLine : undefined}
                     editing={previewEditing}
                     contents={preview}
@@ -1287,11 +1287,13 @@ export function Inspector() {
             {/* Pinned to the pane's foot, so committing never waits for the end of a long diff. */}
             {!readOnlyPeer && git?.isRepo !== false && <div className="review-foot">
               {git?.isRepo && git.files?.length ? <ReviewCheck key={`check:${session?.id ?? ""}`} /> : null}
-              {git?.isRepo ? <SecondOpinionRow key={`opinion:${session?.id ?? ""}`} /> : null}
               {git?.isRepo ? <ReviewCommitForm key={`${projectId}/${session?.id ?? ""}/${session?.workingDirectory ?? project?.workingDirectory ?? ""}`}
                 files={git.files ?? []} folder={session?.workingDirectory ?? project?.workingDirectory ?? ""} onCommit={gitCommit} failure={gitFailure} operation={Boolean(git.operation)}
-                footer={(commitAndPush, busy) => <div className="panel-review-header"><ReviewGitActions lead={commitAndPush} disabled={busy} /></div>} />
-                : <div className="panel-review-header"><ReviewGitActions /></div>}
+                footer={(commitAndPush, busy) => <>
+                  <SecondOpinionRow key={`opinion:${session?.id ?? ""}`} />
+                  <ReviewGitActions lead={commitAndPush} disabled={busy} />
+                </>} />
+                : <div className="review-foot-row"><ReviewGitActions /></div>}
             </div>}
               </>
             )}

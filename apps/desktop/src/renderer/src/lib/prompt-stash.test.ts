@@ -1,10 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  forgetPromptDraft,
   hasPromptDraft,
   promptDraftKey,
   readPromptDraft,
   readPromptStash,
   stashPrompt,
+  unsentMarks,
   writePromptDraft,
 } from "./prompt-stash";
 import { memoryStorage } from "./test-fixture";
@@ -18,6 +20,24 @@ describe("prompt stash", () => {
     writePromptDraft(storage, promptDraftKey("p", "one"), { prompt: "Half a thought", attachments: [] });
     expect(hasPromptDraft(storage, "p", "one")).toBe(true);
     expect(hasPromptDraft(storage, "p", "two")).toBe(false);
+  });
+  it("says when a conversation gains or loses its unsent mark, and not for each letter", () => {
+    const storage = memoryStorage();
+    const key = promptDraftKey("p", "one");
+    let reads = 0;
+    const read = storage.getItem.bind(storage);
+    storage.getItem = (name) => { reads += 1; return read(name); };
+    const heard = vi.fn();
+    const off = unsentMarks.subscribe(heard);
+    expect(hasPromptDraft(storage, "p", "one")).toBe(false);
+    for (const prompt of ["H", "Ha", "Half"]) writePromptDraft(storage, key, { prompt, attachments: [] });
+    expect(hasPromptDraft(storage, "p", "one")).toBe(true);
+    expect(heard).toHaveBeenCalledTimes(1);
+    forgetPromptDraft(storage, key);
+    expect(hasPromptDraft(storage, "p", "one")).toBe(false);
+    expect(heard).toHaveBeenCalledTimes(2);
+    expect(reads).toBe(1);
+    off();
   });
   it("preserves skill-only drafts and stashes without leaking into another thread", () => {
     const storage = memoryStorage();

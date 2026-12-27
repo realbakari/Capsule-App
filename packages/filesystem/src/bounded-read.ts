@@ -60,6 +60,24 @@ export async function readBoundedFile(file: string, limit: number, projectRoot?:
   }
 }
 
+/** The first `limit` bytes of a file too large to read whole, and its full size. */
+export async function readBoundedStart(file: string, limit: number, projectRoot?: string): Promise<{ bytes: Buffer; size: number }> {
+  const handle = await open(file, READ_FLAGS);
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile()) throw new Error("Only regular files can be read.");
+    validateOpenedFile(file, stat, projectRoot);
+    const buffer = Buffer.alloc(Math.min(limit, stat.size));
+    let length = 0;
+    while (length < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, length, buffer.length - length, length);
+      if (bytesRead === 0) break;
+      length += bytesRead;
+    }
+    return { bytes: buffer.subarray(0, length), size: stat.size };
+  } finally { await handle.close(); }
+}
+
 /** The first `chars` characters of a text file, whatever its size. */
 export async function readFileStart(filePath: string, chars: number): Promise<string> {
   const handle = await open(filePath, READ_FLAGS);

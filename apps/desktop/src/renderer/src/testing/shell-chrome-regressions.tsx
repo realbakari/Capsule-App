@@ -17,6 +17,7 @@ import { TooltipLayer } from "../features/shell/TooltipLayer";
 import { SIDEBAR_GROUPING_KEY } from "../lib/sidebar";
 import { ToastProvider, useToasts } from "../lib/toasts";
 import { Toasts } from "../features/toasts/Toasts";
+import { awaitServer } from "../lib/awaited-server";
 import { assert, button, fill, pause, settle, until, workspace } from "./control-harness";
 
 type Values = Record<string, unknown>;
@@ -139,7 +140,7 @@ async function updates(root: Root) {
 function bar(values: Values = {}, api: Values = {}) {
   return workspace({
     view: "chat", project: { id: "p", name: "Alpha", workingDirectory: "/tmp/alpha" }, projectId: "p", session: { id: "open", projectId: "p", title: "Open" },
-    files: [], git: { isRepo: true, available: true, branch: "main", branches: ["main"], dirty: true, added: 3, removed: 2, files: [] }, keyBindings: [],
+    files: [], git: { isRepo: true, available: true, branch: "main", branches: ["main"], dirty: true, changed: 2, added: 3, removed: 2, files: [{ path: "src/cart.ts", code: " M" }, { path: "src/price.ts", code: " M" }] }, keyBindings: [],
     inspectorOpen: false, inspectorTab: "launcher", openInspector: () => {}, setInspectorOpen: () => {}, setTerminalOpen: () => {}, openTerminal: async () => {}, gitFetch: async () => {}, gitPull: async () => true, runProjectAction: () => {}, ...values,
   }, { platform: "darwin", redoPoint: async () => null, listProjectActionRuns: async () => [], listOpenInApps: async () => ({ apps: [], discovery: "system" }), ...api });
 }
@@ -147,8 +148,8 @@ function bar(values: Values = {}, api: Values = {}) {
 async function panelBar(root: Root) {
   const opened: string[] = [];
   let external = 0;
-  const render = async (values: Values = {}) => {
-    window.testWorkspace = bar({ openInspector: (tab: string) => opened.push(tab), openTerminal: async () => { external++; }, ...values });
+  const render = async (values: Values = {}, api: Values = {}) => {
+    window.testWorkspace = bar({ openInspector: (tab: string) => opened.push(tab), openTerminal: async () => { external++; }, ...values }, api);
     root.render(null); await settle();
     root.render(<header className="page-header" style={{ width: 900 }}><SurfaceBar /></header>); await settle();
   };
@@ -169,18 +170,65 @@ async function panelBar(root: Root) {
       const details = await until(() => query(".session-details"), "details");
       await settle();
       assert(!button(details, "Review"), "a Review button repeats the bar's");
-      assert(details.textContent?.includes("Runs on this computer"), "a closed conversation no longer says where it ran");
-      const counts = details.querySelector<HTMLButtonElement>(".session-details-changes-row button");
-      assert(/Changes/.test(counts?.textContent ?? "") && /3/.test(counts?.textContent ?? "") && /2/.test(counts?.textContent ?? ""), `the Changes row does not say what changed: ${counts?.textContent}`);
+      assert(details.querySelector('[aria-label="Runs"]')?.textContent?.includes("On this computer"), "a closed conversation no longer says where it ran");
+      const lead = details.querySelector<HTMLButtonElement>(".details-lead")!;
+      assert(details.querySelector("button") === lead && lead.textContent!.startsWith("2 files changed"), `Details does not lead with what changed: ${lead.textContent}`);
+      assert(/3 lines added, 2 removed/.test(lead.textContent!) && /cart\.ts, price\.ts/.test(lead.textContent!), `the lead does not say what changed: ${lead.textContent}`);
       assert(!details.textContent?.includes("Background tasks") && !details.textContent?.includes("Nothing running"), "an empty section says nothing is running");
-      assert(!details.querySelector('.session-details-row-actions [aria-label="Open in Terminal"]'), "two terminal icons sit close together");
-      counts!.click(); await settle();
-      assert(opened.at(-1) === "changes", "the counts did not open Review");
+      assert(!details.querySelector('.detail-row > [aria-label="Open in Terminal"]'), "two terminal icons sit close together");
+      lead.click(); await settle();
+      assert(opened.at(-1) === "changes", "the lead did not open Review");
       query<HTMLButtonElement>('[aria-label="Conversation details"]')!.click(); await settle();
       query<HTMLButtonElement>(".open-in-primary")!.click();
       const terminal = await until(() => query<HTMLButtonElement>('.open-in-picker [data-name="Terminal"]'), "Open in Terminal in the Open in menu");
       terminal.click(); await settle();
       assert(external === 1, "Open in Terminal did not run");
+    },
+    "Details lines its values up under one lead": async () => {
+      const show = async (values: Values, api: Values = {}) => {
+        await render(values, api);
+        query<HTMLButtonElement>('[aria-label^="Conversation details"]')!.click();
+        const details = await until(() => query(".session-details"), "details"); await settle();
+        return details;
+      };
+      const folder = { id: "p", name: "Alpha", workingDirectory: "/tmp/somewhere/quite/a/long/way/down/the/tree/of/folders/alpha" };
+      const details = await show({ project: folder });
+      const rows = Array.from(details.querySelectorAll<HTMLElement>(".detail-row"));
+      assert(rows.map((row) => row.querySelector(".detail-label")!.textContent).join() === "Folder,Open in,Branch,Run", `the rows are ${rows.map((row) => row.textContent).join(" | ")}`);
+      assert(rows.every((row) => row.getAttribute("role") === "group" && row.getAttribute("aria-label")), "a row's value is announced without its name");
+      const starts = rows.map((row) => Math.round(row.querySelector(".detail-text")!.getBoundingClientRect().left));
+      assert(new Set(starts).size === 1, `the values start at ${starts.map((left, index) => `${rows[index]!.getAttribute("aria-label")} ${left}`).join(", ")}`);
+      const end = details.querySelector<HTMLElement>(".detail-path-end")!;
+      assert(details.querySelector(".detail-path")!.textContent!.endsWith("/alpha") && end.textContent === "/alpha" && end.scrollWidth <= end.clientWidth && end.getBoundingClientRect().right <= rows[0]!.getBoundingClientRect().right, "a long path lost the folder's own name");
+      assert(details.scrollWidth <= details.clientWidth, "a long path widened Details");
+
+      const clean = await show({ git: { isRepo: true, available: true, branch: "main", branches: ["main"], dirty: false, changed: 0, files: [], upstream: "origin/main", ahead: 1, behind: 0 } });
+      assert(/^No changes/.test(clean.querySelector(".details-lead")!.textContent!) && clean.textContent!.includes("1 to push"), "a clean folder does not say what is left to push");
+
+      const picture = await show({ git: { isRepo: true, available: true, branch: "main", branches: ["main"], dirty: true, changed: 1, added: 0, removed: 0, files: [{ path: "logo.png", code: "??" }] } });
+      assert(picture.querySelector(".details-lead")!.textContent!.startsWith("1 file changed") && !picture.querySelector(".line-counts"), "a changed picture counts lines it does not have");
+
+      const busy = await show({ session: { id: "s", projectId: "p", title: "Busy", tags: ["checkout"] }, project: { ...folder, actions: [{ id: "dev", name: "Dev server", command: "npm run dev" }] } },
+        { listProjectActionRuns: async () => [{ actionId: "dev", status: "running", startedAt: new Date().toISOString(), output: "ready on 5173\n" }],
+          listOpenInApps: async () => ({ apps: [{ id: "/Applications/Editor.app", name: "Editor", kind: "editor" }], favorite: "/Applications/Editor.app", discovery: "system" }) });
+      const running = await until(() => busy.querySelector<HTMLElement>('.detail-row[aria-label="Running"]'), "what is running is missing");
+      const left = (row: string) => Math.round(busy.querySelector(`.detail-row[aria-label="${row}"] .detail-text`)!.getBoundingClientRect().left);
+      assert(left("Running") === left("Folder") && left("Run") === left("Folder"), "a running action sits off the shared edge");
+      running.querySelector<HTMLButtonElement>(".background-task-toggle")!.click(); await settle();
+      assert(running.textContent!.includes("ready on 5173") && running.querySelector('[aria-label="Stop Dev server"]'), "a running action cannot be read or stopped");
+      assert(busy.querySelector('.detail-row[aria-label="Tags"]')?.textContent?.includes("checkout"), "the tags are missing");
+      const app = await until(() => busy.querySelector('.open-in-primary[aria-label="Open in Editor"]'), "the favorite app is not named");
+      assert(app.textContent!.startsWith("Editor"), `the favorite reads ${app.textContent}`);
+
+      let started = 0;
+      const plain = await show({ git: { isRepo: false, available: true, branches: [], files: [] }, initializeGit: async () => { started++; } });
+      assert(plain.querySelector(".details-lead")!.textContent!.includes("Not a Git repository"), "a folder without Git does not say so");
+      button(plain, "Initialize Git in this folder")!.click();
+      assert(started === 1, "Git was not started");
+
+      const failed = await show({ gitError: "The index is locked." });
+      assert(failed.querySelector('.details-lead [role="status"]')?.textContent?.includes("The index is locked."), "the reason Git could not be read is missing");
+      assert(!failed.textContent!.includes("files changed"), "an old count is shown as if it were current");
     },
   };
 }
@@ -221,23 +269,35 @@ async function panel(root: Root) {
       await changeOnDisk("theirs\n");
       assert(field().value === "mine\n", "a draft was replaced");
     },
-    "The launcher is a short list": async () => {
-      await render({ inspectorTab: "launcher" });
+    "The launcher says what is in each panel": async () => {
+      await render({ inspectorTab: "launcher", browserUrl: "http://localhost:5173/cart" });
       const items = Array.from(document.querySelectorAll<HTMLButtonElement>(".panel-launcher-row"));
       assert(items.length >= 3, "the launcher has no rows");
-      assert(!query(".panel-launcher")!.textContent?.includes("Choose what to show"), "the launcher repeats its header");
       assert(new Set(items.map((item) => item.getBoundingClientRect().left)).size === 1, "rows sit in more than one column");
       for (const item of items) {
-        const box = item.getBoundingClientRect();
-        assert(Math.abs(box.height - 32) < 1 && box.width <= 321, `a row is ${box.width} by ${box.height}`);
-        assert(item.querySelector("kbd")?.textContent?.length === 1 && item.getAttribute("aria-keyshortcuts"), "a row does not show or announce its key");
+        const key = item.querySelector("u")?.textContent;
+        assert(key?.length === 1 && item.getAttribute("aria-keyshortcuts") === key.toUpperCase(), `a row does not show or announce its key: ${item.textContent}`);
+        assert(item.querySelector(".panel-launcher-fact")?.textContent, `a row says nothing about its panel: ${item.textContent}`);
+        assert(item.scrollWidth <= item.clientWidth, "a row runs past its edge");
+        const line = item.querySelector(".panel-launcher-fact")!.textContent!;
+        assert(!item.title.startsWith(line), `the tooltip repeats the row: ${item.title}`);
       }
-      assert(items[0]!.title.includes("Changed files"), "what a panel is for is not in its tooltip");
+      assert(/2 files changed/.test(items[0]!.textContent!) && /3 lines added, 2 removed/.test(items[0]!.textContent!), `Review does not say what changed: ${items[0]!.textContent}`);
+      assert(items[1]!.textContent!.includes("localhost:5173/cart"), "Browser does not say which page it holds");
+      assert(items[0]!.textContent!.startsWith("Review") && !/^R\s/.test(items[0]!.textContent!), "the underlined letter splits the name");
+      const press = (name: string) => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+      items[0]!.focus(); press("ArrowDown");
+      assert(document.activeElement === items[1], "Down does not move to the next panel");
+      press("End");
+      assert(document.activeElement === items.at(-1), "End does not go to the last panel");
+      press("ArrowDown");
+      assert(document.activeElement === items[0], "Down from the last panel does not wrap");
       items[1]!.click();
       assert(tabs.at(-1) === "browser", "a row did not open its panel");
       await render({ inspectorTab: "launcher", projectId: undefined, project: undefined });
       const files = Array.from(document.querySelectorAll<HTMLButtonElement>(".panel-launcher-row")).find((item) => item.textContent?.includes("Files"))!;
       assert(files.disabled && files.textContent?.includes("Open a project first."), "a panel that cannot open does not say why");
+      assert(!files.querySelector("u"), "a panel that cannot open still offers its key");
     },
     "An empty Files panel takes one line": async () => {
       await render({ inspectorTab: "files" });
@@ -363,6 +423,45 @@ async function browser(root: Root) {
       button(query(".browser-error")!, "Reload")!.click(); await settle();
       assert(!query(".browser-error"), "a load that was replaced shows as a failure");
     },
+    "An action's page waits for its server, and a dev server's own certificate can be opened anyway": async () => {
+      const allowed: unknown[][] = [], listeners: Array<(payload: unknown) => void> = [];
+      window.testWorkspace = bar({ inspectorTab: "browser" }, { registerBrowserView: async () => {}, browserCapability: async () => ({ state: "ready" }), allowBrowserCertificate: async (...call: unknown[]) => { allowed.push(call); return true; },
+        on: (name: string, listener: (payload: unknown) => void) => { if (name === "state") listeners.push(listener); return () => { listeners.splice(listeners.indexOf(listener), 1); }; } });
+      const start = "http://localhost:4100/";
+      let go = (_url: string) => {};
+      function Fixture() { const [address, setAddress] = useState(start); go = setAddress; return <EmbeddedBrowser {...({ address, onAddressChange: setAddress, onOpenExternal: () => {}, localServers: [], serversLoading: false } as unknown as Parameters<typeof EmbeddedBrowser>[0])} />; }
+      awaitServer(start);
+      root.render(null); await settle(); root.render(<ToastProvider><Fixture /><Toasts /></ToastProvider>);
+      const view = await until(() => query("webview"), "page") as HTMLElement & Record<string, unknown>;
+      const asked: string[] = [];
+      let answer = "ERR_CONNECTION_REFUSED (-102)";
+      Object.assign(view, { getWebContentsId: () => 7, getURL: () => start, getTitle: () => "Start", canGoBack: () => false, canGoForward: () => false, isLoading: () => false,
+        loadURL: async (url: string) => { asked.push(url); if (answer) throw new Error(`${answer} loading '${url}'`); view.dispatchEvent(Object.assign(new Event("did-navigate"), { url })); } });
+      const fail = (url: string, code: string) => view.dispatchEvent(Object.assign(new Event("did-fail-load"), { errorCode: -102, errorDescription: code, validatedURL: url, isMainFrame: true }));
+      fail(start, "ERR_CONNECTION_REFUSED"); await settle();
+      assert(query(".browser-error")?.textContent === "Waiting for the server at localhost:4100…Stop waiting", `it says “${query(".browser-error")?.textContent}”`);
+      await until(() => asked.length === 2, "it did not ask again");
+      answer = "";
+      await until(() => !query(".browser-error"), "it still waits for a server that answered");
+      fail(start, "ERR_CONNECTION_REFUSED"); await settle();
+      button(query(".browser-error")!, "Stop waiting")!.click(); await settle();
+      assert(query('.browser-error[role="alert"]')?.textContent?.includes("nothing is answering there"), "Stop waiting does not say what is wrong");
+      const count = asked.length;
+      await new Promise((resolve) => setTimeout(resolve, 1_200));
+      assert(asked.length === count, "it went on asking");
+      // Another page is never waited for.
+      go("http://localhost:4200/"); await settle(); fail("http://localhost:4200/", "ERR_CONNECTION_REFUSED"); await settle();
+      assert(query('.browser-error[role="alert"]'), "a page no action opened waits too");
+
+      fail("https://example.com/", "ERR_CERT_AUTHORITY_INVALID"); await settle();
+      assert(!button(query(".browser-error")!, "Open anyway"), "a site on the internet can be opened anyway");
+      fail("https://localhost:4300/", "ERR_CERT_AUTHORITY_INVALID"); await settle();
+      button(query(".browser-error")!, "Open anyway")!.click();
+      await until(() => asked.at(-1) === "https://localhost:4300/" && !query(".browser-error"), "Open anyway did not load the page");
+      assert(allowed.join() === "7,https://localhost:4300/", `main was asked for ${allowed.join()}`);
+      for (const listener of [...listeners]) for (let time = 0; time < 2; time++) listener({ command: "browser-permission-refused", webContentsId: 7, name: "use the camera" });
+      await until(() => document.body.textContent?.includes("This page asked to use the camera. Pages in this browser cannot."), "a refused camera says nothing");
+    },
     "A link for a new tab keeps the page it came from, and a hidden page keeps its place": async () => {
       const listeners: Array<(payload: unknown) => void> = [], control: unknown[][] = [];
       window.testWorkspace = bar({ inspectorTab: "browser" }, { registerBrowserView: async () => {}, browserCapability: async () => ({ state: "ready" }),
@@ -384,6 +483,21 @@ async function browser(root: Root) {
       assert(tabs() === "localhost:3000,127.0.0.1:4000*,127.0.0.1:5000" && asked.length === 1, `a background link gave ${tabs()}`);
       await send({ command: "browser-download-blocked", webContentsId: 7, name: "report.csv" });
       assert(document.body.textContent?.includes("does not download files"), "a blocked download says nothing");
+      // The page has unsaved changes and stays: its tab and address come back, however it was asked to leave.
+      const place = () => `${tabs()} ${query<HTMLInputElement>('input[aria-label*="ddress"]')!.value}`;
+      view.dispatchEvent(Object.assign(new Event("did-navigate"), { url: "http://127.0.0.1:4000/help", isMainFrame: true })); await settle();
+      const kept = place();
+      for (const [way, leave] of [
+        ["another tab", () => document.querySelectorAll<HTMLElement>('[role="tab"]')[0]!.click()],
+        ["closing the tab", () => query<HTMLElement>('[role="tab"][aria-selected="true"]')!.parentElement!.querySelector<HTMLElement>('[aria-label^="Close"]')!.click()],
+        ["a new address", () => { const field = query<HTMLInputElement>('input[aria-label*="ddress"]')!; fill(field, "http://localhost:9000/"); field.closest("form")!.requestSubmit(); }],
+      ] as const) {
+        const loads: number = asked.length;
+        leave(); await settle();
+        assert(asked.length === loads + 1 && place() !== kept, `${way} asked for nothing`);
+        await send({ command: "browser-stayed", webContentsId: 7 });
+        assert(place() === kept, `after ${way} the page stayed, but the panel shows ${place()} and not ${kept}`);
+      }
       control.length = 0;
       root.render(<ToastProvider><Fixture shown={false} /><Toasts /></ToastProvider>); await settle();
       assert(query("webview") === view, "the page was thrown away while another panel shows");
@@ -453,16 +567,16 @@ async function forms(root: Root) {
 async function finding(root: Root) {
   return {
     "Content matches are grouped by file with the match marked": async () => {
-      const previous = window.capsule, opened: string[] = [];
-      window.capsule = { searchContents: async (_project: string, text: string, _session?: string, matchCase?: boolean) => text === "many"
-        ? { hits: Array.from({ length: 60 }, (_, index) => ({ path: `f${index % 30}.ts`, line: index + 1, text: "many things" })), more: {}, tooLarge: 0, cut: true }
+      const previous = window.capsule, opened: string[] = [], asked: Values[] = [];
+      window.capsule = { searchContents: async (_project: string, text: string, _session?: string, options?: Values & { whole?: string[] }) => { asked.push(options!); const matchCase = options?.matchCase; return text === "(((" ? { hits: [], more: {}, tooLarge: 0, cut: false, problem: "That pattern can’t be read: Unterminated group." } : text === "many"
+        ? options?.limit === 180 ? { hits: Array.from({ length: 61 }, (_, index) => ({ path: `f${index}.ts`, line: 1, text: "many things" })), more: {}, tooLarge: 0, cut: false } : { hits: Array.from({ length: 60 }, (_, index) => ({ path: `f${index % 30}.ts`, line: index + 1, text: "many things" })), more: {}, tooLarge: 0, cut: true }
         : matchCase ? { hits: [], more: {}, tooLarge: 2, cut: false }
-        : { hits: [{ path: "src/a.ts", line: 4, text: "const Total = 1" }, { path: "src/b.ts", line: 9, text: "total + total" }, { path: "src/a.ts", line: 7, text: "return total" }], more: { "src/b.ts": 6 }, tooLarge: 1, cut: false } } as unknown as typeof window.capsule;
+        : { hits: [{ path: "src/a.ts", line: 4, text: "const Total = 1" }, { path: "src/b.ts", line: 9, text: "total + total" }, { path: "src/a.ts", line: 7, text: "return total" }], more: options?.whole?.includes("src/b.ts") ? {} : { "src/b.ts": 6 }, tooLarge: 1, cut: false, ...(options?.whole?.length ? { hits: [{ path: "src/a.ts", line: 4, text: "const Total = 1" }, { path: "src/a.ts", line: 7, text: "return total" }, ...Array.from({ length: 7 }, (_, index) => ({ path: "src/b.ts", line: 9 + index, text: "total + total" }))] } : {}) }; } } as unknown as typeof window.capsule;
       try {
         window.testWorkspace = bar({ contentSearch: true, setContentSearch: () => {}, openFile: (path: string) => { opened.push(path); } });
         root.render(null); await settle(); root.render(<ContentSearch />);
         fill(await until(() => query<HTMLInputElement>('[role="combobox"]'), "the field"), "total");
-        await until(() => document.querySelectorAll('[role="option"]').length === 3, "matches");
+        await until(() => document.querySelectorAll('[role="option"]').length === 4, "matches");
         const headings = Array.from(document.querySelectorAll(".search-dialog-section"), (node) => node.textContent);
         assert(headings.join() === "src/a.ts,src/b.ts (first 1 of 7)", `the headings are ${headings.join()}`);
         const rows = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="option"]'));
@@ -470,13 +584,25 @@ async function finding(root: Root) {
         assert(rows[2]!.querySelectorAll("mark").length === 2 && rows[1]!.querySelector(".search-dialog-meta")?.textContent === "7", "a second match or the line number is missing");
         assert(rows[0]!.getAttribute("aria-label") === "src/a.ts, line 4: const Total = 1", `a row is named ${rows[0]!.getAttribute("aria-label")}`);
         assert(query(".palette-hints")!.textContent?.includes("9 matches in 2 files · 1 large file not searched"), "the footer does not count the matches and what was left out");
-        rows[1]!.click(); await settle();
+        // The rest of a file opens in place, and the choice moves to the first of what was added.
+        assert(rows[3]!.getAttribute("aria-label") === "Show 6 more matches in src/b.ts", `the file's last row is ${rows[3]!.getAttribute("aria-label")}`);
+        rows[3]!.click();
+        await until(() => document.querySelectorAll('[role="option"]').length === 9, "every match of the file");
+        assert(query('[role="option"][aria-selected="true"]')?.getAttribute("aria-label") === "src/b.ts, line 10: total + total", `the choice moved to ${query('[role="option"][aria-selected="true"]')?.getAttribute("aria-label")}`);
+        document.querySelectorAll<HTMLButtonElement>('[role="option"]')[1]!.click(); await settle();
         assert(opened.join() === "src/a.ts:7", `a row opened ${opened.join()}`);
         query<HTMLButtonElement>('[aria-label="Match case"]')!.click();
         await until(() => query(".palette-empty")?.textContent === "No matches. 2 files were too large to search.", "a search that skipped files says so");
         root.render(null); await settle(); root.render(<ContentSearch />);
         fill(await until(() => query<HTMLInputElement>('[role="combobox"]'), "the field"), "many");
         await until(() => query(".palette-hints")?.textContent?.includes("First 60 matches"), "a cut list says so");
+        Array.from(document.querySelectorAll<HTMLButtonElement>('[role="option"]')).at(-1)!.click();
+        await until(() => query(".palette-hints")?.textContent?.includes("61 matches in 61 files"), "more matches are asked for");
+        assert(!Array.from(document.querySelectorAll('[role="option"]')).some((node) => node.textContent?.includes("Show more matches")), "a whole list offers more");
+        query<HTMLButtonElement>('[aria-label="Regular expression"]')!.click();
+        await until(() => asked.at(-1)?.pattern === true && asked.at(-1)?.limit === 60, "a pattern starts a new, short search");
+        fill(query<HTMLInputElement>('[role="combobox"]')!, "(((");
+        await until(() => query(".search-dialog-feedback")?.textContent === "That pattern can’t be read: Unterminated group.", "a pattern that cannot be read says why, with nothing to retry");
       } finally { window.capsule = previous; }
     },
     "The file tree is one Tab stop": async () => {

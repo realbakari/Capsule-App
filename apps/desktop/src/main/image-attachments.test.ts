@@ -2,7 +2,8 @@ import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { fitPicture, layOnWhite, pictureShape, readPngBytes, saveImageAttachment, type Picture } from "./image-attachments";
+import { pictureShape } from "@capsule/filesystem";
+import { fitPicture, layOnWhite, readPngBytes, saveImageAttachment, type Picture } from "./image-attachments";
 
 it("keeps concurrent image pastes distinct even at exactly the same timestamp", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "capsule-images-"));

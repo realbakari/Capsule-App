@@ -15,6 +15,8 @@ export interface QueuedPrompt {
   content: string;
   attachments: MessageAttachment[];
   skillId?: string;
+  /** Queued from a paired device; see `AgentMessage.outside`. */
+  outside?: true;
   createdAt: string;
   /** Set by the engine on a scheduled resume: the stopped run it continues. It goes even while the queue is held. */
   resumeOf?: string;
@@ -46,7 +48,7 @@ export interface FollowUps {
   orphaned?: boolean;
 }
 
-export type FollowUpPrompt = Pick<QueuedPrompt, "content" | "attachments" | "skillId">;
+export type FollowUpPrompt = Pick<QueuedPrompt, "content" | "attachments" | "skillId" | "outside">;
 
 export type FollowUpOp =
   /** `before` puts it ahead of that queued prompt, or at the end once that one has gone. */
@@ -107,7 +109,7 @@ export function applyFollowUpOp(state: FollowUps, op: FollowUpOp, now = new Date
       return { ...state, resume: undefined, blocked: undefined };
     case "replace": {
       if (!state.queue.some((item) => item.id === op.id)) throw new Error("That queued message has already been sent.");
-      return { ...state, queue: state.queue.map((item) => item.id === op.id ? { ...item, ...op.prompt, skillId: op.prompt.skillId } : item) };
+      return { ...state, queue: state.queue.map((item) => item.id === op.id ? { ...item, ...op.prompt, skillId: op.prompt.skillId, outside: op.prompt.outside } : item) };
     }
     case "release": {
       const chosen = op.id === undefined ? undefined : state.queue.find((item) => item.id === op.id);
@@ -135,7 +137,7 @@ function readPrompt(value: unknown): FollowUpPrompt | undefined {
   const skillId = prompt?.skillId === undefined ? undefined : text(prompt.skillId, 512);
   if (content === undefined || !files || (prompt?.skillId !== undefined && skillId === undefined)) return undefined;
   if (!content.trim() && files.length === 0) return undefined;
-  return { content, attachments: files, ...(skillId ? { skillId } : {}) };
+  return { content, attachments: files, ...(skillId ? { skillId } : {}), ...(prompt?.outside === true ? { outside: true as const } : {}) };
 }
 
 /** Validate an op that arrived over IPC. Returns undefined for anything malformed. */

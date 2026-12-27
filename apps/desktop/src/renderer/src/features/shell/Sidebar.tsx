@@ -2,9 +2,9 @@ import "./sidebar-rows.css";
 import { ProjectMark } from "./ProjectMark";
 import { UpdateButton } from "./UpdateButton";
 import { ProjectPullRequests } from "./ProjectPullRequests";
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from "react";
 import { flushSync } from "react-dom";
-import { hasPromptDraft } from "../../lib/prompt-stash";
+import { hasPromptDraft, unsentMarks } from "../../lib/prompt-stash";
 import { DEFAULT_SIDEBAR_WIDTH, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, clampSidebarWidth, usePanelResize } from "../../lib/panel-resize";
 import { groupThreadsByTag, matchesTerms, parseThreadQuery, pullRequestBadge, searchTerms, threadShelf, type Session } from "@capsule/shared";
 import { useSessionActions } from "../triage/session-actions";
@@ -187,6 +187,8 @@ function toggled<T>(set: ReadonlySet<T>, id: T): Set<T> {
 }
 
 export function Sidebar() {
+  // Drawn again when a conversation gains or loses its unsent mark.
+  useSyncExternalStore(unsentMarks.subscribe, unsentMarks.version);
   const {
     projects,
     sessions,
@@ -929,7 +931,7 @@ export function Sidebar() {
         aria-describedby={previewId}
         /* Read when the row takes focus, before the preview it refers to has opened. */
         aria-description={facts.join(", ") || undefined}
-        className={`thread-row ${waiting ? "thread-ask" : quiet ? "thread-quiet" : ""} ${active ? "active" : ""} ${recede ? "recede" : ""} ${unread ? "unread" : ""}${picked.ids.includes(session.id) ? " picked" : ""}${searchHighlight === `thread:${session.id}` ? " search-highlight" : ""}`}
+        className={`thread-row ${waiting ? "thread-ask" : quiet ? "thread-quiet" : ""} ${active ? "active" : ""} ${recede ? "recede" : ""} ${unread ? "unread" : ""}${picked.ids.includes(session.id) ? " picked" : ""}${folderDrop.threadId === session.id ? " file-drop-target" : ""}${searchHighlight === `thread:${session.id}` ? " search-highlight" : ""}`}
         data-actions={triageAction ? 2 : 1}
         draggable={location === "project" && grouping === "project" && Boolean(session.pinned)}
         onDragStart={(event) => {
@@ -1362,7 +1364,7 @@ export function Sidebar() {
 
   return (
     <aside {...focusProps} {...folderDrop.handlers} className={`sidebar${folderDrop.over ? " folder-drop-over" : ""}`} data-testid="app-sidebar">
-      {folderDrop.over && <div className="sidebar-drop-hint" aria-hidden><FolderPlusIcon size={16} />Drop a folder to add it as a project</div>}
+      {folderDrop.over && <div className="sidebar-drop-hint" aria-hidden><FolderPlusIcon size={16} />Drop files on a conversation, or a folder to add a project</div>}
       <div className="sidebar-header">
         <SidebarToggle />
         <span className="brand">Capsule</span>
@@ -1459,8 +1461,8 @@ export function Sidebar() {
           {/* The open thread stays listed past the cut, as it does under a project. */}
           {recentWaiting.length > 0 && <section className="sidebar-waiting" aria-label="Waiting on you">
             <h3>Waiting on you<span>{recentWaiting.length}</span></h3>
-            {/* The open one is already in full beside the list, so its row stays one line. */
-              recentWaiting.map((thread) => renderThread(thread, thread.id === sessionId && view === "chat" ? "recent" : "waiting"))}
+            {/* The open one keeps its full row: shortening it would move the rest of the list under the pointer. */
+              recentWaiting.map((thread) => renderThread(thread, "waiting"))}
           </section>}
           {foldComparisons([previewThreads(recentQuiet, recentLimit, sessionId)], bestOfN.groups, recentActive).map((entries) => entries.map((entry) => renderEntry(entry, "recent")))}
           {recentQuiet.length > recentLimit && <ShowMore label="Show more" unread={unreadBeyond(recentQuiet, previewThreads(recentQuiet, recentLimit, sessionId))} onClick={() => setRecentLimit((limit) => limit + 20)} />}

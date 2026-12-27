@@ -1,0 +1,74 @@
+import { unwrapShell } from "@capsule/shared";
+import { CodexRequestError, object, type CodexTransport } from "./transport.js";
+
+/** How often commands left running are looked at again. Codex does not say when one ends. */
+const LOOK_AGAIN_MS = 5000;
+const PAGES = 5;
+interface Command { threadId: string; processId: string; name: string }
+
+/**
+ * Commands Codex left running after a reply, such as a development server.
+ * Interrupting a turn ends the reply and not what it started, so these are
+ * read from Codex and ended one by one. A Codex that cannot list them has none.
+ */
+export class BackgroundCommands {
+  private commands = new Map<string, Command>();
+  private timer?: ReturnType<typeof setTimeout>;
+  private reading: Promise<void> = Promise.resolve();
+
+  constructor(private readonly transport: CodexTransport, private readonly threads: () => string[],
+    private readonly changed: () => void, private readonly everyMs = LOOK_AGAIN_MS) {}
+
+  get names(): string[] { return this.transport.running ? [...this.commands.values()].map(({ name }) => name) : []; }
+
+  /** What runs now, once any reading under way is in. A turn's Stop leaves these alone: an earlier one started them. */
+  async known(): Promise<ReadonlySet<string>> { await this.reading; return new Set(this.commands.keys()); }
+
+  read(): Promise<void> {
+    clearTimeout(this.timer);
+    this.reading = this.reading.then(() => this.readAll()).catch(() => undefined);
+    return this.reading;
+  }
+
+  /** Ends each command except those named. Says so when one goes on. */
+  async stop(except: ReadonlySet<string> = new Set()): Promise<void> {
+    await this.read();
+    const ending = [...this.commands].filter(([key]) => !except.has(key));
+    if (!ending.length) return;
+    for (const [, { threadId, processId }] of ending) {
+      await this.transport.request("thread/backgroundTerminals/terminate", { threadId, processId }).catch(() => undefined);
+    }
+    await this.read();
+    if (this.transport.running && ending.some(([key]) => this.commands.has(key))) throw new Error("Codex couldn't stop a command it left running. Close the agent to end it.");
+  }
+
+  close(): void { clearTimeout(this.timer); this.commands.clear(); }
+
+  private async readAll(): Promise<void> {
+    if (!this.transport.running) return;
+    const found = new Map<string, Command>();
+    for (const threadId of this.threads()) {
+      let cursor: string | undefined;
+      for (let page = 0; page < PAGES; page += 1) {
+        const listed = object(await this.transport.request("thread/backgroundTerminals/list", { threadId, ...(cursor ? { cursor } : {}) }).catch((error: unknown) => {
+          // An older Codex, or a subagent whose thread has closed.
+          if (error instanceof CodexRequestError) return undefined;
+          throw error;
+        }));
+        for (const row of Array.isArray(listed.data) ? listed.data.map(object) : []) {
+          if (typeof row.processId !== "string" || !row.processId) continue;
+          const line = typeof row.command === "string" ? unwrapShell(row.command).trim().split("\n")[0]! : "";
+          found.set(`${threadId}:${row.processId}`, { threadId, processId: row.processId, name: Array.from(line).slice(0, 80).join("") || "Command" });
+        }
+        cursor = typeof listed.nextCursor === "string" && listed.nextCursor ? listed.nextCursor : undefined;
+        if (!cursor) break;
+      }
+    }
+    if (!this.transport.running) return;
+    const same = found.size === this.commands.size && [...found.keys()].every((key) => this.commands.has(key));
+    this.commands = found;
+    clearTimeout(this.timer);
+    if (found.size) { this.timer = setTimeout(() => void this.read(), this.everyMs); this.timer.unref?.(); }
+    if (!same) this.changed();
+  }
+}

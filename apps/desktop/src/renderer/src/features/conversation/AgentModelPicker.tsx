@@ -60,8 +60,10 @@ export function AgentModelPicker(props: {
   /* A model list that failed for want of a login is a dead end without the way to sign in. */
   const signedOut = harness?.readiness === "needs_login" || needsSignIn(props.error ?? "");
   const rail = railAgents<Agent | HarnessStatus>(agents, props.agentId, props.recentAgents);
-  const knownModel = props.models?.availableModels.find((item) => item.modelId === props.currentModel);
-  const modelName = knownModel?.name ?? (props.currentModel || agent?.name);
+  /* Until something is chosen, the trigger names what the agent will start with. The list still marks nothing as chosen. */
+  const runs = props.currentModel || props.models?.startingModelId;
+  const knownModel = props.models?.availableModels.find((item) => item.modelId === runs);
+  const modelName = knownModel?.name ?? (runs || agent?.name);
   const models = props.models?.availableModels ?? [];
   const needle = query.trim();
   const favorite = (id: string) => favorites.includes(modelFavoriteKey(props.agentId, id));

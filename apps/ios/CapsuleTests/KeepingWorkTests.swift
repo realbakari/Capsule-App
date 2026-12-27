@@ -131,7 +131,7 @@ struct KeptDraftTests {
         #expect(second.skill?.id == "review")
         // It hasn't reached the computer, so it holds the message until it has.
         #expect(second.attachments.blockSending)
-        #expect(second.attachments.allSatisfy { $0.error != nil })
+        #expect(second.attachments.allSatisfy { $0.waiting && $0.error == nil })
     }
 
     @Test func nothingIsLeftOnceItGoes() throws {
@@ -383,11 +383,16 @@ struct FilesInMessagesTests {
         try Data("# Notes".utf8).write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }
         let provider = try #require(NSItemProvider(contentsOf: url))
-        guard case .text(let data, let name)? = await PastedFiles.read(provider) else { Issue.record("No text"); return }
+        guard case .file(let data, let name)? = await PastedFiles.read(provider) else { Issue.record("No text"); return }
         #expect(data == Data("# Notes".utf8))
         #expect(name.hasSuffix(".md"))
         #expect(PastedFiles.mimeType(name) == "text/markdown")
         #expect(PastedFiles.mimeType("server.log") == "text/plain")
+        let plan = url.deletingPathExtension().appendingPathExtension("pdf")
+        try Data("%PDF-1.7 plan".utf8).write(to: plan)
+        defer { try? FileManager.default.removeItem(at: plan) }
+        guard case .file(_, let planName)? = await PastedFiles.read(try #require(NSItemProvider(contentsOf: plan))) else { Issue.record("No PDF"); return }
+        #expect(planName.hasSuffix(".pdf"))
     }
 
     @Test func aSharedTextFileWaitsWithItsShare() throws {

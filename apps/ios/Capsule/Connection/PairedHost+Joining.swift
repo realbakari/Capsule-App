@@ -12,8 +12,11 @@ nonisolated extension PairedHost {
     func joining(_ hosts: [PairedHost]) -> (host: PairedHost, replaced: [PairedHost]) {
         let gone = hosts.filter { $0.isReplaced(byFingerprint: fingerprint, host: host, port: port) }
         guard let same = gone.first(where: { $0.fingerprint == fingerprint }) else { return (self, gone) }
-        let kept = PairedHost(id: same.id, name: name, host: host, port: port, fingerprint: fingerprint, usesTLS: usesTLS, scopes: scopes,
+        var kept = PairedHost(id: same.id, name: name, host: host, port: port, fingerprint: fingerprint, usesTLS: usesTLS, scopes: scopes,
                               pairedAt: pairedAt, expiresAt: expiresAt)
+        // The address set by hand still leads there.
+        kept.typed = same.typed
+        kept.learn(same.places)
         return (kept, gone.filter { $0.id != same.id })
     }
 }

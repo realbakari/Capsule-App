@@ -121,8 +121,8 @@ struct QuestionCard: View {
     }
 
     private func read(_ place: PendingAttachment, for questionID: String) async {
-        let data = try? await place.picked?.loadTransferable(type: Data.self)
-        change(place.id, for: questionID) { $0.fill(with: data.flatMap(UIImage.init(data:))) }
+        let fetched = await place.fetched()
+        change(place.id, for: questionID) { $0.fill(with: fetched) }
         await upload(place.id, for: questionID)
     }
 
@@ -132,8 +132,8 @@ struct QuestionCard: View {
         guard !photo.data.isEmpty else {
             guard photo.error != nil, !photo.reading else { return }
             change(id, for: questionID) { $0.error = nil; $0.reading = true }
-            let data = try? await photo.picked?.loadTransferable(type: Data.self)
-            change(id, for: questionID) { $0.fill(with: data.flatMap(UIImage.init(data:))) }
+            let fetched = await photo.fetched()
+            change(id, for: questionID) { $0.fill(with: fetched) }
             guard drafts[questionID]?.photos.first(where: { $0.id == id })?.error == nil else { return }
             await upload(id, for: questionID)
             return

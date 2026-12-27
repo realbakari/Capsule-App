@@ -103,6 +103,7 @@ export const SETTINGS_SCHEMA: Record<FileSettingKey, SettingSpec> = {
   confirmDelete: bool("Ask before deleting a conversation or project."),
   confirmArchive: bool("Ask before archiving a conversation."),
   toolCallDisplay: oneOf(["compact", "expanded"], "How a turn's tool calls first appear.", "both"),
+  announceReplies: bool("A screen reader reads out each finished reply in the open conversation."),
   followUpBehavior: oneOf(["queue", "steer"], "What sending during a running turn does."),
   diffLayout: oneOf(["split", "unified"], "Diff layout.", "both"),
   diffFileState: oneOf(["expanded", "collapsed"], "Whether files in a diff start open.", "both"),

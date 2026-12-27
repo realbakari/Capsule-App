@@ -3,7 +3,8 @@ import type { ProjectActionRun } from "@capsule/shared";
 import { formatUserError } from "../../lib/errors";
 import { useWorkspace } from "../../lib/workspace";
 import { RunElapsed } from "../conversation/RunElapsed";
-import { ChevronRightIcon, StopIcon, TerminalIcon } from "./icons";
+import { DetailRow } from "./DetailRow";
+import { ChevronRightIcon, StopIcon } from "./icons";
 
 const OUTPUT_LINES = 12;
 const POLL_MS = 1500;
@@ -41,8 +42,8 @@ export function BackgroundTasks() {
     setActionRuns((current) => current.map((item) => (item.actionId === next.actionId ? next : item)));
   };
   return (
-    <section className="background-tasks">
-      <h4>Background tasks</h4>
+    <DetailRow label="Running">
+      <div className="background-tasks">
       {running.map((run) => {
         const label = names.get(run.actionId) ?? "Project action";
         const stopping = run.status === "stopping";
@@ -52,10 +53,9 @@ export function BackgroundTasks() {
           <div className="background-task" key={run.actionId} data-open={expanded || undefined}>
             <div className="background-task-row">
               <button type="button" className="background-task-toggle" aria-expanded={expanded} onClick={() => setOpen(expanded ? undefined : run.actionId)}>
-                <ChevronRightIcon size={12} />
-                <TerminalIcon size={14} />
-                <span className="truncate">{label}</span>
+                <span className="detail-text">{label}</span>
                 <RunElapsed startedAt={run.startedAt} className="background-task-time" />
+                <ChevronRightIcon size={12} />
               </button>
               <button
                 type="button"
@@ -74,6 +74,7 @@ export function BackgroundTasks() {
           </div>
         );
       })}
-    </section>
+      </div>
+    </DetailRow>
   );
 }

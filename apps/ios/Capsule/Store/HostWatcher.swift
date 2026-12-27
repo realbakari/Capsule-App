@@ -47,6 +47,8 @@ final class HostWatcher {
     /// The computer extended the pairing, or stopped answering at its address.
     @ObservationIgnored var onRenewed: ((Date) -> Void)?
     @ObservationIgnored var onUnreachable: (() -> Void)?
+    @ObservationIgnored var onReached: ((PairedHost.Place, [PairedHost.Place]) -> Void)?
+    @ObservationIgnored private let reading = OneAtATime()
     /// A turn or its approvals changed, by thread.
     @ObservationIgnored var onChange: ((HostWatcher, String) -> Void)?
 
@@ -120,6 +122,8 @@ final class HostWatcher {
             onRenewed?(expires)
         case .unreachable:
             onUnreachable?()
+        case .reached(let place, let reports):
+            onReached?(place, reports)
         case .event(let event):
             apply(event)
         default:
@@ -168,8 +172,8 @@ final class HostWatcher {
                 notify(approval)
             }
             changed(run: approval.runId)
-        case .state:
-            Task { await refresh(notifyNew: false) }
+        case .state(let command):
+            if ServerEvent.changesLists(command) { reading.ask { [weak self] in await self?.refresh(notifyNew: false) } }
         default:
             break
         }

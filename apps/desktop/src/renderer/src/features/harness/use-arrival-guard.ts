@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type KeyboardEvent, type SyntheticEvent } from "react";
 
 /** Long enough for the second half of a double click, short enough not to be noticed while reading. */
-const QUIET_MS = 600;
+export const QUIET_MS = 600;
 
 /**
  * A request can take the place of the one just answered between two clicks.

@@ -164,6 +164,7 @@ export const DEFAULT_CAPSULE_SETTINGS: CapsuleSettings = {
   // Archiving already offers Undo, so asking first is opt-in.
   confirmArchive: false,
   toolCallDisplay: "compact",
+  announceReplies: false,
   followAgent: false,
   followUpBehavior: "steer",
   diffLayout: "split",
@@ -214,6 +215,7 @@ export const SETTINGS_SECTION_KEYS: Record<string, ReadonlyArray<keyof CapsuleSe
   appearance: [
     "timeFormat",
     "toolCallDisplay",
+    "announceReplies",
     "appearanceTheme",
     "appearanceLight",
     "appearanceDark",
@@ -377,6 +379,8 @@ export interface CapsuleSettings {
   /** Ask before archiving a conversation. */
   confirmArchive: boolean;
   toolCallDisplay: ToolCallDisplay;
+  /** A screen reader hears the finished reply, not only that it finished. */
+  announceReplies: boolean;
   /** While a turn runs, Files previews the file the agent is reading or editing. */
   followAgent: boolean;
   followUpBehavior: FollowUpBehavior;
@@ -654,6 +658,7 @@ export function normalizeCapsuleSettings(input: Partial<CapsuleSettings> = {}): 
     timeFormat: pick(input.timeFormat, TIME_FORMATS, DEFAULT_CAPSULE_SETTINGS.timeFormat),
     confirmDelete: flag(input.confirmDelete, DEFAULT_CAPSULE_SETTINGS.confirmDelete),
     confirmArchive: flag(input.confirmArchive, DEFAULT_CAPSULE_SETTINGS.confirmArchive),
+    announceReplies: flag(input.announceReplies, DEFAULT_CAPSULE_SETTINGS.announceReplies),
     toolCallDisplay: pick(input.toolCallDisplay, TOOL_CALL_DISPLAYS, DEFAULT_CAPSULE_SETTINGS.toolCallDisplay),
     followAgent: flag(input.followAgent, DEFAULT_CAPSULE_SETTINGS.followAgent),
     followUpBehavior: pick(input.followUpBehavior, FOLLOW_UP_BEHAVIORS, DEFAULT_CAPSULE_SETTINGS.followUpBehavior),

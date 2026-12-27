@@ -213,7 +213,7 @@ export class ChannelRoutes {
           mode: "code", title: `Channel · ${turn.prompt.replace(/\s+/g, " ").slice(0, 60)}`, permissionProfile: "strict", workspaceMode: "local" })).id;
         turn.job.sessionId = sessionId; this.save();
         if (!valid()) return;
-        const { run } = await this.workspace.sendMessage({ sessionId, agentId: turn.job.harnessId, mode: "code", content: turn.prompt });
+        const { run } = await this.workspace.sendMessage({ sessionId, agentId: turn.job.harnessId, mode: "code", content: turn.prompt, outside: true });
         turn.job.runId = run.id; this.save();
       } catch (error) {
         turn.phase = "done"; turn.job.status = "failed"; turn.job.error = error instanceof Error ? error.message : "The harness could not start.";

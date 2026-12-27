@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { spawn as spawnPty } from "node-pty";
 import { spawnCommand, stopChild } from "@capsule/process";
 import { commandShell, interactiveShellArgs, windowsPowerShell } from "./shell.js";
@@ -372,11 +372,18 @@ export interface PtySession {
   pid: number;
   write: (data: string) => void;
   resize: (cols: number, rows: number) => void;
-  kill: () => void;
+  /** Hangs up, then ends whatever still held the terminal. Settles once that is gone. */
+  kill: () => Promise<void>;
   pause: () => void;
   resume: () => void;
   /** True while the shell waits at its prompt: nothing it started holds the terminal. */
   idle: () => Promise<boolean>;
+  /**
+   * True once the shell reads keys itself, at a prompt. Before that the system
+   * holds what is typed a line at a time, and drops all of a line past 1,023
+   * characters on macOS. False when that did not come within the time given.
+   */
+  ready: (withinMs: number) => Promise<boolean>;
 }
 
 /*
@@ -391,6 +398,56 @@ function shellHoldsTerminal(pid: number): Promise<boolean> {
       resolve(!error && Number(stdout.trim()) === pid);
     });
   });
+}
+
+const wait = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
+
+/** What `stty` says of the terminal a process is on, or nothing when it cannot be read. */
+function terminalModes(pid: number): Promise<string | undefined> {
+  const run = (file: string, args: string[]) => new Promise<string | undefined>((resolve) => {
+    execFile(file, args, { timeout: 2_000 }, (error, stdout) => resolve(error ? undefined : stdout.trim()));
+  });
+  return run("ps", ["-o", "tty=", "-p", String(pid)]).then((name) =>
+    name && /^[\w/]+$/.test(name) ? run("stty", ["-a", process.platform === "darwin" ? "-f" : "-F", `/dev/${name}`]) : undefined);
+}
+
+/** Shells that edit the command line themselves. A plain `sh` never does, so nothing would say that it is ready. */
+const EDITS_LINES = /(?:^|\/)(?:zsh|bash|fish|ksh|tcsh|nu|elvish|xonsh)$/;
+
+/** A line editor turns the system's own off (`-icanon`) while it waits for a command. */
+async function shellReadsKeys(pid: number, withinMs: number, exited: () => boolean): Promise<boolean> {
+  const until = Date.now() + withinMs;
+  for (;;) {
+    if (exited()) return false;
+    const modes = await terminalModes(pid);
+    if (modes && /(^|\s)-icanon\b/.test(modes) && await shellHoldsTerminal(pid)) return true;
+    if (Date.now() >= until) return false;
+    await wait(60);
+  }
+}
+
+/** The process group on screen, when it is a program rather than the shell itself. */
+function foregroundGroup(pid: number): number | undefined {
+  if (process.platform === "win32") return undefined;
+  try {
+    const group = Number(execFileSync("ps", ["-o", "tpgid=", "-p", String(pid)], { encoding: "utf8", timeout: 500, stdio: ["ignore", "pipe", "ignore"] }).trim());
+    return Number.isInteger(group) && group > 1 && group !== pid ? group : undefined;
+  } catch { return undefined; }
+}
+
+/**
+ * Ends what a hangup did not: the program on screen and the shell. One sent to
+ * the background and detached was meant to outlive the terminal, so it does.
+ */
+async function endGroups(groups: number[]): Promise<void> {
+  if (process.platform === "win32") return;
+  const signal = (group: number, value: NodeJS.Signals | 0) => { try { process.kill(-group, value); return true; } catch { return false; } };
+  const left = () => groups.filter((group) => signal(group, 0));
+  for (const next of ["SIGTERM", "SIGKILL", undefined] as const) {
+    for (const until = Date.now() + 1_000; left().length && Date.now() < until;) await wait(25);
+    if (!next || !left().length) return;
+    for (const group of left()) signal(group, next);
+  }
 }
 
 /** The shell to open. The login shell if the OS reports one, else zsh. */
@@ -437,7 +494,9 @@ export function startPty(
     env: terminalEnvironment(process.env, input.env),
   });
   child.onData(handlers.onData);
-  child.onExit(({ exitCode, signal }) => handlers.onExit(exitCode, signal));
+  let exited = false;
+  let ending: Promise<void> | undefined;
+  child.onExit(({ exitCode, signal }) => { exited = true; handlers.onExit(exitCode, signal); });
   return {
     pid: child.pid,
     write: (data) => child.write(data),
@@ -448,14 +507,19 @@ export function startPty(
       // as an error and stops redrawing.
       child.resize(Math.max(2, cols), Math.max(1, rows));
     },
-    kill: () => {
+    kill: () => ending ??= (() => {
+      if (exited) return Promise.resolve();
+      // Read before the hangup: afterwards nothing says what held the terminal.
+      const held = foregroundGroup(child.pid);
       try {
         child.kill();
       } catch {
         // Already gone: the exit handler has run or the shell was killed.
       }
-    },
+      return endGroups([child.pid, ...(held ? [held] : [])]);
+    })(),
     idle: () => shellHoldsTerminal(child.pid),
+    ready: (withinMs) => EDITS_LINES.test(file) ? shellReadsKeys(child.pid, withinMs, () => exited) : wait(300).then(() => !exited),
   };
 }
 

@@ -8,6 +8,7 @@ import { readBoundedFileSync } from "./bounded-read.js";
 
 export { isPathContained } from "./contained-path.js";
 export { readBoundedFile, readBoundedFileSync, readFileStart, FileTooLargeError } from "./bounded-read.js";
+export { pictureShape, type PictureShape } from "./picture-shape.js";
 export { previewCheckpoint } from "./checkpoint-preview.js";
 export { applyHunk, checkHunks, readScopedDiff } from "./git-hunks.js";
 export { readBranchPatch, readGitDiff, readReviewTargets } from "./review-diff.js";
@@ -25,7 +26,6 @@ export {
   pushCurrentBranch,
   readTracking,
   REMOTE_TIMEOUT,
-  trackForkBranch,
 } from "./git-sync.js";
 export {
   cloneRepository,
@@ -99,12 +99,13 @@ export { readProjectFile } from "./project-file.js";
 export { createWorktree, listWorktreeBases, rebaseFreshWorktree, removeWorktree, restoreWorktree, setAsideWorktree } from "./worktrees.js";
 export { readRemovalState, type MoveToTrash } from "./worktree-removal.js";
 export { restorePausedWorktree, savePausedWorktree } from "./pause-snapshot.js";
-export { availableBranchName, checkoutPullRequestLocally, forkPushNote } from "./pull-request-checkout.js";
+export { availableBranchName, canReuseBranch, checkoutPullRequestLocally, trackPullRequest } from "./pull-request-checkout.js";
 export {
   readProjectIconDataUrl,
   resolveProjectIconPath,
 } from "./project-icons.js";
 export { previewFromBytes, readPreviewFile } from "./preview.js";
+export { serveMediaFile } from "./media.js";
 export { searchContents } from "./search.js";
 
 export class FilesystemAdapter {

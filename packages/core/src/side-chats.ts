@@ -84,7 +84,7 @@ export class SideChats {
     if (!parent) return "";
     // A contract means the agent was reached. One that starts over is told everything again.
     const last = side.carryOver?.replayTranscript ? undefined
-      : this.host.repos.listRuns(side.id).filter((run) => run.id !== runId && run.contractId).map((run) => run.createdAt).sort().at(-1);
+      : this.host.repos.listRunOutlines(side.id).filter((run) => run.id !== runId && run.contractId).map((run) => run.createdAt).sort().at(-1);
     const run = this.host.repos.findReplyRun(parent.id);
     const events: RunEvent[] = run ? this.host.repos.listRunEvents(run.id) : [];
     return sideChatContext({

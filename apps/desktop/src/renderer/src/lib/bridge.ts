@@ -1,4 +1,4 @@
-import type { ContentSearchResult, FileEntry, PopupMenuItem, PopupMenuRequest } from "@capsule/shared";
+import type { ContentSearchOptions, ContentSearchResult, FileEntry, PopupMenuItem, PopupMenuRequest } from "@capsule/shared";
 
 type CapsuleApi = typeof window.capsule;
 
@@ -18,8 +18,8 @@ export async function searchProjectFiles(
   return api().searchFiles(projectId, query, root);
 }
 
-export async function searchProjectContents(projectId: string, query: string, sessionId?: string, matchCase = false): Promise<ContentSearchResult> {
-  return api().searchContents(projectId, query, sessionId, matchCase);
+export async function searchProjectContents(projectId: string, query: string, sessionId?: string, options?: ContentSearchOptions): Promise<ContentSearchResult> {
+  return api().searchContents(projectId, query, sessionId, options);
 }
 
 /** Preload does not hot-reload; missing showContextMenu falls back to the in-app menu. */

@@ -27,7 +27,7 @@ If you like the suggestion, ask the agent to apply it. When it asks for approval
 
 ## Review and commit
 
-Open **Details** in the title bar and choose **Changes**. **Review** opens with the diff. Keep or reject each change, then write a message and commit there. For code changes, [run a check](verification.md) first.
+Open **Details** in the title bar. The first line says what changed. Choose it, and **Review** opens with the diff. Keep or reject each change, then write a message and commit there. For code changes, [run a check](verification.md) first.
 
 ## Next
 

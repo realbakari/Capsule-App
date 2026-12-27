@@ -281,6 +281,15 @@ it("offers MCP servers to a native session too, and releases them when it closes
   } finally { await host.closeAll(); }
 });
 
+it("tells an agent which conversation it is in, and leaves the rest of its environment alone", async () => {
+  const native = vi.fn((_options: { env?: NodeJS.ProcessEnv }) => ({ sessionId: "s", running: true, on: () => () => undefined, start: async () => "s", close: async () => undefined }));
+  const host = new DirectAcpHost(native as never, undefined, () => ({ args: [], env: { OWN: "1" } }));
+  try {
+    await host.spawnAcpSession({ harnessId: "claude", threadId: "thread-a", cwd: process.cwd() });
+    expect(native.mock.calls[0]![0].env).toMatchObject({ CAPSULE_THREAD: "thread-a", OWN: "1", PATH: process.env.PATH });
+  } finally { await host.closeAll(); }
+});
+
 it("reports the id a session has now, not the one it started with", async () => {
   const agent = { sessionId: "before", running: true, on: () => () => undefined, start: async () => "before", close: async () => undefined };
   const host = new DirectAcpHost(() => agent as never);
@@ -437,4 +446,17 @@ it("counts a turn, an unfinished call and background tasks as work, and nothing 
   internal.trackCall("key", { title: "Watch", toolCallId: "4", status: "in_progress" });
   void host.cancelAcp("key");
   expect(host.working("key")).toBe(false);
+});
+
+it("never sends an agent half an emoji, which a strict one drops together with the message", async () => {
+  stubSession();
+  vi.spyOn(DirectAcpSession.prototype, "busy", "get").mockReturnValue(false);
+  const prompt = vi.spyOn(DirectAcpSession.prototype, "prompt").mockResolvedValue({});
+  const host = new DirectAcpHost();
+  const { sessionKey } = await host.spawnAcpSession({ harnessId: "grok", cwd: path.resolve(".") });
+  const cut = "Done \u{1F680}\u{1F680}".slice(0, -1);
+  await host.send(sessionKey, cut);
+  await host.send(sessionKey, [{ type: "text", text: cut }, { type: "image", mimeType: "image/png", data: "aW1n" }]);
+  expect(prompt.mock.calls.map(([input]) => input)).toEqual(["Done \u{1F680}\uFFFD", [{ type: "text", text: "Done \u{1F680}\uFFFD" }, { type: "image", mimeType: "image/png", data: "aW1n" }]]);
+  await host.closeAll();
 });

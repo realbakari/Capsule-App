@@ -20,6 +20,7 @@ export async function runProjectActionRegressions(host: HTMLElement) {
     const shells: string[] = [];
     const inputs: Array<[string, string]> = [];
     const idle = new Set<string>();
+    let stuck = "";
     const stopped: string[] = [];
     let asked: ConfirmState | undefined;
     const exits = new Set<(payload: unknown) => void>();
@@ -29,7 +30,7 @@ export async function runProjectActionRegressions(host: HTMLElement) {
       terminalStart: async () => { const id = `shell-${shells.length + 1}`; shells.push(id); return { id, cwd: "/fixture/app", pid: 1 }; },
       terminalInput: async (id: string, data: string) => { inputs.push([id, data]); },
       terminalIdle: async (id: string) => idle.has(id),
-      terminalStop: async (id: string) => { stopped.push(id); }, terminalResize: async () => {},
+      terminalStop: async (id: string) => { stopped.push(id); }, terminalReady: async (id: string) => id !== stuck, terminalResize: async () => {},
     } };
     const tabs = () => Array.from(container.querySelectorAll<HTMLElement>(".terminal-tab")).map((tab) => tab.textContent ?? "");
     const activeTab = () => container.querySelector(".terminal-tab.active")?.textContent ?? "";
@@ -58,10 +59,29 @@ export async function runProjectActionRegressions(host: HTMLElement) {
     await until(() => sent("shell-4").length === 1 && tabs().length === 4, "a typed command did not get a fresh shell");
     assert(sent("shell-4")[0] === "codex login" && tabs().at(-1) === "Terminal 1", `A typed command ran, or its tab was misnamed: ${tabs().join()}`);
 
-    // Resizing the dock, or another tab ending, leaves the keyboard where the person is typing.
-    const composer = container.parentElement!.appendChild(document.createElement("textarea"));
     const settled = () => new Promise((resolve) => setTimeout(resolve, 80));
     await until(() => document.activeElement?.closest(".terminal-dock"), "A shell opened on request did not take the keyboard");
+
+    // A shell whose profile asks a question never gets the command as its answer.
+    stuck = "shell-5";
+    // Its frame is held back, as on a busy computer, so it ends before it was given the keyboard.
+    const { requestAnimationFrame: nextFrame, cancelAnimationFrame: cancelFrame } = window;
+    const held = new Map<number, FrameRequestCallback>();
+    window.requestAnimationFrame = (callback) => { const id = -1 - held.size; held.set(id, callback); return id; };
+    window.cancelAnimationFrame = (id) => { if (held.has(id)) held.set(id, () => {}); else cancelFrame.call(window, id); };
+    run({ ...dev, id: "slow", name: "slow" });
+    await until(() => container.textContent?.includes("“slow” was not run. Answer what it asks"), "a shell that never came to its prompt says nothing");
+    assert(!sent("shell-5").length, "the command went to a shell that was not ready");
+    await settled();
+    for (const listener of [...exits]) listener({ id: "shell-5", code: 0 });
+    await until(() => tabs().length === 4, "the tab did not close");
+    window.requestAnimationFrame = nextFrame;
+    window.cancelAnimationFrame = cancelFrame;
+    for (const callback of held.values()) callback(performance.now());
+
+    // Resizing the dock, or another tab ending, leaves the keyboard where the person is typing.
+    const composer = container.parentElement!.appendChild(document.createElement("textarea"));
+    await until(() => document.activeElement?.closest(".terminal-dock"), "A shell that ended before it had the keyboard left it nowhere");
     await settled();
     composer.focus();
     const dockRail = container.querySelector<HTMLElement>('[aria-label="Resize terminal"]')!;
@@ -94,9 +114,9 @@ export async function runProjectActionRegressions(host: HTMLElement) {
     // Windows cannot tell an idle shell from a busy one, so it never asks.
     (window.testWorkspace as { api: { platform: string } }).api.platform = "win32";
     requestTerminalCommand({ kind: "type", command: "claude login" });
-    await until(() => sent("shell-5").length === 1 && tabs().length === 3, "a Windows shell did not open");
+    await until(() => sent("shell-6").length === 1 && tabs().length === 3, "a Windows shell did not open");
     close("Terminal 2");
-    await until(() => stopped.includes("shell-5") && tabs().length === 2, "a Windows shell did not close");
+    await until(() => stopped.includes("shell-6") && tabs().length === 2, "a Windows shell did not close");
     assert(!asked, "A Windows shell asked without knowing whether anything runs");
     root.render(<></>);
 
@@ -110,11 +130,11 @@ export async function runProjectActionRegressions(host: HTMLElement) {
     root.render(<ProjectActionsControl />);
     const primary = () => container.querySelector<HTMLButtonElement>(".project-action-split > .session-details-action")!;
     await until(() => primary(), "the split button did not render");
-    assert(primary().textContent === "Run dev", `The first action was not the one-click button: ${primary().textContent}`);
+    assert(primary().getAttribute("aria-label") === "Run dev" && primary().textContent === "dev", `The first action was not the one-click button: ${primary().textContent}`);
     primary().click();
     assert(ran.join() === "dev", "The one-click button did not run its action");
     rememberLastAction("p", "test");
-    await until(() => primary().textContent === "Run test", "the last action run did not become the one-click button");
+    await until(() => primary().textContent === "test", "the last action run did not become the one-click button");
     container.querySelector<HTMLButtonElement>('[aria-label="All project actions"]')!.click();
     await until(() => document.querySelectorAll(".project-actions-menu .project-action-run").length === 2, "the chevron did not list every action");
     document.querySelectorAll<HTMLButtonElement>(".project-actions-menu .project-action-run")[0]!.click();

@@ -5,9 +5,9 @@ import type { Plugin } from "vite";
 import { dependencies } from "./package.json";
 
 const DEV_CSP =
-  "default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss: http://127.0.0.1:* http://localhost:*; img-src 'self' data: capsule-backdrop:; object-src 'none'; base-uri 'self';";
+  "default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss: http://127.0.0.1:* http://localhost:*; img-src 'self' data: capsule-backdrop:; media-src 'self' capsule-media:; object-src 'none'; base-uri 'self';";
 const PROD_CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss: http://127.0.0.1:* http://localhost:*; img-src 'self' data: capsule-backdrop:; object-src 'none'; base-uri 'self';";
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss: http://127.0.0.1:* http://localhost:*; img-src 'self' data: capsule-backdrop:; media-src 'self' capsule-media:; object-src 'none'; base-uri 'self';";
 
 function contentSecurityPolicy(): Plugin {
   return {

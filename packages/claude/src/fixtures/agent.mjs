@@ -1,6 +1,6 @@
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { clearInterval, setInterval, setTimeout } from "node:timers";
@@ -9,11 +9,12 @@ const arg = (name) => process.argv.find((value) => value.startsWith(name + "="))
   ?? (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : undefined);
 const scenario = process.argv[2];
 let sessionId = arg("--resume") ?? arg("--session-id") ?? randomUUID();
-let model = arg("--model") ?? "one";
+let model = arg("--model") ?? (scenario === "default-model" ? "big-1" : "one");
 let permissions = arg("--permission-mode");
 let effort;
 let user;
 let request;
+let hooks = [], hookRequest;
 let planning = false;
 let turns = 0;
 let open = false;
@@ -24,16 +25,20 @@ const send = (value) => process.stdout.write(JSON.stringify(value) + "\n");
 const respond = (message, response = {}) => send({ type: "control_response", response: { subtype: "success", request_id: message.request_id, response } });
 const failure = (message, error) => send({ type: "control_response", response: { subtype: "error", request_id: message.request_id, error } });
 const log = (event) => { if (process.env.CAPSULE_CLAUDE_TEST_LOG) appendFileSync(process.env.CAPSULE_CLAUDE_TEST_LOG, JSON.stringify(event) + "\n"); };
-log({ args: process.argv.slice(3) });
+log({ args: process.argv.slice(3), planTools: process.env.CLAUDE_CODE_ENABLE_TODO_TOOLS });
 const finish = (is_error = false) => {
   const result = JSON.stringify({ model, effort, permissions });
   turns += 1;
   send({ type: "assistant", session_id: sessionId, parent_tool_use_id: null, uuid: randomUUID(), message: { id: "answer", role: "assistant", model,
     usage: { input_tokens: 1000 * turns, cache_read_input_tokens: 200, cache_creation_input_tokens: 30, output_tokens: 5 }, content: [{ type: "text", text: result }] } });
-  send({ type: "result", subtype: "success", session_id: sessionId, uuid: randomUUID(), user_message_uuid: user.uuid, is_error,
+  send({ type: "result", subtype: "success", session_id: sessionId, uuid: randomUUID(), user_message_uuid: user.uuid, is_error, ...speed(),
     result, stop_reason: "end_turn", duration_ms: 10, duration_api_ms: 5, num_turns: 1, total_cost_usd: 0,
     usage: { input_tokens: 4, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, modelUsage: { [model]: { inputTokens: 1000, outputTokens: 5, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, webSearchRequests: 0, costUSD: 0, contextWindow: 200000, maxOutputTokens: 32000 } }, permission_denials: [] });
 };
+/** Whether fast mode was asked for, and what each turn of a scenario says became of it. */
+let fast = false;
+const speeds = { "fast-paused": ["cooldown", "cooldown", "on", "cooldown"], "fast-refused": ["off", "off"] };
+const speed = () => { const state = fast ? speeds[scenario]?.[turns - 1] ?? "on" : "off"; return { fast_mode_state: state, ...(fast && state === "off" ? { fast_mode_disabled_reason: "extra_usage_disabled" } : {}) }; };
 const result = (fields) => send({ type: "result", subtype: "success", session_id: sessionId, uuid: randomUUID(), is_error: false, result: "", stop_reason: "end_turn",
   duration_ms: 10, duration_api_ms: 5, num_turns: 1, total_cost_usd: 0, usage: { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
   modelUsage: {}, permission_denials: [], ...fields });
@@ -72,7 +77,23 @@ let wakeRequest;
 const system = (subtype, fields) => send({ type: "system", subtype, session_id: sessionId, uuid: randomUUID(), ...fields });
 const usage = (tokens) => ({ inputTokens: tokens, outputTokens: 10, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, webSearchRequests: 0, costUSD: 0, contextWindow: 200000, maxOutputTokens: 32000 });
 /** Turns that say one thing beside the reply, by scenario. */
+/** Where Claude moved to, once a test has written it down. */
+/** The command each `push` scenario runs, with the tool that runs it. */
+const pushes = () => scenario === "push-powershell" ? { tool_name: "PowerShell", input: { command: "Remove-Item -Recurse ..\\x" } }
+  : { tool_name: "Bash", input: { command: scenario === "push-home" ? `rm -rf ${process.cwd()}/dist` : "git push" } };
+const movedTo = () => { try { return readFileSync(process.env.CAPSULE_CLAUDE_TEST_CWD, "utf8"); } catch { return undefined; } };
+const written = (id, text) => {
+  const stream = (event) => send({ type: "stream_event", session_id: sessionId, parent_tool_use_id: null, uuid: randomUUID(), event });
+  stream({ type: "message_start", message: { id } });
+  stream({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text } });
+};
 const BESIDE = {
+  // The connection drops twice partway through a reply, and Claude thinks again before it writes it once more.
+  "reply-again": () => {
+    written("lost", "{\"mo"); BESIDE.retry();
+    written("lost-too", "{\"model\":"); BESIDE.retry();
+    send({ type: "assistant", session_id: sessionId, parent_tool_use_id: null, uuid: randomUUID(), message: { id: "answer", role: "assistant", model, content: [{ type: "thinking", thinking: "Again" }] } });
+  },
   retry: () => system("api_retry", { attempt: 2, max_retries: 10, retry_delay_ms: 20000, error_status: 529, error: "overloaded" }),
   limit: () => send({ type: "rate_limit_event", session_id: sessionId, uuid: randomUUID(), rate_limit_info: { status: "rejected", rateLimitType: "five_hour", resetsAt: 1893495600, utilization: 1 } }),
   allowed: () => send({ type: "rate_limit_event", session_id: sessionId, uuid: randomUUID(), rate_limit_info: { status: "allowed_warning", rateLimitType: "seven_day", resetsAt: 1893495600, utilization: 0.82 } }),
@@ -100,15 +121,17 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (message.type === "control_request") {
     const type = message.request.subtype;
     if (type === "initialize") {
+      hooks = message.request.hooks?.PreToolUse ?? [];
       if (scenario === "hang" || process.env.CAPSULE_CLAUDE_TEST_HANG) return;
       respond(message, { commands: [], agents: [], output_style: "default", available_output_styles: [], account: {}, claude_code_version: "fixture",
-        models: [{ value: "one", displayName: "One", description: "", supportsEffort: true, supportedEffortLevels: ["low", "high"], supportsAutoMode: true },
+        models: scenario === "default-model" ? [{ value: "default", resolvedModel: "big-1", displayName: "Default (recommended)", description: "", supportsEffort: true, supportedEffortLevels: ["low", "high"] }, { value: "big", resolvedModel: "big-1", displayName: "Big", description: "" },
+          { value: "small", resolvedModel: "small-1", displayName: "Small", description: "" }] : [{ value: "one", displayName: "One", description: "", supportsEffort: true, supportedEffortLevels: ["low", "high"], supportsAutoMode: true, ...(scenario.startsWith("fast") ? { supportsFastMode: true } : {}) },
           { value: "two", displayName: "Two", description: "", supportsEffort: false }] });
     } else if (type === "set_model") {
       if (scenario === "reject") failure(message, "Model denied");
       else { model = message.request.model; effort = undefined; respond(message); }
     } else if (type === "set_permission_mode") { permissions = message.request.mode; respond(message); }
-    else if (type === "apply_flag_settings") { effort = message.request.settings.effortLevel; respond(message); }
+    else if (type === "apply_flag_settings") { if ("effortLevel" in message.request.settings) effort = message.request.settings.effortLevel; if ("fastMode" in message.request.settings) fast = message.request.settings.fastMode; respond(message); }
     else if (type === "interrupt") {
       respond(message, scenario?.startsWith("steer") ? { still_queued: scenario === "steer-stuck" ? [steered] : [] } : undefined);
       if (user) finish();
@@ -156,8 +179,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       for (const frame of scenario === "clear-init-first" ? [moved, reset] : [reset, moved]) send(frame);
       result({ user_message_uuid: user.uuid }); return;
     }
-    send({ type: "system", subtype: "init", session_id: scenario === "wrong-id" ? "other" : sessionId, cwd: process.cwd(), model,
-      permissionMode: permissions, effort, tools: [], mcp_servers: [], slash_commands: [], skills: [], plugins: [], uuid: randomUUID() });
+    send({ type: "system", subtype: "init", session_id: scenario === "wrong-id" ? "other" : sessionId, cwd: movedTo() ?? process.cwd(), model,
+      permissionMode: permissions, ...(scenario === "default-model" ? {} : { effort }), tools: [], mcp_servers: [], slash_commands: [], skills: [], plugins: [], uuid: randomUUID() });
     if (scenario === "wait" || scenario === "wrong-id") return;
     if (typed.startsWith("/compact")) {
       send({ type: "system", subtype: "compact_boundary", session_id: sessionId, uuid: randomUUID(), compact_metadata: { trigger: "manual", pre_tokens: 1235, ...(typed === "/compact" ? { post_tokens: 300 } : {}) } });
@@ -167,10 +190,38 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       send({ type: "assistant", session_id: sessionId, parent_tool_use_id: null, uuid: randomUUID(), error: "authentication_failed", message: { id: "auth", role: "assistant", model, content: [{ type: "text", text: "Invalid API key · Please run /login" }] } });
       result({ user_message_uuid: user.uuid, is_error: true, result: "Invalid API key · Please run /login" }); return;
     }
+    if (scenario === "no-access") {
+      const said = "Your organization does not have access to Claude. Contact your administrator.";
+      send({ type: "assistant", session_id: sessionId, parent_tool_use_id: null, uuid: randomUUID(), error: "authentication_failed", message: { id: "auth", role: "assistant", model: "<synthetic>", content: [{ type: "text", text: said }] } });
+      result({ user_message_uuid: user.uuid, is_error: true, api_error_status: 403, result: said }); return;
+    }
+    if (scenario === "many-steps" || scenario === "tasks") {
+      const call = (id, name, input) => send({ type: "assistant", session_id: sessionId, parent_tool_use_id: null, uuid: randomUUID(), message: { id: `call-${id}`, role: "assistant", model, content: [{ type: "tool_use", id, name, input }] } });
+      const answer = (value, ...blocks) => send({ type: "user", session_id: sessionId, parent_tool_use_id: null, uuid: randomUUID(), ...(value ? { tool_use_result: value } : {}),
+        message: { role: "user", content: blocks.map(([id, content, is_error]) => ({ type: "tool_result", tool_use_id: id, content, ...(is_error ? { is_error } : {}) })) } });
+      if (scenario === "many-steps") {
+        for (let index = 0; index < 300; index += 1) { call(`b${index}`, "Bash", { command: `echo ${index}` }); answer(undefined, [`b${index}`, index === 299 ? "Exit code 3\nno" : "ok", index === 299]); }
+      } else if (turns === 0) {
+        call("c1", "TaskCreate", { subject: "Read the code", description: "" }); call("c2", "TaskCreate", { subject: "Change it", description: "" });
+        // Two results in one message carry no structured value.
+        answer(undefined, ["c1", "Task #1 created successfully: Read the code"], ["c2", "Task #2 created successfully: Change it"]);
+        call("u1", "TaskUpdate", { taskId: "1", status: "completed" }); answer({ success: true, taskId: "1", updatedFields: ["status"] }, ["u1", "Updated task #1 status"]);
+        call("u2", "TaskUpdate", { taskId: "2", status: "in_progress" }); answer(undefined, ["u2", "No such task", true]);
+      } else {
+        call("u3", "TaskUpdate", { taskId: "2", status: "completed" }); answer({ success: true, taskId: "2", updatedFields: ["status"] }, ["u3", "Updated task #2 status"]);
+        call("c3", "TaskCreate", { subject: "Ship it", description: "" }); answer({ task: { id: "3", subject: "Ship it" } }, ["c3", "Task #3 created successfully: Ship it"]);
+      }
+      finish(); return;
+    }
     if (BESIDE[scenario]) { BESIDE[scenario](); if (process.env.CAPSULE_CLAUDE_TEST_LOG) setTimeout(finish, 30); return; }
     if (ELICITS[scenario]) {
       request = randomUUID();
       send({ type: "control_request", request_id: request, request: { subtype: "elicitation", mcp_server_name: "tracker", ...ELICITS[scenario] } }); return;
+    }
+    if (scenario === "reply-lost") {
+      written("lost", "Half a rep"); BESIDE.retry();
+      send({ type: "assistant", session_id: sessionId, parent_tool_use_id: null, uuid: randomUUID(), error: "server_error", message: { id: "said", role: "assistant", model: "<synthetic>", content: [{ type: "text", text: "Overloaded" }] } });
+      result({ user_message_uuid: user.uuid, is_error: true, result: "Overloaded" }); return;
     }
     if (scenario === "task") {
       system("background_tasks_changed", { tasks: [{ task_id: "watch", task_type: "local_bash", description: "Watch the build" }, { task_id: "own", task_type: "local_bash", description: "Housekeeping", ambient: true }] });
@@ -216,9 +267,22 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       send({ type: "assistant", session_id: sessionId, parent_tool_use_id: null, uuid: randomUUID(), message: { id: "plan", role: "assistant", model,
         content: [{ type: "tool_use", id: "exit-plan", name: "ExitPlanMode", input: { plan: "1. Read the code\n2. Change it" } }] } });
       send({ type: "control_request", request_id: request, request: { subtype: "can_use_tool", tool_name: "ExitPlanMode", input: { plan: "1. Read the code\n2. Change it" }, tool_use_id: "exit-plan" } });
-    } else if (scenario === "approval") {
+    } else if (scenario.startsWith("push")) {
+      // Its own review would allow this; only the hook's answer makes it ask.
+      const { tool_name, input } = pushes();
+      const hook = hooks.find(({ matcher }) => new RegExp(`^(?:${matcher})$`, "u").test(tool_name));
+      if (!hook) { finish(); return; }
+      send({ type: "control_request", request_id: hookRequest = randomUUID(), request: { subtype: "hook_callback", callback_id: hook.hookCallbackIds[0], tool_use_id: "tool",
+        input: { hook_event_name: "PreToolUse", session_id: sessionId, transcript_path: "", cwd: process.cwd(), tool_name, tool_use_id: "tool", tool_input: input } } });
+    } else if (scenario === "board") {
       request = randomUUID();
-      send({ type: "control_request", request_id: request, request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "pwd" }, tool_use_id: "tool" } });
+      send({ type: "control_request", request_id: request, request: { subtype: "can_use_tool", tool_name: "mcp__capsule-team__post_message", input: { text: "Done" }, tool_use_id: "tool" } });
+    } else if (scenario === "blocked") {
+      send({ type: "system", subtype: "permission_denied", session_id: sessionId, uuid: randomUUID(), tool_name: "Bash", tool_use_id: "tool", decision_reason_type: "classifier", decision_reason: "It sends a file to a site you did not name.", message: "Denied" });
+      finish();
+    } else if (scenario.startsWith("approval")) {
+      request = randomUUID();
+      send({ type: "control_request", request_id: request, request: { subtype: "can_use_tool", tool_name: scenario === "approval-powershell" ? "PowerShell" : "Bash", input: { command: "pwd" }, tool_use_id: "tool" } });
     } else if (scenario === "question") {
       request = randomUUID();
       send({ type: "control_request", request_id: request, request: { subtype: "can_use_tool", tool_name: "AskUserQuestion", input: { questions: [{ question: "Which layout?", header: "Layout", options: [{ label: "Grid" }], multiSelect: false }] }, tool_use_id: "ask" } });
@@ -237,6 +301,11 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       send({ type: "system", subtype: "compact_boundary", session_id: sessionId, uuid: randomUUID(), compact_metadata: { trigger: "auto", pre_tokens: 180000, post_tokens: 20000 } });
       finish();
     } else finish(scenario === "fail");
+  } else if (message.type === "control_response" && hookRequest && message.response.request_id === hookRequest) {
+    const answer = message.response.response?.hookSpecificOutput;
+    if (answer?.permissionDecision !== "ask") { finish(); return; }
+    request = randomUUID();
+    send({ type: "control_request", request_id: request, request: { subtype: "can_use_tool", ...pushes(), decision_reason: answer.permissionDecisionReason, tool_use_id: "tool" } });
   } else if (message.type === "control_response" && message.response.request_id === wakeRequest) {
     log({ wakeAnswer: message.response.response });
     result({ origin: { kind: "task-notification" }, num_turns: 2, result: "The build log is clean." });

@@ -29,6 +29,8 @@ nonisolated struct ToolStep: Identifiable, Equatable {
     var purpose: String? = nil
     /// What it changed, file by file, with the lines when the computer sent them.
     var changes: [UnifiedDiff.FilePatch] = []
+    /// It returned or made pictures, which are kept on the computer.
+    var hasPictures = false
     /// You let this one run, rather than a rule or your permission setting.
     var allowed = false
     /// When the call was first seen, for ordering it among the turn's notes and messages.
@@ -62,6 +64,7 @@ nonisolated struct ToolStep: Identifiable, Equatable {
                 if let tail = details["outputTail"]?.string { step.outputTail = tail }
                 if case .number(let omitted)? = details["omittedLines"] { step.omittedLines = Int(omitted) }
                 if case .bool(true)? = details["truncated"] { step.outputTruncated = true }
+                if case .array(let pictures)? = details["pictures"], !pictures.isEmpty { step.hasPictures = true }
                 if case .number(let code)? = details["exitCode"] { step.exitCode = Int(code) }
             } else if let text = event.data?["data"]?["text"]?.string, !text.isEmpty, state != .running {
                 step.output = Self.stripSummary(text)
@@ -703,6 +706,7 @@ private struct StepRow: View {
                     DetailBlock(label: outputLabel, text: ToolStep.keptOutput(head: output, tail: step.outputTail, omitted: step.omittedLines),
                                 limit: step.isOutputSplit ? .max : 16, showAll: $showAllOutput, truncated: step.outputTruncated)
                 }
+                if step.hasPictures { Text("This step returned a picture. Open it in Capsule on your computer.").font(.caption).foregroundStyle(Color.textTertiary) }
                 if step.allowed { Text("You allowed this.").font(.caption).foregroundStyle(Color.textTertiary) }
             }
         }
@@ -719,7 +723,7 @@ private struct StepRow: View {
         step.input.map { step.purpose != nil || ($0 != step.title && ToolStep.unwrapShell($0) != step.command) } ?? false
     }
 
-    private var hasDetail: Bool { step.output != nil || showsInput || step.allowed || step.changes.contains { !$0.lines.isEmpty } }
+    private var hasDetail: Bool { step.output != nil || showsInput || step.allowed || step.hasPictures || step.changes.contains { !$0.lines.isEmpty } }
 }
 
 /// The lines a step changed in one file, as the turn's diff draws them.

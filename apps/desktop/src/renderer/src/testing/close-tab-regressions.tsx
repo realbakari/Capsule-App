@@ -25,7 +25,7 @@ export async function runCloseTabRegressions(host: HTMLElement) {
     platform: "darwin", on: () => () => {},
     terminalStart: async () => ({ id: `shell-${++shells}`, cwd: "/fixture/app", pid: 1 }),
     terminalIdle: async (id: string) => idle.has(id), terminalStop: async (id: string) => { stopped.push(id); },
-    terminalInput: async () => {}, terminalResize: async () => {},
+    terminalInput: async () => {}, terminalReady: async () => true, terminalResize: async () => {},
   };
   window.testWorkspace = { api, setConfirm: (value?: ConfirmState) => { asked = value; }, setInspectorOpen: (open: boolean) => panel.push(open) };
   function Fixture({ question = false }) {

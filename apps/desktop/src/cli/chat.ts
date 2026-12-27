@@ -3,7 +3,7 @@ import {
   type AgentQuestionAnswers, type ApprovalRequest, type ChatMessage, type CommandExpansion, type CommandList, type FileEntry, type FollowUps, type GitChange, type GitStatus,
   type HarnessDiscovery, type HarnessLiveStatus, type Project, type Run, type RunEvent, type RunTask, type Session, type ToolObservation, type TurnMode,
 } from "@capsule/shared";
-import { CommandError, type Client } from "./client.js";
+import { CommandError, startedFrom, type Client } from "./client.js";
 import { composer, ends, keys, menu, type MenuItem } from "./composer.js";
 import { choices, diffText, finishedPart, layout, lineCount, notice, panel, part, permission, permissionText, question, reply, shortPath, stepText, steps, turnEnd, unseen, userMessage, type Choice, type Layout, type Reading } from "./conversation.js";
 import { Editor } from "./editor.js";
@@ -665,7 +665,7 @@ export class Chat {
     let { session } = this;
     const sent = await this.call(async () => {
       if (!session) {
-        session = this.made ?? await this.client.call<Session>("createSession", { projectId: this.start.project.id, agentId: this.agent.id, title: "New conversation", ...(this.worktree ? { workspaceMode: "worktree" } : {}) });
+        session = this.made ?? await this.client.call<Session>("createSession", { projectId: this.start.project.id, agentId: this.agent.id, title: "New conversation", ...startedFrom(), ...(this.worktree ? { workspaceMode: "worktree" } : {}) });
         if (here === this.view) this.made = session;
         if (this.model) session = await this.client.call<Session>("setSessionModel", session.id, this.model);
         if (this.turnMode === "plan") await this.client.call("setSessionTurnMode", session.id, "plan");

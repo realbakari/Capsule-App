@@ -11,10 +11,13 @@ import { projectForFolder } from "./paths";
 import { movePinned, oldestWaitingSession } from "./sidebar";
 import { DEFAULT_SIDEBAR_WIDTH, clampSidebarWidth } from "./panel-resize";
 import { HarnessStatusCache, harnessStatusIdentity } from "./harness-status-cache";
-import { batchRunFrames, mergeMessagePage, mergeRunEvents, mergeRuns } from "./run-updates";
+import { batchRunFrames, keptBesidePage, mergeMessagePage, mergeRunEvents, mergeRuns } from "./run-updates";
 import { boundTranscript, retainRunReceipts } from "./transcript-window";
 import { boundRunEvents, compactRunEvent, runEventBytes, LIVE_EVENT_LIMIT, LIVE_EVENT_BYTES, summarizeRun } from "@capsule/shared";
 import { useScopedState } from "./scoped-state";
+import { leaveSavedField } from "./saved-field";
+import { replyProgress } from "./reply-progress";
+import { useSettledActions, useUnchanged } from "./settled-value";
 import { DraftRecovery, type DraftSaved } from "./draft-recovery";
 import { changeDraft, replaceTyped, returnText, sameDraft, withFiles, type DraftPlaces } from "./draft-delivery";
 import { fileMentionTarget, parentFolder } from "./file-context";
@@ -31,6 +34,7 @@ import {
   useState,
   type Context,
   type ReactNode,
+  type SetStateAction,
 } from "react";
 import { flushSync } from "react-dom";
 import { canSteerTurn, harnessDisplayName } from "./harness";
@@ -47,6 +51,7 @@ import {
   type CapsuleSettings,
   type CloneRepositoryInput,
   type ChatMessage,
+  type ReplyProgress,
   type FileEntry,
   type GitStatus,
   type GitCommitScope,
@@ -101,6 +106,7 @@ import { contextUsageFromEvents, type ContextUsage } from "./context-window";
 import { harnessPreflightReason } from "./harness-preflight";
 import { useToasts } from "./toasts";
 import { requestBrowserCommand } from "./browser-commands";
+import { awaitServer } from "./awaited-server";
 import { requestTerminalCommand, stepTerminalTab } from "./terminal-requests";
 import { rememberLastAction } from "./project-actions";
 import { BROWSER_FIND_EVENT, FILES_FIND_EVENT } from "./browser-find";
@@ -258,8 +264,6 @@ export interface WorkspaceValue {
   sessionId?: string;
   agentId: string;
   mode: AgentMode;
-  draft: string;
-  attachments: MessageAttachment[];
   preparingAttachments: number;
   promptStashes: PromptStashEntry[];
   busy: boolean;
@@ -527,6 +531,7 @@ export interface WorkspaceValue {
 
 const workspaceContextSlot = globalThis as typeof globalThis & {
   __capsuleWorkspaceContext?: Context<WorkspaceValue | null>;
+  __capsuleDraftContext?: Context<ComposerDraft | null>;
 };
 const WorkspaceContext =
   workspaceContextSlot.__capsuleWorkspaceContext ?? createContext<WorkspaceValue | null>(null);
@@ -537,6 +542,19 @@ export function useWorkspace(): WorkspaceValue {
   if (!value) throw new Error("useWorkspace must be used inside WorkspaceProvider");
   return value;
 }
+
+/** What is being written. It changes with every letter, so it is kept apart from the workspace: only what shows the draft reads it. */
+export interface ComposerDraft { draft: string; attachments: MessageAttachment[] }
+const DraftContext = (workspaceContextSlot.__capsuleDraftContext ??= createContext<ComposerDraft | null>(null));
+
+export function useComposerDraft(): ComposerDraft {
+  const value = useContext(DraftContext);
+  if (!value) throw new Error("useComposerDraft must be used inside WorkspaceProvider");
+  return value;
+}
+
+/** A conversation not started yet, before anything is chosen for its agent. */
+const NO_AGENT_OPTIONS: { model?: string; options: Record<string, string> } = { options: {} };
 
 /** The agent host's answer when a cancel went unacknowledged. */
 const UNCONFIRMED_STOP = /has not confirmed cancellation/i;
@@ -560,8 +578,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   const api = useMemo(() => withSlowNotice(window.capsule, (name, waiting) => slowNotice.current(name, waiting)), []);
   const stoppingRuns = useRef(new Set<string>());
   const [stoppingRunIds, setStoppingRunIds] = useState<string[]>([]);
-  const [view, setView] = useState<View>("chat");
-  const [settingsTab, setSettingsTab] = useState<SettingsSectionId>("general");
+  const [view, showView] = useState<View>("chat");
+  const [settingsTab, showSettingsTab] = useState<SettingsSectionId>("general");
+  const setView = useCallback((next: SetStateAction<View>) => { leaveSavedField(); showView(next); }, []);
+  const setSettingsTab = useCallback((next: SettingsSectionId) => { leaveSavedField(); showSettingsTab(next); }, []);
   const openAgents = useCallback(() => { setSettingsTab("agents"); setView("settings"); }, []);
   const [status, setStatus] = useState<RuntimeStatus>();
   const [projects, setProjects] = useState<Project[]>([]);
@@ -655,7 +675,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   const [mode, setMode] = useState<AgentMode>("code");
   const [draft, setDraftValue] = useScopedState(draftScope, "");
   const [draftHarnessConfigs, setDraftHarnessConfigs] = useScopedState<Record<string, { model?: string; options: Record<string, string> }>>(draftScope, {});
-  const draftHarnessConfig = draftHarnessConfigs[agentId] ?? { options: {} };
+  const draftHarnessConfig = draftHarnessConfigs[agentId] ?? NO_AGENT_OPTIONS;
   const setDraftHarnessConfig = (config: { model?: string; options: Record<string, string> }) => setDraftHarnessConfigs((current) => ({ ...current, [agentId]: config }));
   const [draftApproval, setDraftApproval] = useScopedState<HarnessPermissionProfile | undefined>(draftScope, undefined);
   /* A queued follow-up open in the composer, and the draft it set aside until the edit ends. */
@@ -915,9 +935,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     if (current.profileId) setMode(current.mode);
   }, [agents, sessionId, sessions]);
 
+  const held = useRef({ messages, events });
+  held.current = { messages, events };
   const loadSession = useCallback(
     async (id: string) => {
       if (id !== sessionId || !requests.isCurrent(scope)) return;
+      // As it stood before the read: a message that arrives meanwhile says nothing about what came before it.
+      const messagesHeld = new Set(held.current.messages.filter((item) => !item.id.startsWith("local-")).map((item) => item.id));
+      const eventsHeld = new Set(held.current.events.map((item) => item.id));
       const current = requests.capture("messages");
       const generation = ++loadGeneration.current;
       const runsCurrent = requests.capture("project-runs");
@@ -938,7 +963,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       const nextRuns = mergeRuns(history.runs, [...liveRunState.runs.values()].filter((run) => run.sessionId === id));
       if (!historyWindow.detached) {
         historyWindow.edge = "newest";
-        setMessages((current) => mergeMessagePage(current, nextMessages));
+        const gap = page.hasMore && messagesHeld.size > 0 && !nextMessages.some((item) => messagesHeld.has(item.id));
+        if (gap) liveRunState.loadedOlder = false;
+        setMessages((current) => mergeMessagePage(keptBesidePage(current, { items: nextMessages, hasMore: page.hasMore }, messagesHeld, (item) => item.createdAt), nextMessages));
       }
       if (!liveRunState.loadedOlder || !page.hasMore) setHasOlderMessages(page.hasMore);
       // Older message pages keep their run receipts when the newest page refreshes.
@@ -960,7 +987,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
         if (liveRunState.latest?.id === latest.id) {
           if (eventResult.status === "fulfilled") {
             const eventPage = eventResult.value;
-            setEvents((current) => mergeRunEvents(boundRunEvents(eventPage.events, eventPage.hasMore), mergeRunEvents(current, [...liveRunState.events.values()], latest.id), latest.id));
+            setEvents((current) => mergeRunEvents(boundRunEvents(eventPage.events, eventPage.hasMore), keptBesidePage(mergeRunEvents(current, [...liveRunState.events.values()], latest.id), { items: eventPage.events, hasMore: eventPage.hasMore }, eventsHeld, (item) => item.timestamp), latest.id));
             setEventLoad({ runId: latest.id, state: "loaded" });
           } else setEventLoad({ runId: latest.id, state: "error", detail: formatUserError(eventResult.reason) });
           if (artifactsCurrent() && artifactResult.status === "fulfilled") setArtifacts(artifactResult.value);
@@ -1118,6 +1145,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
       setNotice(detail);
     }
   }, [agentId, api, scope, projectId, sessionId, liveRunState]);
+
+  /* Every conversation's, so one opened while its agent writes shows the text at once. */
+  useEffect(() => {
+    const off = [
+      api.on("reply", (progress) => replyProgress.receive(progress as ReplyProgress)),
+      api.on("message", (message) => replyProgress.finished(message as ChatMessage)),
+      api.on("run", (frame) => { const run = frame as Run; if (run?.completedAt) replyProgress.ended(run.id); }),
+    ];
+    return () => off.forEach((stop) => stop());
+  }, [api]);
 
   const loadGit = useCallback(async () => {
     if (!projectId || !selectionExists || !requests.isCurrent(scope)) return;
@@ -2723,6 +2760,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     setView("chat");
     setTerminalOpen(true);
     if (action.previewUrl && action.openPreview !== false) {
+      awaitServer(action.previewUrl);
       setBrowserUrl(action.previewUrl);
       openInspector("browser");
     }
@@ -3340,7 +3378,131 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
   const shownHarnesses = useMemo(() => harnesses.filter((item) => agentEnabled(agentOverrides, item.id)), [harnesses, agentOverrides]);
   const shownAgents = useMemo(() => agents.filter((item) => agentEnabled(agentOverrides, item.id)), [agents, agentOverrides]);
 
-  const value: WorkspaceValue = {
+  const openQueuedEdit = useMemo(() => queuedEdit && { id: queuedEdit.id }, [queuedEdit?.id]);
+  /* Everything the workspace can be told to do. Drawing again must not hand every reader new functions: a letter typed would then draw every message and row again. */
+  const actions = useSettledActions(scope, {
+    loadHarnessStatus,
+    attachPastedText,
+    giveBackText,
+    takeBackPrompt,
+    replaceDraftText,
+    setProjectId: selectProject,
+    goBack,
+    goForward,
+    pickAttachments,
+    attachClipboardImage,
+    attachImage,
+    attachFiles,
+    attachContext,
+    sendPrompt: (text: string) => send(false, text),
+    removeAttachment,
+    stashCurrentPrompt,
+    setAsideDraft,
+    restorePromptStash,
+    deletePromptStash,
+    createTask,
+    startWithProfile,
+    send,
+    sendFollowUp: (how: "steer" | "queue") => send(false, undefined, how),
+    createProject,
+    pickProjectDirectory,
+    openFolder,
+    pickFilesToMention,
+    createProjectFromFolder,
+    cloneRepository,
+    addProjectFolder,
+    removeProjectFolder,
+    makePrimaryFolder,
+    renameProject,
+    deleteProject,
+    renameSession,
+    deleteSession,
+    forgetDrafts,
+    archiveSession: (id: string) => archiveSession(id),
+    restoreSession,
+    openTerminal,
+    initializeGit,
+    saveProjectActions,
+    runProjectAction,
+    setWorkspaceMode,
+    setWorktreeBase,
+    startPullRequestThread,
+    openPath,
+    mentionFile,
+    spawnHarness,
+    setDraftHarnessConfig,
+    dedicateHarness,
+    undedicateHarness,
+    doctorHarness,
+    cancelHarness,
+    closeHarness,
+    refreshHarnessStatus,
+    setHarnessOption,
+    setSidebarWidth,
+    toggleSidebar: () => setSidebarCollapsed((value) => !value),
+    toggleInspector: () => setInspectorOpen((value) => !value),
+    stopRun,
+    forceStopRun,
+    pinSession,
+    movePinnedSession,
+    setPermissionProfile,
+    sendAndContinue,
+    resumeGoal: () => send(false, "/goal resume"),
+    runAgentCommand: async (name, input = "") => {
+      if (api.isDesktop === false) { setNotice("Agent commands can only be sent from the desktop app."); return false; }
+      const commands = sessionId ? harnessStatuses[sessionId]?.parsed?.availableCommands : undefined;
+      const agentName = harnessDisplayName(harnesses, session?.harnessId, "This agent");
+      if (!session?.openclawSessionKey?.startsWith("direct:acp:")) {
+        setNotice(`${agentName} runs through the Gateway here, which doesn't share the agent's commands with Capsule, so /${name} can't run from this menu.`); return false;
+      }
+      if (!commands?.some((command) => command.name === name)) {
+        setNotice(`${agentName} doesn't offer /${name}. Type / to see the commands it does.`); return false;
+      }
+      if (input.length > 4000 || /[\r\n\0]/.test(input)) { setNotice("Command input must be one line of at most 4,000 characters."); return false; }
+      return send(false, `/${name}${input.trim() ? ` ${input.trim()}` : ""}`);
+    },
+    checkoutBranch,
+    openFile: (path: string, root?: string) => {
+      setRequestedFile({ path, root: root ?? session?.workingDirectory ?? project?.workingDirectory, projectId, sessionId });
+      openInspector("files");
+    },
+    clearRequestedFile: () => setRequestedFile(undefined),
+    openInspector,
+    releaseQueued: (id?: string) => { void changeFollowUps(id ? { type: "release", id } : { type: "release" }); },
+    cancelQueuedEdit,
+    saveQueuedEdit,
+    removeQueued,
+    moveQueued,
+    editQueued,
+    steerQueued,
+    setThreadFind,
+    findInThread,
+    scheduleResume,
+    cancelResume,
+    retryPrompt,
+    gitCommit,
+    gitStage,
+    gitUnstage,
+    gitDiscard,
+    gitApplyHunk,
+    gitCreateBranch,
+    gitPush,
+    gitPull,
+    gitCancel,
+    gitOperation,
+    gitCreatePullRequest,
+    gitMergePullRequest,
+    gitMergePullRequestStack,
+    gitRebasePullRequestStack,
+    updateSettings,
+    setTurnMode,
+    actOnPlan,
+    keepPlanning,
+    toggleFavoriteModel,
+    setConfigValue,
+  });
+
+  const value: WorkspaceValue = useUnchanged({
     api,
     commands,
     keyBindings,
@@ -3378,18 +3540,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     harnessSessions,
     doctors,
     harnessStatuses,
-    loadHarnessStatus,
     projectId,
     sessionId,
     agentId,
     mode,
-    draft,
-    attachments,
     preparingAttachments,
-    attachPastedText,
-    giveBackText,
-    takeBackPrompt,
-    replaceDraftText,
     promptStashes,
     busy,
     sendBlockReason,
@@ -3411,75 +3566,23 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     files,
     confirm,
     setConfirm,
-    setProjectId: selectProject,
     setSessionId,
     canGoBack: navigationCanGoBack(navigation),
     canGoForward: navigationCanGoForward(navigation),
-    goBack,
-    goForward,
     setAgentId,
     setMode,
     setDraft,
-    pickAttachments,
-    attachClipboardImage,
-    attachImage,
-    attachFiles,
-    attachContext,
-    sendPrompt: (text: string) => send(false, text),
-    removeAttachment,
-    stashCurrentPrompt,
-    setAsideDraft,
     turnStarting,
-    restorePromptStash,
-    deletePromptStash,
     setPalette,
     setPaletteQuery,
     setNewProjectName,
     refresh,
     loadSession,
-    createTask,
-    startWithProfile,
-    send,
-    sendFollowUp: (how: "steer" | "queue") => send(false, undefined, how),
-    createProject,
-    pickProjectDirectory,
-    openFolder,
-    pickFilesToMention,
-    createProjectFromFolder,
-    cloneRepository,
-    addProjectFolder,
-    removeProjectFolder,
-    makePrimaryFolder,
-    renameProject,
-    deleteProject,
-    renameSession,
-    deleteSession,
-    forgetDrafts,
-    archiveSession: (id: string) => archiveSession(id),
-    restoreSession,
-    openTerminal,
-    initializeGit,
-    saveProjectActions,
-    runProjectAction,
     workspaceMode,
-    setWorkspaceMode,
-    setWorktreeBase,
-    startPullRequestThread,
     browserUrl,
     setBrowserUrl,
     projectRuns,
-    openPath,
-    mentionFile,
-    spawnHarness,
     draftHarnessConfig,
-    setDraftHarnessConfig,
-    dedicateHarness,
-    undedicateHarness,
-    doctorHarness,
-    cancelHarness,
-    closeHarness,
-    refreshHarnessStatus,
-    setHarnessOption,
     ready,
     startupError,
     sidebarCollapsed,
@@ -3489,105 +3592,47 @@ export function WorkspaceProvider({ children }: { children: ReactNode; }) {
     sidebarWidth,
     setSidebarCollapsed,
     setInspectorOpen,
-    setSidebarWidth,
-    toggleSidebar: () => setSidebarCollapsed((value) => !value),
-    toggleInspector: () => setInspectorOpen((value) => !value),
-    stopRun,
-    forceStopRun,
     stoppingRunIds,
     skillId,
     setSkillId,
     filePicker,
     setFilePicker,
-    pinSession,
-    movePinnedSession,
-    setPermissionProfile,
     draftApproval,
     setDraftApproval,
-    sendAndContinue,
-    resumeGoal: () => send(false, "/goal resume"),
-    runAgentCommand: async (name, input = "") => {
-      if (api.isDesktop === false) { setNotice("Agent commands can only be sent from the desktop app."); return false; }
-      const commands = sessionId ? harnessStatuses[sessionId]?.parsed?.availableCommands : undefined;
-      const agentName = harnessDisplayName(harnesses, session?.harnessId, "This agent");
-      if (!session?.openclawSessionKey?.startsWith("direct:acp:")) {
-        setNotice(`${agentName} runs through the Gateway here, which doesn't share the agent's commands with Capsule, so /${name} can't run from this menu.`); return false;
-      }
-      if (!commands?.some((command) => command.name === name)) {
-        setNotice(`${agentName} doesn't offer /${name}. Type / to see the commands it does.`); return false;
-      }
-      if (input.length > 4000 || /[\r\n\0]/.test(input)) { setNotice("Command input must be one line of at most 4,000 characters."); return false; }
-      return send(false, `/${name}${input.trim() ? ` ${input.trim()}` : ""}`);
-    },
-    checkoutBranch,
     inspectorTab,
     setInspectorTab,
-    openFile: (path: string, root?: string) => {
-      setRequestedFile({ path, root: root ?? session?.workingDirectory ?? project?.workingDirectory, projectId, sessionId });
-      openInspector("files");
-    },
     requestedFile,
-    clearRequestedFile: () => setRequestedFile(undefined),
-    openInspector,
     contentSearch,
     setContentSearch,
     queue,
     followUpsBlocked: followUps.blocked,
     followUpsHeld: followUps.held,
-    releaseQueued: (id?: string) => { void changeFollowUps(id ? { type: "release", id } : { type: "release" }); },
-    queuedEdit: queuedEdit ? { id: queuedEdit.id } : undefined,
-    cancelQueuedEdit,
-    saveQueuedEdit,
-    removeQueued,
-    moveQueued,
-    editQueued,
-    steerQueued,
+    queuedEdit: openQueuedEdit,
     threadFind,
-    setThreadFind,
     threadFindQuery,
     threadFindMessage,
-    findInThread,
     promptJump,
     setPromptJump,
     showMessage,
     shownMessage,
     pendingResume,
-    scheduleResume,
-    cancelResume,
-    retryPrompt,
-    gitCommit,
-    gitStage,
-    gitUnstage,
-    gitDiscard,
-    gitApplyHunk,
-    gitCreateBranch,
-    gitPush,
-    gitPull,
-    gitCancel,
-    gitOperation,
     gitFetch,
     reloadGit,
     fileRevision,
     gitFailure,
-    gitCreatePullRequest,
     pullRequestForm,
     setPullRequestForm,
-    gitMergePullRequest,
-    gitMergePullRequestStack,
-    gitRebasePullRequestStack,
     settings,
-    updateSettings,
     turnMode,
-    setTurnMode,
-    actOnPlan,
-    keepPlanning,
     favoriteModels,
-    toggleFavoriteModel,
     config,
     configDiagnostics,
     projectSettings,
-    setConfigValue,
-  };
+    ...actions,
+  });
+  const composerDraft = useUnchanged<ComposerDraft>({ draft, attachments });
 
-  return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
+  return <WorkspaceContext.Provider value={value}>
+    <DraftContext.Provider value={composerDraft}>{children}</DraftContext.Provider>
+  </WorkspaceContext.Provider>;
 }

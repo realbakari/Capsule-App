@@ -30,7 +30,7 @@ Settle and Snooze offer **Undo** for a few seconds.
 A conversation that needs you moves to **Waiting on you** at the top of the
 sidebar. Open it to [answer the request](composer.md#answer-a-request).
 
-When an agent asks a question, press a number or type an answer. **Don't
+When an agent asks a question, press a number and then **Enter**, or type an answer. **Don't
 answer** lets the agent decide. Capsule does not keep your answers to secret
 questions in the conversation. An agent that cannot ask this way asks in its
 reply.
@@ -59,6 +59,10 @@ The menu bar icon counts decisions and failures.
 Claude Code can leave a server or a subagent running after its reply, and Codex
 can leave subagents working. A line above the message box says so. **Stop** ends
 everything that conversation left running.
+
+When a Codex subagent finishes after the reply, its answer appears as a new
+reply. If the agent closes before the work is done, the conversation says what
+stopped, and the agent hears it with your next message.
 
 Quitting ends this work, and Capsule asks first. **Keep computer awake** in
 **Settings > General** stops the computer from sleeping while it runs.

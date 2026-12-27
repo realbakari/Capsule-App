@@ -59,6 +59,7 @@ import { dictationUnavailableReason } from "../../lib/dictation";
 import { shortcutLabel } from "../../lib/keybindings";
 import { useWorkspace } from "../../lib/workspace";
 import { ActionMenu } from "../shell/ActionMenu";
+import { saveOnEnter } from "../../lib/saved-field";
 
 /*
  * Sections a user can name before they open them; each card sits under the heading someone would look in.
@@ -377,6 +378,7 @@ export function SettingsView() {
                         const next = url.trim();
                         if (next && next !== settings.gatewayUrl) void patch({ gatewayUrl: next });
                       }}
+                      onKeyDown={saveOnEnter}
                     />
                   </SettingRow>
                   <SettingRow label="Gateway token" hint={tokenSaved ? "A token is saved in the Keychain." : "Optional when the Gateway runs on this computer."}>

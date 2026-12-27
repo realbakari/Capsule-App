@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GitStatus } from "@capsule/shared";
-import { commitPlan, onDefaultBranch, pushBlocked, suggestBranch, syncState } from "./git-plan";
+import { changedNames, changesHeadline, commitPlan, onDefaultBranch, pushBlocked, suggestBranch, syncState } from "./git-plan";
 
 const status = (patch: Partial<GitStatus>): GitStatus => ({
   available: true, isRepo: true, branch: "feature", dirty: false, changed: 0, summary: "", files: [], branches: ["feature"], ...patch,
@@ -48,4 +48,20 @@ it("suggests a prefixed branch from the subject that does not collide", () => {
   expect(suggestBranch("capsule", "Fix the login cookie!\n\nBody", [])).toBe("capsule/fix-the-login-cookie");
   expect(suggestBranch(undefined, "", [])).toBe("changes");
   expect(suggestBranch("capsule", "Fix", ["capsule/fix", "capsule/fix-2"])).toBe("capsule/fix-3");
+});
+
+describe("what changed, in a line", () => {
+  it("counts the files, and says so when there are none", () => {
+    expect(changesHeadline(status({}))).toBe("No changes");
+    expect(changesHeadline(status({ dirty: true, changed: 1 }))).toBe("1 file changed");
+    expect(changesHeadline(status({ dirty: true, changed: 3 }))).toBe("3 files changed");
+    expect(changesHeadline(status({ dirty: true }))).toBe("Files changed");
+  });
+
+  it("names the first few files, folders included, and counts the rest", () => {
+    const files = ["src/cart.ts", "assets/", "price.ts", "a/b/ship.ts"].map((path) => ({ path }));
+    expect(changedNames([])).toBe("");
+    expect(changedNames(files.slice(0, 3))).toBe("cart.ts, assets, price.ts");
+    expect(changedNames(files)).toBe("cart.ts, assets, price.ts and 1 more");
+  });
 });

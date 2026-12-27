@@ -16,19 +16,19 @@ struct ThreadView: View {
         .task(id: threadID) {
             let model = workspace.model(for: threadID)
             self.model = model
-            workspace.show(threadID)
             workspace.markViewed(threadID)
             await workspace.load(model)
         }
-        .onDisappear {
-            workspace.hide(threadID)
-        }
+        .onAppear { workspace.show(threadID) }
+        .onDisappear { workspace.hide(threadID) }
     }
 }
 
 /// What the transcript shows, in order.
 enum TranscriptItem: Identifiable, Equatable {
     case loadOlder
+    /// What follows a message that was jumped to and isn't here yet.
+    case gap
     case day(String)
     case message(ChatMessage)
     /// A turn's work: live steps, or a settled turn's fold holding its interim messages.
@@ -41,6 +41,7 @@ enum TranscriptItem: Identifiable, Equatable {
     var id: String {
         switch self {
         case .loadOlder: "older"
+        case .gap: "gap"
         case .day(let key): "d-\(key)"
         case .message(let m): "m-\(m.id)"
         case .work(let id, _, _): "w-\(id)"
@@ -62,7 +63,7 @@ enum TranscriptItem: Identifiable, Equatable {
     ///
     /// A settled turn reads prompt, fold, answer: the agent's earlier messages
     /// fold with its steps, and only its last message stays open.
-    static func build(messages: [ChatMessage], runs: [String: Run], streaming: Set<String>, hasOlder: Bool) -> [TranscriptItem] {
+    static func build(messages: [ChatMessage], runs: [String: Run], streaming: Set<String>, hasOlder: Bool, gap: String? = nil) -> [TranscriptItem] {
         var items: [TranscriptItem] = hasOlder ? [.loadOlder] : []
         var answers: [String: ChatMessage] = [:]
         var interim: [String: [ChatMessage]] = [:]
@@ -94,6 +95,7 @@ enum TranscriptItem: Identifiable, Equatable {
             if !streaming.contains(runID), TurnEnding.of(run, answered: answers[runID] != nil) != nil { items.append(.runProblem(runID: runID)) }
         }
         for message in messages {
+            defer { if message.id == gap { items.append(.gap) } }
             let runID = message.runId.flatMap { runs[$0] != nil ? $0 : nil }
             if let runID, compactions.contains(runID) {
                 if placed.insert(runID).inserted { dayBreak(message); items.append(.compaction(runID: runID)) }
@@ -155,6 +157,30 @@ struct TranscriptView: View {
     @State private var renameText = ""
     @State private var pickingSnooze = false
 
+    /// The first row on screen, and this view, which a rotation replaces.
+    @State private var reading: String?
+    @State private var viewID = UUID()
+    private struct OpenPlace: Equatable { let changes: String?, project: Bool, reading: String? }
+
+    /// Rotating a phone or folding one gives the conversation a new view. It carries on where the old one was.
+    private func takeOver() {
+        guard model.place.take(for: viewID, isWide: horizontalSize == .regular) else { return }
+        let place = model.place
+        if let changes = place.changes { diffRun = DiffRequest(runID: changes) }
+        showProject = place.showsProject
+        guard let row = place.reading else { return }
+        settled = true
+        nearBottom = false
+        Task {
+            // Once now, and once the rows have measured their text at the new width.
+            for wait in [0, 150] {
+                try? await Task.sleep(for: .milliseconds(wait))
+                guard !dragging, workspace.pendingJump == nil else { return }
+                position.scrollTo(id: row, anchor: .top)
+            }
+        }
+    }
+
     private var inspectorShown: Binding<Bool> {
         Binding(get: { diffRun != nil || showProject }, set: { if !$0 { closeInspector() } })
     }
@@ -177,7 +203,7 @@ struct TranscriptView: View {
     private var thread: ChatThread? { workspace.thread(threadID) }
 
     private func transcript(approvals: [Approval]) -> some View {
-        let items = TranscriptItem.build(messages: model.messages, runs: model.runs, streaming: Set(model.replies.keys), hasOlder: model.hasOlder)
+        let items = TranscriptItem.build(messages: model.messages, runs: model.runs, streaming: Set(model.replies.keys), hasOlder: model.hasOlder, gap: model.gap)
         return ScrollView {
             // Not lazy: exact heights are what let the transcript open at, and
             // stay pinned to, the newest message. Pages come 60 messages at a
@@ -239,6 +265,15 @@ struct TranscriptView: View {
             .frame(maxWidth: .infinity)
         }
         .scrollPosition($position)
+        .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.01) { visible in
+            let shown = Set(visible)
+            reading = items.first { shown.contains($0.id) }?.id ?? reading
+        }
+        .onAppear { takeOver() }
+        .onDisappear { model.place.leave(viewID) }
+        .onChange(of: OpenPlace(changes: diffRun?.runID, project: showProject, reading: nearBottom ? nil : reading)) { _, open in
+            (model.place.changes, model.place.showsProject, model.place.reading) = (open.changes, open.project, open.reading)
+        }
         // Also for a hit in the thread already open, which loads nothing.
         .onChange(of: JumpRequest(loading: model.isLoading, messageID: workspace.pendingJump?.messageID), initial: true) { _, _ in
             // Opened from a search result: page back to the message and show it.
@@ -561,6 +596,20 @@ struct TranscriptView: View {
             .font(.subheadline)
             .foregroundStyle(Color.textMuted)
             .disabled(!workspace.isConnected)
+        case .gap:
+            Button { Task { await workspace.loadBetween(model) } } label: {
+                Group {
+                    if model.isLoadingGap { ProgressView() }
+                    else if model.gapFailed { Label("Couldn't load what comes next · Try again", systemImage: "arrow.clockwise") }
+                    else { Label("Show what comes next", systemImage: "ellipsis") }
+                }
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .font(.subheadline)
+            .foregroundStyle(Color.textMuted)
+            .disabled(!workspace.isConnected || model.isLoadingGap)
         case .day(let key):
             DaySeparator(key: key)
         case .message(let message):

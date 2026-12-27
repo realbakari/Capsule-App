@@ -208,6 +208,8 @@ export interface HarnessDiscovery {
 
 export interface AcpModelCatalog {
   currentModelId?: string;
+  /** What the agent will start with, for one that names its model only once a turn has begun. */
+  startingModelId?: string;
   availableModels: Array<{ modelId: string; name: string; isLegacy?: boolean }>;
 }
 

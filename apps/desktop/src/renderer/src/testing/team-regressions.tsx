@@ -3,6 +3,7 @@ import type { ProjectNote, ProjectNoteOp, Run, Session, TeamOp, TeamView } from 
 import { BestOfNProvider } from "../features/best-of-n/BestOfN";
 import { useRunOn } from "../features/best-of-n/RunOnPicker";
 import { NoteSuggestion, ProjectMemory } from "../features/memory/ProjectMemory";
+import { LongPrompt } from "../features/conversation/LongPrompt";
 import { PlanHandoff } from "../features/conversation/PlanHandoff";
 import { SecondOpinionRow } from "../features/review/SecondOpinionRow";
 import { TeamPane } from "../features/teams/TeamPane";
@@ -78,6 +79,18 @@ export async function runTeamRegressions(host: HTMLElement, base: Record<string,
     await until(() => host.textContent?.includes("Remember for this project? Run make check"));
     button("Dismiss")!.click();
     await until(() => !host.querySelector(".note-suggestion"));
+
+    // A board message and a goal have a label above their text. Once folded, the whole must still measure as long.
+    root.render(<div className="msg user"><LongPrompt messageId="wake"><div className="goal-prompt"><span className="goal-prompt-label">From the team board</span><div className="body">{Array.from({ length: 24 }, (_, line) => <p key={line}>Line {line} of a report</p>)}</div></div></LongPrompt></div>);
+    await until(() => host.querySelector(".long-prompt.folded"));
+    let turns = 0;
+    const folds = new MutationObserver((changes) => { turns += changes.length; });
+    folds.observe(host.querySelector(".long-prompt")!, { attributeFilter: ["class"] });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    folds.disconnect();
+    assert(turns === 0 && button("Show full message"), `A folded board message folded and unfolded ${turns} times on its own`);
+    button("Show full message")!.click();
+    await until(() => !host.querySelector(".long-prompt.folded") && button("Show less"));
 
     root.render(<TeamsProvider><TeamPane /></TeamsProvider>);
     await until(() => host.querySelectorAll(".team-member").length === 2);

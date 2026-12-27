@@ -16,7 +16,7 @@ Before the first message, the row under the message box sets the folder:
 - **Current checkout** edits the project folder directly.
 - **Worktree** gives the conversation its own Git branch and folder, so your checkout stays as it is.
 
-The control at the end of that row sets permissions, before and after the first message. **Ask** asks before every edit and command, **Auto** lets everyday work inside the folder go ahead, and **Full** asks nothing. How closely an agent follows each one depends on the agent; the menu says so. See [Drafts, attachments, and prompt stash](composer.md).
+The control at the end of that row sets permissions, before and after the first message. **Ask** asks before every edit and command, **Auto** asks only before something risky, and **Full** asks nothing. How closely an agent follows each one depends on the agent; the menu says so. See [Drafts, attachments, and prompt stash](composer.md).
 
 ## While the agent works
 
@@ -41,7 +41,7 @@ Press `⌘J`, or choose **Terminal** in the title bar, for a terminal in the con
 
 On Windows, use `Ctrl` for `⌘`, and `Ctrl+Shift+L` to add a selection.
 
-**Panel** in the title bar opens **Review**, **Browser**, **Files** or **Side chat** beside the conversation. On a Mac, iPhone and iPad projects also get **Simulator**. **Details** shows the folder, the branch, what changed and what is running. See [Projects, actions, and local previews](projects-and-previews.md).
+**Panel** in the title bar opens **Review**, **Browser**, **Files** or **Side chat** beside the conversation. On a Mac, iPhone and iPad projects also get **Simulator**. Each one says what is in it, such as how many files changed or which page is open, and pressing the underlined letter in its name opens it. **Details** leads with what changed, then shows the folder, the branch and what is running. See [Projects, actions, and local previews](projects-and-previews.md).
 
 ## Organize conversations
 

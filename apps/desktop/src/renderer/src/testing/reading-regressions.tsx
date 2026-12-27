@@ -117,7 +117,7 @@ async function stepsThroughTerminals(host: HTMLElement) {
   let started = 0;
   const data: Array<(event: unknown) => void> = [];
   window.testWorkspace = workspace({ setDraft: () => {}, openFile: () => {} }, {
-    platform: "darwin", terminalStart: async () => ({ id: `t${++started}` }), terminalStop: async () => {}, terminalInput: async () => {}, terminalResize: async () => {},
+    platform: "darwin", terminalStart: async () => ({ id: `t${++started}` }), terminalStop: async () => {}, terminalInput: async () => {}, terminalReady: async () => true, terminalResize: async () => {},
     terminalAcknowledge: async () => {}, terminalIdle: async () => true, on: (name: string, listener: (event: unknown) => void) => { if (name === "terminalData") data.push(listener); return () => {}; },
   });
   const active = () => host.querySelector(".terminal-tab.active")?.textContent;

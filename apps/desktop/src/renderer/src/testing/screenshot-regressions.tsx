@@ -1,6 +1,7 @@
 import { createRoot } from "react-dom/client";
 import type { ChatMessage, Run, TurnDiffOptions, UpdateCheck } from "@capsule/shared";
 import { MessageAttachments } from "../features/conversation/MessageAttachments";
+import { TurnPictures } from "../features/conversation/TurnPictures";
 import { TurnOutcome } from "../features/conversation/TurnOutcome";
 import { AboutCard, AboutModal } from "../features/settings/AboutModal";
 import { Inspector } from "../features/shell/Inspector";
@@ -39,6 +40,18 @@ export async function runScreenshotRegressions(host: HTMLElement) {
     await until(() => host.textContent?.includes("Preview unavailable"));
     assert(host.textContent?.includes("Screenshot.png"), "Unavailable preview lost the filename");
     assert(!host.querySelector(".message-image-preview"), "An unavailable image kept its empty preview frame");
+    root.unmount(); root = createRoot(host);
+
+    // A picture a tool returned opens the same way, and one that is gone says so.
+    const asked: string[] = [];
+    window.testWorkspace = { api: { toolPicture: async (runId: string, id: string, full?: boolean) => { asked.push(`${runId} ${id}${full ? " full" : ""}`); return id === "kept" ? png : undefined; } } };
+    root.render(<TurnPictures runId="run" pictures={[{ id: "kept", width: 320, height: 180 }, { id: "gone", width: 1, height: 1 }]} />);
+    await until(() => host.querySelector(".message-image-preview img") && host.textContent?.includes("Preview unavailable"));
+    host.querySelector<HTMLButtonElement>('[aria-label="Open the picture returned, 1 of 2"]')!.click();
+    await until(() => document.querySelector('[role="dialog"] img') && asked.includes("run kept full"));
+    document.querySelector<HTMLButtonElement>(".md-zoom-close")!.click();
+    await until(() => !document.querySelector(".md-zoom"));
+    assert(host.querySelector<HTMLButtonElement>('[aria-label="Open the picture returned, 2 of 2"]')!.disabled, "A picture that is gone can still be opened");
     root.unmount(); root = createRoot(host);
 
     const reads: Array<TurnDiffOptions | undefined> = [];

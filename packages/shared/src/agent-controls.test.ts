@@ -9,9 +9,11 @@ it("promotes reported controls without mistaking workflow modes for permission p
     { id: "thinking", category: "thought_level", name: "Effort", choices: choice },
     { id: "agent-mode", category: "mode", name: "Mode", choices: choice },
     { id: "permissions", name: "Permissions", choices: choice },
+    { id: "pace", category: "speed", name: "Speed", choices: choice },
   ] } } };
   expect(agentControls(session, status).effort?.id).toBe("thinking");
   expect(agentControls(session, status).permissions?.id).toBe("permissions");
+  expect(agentControls(session, status).speed?.id).toBe("pace");
   expect(agentControls(session, status).mode?.id).toBe("agent-mode");
   expect(agentControls({ ...session, openclawSessionKey: "replacement" }, status).effort).toBeUndefined();
   expect(agentControls({ ...session, harnessState: "closed" }, status).permissions).toBeUndefined();

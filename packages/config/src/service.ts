@@ -6,6 +6,8 @@ import { isDeepStrictEqual } from "node:util";
 import { readProjectFile, writeFileAtomic } from "@capsule/filesystem";
 import { readProfileCatalog, readStyleCatalog, type ProfileEntry, type StyleEntry } from "./profiles.js";
 import {
+  approvalPreset,
+  stricterPermission,
   type McpServerConfig,
   BACKDROP_IMAGE_EXTENSIONS,
   decodeThemeShareString,
@@ -55,7 +57,7 @@ import { commandFolders, readCommandCatalog, type CommandCatalog, type CommandFo
 import { excludeFromGit } from "./git-exclude.js";
 import { editJsonc, parseJsonc, readJsonc, writeJsonc, type JsoncEdit, type JsoncFile } from "./jsonc.js";
 import { LastGoodStore } from "./last-good.js";
-import { mergeLayers, readLayer, type Layer, type LayerReading, type MergedConfig } from "./layers.js";
+import { holdLooserPermissions, mergeLayers, readLayer, type Layer, type LayerReading, type MergedConfig } from "./layers.js";
 import { editKeybindingsText, readKeybindings } from "./keybindings.js";
 import { ConfigPaths } from "./paths.js";
 import { BackdropImages, buildThemeState, readThemeCatalog, type ThemeCatalog } from "./themes.js";
@@ -251,7 +253,9 @@ export class ConfigService {
     const commands = this.commands(root);
     problems.push(...commands.problems);
     problems.push(...this.keybindingsFor(root).problems, ...this.themesFor(root).problems);
-    problems.push(...this.profiles(root).problems, ...this.styles(root).problems);
+    const profiles = this.profiles(root);
+    pending.push(...profiles.pending);
+    problems.push(...profiles.problems, ...this.styles(root).problems);
     for (const plugin of this.enabledPlugins()) {
       sources.push({ kind: "plugin", scope: "plugin", path: plugin.reading.manifestPath, state: plugin.reading.manifest ? "ok" : "broken" });
       // Its commands, profiles and styles were read with everyone else's above.
@@ -371,9 +375,23 @@ export class ConfigService {
     return readCommandCatalog(this.commandFolders(root));
   }
 
-  /** Agent profiles from the user's and, given a root, the project's `profiles` folder. */
-  profiles(root?: string): { profiles: ProfileEntry[]; problems: ConfigProblem[] } {
-    return readProfileCatalog([...this.resources("profiles", root), ...this.enabledPlugins().flatMap((plugin) => pluginResources(plugin.reading, "profiles"))]);
+  /**
+   * Agent profiles from the user's and, given a root, the project's `profiles`
+   * folder. Until the folder is trusted, a profile of its own gets no more
+   * freedom than a new conversation there would; `pending` lists what it asked for.
+   */
+  profiles(root?: string): { profiles: ProfileEntry[]; problems: ConfigProblem[]; pending: PendingTrustItem[] } {
+    const catalog = readProfileCatalog([...this.resources("profiles", root), ...this.enabledPlugins().flatMap((plugin) => pluginResources(plugin.reading, "profiles"))]);
+    const pending: PendingTrustItem[] = [];
+    if (!root || this.isTrusted(root)) return { ...catalog, pending };
+    const allowed = this.resolve(root).merged.settings.defaultPermission;
+    const profiles = catalog.profiles.map((entry) => {
+      const asked = entry.profile.permission;
+      if (entry.scope !== "project" || !asked || stricterPermission(allowed, asked) === asked) return entry;
+      pending.push({ kind: "permission", detail: `${approvalPreset(asked).label} for the profile ${entry.profile.name}`, path: entry.path });
+      return { ...entry, profile: { ...entry.profile, permission: allowed } };
+    });
+    return { ...catalog, profiles, pending };
   }
 
   /** Response styles: files first, then the built-ins a file does not replace. */
@@ -938,6 +956,9 @@ export class ConfigService {
     for (const { reading } of readings) if (reading) layers.push(reading.layer);
     // Values were checked against the registry when the plugin was read.
     for (const plugin of this.enabledPlugins()) layers.push({ scope: "plugin", path: plugin.reading.manifestPath, values: plugin.reading.values });
+    if (!trusted) {
+      for (const item of holdLooserPermissions(layers, this.defaults)) readings.find(({ source }) => source.path === item.path)?.reading?.pending.push(item);
+    }
     return { merged: mergeLayers(layers, this.defaults), trusted, readings, legacy };
   }
 

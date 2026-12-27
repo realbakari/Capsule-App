@@ -3,7 +3,7 @@ import type { FileEntry } from "@capsule/shared";
 import { Inspector } from "../features/shell/Inspector";
 import { FILES_FIND_EVENT } from "../lib/browser-find";
 import { fileReference } from "../lib/terminal-links";
-import { assert, fill, until } from "./control-harness";
+import { assert, fill, settle, until } from "./control-harness";
 
 function click(selector: string) {
   const target = document.querySelector<HTMLButtonElement>(selector);
@@ -145,6 +145,75 @@ async function runLineRevealRegressions(host: HTMLElement, fixture: Record<strin
   window.testWorkspace.requestedFile = undefined;
   remount().render(<Inspector />);
   await until(() => document.querySelectorAll(".code-line").length === 120);
+}
+
+/** A long file is drawn to its end and coloured, keeps its exact text, and each file keeps its own reading position. */
+async function runLongFileRegressions(host: HTMLElement, fixture: Record<string, unknown>, remount: () => ReturnType<typeof createRoot>) {
+  const source = (name: string) => `${Array.from({ length: 6_000 }, (_, index) => `const ${name}${index + 1} = "${index % 7 ? "short" : "a long line that wraps ".repeat(8)}";`).join("\n")}\n`;
+  const files: Record<string, string> = { "one.ts": source("one"), "two.ts": source("two") };
+  host.style.width = "700px"; host.style.height = "600px"; host.style.display = "flex";
+  const request = (path: string) => ({ path, root: "/fixture/main", projectId: "files-fixture", sessionId: "files-thread" });
+  window.testWorkspace = { ...fixture, requestedFile: request("one.ts"), clearRequestedFile: () => { window.testWorkspace.requestedFile = undefined; },
+    api: { ...(fixture.api as object), previewFile: async (_project: string, name: string) => name === "old.txt"
+      ? { path: name, kind: "text", contents: "caf\ufffd", detail: "This file is not UTF-8 text, so it can be read here but not edited.", size: 5, truncated: false }
+      : { path: name, kind: "text", language: "ts", contents: files[name], revision: name, size: files[name]!.length, truncated: false } } };
+  const root = remount();
+  const open = async (path: string) => { window.testWorkspace.requestedFile = request(path); root.render(<Inspector />); await until(() => document.querySelector(".file-preview-bar")?.textContent?.includes(path.split(":")[0]!)); };
+  const pre = () => document.querySelector<HTMLElement>(".file-preview-code")!;
+  const top = () => { const edge = pre().getBoundingClientRect().top; return Number(Array.from(document.querySelectorAll<HTMLElement>(".code-line")).find((item) => item.getBoundingClientRect().bottom > edge + 4)?.dataset.line); };
+  await open("one.ts");
+  await until(() => document.querySelector('.code-line[data-line="6000"]'), "the file stops before its end");
+  await until(() => document.querySelector('.code-line[data-line="5999"] .tok-kw'), "a long file has no colour");
+  assert(pre().querySelector("code")!.textContent === files["one.ts"], "a long file's text changed");
+  const selection = window.getSelection()!, range = document.createRange();
+  range.setStart(document.querySelector('.code-line[data-line="200"]')!, 0); range.setEndAfter(document.querySelector('.code-line[data-line="201"]')!.firstElementChild!);
+  selection.removeAllRanges(); selection.addRange(range);
+  assert(selection.toString().startsWith(`${files["one.ts"]!.split("\n")[199]}\nconst`), `copying across two parts gives ${JSON.stringify(selection.toString())}`);
+  selection.removeAllRanges();
+
+  document.querySelector('.code-line[data-line="3000"]')!.scrollIntoView({ block: "start" });
+  await settle(); await settle();
+  const read = top();
+  assert(Math.abs(read - 3000) < 3, `line 3000 was asked for and ${read} shows`);
+  await open("two.ts");
+  await until(() => pre().scrollTop === 0, `another file opened ${pre().scrollTop}px down`);
+  await open("one.ts");
+  await until(() => Math.abs(top() - read) < 3, `the first file came back at line ${top()}, not ${read}`);
+  // A line asked for wins over the place it was read.
+  await open("one.ts:4500");
+  await until(() => { const line = document.querySelector('.code-line[data-line="4500"]')!.getBoundingClientRect(), band = document.querySelector(".file-preview-line")?.getBoundingClientRect(); return band && Math.abs(band.top - line.top) < 12 && line.top > pre().getBoundingClientRect().top && line.bottom < pre().getBoundingClientRect().bottom; }, "the line asked for is not marked on screen");
+  await open("old.txt");
+  await until(() => document.body.textContent?.includes("not UTF-8 text, so it can be read here but not edited."), "a file that cannot be edited does not say why");
+  host.style.height = ""; host.style.display = "";
+}
+
+/** A sound, video or PDF is shown from an address main hands out; a paired device, which has none, says so. */
+async function runMediaRegressions(fixture: Record<string, unknown>, remount: () => ReturnType<typeof createRoot>) {
+  const asked: string[] = [];
+  const show = async (path: string, mime: string, isDesktop = true) => {
+    window.testWorkspace = { ...fixture, requestedFile: { path, root: "/fixture/main", projectId: "files-fixture", sessionId: "files-thread" }, clearRequestedFile: () => { window.testWorkspace.requestedFile = undefined; },
+      api: { ...(fixture.api as object), isDesktop, mediaAddress: async (project: string, name: string, root: string) => { asked.push(`${project} ${name} ${root}`); return `capsule-media://file/token/${name}`; },
+        previewFile: async () => ({ path, kind: "binary", mime, revision: "7-9", size: 9, truncated: false, detail: "Open this file in Capsule on the computer to see it." }) } };
+    remount().render(<Inspector />);
+    await until(() => document.querySelector(".file-preview-bar")?.textContent?.includes(path));
+  };
+  // Nothing answers the address here, so a player goes as soon as it has tried: what was drawn is noted as it appears.
+  const drawn: HTMLMediaElement[] = [];
+  const watch = new MutationObserver((records) => { for (const { addedNodes } of records) for (const node of Array.from(addedNodes)) if (node instanceof HTMLElement) if (node instanceof HTMLMediaElement) drawn.push(node); else drawn.push(...Array.from(node.querySelectorAll<HTMLMediaElement>("video, audio"))); });
+  watch.observe(document.body, { childList: true, subtree: true });
+  await show("demo.mp4", "video/mp4");
+  await until(() => document.body.textContent?.includes("could not be played"), "a video that cannot be played says nothing");
+  const video = drawn[0];
+  assert(video?.controls && video.getAttribute("src") === "capsule-media://file/token/demo.mp4?7-9" && asked[0] === "files-fixture demo.mp4 /fixture/main", `the player reads ${video?.getAttribute("src")} for ${asked[0]}`);
+  await show("tone.wav", "audio/wav");
+  await until(() => drawn.some((item) => item.tagName === "AUDIO" && item.controls), "a sound has no player");
+  watch.disconnect();
+  await show("report.pdf", "application/pdf");
+  const page = await until(() => document.querySelector("webview"), "a PDF has no page");
+  assert(page.getAttribute("partition") === "capsule-media" && page.getAttribute("src")?.startsWith("capsule-media://file/token/report.pdf?7-9"), "a PDF opens outside its own page");
+  await show("report.pdf", "application/pdf", false);
+  await until(() => document.body.textContent?.includes("Open this file in Capsule on the computer"), "a paired device does not say where to see it");
+  assert(!document.querySelector("webview") && asked.length === 3, "a paired device asked for the file");
 }
 
 /** A relative link from an agent that worked in a subfolder opens the one file it can mean, and otherwise says what was looked for. */
@@ -380,6 +449,8 @@ export async function runFilesRegressions(host: HTMLElement, base: Record<string
     await runTreeRegressions(host, fresh("tree"), () => { root.unmount(); root = createRoot(host); return root; });
     await runRowMenuRegressions(host, fresh("menu"), () => { root.unmount(); root = createRoot(host); return root; });
     await runLineRevealRegressions(host, fixture, () => { root.unmount(); root = createRoot(host); return root; });
+    await runLongFileRegressions(host, fixture, () => { root.unmount(); root = createRoot(host); return root; });
+    await runMediaRegressions(fixture, () => { root.unmount(); root = createRoot(host); return root; });
     await runElsewhereRegressions(host, fixture, () => { root.unmount(); root = createRoot(host); return root; });
   } finally {
     root.unmount();

@@ -87,7 +87,8 @@ import { RuntimeModeRow } from "../features/settings/RuntimeModeRow";
 import { Conversation } from "../features/conversation/Conversation";
 import { ThreadAgents } from "../features/shell/ThreadAgents";
 import { GATEWAY_CONNECTION_REQUIRED } from "../lib/harness-preflight";
-import { WorkspaceProvider, useWorkspace as useRealWorkspace } from "../lib/workspace.js";
+import { WorkspaceProvider } from "../lib/workspace.js";
+import { useRealWorkspace } from "./real-workspace";
 import { appearanceCssVars, modelFavoriteKey, DEFAULT_DARK_PALETTE, DEFAULT_LIGHT_PALETTE, DEFAULT_CAPSULE_SETTINGS, PRESET_HARNESSES, type Session, type Run, type RunEvent, type ChatMessage, type DiffFile } from "@capsule/shared";
 import type { Skill, Agent, HarnessStatus } from "@capsule/shared";
 
@@ -221,6 +222,12 @@ window.runRendererRegressions = async (part) => {
   document.querySelector('.agent-model-picker')!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   await until(() => !document.querySelector('.agent-model-picker'));
   await until(() => document.activeElement === pickerTrigger, "Escape did not restore picker focus");
+  root.render(<AgentModelPicker {...pickerProps} currentModel="" models={{ startingModelId: "example", availableModels: pickerProps.models.availableModels }} availability={{ state: "available", detail: "Reported" }} />);
+  await until(() => pickerTrigger.textContent?.includes("Example model"), "The model a new conversation will start with is not named");
+  pickerTrigger.click(); await until(() => document.querySelector('[data-model-choice]'));
+  assert(!document.querySelector('[data-model-choice][aria-checked="true"], [data-model-choice][aria-selected="true"], [data-model-choice][aria-pressed="true"]'), "A model nobody chose is marked as chosen");
+  document.querySelector('.agent-model-picker')!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  await until(() => !document.querySelector('.agent-model-picker'));
   const signedOut = "Codex CLI is not authenticated. Run `codex login` and try again.";
   const allHarnesses: HarnessStatus[] = PRESET_HARNESSES.map((preset) => ({ ...preset, runtimeRoute: "direct", readiness: preset.id === "codex" ? "needs_login" : "ready", binaryPath: "/fixture/agent", acpxEnabled: false, dedicatedProjectIds: [], liveSessionIds: [], detail: preset.id === "codex" ? signedOut : "Installed" }));
   root.render(<AgentModelPicker key="all-harnesses" {...pickerProps} agents={[]} harnesses={allHarnesses} models={undefined} liveHarnessId={undefined} availability={{ state: "unavailable", detail: "Start an agent" }} />);
@@ -675,7 +682,7 @@ window.runRendererRegressions = async (part) => {
     searchCalls += 1;
     assert(projectId === "search-project" && sessionId === "search-thread", "Search lost thread ownership");
     if (searchCalls === 1) throw new Error("Search temporarily unavailable");
-    return { hits: Array.from({ length: 60 }, (_, i) => ({ path: "result.ts", line: 17 + i, text: "the match" })), more: {}, tooLarge: 0, cut: true };
+    return { hits: Array.from({ length: 60 }, (_, i) => ({ path: "result.ts", line: 17 + i, text: "the match" })), more: {}, tooLarge: 0, cut: false };
   } } as unknown as typeof window.capsule;
   (document.getElementById("composer-test-styles") as HTMLStyleElement).media = "all";
   root.render(<ContentSearch />);
@@ -806,7 +813,7 @@ window.runRendererRegressions = async (part) => {
       return () => { terminalListeners.splice(terminalListeners.indexOf(entry), 1); };
     },
     terminalStart: async ({ cwd }: { cwd: string }) => { shells.push(cwd); const id = `${cwd}#${shells.length}`; shellIds.push(id); return { id, cwd, pid: 1 }; },
-    terminalStop: async (id: string) => { stopped.push(id); }, terminalInput: async () => {}, terminalResize: async () => {},
+    terminalStop: async (id: string) => { stopped.push(id); }, terminalInput: async () => {}, terminalReady: async () => true, terminalResize: async () => {},
   } };
   root.render(<PersistentTerminals cwd="/fixture/a" visible onClose={() => {}} />);
   await until(() => document.querySelector('.terminal-tab'));
@@ -1098,7 +1105,7 @@ window.runRendererRegressions = async (part) => {
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert(actualWorkspace.browserUrl === "https://example.test/agent", "An agent in another thread changed this browser address");
   window.testWorkspace = { ...actualWorkspace, draft: "", attachments: [], activeRun: undefined, busy: false, session: undefined, sessionId: undefined,
-    git: { isRepo: true, branch: "feature/a-deliberately-long-branch-name", branches: ["main", "feature/a-deliberately-long-branch-name"], dirty: true },
+    git: { isRepo: true, branch: "feature/a-deliberately-long-branch-name", branches: ["main", "feature/a-deliberately-long-branch-name"], dirty: true, changed: 1, files: [{ path: "app.ts", code: " M" }] },
   };
   root.unmount(); root = createRoot(host);
   (document.getElementById("composer-test-styles") as HTMLStyleElement).media = "all";

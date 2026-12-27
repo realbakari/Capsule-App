@@ -141,30 +141,47 @@ async function resolves(cwd: string, ref: string): Promise<boolean> {
   return !ref.startsWith("-") && (await git(cwd, ["rev-parse", "--verify", "--quiet", "--end-of-options", `${ref}^{commit}`])).ok;
 }
 
-/*
- * The branch work started from: where origin/HEAD points, else a local main
- * or master. A local branch wins over its remote copy, because a worktree
- * conversation branches from the local one.
+/**
+ * Of a branch and origin's copy of it, the one HEAD left later. The local one
+ * is often behind what was fetched, and measuring from it would count what
+ * others landed as this branch's work; it is ahead when it holds commits
+ * nobody has pushed. The local one wins a tie.
  */
+async function newerCopy(cwd: string, name: string): Promise<string | undefined> {
+  const [local, remote] = await Promise.all([resolves(cwd, `refs/heads/${name}`), resolves(cwd, `refs/remotes/origin/${name}`)]);
+  if (!local || !remote) return local ? name : remote ? `origin/${name}` : undefined;
+  const [mine, theirs] = await Promise.all([`refs/heads/${name}`, `refs/remotes/origin/${name}`].map(async (ref) => (await git(cwd, ["merge-base", ref, "HEAD"])).stdout.trim()));
+  if (!theirs || mine === theirs) return name;
+  return !mine || (await git(cwd, ["merge-base", "--is-ancestor", mine, theirs])).ok ? `origin/${name}` : name;
+}
+
+/** The repository's default branch: where origin/HEAD points, else main or master. */
 export async function defaultBranch(cwd: string): Promise<string | undefined> {
   const remoteHead = await git(cwd, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
-  const remoteName = remoteHead.ok ? remoteHead.stdout.trim() : "";
-  const local = remoteName.replace(/^origin\//, "");
-  const candidates = [...(local ? [local, remoteName] : []), "main", "master", "origin/main", "origin/master"];
-  for (const name of candidates) {
-    if (await resolves(cwd, name)) return name;
+  const named = remoteHead.ok ? remoteHead.stdout.trim().replace(/^origin\//, "") : "";
+  for (const name of [...(named ? [named] : []), "main", "master"]) {
+    const found = await newerCopy(cwd, name);
+    if (found) return found;
   }
   return undefined;
 }
 
-/** The chosen base while it still resolves, else the default branch. */
-export async function reviewBase(cwd: string, chosen?: string): Promise<string | undefined> {
+/**
+ * The chosen base while it still resolves, else the branch the work was
+ * started from, else the default branch. `from` is what a worktree recorded,
+ * which may be a commit or a hidden ref; only a branch can be a base.
+ */
+export async function reviewBase(cwd: string, chosen?: string, from?: string): Promise<string | undefined> {
   if (chosen && await resolves(cwd, chosen)) return chosen;
+  if (from && from !== "HEAD") {
+    if (await resolves(cwd, `refs/heads/${from}`)) return newerCopy(cwd, from);
+    if (await resolves(cwd, `refs/remotes/${from}`)) return from.startsWith("origin/") ? newerCopy(cwd, from.slice("origin/".length)) : from;
+  }
   return defaultBranch(cwd);
 }
 
 /** Refs Branch can measure from, and the commits HEAD has made since it left the base. */
-export async function readReviewTargets(cwd: string, chosen?: string): Promise<ReviewTargets> {
+export async function readReviewTargets(cwd: string, chosen?: string, from?: string): Promise<ReviewTargets> {
   return inRepository(cwd, async () => {
     const refs = await git(cwd, ["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"]);
     const local: string[] = [];
@@ -173,7 +190,7 @@ export async function readReviewTargets(cwd: string, chosen?: string): Promise<R
       if (ref.startsWith("refs/heads/")) local.push(ref.slice("refs/heads/".length));
       else if (ref.startsWith("refs/remotes/") && !ref.endsWith("/HEAD")) remote.push(ref.slice("refs/remotes/".length));
     }
-    const base = await reviewBase(cwd, chosen);
+    const base = await reviewBase(cwd, chosen, from);
     if (!await hasHead(cwd)) return { bases: { local, remote }, ...(base ? { base } : {}), commits: [] };
     const since = base ? await git(cwd, ["merge-base", "--end-of-options", base, "HEAD"]) : undefined;
     const range = since?.ok ? [`${since.stdout.trim()}..HEAD`] : ["HEAD"];

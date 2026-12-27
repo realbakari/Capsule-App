@@ -1,3 +1,5 @@
+import { clearPullRequestHosts, foreignPullRequestHost, pullRequestHeads } from "./pull-request-host.js";
+import { diffTooLarge, readPullRequestPatch } from "./pull-request-diff.js";
 import { FORK_FIELDS, fetchPullRequest as fetchPullRequestFrom, parseFork } from "./pull-request-checkout.js";
 import { inRepository } from "./git-process.js";
 import { ReadBackoff } from "./read-backoff.js";
@@ -94,12 +96,12 @@ function runAsync(
 }
 
 /*
- * Whether `gh` exists, asked once.
- *
- * enrichGitStatus runs on every git refresh, and the answer is fixed for the
- * life of the app.
+ * Whether `gh` exists. enrichGitStatus asks on every git refresh, so a yes is
+ * kept for the life of the app. A no may only be a busy computer, or come
+ * before someone installs it, so it is asked again after a while.
  */
-let ghPresent: boolean | undefined;
+const GH_RETRY_MS = 30_000;
+let ghPresent: { ok: boolean; at: number } | undefined;
 let ghProbe: Promise<boolean> | undefined;
 
 const pullRequestCache = new Map<string, { value?: GitPullRequest; at: number; }>();
@@ -110,19 +112,18 @@ let pullRequestEpoch = 0;
 const readBackoff = new ReadBackoff();
 
 export async function ghAvailable(): Promise<boolean> {
-  if (ghPresent === undefined) {
-    ghProbe ??= runAsync("gh", ["--version"], process.cwd(), 1500).then((result) => result.ok);
-    const pending = ghProbe;
-    const available = await pending;
-    if (ghProbe === pending) ghPresent = available;
-    return available;
-  }
-  return ghPresent;
+  if (ghPresent && (ghPresent.ok || Date.now() - ghPresent.at < GH_RETRY_MS)) return ghPresent.ok;
+  ghProbe ??= runAsync("gh", ["--version"], process.cwd(), 5_000).then((result) => result.ok);
+  const pending = ghProbe;
+  const ok = await pending;
+  if (ghProbe === pending) { ghPresent = { ok, at: Date.now() }; ghProbe = undefined; }
+  return ok;
 }
 
 /** Forgets the cached answer, for a Doctor run that re-checks the environment. */
 export function clearGhCache(): void {
   readBackoff.clear();
+  clearPullRequestHosts();
   ghPresent = undefined;
   ghProbe = undefined;
   pullRequestCache.clear();
@@ -526,7 +527,7 @@ export function parseIssueList(raw: string): GithubIssue[] | undefined {
 export function diffFailureReason(stderr: string): string {
   const text = stderr.trim();
   if (isIncompleteResponse(text)) return INCOMPLETE_GITHUB_RESPONSE;
-  if (/maximum number of files/i.test(text) || /too_large/i.test(text)) {
+  if (diffTooLarge(text)) {
     return "GitHub does not render a diff for a pull request this large.";
   }
   if (/timed out/i.test(text)) return "GitHub did not return the diff in time.";
@@ -536,7 +537,7 @@ export function diffFailureReason(stderr: string): string {
 }
 
 /** Parse the `gh pr view --json` shape without trusting optional host fields. */
-export function parsePullRequestDetail(raw: string): GitPullRequestDetail | undefined {
+export function parsePullRequestDetail(raw: string): (GitPullRequestDetail & { baseCommit?: string }) | undefined {
   try {
     const row = JSON.parse(raw) as Record<string, unknown>;
     const number = typeof row.number === "number" ? row.number : 0;
@@ -597,6 +598,7 @@ export function parsePullRequestDetail(raw: string): GitPullRequestDetail | unde
     const statusCheckRollup = row.statusCheckRollup;
     const fork = parseFork(row);
     return {
+      ...(typeof row.baseRefOid === "string" ? { baseCommit: row.baseRefOid } : {}),
       number,
       url,
       title: typeof row.title === "string" ? row.title : `Pull request #${number}`,
@@ -665,7 +667,7 @@ export async function readPullRequestDetail(
     "number", "url", "title", "body", "isDraft", "state", "mergeStateStatus",
     "reviewDecision", "statusCheckRollup", "author", "headRefName", "baseRefName", "createdAt", "updatedAt",
     "additions", "deletions", "changedFiles", "labels", "reviewRequests", "comments", "reviews",
-    "commits", "files", "mergedAt", "closedAt", "headRefOid", ...FORK_FIELDS.filter((name) => name !== "headRefName"),
+    "commits", "files", "mergedAt", "closedAt", "headRefOid", "baseRefOid", ...FORK_FIELDS.filter((name) => name !== "headRefName"),
   ].join(",");
   /*
    * Both at once. They are independent requests to GitHub, and running them
@@ -678,12 +680,16 @@ export async function readPullRequestDetail(
     runAsync("gh", ["api", `repos/{owner}/{repo}/pulls/${number}/comments?per_page=100&sort=created&direction=desc`, "--method", "GET"], cwd, 20_000),
   ]);
   if (!detail.value) throw new Error(listFailureReason(detail.error));
-  const parsed = {
-    ...detail.value,
+  const { baseCommit, ...value } = detail.value;
+  const local = !patch.ok && diffTooLarge(patch.stderr) && baseCommit
+    ? await readPullRequestPatch(cwd, { number, url: value.url, base: baseCommit, head: value.headCommit }, runAsync).catch(() => undefined) : undefined;
+  const parsed: GitPullRequestDetail = {
+    ...value,
     // `gh pr view` leaves out comments made on lines of the diff.
-    activity: byTime([...detail.value.activity, ...(inline.ok ? parseInlineComments(inline.stdout) : [])]),
-    diff: patch.ok ? patch.stdout : "",
-    ...(!patch.ok ? { diffUnavailable: diffFailureReason(patch.stderr) } : {}),
+    activity: byTime([...value.activity, ...(inline.ok ? parseInlineComments(inline.stdout) : [])]),
+    diff: local?.patch ?? (patch.ok ? patch.stdout : ""),
+    ...(local?.omitted.length ? { diffOmitted: local.omitted } : {}),
+    ...(!patch.ok && !local?.patch ? { diffUnavailable: diffFailureReason(patch.stderr) } : {}),
   };
   /*
    * Everyone the view will name: the author, whoever was asked to review, and
@@ -755,6 +761,15 @@ export async function viewPullRequest(cwd: string, branch?: string): Promise<Git
   throw new Error(listFailureReason(result.error));
 }
 
+/** The first of these heads that has a pull request. A failed read is a failure, never "there is none". */
+async function findPullRequest(cwd: string, heads: () => Promise<string[]>): Promise<GitPullRequest | undefined> {
+  for (const head of await heads()) {
+    const found = await viewPullRequest(cwd, head);
+    if (found) return found;
+  }
+  return undefined;
+}
+
 function parseCurrentPullRequest(raw: string): GitPullRequest | undefined {
   try {
     const parsed = JSON.parse(raw) as PullRequestRow & {
@@ -809,7 +824,7 @@ export function setPullRequestListener(listener: (() => void) | undefined): void
   onPullRequestSettled = listener;
 }
 
-function cachedPullRequest(cwd: string, key: string, branch: string): GitPullRequest | undefined {
+function cachedPullRequest(cwd: string, key: string, heads: () => Promise<string[]>): GitPullRequest | undefined {
   const cached = pullRequestCache.get(key);
   if (!readBackoff.ready(key)) return cached?.value;
   if (cached && Date.now() - cached.at < PR_CACHE_TTL_MS) return cached.value;
@@ -818,7 +833,7 @@ function cachedPullRequest(cwd: string, key: string, branch: string): GitPullReq
   if (!pullRequestInFlight.has(key)) {
     pullRequestInFlight.add(key);
     pullRequestAttempts.set(key, Date.now());
-    void viewPullRequest(cwd, branch)
+    void findPullRequest(cwd, heads)
       .then((next) => {
         if (pullRequestIdentities.get(cwd) !== key) return;
         readBackoff.clear(key);
@@ -862,7 +877,7 @@ export async function pollPullRequest(cwd: string): Promise<{ value?: GitPullReq
     if (previous) { pullRequestCache.delete(previous); pullRequestAttempts.delete(previous); readBackoff.clear(previous); }
     pullRequestIdentities.set(cwd, key);
   }
-  const value = cachedPullRequest(cwd, key, name);
+  const value = cachedPullRequest(cwd, key, () => pullRequestHeads(cwd, name, remotes.stdout, upstream.ok, runAsync));
   return { value, known: pullRequestCache.has(key) };
 }
 
@@ -871,10 +886,12 @@ export async function enrichGitStatus(status: GitStatus, cwd?: string): Promise<
 
     if (!status.isRepo || !cwd) return { ...status, ghAvailable: false };
     const available = await ghAvailable();
-    const pullRequest = available ? await pollPullRequest(cwd) : { known: false };
+    const foreign = available ? await foreignPullRequestHost(cwd, status.pushRemote, runAsync) : undefined;
+    const pullRequest = available && !foreign ? await pollPullRequest(cwd) : { known: false };
     return {
       ...status,
       ghAvailable: available,
+      ...(foreign ? { pullRequestHost: foreign } : {}),
       pullRequest: pullRequest.value,
       pullRequestKnown: pullRequest.known,
     };

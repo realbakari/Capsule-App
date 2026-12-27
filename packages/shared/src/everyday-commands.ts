@@ -17,7 +17,7 @@ import { splitCommand } from "./permission-rules.js";
 interface Word { text: string; variables: string[]; quoted: boolean }
 
 /** The words of one simple command, or nothing when they cannot be read with certainty. */
-function words(segment: string): Word[] | undefined {
+export function words(segment: string): Word[] | undefined {
   const found: Word[] = [];
   let word: Word | undefined;
   let quote: "'" | '"' | undefined;

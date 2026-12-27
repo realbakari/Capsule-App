@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { lineRange, type FilePreview, type SharedSelection } from "@capsule/shared";
+import { lineRange, mediaMimeFromFilename, type FilePreview, type SharedSelection } from "@capsule/shared";
 import { lineSpan, rangeForLine } from "../../lib/line-target";
 import { showNativeContextMenu } from "../../lib/bridge";
 import { findSummary } from "../../lib/browser-find";
 import { findOffsets, findRanges, paintMatches, usePaneFind } from "../../lib/pane-find";
 import { registerSelectionReader, selectionContext, touchSelectionSurface } from "../../lib/selection-share";
 import { keptOffset } from "../../lib/kept-offset";
+import { useKeptScroll } from "../../lib/kept-scroll";
 import { FindBar } from "./FindBar";
 import { PencilIcon, ExternalLinkIcon } from "./icons";
 import { MarkdownBody } from "../conversation/MarkdownBody";
@@ -13,8 +14,10 @@ import { useWorkspace } from "../../lib/workspace";
 
 export function FilePreviewView({
   doc,
+  folder = "",
   line,
   editing,
+  root,
   contents,
   saveState,
   onChange,
@@ -29,6 +32,10 @@ export function FilePreviewView({
   openIn,
 }: {
   doc: FilePreview;
+  /** Whose file it is. The same path in another conversation has its own reading position. */
+  folder?: string;
+  /** The folder on disk it was read from, for files the window streams itself. */
+  root?: string;
   /** A line to bring into view and mark, from a `file:42` reference in the transcript. */
   line?: { line: number };
   editing: boolean;
@@ -48,6 +55,8 @@ export function FilePreviewView({
 }) {
   const canEdit = doc.kind === "text" && !doc.truncated && Boolean(doc.revision);
   const { api, attachContext } = useWorkspace();
+  // A paired device has no file here to stream, so it keeps the sentence.
+  const shown = doc.kind === "binary" && Boolean(doc.revision && mediaMimeFromFilename(doc.path)) && api.isDesktop !== false;
   const code = useRef<HTMLElement>(null);
   const article = useRef<HTMLElement>(null);
   const markdown = doc.kind === "text" && !doc.truncated && /\.(md|markdown)$/i.test(doc.path);
@@ -60,6 +69,9 @@ export function FilePreviewView({
   const lastSelection = useRef<SharedSelection | undefined>(undefined);
   const text = editing ? contents : doc.contents ?? contents;
   const pane = useRef<HTMLDivElement>(null);
+  const source = useRef<HTMLPreElement>(null);
+  /* Counts the times a long file's text was replaced by its coloured text, which find's marks pointed into. */
+  const [coloured, setColoured] = useState(0);
   const [finding, closeFind] = usePaneFind(pane, doc.kind === "text");
   const [query, setQuery] = useState("");
   const [step, setStep] = useState({ at: 0, count: 0 });
@@ -68,6 +80,7 @@ export function FilePreviewView({
   const at = Math.min(step.at, Math.max(0, matches - 1));
   // Marks cannot be drawn inside a text field, so a find reads the draft beside it and puts the cursor on its match after.
   const writing = editing && !finding;
+  useKeptScroll(rendered ? article : source, `${folder}\n${doc.path}\n${rendered ? "page" : "source"}`, Boolean(line), doc.kind === "text" && !writing && text !== "");
   const resume = useRef<number | undefined>(undefined);
   const goToMatch = (next: number) => setStep(({ count }) => ({ at: next, count: count + 1 }));
   useEffect(() => {
@@ -81,7 +94,7 @@ export function FilePreviewView({
       current?.startContainer.parentElement?.scrollIntoView({ block: "center" });
     }
     return paintMatches(ranges, current);
-  }, [finding, query, step, text, rendered, doc.path]);
+  }, [finding, query, step, text, rendered, doc.path, coloured]);
   useLayoutEffect(() => {
     const field = area.current;
     if (!writing || !field || resume.current === undefined) return;
@@ -128,6 +141,8 @@ export function FilePreviewView({
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(pre);
+    // Lines above it take their real height as they are drawn, which moves it.
+    if (host.firstElementChild) observer.observe(host.firstElementChild);
     return () => observer.disconnect();
   }, [line, writing, rendered, doc.kind, doc.path, text]);
 
@@ -205,7 +220,7 @@ export function FilePreviewView({
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 6-5 6 5 6m10-12 5 6-5 6M14 3l-4 18" /></svg>
             </button>
           </div>
-        ) : <span className="meta">{doc.kind === "image" ? doc.mime : doc.language || doc.kind}</span>}
+        ) : <span className="meta">{doc.kind === "image" || shown ? doc.mime : doc.language || doc.kind}</span>}
         <button type="button" className="ghost file-action" title="Mention in composer" aria-label="Mention" onClick={onMention}>
           <span aria-hidden="true">@</span><span>Mention</span>
         </button>
@@ -238,9 +253,7 @@ export function FilePreviewView({
       </div>
       {finding ? <FindBar label="Find in this file" asked={finding} query={query} summary={findSummary({ activeMatchOrdinal: at + 1, matches }, query)}
         onQuery={(next) => { setQuery(next); goToMatch(0); }} onStep={(delta) => goToMatch(matches ? (at + delta + matches) % matches : 0)} onClose={endFind} /> : null}
-      {doc.truncated && doc.kind === "text" ? (
-        <div className="faint file-editor-note">Showing the first part of a large file.</div>
-      ) : null}
+      {doc.detail && doc.kind === "text" ? <div className="faint file-editor-note">{doc.detail}</div> : null}
       {line && doc.kind === "text" && !lineSpan(text, line.line) ? (
         <div className="faint file-editor-note">
           {doc.truncated ? `Line ${line.line} is past the part shown here.` : `Line ${line.line} is past the end of this file.`}
@@ -266,6 +279,7 @@ export function FilePreviewView({
       ) : null}
       {doc.kind === "text" && writing ? (
         <textarea
+          key={`${folder}\n${doc.path}`}
           ref={area}
           onContextMenu={(event) => void selectionMenu(event)}
           aria-label={`Edit ${doc.path}`}
@@ -281,20 +295,22 @@ export function FilePreviewView({
           {canEdit && <button type="button" className="ghost" onClick={onEdit}>Start editing</button>}
         </div>
       ) : rendered ? (
-        <article key={doc.path} className="file-markdown" ref={article} onContextMenu={(event) => void selectionMenu(event)}>
+        <article key={`${folder}\n${doc.path}`} className="file-markdown" ref={article} onContextMenu={(event) => void selectionMenu(event)}>
           <MarkdownBody content={text} />
         </article>
       ) : doc.kind === "text" && !writing ? (
-        <pre className="mono file-preview-code" onContextMenu={(event) => void selectionMenu(event)}>
+        <pre key={`${folder}\n${doc.path}`} ref={source} className="mono file-preview-code" onContextMenu={(event) => void selectionMenu(event)}>
           {band && line ? <span ref={bandRef} className="file-preview-line" style={{ top: band.top, height: band.height }} data-line={line.line} aria-hidden /> : null}
-          <code ref={code}><CodeLines text={text} language={doc.language} target={line?.line} /></code>
+          <code ref={code}><CodeLines text={text} language={doc.language} target={line?.line} onColoured={() => setColoured((count) => count + 1)} /></code>
         </pre>
       ) : null}
-      {doc.kind === "binary" ? (
+      {shown ? <MediaPreview doc={doc} folder={root} /> : null}
+      {doc.kind === "binary" && !shown ? (
         <p className="faint">{doc.detail ?? "This file can’t be previewed here."}</p>
       ) : null}
     </div>
   );
 }
 import { CodeLines } from "./CodeLines";
+import { MediaPreview } from "./MediaPreview";
 import { ImagePreview } from "./ImagePreview";

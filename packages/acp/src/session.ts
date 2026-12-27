@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 
 import type { AcpModelCatalog, DelegationDetails, ApprovalToolDetails, AgentCapabilityReport, ReportedContextUsage, ReportedTurnUsage, AgentPromptBlock, AgentCommand, ReportedGoal, RunTask } from "@capsule/shared";
-import { readAgentCapabilities, readReportedTurnUsage, type ToolActivityDetails } from "@capsule/shared";
+import { readAgentCapabilities, readReportedTurnUsage, type ReturnedPictures, type ToolActivityDetails } from "@capsule/shared";
 import { withDeadline } from "./deadline.js";
 import { AcpRpcError, AgentTimeoutError, authRequiredOr, busyOr, readCliError } from "./errors.js";
 import { FrameReader, MAX_FRAME_BYTES, type OversizedFrame } from "./frames.js";
@@ -47,7 +47,9 @@ export interface DirectAcpEvents {
   /** Finish the current prose segment, not the turn or the coding session. */
   "message-end": () => void;
   /** A tool the agent is running, for the work log. */
-  tool: (payload: { title: string; status?: string; kind?: string; toolCallId?: string; delegation?: DelegationDetails; details?: ToolActivityDetails }) => void;
+  tool: (payload: { title: string; status?: string; kind?: string; toolCallId?: string; delegation?: DelegationDetails; details?: ToolActivityDetails } & ReturnedPictures) => void;
+  /** What has arrived of the message being written is not part of the reply: the agent started it again. */
+  "text-withdrawn": () => void;
   /** A plan or todo list the agent reported for this turn. */
   plan: (payload: { entries: RunTask[] }) => void;
   /** The agent wants permission and is blocked until it is answered. */
@@ -82,6 +84,8 @@ export interface DirectAcpEvents {
   notice: (payload: { text: string; waiting?: boolean }) => void;
   /** Messages sent into a turn that was stopped before the agent read them. They were withdrawn, never run. */
   unread: (payload: { texts: readonly string[] }) => void;
+  /** The messages sent into this turn that the agent has not read, each time that changes. Empty once the turn is over. */
+  steers: (payload: { unread: readonly string[] }) => void;
   /** How the agent's goal stands now. Only agents that keep one emit it. */
   goal: (payload: ReportedGoal) => void;
   /** The process ended. */

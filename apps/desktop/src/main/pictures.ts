@@ -1,7 +1,7 @@
 import { nativeImage, type NativeImage } from "electron";
-import { readBoundedFile } from "@capsule/filesystem";
+import { pictureShape, readBoundedFile } from "@capsule/filesystem";
 import type { MessageAttachment } from "@capsule/shared";
-import { fitPicture, layOnWhite, pictureShape, type Picture } from "./image-attachments";
+import { fitPicture, layOnWhite, type Picture } from "./image-attachments";
 
 const LARGEST_SIDE = 4096;
 /** What an attachment may weigh, so also the most that is ever read to draw one. */
@@ -31,10 +31,12 @@ function pictureOf(image: NativeImage): Picture {
   };
 }
 
-/** A copy of a picture that fits a direct agent's limit. The file itself is only read. */
-export async function shrinkPicture(file: string, limit: number): Promise<{ mimeType: string; bytes: Buffer } | undefined> {
-  let image = await openPicture(file, await readBoundedFile(file, SOURCE_LIMIT), LARGEST_SIDE);
+/** A copy of a picture that fits a direct agent's limits, in bytes and on its longer side. The file itself is only read. */
+export async function shrinkPicture(file: string, limit: number, side = LARGEST_SIDE): Promise<{ mimeType: string; bytes: Buffer } | undefined> {
+  let image = await openPicture(file, await readBoundedFile(file, SOURCE_LIMIT), side);
   if (image.isEmpty()) return undefined;
+  const drawn = image.getSize(), scale = side / Math.max(drawn.width, drawn.height);
+  if (scale < 1) image = image.resize({ width: Math.max(1, Math.floor(drawn.width * scale)), height: Math.max(1, Math.floor(drawn.height * scale)), quality: "best" });
   const { width, height } = image.getSize();
   const pixels = image.toBitmap();
   // Only a bitmap of exactly these pixels can be put back together.

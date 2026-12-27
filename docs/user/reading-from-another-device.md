@@ -29,6 +29,8 @@ A link works once and lasts five minutes. A paired browser stays paired for twel
 | Commit and push | No | Yes. Pushing to the default branch asks first. |
 | Terminals and their output, file edits, discarding changes, pulling, branches, pull requests, new project folders, attachments, settings | No | No |
 
+In the settings a device reads, the values of an agent's variables and extra arguments are hidden, and an MCP server shows only its host or its program.
+
 An agent can still edit files and run commands under its conversation's permissions, so give control only to a device you trust. New conversations started from a browser use **Ask** permissions and the project folder.
 
 **Conversation control** is available on **This computer**. A browser on **This network** is always read-only, because the connection is not encrypted. For control from another device's browser, run a trusted HTTPS proxy or private tunnel on this computer, then enter its address in **HTTPS address**.

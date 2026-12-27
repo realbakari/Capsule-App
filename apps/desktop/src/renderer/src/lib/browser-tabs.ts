@@ -29,5 +29,8 @@ export class TabNavigations {
   /** The tab whose page is on screen, for its title. */
   owner(front: string): string { return this.shown ?? front; }
 
+  /** The page stayed where it was, so what was asked for is not coming. */
+  stayed(): void { this.requests = []; }
+
   reset(): void { this.requests = []; this.began = undefined; this.shown = undefined; }
 }

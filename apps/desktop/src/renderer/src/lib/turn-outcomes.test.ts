@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ChatMessage, Run, RunEvent } from "@capsule/shared";
-import { loadTurnOutcome, outcomeFiles, outcomesByTurn } from "./turn-outcomes";
+import { turnNote, loadTurnOutcome, outcomeFiles, outcomesByTurn } from "./turn-outcomes";
 import { turnsFromMessages } from "./turns";
 
 const time = (second: number) => `2026-09-04T00:00:${String(second).padStart(2, "0")}.000Z`;
@@ -82,4 +82,10 @@ describe("turn file evidence", () => {
     expect((await loadTurnOutcome(run("r", 1), "/repo", reader)).partial).toBe(true);
     expect(reader.listRunEventPage).toHaveBeenCalledWith("r");
   });
+});
+
+it("names the files a saved turn left out for their size", () => {
+  expect(turnNote({})).toBeUndefined();
+  expect(turnNote({ unsavedFiles: ["data.db"] })).toBe("data.db is over 50 MB, so saved turns leave it out. Changes there are not shown, and a restore does not touch it.");
+  expect(turnNote({ patchTruncated: true, unsavedFiles: ["a.db", "b.db"] })).toMatch(/512 KB.*a\.db and 1 more are over 50 MB/);
 });

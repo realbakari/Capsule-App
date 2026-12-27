@@ -8,7 +8,7 @@ import { ShieldIcon } from "../shell/icons";
 /* "Not now" holds for this run of Capsule, per project. */
 const notNow = new Set<string>();
 
-/** What an untrusted project's settings files would run. */
+/** What an untrusted project's settings files would run or loosen. */
 export function TrustItems({ items }: { items: readonly PendingTrustItem[] }) {
   return (
     <ul className="trust-items">
@@ -25,8 +25,8 @@ export function TrustItems({ items }: { items: readonly PendingTrustItem[] }) {
 
 /**
  * A quiet note above an open thread when the project's settings files hold
- * things that run code and the folder is not trusted yet. It lists exactly
- * what would run; nothing does until someone says yes.
+ * things that run code or loosen permissions and the folder is not trusted yet.
+ * It lists exactly what waits; nothing on it applies until someone says yes.
  */
 export function TrustNotice() {
   const { api, config, configDiagnostics, sessionId } = useWorkspace();
@@ -44,12 +44,12 @@ export function TrustNotice() {
       <div className="trust-notice-row">
         <ShieldIcon size={14} />
         <span className="trust-notice-copy">
-          This project's settings want to run {pending.length === 1 ? "one thing" : `${pending.length} things`}. Nothing runs until you trust the folder
+          This project's settings ask for {pending.length === 1 ? "one thing" : `${pending.length} things`} you have not allowed. Nothing on the list applies until you trust the folder
           {desktop ? "." : " on the host computer."}
         </span>
         <span className="trust-notice-actions">
         <button type="button" className="ghost" aria-expanded={expanded} onClick={() => setExpanded((open) => !open)}>
-          {expanded ? "Hide list" : "What would run"}
+          {expanded ? "Hide list" : "Show list"}
         </button>
         {desktop && (
           <button

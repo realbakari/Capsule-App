@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
 import { MAX_ANSWER_FILES, type AgentQuestion, type AgentQuestionAnswers, type AgentQuestionFiles, type ApprovalRequest, type MessageAttachment } from "@capsule/shared";
 import { formatUserError } from "../../lib/errors";
 import { pictureFileAsPng } from "../../lib/picture-export";
 import { harnessDisplayName } from "../../lib/harness";
+import { nobodyIsListening } from "../../lib/type-to-composer";
 import { useWorkspace } from "../../lib/workspace";
+import { QUIET_MS } from "../harness/use-arrival-guard";
 import { FileIcon, PaperclipIcon, XIcon } from "../shell/icons";
 import { dropQuestionProgress, keepQuestionProgress, pruneQuestionProgress, questionProgress, type QuestionDraft as Draft } from "./drafts";
 import "./questions.css";
@@ -71,6 +73,27 @@ export function QuestionCard({ approval, sessionId }: { approval: ApprovalReques
     if (placed.current) card.current?.querySelector<HTMLElement>("[data-option], input, textarea")?.focus({ preventScroll: true });
     placed.current = true;
   }, [index]);
+  /*
+   * The numbers on the choices also work from an empty message box, or with no
+   * control focused. A number inside a message stays text, and so does one typed
+   * as the question appears. With several questions waiting, the first has the keys.
+   */
+  const pickNumber = useRef<(key: string) => boolean>(() => false);
+  const shownAt = useRef(0);
+  useLayoutEffect(() => { shownAt.current = performance.now(); }, [index]);
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.repeat || event.metaKey || event.ctrlKey || event.altKey || !/^[1-9]$/.test(event.key)) return;
+      const { target } = event, own = card.current;
+      if (!own?.getClientRects().length || own.closest(".side-chat") || (target instanceof Node && own.contains(target))) return;
+      if (performance.now() - shownAt.current < QUIET_MS || document.querySelector(".question-card") !== own) return;
+      const emptyMessage = target instanceof HTMLTextAreaElement && target.classList.contains("composer-field") && !target.value;
+      if ((emptyMessage || nobodyIsListening(target)) && pickNumber.current(event.key)) event.preventDefault();
+    };
+    // Ahead of the message box, which would otherwise take the character.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
   if (!question) return null;
 
   const draft = drafts[question.id] ?? { picked: [], other: "" };
@@ -89,6 +112,14 @@ export function QuestionCard({ approval, sessionId }: { approval: ApprovalReques
   const toggle = (label: string) => {
     if (question.multiSelect) update((before) => ({ picked: before.picked.includes(label) ? before.picked.filter((item) => item !== label) : [...before.picked, label] }));
     else update(() => ({ picked: [label] }));
+  };
+
+  pickNumber.current = (key) => {
+    const option = question.options[Number(key) - 1];
+    if (!option || busy || readOnly) return false;
+    toggle(option.label);
+    card.current?.querySelectorAll<HTMLElement>("[data-option]")[Number(key) - 1]?.focus({ preventScroll: true });
+    return true;
   };
 
   /* Attaching. The question is named, since moving on while a file is read must not hand it to the next one. */
@@ -209,11 +240,7 @@ export function QuestionCard({ approval, sessionId }: { approval: ApprovalReques
           if (next) { event.preventDefault(); next.focus({ preventScroll: true }); next.scrollIntoView({ block: "nearest" }); }
           return;
         }
-        const pick = Number(event.key) - 1;
-        if (event.key === " " || !question.options[pick]) return;
-        event.preventDefault();
-        toggle(question.options[pick]!.label);
-        options[pick]?.focus({ preventScroll: true });
+        if (pickNumber.current(event.key)) event.preventDefault();
       }}
     >
       <header className="question-head">

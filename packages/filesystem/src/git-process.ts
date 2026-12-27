@@ -109,18 +109,23 @@ export async function gitExcerpt(cwd: string, args: string[], maxBytes: number, 
  *
  * Reads wait their turn like writes, except beside a step that only waits,
  * for a hook or a remote, and has said so with `letReadsBy`. Such a read is
- * for display. Everything that writes, snapshots included, still waits for
- * the whole step and for the reads that went by it.
+ * for display. A snapshot of another worktree goes by too: it writes objects,
+ * an index of its own and its own ref, none of which the step reads. It waits
+ * as before when its own worktree has work ahead of it, since that work may
+ * change the files it is to record. Everything else that writes waits for the
+ * whole step and for whatever went by it.
  */
 export class RepositoryQueue {
   private tails = new Map<string, Promise<unknown>>();
+  /** Which worktree each write in line is for, the running one included. */
+  private writes = new Map<string, Array<string | undefined>>();
   private reads = new Map<string, Promise<unknown>>();
   private owners = new AsyncLocalStorage<string>();
   private open = new Set<string>();
   private opening = new Map<string, { promise: Promise<void>; resolve: () => void }>();
   private beside = new Map<string, Set<Promise<unknown>>>();
 
-  run<T>(key: string, operation: () => Promise<T>, readKey?: string): Promise<T> {
+  run<T>(key: string, operation: () => Promise<T>, readKey?: string, place?: { worktree: string; snapshot?: boolean }): Promise<T> {
     if (this.owners.getStore() === key) return operation();
     const identity = JSON.stringify([key, readKey]);
     if (readKey) {
@@ -130,12 +135,23 @@ export class RepositoryQueue {
     const previous = (this.tails.get(key) ?? Promise.resolve()).then(() => undefined, () => undefined);
     const endWait = localTimings.start("git.queue");
     const start = () => { endWait(); return this.owners.run(key, operation); };
-    const pending = readKey ? this.read(key, previous, start) : previous.then(async () => {
+    const ahead = this.writes.get(key) ?? [];
+    const goesBy = Boolean(readKey) || Boolean(place?.snapshot && ahead.every((worktree) => worktree !== undefined && worktree !== place.worktree));
+    const pending = goesBy ? this.passing(key, previous, start) : previous.then(async () => {
       await Promise.allSettled(this.beside.get(key) ?? []);
       return start();
     });
+    if (!readKey) {
+      this.writes.set(key, [...ahead, place?.worktree]);
+      const done = () => {
+        const left = [...this.writes.get(key) ?? []];
+        left.splice(left.indexOf(place?.worktree), 1);
+        if (left.length) this.writes.set(key, left); else this.writes.delete(key);
+      };
+      void pending.then(done, done);
+    }
     // A read that went by must not let the next in line start while the step it passed still runs.
-    const tail = readKey ? Promise.allSettled([previous, pending]) : pending;
+    const tail = goesBy ? Promise.allSettled([previous, pending]) : pending;
     this.tails.set(key, tail);
     if (readKey) this.reads.set(identity, pending);
     const clear = () => { if (this.tails.get(key) === tail) this.tails.delete(key); };
@@ -164,7 +180,8 @@ export class RepositoryQueue {
     for (const id of this.reads.keys()) if (JSON.parse(id)[0] === key) this.reads.delete(id);
   }
 
-  private async read<T>(key: string, previous: Promise<void>, start: () => Promise<T>): Promise<T> {
+  /** Runs in its turn, or beside a step that only waits, whichever comes first. */
+  private async passing<T>(key: string, previous: Promise<void>, start: () => Promise<T>): Promise<T> {
     let free = false;
     const turn = previous.then(() => { free = true; });
     while (!free && !this.open.has(key)) await Promise.race([turn, this.opened(key)]);
@@ -192,13 +209,17 @@ export class RepositoryQueue {
 }
 
 const queue = new RepositoryQueue();
-const resolving = new Map<string, Promise<string>>();
-async function repositoryKey(cwd: string): Promise<string> {
+interface RepositoryPlace { key: string; worktree: string }
+const resolving = new Map<string, Promise<RepositoryPlace>>();
+async function repositoryPlace(cwd: string): Promise<RepositoryPlace> {
   const canonical = await realpath(cwd).catch(() => path.resolve(cwd));
   let pending = resolving.get(canonical);
   if (!pending) {
-    pending = git(canonical, ["rev-parse", "--git-common-dir"]).then(async (result) =>
-      result.ok ? realpath(path.resolve(canonical, result.stdout.trim())) : canonical);
+    // The common folder is one a repository's worktrees share; the other is each one's own.
+    pending = git(canonical, ["rev-parse", "--git-common-dir", "--absolute-git-dir"]).then(async (result) => {
+      const [common, own] = result.stdout.split(/\r?\n/u);
+      return result.ok && common ? { key: await realpath(path.resolve(canonical, common)), worktree: own || canonical } : { key: canonical, worktree: canonical };
+    });
     resolving.set(canonical, pending);
     const clear = () => { if (resolving.get(canonical) === pending) resolving.delete(canonical); };
     void pending.then(clear, clear);
@@ -208,7 +229,14 @@ async function repositoryKey(cwd: string): Promise<string> {
 
 export async function inRepository<T>(cwd: string | undefined, operation: () => Promise<T>, readKey?: string): Promise<T> {
   if (!cwd) return operation();
-  return queue.run(await repositoryKey(cwd), operation, readKey && JSON.stringify([path.resolve(cwd), readKey]));
+  const { key, worktree } = await repositoryPlace(cwd);
+  return queue.run(key, operation, readKey && JSON.stringify([path.resolve(cwd), readKey]), { worktree });
+}
+
+/** For work that only records a worktree's files: it does not wait for a hook or a remote in another worktree. */
+export async function snapshotInRepository<T>(cwd: string, operation: () => Promise<T>): Promise<T> {
+  const { key, worktree } = await repositoryPlace(cwd);
+  return queue.run(key, operation, undefined, { worktree, snapshot: true });
 }
 
 /** The top of the working tree `cwd` is in: `cwd` itself outside a repository. */

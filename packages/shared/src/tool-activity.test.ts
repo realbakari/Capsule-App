@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { readToolActivityDetails } from "./tool-activity.js";
 import { compactRunEvent } from "./run-events.js";
+import { returnedPictures } from "./tool-pictures.js";
 
 it("reads command, text content and locations without exposing opaque data", () => {
   expect(readToolActivityDetails({ rawInput: { command: "git status", token: "private" }, content: [
@@ -80,4 +81,12 @@ it("keeps the end when no whole line has to go", () => {
     expect(details.truncated).toBe(true);
     expect(readToolActivityDetails({ details })).toEqual(details);
   }
+});
+
+it("finds the pictures a tool returned, in each shape agents send them, and keeps none of their bytes in the step", () => {
+  const blocks = [{ type: "content", content: { type: "image", data: "YQ==", mimeType: "image/png" } }, { type: "image", source: { type: "base64", media_type: "image/png", data: "Yg==" } }, { type: "image", data: "Yw==" }, { type: "image", source: { type: "url", url: "https://example.com/a.png" } }, { type: "text", text: "done" }];
+  expect(returnedPictures(blocks)).toEqual([{ data: "YQ==" }, { data: "Yg==" }, { data: "Yw==" }, {}]);
+  expect(returnedPictures("text")).toEqual([]);
+  const pictures = [{ id: `${"a".repeat(64)}.png`, width: 4, height: 3 }];
+  expect(readToolActivityDetails({ details: { pictures: [...pictures, { id: "../secret.png", width: 1, height: 1 }], missedPictures: 1 } })).toEqual({ pictures, missedPictures: 1 });
 });

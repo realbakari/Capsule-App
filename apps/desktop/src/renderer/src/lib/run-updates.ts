@@ -27,8 +27,26 @@ export function mergeMessagePage(current: ChatMessage[], page: ChatMessage[]): C
   const merged = new Map(current.filter((item) => !item.id.startsWith("local-") || !page.some(
     (saved) => saved.role === item.role && saved.content === item.content,
   )).map((item) => [item.id, item]));
-  for (const message of page) merged.set(message.id, message);
-  return [...merged.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+  for (const message of page) merged.delete(message.id);
+  /*
+   * Two messages can share a millisecond, and only the page knows which was
+   * written first: the sort keeps the order they are given here. One that is
+   * not on the page is older than all of it or newer than all of it.
+   */
+  const rest = [...merged.values()], first = page[0]?.createdAt ?? "", last = page.at(-1)?.createdAt ?? "";
+  const older = rest.filter((item) => item.createdAt <= first && item.createdAt !== last);
+  return [...older, ...page, ...rest.filter((item) => !older.includes(item))].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+/**
+ * What may stay beside a newest page. After a long disconnection the page can
+ * begin after everything held, with a stretch between them that nobody read.
+ * Then only what is as new as the page stays, and scrolling up reads the rest.
+ */
+export function keptBesidePage<T extends { id: string }>(current: T[], page: { items: readonly T[]; hasMore: boolean }, held: ReadonlySet<string>, time: (item: T) => string): T[] {
+  const first = page.items[0];
+  if (!page.hasMore || !first || page.items.some((item) => held.has(item.id))) return current;
+  return current.filter((item) => time(item) >= time(first));
 }
 
 /** Flush on a short cadence, or early for a large burst. Never drop terminal frames. */

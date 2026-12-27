@@ -7,6 +7,7 @@ import { profileLine } from "./profile-view";
 import { useFailure } from "./use-failure";
 import "../conversation/commands.css";
 import "./profiles.css";
+import { saveOnEnter } from "../../lib/saved-field";
 
 /** Settings → Agents: the profiles that start a conversation in one pick. */
 export function ProfilesCard() {
@@ -114,5 +115,5 @@ function PathField(props: { value: string; disabled: boolean; onSave: (value: st
   const [draft, setDraft] = useState(props.value);
   const save = () => { if (draft.trim() !== props.value) props.onSave(draft.trim()); };
   return <input className="field-select" aria-label="Personal instructions file" placeholder="~/notes/agents.md" spellCheck={false} disabled={props.disabled}
-    value={draft} onChange={(event) => setDraft(event.target.value)} onBlur={save} onKeyDown={(event) => { if (event.key === "Enter") save(); }} />;
+    value={draft} onChange={(event) => setDraft(event.target.value)} onBlur={save} onKeyDown={saveOnEnter} />;
 }

@@ -13,6 +13,7 @@ import {
   deleteCheckpoints,
   hasCheckpoint,
   restoreCheckpoint,
+  SNAPSHOT_FILE_BYTES,
 } from "./checkpoints.js";
 
 const made: string[] = [];
@@ -408,6 +409,47 @@ describe("restoreCheckpoint", () => {
     expect(result.ok).toBe(false);
     expect(fs.readFileSync(path.join(dir, "kept.txt"), "utf8")).toBe("still here\n");
   });
+});
+
+describe("a new file too large for a snapshot", () => {
+  it("stays out of the repository and in place through a restore, and is named", async () => {
+    const dir = repo();
+    const ref = "refs/capsule/checkpoints/large";
+    fs.writeFileSync(path.join(dir, "small.txt"), "one");
+    fs.writeFileSync(path.join(dir, "data[1].db"), "x");
+    // Sparse, so it takes no real space.
+    fs.truncateSync(path.join(dir, "data[1].db"), SNAPSHOT_FILE_BYTES + 1);
+    const saved = await captureCheckpoint(dir, ref, { skipLarge: true });
+    expect(saved.revision?.unsavedFiles).toEqual(["data[1].db"]);
+    expect(git(dir, ["ls-tree", "-r", "--name-only", ref]).stdout).toContain("small.txt");
+    expect(git(dir, ["ls-tree", "-r", "--name-only", ref]).stdout).not.toContain("data[1].db");
+    fs.writeFileSync(path.join(dir, "small.txt"), "two");
+    const restored = await restoreCheckpoint(dir, ref);
+    expect(restored.ok).toBe(true);
+    expect(restored.detail).toContain("data[1].db is too large for a snapshot and stayed as it is.");
+    expect(fs.readFileSync(path.join(dir, "small.txt"), "utf8")).toBe("one");
+    expect(fs.statSync(path.join(dir, "data[1].db")).size).toBe(SNAPSHOT_FILE_BYTES + 1);
+  });
+
+  it("is saved when the snapshot stands in for the folder", async () => {
+    const dir = repo();
+    fs.writeFileSync(path.join(dir, "data.db"), "x");
+    fs.truncateSync(path.join(dir, "data.db"), SNAPSHOT_FILE_BYTES + 1);
+    const saved = await captureCheckpoint(dir, "refs/capsule/checkpoints/whole");
+    expect(saved.revision?.unsavedFiles).toBeUndefined();
+    expect(git(dir, ["ls-tree", "-r", "--name-only", "refs/capsule/checkpoints/whole"]).stdout).toContain("data.db");
+  });
+});
+
+it("removes an index an earlier crash left behind, never one that may be in use", async () => {
+  const dir = repo();
+  const id = "123e4567-e89b-42d3-a456-426614174000";
+  const [old, recent, other] = [`capsule-checkpoint-index-${id}`, `capsule-restore-index-${id}`, "capsule-notes"].map((name) => path.join(dir, ".git", name));
+  for (const file of [old!, recent!, other!]) fs.writeFileSync(file, "");
+  const past = new Date(Date.now() - 2 * 60 * 60_000);
+  fs.utimesSync(old!, past, past); fs.utimesSync(other!, past, past);
+  await captureCheckpoint(dir, "refs/capsule/checkpoints/tidy");
+  expect([old!, recent!, other!].map((file) => fs.existsSync(file))).toEqual([false, true, true]);
 });
 
 describe("deleteCheckpoints", () => {

@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.setConfig({ testTimeout: 60_000 });
+import { CapsuleRepositories } from "@capsule/database";
 import { MockAgentRuntime } from "@capsule/openclaw";
 import type { Session, Skill } from "@capsule/shared";
 import { transcriptContext } from "./branching.js";
@@ -157,6 +158,32 @@ describe("restoring a turn", () => {
     expect(notes()).toBe("three");
   });
 
+  it("removes nothing when the copy that Redo needs cannot be saved, and puts the files back", async () => {
+    const { engine, session, turn, notes, prompts } = await setup();
+    const first = await turn("one");
+    await turn("two");
+    const before = engine.listMessages(session.id);
+    const full = vi.spyOn(CapsuleRepositories.prototype, "insertRestorePoint").mockImplementation(() => { throw new Error("database or disk is full"); });
+    try {
+      const result = await engine.restoreToTurn({ runId: first, scope: "both" });
+      expect(result.ok).toBe(false);
+      expect(result.detail).toContain("nothing was removed");
+    } finally { full.mockRestore(); }
+    expect(engine.listMessages(session.id)).toEqual(before);
+    expect(notes()).toBe("two");
+    // Nothing is left half done: the same restore works once there is room.
+    expect((await engine.restoreToTurn({ runId: first, scope: "both" })).ok).toBe(true);
+    expect(prompts()).toEqual(["one"]);
+
+    // A Redo that stops halfway can be tried again too.
+    const stop = vi.spyOn(CapsuleRepositories.prototype, "deleteRestorePoint").mockImplementationOnce(() => { throw new Error("stopped"); });
+    await expect(engine.redoRestore(session.id)).rejects.toThrow("stopped");
+    stop.mockRestore();
+    expect(prompts()).toEqual(["one"]);
+    expect((await engine.redoRestore(session.id)).ok).toBe(true);
+    expect(prompts()).toEqual(["one", "two"]);
+  });
+
   it("restores both, and Redo reverses both", async () => {
     const { engine, session, turn, notes, prompts } = await setup();
     const first = await turn("one");
@@ -242,23 +269,41 @@ describe("the conversation a fresh agent is handed", () => {
   const message = (role: "user" | "assistant", content: string, attachments?: Array<{ name: string; path: string; size: number }>) => ({ id: content, sessionId: "s", role, content, createdAt: "", ...(attachments ? { attachments } : {}) });
 
   it("names the files each message carried, even one with no words", () => {
-    const text = transcriptContext([message("user", "", [{ name: "shot.png", path: "/work/shot.png", size: 1 }]), message("assistant", "A login page.")]);
+    const { text } = transcriptContext([message("user", "", [{ name: "shot.png", path: "/work/shot.png", size: 1 }]), message("assistant", "A login page.")]);
     expect(text).toContain("User: [Attached: shot.png (/work/shot.png)]");
     expect(text).toContain("Assistant: A login page.");
   });
 
-  it("leaves out whole messages when it is long, never the start of one", () => {
-    const text = transcriptContext([message("user", `first ${"a".repeat(30_000)}`), message("assistant", `second ${"b".repeat(30_000)}`), message("user", "third")]);
-    expect(text).not.toContain("aaa");
-    expect(text).toMatch(/left out for length\.\n\nAssistant: second b/);
-    expect(text).toContain("User: third");
+  it("shortens one very long message and still carries what came before it", () => {
+    const { text, carried, shortened } = transcriptContext([
+      message("user", "Move the login to the new service."), message("assistant", "Started."),
+      message("user", `log starts ${"x".repeat(50_000)} log ends`), message("assistant", "Fixed."),
+    ]);
+    expect([carried, shortened]).toEqual([4, 1]);
+    expect(text).toContain("User: Move the login to the new service.");
+    expect(text).toContain("Assistant: Started.");
+    expect(text).toMatch(/User: log starts x+\n\[… [\d,]+ characters left out …\]\nx+ log ends/);
+    expect(text).toContain("Assistant: Fixed.");
+    expect(text.length).toBeLessThan(49_000);
   });
 
-  it("keeps the end of a single message that is too long on its own", () => {
-    const text = transcriptContext([message("assistant", `start ${"a".repeat(60_000)} the end`)]);
+  it("keeps the first request and the newest messages when there is no room for all", () => {
+    const filler = Array.from({ length: 60 }, (_, index) => message(index % 2 ? "user" : "assistant", `turn ${index} ${"y".repeat(1_500)}`));
+    const { text, carried } = transcriptContext([message("user", "The original request."), ...filler, message("user", "third")]);
+    expect(text).toMatch(/^<conversation-so-far>[\s\S]*User: The original request\.\n\n\[… \d+ messages left out for length …\]\n\n/);
+    expect(text).toContain("User: third");
+    expect(text).toContain("turn 59 ");
+    expect(text).not.toContain("turn 0 ");
+    expect(carried).toBe(text.match(/^(User|Assistant): /gm)?.length);
+    expect(text.length).toBeLessThan(49_000);
+  });
+
+  it("keeps both ends of a single message that is too long on its own", () => {
+    const { text, carried } = transcriptContext([message("assistant", `start ${"a".repeat(60_000)} the end`)]);
+    expect(carried).toBe(1);
+    expect(text).toContain("Assistant: start");
     expect(text).toContain("the end");
-    expect(text).not.toContain("start");
-    expect(text).toMatch(/Assistant: …a/);
+    expect(text.length).toBeLessThan(49_000);
   });
 });
 

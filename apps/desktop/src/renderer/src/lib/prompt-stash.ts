@@ -127,16 +127,47 @@ export function takeInterruptedEdits(storage: PromptStorage & Pick<Storage, "len
   });
 }
 
+/* Which drafts hold anything, read once each: the sidebar asks about every row it draws. */
+const unsent = new WeakMap<PromptStorage, Map<string, boolean>>();
+const unsentListeners = new Set<() => void>();
+let unsentVersion = 0;
+const holdsText = (value: PromptDraft) => Boolean(value.prompt.trim() || value.attachments.length);
+
 /** Whether a conversation holds text that was written and never sent. */
 export function hasPromptDraft(storage: PromptStorage, projectId: string | undefined, sessionId: string): boolean {
-  const value = readPromptDraft(storage, promptDraftKey(projectId, sessionId));
-  return Boolean(value.prompt.trim() || value.attachments.length);
+  const key = promptDraftKey(projectId, sessionId);
+  let known = unsent.get(storage);
+  if (!known) unsent.set(storage, known = new Map());
+  let held = known.get(key);
+  if (held === undefined) known.set(key, held = holdsText(readPromptDraft(storage, key)));
+  return held;
 }
+
+/** A saved draft now holds something, or no longer does. */
+function noteUnsent(storage: PromptStorage, key: string, held: boolean): void {
+  const known = unsent.get(storage);
+  if (!known?.has(key) || known.get(key) === held) return;
+  known.set(key, held);
+  unsentVersion += 1;
+  for (const listener of unsentListeners) listener();
+}
+
+export function forgetPromptDraft(storage: PromptStorage, key: string): void {
+  storage.removeItem(key);
+  noteUnsent(storage, key, false);
+}
+
+/** Changes when a conversation gains or loses its unsent mark, not with each letter of one. */
+export const unsentMarks = {
+  subscribe: (listener: () => void) => { unsentListeners.add(listener); return () => { unsentListeners.delete(listener); }; },
+  version: () => unsentVersion,
+};
 
 export function writePromptDraft(storage: PromptStorage, key: string, value: PromptDraft): boolean {
   try {
     if (!value.prompt && value.attachments.length === 0 && !value.skillId && emptySettings(value.settings)) storage.removeItem(key);
     else storage.setItem(key, JSON.stringify(value));
+    noteUnsent(storage, key, holdsText(value));
     return true;
   } catch {
     return false;

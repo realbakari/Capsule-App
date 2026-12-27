@@ -21,7 +21,7 @@ import type {
   Skill,
   Workspace,
 } from "@capsule/shared";
-import { findTerm, isHarnessId, isTurnMode, readPendingStart, TextBudget, REPLY_BYTE_LIMIT } from "@capsule/shared";
+import { clearToolOutput, findTerm, isHarnessId, isTurnMode, readPendingStart, readToolPictures, TextBudget, REPLY_BYTE_LIMIT } from "@capsule/shared";
 
 const runTurnMode = (value: unknown) => isTurnMode(value) ? value : undefined;
 import type { CapsuleDatabase } from "./database.js";
@@ -172,6 +172,11 @@ const SESSION_COLUMNS = `id, workspace_id AS workspaceId, project_id AS projectI
                 profile_id AS profileId, automation_id AS automationId, created_at AS createdAt, updated_at AS updatedAt,
                 last_viewed_at AS lastViewedAt, settled_at AS settledAt, snoozed_until AS snoozedUntil`;
 const SESSION_ORDER = "ORDER BY pinned DESC, COALESCE(pin_order, 2147483647) ASC, updated_at DESC";
+
+/** What an agent runs beside its replies, and what stopped with it and has not been told to it yet. */
+export interface BackgroundWorkRecord { running: string[]; stopped: string[] }
+
+export type RunOutline = Pick<Run, "id" | "status" | "agentId" | "contractId" | "prompt" | "createdAt">;
 
 export class CapsuleRepositories {
   constructor(private readonly db: CapsuleDatabase) {}
@@ -447,10 +452,28 @@ export class CapsuleRepositories {
     this.db.sqlite.prepare("DELETE FROM messages WHERE session_id = ?").run(id);
     this.db.sqlite.prepare("DELETE FROM artifacts WHERE session_id = ?").run(id);
     this.db.sqlite.prepare("DELETE FROM restore_points WHERE session_id = ?").run(id);
+    this.db.sqlite.prepare("DELETE FROM background_work WHERE session_id = ?").run(id);
     const { groupId } = (this.db.sqlite.prepare("SELECT group_id AS groupId FROM sessions WHERE id = ?").get(id) ?? {}) as { groupId?: string | null };
     this.db.sqlite.prepare("DELETE FROM sessions WHERE id = ?").run(id);
     // A comparison holds the prompt, so it goes with the last of its conversations.
     if (groupId) this.db.sqlite.prepare("DELETE FROM thread_groups WHERE id = ? AND NOT EXISTS (SELECT 1 FROM sessions WHERE group_id = thread_groups.id)").run(groupId);
+  }
+
+  getBackgroundWork(sessionId: string): BackgroundWorkRecord | undefined {
+    const row = this.db.sqlite.prepare("SELECT running, stopped FROM background_work WHERE session_id = ?").get(sessionId) as { running: string; stopped: string } | undefined;
+    return row && { running: parseJson<string[]>(row.running, []), stopped: parseJson<string[]>(row.stopped, []) };
+  }
+
+  /** Kept only while there is something to keep. */
+  setBackgroundWork(sessionId: string, work: BackgroundWorkRecord): void {
+    if (!work.running.length && !work.stopped.length) { this.db.sqlite.prepare("DELETE FROM background_work WHERE session_id = ?").run(sessionId); return; }
+    this.db.sqlite.prepare("INSERT INTO background_work (session_id, running, stopped) VALUES (?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET running = excluded.running, stopped = excluded.stopped")
+      .run(sessionId, JSON.stringify(work.running), JSON.stringify(work.stopped));
+  }
+
+  /** The conversations whose agent had something running when it was last heard from. */
+  listBackgroundWork(): string[] {
+    return (this.db.sqlite.prepare("SELECT session_id AS id FROM background_work WHERE running != '[]'").all() as Array<{ id: string }>).map((row) => row.id);
   }
 
   /** Where a thread splits at a message; see splitTranscript. */
@@ -488,11 +511,20 @@ export class CapsuleRepositories {
     });
   }
 
-  /** Newest first. Rows are parsed only for the caller that asks for them. */
+  /** The latest restore without the turns it holds, which can be a whole conversation. */
+  latestRestorePoint(sessionId: string): Omit<RestorePointRecord, "parkedRows"> | undefined {
+    return this.readRestorePoints(sessionId, "'{}'", "LIMIT 1")[0];
+  }
+
+  /** Newest first, each with the turns it holds. */
   listRestorePoints(sessionId: string): RestorePointRecord[] {
+    return this.readRestorePoints(sessionId, "parked_rows", "");
+  }
+
+  private readRestorePoints(sessionId: string, parkedRows: "parked_rows" | "'{}'", limit: "LIMIT 1" | ""): RestorePointRecord[] {
     const rows = this.db.sqlite.prepare(`SELECT id, session_id AS sessionId, target_run_id AS targetRunId, scope, edit, files_ref AS filesRef, files_cwd AS filesCwd,
-      parked_rows AS parkedRows, hidden_messages AS hiddenMessages, agent_before AS agentBefore, created_at AS createdAt
-      FROM restore_points WHERE session_id = ? ORDER BY created_at DESC, rowid DESC`).all(sessionId) as Array<Record<string, unknown>>;
+      ${parkedRows} AS parkedRows, hidden_messages AS hiddenMessages, agent_before AS agentBefore, created_at AS createdAt
+      FROM restore_points WHERE session_id = ? ORDER BY created_at DESC, rowid DESC ${limit}`).all(sessionId) as Array<Record<string, unknown>>;
     return rows.map((row) => ({
       id: String(row.id),
       sessionId: String(row.sessionId),
@@ -645,6 +677,23 @@ export class CapsuleRepositories {
     limit: number,
     before?: { createdAt: string; id: string; },
   ): ChatMessage[] {
+    return this.messageRows("DESC", sessionId, limit, before);
+  }
+
+  /** The page holding a message: what was said before it, itself, and what came next. Undefined when it is not in this conversation. */
+  listMessagesAround(sessionId: string, id: string, before: number, after: number): ChatMessage[] | undefined {
+    const at = this.db.sqlite.prepare("SELECT created_at AS createdAt FROM messages WHERE id = ? AND session_id = ?").get(id, sessionId) as { createdAt: string } | undefined;
+    if (!at) return undefined;
+    return [...this.messageRows("DESC", sessionId, before, { ...at, id }), ...this.messageRows("ASC", sessionId, after + 1, { ...at, id })];
+  }
+
+  /** In reading order either way. DESC reads back from a message and leaves it out; ASC reads on from it and includes it. */
+  private messageRows(
+    direction: "ASC" | "DESC",
+    sessionId: string,
+    limit: number,
+    from?: { createdAt: string; id: string; },
+  ): ChatMessage[] {
     const columns = `id, session_id AS sessionId, role,
                      substr(content, 1, 65536) AS content, length(content) > 65536 AS contentTruncated,
                      attachments, kind,
@@ -653,15 +702,15 @@ export class CapsuleRepositories {
       attachments: string;
       contentTruncated: number;
     };
-    const rows = before
+    const rows = from
       ? (this.db.sqlite
           .prepare(
             `SELECT ${columns} FROM messages
              WHERE session_id = @sessionId
-               AND (created_at, rowid) < (@createdAt, COALESCE((SELECT rowid FROM messages WHERE id = @id), 9223372036854775807))
-             ORDER BY created_at DESC, rowid DESC LIMIT @limit`,
+               AND (created_at, rowid) ${direction === "DESC" ? "<" : ">="} (@createdAt, COALESCE((SELECT rowid FROM messages WHERE id = @id), 9223372036854775807))
+             ORDER BY created_at ${direction}, rowid ${direction} LIMIT @limit`,
           )
-          .all({ sessionId, createdAt: before.createdAt, id: before.id, limit }) as MessagePageRow[])
+          .all({ sessionId, createdAt: from.createdAt, id: from.id, limit }) as MessagePageRow[])
       : (this.db.sqlite
           .prepare(
             `SELECT ${columns} FROM messages WHERE session_id = @sessionId
@@ -669,7 +718,8 @@ export class CapsuleRepositories {
           )
           .all({ sessionId, limit }) as MessagePageRow[]);
     // Query is newest-first so LIMIT takes the right end; callers want reading order.
-    return rows.reverse().map((row) => {
+    if (direction === "DESC") rows.reverse();
+    return rows.map((row) => {
       const attachments = parseJson<NonNullable<ChatMessage["attachments"]>>(row.attachments, []);
       // SQLite returns 0/1, not booleans. Normalize before crossing IPC so a
       // false display flag cannot become a visible "0" in a React condition.
@@ -957,14 +1007,14 @@ export class CapsuleRepositories {
              substr(prompt, 1, 512) AS prompt, substr(error, 1, 2048) AS error,
              length(trim(result)) > 0 AS hasResult,
              openclaw_run_id AS openclawRunId, checkpoint_ref AS checkpointRef, turn_mode AS turnMode,
-             working_directory AS workingDirectory, revision, verification,
+             working_directory AS workingDirectory, revision, verification, pictures,
              created_at AS createdAt, updated_at AS updatedAt, completed_at AS completedAt
       FROM runs ${filters.length ? `WHERE ${filters.join(" AND ")}` : ""}
       ORDER BY created_at DESC, id DESC LIMIT ?
-    `).all(...values, limit + 1) as Array<Omit<Run, "revision" | "verification" | "hasResult"> & {
-      revision: string | null; verification: string | null; hasResult: number | null;
+    `).all(...values, limit + 1) as Array<Omit<Run, "revision" | "verification" | "hasResult" | "pictures"> & {
+      pictures: string | null; revision: string | null; verification: string | null; hasResult: number | null;
     }>;
-    const runs = rows.slice(0, limit).map((row) => ({ ...row, hasResult: Boolean(row.hasResult), turnMode: runTurnMode(row.turnMode),
+    const runs = rows.slice(0, limit).map((row) => ({ ...row, hasResult: Boolean(row.hasResult), turnMode: runTurnMode(row.turnMode), pictures: row.pictures ? parseJson<Run["pictures"]>(row.pictures, undefined) : undefined,
       revision: row.revision ? JSON.parse(row.revision) : undefined,
       verification: row.verification ? JSON.parse(row.verification) : undefined,
     }));
@@ -1008,6 +1058,15 @@ export class CapsuleRepositories {
     return row?.ref;
   }
 
+  /**
+   * What tells a conversation's turns apart, newest first, without the
+   * prompts and results that grow with it. The prompt is only its start.
+   */
+  listRunOutlines(sessionId: string): RunOutline[] {
+    return this.db.sqlite.prepare(`SELECT id, status, agent_id AS agentId, contract_id AS contractId, substr(prompt, 1, 512) AS prompt, created_at AS createdAt
+      FROM runs WHERE session_id = ? ORDER BY created_at DESC`).all(sessionId) as RunOutline[];
+  }
+
   listRuns(sessionId?: string): Run[] {
     return sessionId ? this.selectRuns("WHERE session_id = ?", sessionId) : this.selectRuns("");
   }
@@ -1026,11 +1085,11 @@ export class CapsuleRepositories {
     const rows = this.db.sqlite.prepare(`SELECT id, session_id AS sessionId, project_id AS projectId, agent_id AS agentId,
                 skill_id AS skillId, contract_id AS contractId, status, prompt, result, error,
                 openclaw_run_id AS openclawRunId, checkpoint_ref AS checkpointRef, turn_mode AS turnMode,
-                working_directory AS workingDirectory, revision, verification,
+                working_directory AS workingDirectory, revision, verification, pictures,
                 created_at AS createdAt, updated_at AS updatedAt,
                 completed_at AS completedAt FROM runs ${where} ORDER BY created_at DESC`)
-      .all(...values) as Array<Omit<Run, "revision" | "verification"> & { revision: string | null; verification: string | null; }>;
-    return rows.map((row) => ({ ...row, turnMode: runTurnMode(row.turnMode), revision: row.revision ? JSON.parse(row.revision) : undefined, verification: row.verification ? JSON.parse(row.verification) : undefined }));
+      .all(...values) as Array<Omit<Run, "revision" | "verification" | "pictures"> & { pictures: string | null; revision: string | null; verification: string | null; }>;
+    return rows.map((row) => ({ ...row, turnMode: runTurnMode(row.turnMode), pictures: row.pictures ? parseJson<Run["pictures"]>(row.pictures, undefined) : undefined, revision: row.revision ? JSON.parse(row.revision) : undefined, verification: row.verification ? JSON.parse(row.verification) : undefined }));
   }
 
   /**
@@ -1098,6 +1157,36 @@ export class CapsuleRepositories {
       ...row,
       data: parseJson(row.data, undefined),
     }));
+  }
+
+  /** Pictures a turn made. Kept apart from the rest of the turn, which is written over as it goes. */
+  setRunPictures(runId: string, pictures: NonNullable<Run["pictures"]>): void {
+    this.db.sqlite.prepare("UPDATE runs SET pictures = ? WHERE id = ?").run(JSON.stringify(pictures), runId);
+  }
+
+  /** Turns of the conversations nothing has happened in since a moment. */
+  listIdleRuns(before: string): Array<{ id: string; sessionId: string }> {
+    return (this.db.sqlite.prepare("SELECT r.id, r.session_id AS sessionId FROM runs r JOIN sessions s ON s.id = r.session_id WHERE s.updated_at < ? AND r.created_at < ?").all(before, before) as Array<{ id: string; sessionId: string }>);
+  }
+
+  /** Removes what a turn's tools printed, and keeps the steps. A failed step keeps all it said. Returns how many steps changed, and the pictures nothing in the turn shows any more. */
+  clearToolOutput(runId: string): { steps: number; pictures: string[] } {
+    const rows = (this.db.sqlite.prepare("SELECT rowid AS row, data FROM run_events WHERE run_id = ? AND (type = 'tool' OR type = 'command' OR type LIKE 'tool.%' OR type LIKE 'command.%')").all(runId) as Array<{ row: number; data: string | null }>)
+      .map(({ row, data }) => ({ row, data: parseJson<Record<string, unknown>>(data, {}) }));
+    const failed = new Set(rows.filter(({ data }) => data.status === "failed").map(({ row, data }) => data.toolCallId ?? row));
+    const save = this.db.sqlite.prepare("UPDATE run_events SET data = ? WHERE rowid = ?");
+    let steps = 0;
+    const gone = new Set<string>();
+    const shown = new Set<string>(this.getRun(runId)?.pictures?.map(({ id }) => id));
+    const picturesOf = (data: Record<string, unknown>) => readToolPictures((data.details as { pictures?: unknown } | undefined)?.pictures).map(({ id }) => id);
+    this.transaction(() => {
+      for (const { row, data } of rows) {
+        const next = failed.has(data.toolCallId ?? row) ? undefined : clearToolOutput(data);
+        if (next) { save.run(JSON.stringify(next), row); steps += 1; }
+        for (const id of picturesOf(data)) (next ? gone : shown).add(id);
+      }
+    });
+    return { steps, pictures: [...gone].filter((id) => !shown.has(id)) };
   }
 
   listRunEventPage(runId: string, limit = 200, before?: RunEventCursor): RunEventPage {

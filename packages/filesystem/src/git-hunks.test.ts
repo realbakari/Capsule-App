@@ -241,3 +241,22 @@ it("shows what one commit changed, including the first commit", async () => {
   await expect(readScopedDiff(root, "commit", undefined, { commit: "--help" })).rejects.toThrow("full commit ID");
   expect(hunkActions("commit", { shown: parseUnifiedDiff(commit.patch)[0]! }, [0])).toEqual({});
 });
+
+it("compares Branch with the newer copy of the default branch, whichever side has it", async () => {
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  // Teammates landed work that this computer has only fetched.
+  git("checkout", "-q", "--detach");
+  write("theirs.txt", "theirs\n"); git("add", "."); git("commit", "-qm", "their work");
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  git("checkout", "-qb", "feature");
+  write("mine.txt", "mine\n"); git("add", "."); git("commit", "-qm", "my work");
+  expect((await readReviewTargets(root))).toMatchObject({ base: "origin/main", commits: [{ subject: "my work" }] });
+  const branch = await readScopedDiff(root, "branch");
+  expect([branch.base, branch.patch.includes("theirs.txt"), branch.patch.includes("mine.txt")]).toEqual(["origin/main", false, true]);
+  // Work committed to the local branch and not pushed yet is not this branch's either.
+  git("checkout", "-q", "main"); git("merge", "-q", "--ff-only", "origin/main");
+  write("local.txt", "local\n"); git("add", "."); git("commit", "-qm", "unpushed");
+  git("checkout", "-qb", "second");
+  write("second.txt", "second\n"); git("add", "."); git("commit", "-qm", "second work");
+  expect((await readReviewTargets(root))).toMatchObject({ base: "main", commits: [{ subject: "second work" }] });
+});

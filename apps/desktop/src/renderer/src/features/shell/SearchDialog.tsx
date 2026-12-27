@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { formatUserError } from "../../lib/errors";
 import { captureOpener, returnFocus } from "../../lib/focus-return";
 import { enterModal } from "../../lib/modal-focus";
+import { isMac, keysText } from "../../lib/keybindings";
 import { highlightRuns } from "../../lib/palette";
 import { ArrowLeftIcon, ChevronRightIcon, SearchIcon, XIcon } from "./icons";
 
@@ -22,13 +23,15 @@ export interface SearchDialogItem {
   /** The row's full name, for its tooltip and a screen reader, when the label leaves something out. */
   name?: string;
   onSelect: () => unknown;
+  /** The dialog's second action on this row: Command or Control with Return or a click. */
+  onAlternate?: () => unknown;
 }
 
 /** The dialogs with a shortcut of their own, by title. Pressed again, it closes the dialog. */
 const TOGGLES: Partial<Record<string, string>> = { "Search files": "search-files", "Search in files": "search-in-files" };
 
 /** Shared keyboard, focus and result geometry for command and file discovery. */
-export function SearchDialog({ title, placeholder, query, onQueryChange, items, status, error, onRetry, empty, onClose, selectLabel = "Open", className, onBack, summary, tools }: {
+export function SearchDialog({ title, placeholder, query, onQueryChange, items, status, error, onRetry, empty, onClose, selectLabel = "Open", alternateLabel, className, onBack, summary, keepsPlace, tools }: {
   title: string;
   placeholder: string;
   query: string;
@@ -40,11 +43,15 @@ export function SearchDialog({ title, placeholder, query, onQueryChange, items, 
   empty: ReactNode;
   onClose: () => void;
   selectLabel?: string;
+  /** What the second action does, for the footer. */
+  alternateLabel?: string;
   className?: string;
   /** The way back from a nested page: a button in place of the search glyph, Escape, and Backspace in an empty field. */
   onBack?: () => void;
   /** What the list holds, at the end of the footer once nothing is pending. */
   summary?: string;
+  /** A chosen row that turns into others leaves the choice where it stood, not back at the top. */
+  keepsPlace?: boolean;
   /** Options for the search itself, beside its field. */
   tools?: ReactNode;
 }) {
@@ -55,11 +62,11 @@ export function SearchDialog({ title, placeholder, query, onQueryChange, items, 
   const selecting = useRef(false);
   const close = useRef(onClose);
   close.current = onClose;
-  const [selection, setSelection] = useState<{ query: string; id: string }>();
+  const [selection, setSelection] = useState<{ query: string; id: string; at: number }>();
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string>();
   const selectedIndex = selection?.query === query ? items.findIndex((item) => item.id === selection.id) : -1;
-  const index = selectedIndex >= 0 ? selectedIndex : items.length ? 0 : -1;
+  const index = selectedIndex >= 0 ? selectedIndex : !items.length ? -1 : keepsPlace && selection?.query === query ? Math.min(selection.at, items.length - 1) : 0;
   const activeId = index >= 0 ? `${id}-option-${index}` : undefined;
   const activeItem = items[index]?.id;
 
@@ -92,13 +99,15 @@ export function SearchDialog({ title, placeholder, query, onQueryChange, items, 
     // Not `items`: callers rebuild it as the workspace updates, which must not undo a scroll.
   }, [activeId, activeItem, query]);
 
-  async function select(item: SearchDialogItem) {
+  async function select(item: SearchDialogItem, event?: { metaKey: boolean; ctrlKey: boolean }) {
     if (selecting.current || item.disabledReason) return;
     selecting.current = true;
+    // One that was never moved to, such as the first, is still where the choice stands.
+    setSelection({ query, id: item.id, at: items.indexOf(item) });
     setBusy(true);
     setActionError(undefined);
     try {
-      await item.onSelect();
+      await (item.onAlternate && event && (isMac() ? event.metaKey : event.ctrlKey) ? item.onAlternate() : item.onSelect());
       if (alive.current && !item.keepOpen) onClose();
     } catch (reason) {
       if (alive.current) setActionError(formatUserError(reason));
@@ -134,9 +143,9 @@ export function SearchDialog({ title, placeholder, query, onQueryChange, items, 
               if (!items.length) return;
               const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1
                 : Math.max(0, Math.min(items.length - 1, index + (event.key === "ArrowDown" ? 1 : -1)));
-              setSelection({ query, id: items[next]!.id });
+              setSelection({ query, id: items[next]!.id, at: next });
             }
-            if (event.key === "Enter" && items[index]) { event.preventDefault(); void select(items[index]!); }
+            if (event.key === "Enter" && items[index]) { event.preventDefault(); void select(items[index]!, event); }
             if (event.key === "Backspace" && !query && onBack) {
               event.preventDefault();
               // Held down to clear the text, it stops there: leaving the page takes another press.
@@ -167,9 +176,9 @@ export function SearchDialog({ title, placeholder, query, onQueryChange, items, 
               // pointer. Only actual pointer movement should replace a choice
               // made with the keyboard; tapping still selects via onClick.
               if (event.pointerType === "touch" || (!event.movementX && !event.movementY)) return;
-              setSelection({ query, id: item.id });
+              setSelection({ query, id: item.id, at: itemIndex });
             }}
-            onClick={() => void select(item)}>
+            onClick={(event) => void select(item, event)}>
             <span className="search-dialog-icon" aria-hidden>{item.icon}</span>
             <span className="search-dialog-copy"><span>{item.matches?.length ? highlightRuns(item.label, item.matches).map((run, runIndex) => run.match ? <mark key={runIndex}>{run.text}</mark> : run.text) : item.label}</span>{(item.disabledReason || item.detail) && <small>{item.disabledReason ?? item.detail}</small>}</span>
             {item.meta && <span className="search-dialog-meta">{item.meta}</span>}
@@ -179,7 +188,7 @@ export function SearchDialog({ title, placeholder, query, onQueryChange, items, 
         </div>)}
       </div>
       <div className="palette-hints">
-        <span aria-hidden><kbd>↑</kbd><kbd>↓</kbd> Navigate</span><span aria-hidden><kbd>Enter</kbd> {selectLabel}</span><span aria-hidden><kbd>Esc</kbd> {onBack ? "Back" : "Close"}</span>
+        <span aria-hidden><kbd>↑</kbd><kbd>↓</kbd> Navigate</span><span aria-hidden><kbd>Enter</kbd> {selectLabel}</span>{alternateLabel && <span aria-hidden><kbd>{keysText("cmd+enter")}</kbd> {alternateLabel}</span>}<span aria-hidden><kbd>Esc</kbd> {onBack ? "Back" : "Close"}</span>
         {status && items.length > 0 && <span className="search-dialog-pending" role="status">{status}</span>}
         {!status && summary && items.length > 0 && <span className="search-dialog-pending" role="status">{summary}</span>}
       </div>

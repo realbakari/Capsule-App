@@ -42,10 +42,9 @@ export function SecondOpinionRow() {
     } finally { setStarting(false); }
   }
   return (
-    <div className="review-check second-opinion">
-      {review ? <button type="button" className="second-opinion-open" onClick={() => open(review.id)}>{reviewState(reviewer, working(review.id), runs.filter((run) => run.sessionId === review.id))}</button>
-        : <span>Another agent can read these changes first</span>}
-      <button type="button" className="chip" aria-haspopup="menu" aria-expanded={Boolean(anchor)} disabled={busy || starting} title={busy ? "Wait for this turn to finish." : undefined}
+    <div className="second-opinion">
+      {review ? <button type="button" className="second-opinion-open" onClick={() => open(review.id)}>{reviewState(reviewer, working(review.id), runs.filter((run) => run.sessionId === review.id))}</button> : null}
+      <button type="button" className="chip" aria-haspopup="menu" aria-expanded={Boolean(anchor)} disabled={busy || starting} title={busy ? "Wait for this turn to finish." : "Another agent reads these changes before you commit them."}
         onClick={(event) => setAnchor(anchor ? undefined : copyAnchor(event.currentTarget.getBoundingClientRect()))}>{starting ? "Starting…" : review ? "Ask again" : "Second opinion"}</button>
       {anchor ? <ActionMenu items={choices.map((agent) => ({ id: agent.id, label: agent.name, ...(agent.id === session.harnessId ? { detail: "Wrote these changes" } : {}) }))}
         point={{ x: anchor.left, y: anchor.bottom }} anchor={anchor} onClose={() => setAnchor(undefined)}

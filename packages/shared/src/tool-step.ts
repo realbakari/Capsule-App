@@ -55,7 +55,7 @@ const TENSES: Record<string, [doing: string, done: string]> = {
 };
 
 /** Titles that only name the tool that ran a command. */
-const SHELL_TITLE = /^(?:bash|shell|terminal|execute|exec|run|command)$/iu;
+const SHELL_TITLE = /^(?:bash|powershell|shell|terminal|execute|exec|run|command)$/iu;
 
 /** What a row says: what the agent said it was for, else the command itself, or the tool with the file, page or words it was given. */
 export function toolLabel({ title, details, status, delegation }: Pick<ToolObservation, "title" | "details" | "delegation"> & { status?: ToolObservation["status"] }): string {
@@ -90,7 +90,7 @@ export function readToolStep(data: Record<string, unknown>, event: { id: string;
       : /^(in_progress|running)$/u.test(status) ? "running"
         : status === "pending" ? "waiting" : previous?.status ?? "reported";
   const command = data.kind === "execute" || stream === "command" || previous?.command === true
-    || /^(execute|run|ran|exec|bash|shell|sh|git|gh|ls|rg|grep)\b/iu.test(title);
+    || /^(execute|run|ran|exec|bash|powershell|shell|sh|git|gh|ls|rg|grep)\b/iu.test(title);
   const inferred = toolKindFrom(data.kind, title, command);
   const next = readToolActivityDetails(data);
   const delegation = mergeDelegation(previous?.delegation, data.delegation);

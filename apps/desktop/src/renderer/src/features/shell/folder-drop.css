@@ -1,23 +1,25 @@
 /* ───────────── Folder drop on the sidebar ───────────── */
 .sidebar.folder-drop-over { position: relative; }
+/* At the foot, so the conversations a file can be dropped on stay in sight. */
 .sidebar-drop-hint {
   position: absolute;
-  inset: 0.5rem;
+  inset: auto 0.5rem 0.5rem;
   z-index: var(--z-sticky);
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
   gap: 0.5rem;
-  padding: 1rem;
+  padding: 0.75rem;
   border: 1.5px dashed var(--accent);
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--bg-sidebar) 88%, transparent);
+  background: var(--bg-sidebar);
   color: var(--text);
   font-size: var(--text-ui);
   text-align: center;
   pointer-events: none;
 }
+
+.sidebar .thread-row.file-drop-target { background: color-mix(in srgb, var(--accent) 14%, transparent); outline: 1.5px solid var(--accent); outline-offset: -1.5px; }
 
 /* ───────────── Dragging a project into place ───────────── */
 .project-row.project-drop-target,

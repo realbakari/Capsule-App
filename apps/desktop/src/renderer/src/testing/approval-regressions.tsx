@@ -33,6 +33,7 @@ export async function runApprovalRegressions(host: HTMLElement) {
     await settle();
   };
   const cards = () => container.querySelectorAll<HTMLElement>('[aria-label="Approval required"]');
+  const questionCards = () => Array.from(container.querySelectorAll<HTMLElement>(".question-card"));
   const targets = () => Array.from(container.querySelectorAll(".conversation-approval-target"), (node) => node.textContent).join();
   const target = () => container.querySelector(".conversation-approval-target")?.textContent;
   const moreButton = () => container.querySelector<HTMLButtonElement>('[aria-label="More options"]');
@@ -149,6 +150,39 @@ export async function runApprovalRegressions(host: HTMLElement) {
     assert(JSON.stringify(answered[0]) === '["q1",{"db":["SQLite"],"parts":["API","CLI"],"why":["It is small"]}]', `Wrong answers: ${JSON.stringify(answered[0])}`);
     assert(button(container, "Don't answer")!.disabled, "An answered question can be declined");
     assert(extra === undefined, "Answers without files carried something else");
+
+    /* The numbers on a question work from an empty message box too, but never take a character out of a message. */
+    const only = (id: string) => request(id, "", 4, [{ id: "db", question: "Which database?", options, multiSelect: false, allowOther: true, secret: false }]);
+    const box = document.createElement("textarea");
+    box.className = "composer-field";
+    host.append(box);
+    try {
+      const type = async (key: string, on: HTMLElement = box) => {
+        on.focus();
+        const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+        on.dispatchEvent(event); await settle();
+        return event.defaultPrevented;
+      };
+      const picked = () => Array.from(container.querySelectorAll("[data-option]"), (node) => node.getAttribute("aria-checked")).indexOf("true");
+      await show([only("q4")], "numbers");
+      assert(!await type("2") && picked() < 0, "A number typed as the question arrived answered it");
+      await pause(700);
+      box.value = "Port 808";
+      assert(!await type("2") && picked() < 0, "A number inside a message picked an answer");
+      box.value = "";
+      assert(!await type("9") && picked() < 0, "A number with no choice was taken from the message box");
+      assert(await type("2") && picked() === 1 && document.activeElement === optionAt(1), "A number in the empty message box did not pick its choice");
+      await press("Enter");
+      await until(() => answered.at(-1)?.[0] === "q4", "Enter after the number did not send the answer");
+      answered.pop();
+      await show([only("q5"), only("q6")], "two");
+      await pause(700);
+      await type("3");
+      assert(questionCards().map((card) => card.querySelectorAll('[aria-checked="true"]').length).join() === "1,0", "A number picked in more than the first question");
+      window.testWorkspace = { ...window.testWorkspace, api: { ...window.testWorkspace.api as object, isDesktop: false, remoteMode: "viewer" } };
+      root.render(<ApprovalCards key="viewer-only" requests={[only("q7")]} readOnly />); await settle(); await pause(700);
+      assert(!await type("1") && picked() < 0, "A read-only device picked an answer");
+    } finally { box.remove(); }
 
     /* A pasted screenshot answers on its own, a picked file joins it, and a secret takes neither. */
     const shots = request("q3", "", 3, [

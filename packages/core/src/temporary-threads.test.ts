@@ -113,6 +113,27 @@ it("reads all of a long message in a temporary thread, and in a saved one", () =
   expect(engine.messageText("msg-none")).toBeUndefined();
 }));
 
+it("gives the page that holds a message, and says whether more came before", () => scratch(async (engine, projectId) => {
+  for (const temporary of [true, false]) {
+    const thread = await engine.createSession({ projectId, temporary });
+    for (let index = 0; index < 9; index++) engine.repos.insertMessage({ id: `${temporary}-${index}`, sessionId: thread.id, role: "user", content: "x", createdAt: `2026-11-01T00:00:0${index}.000Z` });
+    const page = (around: string) => { const { messages, hasMore } = engine.listMessagePage(thread.id, { limit: 4, around }); return [messages.map((message) => Number(message.id.split("-")[1])), hasMore]; };
+    expect(page(`${temporary}-4`)).toEqual([[2, 3, 4, 5], true]);
+    expect(page(`${temporary}-2`)).toEqual([[0, 1, 2, 3], false]);
+    expect(page(`${temporary}-0`)).toEqual([[0, 1], false]);
+    expect(page("gone")).toEqual([[5, 6, 7, 8], true]);
+  }
+}));
+
+it("gives a conversation an agent starts no more freedom than its own has", () => scratch(async (engine, projectId) => {
+  engine.updateSettings({ defaultPermission: "approve-all" });
+  const strict = await engine.createSession({ projectId, permissionProfile: "strict" });
+  expect((await engine.createSession({ projectId })).permissionProfile).toBe("approve-all");
+  expect((await engine.createSession({ projectId, startedFrom: strict.id })).permissionProfile).toBe("strict");
+  const free = await engine.createSession({ projectId, permissionProfile: "approve-all" });
+  expect((await engine.createSession({ projectId, startedFrom: free.id, permissionProfile: "strict" })).permissionProfile).toBe("strict");
+}));
+
 it("searches saved and temporary threads together", () => scratch(async (engine, projectId) => {
   const ids: string[] = [];
   for (const temporary of [true, false]) {

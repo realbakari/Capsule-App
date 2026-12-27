@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextThreadAnnouncement, type ThreadActivity, type ThreadAnnouncementMemory } from "./thread-announcement";
+import { nextThreadAnnouncement, spokenReply, type ThreadActivity, type ThreadAnnouncementMemory } from "./thread-announcement";
 
 function walk(snapshots: ThreadActivity[]): Array<string | undefined> {
   let memory: ThreadAnnouncementMemory | undefined;
@@ -18,6 +18,16 @@ describe("thread announcements", () => {
       .toEqual([undefined, undefined, "Reply finished."]);
     expect(walk([thread({ id: "r1", status: "running" }), thread({ id: "r1", status: "failed" })])[1]).toBe("The turn failed.");
     expect(walk([thread({ id: "r1", status: "running" }), thread({ id: "r1", status: "cancelled" })])[1]).toBe("The turn stopped.");
+  });
+
+  it("reads the finished reply when that is wanted, in words and no longer than is useful", () => {
+    const reply = "The answer is **42**, from `math.ts`.\n\n```ts\nconst a = 42;\n```\n\n- [See more](https://example.com)";
+    const steps = (status: "running" | "completed" | "failed"): ThreadActivity => ({ ...thread({ id: "r1", status }), reply });
+    expect(walk([steps("running"), steps("completed")])).toEqual([undefined, "Reply finished. The answer is 42, from math.ts. Code block. See more"]);
+    expect(walk([steps("running"), steps("failed")])[1]).toBe("The turn failed.");
+    const long = spokenReply("One sentence here. ".repeat(200));
+    expect(long.length).toBeLessThan(930);
+    expect(long).toMatch(/One sentence here\. The reply goes on\.$/);
   });
 
   it("stays quiet for history: a thread opened on a finished turn, or runs that load after it", () => {

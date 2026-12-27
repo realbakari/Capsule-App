@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import "./surface-bar.css";
 import { ThreadDetailsRows } from "../threads/ThreadDetails";
-import { applyBranchPrefix, favoriteOpenInApp, folderBasename, harnessCapabilities } from "@capsule/shared";
+import { applyBranchPrefix, favoriteOpenInApp, harnessCapabilities } from "@capsule/shared";
 import { OpenInControl } from "../open-in/OpenInPicker";
 import { useOpenIn } from "../open-in/useOpenIn";
 import { OPEN_IN_EVENT } from "../../lib/shortcuts-event";
 import { OPEN_BRANCH_MENU_EVENT } from "../../lib/git-palette";
-import { gitStanding } from "../../lib/git-plan";
+import { changedNames, changesHeadline, gitStanding } from "../../lib/git-plan";
 import { formatUserError } from "../../lib/errors";
 import { formatProjectRoot, sameFolder } from "../../lib/paths";
 import { useWorkspace } from "../../lib/workspace";
@@ -15,8 +15,10 @@ import { withShortcut } from "../../lib/keybindings";
 import { BackgroundTasks } from "./BackgroundTasks";
 import { ApplyToLocalRow } from "../apply/ApplyToLocal";
 import { ProjectActionsControl } from "./ProjectActionsControl";
+import { DetailRow } from "./DetailRow";
 import { HeaderPopover } from "./HeaderPopover";
-import { AlertTriangleIcon, CheckIcon, ChevronDownIcon, DiffSquareIcon, FolderIcon, FolderOpenIcon, GitBranchIcon, ListIcon, LaptopIcon, PanelRightIcon, PlusIcon, TerminalIcon } from "./icons";
+import { LineCounts } from "./LineCounts";
+import { AlertTriangleIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, FolderOpenIcon, ListIcon, PanelRightIcon, PlusIcon, TerminalIcon } from "./icons";
 
 /**
  * Three controls in the titlebar, the same everywhere: what this conversation
@@ -102,12 +104,15 @@ export function SurfaceBar() {
   );
 }
 
-/** Where this conversation runs, what changed, and what is running. */
+/** What changed, then where this conversation works and what is running. */
 function SessionDetails({ onReview, onClose, pickApp, pickBranch }: { onReview: () => void; onClose: () => void; pickApp: boolean; pickBranch: boolean }) {
-  const { api, project, session, git, gitError, openTerminal, initializeGit, setNotice, harnesses } = useWorkspace();
+  const { api, project, session, openTerminal, setNotice, harnesses } = useWorkspace();
   /* What it ran on, even once its session is closed. A closed one that recorded none cannot say. */
   const route = session?.openclawSessionKey ? session.openclawSessionKey.startsWith("direct:") ? "direct" : "openclaw"
     : !session || session.harnessState === "closed" ? undefined : harnessCapabilities({ harness: harnesses?.find((item) => item.id === session.harnessId), session }).route;
+  const desktop = api.isDesktop !== false;
+  const runs = !desktop ? api.remoteMode === "control" ? "Paired device, with conversation control" : "Paired device, reading this computer"
+    : route ? route === "direct" ? "On this computer" : "Through the Gateway" : undefined;
   const folder = session?.workingDirectory ?? project?.workingDirectory;
   const reveal = async () => {
     if (!folder) return;
@@ -115,55 +120,81 @@ function SessionDetails({ onReview, onClose, pickApp, pickBranch }: { onReview: 
   };
   return (
     <div className="session-details-body">
-      <section aria-label="Environment">
-        {api.isDesktop === false ? <p className="session-details-row"><LaptopIcon size={14} /><span>{api.remoteMode === "control" ? "Paired device, with conversation control" : "Paired device, reading this computer"}</span></p>
-          : route ? <p className="session-details-row"><LaptopIcon size={14} /><span>{route === "direct" ? "Runs on this computer" : "Runs through the Gateway"}</span></p> : null}
+      <ChangesLead onReview={onReview} />
+      <div className="detail-rows">
+        {runs ? <DetailRow label="Runs"><span className="detail-text">{runs}</span></DetailRow> : null}
         {folder && (
-          <div className="session-details-row" title={folder}>
-            <FolderIcon size={14} />
-            <span className="truncate">{project?.name ?? folderBasename(folder)} <span className="faint">· {formatProjectRoot(folder, { home: window.capsule?.homeDir })}</span></span>
-            {/* Open the folder where you work on it, from the row that names it. */}
-            {api.isDesktop !== false ? <span className="session-details-row-actions">
-              <button type="button" className="icon-btn" title={revealLabel(api.platform)} aria-label={revealLabel(api.platform)} onClick={() => void reveal()}><FolderOpenIcon size={14} /></button>
-            </span> : null}
-          </div>
+          <DetailRow label="Folder">
+            {/* Capsule named a worktree's folder itself, so the project says more than the path does. */}
+            {session?.workspaceMode === "worktree" && project
+              ? <span className="detail-text" title={folder}>Worktree of {project.name}</span>
+              : <FolderPath path={formatProjectRoot(folder, { home: window.capsule?.homeDir })} title={folder} />}
+            {desktop ? <button type="button" className="icon-btn" title={revealLabel(api.platform)} aria-label={revealLabel(api.platform)} onClick={() => void reveal()}><FolderOpenIcon size={14} /></button> : null}
+          </DetailRow>
         )}
-        {folder && project && api.isDesktop !== false ? (
-          <OpenInControl target={{ projectId: project.id, sessionId: session?.id }} what="folder" variant="row" startOpen={pickApp} onTerminal={() => void openTerminal()} />
+        {folder && project && desktop ? (
+          <DetailRow label="Open in">
+            <OpenInControl target={{ projectId: project.id, sessionId: session?.id }} what="folder" variant="row" startOpen={pickApp} onTerminal={() => void openTerminal()} />
+          </DetailRow>
         ) : null}
         <BranchRow startOpen={pickBranch} />
         <ApplyToLocalRow onApply={onClose} />
-      </section>
-      {gitError ? (
-        <section aria-label="Changes">
-          <p className="session-details-note" role="status"><AlertTriangleIcon size={14} /><span>{gitError}</span></p>
-        </section>
-      ) : git?.isRepo && (
-        <section className="session-details-changes-row" aria-label="Changes">
-          {/* One row to Review, where committing, pushing and pulling are. */}
-          <button type="button" className="session-details-action" title="Open Review" onClick={onReview}>
-            <DiffSquareIcon size={14} />
-            <span>Changes</span>
-            <span className="session-details-changes">
-              {git.dirty ? <span><span className="sr-only">{git.added ?? 0} lines added, {git.removed ?? 0} removed</span><span aria-hidden><span className="added">+{git.added ?? 0}</span> <span className="removed">−{git.removed ?? 0}</span></span></span> : null}
-              {gitStanding(git) ? <span className="faint">{gitStanding(git)}</span> : git.dirty ? null : <span className="faint">None</span>}
-            </span>
-          </button>
-        </section>
-      )}
-      {folder && api.isDesktop !== false && (
-        <section className="session-details-actions" aria-label="Workspace actions">
-          <ProjectActionsControl onRun={onClose} />
-          {git?.available && !git.isRepo ? (
-            <button type="button" className="session-details-action" onClick={() => void initializeGit()}>
-              <GitBranchIcon size={14} /><span>Initialize Git in this folder</span>
-            </button>
-          ) : null}
-        </section>
-      )}
-      <ThreadDetailsRows />
-      <BackgroundTasks />
+        {folder && desktop ? <ProjectActionsControl onRun={onClose} /> : null}
+        <BackgroundTasks />
+        <ThreadDetailsRows />
+      </div>
     </div>
+  );
+}
+
+/** A path that gives up its beginning before the folder's own name, slash and all. */
+function FolderPath({ path, title }: { path: string; title: string }) {
+  const cut = Math.max(path.lastIndexOf("/"), 0);
+  return (
+    <span className="detail-text detail-path" title={title}>
+      {cut > 0 ? <span className="detail-path-start">{path.slice(0, cut)}</span> : null}
+      <span className="detail-path-end">{path[cut] === "/" ? <><span className="detail-path-slash">/</span>{path.slice(cut + 1)}</> : path}</span>
+    </span>
+  );
+}
+
+/** Details opens on the state of the work, and leads to Review, where committing, pushing and pulling are. */
+function ChangesLead({ onReview }: { onReview: () => void }) {
+  const { api, git, gitError, project, session, initializeGit } = useWorkspace();
+  if (gitError) {
+    return (
+      <section className="details-lead" aria-label="Changes">
+        <p className="details-lead-error" role="status"><AlertTriangleIcon size={14} /><span>{gitError}</span></p>
+      </section>
+    );
+  }
+  if (!git) return null;
+  if (!git.isRepo) {
+    const folder = session?.workingDirectory ?? project?.workingDirectory;
+    if (!git.available || !folder || api.isDesktop === false) return null;
+    return (
+      <section className="details-lead" aria-label="Changes">
+        <p className="details-lead-title">Not a Git repository</p>
+        <button type="button" className="details-lead-start" onClick={() => void initializeGit()}>Initialize Git in this folder</button>
+      </section>
+    );
+  }
+  const standing = gitStanding(git);
+  const names = git.dirty ? changedNames(git.files) : "";
+  return (
+    <button type="button" className="details-lead" onClick={onReview}>
+      <span className="details-lead-line">
+        <span className="details-lead-title">{changesHeadline(git)}</span>
+        {git.dirty ? <LineCounts added={git.added} removed={git.removed} /> : null}
+        <span className="details-lead-go">Review<ChevronRightIcon size={12} /></span>
+      </span>
+      {standing || names ? (
+        <span className="details-lead-note">
+          {standing ? <span className="details-lead-standing">{standing}</span> : null}
+          {names ? <span className="truncate">{names}</span> : null}
+        </span>
+      ) : null}
+    </button>
   );
 }
 
@@ -182,7 +213,7 @@ function BranchRow({ startOpen = false }: { startOpen?: boolean }) {
   useEffect(() => { if (startOpen) setOpen(true); }, [startOpen]);
   if (!git?.branch) return null;
   if (api.isDesktop === false) {
-    return <p className="session-details-row"><GitBranchIcon size={14} /><span className="mono">{git.branch}</span></p>;
+    return <DetailRow label="Branch"><span className="detail-text">{git.branch}</span></DetailRow>;
   }
   const needle = query.trim().toLowerCase();
   const matches = (branch: string) => !needle || branch.toLowerCase().includes(needle);
@@ -202,9 +233,9 @@ function BranchRow({ startOpen = false }: { startOpen?: boolean }) {
     void gitCreateBranch(query.trim());
   };
   return (
-    <div className="session-details-anchor" ref={anchor}>
+    <DetailRow label="Branch"><div className="session-details-anchor" ref={anchor}>
       <button type="button" className="session-details-action" aria-haspopup="dialog" aria-expanded={open} title="Switch or create a branch" onClick={() => setOpen((value) => !value)}>
-        <GitBranchIcon size={14} /><span className="mono">{git.branch}</span><ChevronDownIcon size={12} />
+        <span className="detail-text">{git.branch}</span><ChevronDownIcon size={12} />
       </button>
       {open && (
         <HeaderPopover anchor={anchor} label="Switch branch" className="branch-menu" onClose={close}>
@@ -269,6 +300,6 @@ function BranchRow({ startOpen = false }: { startOpen?: boolean }) {
           {!local.length && !remote.length && !canCreate ? <p className="branch-menu-empty">No branch matches.</p> : null}
         </HeaderPopover>
       )}
-    </div>
+    </div></DetailRow>
   );
 }

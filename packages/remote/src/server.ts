@@ -48,12 +48,16 @@ export interface RemoteServerOptions {
    */
   tls?: TlsIdentity;
   phonePort?: number;
+  /** The kinds of file a phone may upload, told to it so it offers no other. */
+  phoneUploads?: readonly string[];
   /** This computer's network addresses, read afresh each time; injected by tests. */
   addresses?: () => string[];
   /** This computer's name; injected by tests. */
   localName?: string;
   /** How often a silent device is checked for. Tests shorten it. */
   heartbeatMs?: number;
+  /** How long a device has to answer when the server stops. Tests shorten it. */
+  farewellMs?: number;
   /** Shown on the phone as the computer's name. */
   hostName?: string;
   /** This Capsule's version, told to paired devices so they can say "update". */
@@ -106,7 +110,8 @@ export interface RemoteServerHandle {
   hostedLink: (url: string) => string | undefined;
   /** Turning the web app off ends every session paired from it, at once. */
   setHostedApp: (allowed: boolean) => void;
-  sessions: () => RemoteSession[];
+  /** Every pairing, and whether that device is connected now. */
+  sessions: () => Array<RemoteSession & { connected: boolean }>;
   revoke: (id: string) => void;
   /** Every live connection, paired or by share link, and the thread it is reading. */
   viewers: () => RemoteViewerRecord[];
@@ -188,8 +193,9 @@ export async function startRemoteServer(
    * address. The Host header must still be an address this computer has at
    * this moment, so a name pointed at it (DNS rebinding) is refused as before.
    */
+  const networkAddresses = (): string[] => options.reach === "network" ? (options.addresses ?? lanAddresses)() : [];
   const ownAddresses = (): string[] => {
-    const found = options.reach === "network" ? (options.addresses ?? lanAddresses)() : [];
+    const found = networkAddresses();
     return found.length ? found : ["127.0.0.1"];
   };
   let port = 0;
@@ -208,6 +214,9 @@ export async function startRemoteServer(
   const persistPhones = () => {
     if (!options.tls) return;
     options.phoneSessions?.save(pruneExpired(sessions).filter((session) => session.transport === "phone"));
+  };
+  const endConnections = (ids: ReadonlySet<string>) => {
+    for (const connection of [...disconnectBySocket.values()]) if (ids.has(connection.sessionId)) connection.disconnect();
   };
   const sockets = new Set<WebSocket>();
   const disconnectBySocket = new Map<WebSocket, { sessionId: string; disconnect: () => void }>();
@@ -299,7 +308,8 @@ export async function startRemoteServer(
         .then((body) => {
           const payload: unknown = JSON.parse(body || "{}");
           if (!isRecord(payload) || typeof payload.token !== "string" ||
-              (payload.label !== undefined && typeof payload.label !== "string")) {
+              (payload.label !== undefined && typeof payload.label !== "string") ||
+              (payload.device !== undefined && (typeof payload.device !== "string" || payload.device.length > 64))) {
             throw new Error("Invalid pairing request");
           }
           // Turned off while the request was arriving.
@@ -317,14 +327,19 @@ export async function startRemoteServer(
             grants: eligibleGrants,
             token: payload.token,
             label: String(payload.label ?? "Paired device"),
+            // Only a phone keeps a pairing long enough to leave an old one behind.
+            ...(transport === "phone" && typeof payload.device === "string" && payload.device ? { device: payload.device } : {}),
             hosted,
           });
           if ("error" in result) {
             sendJson(response, 401, { error: result.error });
             return;
           }
-          sessions.push(result.session);
+          const { device } = result.session;
+          const earlier = device ? sessions.filter((session) => session.device === device) : [];
+          sessions = [...sessions.filter((session) => !earlier.includes(session)), result.session];
           if (result.session.transport === "phone") persistPhones();
+          endConnections(new Set(earlier.map((session) => session.id)));
           options.onChange?.();
           sendJson(response, 200, {
             token: result.token,
@@ -359,8 +374,13 @@ export async function startRemoteServer(
   let phonePort = 0;
 
   const attachSockets = (target: Server, transport: RemoteTransport) => {
-  // A phone may upload a photo (≤ 3 MB, base64 in one frame); a browser never uploads.
-  const wss = new WebSocketServer({ server: target, path: "/rpc", maxPayload: transport === "phone" ? 4 * 1024 * 1024 : 64 * 1024,
+  /*
+   * A phone may upload a photo (≤ 3 MB, base64 in one frame). A browser never
+   * uploads, but one that may send messages can paste a long one. Over plain
+   * HTTP on a network it can only read, and nothing it asks is long.
+   */
+  const maxPayload = transport === "phone" ? 4 * 1024 * 1024 : options.reach === "loopback" ? 1024 * 1024 : 64 * 1024;
+  const wss = new WebSocketServer({ server: target, path: "/rpc", maxPayload,
     verifyClient: ({ req }: { req: IncomingMessage }) => admitted(req, transport) || transport === "browser" && fromHostedApp(req),
   });
   // The HTTP listener owns startup errors. ws also re-emits them; leaving its
@@ -460,7 +480,10 @@ export async function startRemoteServer(
         armExpiry();
         clearTimeout(authTimer);
         socket.send(JSON.stringify({ type: "ready", scopes: session.scopes, expiresAt: session.expiresAt,
-          protocol: REMOTE_PROTOCOL, ...(options.appVersion ? { version: options.appVersion } : {}) }));
+          protocol: REMOTE_PROTOCOL, maxRequest: maxPayload,
+          // Every address it could be reached at, so a phone paired at home also finds it over a VPN.
+          ...(transport === "phone" ? { addresses: networkAddresses().slice(0, 8), port: phonePort, uploads: options.phoneUploads ?? [] } : {}),
+          ...(options.appVersion ? { version: options.appVersion } : {}) }));
         unsubscribe = options.subscribe((event, payload) => {
           send({ type: "event", event, payload });
         }, { transport });
@@ -511,6 +534,11 @@ export async function startRemoteServer(
       unsubscribe?.();
       sockets.delete(socket);
       disconnectBySocket.delete(socket);
+      if (session) {
+        // Active until now, however long ago it connected.
+        session.lastSeenAt = Date.now();
+        if (transport === "phone" && sessions.includes(session)) persistPhones();
+      }
       shareViewers.get(socket)?.close();
       shareViewers.delete(socket);
       viewers.delete(socket);
@@ -586,6 +614,8 @@ export async function startRemoteServer(
       const { grant, token } = issueGrant({ scopes, transport });
       grants.push(grant);
       if (transport === "phone") {
+        // The code would name an address the phone uses for itself.
+        if (options.reach === "network" && !networkAddresses().length) throw new Error("This computer is not connected to a network that a phone can use. Join the phone’s Wi-Fi, then make a new code.");
         // Everything the phone needs to find this computer and know it is
         // this one: where to connect, and the certificate it must present.
         const query = new URLSearchParams({ host: ownAddresses()[0]!, port: String(phonePort), fp: options.tls!.fingerprint, token, name: computerName });
@@ -607,9 +637,7 @@ export async function startRemoteServer(
       if (!allowed) {
         const ended = new Set(sessions.filter((session) => session.hosted).map((session) => session.id));
         sessions = sessions.filter((session) => !session.hosted);
-        for (const connection of [...disconnectBySocket.values()]) {
-          if (ended.has(connection.sessionId)) connection.disconnect();
-        }
+        endConnections(ended);
       }
       options.onChange?.();
     },
@@ -620,14 +648,13 @@ export async function startRemoteServer(
     },
     sessions: () => {
       sessions = pruneExpired(sessions);
-      return sessions.map((session) => ({ ...session }));
+      const connected = new Set([...disconnectBySocket.values()].map((connection) => connection.sessionId));
+      return sessions.map((session) => ({ ...session, connected: connected.has(session.id) }));
     },
     revoke: (id) => {
       sessions = sessions.filter((session) => session.id !== id);
       persistPhones();
-      for (const connection of disconnectBySocket.values()) {
-        if (connection.sessionId === id) connection.disconnect();
-      }
+      endConnections(new Set([id]));
       options.onChange?.();
     },
     viewers: () => [...viewers.values()].map((viewer) => ({ ...viewer })),
@@ -640,9 +667,12 @@ export async function startRemoteServer(
       clearInterval(heartbeat);
       withdrawAdvert?.();
       for (const socket of sockets) socket.close(1001, "server stopping");
+      // One that lost its network never answers, and turning access off must not wait for it.
+      const farewell = setTimeout(() => { for (const socket of sockets) socket.terminate(); }, options.farewellMs ?? 1_000);
       for (const wss of socketServers) wss.close();
       await Promise.all([server, phoneServer].filter((target): target is Server => Boolean(target))
         .map((target) => new Promise<void>((resolve) => target.close(() => resolve()))));
+      clearTimeout(farewell);
     },
   };
 }

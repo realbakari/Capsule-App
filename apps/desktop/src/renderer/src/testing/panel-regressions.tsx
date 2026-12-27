@@ -224,6 +224,50 @@ export async function runPanelRegressions(host: HTMLElement, base: Record<string
     assert(tray.querySelector('h3 span')?.textContent === String(tray.querySelectorAll('.thread-ask').length) && document.querySelectorAll('.sidebar-recents [data-thread-item][aria-label^="Review access"]').length === 1,
       "The waiting count is wrong or a waiting conversation is listed twice");
     assert(tray.compareDocumentPosition(branched) & Node.DOCUMENT_POSITION_FOLLOWING, "What waits on you is not first");
+    // Opening it leaves the list where it was: the row under the pointer must not move away.
+    const height = tray.getBoundingClientRect().height, needs = waitingRow.textContent;
+    const waitingBase = window.testWorkspace;
+    root.render(<SidebarFixture base={{ ...waitingBase, view: "chat", projectId: "other", sessionId: "other-approval" }} />); await settle();
+    const opened = document.querySelector<HTMLElement>('.sidebar-waiting [aria-label^="Review access"]')!;
+    assert(opened.getAttribute("aria-current") === "page" && opened.textContent === needs, "Opening what waits on you cut its row short");
+    assert(document.querySelector('.sidebar-waiting')!.getBoundingClientRect().height === height, "Opening what waits on you moved the list");
+
+    // A file dropped on a conversation goes into its message; anywhere else in the list it is refused, and a folder is still a project.
+    const dropped: string[] = [];
+    const dropBase = { ...waitingBase, view: "chat", projects: waitingBase.projects,
+      refresh: async () => {}, attachFiles: async (paths: string[]) => { dropped.push(`attach:${(window.testWorkspace.sessionId as string | undefined) ?? "none"}:${paths.join()}`); return true; },
+      setView: (next: string) => dropped.push(`view:${next}`),
+      api: { ...waitingBase.api as object, isDesktop: true, getPathForFile: (file: File) => `/drop/${file.name}`, createProject: async (input: { workingDirectory: string }) => { dropped.push(`project:${input.workingDirectory}`); return { id: "made" }; } } };
+    const Dropping = () => {
+      const [open, setOpen] = useState<string | undefined>("branched");
+      return <SidebarFixture base={{ ...dropBase, sessionId: open, setProjectId: (_project: string, thread?: string) => { dropped.push(`open:${thread ?? _project}`); setOpen(thread); } }} />;
+    };
+    root.render(<Dropping key="dropping" />); await settle();
+    const drop = async (on: Element, names: string[], folder = false) => {
+      dropped.length = 0;
+      const data = new DataTransfer(); for (const name of names) data.items.add(new File(["x"], name));
+      const entry = DataTransferItem.prototype.webkitGetAsEntry;
+      DataTransferItem.prototype.webkitGetAsEntry = () => ({ isDirectory: folder }) as FileSystemEntry;
+      try {
+        on.dispatchEvent(new DragEvent("dragenter", { bubbles: true, cancelable: true, dataTransfer: data }));
+        on.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: data })); await settle();
+        const marked = Array.from(document.querySelectorAll(".file-drop-target"), (row) => row.getAttribute("aria-label"));
+        on.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: data })); await settle(); await settle();
+        assert(!document.querySelector(".file-drop-target, .sidebar-drop-hint"), "The drop left its mark behind");
+        return marked;
+      } finally { DataTransferItem.prototype.webkitGetAsEntry = entry; }
+    };
+    const row = (name: string) => document.querySelector(`.sidebar-recents [data-thread-item][aria-label^="${name}"]`)!;
+    const marked = await drop(row("Review access").querySelector(".thread-title")!, ["a.txt", "b.txt"]);
+    assert(marked.length === 1 && marked[0]!.startsWith("Review access"), "The conversation under the pointer is not marked");
+    assert(dropped.join(" ") === "open:other-approval view:chat attach:other-approval:/drop/a.txt,/drop/b.txt", `Files dropped on a conversation gave ${dropped.join(" ")}`);
+    await drop(row("Review access"), ["c.txt"]);
+    assert(dropped.at(-1) === "attach:other-approval:/drop/c.txt", "A file dropped on the open conversation was lost");
+    await drop(document.querySelector(".sidebar-waiting h3")!, ["d.txt"]);
+    assert(!dropped.some((entry) => entry.startsWith("attach")), "A file dropped beside the conversations was attached");
+    await drop(row("Review access"), ["folder"], true);
+    assert(dropped.includes("project:/drop/folder") && !dropped.some((entry) => entry.startsWith("attach")), "A folder dropped on a conversation was not added as a project");
+    root.render(<SidebarFixture key="after-drop" base={waitingBase} />); await settle();
     assert(!document.querySelector('[data-thread-item][aria-label^="Put away"]'), "A settled conversation sits among the active ones");
     const shelf = (name: string) => Array.from(document.querySelectorAll<HTMLButtonElement>('.sidebar-shelf-toggle')).find((item) => item.textContent?.startsWith(name))!;
     assert(shelf("Settled").textContent === "Settled1", "The settled shelf does not say how many it holds");
@@ -273,6 +317,21 @@ export async function runPanelRegressions(host: HTMLElement, base: Record<string
     root.render(null); await settle(); renderInspector(); await settle();
     assert(inspector().style.width === "380px", "Inspector did not restore the final drag width");
 
+    // The same edge from the keyboard: the panel sits on its right, so Left makes it wider.
+    const edge = () => document.querySelector<HTMLElement>('.inspector [role="separator"][aria-label="Resize panel"]')!;
+    const pressEdge = async (key: string) => { edge().dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); await settle(); };
+    assert(edge()?.tabIndex === 0 && edge().getAttribute("aria-valuenow") === "380", "The panel's edge cannot be reached or read from the keyboard");
+    await pressEdge("ArrowLeft");
+    assert(inspector().style.width === "396px", `Left did not widen the panel: ${inspector().style.width}`);
+    await pressEdge("ArrowRight"); await pressEdge("ArrowRight");
+    assert(inspector().style.width === "364px", "Right did not narrow the panel");
+    await pressEdge("Home");
+    assert(inspector().style.width === "340px", "Home did not take the panel to its narrowest");
+    await pressEdge("End");
+    assert(inspector().style.width === "1080px", `End did not take the panel to its widest: ${inspector().style.width}`);
+    edge().dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); await settle();
+    assert(inspector().style.width === "520px", "A double-click did not put the panel's width back");
+
     const reviewApi = { ...(window.testWorkspace.api as object), listPullRequests: async () => ({ pullRequests: [] }), gitScopedDiff: async () => ({ patch: "" }) };
     const reviewBase = { ...window.testWorkspace, api: reviewApi, inspectorTab: "changes", projectId: "review-fixture",
       git: { isRepo: true, branch: "main", pushRemote: "origin", dirty: true, files: [{ path: "app.ts", code: "M" }] } };
@@ -281,6 +340,11 @@ export async function runPanelRegressions(host: HTMLElement, base: Record<string
     window.testWorkspace = reviewBase;
     root.render(null); await settle(); renderInspector(); await settle();
     assert(reviewWrites().length >= 4, "The desktop lost its Stage, Discard, Push or Commit controls");
+    // Beside a diff the foot is the message and one row of actions, not a row for each.
+    const foot = document.querySelector<HTMLElement>(".review-foot")!;
+    const footRows = new Set(Array.from(foot.querySelectorAll<HTMLElement>("button, summary")).filter((item) => item.getClientRects().length && !item.closest("details:not([open]) > div"))
+      .map((item) => { const box = item.getBoundingClientRect(); return Math.round((box.top + box.bottom) / 2 / 12); }));
+    assert(footRows.size <= 2 && foot.offsetHeight <= 116, `Review's foot takes ${footRows.size} rows and ${foot.offsetHeight}px from the code`);
     window.testWorkspace = { ...reviewBase, api: { ...reviewApi, isDesktop: false, remoteMode: "read" } };
     root.render(null); await settle(); renderInspector(); await settle();
     assert(document.body.textContent?.includes("app.ts") && reviewWrites().length === 0, "A read-only viewer was offered Stage, Discard, Push or a pull request");

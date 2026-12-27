@@ -16,9 +16,9 @@ export function phoneApprovals<T extends { runId: string }>(approvals: readonly 
   return approvals.filter((approval) => !besideOnly(approval.runId));
 }
 
-/** What a phone may upload: photos and plain text, decoded size capped. */
+/** What a phone may upload: photos, PDFs and plain text, decoded size capped. */
 export const UPLOAD_LIMIT_BYTES = 3 * 1024 * 1024;
-const UPLOAD_TYPES = new Set(["image/jpeg", "image/png", "text/plain", "text/markdown", "application/json"]);
+export const UPLOAD_TYPES: ReadonlySet<string> = new Set(["image/jpeg", "image/png", "application/pdf", "text/plain", "text/markdown", "application/json"]);
 
 /*
  * Files a phone uploaded, by thread. A phone attaches a file by naming the
@@ -47,6 +47,8 @@ export interface RemoteCaller {
 
 /** Rebuild remote mutation arguments; never pass arbitrary renderer fields through. */
 export function remoteControlArgs(channel: string, args: unknown[], { transport, uploads }: RemoteCaller = { transport: "browser" }): unknown[] {
+  // The terminal command is the person at this computer; the engine lets nobody else loosen a permission.
+  const outside = transport === "terminal" ? {} : { outside: true as const };
   if (channel === "stopRun" || channel === "forceStopRun") return [id(args[0], channel, 0)];
   if (channel === "resolveApproval") {
     const decision = args[1];
@@ -64,11 +66,11 @@ export function remoteControlArgs(channel: string, args: unknown[], { transport,
     if (!isTurnMode(args[1])) throw new Error("Choose Plan or Act.");
     return [id(args[0], channel, 0), args[1]];
   }
-  if (channel === "updateFollowUps") return followUpArgs(args, uploads);
+  if (channel === "updateFollowUps") return followUpArgs(args, uploads, outside);
   if (channel === "uploadAttachment") {
     if (transport !== "phone") throw new Error(NO_ATTACHMENTS);
     const mimeType = str(args[2], channel, 2);
-    if (!UPLOAD_TYPES.has(mimeType)) throw new Error("A phone can attach photos and plain text files.");
+    if (!UPLOAD_TYPES.has(mimeType)) throw new Error("A phone can attach photos, PDFs and plain text files.");
     const data = str(args[3], channel, 3);
     // base64 is 4/3 the size; reject before decoding anything large.
     if (data.length > Math.ceil(UPLOAD_LIMIT_BYTES / 3) * 4 + 4) throw new Error("That file is over 3 MB.");
@@ -121,7 +123,9 @@ export function remoteControlArgs(channel: string, args: unknown[], { transport,
     // The person's own defaults decide permission and workspace here, as they do in the window. It may only ask for a worktree.
     if (transport === "terminal") {
       return [{ ...common, projectId: id(field("projectId"), channel, 0), title: optStr(field("title"), channel, 0),
-        ...(field("workspaceMode") === "worktree" ? { workspaceMode: "worktree" } : {}), ...(profileId ? { profileId } : {}) }];
+        ...(field("workspaceMode") === "worktree" ? { workspaceMode: "worktree" } : {}), ...(profileId ? { profileId } : {}),
+        // Named by the command when an agent runs it. It only ever takes freedom away.
+        ...(optStr(field("startedFrom"), channel, 0) ? { startedFrom: optStr(field("startedFrom"), channel, 0) } : {}) }];
     }
     // A profile may pick the agent and model; the paired device still cannot loosen permission or leave the checkout.
     return [{ ...common, projectId: id(field("projectId"), channel, 0),
@@ -130,7 +134,7 @@ export function remoteControlArgs(channel: string, args: unknown[], { transport,
   const sessionId = id(field("sessionId"), channel, 0);
   const attachments = uploadedAttachments(field("attachments"), sessionId, uploads);
   return [{ ...common, sessionId, content: str(field("content"), channel, 0),
-    skillId: optStr(field("skillId"), channel, 0), ...(attachments.length ? { attachments } : {}) }];
+    skillId: optStr(field("skillId"), channel, 0), ...(attachments.length ? { attachments } : {}), ...outside }];
 }
 
 function modelName(value: unknown, channel: string, index: number): string {
@@ -173,7 +177,7 @@ function questionFiles(value: unknown, uploads: RemoteUploads | undefined): Agen
  * paired device may queue, reorder and remove text prompts, but never name a
  * file, and never schedule a resume (that replays a stopped turn's files).
  */
-function followUpArgs(args: unknown[], uploads: RemoteUploads | undefined): unknown[] {
+function followUpArgs(args: unknown[], uploads: RemoteUploads | undefined, outside: { outside?: true }): unknown[] {
   const sessionId = id(args[0], "updateFollowUps", 0);
   const op = readFollowUpOp(args[1]);
   if (!op) throw new Error("That change to the follow-ups is not valid.");
@@ -182,7 +186,7 @@ function followUpArgs(args: unknown[], uploads: RemoteUploads | undefined): unkn
     case "replace": {
       const attachments = uploadedAttachments(op.prompt.attachments, sessionId, uploads);
       if (!op.prompt.content.trim() && !attachments.length) throw new Error("A queued message needs text.");
-      const prompt = { content: op.prompt.content, attachments, ...(op.prompt.skillId ? { skillId: op.prompt.skillId } : {}) };
+      const prompt = { content: op.prompt.content, attachments, ...(op.prompt.skillId ? { skillId: op.prompt.skillId } : {}), ...outside };
       return [sessionId, op.type === "add" ? { type: "add", prompt, ...(op.before ? { before: op.before } : {}) } : { type: "replace", id: op.id, prompt }];
     }
     case "remove":

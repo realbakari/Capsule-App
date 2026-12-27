@@ -26,7 +26,9 @@ function ago(timestamp: number, now = Date.now()): string {
 /** What a device can do, in the words the pairing controls use. */
 export function deviceSummary(device: PairedDevice, now = Date.now()): string {
   const access = device.scopes.includes("control") ? "Conversation control" : "Read only";
-  const parts = [device.transport === "phone" ? `Phone, encrypted · ${access}` : device.hosted ? `Web app at cpcl.dev · ${access}` : access, `last active ${ago(device.lastSeenAt, now)}`];
+  const parts = [device.transport === "phone" ? `Phone, encrypted · ${access}` : device.hosted ? `Web app at cpcl.dev · ${access}` : access, device.connected ? "connected now" : `last active ${ago(device.lastSeenAt, now)}`];
+  /* Two phones of one kind have the same name; the day each was paired tells them apart. */
+  if (device.transport === "phone") parts.push(`paired ${new Date(device.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`);
   /* Phones stay paired until revoked; a browser link lasts twelve hours. */
   if (device.expiresAt - now < 7 * 86_400_000) parts.push(device.expiresAt <= now ? "expired" : `expires in ${span(device.expiresAt - now)}`);
   return parts.join(" · ");

@@ -2,6 +2,7 @@ import type { WebContents } from "electron";
 import { randomUUID } from "node:crypto";
 import { BROWSER_WORLD, snapshotScript, actionScript, type BrowserAction } from "./browser-page";
 import { browserLoadFailure } from "./browser-diagnostics";
+import { leaveForAgent } from "./browser-leave";
 import { browserKeys, pressBrowserKey } from "./browser-keys";
 
 /*
@@ -172,7 +173,7 @@ export async function browserNavigate(target: BrowserTarget, raw: unknown): Prom
     // Opening the first guest already navigates it. Do not reload that page
     // after dom-ready (which would repeat page-start side effects).
     leaving = Boolean(existing);
-    if (existing) await boundedBrowserOperation(contents.loadURL(url), SCRIPT_TIMEOUT_MS, contents);
+    if (existing) await leaveForAgent(contents, () => boundedBrowserOperation(contents.loadURL(url), SCRIPT_TIMEOUT_MS, contents));
     target.check?.();
     const failure = browserLoadFailure(contents);
     if (failure) throw new Error(failure);

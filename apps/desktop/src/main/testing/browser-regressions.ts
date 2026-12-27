@@ -8,6 +8,7 @@ import { secureBrowserSession } from "../browser-security";
 import { BackgroundBrowsers } from "../background-browsers";
 import { copyBrowserScreenshot } from "../browser-clipboard";
 import { createHash } from "node:crypto";
+import { askBeforeLeaving } from "../browser-leave";
 
 // No real project, profile, website, agent or sign-in is involved in this test.
 const fixture = `<!doctype html><html><body>
@@ -21,7 +22,11 @@ const fixture = `<!doctype html><html><body>
 </body></html>`;
 
 void app.whenReady().then(async () => {
-  const server = createServer((_request, response) => { response.setHeader("content-type", "text/html"); response.end(fixture); });
+  const server = createServer((request, response) => {
+    response.setHeader("content-type", "text/html");
+    response.end(request.url?.startsWith("/panel") ? `<!doctype html><webview src="/editor" partition="capsule-leave-test" style="width:400px;height:300px"></webview>`
+      : request.url?.startsWith("/editor") ? "<!doctype html><title>Editor</title><script>addEventListener('beforeunload', (event) => event.preventDefault())</script>" : fixture);
+  });
   server.on("upgrade", (request, socket) => {
     const key = request.headers["sec-websocket-key"];
     if (!key) { socket.destroy(); return; }
@@ -148,8 +153,40 @@ void app.whenReady().then(async () => {
     const cleanupDeadline = Date.now() + 2500;
     while ((await hiddenPartition.cookies.get({ url })).length && Date.now() < cleanupDeadline) await new Promise((resolve) => setTimeout(resolve, 20));
     assert.equal((await hiddenPartition.cookies.get({ url })).length, 0, "Closed background profile retained cookies");
+    await leavesAPageWithUnsavedChanges(url);
     console.log("Browser regressions passed: real page actions, isolation, stale refs, screenshots and bounded diagnostics.");
     app.exit(0);
   } catch (error) { console.error(error); app.exit(1); }
   finally { clearTimeout(watchdog); background.closeAll(); server.close(); }
 });
+
+/** The panel's page is a guest of the window, which Electron treats differently from a window of its own. */
+async function leavesAPageWithUnsavedChanges(url: string) {
+  const panel = new BrowserWindow({ show: false, width: 600, height: 400, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: true, backgroundThrottling: false } });
+  const attached = new Promise<Electron.WebContents>((resolve) => panel.webContents.once("did-attach-webview", (_event, guest) => resolve(guest)));
+  await panel.loadURL(`${url}panel`);
+  const guest = await attached;
+  const until = async (done: () => boolean, what: string | (() => string)) => { const end = Date.now() + 5_000; while (!done()) { assert(Date.now() < end, typeof what === "string" ? what : what()); await new Promise((resolve) => setTimeout(resolve, 20)); } };
+  await until(() => guest.getTitle() === "Editor" && !guest.isLoading(), "the page with changes did not open");
+  // The answer arrives while the page is still being told to stay, and Chromium drops what is asked of it in that instant.
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 200));
+  const seen = { asked: 0, stayed: 0, leave: false };
+  askBeforeLeaving(guest, { ask: () => { seen.asked++; return seen.leave; }, stayed: () => { seen.stayed++; } });
+  // Chromium only asks for a page the person has used.
+  await guest.executeJavaScript("0", true);
+  void guest.loadURL(`${url}other`).catch(() => undefined);
+  await until(() => seen.stayed === 1, "nobody asked before the page went");
+  assert.equal(guest.getTitle(), "Editor", "the page went although the answer was to stay");
+  await settled();
+  guest.reload();
+  await until(() => seen.stayed === 2, "Reload did not ask");
+  await settled();
+  // An agent is told, and the person is not asked on its behalf.
+  const agent = await callBrowserTool({ contents: () => guest }, "browser_navigate", { url: `${url}other` });
+  assert(!agent.ok && /changes that would be lost/.test(agent.detail) && seen.asked === 2, `the agent heard “${agent.detail}”`);
+  await settled();
+  seen.leave = true;
+  void guest.loadURL(`${url}other`).catch(() => undefined);
+  await until(() => seen.asked === 3 && guest.getURL() === `${url}other`, () => `the page did not go although the answer was to leave: ${JSON.stringify(seen)}`);
+  panel.destroy();
+}
