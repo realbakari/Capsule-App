@@ -160,6 +160,16 @@ its place. An attached skill travels as prompt text on both routes.
 - **A progress update can arrive as a `thinking` block**, and nothing tells it
   apart from reasoning. Those stay in the work log and are never shown as the
   reply.
+- **Claude can move into a worktree of its own**, and every later `init` names
+  that folder, after a resume too. `worksIn` accepts it only while both folders
+  share one Git folder, and says so once. Files and Review stay with the
+  conversation's folder. Any other folder still closes the connection.
+- **A reply can start again after a lost connection**, under another message id.
+  Text that streamed under an id never confirmed by an `assistant` message is
+  withdrawn (`text-withdrawn`) once the new message says something. If nothing
+  follows, it is kept. Codex does the same after an `error` with `willRetry`.
+- Bash and PowerShell are both shells: rules, the exact command and the exit code
+  read them alike.
 - MCP elicitations become questions or approvals. A request to open a page, or
   one that cannot be read, is declined with a notice.
 
@@ -183,6 +193,14 @@ its place. An attached skill travels as prompt text on both routes.
   needs the `experimentalApi` capability, and ends them with `terminate`. Stop
   during a turn ends that turn's commands. Stop between turns ends them all. An
   older Codex refuses the call and is treated as having none.
+- **Codex starts nothing when a subagent ends after the reply.** So its last
+  message, up to 32 KB, is recorded as a turn like a Claude wake, without asking
+  a model. Only children of the conversation itself report, and not one that was
+  stopped. `recordLateSubagent` puts its later steps in the turn that started it.
+- `/compact` alone is sent as `thread/compact/start`. Its answer names no turn, so
+  the turn takes its id from the `turn/started` that follows.
+- `hook/completed` warnings become notices, as does the reason a hook stopped a
+  turn.
 - Context use comes from the latest snapshot, not from cumulative tokens.
 
 ### Muse
@@ -447,6 +465,9 @@ request.
   allows what the person's own words seem to request. The list is not complete and
   need not be: what it misses is still reviewed. Codex needs none, because its
   sandbox stops these. `/tmp` counts as inside for both.
+  `drasticPowerShell` does the same for the PowerShell tool, whose quoting, paths
+  and delete commands differ. Both read relative paths from the folder Claude
+  works in now, which can be a worktree of its own.
 - **Actions an agent allows itself never reach Capsule.** So a deny or ask rule,
   or a `PermissionRequest` hook, turns the review off for that conversation.
 - Tightening does not wait for the next turn. `tightenOwnReview` runs when the
@@ -613,7 +634,23 @@ actual reply.
   something else. Labels are cut.
 - **Each part of tool output stays under the 2 KB a saved event keeps of one
   string.** Otherwise `compactRunEvent` would cut the tail back to its start.
+- **A faster speed is the person's choice only.** It can cost more, so the
+  `speed` setting starts at standard, appears only for a model whose own catalogue
+  lists one, and goes back to standard with a model that has none. Codex gets
+  `serviceTier` on every turn, `"default"` included, because it keeps the last
+  one. A speed set in Codex itself is shown, and one it does not list is left
+  alone. Claude gets `fastMode`, and a result that says it was not used becomes
+  one notice.
+- **Pictures never go in an event.** Agents pass them beside a step, and
+  `ToolPictures` keeps up to 8 a step, 10 MB each, in the conversation's own
+  folder under `tool-pictures`. Only PNG, JPEG, GIF and WebP by their own bytes
+  are kept, and the step holds their ids. `toolPicture` reads one by turn and id.
+  A picture the turn was asked to make is on the run as well, so it shows with the
+  answer. Folders with no conversation are removed at startup.
 - An empty report clears a list. A missing one claims nothing.
+- **Background work is saved by name as it changes**, in `background_work`. When
+  the agent's process ends, or at the next launch, the last turn says what
+  stopped, and the next message tells the agent once.
 - Separate assistant messages follow the agent's `messageId`. Without one, a new
   tool call, a permission request or reasoning ends a message. Usage, config and
   background updates do not.

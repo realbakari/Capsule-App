@@ -1,5 +1,5 @@
 import { isDirectSessionKey } from "@capsule/acp";
-import type { CapsuleRepositories, RestorePointRecord } from "@capsule/database";
+import type { CapsuleRepositories, RestorePointRecord, TranscriptSplit } from "@capsule/database";
 import {
   captureCheckpoint,
   checkpointRef,
@@ -250,7 +250,7 @@ export class Branching {
       const snapshot = threadSnapshotRef(session.id, "redo", pointId);
       const result = await this.host.rewriteFolder(cwd, plan.filesFrom.ref, snapshot);
       if (!result.ok) return { ok: false, detail: await this.recoverFolder(result.detail, { id: pointId, sessionId: session.id, targetRunId: plan.target?.id, cwd, snapshot }) };
-      await captureCheckpoint(cwd, afterRef(session.id, pointId));
+      await captureCheckpoint(cwd, afterRef(session.id, pointId), { skipLarge: true });
       filesRef = snapshot;
       filesCwd = cwd;
       filesDetail = result.detail;
@@ -258,44 +258,18 @@ export class Branching {
     const conversation = plan.scope !== "files";
     const split = conversation && plan.cutMessageId ? this.repos.splitTranscript(session.id, plan.cutMessageId) : undefined;
     const hiding = Boolean(split && (split.after.messageIds.length || split.after.runIds.length));
-    let agentBefore: RestorePointRecord["agentBefore"];
-    let parkedRows: RestorePointRecord["parkedRows"] = {};
-    if (hiding && split) {
-      await this.host.closeAgent(session);
-      const current = this.repos.getSession(session.id)!;
-      agentBefore = { openclawSessionKey: current.openclawSessionKey, directSession: current.directSession, harnessState: current.harnessState, carryOver: current.carryOver };
-      parkedRows = this.repos.parkTranscript(split.after.messageIds, split.after.runIds);
-      /*
-       * The agent's session goes, so the next turn starts without the hidden
-       * turns. Its route and saved controls stay, and the kept turns travel
-       * with the next prompt so the fresh session is not starting blind.
-       */
-      current.carryOver = carryOverFor(current, split.before.messageIds.length > 0);
-      current.openclawSessionKey = undefined;
-      current.directSession = undefined;
-      current.harnessState = "closed";
-      current.updatedAt = nowIso();
-      this.repos.updateSession(current);
-      this.host.turnsRemoved(session.id, split.after.runIds);
+    if (hiding) await this.host.closeAgent(session);
+    let point: RestorePointRecord | undefined;
+    try {
+      point = this.record(plan, { id: pointId, filesRef, filesCwd }, hiding ? split : undefined);
+    } catch (error) {
+      this.host.log(`A restore could not be saved: ${error instanceof Error ? error.message : String(error)}`);
+      const back = !filesRef || !filesCwd || await this.putBack(filesCwd, filesRef);
+      return { ok: false, detail: `Capsule could not save the copy that Redo needs, so nothing was removed from the conversation. Check the free disk space and try again.${back ? "" : ` The files were already restored; the ones from just before are kept at ${filesRef}.`}` };
     }
-    if (!filesRef && !hiding) {
+    if (!point) {
       return { ok: true, detail: plan.scope === "conversation" ? "This is the latest turn, so there was nothing to hide." : "Nothing changed." };
     }
-    const point: RestorePointRecord = {
-      id: pointId,
-      sessionId: session.id,
-      targetRunId: plan.target?.id,
-      scope: plan.scope,
-      edit: Boolean(plan.edit),
-      createdAt: nowIso(),
-      filesSaved: Boolean(filesRef),
-      filesRef,
-      filesCwd,
-      parkedRows,
-      hiddenMessages: split?.after.messageIds.length ?? 0,
-      agentBefore,
-    };
-    this.repos.insertRestorePoint(point);
     this.host.emit("harness-updated");
     this.host.emit("files-updated");
     const hidden = point.hiddenMessages;
@@ -312,9 +286,56 @@ export class Branching {
     };
   }
 
+  /**
+   * The turns leave the conversation only together with the record that can
+   * bring them back. One step for the store, so nothing in here may wait.
+   */
+  private record(plan: RestorePlan, files: { id: string; filesRef?: string; filesCwd?: string }, split: TranscriptSplit | undefined): RestorePointRecord | undefined {
+    if (!files.filesRef && !split) return undefined;
+    const { session } = plan;
+    let point: RestorePointRecord | undefined;
+    this.repos.transaction(() => {
+      let agentBefore: RestorePointRecord["agentBefore"];
+      let parkedRows: RestorePointRecord["parkedRows"] = {};
+      if (split) {
+        const current = this.repos.getSession(session.id)!;
+        agentBefore = { openclawSessionKey: current.openclawSessionKey, directSession: current.directSession, harnessState: current.harnessState, carryOver: current.carryOver };
+        parkedRows = this.repos.parkTranscript(split.after.messageIds, split.after.runIds);
+        /*
+         * The agent's session goes, so the next turn starts without the hidden
+         * turns. Its route and saved controls stay, and the kept turns travel
+         * with the next prompt so the fresh session is not starting blind.
+         */
+        current.carryOver = carryOverFor(current, split.before.messageIds.length > 0);
+        current.openclawSessionKey = undefined;
+        current.directSession = undefined;
+        current.harnessState = "closed";
+        current.updatedAt = nowIso();
+        this.repos.updateSession(current);
+        this.host.turnsRemoved(session.id, split.after.runIds);
+      }
+      point = {
+        id: files.id,
+        sessionId: session.id,
+        targetRunId: plan.target?.id,
+        scope: plan.scope,
+        edit: Boolean(plan.edit),
+        createdAt: nowIso(),
+        filesSaved: Boolean(files.filesRef),
+        filesRef: files.filesRef,
+        filesCwd: files.filesCwd,
+        parkedRows,
+        hiddenMessages: split?.after.messageIds.length ?? 0,
+        agentBefore,
+      };
+      this.repos.insertRestorePoint(point);
+    });
+    return point;
+  }
+
   /** The restore Redo would reverse, or undefined once a new turn has made it moot. */
   redoPoint(sessionId: string): RedoPoint | undefined {
-    const latest = this.repos.listRestorePoints(sessionId)[0];
+    const latest = this.repos.latestRestorePoint(sessionId);
     if (!latest || this.repos.hasMessagesSince(sessionId, latest.createdAt)) return undefined;
     return publicPoint(latest);
   }
@@ -348,31 +369,35 @@ export class Branching {
         edited = { id, sessionId, targetRunId: point.targetRunId, scope: "files", edit: false, createdAt: nowIso(), filesSaved: true, filesRef: snapshot, filesCwd: cwd, parkedRows: {}, hiddenMessages: 0 };
       }
     }
-    if (point.hiddenMessages || Object.values(point.parkedRows).some((rows) => rows?.length)) {
-      this.repos.unparkTranscript(point.parkedRows);
-      const current = this.repos.getSession(sessionId)!;
-      const before = point.agentBefore;
-      /*
-       * A direct session's native identity outlives its process, so the next
-       * turn resumes the very session that remembers the turns just brought
-       * back. A Gateway session was closed for good; a fresh one gets the
-       * whole transcript instead.
-       */
-      if (before?.directSession) {
-        current.openclawSessionKey = before.openclawSessionKey;
-        current.directSession = before.directSession;
-        current.harnessState = "closed";
-        current.carryOver = before.carryOver;
-      } else if (before?.openclawSessionKey) {
-        current.carryOver = { ...carryOverFor(current, true), route: isDirectSessionKey(before.openclawSessionKey) ? "direct" : "gateway", replayTranscript: true };
-      } else {
-        current.carryOver = before?.carryOver;
+    // The turns come back and their record goes in one step, so an interrupted Redo can be tried again.
+    this.repos.transaction(() => {
+      if (point.hiddenMessages || Object.values(point.parkedRows).some((rows) => rows?.length)) {
+        this.repos.unparkTranscript(point.parkedRows);
+        const current = this.repos.getSession(sessionId)!;
+        const before = point.agentBefore;
+        /*
+         * A direct session's native identity outlives its process, so the next
+         * turn resumes the very session that remembers the turns just brought
+         * back. A Gateway session was closed for good; a fresh one gets the
+         * whole transcript instead.
+         */
+        if (before?.directSession) {
+          current.openclawSessionKey = before.openclawSessionKey;
+          current.directSession = before.directSession;
+          current.harnessState = "closed";
+          current.carryOver = before.carryOver;
+        } else if (before?.openclawSessionKey) {
+          current.carryOver = { ...carryOverFor(current, true), route: isDirectSessionKey(before.openclawSessionKey) ? "direct" : "gateway", replayTranscript: true };
+        } else {
+          current.carryOver = before?.carryOver;
+        }
+        current.updatedAt = nowIso();
+        this.repos.updateSession(current);
       }
-      current.updatedAt = nowIso();
-      this.repos.updateSession(current);
-    }
-    await this.dropPoint(point);
-    if (edited) this.repos.insertRestorePoint(edited);
+      this.repos.deleteRestorePoint(point.id);
+      if (edited) this.repos.insertRestorePoint(edited);
+    });
+    await this.dropSnapshots(point);
     this.host.emit("harness-updated");
     this.host.emit("files-updated");
     const what = point.scope === "files" ? "the files" : point.scope === "conversation" ? "the conversation" : "the files and the conversation";
@@ -387,11 +412,15 @@ export class Branching {
   }
 
   private async dropPoint(point: RestorePointRecord): Promise<void> {
+    await this.dropSnapshots(point);
+    this.repos.deleteRestorePoint(point.id);
+  }
+
+  private async dropSnapshots(point: RestorePointRecord): Promise<void> {
     if (point.filesRef && point.filesCwd) {
       await deleteCheckpointRef(point.filesCwd, point.filesRef).catch(() => undefined);
       await deleteCheckpointRef(point.filesCwd, afterRef(point.sessionId, point.id)).catch(() => undefined);
     }
-    this.repos.deleteRestorePoint(point.id);
   }
 
   /** Return a folder to the snapshot taken just before a rewrite that failed. False when it could not be. */
@@ -421,7 +450,7 @@ export class Branching {
     const cwd = this.host.cwdForRun(run);
     if (!cwd) throw new Error("That turn has no working directory.");
     const current = threadSnapshotRef(run.sessionId, "compare");
-    const captured = await captureCheckpoint(cwd, current);
+    const captured = await captureCheckpoint(cwd, current, { skipLarge: true });
     if (!captured.ok) throw new Error(`Could not read the folder as it is now: ${captured.detail}`);
     return { cwd, from: current, to: run.checkpointRef };
   }
@@ -515,7 +544,8 @@ export class Branching {
       if (other.forkedFrom?.sessionId === session.id) keys.set(`${other.forkedFrom.sessionId}:${other.forkedFrom.runId}`, other.forkedFrom);
     }
     if (session.forkedFrom) keys.set(`${session.forkedFrom.sessionId}:${session.forkedFrom.runId}`, session.forkedFrom);
-    const runs = this.repos.listRuns(session.id);
+    if (!keys.size) return [];
+    const runs = this.repos.listRunOutlines(session.id);
     const groups: ForkBranchGroup[] = [];
     for (const key of keys.values()) {
       const root = sessions.find((item) => item.id === key.sessionId);
@@ -527,13 +557,13 @@ export class Branching {
       if (members.length < 2) continue;
       const anchor = session.id === key.sessionId
         ? rootRun
-        : runs.find((item) => rootRun && item.createdAt === rootRun.createdAt && item.prompt === rootRun.prompt)
+        : runs.find((item) => rootRun && item.createdAt === rootRun.createdAt && this.repos.getRun(item.id)?.prompt === rootRun.prompt)
           ?? runs.find((item) => item.createdAt < session.createdAt);
       if (!anchor) continue;
       const branches = members.map((member): ForkBranch => {
         const original = member.id === key.sessionId;
         const since = original ? rootRun?.createdAt ?? member.createdAt : member.createdAt;
-        const later = this.repos.listRuns(member.id).filter((item) => (original ? item.createdAt > since : item.createdAt >= since));
+        const later = this.repos.listRunOutlines(member.id).filter((item) => (original ? item.createdAt > since : item.createdAt >= since));
         return {
           sessionId: member.id,
           title: member.title,
@@ -551,7 +581,7 @@ export class Branching {
   }
 }
 
-function publicPoint(point: RestorePointRecord): RedoPoint {
+function publicPoint(point: Omit<RestorePointRecord, "parkedRows">): RedoPoint {
   return {
     id: point.id,
     sessionId: point.sessionId,

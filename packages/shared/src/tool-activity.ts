@@ -1,4 +1,5 @@
 import { changeBetween, readToolChanges, type ToolFileChange } from "./tool-changes.js";
+import { readToolPictures, type ToolPicture } from "./tool-pictures.js";
 import { isDisplayPath, record } from "./values.js";
 
 /** Bounded display facts, not instructions to execute or permission to open files. */
@@ -17,6 +18,10 @@ export interface ToolActivityDetails {
   locations?: string[];
   /** What the step did to each file it wrote. */
   changes?: ToolFileChange[];
+  /** Pictures the step returned or made. */
+  pictures?: ToolPicture[];
+  /** Pictures it returned that could not be kept. */
+  missedPictures?: number;
   truncated?: boolean;
 }
 
@@ -33,7 +38,8 @@ const TAIL_LINES = 40;
 /** Text blocks gathered before the split; a runaway log is not held whole. */
 const READ_LIMIT = 1024 * 1024;
 /* eslint-disable no-control-regex -- Strip untrusted display controls. */
-const sanitize = (text: string) => text.replace(/\u001b\[[0-?]*[ -/]*[@-~]/gu, "")
+/** Text an agent or a program wrote, without terminal escapes and invisible controls. */
+export const sanitizeDisplayText = (text: string) => text.replace(/\u001b\[[0-?]*[ -/]*[@-~]/gu, "")
   .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu, "");
 /* eslint-enable no-control-regex */
 
@@ -66,7 +72,7 @@ export function splitToolOutput(raw: string): Pick<ToolActivityDetails, "output"
   const text = asDrawn(raw);
   const body = text.endsWith("\n") ? text.slice(0, -1) : text;
   const total = countLines(body);
-  if (body.length <= TEXT_LIMIT && total <= HEAD_LINES + TAIL_LINES) return { output: sanitize(text) };
+  if (body.length <= TEXT_LIMIT && total <= HEAD_LINES + TAIL_LINES) return { output: sanitizeDisplayText(text) };
   const head: string[] = [];
   let size = 0;
   let start = 0;
@@ -95,13 +101,13 @@ export function splitToolOutput(raw: string): Pick<ToolActivityDetails, "output"
   }
   const omitted = total - head.length - tail.length;
   // One huge line, such as a minified file: keep its start.
-  if (!tail.length) return { output: sanitize(body.slice(0, TEXT_LIMIT)), truncated: true };
+  if (!tail.length) return { output: sanitizeDisplayText(body.slice(0, TEXT_LIMIT)), truncated: true };
   // No whole line to drop, so it stays one text, cut in the middle.
   if (omitted <= 0) {
     const first = head.join("\n"), last = tail.join("\n"), room = TEXT_LIMIT - first.length - 2;
-    return { output: sanitize(`${first}\n${last.length > room ? `…${last.slice(-room)}` : last}`), truncated: true };
+    return { output: sanitizeDisplayText(`${first}\n${last.length > room ? `…${last.slice(-room)}` : last}`), truncated: true };
   }
-  return { output: sanitize(head.join("\n")), outputTail: sanitize(tail.join("\n")), omittedLines: omitted, truncated: true };
+  return { output: sanitizeDisplayText(head.join("\n")), outputTail: sanitizeDisplayText(tail.join("\n")), omittedLines: omitted, truncated: true };
 }
 
 /** Select readable tool fields; never dump opaque objects, images or binary data into chat. */
@@ -113,7 +119,7 @@ export function readToolActivityDetails(value: unknown): ToolActivityDetails {
   // but do not rewrite code or interpret it as markdown/HTML.
   const clip = (text: string) => {
     if (text.length > TEXT_LIMIT) details.truncated = true;
-    return sanitize(text.slice(0, TEXT_LIMIT));
+    return sanitizeDisplayText(text.slice(0, TEXT_LIMIT));
   };
   const setOutput = (text: string) => Object.assign(details, splitToolOutput(text));
   const rawInput = tool.rawInput;
@@ -123,14 +129,14 @@ export function readToolActivityDetails(value: unknown): ToolActivityDetails {
   // Only beside a command or a subagent's brief: elsewhere a field of this name is part of the work itself.
   const purpose = saved.purpose ?? (typeof given.command === "string" || typeof given.subagent_type === "string" ? given.description : undefined);
   if (typeof purpose === "string") {
-    const line = sanitize(purpose.slice(0, 400)).replace(/\s+/gu, " ").trim();
+    const line = sanitizeDisplayText(purpose.slice(0, 400)).replace(/\s+/gu, " ").trim();
     if (line) details.purpose = line.length > 160 ? `${line.slice(0, 159)}…` : line;
   }
 
   if (typeof saved.output === "string") {
     // Already split once; a saved head and tail are kept as they are.
-    details.output = sanitize(saved.output.slice(0, TEXT_LIMIT));
-    if (typeof saved.outputTail === "string") details.outputTail = sanitize(saved.outputTail.slice(-TAIL_LIMIT));
+    details.output = sanitizeDisplayText(saved.output.slice(0, TEXT_LIMIT));
+    if (typeof saved.outputTail === "string") details.outputTail = sanitizeDisplayText(saved.outputTail.slice(-TAIL_LIMIT));
     if (typeof saved.omittedLines === "number" && saved.omittedLines > 0) details.omittedLines = Math.floor(saved.omittedLines);
   } else if (Array.isArray(tool.content)) {
     const blocks: string[] = [];
@@ -165,7 +171,7 @@ export function readToolActivityDetails(value: unknown): ToolActivityDetails {
     if (locations.length > 8) details.truncated = true;
     details.locations = locations.slice(0, 8).flatMap((location) => {
       const path = typeof location === "string" ? location : record(location).path;
-      // Paths are identities. Never clip or sanitize one into a different file.
+      // Paths are identities. Never clip or sanitizeDisplayText one into a different file.
       return isDisplayPath(path) ? [path] : [];
     });
   }
@@ -173,11 +179,39 @@ export function readToolActivityDetails(value: unknown): ToolActivityDetails {
   const written = !Array.isArray(tool.content) ? [] : tool.content.slice(0, 32).map(record)
     .filter((block) => block.type === "diff" && typeof block.path === "string" && typeof block.newText === "string")
     .map((block) => changeBetween(block.path as string, typeof block.oldText === "string" ? block.oldText : "", block.newText as string));
-  const read = readToolChanges(saved.changes ?? tool.changes ?? written, sanitize);
+  const read = readToolChanges(saved.changes ?? tool.changes ?? written, sanitizeDisplayText);
   if (read) {
     details.changes = read.changes;
     if (read.more) details.truncated = true;
   }
+  const pictures = readToolPictures(saved.pictures);
+  if (pictures.length) details.pictures = pictures;
+  if (typeof saved.missedPictures === "number" && saved.missedPictures > 0) details.missedPictures = Math.floor(saved.missedPictures);
   if (saved.truncated === true || tool.payloadTruncated === true) details.truncated = true;
   return details;
+}
+
+/** What a step shows where its output was. */
+export const CLEARED_TOOL_OUTPUT = "Output removed to free up space.";
+/** Shorter output is kept: it takes no space worth having back. */
+const SHORT_OUTPUT = 500;
+
+/**
+ * A saved step without the long text its tool printed. What it was, what it
+ * was given, how it ended and the files it changed all stay. Undefined when
+ * there is nothing long to remove.
+ */
+export function clearToolOutput(data: Record<string, unknown>): Record<string, unknown> | undefined {
+  const size = (value: unknown) => value === undefined ? 0 : (JSON.stringify(value) ?? "").length;
+  const details = record(data.details);
+  const { output, outputTail, omittedLines: _omitted, pictures, missedPictures: _missed, ...rest } = details;
+  const content = Array.isArray(data.content) ? data.content : [];
+  const printed = content.filter((item) => record(item).type === "content");
+  if (!readToolPictures(pictures).length && size(output) + size(outputTail) + size(data.rawOutput) + size(printed) <= SHORT_OUTPUT) return undefined;
+  const { rawOutput: _raw, ...left } = data;
+  return {
+    ...left,
+    ...(Array.isArray(data.content) ? { content: content.filter((item) => record(item).type !== "content") } : {}),
+    details: { ...rest, output: CLEARED_TOOL_OUTPUT },
+  };
 }

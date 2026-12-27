@@ -24,6 +24,10 @@ favorites, and press `⌥⌘M` to move to the next favorite.
   or [hand off](#hand-off-to-a-new-conversation) to use another one.
 - A new model or effort applies from the next turn. You cannot change either
   during a turn.
+- Some models offer a faster **Speed** below the effort. It can use more of your
+  plan or cost extra, so it stays on **Standard** until you change it. The
+  control names the speed while a faster one is on. A model without one goes back
+  to Standard.
 - Capsule lists only what the agent reports. Through the Gateway, effort is not
   adjustable.
 - If an agent cannot run, open **…**, then **Manage agents**. This opens
@@ -159,7 +163,7 @@ agent reads the file itself, so the message can still join a running turn. A
 picture is also attached.
 
 - A file can be up to 50 MB. An agent on this computer takes about 2 MB per file
-  and 3 MB per message. Larger pictures are sent as smaller copies, and HEIC
+  and 3 MB per message. Pictures that are larger, or over 2,000 pixels on a side, are sent as smaller copies, and HEIC
   photos are converted. For any other large file, put it in the project folder
   and mention it with `@`.
 - File types depend on the agent. For example, Claude Code reads PDFs and Codex
@@ -298,6 +302,11 @@ The ring beside Send shows how much of the agent's context is in use. For the
 same task, choose **Compact conversation** or type `/compact`. For unrelated
 work, start a new conversation. **Compact conversation** is unavailable when the
 agent does not support it.
+
+## Pictures from an agent
+
+A picture the agent makes appears under its reply. A picture it looked at, such
+as a screenshot, is inside that step. Select either one to see it larger.
 
 ## Hand off to a new conversation
 

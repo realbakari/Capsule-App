@@ -3,7 +3,7 @@ import { homedir, tmpdir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
 import { checkRun } from "./run-verification.js";
 import { FolderActivity, foldersOverlap } from "./folder-activity.js";
-import { mcpDelivery, notesForAgent, TEAM_WAKE_OPEN, type McpAddInput, type ProjectNote, type ProjectNoteOp, type SecondOpinionInput, type StartTeamInput, type TeamOp, type TeamView, type ToolStatus, type VerificationResult } from "@capsule/shared";
+import { directAttachmentProblem, mcpDelivery, notesForAgent, TEAM_WAKE_OPEN, type McpAddInput, type ProjectNote, type ProjectNoteOp, type SecondOpinionInput, type StartTeamInput, type TeamOp, type TeamView, type ToolStatus, type VerificationResult } from "@capsule/shared";
 import { ACTIVE_RUN_STATUSES, ENDED_RUN_STATUSES, requestedTool, requestOperation, TARGET_NOT_REPORTED } from "@capsule/shared";
 import { localTimings, TextBudget, OUTPUT_LIMIT_ERROR, foldText, searchSessionTitles, searchTerms } from "@capsule/shared";
 import type { FollowUpOp, FollowUps } from "@capsule/shared";
@@ -24,6 +24,9 @@ import { SecondOpinion } from "./second-opinion.js";
 import { Teams } from "./teams.js";
 import { SideChats } from "./side-chats.js";
 import { ThreadPauses } from "./thread-pause.js";
+import { BackgroundWork } from "./background-work.js";
+import type { ReturnedPictures, ToolActivityDetails } from "@capsule/shared";
+import { ToolPictures } from "./tool-pictures.js";
 import { Goals } from "./goals.js";
 import { messageText, TemporaryThreads } from "./temporary-threads.js";
 import { goalCommand, withResetTime, type ReportedGoal } from "@capsule/shared";
@@ -48,6 +51,7 @@ const GATEWAY_START_WAIT_MS = 4_000;
 
 import { AttachmentFiles, type AttachmentFilesOptions } from "./attachment-files.js";
 import { ReplyRecorder } from "./reply-recorder.js";
+import { ReplyProgressFeed } from "./reply-progress.js";
 import { ResultWriter } from "./result-writer.js";
 import { isStorageError, storageMessage } from "./storage-errors.js";
 import { ProjectIconCache } from "./project-icon-cache.js";
@@ -576,6 +580,8 @@ export class CapsuleEngine {
   private admittingSessions = new Set<string>();
   /** The run of the turn each direct agent started itself, while it lasts. What the agent says belongs to it. */
   private wakeRuns = new Map<string, string>();
+  /** The turn each subagent was started in. What it does later belongs there, whichever turn is open. */
+  private readonly subagentRuns = new Map<string, { runId: string; ended: boolean }>();
   /** Gateway sessions Capsule put in the agent's plan mode; an Act turn switches them back. */
   private gatewayPlanSessions = new Set<string>();
   /** The mode each agent in its plan mode was in before, for its next Act turn. */
@@ -753,6 +759,7 @@ export class CapsuleEngine {
     this.repos.updateRun(run);
   }, { onError: (error) => this.log(`Could not save a turn's output so far: ${String(error)}`) });
   private readonly replies: ReplyRecorder;
+  private readonly replyProgress: ReplyProgressFeed;
   private readonly attachmentFiles: AttachmentFiles;
   /** Turns that ended while nothing could be written: shown as they are here until the real ending is saved. */
   private readonly unsavedEnds = new Map<string, Run>();
@@ -776,6 +783,8 @@ export class CapsuleEngine {
   private readonly historyImport: HistoryImport;
   private readonly handoff: Handoff;
   private readonly pauses: ThreadPauses;
+  private readonly backgroundWork: BackgroundWork;
+  private readonly toolPictures: ToolPictures;
   private readonly goals: Goals;
   private readonly temporary: TemporaryThreads;
   private readonly sideChats: SideChats;
@@ -850,6 +859,11 @@ export class CapsuleEngine {
       },
       log: (message) => this.log(message),
     });
+    this.replyProgress = new ReplyProgressFeed({
+      text: (sessionKey) => this.replyBuffers.text(`acp:${sessionKey}`),
+      target: (sessionKey) => { const session = this.sessionForKey(sessionKey); const run = session && this.speakingRun(session.id); return run && { sessionId: session.id, runId: run.id }; },
+      emit: (progress) => this.events.emit("reply", progress),
+    });
     this.branching = new Branching(this.branchingHost());
     const emitState = (command: "sessions-updated") => this.events.emit("state", { command });
     this.historyImport = new HistoryImport({
@@ -888,6 +902,14 @@ export class CapsuleEngine {
       followUp: (sessionId, content) => { this.followUps.apply(sessionId, { type: "add", prompt: { content, attachments: [] } }); },
       deleteSession: async (id) => { await this.deleteSession(id); },
       emit: () => emitState("sessions-updated"),
+    });
+    this.toolPictures = new ToolPictures(path.join(options.userDataDir, "tool-pictures"), (message) => this.log(message));
+    this.backgroundWork = new BackgroundWork({
+      repos: this.repos,
+      note: (sessionId, text) => {
+        const last = this.repos.listRunOutlines(sessionId).find((run) => run.contractId);
+        if (last) this.recordNotice(last.id, { text });
+      },
     });
     this.goals = new Goals({
       repos: this.repos,
@@ -958,6 +980,8 @@ export class CapsuleEngine {
     this.loadSettings();
     this.bindInboxToProjectless();
     this.recoverInterruptedWork();
+    this.backgroundWork.recover();
+    this.toolPictures.sweep((id) => Boolean(this.repos.getSession(id)));
     for (const run of this.repos.listRunsBeingChecked()) {
       if (!run.verification?.inProgress) continue;
       run.verification = { ...run.verification, inProgress: false, passed: false, status: "unverified", summary: "Check interrupted; not verified." };
@@ -1093,6 +1117,7 @@ export class CapsuleEngine {
     this.actionProcesses.clear();
     this.acpUnsub?.();
     this.replies.stop();
+    this.replyProgress.stop();
     try { this.resultWriter.finishAll(); }
     catch (error) { this.log(`Could not save every turn's output: ${String(error)}`); }
     this.replyBuffers.clear();
@@ -1730,7 +1755,7 @@ export class CapsuleEngine {
         throw new Error("This conversation was deleted while its agent was starting.");
       }
       // The last agent this conversation reached, when another one now takes over with a session that has none of it.
-      const lastAgent = input.sessionId ? this.repos.listRuns(session.id).find((run) => run.contractId)?.agentId : undefined;
+      const lastAgent = input.sessionId ? this.repos.listRunOutlines(session.id).find((run) => run.contractId)?.agentId : undefined;
       const switched = Boolean(lastAgent && lastAgent !== harnessId && !resume);
       const switchedFrom = switched ? session.directSession : undefined;
       session.openclawSessionKey = spawned.sessionKey;
@@ -2418,6 +2443,8 @@ export class CapsuleEngine {
       if (status.branch && status.branch === status.defaultBranch) {
         throw new Error(`${status.branch} is the default branch. Move these commits to a new branch, then open the pull request from it.`);
       }
+      const { pullRequestHost } = await enrichGitStatus(status, cwd);
+      if (pullRequestHost) throw new Error(`Capsule opens pull requests on GitHub only, and this branch goes to ${pullRequestHost}. Push it, then open the request there.`);
       // Read before pushing: a base that is gone must not leave the branch pushed for nothing.
       const base = await pullRequestBase(cwd, status, input?.base, this.startedFrom(input?.sessionId));
       const pushed = await pushCurrentBranch(cwd, { forceWithLease: this.settings.gitForceWithLease });
@@ -2529,8 +2556,8 @@ export class CapsuleEngine {
     return await this.gitStatus(projectId);
   }
 
-  async localServers(): Promise<LocalServer[]> {
-    return discoverLocalServers();
+  async localServers(again = false): Promise<LocalServer[]> {
+    return discoverLocalServers({ again });
   }
 
   async searchContents(projectId: string, query: string, sessionId?: string, options: ContentSearchOptions = {}): Promise<ContentSearchResult> {
@@ -2706,7 +2733,7 @@ export class CapsuleEngine {
   }
 
   private sessionBusy(sessionId: string): boolean {
-    return this.admittingSessions.has(sessionId) || this.repos.listRuns(sessionId).some((run) => ACTIVE_RUN_STATUSES.has(run.status));
+    return this.admittingSessions.has(sessionId) || this.repos.listRunOutlines(sessionId).some((run) => ACTIVE_RUN_STATUSES.has(run.status));
   }
 
   private teamHost(): import("./teams.js").TeamHost {
@@ -2808,6 +2835,7 @@ export class CapsuleEngine {
     if (origin) session.origin = origin;
     if (input.temporary) session.temporary = true;
     session.permissionProfile = input.permissionProfile ?? profile?.permission ?? defaults.defaultPermission;
+    if (input.startedFrom) session.permissionProfile = stricterPermission(session.permissionProfile as HarnessPermissionProfile, this.delegatedPermission({ kind: "task", sessionId: input.startedFrom }));
     if (profile) {
       session.profileId = profile.id;
       if (profile.model && isHarnessId(agentId)) session.modelOverride = profile.model;
@@ -2984,6 +3012,7 @@ export class CapsuleEngine {
     this.board.forget(id);
     this.teams.forget(id);
     this.setupWaits.forget(id);
+    this.toolPictures.remove(id);
     await this.attachmentFiles.removeUnused(files);
     return outcome;
   }
@@ -3023,7 +3052,7 @@ export class CapsuleEngine {
     if (session.workspaceMode === mode) return session;
     if (
       this.repos.listMessages(id).length > 0 ||
-      this.repos.listRuns(id).length > 0 ||
+      this.repos.listRunOutlines(id).length > 0 ||
       isLiveHarnessState(session.harnessState)
     ) {
       throw new Error("Workspace mode can only change before the conversation starts.");
@@ -3133,7 +3162,7 @@ export class CapsuleEngine {
     if (session.workspaceMode !== "worktree" || !session.workingDirectory || !session.worktreeBranch || !project.workingDirectory) {
       throw new Error("Only a worktree conversation has a base branch.");
     }
-    if (this.repos.listMessages(id).length > 0 || this.repos.listRuns(id).length > 0 || isLiveHarnessState(session.harnessState)) {
+    if (this.repos.listMessages(id).length > 0 || this.repos.listRunOutlines(id).length > 0 || isLiveHarnessState(session.harnessState)) {
       throw new Error("The base branch can only change before the conversation starts.");
     }
     const result = await rebaseFreshWorktree(project.workingDirectory, worktreeTop(session.workingDirectory, project.id), session.worktreeBranch, baseRef);
@@ -3231,6 +3260,23 @@ export class CapsuleEngine {
     return readBoundedFile(file, 20 * 1024 * 1024);
   }
 
+  /** Where agents' pictures are kept, for what counts the space they use. */
+  get toolPicturesFolder(): string { return this.toolPictures.root; }
+
+  /** Where a picture of a turn's own is. */
+  toolPictureFile(runId: string, id: string): string | undefined {
+    const sessionId = this.repos.getRun(runId)?.sessionId;
+    return sessionId && this.toolPictures.file(sessionId, id);
+  }
+
+  /** The step as it is recorded: its pictures are files by then, and only named here. */
+  private keepPictures(runId: string, session: Session, { pictures: returned, madePictures, ...tool }: { title: string; details?: ToolActivityDetails } & ReturnedPictures) {
+    if (!returned?.length) return tool;
+    const { pictures, missed } = this.toolPictures.keep(session.id, returned);
+    if (madePictures && pictures.length) this.repos.setRunPictures(runId, [...this.repos.getRun(runId)?.pictures ?? [], ...pictures].slice(0, 32));
+    return { ...tool, details: { ...tool.details, ...(pictures.length ? { pictures } : {}), ...(missed ? { missedPictures: missed } : {}) } };
+  }
+
   /** All of a message, for one the transcript shows only the start of. */
   messageText(messageId: string): string | undefined {
     return this.temporary.messageText(messageId) ?? messageText(this.db, messageId);
@@ -3303,12 +3349,22 @@ export class CapsuleEngine {
   /**
    * One page of a conversation, newest page first. Fetching limit+1 tells us
    * whether an older page exists without a second COUNT over the table.
+   * `around` asks for the page that holds one message, such as a search hit
+   * far back; a message no longer here gives the newest page.
    */
   listMessagePage(
     sessionId: string,
-    options?: { limit?: number; before?: { createdAt: string; id: string; }; },
+    options?: { limit?: number; before?: { createdAt: string; id: string; }; around?: string; },
   ): MessagePage {
     const limit = Math.min(Math.max(options?.limit ?? 60, 1), 500);
+    if (typeof options?.around === "string") {
+      const earlier = Math.floor(limit / 2);
+      const page = this.repos.listMessagesAround(sessionId, options.around, earlier + 1, limit - earlier - 1);
+      if (page) {
+        const hasMore = page.findIndex((message) => message.id === options.around) > earlier;
+        return { messages: hasMore ? page.slice(1) : page, hasMore };
+      }
+    }
     const rows = this.repos.listMessagesBefore(sessionId, limit + 1, options?.before);
     const hasMore = rows.length > limit;
     // The extra row is the oldest one; drop it from the front.
@@ -3450,7 +3506,7 @@ export class CapsuleEngine {
      * when it starts the conversation.
      */
     const call = this.commandCall(input.content, project);
-    const priorRuns = this.repos.listRuns(session.id);
+    const priorRuns = this.repos.listRunOutlines(session.id);
     const firstTurn = priorRuns.length === 0;
     // A run gets its contract once the agent is ready, so none means no earlier turn reached it.
     const goalOnly = (run: Pick<Run, "agentId" | "prompt">) => run.agentId === "claude" && Boolean(goalCommand(run.prompt));
@@ -3501,6 +3557,11 @@ export class CapsuleEngine {
     const mode = (firstTurn ? call?.entry.command.mode ?? profileMode(commandProfile) : undefined) ?? input.mode ?? session.mode;
     const harnessId = this.resolveHarnessId(session, project, commandProfile ? session.agentId : input.agentId, mode);
     const agentId = harnessId ?? input.agentId ?? session.agentId ?? agentIdForMode(mode);
+    // Before the turn is on record, so whoever sent it, from any device, keeps the message and its files.
+    // A picture is made smaller on its way out, and one that cannot be is refused there.
+    const tooLarge = harnessId && this.harnessRoute(session, harnessId) === "direct"
+      ? directAttachmentProblem(attachments.map((file) => ({ ...file, thumbnail: file.thumbnail ?? "unknown" }))) : undefined;
+    if (tooLarge) throw new Error(tooLarge);
     const skillId = input.skillId;
     const activeSkill = skillId ? await this.requireSkill(skillId, project.id, session.id) : undefined;
     if (activeSkill && activeSkill.status !== "installed") throw new Error("The selected skill is not installed or has been disabled. Choose an installed skill.");
@@ -3748,6 +3809,9 @@ export class CapsuleEngine {
       }
     }
     await this.carryOwnReview(this.requireSession(session.id), run);
+    // An agent's own command is sent as it is; what stopped waits for the next message.
+    const stoppedWork = this.usingMock || goal || agentCommand(prompt) ? undefined : this.backgroundWork.brief(session.id);
+    if (stoppedWork) carriedHistory = stoppedWork.text + carriedHistory;
     const carried = await carryTurnMode(turnMode, {
       route: this.usingMock ? "mock" : isDirectSessionKey(session.openclawSessionKey) ? "direct" : "gateway",
       harnessId,
@@ -3788,6 +3852,7 @@ export class CapsuleEngine {
      * It stays on the thread until an agent has taken the prompt.
      */
     const spendCarryOver = () => {
+      stoppedWork?.told();
       const current = this.repos.getSession(session.id);
       if (waits || !current?.carryOver || !replay && !brief) return;
       const { replayTranscript, replayAfter, brief: summary, ...rest } = current.carryOver;
@@ -4303,6 +4368,13 @@ export class CapsuleEngine {
   async previewFile(projectId: string, relative: string, root?: string): Promise<FilePreview> {
     const project = this.readableProject(projectId);
     return new FilesystemAdapter(this.resolveProjectFolder(project, root)).preview(relative);
+  }
+
+  /** Where a project's PDF, sound or video is, for the window to stream. The path is checked when it is read. */
+  mediaFolder(projectId: string, root?: string): string {
+    const folder = this.resolveProjectFolder(this.readableProject(projectId), root);
+    if (!folder) throw new Error("Project has no working directory");
+    return folder;
   }
 
   async searchFiles(projectId: string, query = "", root?: string): Promise<FileEntry[]> {
@@ -4945,6 +5017,27 @@ export class CapsuleEngine {
     this.db.compact();
   }
 
+  /**
+   * Removes what tools printed in conversations idle for this many days, then
+   * gives the space back. Only at a person's own word. Works a few turns at a
+   * time, so the app stays usable.
+   */
+  async clearToolOutput(idleDays: number): Promise<{ steps: number }> {
+    if (this.listActiveRuns().length) throw new Error("Wait for running agents to finish, then try again.");
+    const runs = this.repos.listIdleRuns(new Date(Date.now() - idleDays * 86_400_000).toISOString());
+    let steps = 0;
+    for (let at = 0; at < runs.length && !this.stopped; at += 20) {
+      for (const { id, sessionId } of runs.slice(at, at + 20)) {
+        const cleared = this.repos.clearToolOutput(id);
+        steps += cleared.steps;
+        this.toolPictures.remove(sessionId, cleared.pictures);
+      }
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    if (steps && !this.stopped) this.compactStorage();
+    return { steps };
+  }
+
   getDiagnostics(): DiagnosticsSnapshot {
     return {
       performance: localTimings.snapshot(),
@@ -5013,9 +5106,14 @@ export class CapsuleEngine {
           // The agent cleared its conversation. Resuming the old id would bring back what was cleared.
           this.patchSession(session, { directSession: { ...session.directSession, sessionId, clearedAt: nowIso() } });
         }
-        if (session) this.events.emit("state", { command: "harness-configuration", sessionId: session.id });
+        if (session) {
+          this.backgroundWork.changed(session.id, this.direct.backgroundNames(payload.sessionKey));
+          this.events.emit("state", { command: "harness-configuration", sessionId: session.id });
+        }
         return;
       }
+      if (payload.type === "text-withdrawn") { this.replies.take(payload.sessionKey); return; }
+      if (payload.type === "exit") { if (session) this.backgroundWork.ended(session.id); return; }
       if (payload.type === "goal") {
         if (session) this.goals.report(session.id, payload.goal, this.speakingRun(session.id));
         return;
@@ -5026,10 +5124,11 @@ export class CapsuleEngine {
       const run = session && this.speakingRun(session.id);
       if (!run && session && payload.type === "notice" && !payload.notice.waiting) {
         // Something left going after a reply was declined or changed: that reply's turn says so.
-        const last = this.repos.listRuns(session.id).find((item) => item.contractId);
+        const last = this.repos.listRunOutlines(session.id).find((item) => item.contractId);
         if (last) this.recordNotice(last.id, payload.notice);
         return;
       }
+      if (session && payload.type === "tool" && this.recordLateSubagent(session, run, payload.tool)) return;
       if (!run) { if (payload.type === "permission") payload.request.cancel(); return; }
       if (payload.type === "notice") { this.recordNotice(run.id, payload.notice); return; }
       if (payload.type !== "usage") this.endWaiting(run.id);
@@ -5045,9 +5144,10 @@ export class CapsuleEngine {
       }
       if (payload.type === "tool") {
         this.flushThought(payload.sessionKey);
-        this.appendEvent(run.id, "tool", payload.tool.title, { ...payload.tool });
-        this.watchCommand(run.id, session!, payload.tool);
-        this.observeToolCall(session!, run, payload.tool);
+        const tool = this.keepPictures(run.id, session!, payload.tool);
+        this.appendEvent(run.id, "tool", tool.title, { ...tool });
+        this.watchCommand(run.id, session!, tool);
+        this.observeToolCall(session!, run, tool);
         return;
       }
       if (payload.type === "plan") {
@@ -5159,6 +5259,23 @@ export class CapsuleEngine {
       (result) => { const outcome = turnOutcome(result?.stopReason); return settle(outcome.status, outcome.error); },
       (error: unknown) => settle("failed", error instanceof Error ? error.message : String(error)),
     ).catch((error: unknown) => this.log(`Could not record the agent's own turn: ${String(error)}`));
+  }
+
+  /** Records a subagent's step in the earlier turn that started it. False when it belongs to the turn that is open. */
+  private recordLateSubagent(session: Session, run: Run | undefined, tool: { title: string; toolCallId?: string; status?: string; delegation?: unknown }): boolean {
+    if (!tool.delegation || !tool.toolCallId) return false;
+    const key = `${session.id}\n${tool.toolCallId}`;
+    const ended = tool.status === "completed" || tool.status === "failed";
+    const known = this.subagentRuns.get(key);
+    // Given new work, it is a step of the turn that gave it.
+    const owner = known && !(known.ended && !ended && run) ? known.runId : run?.id;
+    if (!owner) return false;
+    this.subagentRuns.delete(key);
+    this.subagentRuns.set(key, { runId: owner, ended });
+    if (this.subagentRuns.size > 1024) this.subagentRuns.delete(this.subagentRuns.keys().next().value!);
+    if (owner === run?.id || !this.repos.getRun(owner)) return false;
+    this.appendEvent(owner, "tool", tool.title, { ...tool });
+    return true;
   }
 
   /** The turn a direct agent is in: one it started itself, or the one it was sent. */
@@ -5473,7 +5590,7 @@ export class CapsuleEngine {
     const replyRun = () => isDirectSessionKey(payload.sessionKey) ? this.speakingRun(session.id) : this.repos.findReplyRun(session.id, payload.snapshot ? new Date(timestamp).toISOString() : undefined);
     const bufferKey = `acp:${payload.sessionKey}`;
     try {
-      if (payload.text && isDirectSessionKey(payload.sessionKey)) this.replies.append(payload.sessionKey, payload.text);
+      if (payload.text && isDirectSessionKey(payload.sessionKey)) { this.replies.append(payload.sessionKey, payload.text); this.replyProgress.touch(payload.sessionKey); }
       else if (payload.text) this.replyBuffers.append(bufferKey, payload.text, payload.snapshot);
     } catch {
       const run = replyRun();
@@ -6298,7 +6415,7 @@ export class CapsuleEngine {
       if (!current() || !this.projectPolicy(project).prWatchAndFix) return false;
       watch.fixSessionId = sessionId;
     }
-    const busy = this.repos.listRuns(sessionId).some((run) =>
+    const busy = this.repos.listRunOutlines(sessionId).some((run) =>
       ["running", "waiting", "approval_required"].includes(run.status),
     );
     if (busy) return false;
@@ -6418,10 +6535,10 @@ export class CapsuleEngine {
     const pending = (async () => {
       if (this.stopped) return;
       try {
-        let result = await captureCheckpoint(cwd, ref);
+        let result = await captureCheckpoint(cwd, ref, { skipLarge: true });
         if (!result.ok && !result.notRepository && !this.stopped) {
           this.log(`Could not save a snapshot of turn ${run.id}, trying once more: ${result.detail}`);
-          result = await captureCheckpoint(cwd, ref, { timeout: SNAPSHOT_RETRY_TIMEOUT_MS });
+          result = await captureCheckpoint(cwd, ref, { timeout: SNAPSHOT_RETRY_TIMEOUT_MS, skipLarge: true });
         }
         if (!result.ok) {
           if (result.notRepository) return;
@@ -6457,7 +6574,7 @@ export class CapsuleEngine {
   private async captureTurnBaseline(run: Run, session: Session): Promise<void> {
     const cwd = run.workingDirectory;
     if (!cwd || this.stopped || session.temporary || this.temporary.has(session.id)) return;
-    const saved = await captureCheckpoint(cwd, threadSnapshotRef(session.id, "base", run.id)).catch((error: unknown) => ({ ok: false, detail: String(error), notRepository: false }));
+    const saved = await captureCheckpoint(cwd, threadSnapshotRef(session.id, "base", run.id), { skipLarge: true }).catch((error: unknown) => ({ ok: false, detail: String(error), notRepository: false }));
     if (!saved.ok && !saved.notRepository) this.log(`Could not save the folder before turn ${run.id}: ${saved.detail}`);
   }
 
@@ -6514,7 +6631,8 @@ export class CapsuleEngine {
     if (!(await hasCheckpoint(cwd, previous)) || !(await hasCheckpoint(cwd, run.checkpointRef))) {
       throw new Error("A recorded checkpoint could not be read. Retry after checking that the repository and its checkpoint refs are available.");
     }
-    return previewCheckpoint(cwd, run.checkpointRef, previous, options);
+    const diff = await previewCheckpoint(cwd, run.checkpointRef, previous, options);
+    return run.revision?.unsavedFiles?.length ? { ...diff, unsavedFiles: run.revision.unsavedFiles } : diff;
   }
 
   private runCwd(run: Run): string | undefined {
@@ -6556,7 +6674,7 @@ export class CapsuleEngine {
       release = this.folderActivity.restore(cwd);
       await this.checkpointPending.get(cwd);
       if (snapshotTo) {
-        const saved = await captureCheckpoint(cwd, snapshotTo);
+        const saved = await captureCheckpoint(cwd, snapshotTo, { skipLarge: true });
         if (!saved.ok) return { ok: false, detail: `Could not save the folder before restoring, so nothing was changed: ${saved.detail}` };
       }
       const result = await restoreCheckpoint(cwd, ref);
@@ -6597,7 +6715,7 @@ export class CapsuleEngine {
     const target = this.applyTarget(session);
     if ("reason" in target) return { available: false, reason: target.reason, files: 0 };
     const record = await latestApplyRecord(target.checkout, session.id);
-    const lastApply = record && !this.repos.listRuns(session.id).some((run) => run.createdAt > record.at) ? record : undefined;
+    const lastApply = record && !this.repos.listRunOutlines(session.id).some((run) => run.createdAt > record.at) ? record : undefined;
     try {
       const blocker = this.applyBusyReason(session.id, target.checkout) ?? await checkoutBlocker(target.checkout);
       const files = await readWorktreeChangeCount(target.worktree, target.checkout);

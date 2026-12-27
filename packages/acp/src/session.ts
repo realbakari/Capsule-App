@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 
 import type { AcpModelCatalog, DelegationDetails, ApprovalToolDetails, AgentCapabilityReport, ReportedContextUsage, ReportedTurnUsage, AgentPromptBlock, AgentCommand, ReportedGoal, RunTask } from "@capsule/shared";
-import { readAgentCapabilities, readReportedTurnUsage, type ToolActivityDetails } from "@capsule/shared";
+import { readAgentCapabilities, readReportedTurnUsage, type ReturnedPictures, type ToolActivityDetails } from "@capsule/shared";
 import { withDeadline } from "./deadline.js";
 import { AcpRpcError, AgentTimeoutError, authRequiredOr, busyOr, readCliError } from "./errors.js";
 import { FrameReader, MAX_FRAME_BYTES, type OversizedFrame } from "./frames.js";
@@ -47,7 +47,9 @@ export interface DirectAcpEvents {
   /** Finish the current prose segment, not the turn or the coding session. */
   "message-end": () => void;
   /** A tool the agent is running, for the work log. */
-  tool: (payload: { title: string; status?: string; kind?: string; toolCallId?: string; delegation?: DelegationDetails; details?: ToolActivityDetails }) => void;
+  tool: (payload: { title: string; status?: string; kind?: string; toolCallId?: string; delegation?: DelegationDetails; details?: ToolActivityDetails } & ReturnedPictures) => void;
+  /** What has arrived of the message being written is not part of the reply: the agent started it again. */
+  "text-withdrawn": () => void;
   /** A plan or todo list the agent reported for this turn. */
   plan: (payload: { entries: RunTask[] }) => void;
   /** The agent wants permission and is blocked until it is answered. */

@@ -611,7 +611,7 @@ describe("project workspace tools", () => {
     expect((await engine.gitStatus(project.id, session.id)).isRepo).toBe(true);
     writeFileSync(path.join(repository, "README.md"), "project-only phrase\n");
     expect((await engine.searchContents(project.id, "project-only", session.id)).hits).toEqual([]);
-    expect((await engine.searchContents(project.id, "base", session.id)).hits).toEqual([{ path: "README.md", line: 1, text: "base" }]);
+    expect((await engine.searchContents(project.id, "base", session.id)).hits).toEqual([{ path: "README.md", line: 1, text: "base", match: { start: 0, length: 4 } }]);
     await expect(engine.searchContents(project.id, "base", "another-thread")).rejects.toThrow(/does not belong/);
 
     engine.runProjectAction(project.id, "where", session.id);

@@ -459,6 +459,29 @@ it("keeps messages written in the same millisecond in the order they were writte
   db.close();
 });
 
+it("finds an agent session's conversation through an index", () => {
+  const db = new CapsuleDatabase(":memory:");
+  const plan = db.sqlite.prepare("EXPLAIN QUERY PLAN SELECT id FROM sessions WHERE openclaw_session_key = ?").all("k") as Array<{ detail: string }>;
+  expect(plan.map((row) => row.detail).join("\n")).toContain("idx_sessions_key");
+  db.close();
+});
+
+it("reads the page around a message, whichever end of the conversation it is at", () => {
+  const db = new CapsuleDatabase(":memory:");
+  const repos = new CapsuleRepositories(db);
+  db.sqlite.pragma("foreign_keys = OFF");
+  // Two of them share a moment, so the order they were written in decides.
+  for (const [index, id] of ["a", "b", "c", "d", "e", "f"].entries()) repos.insertMessage({ id, sessionId: "s", role: "user", content: id, createdAt: `2026-01-01T00:00:0${index === 3 ? 2 : index}.000Z` });
+  const around = (id: string, session = "s") => repos.listMessagesAround(session, id, 2, 1)?.map((message) => message.id);
+  expect(around("c")).toEqual(["a", "b", "c", "d"]);
+  expect(around("d")).toEqual(["b", "c", "d", "e"]);
+  expect(around("a")).toEqual(["a", "b"]);
+  expect(around("f")).toEqual(["d", "e", "f"]);
+  expect(around("gone")).toBeUndefined();
+  expect(around("c", "another")).toBeUndefined();
+  db.close();
+});
+
 it("reads a page of messages through an index instead of sorting the conversation", () => {
   const db = new CapsuleDatabase(":memory:");
   const plan = (sql: string) => (db.sqlite.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as Array<{ detail: string }>).map((row) => row.detail).join("\n");
@@ -540,6 +563,38 @@ it("gives back the space deleted conversations left, and keeps what remains", ()
   expect(after.reclaimable).toBe(0);
   expect(before.database - after.database).toBeGreaterThan(1_500_000);
   expect(db.sqlite.prepare("SELECT body FROM filler").all()).toEqual([{ body: "kept" }]);
+  db.close();
+});
+
+it("clears what tools printed in idle conversations, and keeps the steps, failures and changed files", () => {
+  const db = new CapsuleDatabase(":memory:");
+  const repos = new CapsuleRepositories(db);
+  const at = "2026-01-01T00:00:00.000Z";
+  seedSession(repos, "s");
+  repos.insertRun({ id: "r", sessionId: "s", projectId: "p", agentId: "general", status: "completed", prompt: "Go", createdAt: at, updatedAt: at } as Parameters<CapsuleRepositories["insertRun"]>[0]);
+  const long = "x".repeat(4_000);
+  const add = (id: string, data: Record<string, unknown>) => repos.insertRunEvent({ id, runId: "r", timestamp: at, type: "tool", message: "Bash", data });
+  add("long", { toolCallId: "1", status: "completed", title: "Bash", details: { input: "pnpm test", output: long, outputTail: long, omittedLines: 9, exitCode: 0, changes: [{ path: "a.ts", added: 1, removed: 0 }] } });
+  add("short", { toolCallId: "2", status: "completed", title: "Bash", details: { output: "ok" } });
+  add("began", { toolCallId: "3", status: "in_progress", title: "Bash", details: { output: long } });
+  add("failed", { toolCallId: "3", status: "failed", title: "Bash" });
+  // Pictures go with the output, except those the turn was asked to make.
+  const picture = (letter: string) => `${letter.repeat(64)}.png`;
+  const made = [{ id: picture("b"), width: 1, height: 1 }];
+  repos.setRunPictures("r", made);
+  add("seen", { toolCallId: "5", status: "completed", title: "Read", details: { pictures: [{ id: picture("a"), width: 1, height: 1 }, ...made] } });
+  repos.insertRunEvent({ id: "note", runId: "r", timestamp: at, type: "thinking", message: long, data: { text: long } });
+  const others = () => repos.listRunEvents("r").filter((event) => !["long", "seen"].includes(event.id));
+  const kept = others();
+  expect(repos.clearToolOutput("r")).toEqual({ steps: 2, pictures: [picture("a")] });
+  expect(others()).toEqual(kept);
+  expect(repos.listRunEvents("r").find((event) => event.id === "long")?.data).toEqual({ toolCallId: "1", status: "completed", title: "Bash",
+    details: { input: "pnpm test", output: "Output removed to free up space.", exitCode: 0, changes: [{ path: "a.ts", added: 1, removed: 0 }] } });
+  expect(repos.clearToolOutput("r")).toEqual({ steps: 0, pictures: [] });
+  const { updatedAt } = repos.getSession("s")!;
+  expect(repos.listIdleRuns(updatedAt)).toEqual([]);
+  expect(repos.listIdleRuns("2999-01-01T00:00:00.000Z")).toEqual([{ id: "r", sessionId: "s" }]);
+  expect(repos.getRun("r")?.pictures).toEqual(made);
   db.close();
 });
 

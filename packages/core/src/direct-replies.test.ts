@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { DirectAcpHost, DirectAcpSession } from "@capsule/acp";
-import type { Run, RunEvent, Session } from "@capsule/shared";
+import type { ReplyProgress, Run, RunEvent, Session } from "@capsule/shared";
 import { CapsuleEngine } from "./engine.js";
 
 const disposals: Array<() => Promise<void>> = [];
@@ -108,6 +108,26 @@ it("keeps progress separate from the final reply while preserving token and code
   }, () => {});
   expect(f.engine.getRun(f.run.id)?.result).toBe(expected.join("\n\n"));
   expect(f.engine.listMessagePage(f.thread.id).messages.map((message) => message.content)).toEqual(expected);
+});
+
+it("shows a message while it is being written, without saving it before it is finished", async () => {
+  const f = await fixture();
+  const progress: ReplyProgress[] = [];
+  f.engine.events.on("reply", (value: ReplyProgress) => progress.push(value));
+  f.text("The first part");
+  await vi.waitFor(() => expect(progress).toEqual([{ sessionId: f.thread.id, runId: f.run.id, text: "The first part" }]));
+  for (const word of [" and", " then", " the", " rest"]) f.text(word);
+  await vi.waitFor(() => expect(progress).toHaveLength(2));
+  // Many pieces, one report, and nothing in the conversation yet.
+  expect(progress[1]!.text).toBe("The first part and then the rest");
+  expect(f.messages()).toEqual([]);
+  f.text(" done.");
+  f.resolve({ stopReason: "end_turn" });
+  await f.sending;
+  expect(f.messages()).toEqual(["The first part and then the rest done."]);
+  // A report still due when the message was saved would bring a finished message back as an unfinished one.
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  expect(progress).toHaveLength(2);
 });
 
 it("flushes an interrupted final segment without duplicating earlier progress", async () => {

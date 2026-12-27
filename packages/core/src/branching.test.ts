@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.setConfig({ testTimeout: 60_000 });
+import { CapsuleRepositories } from "@capsule/database";
 import { MockAgentRuntime } from "@capsule/openclaw";
 import type { Session, Skill } from "@capsule/shared";
 import { transcriptContext } from "./branching.js";
@@ -155,6 +156,32 @@ describe("restoring a turn", () => {
     expect(prompts()).toEqual(["one", "two", "three"]);
     expect(engine.getRun(second)?.checkpointRef).toBeTruthy();
     expect(notes()).toBe("three");
+  });
+
+  it("removes nothing when the copy that Redo needs cannot be saved, and puts the files back", async () => {
+    const { engine, session, turn, notes, prompts } = await setup();
+    const first = await turn("one");
+    await turn("two");
+    const before = engine.listMessages(session.id);
+    const full = vi.spyOn(CapsuleRepositories.prototype, "insertRestorePoint").mockImplementation(() => { throw new Error("database or disk is full"); });
+    try {
+      const result = await engine.restoreToTurn({ runId: first, scope: "both" });
+      expect(result.ok).toBe(false);
+      expect(result.detail).toContain("nothing was removed");
+    } finally { full.mockRestore(); }
+    expect(engine.listMessages(session.id)).toEqual(before);
+    expect(notes()).toBe("two");
+    // Nothing is left half done: the same restore works once there is room.
+    expect((await engine.restoreToTurn({ runId: first, scope: "both" })).ok).toBe(true);
+    expect(prompts()).toEqual(["one"]);
+
+    // A Redo that stops halfway can be tried again too.
+    const stop = vi.spyOn(CapsuleRepositories.prototype, "deleteRestorePoint").mockImplementationOnce(() => { throw new Error("stopped"); });
+    await expect(engine.redoRestore(session.id)).rejects.toThrow("stopped");
+    stop.mockRestore();
+    expect(prompts()).toEqual(["one"]);
+    expect((await engine.redoRestore(session.id)).ok).toBe(true);
+    expect(prompts()).toEqual(["one", "two"]);
   });
 
   it("restores both, and Redo reverses both", async () => {

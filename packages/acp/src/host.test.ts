@@ -281,6 +281,15 @@ it("offers MCP servers to a native session too, and releases them when it closes
   } finally { await host.closeAll(); }
 });
 
+it("tells an agent which conversation it is in, and leaves the rest of its environment alone", async () => {
+  const native = vi.fn((_options: { env?: NodeJS.ProcessEnv }) => ({ sessionId: "s", running: true, on: () => () => undefined, start: async () => "s", close: async () => undefined }));
+  const host = new DirectAcpHost(native as never, undefined, () => ({ args: [], env: { OWN: "1" } }));
+  try {
+    await host.spawnAcpSession({ harnessId: "claude", threadId: "thread-a", cwd: process.cwd() });
+    expect(native.mock.calls[0]![0].env).toMatchObject({ CAPSULE_THREAD: "thread-a", OWN: "1", PATH: process.env.PATH });
+  } finally { await host.closeAll(); }
+});
+
 it("reports the id a session has now, not the one it started with", async () => {
   const agent = { sessionId: "before", running: true, on: () => () => undefined, start: async () => "before", close: async () => undefined };
   const host = new DirectAcpHost(() => agent as never);

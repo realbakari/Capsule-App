@@ -36,7 +36,7 @@ const respond = () => {
   notify("turn/plan/updated", { plan: [{ step: "Inspect", status: "completed" }] });
   notify("item/started", { item: { type: "commandExecution", id: "command", command: "pwd", status: "inProgress" } });
   notify("item/completed", { item: { type: "commandExecution", id: "command", command: "pwd", status: "completed", exitCode: scenario === "command-failed" ? 1 : 0, aggregatedOutput: "/fixture" } });
-  notify("item/agentMessage/delta", { itemId: "answer", delta: scenario === "settings" ? JSON.stringify(turnSettings) : `Hello ${model}` });
+  notify("item/agentMessage/delta", { itemId: "answer", delta: scenario === "settings" || scenario.startsWith("speeds") ? JSON.stringify(turnSettings) : `Hello ${model}` });
   notify("item/completed", { item: { id: "answer", type: "agentMessage", text: `Hello ${model}` } });
   notify("thread/tokenUsage/updated", { tokenUsage: { total: { totalTokens: 100 }, last: { inputTokens: 8, outputTokens: 12, totalTokens: 20, cachedInputTokens: 3 }, modelContextWindow: 1000 } });
   finish();
@@ -50,6 +50,29 @@ let startedWith;
 const limits = (rateLimits) => send({ method: "account/rateLimits/updated", params: { rateLimits } });
 /** Turns that say one thing beside the reply. */
 const BESIDE = {
+  "reply-again": () => {
+    notify("item/agentMessage/delta", { itemId: "lost", delta: "Hel" });
+    BESIDE.retry();
+    notify("item/agentMessage/delta", { itemId: "lost-too", delta: "Hello mo" });
+    BESIDE.retry();
+  },
+  searches: () => {
+    notify("item/started", { item: { type: "webSearch", id: "search", query: "", action: null } });
+    notify("item/completed", { item: { type: "webSearch", id: "search", query: "sqlite vacuum", action: { type: "search", query: "sqlite vacuum", queries: ["sqlite vacuum", "sqlite wal"] } } });
+    notify("item/completed", { item: { type: "webSearch", id: "page", query: "", action: { type: "find_in_page", url: "https://example.com/docs", pattern: "VACUUM" } } });
+  },
+  hooks: () => {
+    notify("hook/completed", { run: { id: "h1", status: "completed", entries: [{ kind: "context", text: "Not for the person" }, { kind: "warning", text: "\u001b[31mThis branch is protected\u001b[0m\nmore" }] } });
+    send({ method: "hook/completed", params: { threadId: "foreign", turnId, run: { id: "h2", status: "stopped", entries: [] } } });
+    notify("hook/completed", { run: { id: "h3", status: "stopped", entries: [{ kind: "stop", text: "Prompts may not name customers" }] } });
+  },
+  pictures: () => {
+    const picture = process.env.CAPSULE_CODEX_TEST_PICTURE;
+    notify("item/completed", { item: { type: "imageGeneration", id: "made", status: "completed", revisedPrompt: "A small red square", failure: null, savedPath: picture, generationId: null, result: "" } });
+    notify("item/completed", { item: { type: "imageGeneration", id: "refused", status: "failed", revisedPrompt: "Another", failure: { type: "usageLimitExceeded", limitId: "images", resetsAt: null }, generationId: null, result: "" } });
+    notify("item/completed", { item: { type: "imageView", id: "seen", path: picture } });
+    notify("item/completed", { item: { type: "mcpToolCall", id: "shot", tool: "screenshot", status: "completed", result: { content: [{ type: "image", mimeType: "image/png", data: "bm90IGEgcGljdHVyZQ==" }] } } });
+  },
   retry: () => notify("error", { error: { message: "Reconnecting... 2/5", codexErrorInfo: null }, willRetry: true }),
   "retry-plain": () => notify("error", { error: { message: "stream disconnected" }, willRetry: true }),
   rerouted: () => notify("model/rerouted", { fromModel: "model-one", toModel: "model-two", reason: "highRiskCyberActivity" }),
@@ -64,6 +87,16 @@ const BESIDE = {
     childSays("item/agentMessage/delta", { itemId: "said", delta: "Child prose" });
   },
   "helpers-fail": () => BESIDE.helpers(),
+  // Two that end together, after the reply, and one of them started by the other.
+  "helpers-report": () => {
+    spawnChild(); spawnChild(threadId, "second-child", "Noether"); spawnChild("child-thread", "grandchild", "Gauss");
+    const ends = (child, words) => {
+      childSays("item/completed", { threadId: child, item: { type: "agentMessage", id: `${child}-said`, text: words } });
+      childSays("turn/completed", { threadId: child, turn: { id: child, status: "completed" } });
+    };
+    for (const child of ["child-thread", "second-child", "grandchild"]) childSays("turn/started", { threadId: child, turn: { id: child, status: "inProgress" } });
+    setTimeout(() => { ends("grandchild", "For my parent"); ends("child-thread", "The answer is 42"); ends("second-child", "All tests pass"); }, 60);
+  },
   "helpers-stay": () => { spawnChild(); childSays("turn/started", { turn: { id: "child-turn", status: "inProgress" } }); },
   "helpers-ask-late": () => BESIDE["helpers-stay"](),
 };
@@ -112,7 +145,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   } else if (method === "initialized") initialized = true;
   else if (!initialized) send({ id, error: { code: -32000, message: "Not initialized" } });
   else if (method === "model/list") reply(id, { data: [
-    { id: "model-one", model: "model-one", displayName: "One", isDefault: true, defaultReasoningEffort: "medium", supportedReasoningEfforts: [{ reasoningEffort: "medium", description: "Balanced" }, { reasoningEffort: "high", description: "More reasoning" }] },
+    { id: "model-one", model: "model-one", displayName: "One", isDefault: true, defaultReasoningEffort: "medium", supportedReasoningEfforts: [{ reasoningEffort: "medium", description: "Balanced" }, { reasoningEffort: "high", description: "More reasoning" }], ...(scenario.startsWith("speeds") ? { serviceTiers: [{ id: "priority", name: "Fast", description: "2x speed, increased usage" }] } : {}) },
     { id: "model-two", model: "model-two", displayName: "Two", defaultReasoningEffort: "low", supportedReasoningEfforts: [{ reasoningEffort: "low", description: "Fast" }] },
   ], nextCursor: null });
   else if (method === "thread/start" || method === "thread/resume") {
@@ -127,7 +160,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     if (scenario === "strict-params" && "excludeTurns" in params) { send({ id, error: { code: -32600, message: "Invalid request: unknown field `excludeTurns`" } }); return; }
     notify("item/agentMessage/delta", { itemId: "history", delta: "Old history must not replay" });
     if (method === "thread/resume" && scenario === "long-history" && params.excludeTurns !== true) { reply(id, { thread: { id: threadId, turns: [{ id: "old", status: "completed", items: ["x".repeat(40 * 1024 * 1024)] }] } }); return; }
-    reply(id, { thread: { id: threadId, ephemeral: scenario === "ephemeral", status: { type: scenario === "active" ? "active" : "idle" } }, model, cwd: scenario === "wrong-folder" ? "/other" : params.cwd });
+    reply(id, { thread: { id: threadId, ephemeral: scenario === "ephemeral", status: { type: scenario === "active" ? "active" : "idle" } }, model, ...(scenario === "speeds-on" ? { serviceTier: "priority" } : scenario === "speeds-other" ? { serviceTier: "flex" } : {}), cwd: scenario === "wrong-folder" ? "/other" : params.cwd });
     // Loading a conversation with an active goal starts a turn nobody sent.
     if (scenario === "goal-active") setTimeout(() => { turnId = "unasked"; notify("turn/started", { turn: { id: turnId, status: "inProgress" } }); }, 10);
   } else if (method === "config/read") {
@@ -159,8 +192,21 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     goal = { ...goal, ...(params.objective ? { objective: params.objective } : {}), status: params.status };
     reply(id, { goal: goalReply() }); goalChanged();
     if (goal.status === "active" && steps === 1 && scenario !== "goal-idle" && scenario !== "goal-wait") setTimeout(step, 20);
+  } else if (method === "thread/compact/start") {
+    if (scenario === "no-compact") { send({ id, error: { code: -32601, message: "Method not found" } }); return; }
+    reply(id, {});
+    if (scenario === "compact-silent") return;
+    // Codex answers first, and names the turn only once it begins.
+    setTimeout(() => {
+      turnId = `turn-${++counter}`;
+      notify("turn/started", { turn: { id: turnId, status: "inProgress" } });
+      notify("item/started", { item: { type: "contextCompaction", id: "compact" } });
+      if (scenario === "wait") return;
+      notify("item/completed", { item: { type: "contextCompaction", id: "compact" } });
+      finish();
+    }, 20);
   } else if (method === "turn/start") {
-    turnSettings = { model: params.model, effort: params.effort, approvalPolicy: params.approvalPolicy, sandboxPolicy: params.sandboxPolicy };
+    turnSettings = { model: params.model, effort: params.effort, serviceTier: params.serviceTier, approvalPolicy: params.approvalPolicy, sandboxPolicy: params.sandboxPolicy };
     turnId = `turn-${++counter}`;
     model = params.model ?? model;
     if (scenario === "goal-active" && !goal?.interrupted) throw new Error("The unasked turn was left running");
@@ -173,6 +219,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     if (!late) acknowledge();
     notify("turn/started", { turn: { id: turnId, status: "inProgress" } });
     if (scenario === "exit") { process.exit(1); return; }
+    if (scenario === "reply-lost") { notify("item/agentMessage/delta", { itemId: "lost", delta: "Hel" }); BESIDE.retry(); finish("failed", "Codex could not reconnect"); return; }
     if (scenario === "fail") { finish("failed", "Model unavailable for this account"); return; }
     if (scenario.startsWith("steer")) { notify("item/agentMessage/delta", { itemId: "first", delta: "Without te" }); return; }
     if (scenario.startsWith("commands")) {

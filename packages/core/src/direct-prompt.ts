@@ -1,10 +1,17 @@
 import { stat } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
-import { FileTooLargeError, readBoundedFile } from "@capsule/filesystem";
+import { FileTooLargeError, pictureShape, readBoundedFile } from "@capsule/filesystem";
 import { DIRECT_FILE_BYTES, DIRECT_TOTAL_BYTES, isAgentPicture, isConvertedPicture, type AgentCapabilityReport, type AgentPromptBlock, type MessageAttachment } from "@capsule/shared";
 
-/** The host's picture decoder: the file as a picture no larger than `limit`, or undefined when it cannot be one. */
-export type ShrinkPicture = (file: string, limit: number) => Promise<{ mimeType: string; bytes: Buffer } | undefined>;
+/**
+ * Pixels on a picture's longer side. Claude refuses a request that holds more
+ * than 20 pictures when one is larger, and every picture of a conversation is
+ * sent again with each message, so one large picture can stop it for good.
+ */
+export const PICTURE_SIDE = 2000;
+
+/** The host's picture decoder: the file as a picture of at most `limit` bytes and `side` pixels, or undefined when it cannot be one. */
+export type ShrinkPicture = (file: string, limit: number, side: number) => Promise<{ mimeType: string; bytes: Buffer } | undefined>;
 
 async function readNamed(attachment: MessageAttachment, limit: number): Promise<Buffer> {
   try { return await readBoundedFile(attachment.path, limit); }
@@ -49,10 +56,12 @@ export async function prepareDirectPrompt(text: string, attachments: readonly Me
   for (const [done, { attachment, index, size }] of pictures.entries()) {
     const limit = Math.min(DIRECT_FILE_BYTES, Math.floor(room() / (pictures.length - done)));
     const converted = isConvertedPicture(attachment.mimeType);
-    const smaller = converted || size > limit ? await shrink?.(attachment.path, limit) : undefined;
+    const original = !converted && size <= limit ? await readNamed(attachment, limit) : undefined;
+    const shape = original && pictureShape(original);
+    const smaller = !original || shape && Math.max(shape.width, shape.height) > PICTURE_SIDE ? await shrink?.(attachment.path, limit, PICTURE_SIDE) : undefined;
     if (smaller && smaller.bytes.length > limit) throw new Error(`${attachment.name} is too large to send with this message. Attach a smaller picture.`);
     if (converted && !smaller) throw new Error(`${attachment.name} can’t be opened on this computer. Save it as a JPEG or PNG and attach that.`);
-    const bytes = smaller?.bytes ?? await readNamed(attachment, limit);
+    const bytes = smaller?.bytes ?? original ?? await readNamed(attachment, limit);
     retained += bytes.length;
     blocks[index] = { type: "image", mimeType: smaller?.mimeType ?? attachment.mimeType!, data: bytes.toString("base64") };
   }

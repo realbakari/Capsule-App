@@ -76,6 +76,19 @@ describe("pictures over the limit", () => {
     });
   });
 
+  it("makes a picture smaller for its pixels alone, since one over 2000 can end a conversation with many", async () => {
+    const png = (width: number, height: number) => { const bytes = Buffer.alloc(64); bytes.write("\x89PNG\r\n\x1a\n", "latin1"); bytes.writeUInt32BE(width, 16); bytes.writeUInt32BE(height, 20); return bytes; };
+    await withFiles([{ name: "tall.png", bytes: 1, mimeType: "image/png" }, { name: "fits.png", bytes: 1, mimeType: "image/png" }], async (files) => {
+      await writeFile(files[0]!.path, png(900, 2001)); await writeFile(files[1]!.path, png(2000, 1200));
+      const asked: unknown[] = [];
+      const blocks = await prepareDirectPrompt("Look", files, report, async (file, _limit, side) => { asked.push([path.basename(file), side]); return { mimeType: "image/jpeg", bytes: Buffer.from("small") }; });
+      expect(asked).toEqual([["tall.png", 2000]]);
+      expect(blocks.slice(1).map((block) => block.type === "image" && block.mimeType)).toEqual(["image/jpeg", "image/png"]);
+      // A computer that cannot draw it still sends what the agent might take.
+      expect((await prepareDirectPrompt("Look", files, report, async () => undefined))[1]).toMatchObject({ mimeType: "image/png" });
+    });
+  });
+
   it("names a picture that cannot be made to fit", async () => {
     await withFiles([{ name: "wide.png", bytes: 5 * MB, mimeType: "image/png" }], async (files) => {
       await expect(prepareDirectPrompt("Look", files, report, async () => undefined)).rejects.toThrow("wide.png is too large");

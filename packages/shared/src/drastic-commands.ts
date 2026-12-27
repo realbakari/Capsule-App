@@ -23,9 +23,9 @@ const PUBLISHERS = new Set(["npm", "pnpm", "yarn", "bun", "cargo", "gem", "twine
 const SCRATCH = ["/tmp", "/private/tmp"];
 
 /** What a command needs to know as it is read: where relative paths start, when that is known, and which variables name a scratch folder. */
-interface Reading { folder?: string; scratch: ReadonlySet<string>; depth: number }
+export interface Reading { folder?: string; scratch: ReadonlySet<string>; depth: number }
 
-function deletesOutside(target: string, { folder, scratch }: Reading): boolean {
+export function deletesOutside(target: string, { folder, scratch }: Reading): boolean {
   const variable = /^\$(?:(\w+)|\{(\w+)\})(?:\/[^$`]*)?$/u.exec(target);
   if (variable && scratch.has(variable[1] ?? variable[2]!) && !target.includes("..")) return false;
   if (!folder) return true;
@@ -47,7 +47,7 @@ function git(args: readonly string[]): string | undefined {
   return undefined;
 }
 
-function drastic(list: readonly string[], reading: Reading): string | undefined {
+export function drastic(list: readonly string[], reading: Reading): string | undefined {
   let args = list;
   let piped = false;
   for (;;) {

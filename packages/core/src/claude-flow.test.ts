@@ -384,3 +384,28 @@ it("puts the earlier conversation in front of a command of Claude's own, and kee
   expect(await turn("Which word?")).toEqual(expect.stringContaining("marmalade"));
   expect(await turn("Again?")).toBe("Again?");
 });
+
+it.each(["Capsule closes", "the agent closes"])("says once what was left running when %s, and tells the agent with the next message", async (how) => {
+  const f = await claudeFixture("task");
+  const send = async (content: string) => {
+    const { engine } = f.state;
+    const { run } = await engine.sendMessage({ sessionId: f.session.id, content, agentId: "claude", mode: "chat" });
+    await vi.waitFor(() => expect(engine.getRun(run.id)?.status).toBe("completed"));
+    return run.id;
+  };
+  const notices = (runId: string) => f.state.engine.listRunEvents(runId).filter((event) => event.type === "notice").map((event) => event.message);
+  const first = await send("Build it");
+  await vi.waitFor(() => expect(f.state.engine.hasBackgroundTasks()).toBe(true));
+  expect(notices(first)).toEqual([]);
+  // Nothing is left running by the answers that follow.
+  useScriptedAgent("claude", "normal");
+  if (how === "Capsule closes") await f.reopen(); else await f.state.engine.closeHarness(f.session.id);
+  await vi.waitFor(() => expect(notices(first)).toEqual([`Work still running in the background stopped when ${how === "Capsule closes" ? "Capsule" : "the agent"} closed: Watch the build`]));
+  const sent = vi.spyOn(DirectClaudeSession.prototype, "prompt");
+  await send("Is it done?");
+  await send("Thanks");
+  const texts = sent.mock.calls.map(([prompt]) => typeof prompt === "string" ? prompt : prompt.map((block) => block.type === "text" ? block.text : "").join(""));
+  sent.mockRestore();
+  expect(texts[0]).toMatch(/will not report back: Watch the build\..*\n\n.*Is it done\?/su);
+  expect(texts[1]).not.toContain("Watch the build");
+});

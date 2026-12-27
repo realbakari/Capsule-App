@@ -597,4 +597,24 @@ export const MIGRATIONS: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_team_messages ON team_messages(team_id, seq);
     `,
   },
+  {
+    // Which conversation an agent's session belongs to is asked for every streamed frame.
+    version: 147,
+    sql: `CREATE INDEX IF NOT EXISTS idx_sessions_key ON sessions(openclaw_session_key) WHERE openclaw_session_key IS NOT NULL;`,
+  },
+  {
+    // What each conversation's agent left running, so it can be named once the agent is gone.
+    version: 148,
+    sql: `CREATE TABLE IF NOT EXISTS background_work (
+      session_id TEXT PRIMARY KEY,
+      running TEXT NOT NULL,
+      stopped TEXT NOT NULL
+    );`,
+  },
+  {
+    // Pictures a turn was asked to make, shown with its answer.
+    version: 149,
+    sql: "",
+    run: (db) => addColumnIfMissing(db, "runs", "pictures", "TEXT"),
+  },
 ];

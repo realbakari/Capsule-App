@@ -157,3 +157,22 @@ it("never replaces a conversation that is open in Codex somewhere else, however 
   expect(back).toContain("completed");
   expect(back).not.toContain("Started a new agent session");
 });
+
+it("reports subagents that finish after the reply, each as a turn of its own, and settles their steps where they began", async () => {
+  const directory = agentDirectory("capsule-codex-report-");
+  useScriptedAgent("codex", "helpers-report");
+  const engine = engineIn(directory, { autoConnect: true });
+  await engine.start();
+  const project = engine.createProject({ name: "Native protocol fixture", workingDirectory: directory });
+  const { session } = await engine.spawnHarness({ projectId: project.id, harnessId: "codex" });
+  const { run } = await engine.sendMessage({ sessionId: session.id, content: "First", agentId: "codex", mode: "chat" });
+  await vi.waitFor(() => expect(engine.listRuns(session.id).filter((item) => item.status === "completed")).toHaveLength(3), 4000);
+  // A subagent of a subagent answers the one that started it, not the person.
+  const said = engine.listMessages(session.id).filter((message) => message.role === "assistant" && message.runId !== run.id);
+  expect(said.map((message) => message.content)).toEqual(["The subagent Euler finished:\n\nThe answer is 42", "The subagent Noether finished:\n\nAll tests pass"]);
+  expect(new Set(said.map((message) => message.runId)).size).toBe(2);
+  const steps = (runId: string) => engine.listRunEvents(runId).filter((event) => event.type === "tool" && event.data?.delegation);
+  const last = new Map(steps(run.id).map((event) => [event.data!.toolCallId, event.data!.status]));
+  expect([...last]).toEqual([["agent:child-thread", "completed"], ["agent:second-child", "completed"], ["agent:grandchild", "completed"]]);
+  for (const message of said) expect(steps(message.runId!)).toEqual([]);
+});

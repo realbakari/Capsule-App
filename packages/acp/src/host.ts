@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 
 import {
+  AGENT_THREAD_ENV,
   PRESET_HARNESSES,
   parseAcpStatus,
   type HarnessId,
@@ -56,6 +57,9 @@ export type DirectActivity =
   | { type: "unread"; sessionKey: string; texts: readonly string[] }
   /** Messages sent into the running turn that the agent has not read yet. */
   | { type: "steers"; sessionKey: string; unread: readonly string[] }
+  | { type: "text-withdrawn"; sessionKey: string }
+  /** The agent's process is gone. */
+  | { type: "exit"; sessionKey: string }
   | { type: "notice"; sessionKey: string; notice: Parameters<DirectAcpEvents["notice"]>[0] }
   | { type: "compaction"; sessionKey: string; compaction: Parameters<DirectAcpEvents["compaction"]>[0] };
 
@@ -133,9 +137,9 @@ export class DirectAcpHost {
     private readonly extras: (harnessId: HarnessId) => { args: string[]; env?: Record<string, string> } = () => ({ args: [] }),
   ) {}
 
-  private launchEnv(harnessId: HarnessId): NodeJS.ProcessEnv | undefined {
+  private launchEnv(harnessId: HarnessId, threadId?: string): NodeJS.ProcessEnv | undefined {
     const env = this.extras(harnessId).env;
-    return env ? { ...process.env, ...env } : undefined;
+    return env || threadId ? { ...process.env, ...env, ...(threadId ? { [AGENT_THREAD_ENV]: threadId } : {}) } : undefined;
   }
   /*
    * MCP servers offered to every agent this host spawns. Set by the
@@ -304,6 +308,7 @@ export class DirectAcpHost {
   }
   /** How many tasks the agent says it still runs. Zero for one that does not say. */
   backgroundTasks(key: string): number { return this.sessions.get(key)?.backgroundTasks ?? 0; }
+  backgroundNames(key: string): readonly string[] { return this.sessions.get(key)?.backgroundNames ?? []; }
   /** Resolves once the agent is not in a turn it started itself. */
   async whenIdle(key: string): Promise<void> {
     for (let wake = this.wakes.get(key); wake; wake = this.wakes.get(key)) await wake;
@@ -372,7 +377,7 @@ export class DirectAcpHost {
 
     if (native && !this.nativeSession) throw new Error("The native session transport is unavailable.");
     const args = [...(command.args ?? []), ...this.extras(input.harnessId).args];
-    const env = this.launchEnv(input.harnessId);
+    const env = this.launchEnv(input.harnessId, input.threadId);
     const cwd = path.resolve(input.cwd ?? process.cwd());
     const launchSignature = JSON.stringify(command);
     if (input.resume && (typeof input.resume.sessionId !== "string" || !input.resume.sessionId.trim() || input.resume.sessionId.length > 4096)) {
@@ -618,6 +623,7 @@ export class DirectAcpHost {
     session.on("subscription-usage", () => this.emitter.emit("activity", { type: "subscription-usage", sessionKey: key }));
     session.on("configuration", () => this.emitter.emit("activity", { type: "configuration", sessionKey: key }));
     session.on("message-end", () => this.emitter.emit("acp-reply", { sessionKey: key, done: true }));
+    session.on("text-withdrawn", () => this.emitter.emit("activity", { type: "text-withdrawn", sessionKey: key }));
     session.on("usage", (usage) => this.emitter.emit("activity", { type: "usage", sessionKey: key, usage }));
     session.on("tool", (tool) => {
       this.trackCall(key, tool);
@@ -653,6 +659,7 @@ export class DirectAcpHost {
       this.sessions.delete(key);
       this.openCalls.delete(key);
       this.harnessBySession.delete(key);
+      this.emitter.emit("activity", { type: "exit", sessionKey: key });
       if ("reportedSubscriptionUsage" in session) {
         this.emitter.emit("activity", { type: "subscription-usage", sessionKey: key });
       }

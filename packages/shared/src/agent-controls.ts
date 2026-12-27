@@ -13,6 +13,7 @@ export function reportedAgentControls(options: AcpConfigOption[] = []) {
   return {
     model: select(["model"], ["model"]),
     effort: select(["thought_level"], ["reasoning_effort", "reasoningEffort", "effort"]),
+    speed: select(["speed"], []),
     permissions: select(["permissions", "permission"], ["permissions", "approval_mode", "permission_mode"]),
     mode: select(["mode"], ["mode"]),
   };

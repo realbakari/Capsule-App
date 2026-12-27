@@ -19,7 +19,7 @@ export async function checkRun(input: {
   }
   return inRepository(run.workingDirectory, async () => {
     input.assertIdle();
-    const before = await readWorktreeRevision(run.workingDirectory!);
+    const before = await readWorktreeRevision(run.workingDirectory!, [], undefined, true);
     if (!sameRevision(run.revision, before)) {
       return { ...evaluate(run.verification?.evidence), status: "stale", passed: false, summary: "Workspace has changed since this turn. Restore it or check a newer turn." };
     }
@@ -36,7 +36,7 @@ export async function checkRun(input: {
       output = error instanceof Error ? error.message : String(error);
     }
     let after;
-    try { after = await readWorktreeRevision(before.cwd); } catch { /* Cannot certify a missing final snapshot. */ }
+    try { after = await readWorktreeRevision(before.cwd, [], undefined, true); } catch { /* Cannot certify a missing final snapshot. */ }
     const evidence: VerificationEvidence = { runId: run.id, actionId: action.id, command: action.command, revision: before, after, exitCode, output, startedAt, completedAt: nowIso() };
     return verifyContract({ contract, output: run.result ?? "", revision: run.revision, evidence, workingDirectory: after?.cwd });
   });

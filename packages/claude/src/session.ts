@@ -3,18 +3,27 @@ import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { realpathSync, statSync } from "node:fs";
 import path from "node:path";
-import { query, type Query, type ModelInfo, type SDKMessage, type SDKResultMessage, type SDKUserMessage, type CanUseTool, type HookCallback, type PermissionResult, type PermissionMode, type OnElicitation, type ElicitationResult, type ModelUsage, type SDKAPIRetryMessage, type SDKModelRefusalFallbackMessage, type SDKRateLimitInfo } from "@anthropic-ai/claude-agent-sdk";
+import { query, type Query, type ModelInfo, type SDKMessage, type SDKResultMessage, type SDKUserMessage, type CanUseTool, type HookCallback, type PermissionResult, type PermissionMode, type OnElicitation, type ElicitationResult, type ModelUsage, type SDKAPIRetryMessage, type SDKModelRefusalFallbackMessage, type SDKRateLimitInfo, type FastModeDisabledReason, type FastModeState } from "@anthropic-ai/claude-agent-sdk";
 import { spawnCommand, stopChild } from "@capsule/process";
 import { AgentAuthRequiredError, AgentTimeoutError, withDeadline, type DirectAcpEvents, type DirectAcpOptions, type DirectAgentSession } from "@capsule/acp";
-import { changeBetween, changeFromHunks, drasticCommand, formatResetTime, mcpElicitationRefusal, permissionSubject, readDelegationDetails, readMcpElicitation, readRequestReason, subagentTitle, type PermissionSubject, type ToolFileChange, readToolQuestions, toolAnswerPayload, type AgentQuestionAnswers, readClaudeSubscriptionUsage, readPlanEntries, readReportedContextUsage, readReportedTurnUsage, readToolActivityDetails, type AcpModelCatalog, type AgentCapabilityReport, type AgentCommand, type AgentPromptBlock, type ProviderSubscriptionUsage, type ReportedContextUsage } from "@capsule/shared";
+import { changeBetween, changeFromHunks, drasticCommand, drasticPowerShell, formatResetTime, mcpElicitationRefusal, permissionSubject, readDelegationDetails, readMcpElicitation, readRequestReason, subagentTitle, type PermissionSubject, type ToolFileChange, readToolQuestions, toolAnswerPayload, type AgentQuestionAnswers, readClaudeSubscriptionUsage, readPlanEntries, readReportedContextUsage, readReportedTurnUsage, readToolActivityDetails, type AcpModelCatalog, type AgentCapabilityReport, type AgentCommand, type AgentPromptBlock, type ProviderSubscriptionUsage, type ReportedContextUsage, returnedPictures } from "@capsule/shared";
 import { confirmsGoal, goalProgress, localReply, reportedGoal, savedOutcome, type ClaudeGoal } from "./goal.js";
 import { ClaudePlan } from "./plan.js";
 import { ClaudeInput } from "./input.js";
+import { sameRepository } from "./worktree.js";
 import { isClaudeEffort, isClaudePermission, isClaudeTurnMode, MODE_CHOICES, permissionChoices, type ClaudeTurnMode } from "./configuration.js";
 import { claudeMcpServers } from "./mcp.js";
 import { hasSavedSession } from "./saved-session.js";
 
 const EXIT_PLAN = "ExitPlanMode";
+const SPEED_CHOICES = [{ value: "default", name: "Standard" }, { value: "fast", name: "Fast" }];
+/** The reasons Claude gives that a person can do something about. */
+const FAST_REFUSALS: Partial<Record<FastModeDisabledReason, string>> = {
+  free: "this plan does not include it", extra_usage_disabled: "extra usage is turned off for this account", not_first_party: "this sign-in does not support it",
+  model_not_allowed: "this model does not have it", disabled_by_env: "it is turned off on this computer", network_error: "it could not check whether it may",
+};
+/** The tools Claude runs commands with. On Windows it can use PowerShell. */
+const SHELLS: ReadonlySet<string> = new Set(["Bash", "PowerShell"]);
 /** `/clear` and its aliases: Claude keeps running but moves to a new session. */
 /** One of Claude's own commands, or the person's. */
 const COMMAND = /^\/[\w:-]+(?=\s|$)/u;
@@ -86,6 +95,10 @@ export class DirectClaudeSession implements DirectAgentSession {
   private modelRows: ModelInfo[] = [];
   private selectedModel?: string;
   private effort?: string;
+  /** The person asked for fast mode. */
+  private fast = false;
+  /** What Claude last said about it, so that each change is told once. */
+  private fastState?: FastModeState;
   /** The permission an Act turn runs with; kept while a plan turn holds Claude in plan mode. */
   private permissions: PermissionMode = "default";
   private mode: ClaudeTurnMode = "default";
@@ -114,6 +127,10 @@ export class DirectClaudeSession implements DirectAgentSession {
   private streamId?: string;
   private readonly tools = new Map<string, string>();
   private readonly plan = new ClaudePlan();
+  /** Where Claude last said it works. */
+  private folder?: string;
+  /** The message whose text is arriving and has not been confirmed whole. */
+  private speaking?: string;
 
   constructor(private readonly options: DirectAcpOptions & { model?: string }) { this.selectedModel = options.model; }
   on<K extends keyof DirectAcpEvents>(event: K, handler: DirectAcpEvents[K]): () => void {
@@ -141,6 +158,8 @@ export class DirectClaudeSession implements DirectAgentSession {
           choices: this.modelRows.map((row) => ({ value: row.value, name: row.displayName })) }] : []),
         ...(runs?.supportsEffort && runs.supportedEffortLevels?.length ? [{ id: "effort", category: "thought_level", name: "Reasoning effort", currentValue: this.effort,
           choices: runs.supportedEffortLevels.map((value) => ({ value, name: value === "xhigh" ? "Extra high" : value[0]!.toUpperCase() + value.slice(1) })) }] : []),
+        ...(runs?.supportsFastMode ? [{ id: "speed", category: "speed", name: "Speed", currentValue: this.fast ? "fast" : "default", choices: SPEED_CHOICES,
+          description: "Fast gives quicker replies at a higher price, which can be charged as extra usage. Applies to the next turn." }] : []),
         { id: "permissions", category: "permissions", name: "Permissions", currentValue: this.permissions, choices: permissionChoices(runs) },
         { id: "mode", category: "mode", name: "Mode", currentValue: this.mode, choices: MODE_CHOICES },
       ] };
@@ -179,7 +198,7 @@ export class DirectClaudeSession implements DirectAgentSession {
       includePartialMessages: true, settingSources: ["user", "project", "local"],
       ...(probe ? { settings: { disableAllHooks: true }, tools: [], mcpServers: {}, strictMcpConfig: true }
         : this.options.mcpServers?.length ? { mcpServers: claudeMcpServers(this.options.mcpServers) } : {}),
-      canUseTool: this.approve, onElicitation: this.elicited, ...(probe ? {} : { hooks: { PreToolUse: [{ matcher: "Bash", hooks: [this.floor] }] } }),
+      canUseTool: this.approve, onElicitation: this.elicited, ...(probe ? {} : { hooks: { PreToolUse: [{ matcher: [...SHELLS].join("|"), hooks: [this.floor] }] } }),
       spawnClaudeCodeProcess: (spawnOptions) => {
         const child = spawnCommand(spawnOptions.command, [...this.options.args, ...spawnOptions.args], {
           cwd: spawnOptions.cwd, env: spawnOptions.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true,
@@ -227,8 +246,12 @@ export class DirectClaudeSession implements DirectAgentSession {
           this.permissions = "default";
         }
         await this.control(this.connection.setModel(value)); this.selectedModel = value; this.effort = undefined;
+        // Left on, it would come back by itself with the next model that has it.
+        if (this.fast && !next?.supportsFastMode) await this.setFast(false);
       } else if (configId === "effort" && isClaudeEffort(value)) {
         await this.control(this.connection.applyFlagSettings({ effortLevel: value })); this.effort = value;
+      } else if (configId === "speed") {
+        await this.setFast(value === "fast");
       } else if (configId === "permissions" && isClaudePermission(value)) {
         // In plan mode the choice waits for the next Act turn.
         if (this.mode !== "plan") await this.control(this.connection.setPermissionMode(value));
@@ -241,8 +264,10 @@ export class DirectClaudeSession implements DirectAgentSession {
 
   /** Why the person answers for a command even while Claude reviews its own actions. */
   private drastic(tool: string, input: unknown): string | undefined {
-    const command = tool === "Bash" && this.permissions === "auto" ? (input as { command?: unknown } | null)?.command : undefined;
-    return typeof command === "string" ? drasticCommand(command, this.options.cwd ?? process.cwd()) : undefined;
+    const command = SHELLS.has(tool) && this.permissions === "auto" ? (input as { command?: unknown } | null)?.command : undefined;
+    // Relative paths start where Claude works now, which can be a worktree of its own.
+    const folder = this.folder ?? this.options.cwd ?? process.cwd();
+    return typeof command === "string" ? (tool === "PowerShell" ? drasticPowerShell : drasticCommand)(command, folder) : undefined;
   }
 
   private readonly floor: HookCallback = async (event) => {
@@ -275,7 +300,7 @@ export class DirectClaudeSession implements DirectAgentSession {
       throw new Error("Claude Code accepts text files, PDFs and PNG, JPEG, GIF or WebP images, not this attachment type.");
     });
     if (Buffer.byteLength(JSON.stringify(content)) > 4 * 1024 * 1024) throw new Error("The prompt is too large. Use smaller attachments.");
-    this.streamed.clear(); this.tools.clear(); this.streamId = undefined;
+    this.streamed.clear(); this.tools.clear(); this.streamId = undefined; this.speaking = undefined;
     return new Promise((resolve, reject) => {
       let settle!: () => void;
       const finished = new Promise<void>((done) => { settle = done; });
@@ -433,7 +458,7 @@ export class DirectClaudeSession implements DirectAgentSession {
     if (message.type === "conversation_reset" && !(this.turn?.clears && this.turn.movedFrom)) this.reset = true;
     if ("session_id" in message && message.session_id) this.follow(message.session_id);
     if (message.type === "system" && message.subtype === "init") {
-      if ((this.nativeId && message.session_id !== this.nativeId) || realpathSync(message.cwd) !== realpathSync(this.options.cwd ?? process.cwd())) {
+      if ((this.nativeId && message.session_id !== this.nativeId) || !this.worksIn(message.cwd)) {
         this.finish(new Error("Claude opened a different session or working folder. The connection was closed.")); void this.close().catch(() => undefined); return;
       }
       this.selectedModel = this.modelRows.find((row) => row.value === message.model || row.resolvedModel === message.model)?.value ?? message.model;
@@ -520,12 +545,18 @@ export class DirectClaudeSession implements DirectAgentSession {
         if (this.streamId && this.streamed.size < 4096) this.streamed.add(this.streamId);
         const thought = event.delta.type === "thinking_delta";
         const text = event.delta.type === "text_delta" ? event.delta.text : event.delta.thinking;
-        if (!thought && text) turn.hasText = true;
+        if (!thought && text) {
+          turn.hasText = true;
+          this.restarted(this.streamId);
+          this.speaking = this.streamId;
+        }
         this.emitter.emit("text", { text, thought });
       }
     } else if (message.type === "assistant") {
       if (message.error === "authentication_failed") turn.signedOut = true;
       const usage = message.message.usage;
+      const synthetic = message.message.model === "<synthetic>";
+      if (!synthetic && message.message.content.some((block) => block.type === "text" || block.type === "tool_use")) { this.restarted(message.message.id); this.speaking = undefined; }
       if (usage) turn.request = { model: message.message.model, tokens: usage.input_tokens + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + usage.output_tokens };
       for (const block of message.message.content) {
         // Claude Code's own words for why the turn is about to fail; the failure says them.
@@ -543,6 +574,9 @@ export class DirectClaudeSession implements DirectAgentSession {
           }
         }
       }
+      // Only the thinking of a second attempt so far: what the first one wrote may still be all there is.
+      if (this.speaking && !synthetic && this.speaking !== message.message.id) return;
+      this.speaking = undefined;
       this.emitter.emit("message-end");
     } else if (message.type === "user" && Array.isArray(message.message.content)) {
       // The structured result belongs to the message, so it can only be told apart when the message answers one call.
@@ -551,12 +585,14 @@ export class DirectClaudeSession implements DirectAgentSession {
         const text = typeof block.content === "string" ? block.content : block.content?.filter((row) => row.type === "text").map((row) => row.text).join("\n");
         const entries = this.plan.result(block.tool_use_id, Boolean(block.is_error), text, message.tool_use_result);
         if (entries) this.emitter.emit("plan", { entries });
+        const pictures = returnedPictures(block.content);
         // A failed shell command's result opens with "Exit code N"; the status belongs on the row, not in the output.
-        const exit = this.tools.get(block.tool_use_id) === "Bash" && block.is_error ? /^Exit code (\d+)\n?/u.exec(text ?? "") : null;
+        const exit = SHELLS.has(this.tools.get(block.tool_use_id) ?? "") && block.is_error ? /^Exit code (\d+)\n?/u.exec(text ?? "") : null;
         const output = exit ? text!.slice(exit[0].length) : text;
-        this.emitter.emit("tool", { toolCallId: block.tool_use_id, title: this.tools.get(block.tool_use_id) ?? "Tool result", status: block.is_error ? "failed" : "completed", details: readToolActivityDetails({ ...(written && !block.is_error ? { changes: written } : { rawOutput: output }), ...(exit ? { exitCode: Number(exit[1]) } : {}) }) });
+        this.emitter.emit("tool", { toolCallId: block.tool_use_id, title: this.tools.get(block.tool_use_id) ?? "Tool result", status: block.is_error ? "failed" : "completed", ...(pictures.length ? { pictures } : {}), details: readToolActivityDetails({ ...(written && !block.is_error ? { changes: written } : { rawOutput: output }), ...(exit ? { exitCode: Number(exit[1]) } : {}) }) });
       }
     } else if (message.type === "result") {
+      this.noteSpeed(message.fast_mode_state, message.fast_mode_disabled_reason);
       const reported = readReportedTurnUsage(this.turnUsage(message));
       // result.usage sums every request in the turn, so it overstates what the window holds.
       const window = turn.request && message.modelUsage[turn.request.model]?.contextWindow;
@@ -566,7 +602,7 @@ export class DirectClaudeSession implements DirectAgentSession {
       this.emitter.emit("usage", { turn: reported, ...(changed ? { context } : {}) });
       // A message that came as the turn was ending: Claude goes straight on to it, and so does this turn.
       if (!turn.cancelling && message.subtype === "success" && !message.is_error && message.queued_turn_count && [...turn.steers?.values() ?? []].some((steer) => !steer.read)) {
-        this.emitter.emit("message-end"); this.streamed.clear(); this.streamId = undefined; return;
+        this.emitter.emit("message-end"); this.streamed.clear(); this.streamId = undefined; this.speaking = undefined; return;
       }
       const conclude = () => {
         if (this.turn !== turn) return;
@@ -597,6 +633,42 @@ export class DirectClaudeSession implements DirectAgentSession {
     this.emitter.emit("configuration");
   }
 
+  /**
+   * Whether Claude is where this conversation may work. It can move into a
+   * worktree of its own, which every later turn and restart then names, and
+   * that is still this repository. The person is told, because Files and
+   * Review stay with the conversation's folder.
+   */
+  private worksIn(reported: string): boolean {
+    const home = realpathSync(this.options.cwd ?? process.cwd());
+    const folder = realpathSync(reported);
+    if (folder !== home && !sameRepository(home, folder)) return false;
+    if (folder !== (this.folder ?? home)) this.emitter.emit("notice", { text: folder === home ? "Claude is back in this conversation's folder."
+      : `Claude now works in a worktree of its own, ${path.relative(home, folder).startsWith("..") ? folder : path.relative(home, folder)}. Files and Review still show this conversation's folder.` });
+    this.folder = folder;
+    return true;
+  }
+
+  private async setFast(fast: boolean): Promise<void> {
+    await this.control(this.connection!.applyFlagSettings({ fastMode: fast })); this.fast = fast; this.fastState = undefined;
+  }
+
+  /** Says once when fast mode was asked for and Claude replied without it, since the person would only see a slower reply. */
+  private noteSpeed(state: FastModeState | undefined, reason: FastModeDisabledReason | undefined): void {
+    if (!this.fast || !state || state === this.fastState || reason === "pending") return;
+    this.fastState = state;
+    if (state === "cooldown") this.emitter.emit("notice", { text: "Fast mode is paused after a rate limit. Claude replies at standard speed until it is back." });
+    if (state === "off") {
+      const why = reason && FAST_REFUSALS[reason];
+      this.emitter.emit("notice", { text: `Claude did not use fast mode${why ? `, because ${why}` : ""}. It replied at standard speed.` });
+    }
+  }
+
+  /** Claude lost the connection partway and is answering again from the start, as another message: the first attempt is not part of the reply. */
+  private restarted(next: string | undefined): void {
+    if (this.speaking && next && this.speaking !== next) this.emitter.emit("text-withdrawn");
+  }
+
   private cancelApprovals(all = true): void { for (const approval of [...this.approvals]) if (all || !approval.outlives) { approval.cancel(); this.approvals.delete(approval); } }
 
   /*
@@ -608,7 +680,7 @@ export class DirectClaudeSession implements DirectAgentSession {
     let resolve!: Turn["resolve"], reject!: Turn["reject"], settle!: () => void;
     const outcome = new Promise<{ stopReason?: string }>((done, fail) => { resolve = done; reject = fail; });
     const finished = new Promise<void>((done) => { settle = done; });
-    this.streamed.clear(); this.tools.clear(); this.streamId = undefined;
+    this.streamed.clear(); this.tools.clear(); this.streamId = undefined; this.speaking = undefined;
     const turn: Turn = { uuid: randomUUID(), resolve, reject, finished, settle, cancelling: false, hasText: false, handed: new Set(), wake: true };
     this.turn = turn;
     if (!this.emitter.emit("wake", { finished: outcome, ...(this.wakeDetail ? { detail: this.wakeDetail } : {}) })) outcome.catch(() => undefined);
@@ -814,7 +886,7 @@ function echoedPrompts(message: SDKMessage): string[] {
 
 /** What each of Claude's own tools does. A tool from an MCP server is never one of these. */
 const REQUEST_KINDS: Readonly<Record<string, string>> = {
-  Bash: "execute", Edit: "edit", MultiEdit: "edit", Write: "edit", NotebookEdit: "edit", WebFetch: "fetch", WebSearch: "search",
+  Bash: "execute", PowerShell: "execute", Edit: "edit", MultiEdit: "edit", Write: "edit", NotebookEdit: "edit", WebFetch: "fetch", WebSearch: "search",
 };
 
 /** The request as permission rules read it. Looking at files asks a person like any other request, but a rule can name it. */
@@ -826,7 +898,7 @@ function ruleSubject(name: string, input: Record<string, unknown>, blockedPath: 
 /** The command or address in full. One too long to keep whole is left out rather than cut. */
 function exactOperation(name: string, input: Record<string, unknown>): { command?: string; url?: string } {
   const whole = (value: unknown) => typeof value === "string" && value.length <= 4096 ? value : undefined;
-  if (name === "Bash") return { command: whole(input.command) };
+  if (SHELLS.has(name)) return { command: whole(input.command) };
   return name === "WebFetch" ? { url: whole(input.url) } : {};
 }
 
