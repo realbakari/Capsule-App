@@ -771,7 +771,8 @@ the dock ends nothing.
 - Output pauses at 256 KiB that the page has not drawn, and resumes at 64 KiB. A pane
   2 MiB behind is stopped, because dropping part of it would break the escape codes. The
   page acknowledges a frame only from xterm's write callback.
-- A shell takes the keyboard only when someone asked for it.
+- A shell takes the keyboard only when someone asked for it. If it ends
+  before it was drawn, the next shell gets the keyboard instead.
 - Exit code 0 closes the tab. Any other keeps it, so the output can be read.
 - A plain click on a link stays in Capsule, and `⌘`-click leaves it, for every kind of
   link.

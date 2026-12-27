@@ -381,8 +381,9 @@ export function TerminalDock({ cwd, onClose, onEmpty, visible = true, focusOnSta
       const pane = panesRef.current.find((item) => item.id === id);
       if (!pane) return;
       // The shell in use ended or was closed: the next one takes over the keyboard, but only from this dock.
+      // One that ended before its first frame was still owed it, and by then nothing holds it.
       const inUse = id === activeIdRef.current;
-      const handOver = byHand || (inUse && dock.current?.contains(document.activeElement));
+      const handOver = byHand || (inUse && (focusWanted.current === id || dock.current?.contains(document.activeElement)));
       disposePane(pane);
       const rest = panesRef.current.filter((item) => item.id !== id);
       if (handOver) focusWanted.current = inUse ? rest.at(-1)?.id : activeIdRef.current;

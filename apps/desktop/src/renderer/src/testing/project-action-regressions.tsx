@@ -59,18 +59,29 @@ export async function runProjectActionRegressions(host: HTMLElement) {
     await until(() => sent("shell-4").length === 1 && tabs().length === 4, "a typed command did not get a fresh shell");
     assert(sent("shell-4")[0] === "codex login" && tabs().at(-1) === "Terminal 1", `A typed command ran, or its tab was misnamed: ${tabs().join()}`);
 
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 80));
+    await until(() => document.activeElement?.closest(".terminal-dock"), "A shell opened on request did not take the keyboard");
+
     // A shell whose profile asks a question never gets the command as its answer.
     stuck = "shell-5";
+    // Its frame is held back, as on a busy computer, so it ends before it was given the keyboard.
+    const { requestAnimationFrame: nextFrame, cancelAnimationFrame: cancelFrame } = window;
+    const held = new Map<number, FrameRequestCallback>();
+    window.requestAnimationFrame = (callback) => { const id = -1 - held.size; held.set(id, callback); return id; };
+    window.cancelAnimationFrame = (id) => { if (held.has(id)) held.set(id, () => {}); else cancelFrame.call(window, id); };
     run({ ...dev, id: "slow", name: "slow" });
     await until(() => container.textContent?.includes("“slow” was not run. Answer what it asks"), "a shell that never came to its prompt says nothing");
     assert(!sent("shell-5").length, "the command went to a shell that was not ready");
+    await settled();
     for (const listener of [...exits]) listener({ id: "shell-5", code: 0 });
     await until(() => tabs().length === 4, "the tab did not close");
+    window.requestAnimationFrame = nextFrame;
+    window.cancelAnimationFrame = cancelFrame;
+    for (const callback of held.values()) callback(performance.now());
 
     // Resizing the dock, or another tab ending, leaves the keyboard where the person is typing.
     const composer = container.parentElement!.appendChild(document.createElement("textarea"));
-    const settled = () => new Promise((resolve) => setTimeout(resolve, 80));
-    await until(() => document.activeElement?.closest(".terminal-dock"), "A shell opened on request did not take the keyboard");
+    await until(() => document.activeElement?.closest(".terminal-dock"), "A shell that ended before it had the keyboard left it nowhere");
     await settled();
     composer.focus();
     const dockRail = container.querySelector<HTMLElement>('[aria-label="Resize terminal"]')!;
