@@ -606,7 +606,7 @@ struct PickedPhotoTests {
         let order = photos.map(\.id)
         #expect(photos.map { $0.picked?.itemIdentifier } == ["0", "1", "2"])
         #expect(photos.blockSending && photos.blockStarting)
-        for index in [2, 0, 1] { photos[index].fill(with: image(CGFloat(10 + index))) }
+        for index in [2, 0, 1] { photos[index].fill(with: .init(jpeg: Data([1]), preview: image(CGFloat(10 + index)))) }
         #expect(photos.map(\.id) == order)
         #expect(photos.map { $0.preview?.size.width } == [10, 11, 12])
         #expect(!photos.blockStarting)

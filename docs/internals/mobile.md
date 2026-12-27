@@ -11,12 +11,16 @@ workspace.
 The app speaks the protocol in `packages/remote` that the browser workspace
 uses.
 
-- `POST /pair {token, label}` trades a single-use pairing token for a session
-  token, its scopes and its expiry.
+- `POST /pair {token, label, device}` trades a single-use pairing token for a
+  session token, its scopes and its expiry. `device` is a random id the phone
+  keeps in its Keychain. Pairing again with it ends that phone's earlier pairing.
 - `/rpc` is a WebSocket. The first frame is `{token}`, and the desktop answers
   `{type: "ready", scopes, protocol, version, expiresAt}`. A call is
   `{id, channel, args}`, answered by a `result` frame. Events arrive as
   `{type: "event", event, payload}`.
+- `ready` also carries `maxRequest`, and for a phone `addresses`, `port` and
+  `uploads` (the kinds of file it takes). They are extra fields rather than a new
+  protocol number, because the web page needs an exact match on the number.
 - Close code 4401 ends the pairing. The app stops retrying and asks the user to
   pair again.
 - Which channels a pairing may call is decided in
@@ -66,7 +70,13 @@ phone pairs with that proxy's browser link and its scope.
   `_capsule._tcp` through `/usr/bin/dns-sd` (macOS only). When an address stops
   answering, the app browses for up to 5 s, at most every 30 s
   (`Connection/Discovery.swift`). An advert is only a hint: the pinned
-  certificate must still match.
+  certificate must still match. What it finds is one more place to look and
+  never replaces an address.
+- **Several places, one computer.** `PairedHost.places` is the address that
+  answered last, the one typed by hand (`typed`) and up to four others from
+  `ready` and discovery (`known`). `Connection` tries each in turn, 6 s at most,
+  and backs off only after a whole round. A pairing without a pinned certificate
+  has only its own address, since nothing else would prove who answered.
 - **Addresses.** `HostAddress.normalized` checks an address typed by hand before
   it is saved. Pairings are deduplicated by fingerprint, and pairing again keeps
   the host's id.
@@ -92,7 +102,7 @@ one to the scope table must come with its rules.
   branch and merge are not control channels, and neither is `deleteSession`.
 - **`answerAgentQuestion`** takes at most 8 questions, 13 answers each and 4,000
   characters an answer. The engine still checks them against what was asked.
-- **`uploadAttachment`** is for the phone transport only: JPEG, PNG, plain text,
+- **`uploadAttachment`** is for the phone transport only: JPEG, PNG, PDF, plain text,
   Markdown and JSON, 3 MB decoded. The base64 length is checked before decoding,
   and main checks the bytes against the declared type. Files go to
   `attachments/remote/<session>/` with mode `0600`.
@@ -100,8 +110,8 @@ one to the scope table must come with its rules.
   rebuilt from the record in `RemoteUploads`, never from the phone's fields. The
   record lasts while the desktop runs. After a refusal, `Uploads.send` uploads
   its kept data again and resends once.
-- The phone listener's `maxPayload` is 4 MB. The browser listener's stays at
-  64 KB.
+- The phone listener's `maxPayload` is 4 MB. The browser listener's is 1 MB on
+  this computer and 64 KB on the network.
 
 ## App structure
 
@@ -124,8 +134,9 @@ one to the scope table must come with its rules.
   is no message id to match on, so anything less certain stays in the box.
 - **A `createSession` that nobody confirmed is looked for** (`Workspace.leftover`)
   before another is made.
-- **Nothing is queued on the phone.** A draft is text in the box, never a
-  pending write. `mayControl` follows the pairing's scope while the socket is
+- **No message is queued on the phone.** A draft is text in the box, never a
+  pending write. A file chosen without a connection waits in the draft and goes up
+  when there is one (`PendingAttachment.waiting`), which sends nothing to an agent. `mayControl` follows the pairing's scope while the socket is
   down, and `canControl` adds "connected now". Only send buttons wait for the
   second.
 - **Queue or steer while a turn runs.** The queue lives on the desktop, so it
@@ -141,6 +152,12 @@ one to the scope table must come with its rules.
 - **Retry sends `run.prompt` again.** Prompts are cut short in lists, so
   `getRun` reads the whole one first. `UsageLimit` keeps Retry quiet until the
   limit resets.
+- **File limits are checked before anything goes** (`Workspace.refusal`). An agent
+  Capsule runs itself takes 2 MB a file, less than the upload limit. Photos are
+  reduced to 2000 px by `PhotoReducer`, one at a time, because several full-size
+  photos at once are more memory than iOS allows. The computer reduces pictures to
+  the same size for a direct agent (`PICTURE_SIDE`): Claude refuses a request with
+  more than 20 pictures when one is larger.
 - **Drafts and their files** (`DraftFiles`) sit in Application Support,
   protected and out of backups, for 30 days at most. The sample keeps none.
 
@@ -150,13 +167,20 @@ one to the scope table must come with its rules.
   Threads opened earlier take only their latest run, because reading them all
   would pass the host's limit on calls in flight. `CatchUp` keeps what an event
   changed while the read ran. Nothing is stitched together from missed events.
+- **`state` events.** `messages-removed` names the messages, and they leave the
+  thread and the offline copy. Others mean the lists may have changed, except the
+  ones `ServerEvent.changesLists` names. An unknown one counts. `OneAtATime` runs
+  one read and at most one more after it, however many events arrive.
 - **Backoff.** Retries start at 1.5 s and double to 30 s, with 20% jitter. A
   network change or a return to the foreground pings with 3 s of patience and
   starts over if nothing answers. An idle socket is pinged every 25 s.
 - **Offline copy.** The last 60 messages of the 30 most recent threads are kept
   per host, protected and out of backups. `Pacer` saves at most every 2 s.
 - **Gaps never look complete.** `replaceMessages` keeps earlier pages only when
-  the new page overlaps them. `Run.supersedes` keeps a late copy of a turn from
+  the new page overlaps them. A search result far back is read with
+  `listMessagePage`'s `around`, and the transcript shows one row for what is
+  missing after it (`ThreadModel.gap`). A computer without `around` sends its
+  newest page, and the app pages back as before. `Run.supersedes` keeps a late copy of a turn from
   replacing its finished one.
 - **Newer values decode.** Roles and statuses are `OpenEnum`s, so an unknown
   value becomes `unknown`, not a failed list. Unknown event types are ignored.
@@ -189,6 +213,8 @@ one to the scope table must come with its rules.
   truncated.
 - **An approval with `details.questions` is a question.** It is answered through
   `answerAgentQuestion`, and "Don't answer" denies it.
+- **A question that closes elsewhere gives back what was typed.** `keepAnswer`
+  moves it and its photos to the message box, but never a secret.
 - **A load error offers a retry without resending a decision.**
 - Force stop appears 8 s after a Stop that went unanswered.
 
@@ -202,6 +228,9 @@ one to the scope table must come with its rules.
   twelve times a second and parses only what follows the last blank line.
 - A settled turn is the prompt, one fold with the work, and the last message, as
   on the computer.
+- A rotation or a folding screen changes the size class and builds a new view.
+  `ThreadModel.Place` hands it the open panel and the first visible row. Any other
+  way of opening a thread starts at its newest message.
 - `ChartSpec` follows the rules of the desktop's `chart-spec.ts`, so change both
   together. A mockup loads in a `WKWebView` with scripts off, no stored data and
   every other navigation refused.
@@ -258,7 +287,7 @@ promise background delivery.
 ## Share extension
 
 `CapsuleShare` writes an item to `Inbox/<id>/` in the App Group: text, reduced
-JPEGs, and UTF-8 files up to 3 MB. An extension cannot open its app without
+JPEGs, and PDFs and UTF-8 files up to 3 MB. An extension cannot open its app without
 private API, so the app checks the inbox when it becomes active and opens a
 prefilled `NewThreadView`. Items expire after a week.
 

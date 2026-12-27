@@ -19,6 +19,40 @@ final class ThreadModel {
 
     private(set) var messages: [ChatMessage] = []
     private(set) var hasOlder = false
+    /// The last message of a page that was jumped to, when what follows it isn't here yet.
+    private(set) var gap: String?
+    var isLoadingGap = false
+    var gapFailed = false
+    /// The first message after the gap.
+    var afterGap: ChatMessage? {
+        guard let gap, let index = messages.firstIndex(where: { $0.id == gap }), messages.indices.contains(index + 1) else { return nil }
+        return messages[index + 1]
+    }
+    /// What was open and where it was read, for when a rotation or a folding screen builds the conversation anew.
+    @ObservationIgnored var place = Place()
+    struct Place {
+        /// The turn whose changes were open.
+        var changes: String?
+        var showsProject = false
+        /// The row at the top; nil when the newest was in view.
+        var reading: String?
+
+        /// The view showing it, how wide its window was, and when it went.
+        fileprivate var view: UUID?
+        fileprivate var isWide = false
+        fileprivate var left: Date?
+
+        /// True for a view that takes over from one of another width: the old one goes in the same moment,
+        /// just before or just after this. Opened any other way, a conversation starts at its newest message.
+        mutating func take(for view: UUID, isWide: Bool, now: Date = .now) -> Bool {
+            let takesOver = self.view != nil && self.isWide != isWide && left.map { now.timeIntervalSince($0) < 1 } ?? true
+            if !takesOver { self = Place() }
+            (self.view, self.isWide, left) = (view, isWide, nil)
+            return takesOver
+        }
+
+        mutating func leave(_ view: UUID, now: Date = .now) { if self.view == view { left = now } }
+    }
     private(set) var runs: [String: Run] = [:]
     /// One per run, made when the run is first seen.
     private(set) var logs: [String: RunLog] = [:]
@@ -152,6 +186,27 @@ final class ThreadModel {
         }
     }
 
+    /// A question closed before it was answered here. What was typed for it, and its photos, go to the
+    /// message box, which says so. A secret goes with its question.
+    func keepAnswer(to approval: Approval) {
+        guard let progress = answersInProgress.removeValue(forKey: approval.id) else { return }
+        var kept: [String] = [], photos: [PendingAttachment] = []
+        for question in approval.questions where !question.secret {
+            guard let draft = progress.drafts[question.id] else { continue }
+            let other = draft.other.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !other.isEmpty { kept.append(other) }
+            photos += draft.photos
+        }
+        guard !kept.isEmpty || !photos.isEmpty else { return }
+        for index in photos.indices where photos[index].uploaded == nil {
+            if photos[index].data.isEmpty { photos[index].reading = false; photos[index].error = String(localized: "Couldn't read that photo.") }
+            else { photos[index].error = nil; photos[index].waiting = true }
+        }
+        draft = ([draft] + kept).filter { !$0.isEmpty }.joined(separator: "\n\n")
+        attachments += photos.prefix(max(0, ComposerView.maxFiles - attachments.count))
+        sendError = String(localized: "The question closed before you answered. What you wrote is in the message box.")
+    }
+
     // MARK: Leaving
 
     /// Whether nothing would be lost by reading it from the computer again.
@@ -163,6 +218,7 @@ final class ThreadModel {
         guard messages.count > count else { return }
         messages = Array(messages.suffix(count))
         hasOlder = true
+        if let gap, !messages.contains(where: { $0.id == gap }) { self.gap = nil }
         let shown = Set(messages.compactMap(\.runId)), first = messages[0].createdAt
         let kept = runs.filter { $0.value.status.isLive || shown.contains($0.key) || $0.value.createdAt >= first }
         guard kept.count < runs.count else { return }
@@ -178,21 +234,63 @@ final class ThreadModel {
 
     // MARK: Applying data
 
-    func replaceMessages(_ page: MessagePage) {
-        // Keep anything that arrived live while the page was in flight.
+    /// `held` is what was here when the page was asked for.
+    func replaceMessages(_ page: MessagePage, held: Set<String> = []) {
+        // Keep anything that arrived live while the page was in flight. One that was here before and
+        // isn't on the newest page was taken out on the computer.
         let ids = Set(page.messages.map(\.id))
-        let newer = messages.filter { !ids.contains($0.id) && $0.createdAt >= (page.messages.last?.createdAt ?? "") }
+        let newer = messages.filter { !ids.contains($0.id) && !held.contains($0.id) && $0.createdAt >= (page.messages.last?.createdAt ?? "") }
         // Earlier pages stay, unless something is missing between them and this one.
         let first = page.messages.first?.createdAt ?? ""
         let older = page.hasMore && messages.contains { ids.contains($0.id) }
             ? messages.filter { !ids.contains($0.id) && $0.createdAt < first } : []
         messages = older + page.messages + newer
+        if afterGap == nil { gap = nil }
         if older.isEmpty { hasOlder = page.hasMore }
         // A reply saved while its event was missed would otherwise show twice.
         for message in page.messages where message.role == .assistant {
             if let runID = message.runId, let reply = replies[runID], message.content.hasPrefix(reply.text) { replies[runID] = nil }
         }
         settleUnconfirmed()
+    }
+
+    func remove(messages ids: [String]) {
+        guard messages.contains(where: { ids.contains($0.id) }) else { return }
+        // The gap moves back with the message it was marked by.
+        if let gap, ids.contains(gap), let index = messages.firstIndex(where: { $0.id == gap }) {
+            self.gap = messages[..<index].last { !ids.contains($0.id) }?.id
+        }
+        messages.removeAll { ids.contains($0.id) }
+        if afterGap == nil { gap = nil }
+    }
+
+    /// Puts the page around a message before what is here, with a gap between when they don't meet.
+    /// False when the message isn't on it: an older computer sent its newest page instead.
+    func show(around messageID: String, _ page: MessagePage) -> Bool {
+        guard let last = page.messages.last, page.messages.contains(where: { $0.id == messageID }) else { return false }
+        let ids = Set(page.messages.map(\.id))
+        let meets = messages.contains { ids.contains($0.id) }
+        // One gap at a time: what an earlier jump brought goes, and what follows its gap stays.
+        let kept = !meets && gap != nil ? messages.drop { $0.id != afterGap?.id } : messages[...]
+        let first = page.messages[0].createdAt
+        let before = meets ? kept.filter { !ids.contains($0.id) && $0.createdAt < first } : []
+        let after = kept.filter { !ids.contains($0.id) && $0.createdAt >= last.createdAt }
+        messages = before + page.messages + after
+        if before.isEmpty { hasOlder = page.hasMore }
+        if !meets { gap = after.isEmpty ? nil : last.id } else if afterGap == nil { gap = nil }
+        return true
+    }
+
+    /// The page around the message the gap was marked by, whose later half is what comes next.
+    /// False when that message isn't on it.
+    func fillGap(_ page: MessagePage) -> Bool {
+        guard let gap, let index = messages.firstIndex(where: { $0.id == gap }), let start = page.messages.firstIndex(where: { $0.id == gap }) else { return false }
+        let held = Set(messages.map(\.id)), next = page.messages[(start + 1)...]
+        let new = next.filter { !held.contains($0.id) }
+        messages.insert(contentsOf: new, at: index + 1)
+        // It ends where the page reaches what was already here.
+        self.gap = new.count < next.count ? nil : new.last?.id
+        return true
     }
 
     func prependOlder(_ page: MessagePage) {
@@ -235,8 +333,16 @@ final class ThreadModel {
         earlierRuns = page.hasMore ? page.before : nil
     }
 
-    /// Messages here whose turn isn't, though the computer has older turns to give.
-    var lacksRuns: Bool { earlierRuns != nil && messages.contains { message in message.runId.map { runs[$0] == nil } ?? false } }
+    var lacksRuns: Bool { missingRuns() != nil }
+
+    /// Where to look for the turns of messages that are here without them: the newest such message,
+    /// or the newest before `page`. A turn begins just after its message, so within that second.
+    func missingRuns(before page: RunPage.Cursor? = nil) -> RunPage.Cursor? {
+        guard earlierRuns != nil || gap != nil else { return nil }
+        return messages.last { message in
+            message.runId.map { runs[$0] == nil } ?? false && page.map { message.createdAt < $0.createdAt } ?? true
+        }.map { RunPage.Cursor(createdAt: $0.createdAt.prefix(19) + "~", id: "") }
+    }
 
     /// Turns running when the connection dropped, whose steps have a hole in them.
     @ObservationIgnored private var interrupted: Set<String> = []

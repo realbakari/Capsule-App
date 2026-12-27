@@ -48,8 +48,13 @@ final class Workspace {
         // One marked unread by hand stays so until it's opened again.
         for id in visibleThreadIDs where isVisible(id) && !isHeldUnread(id) && latestRuns[id]?.status.isLive == false { markViewed(id) }
     }
-    func show(_ threadID: String) { visibleThreadIDs.insert(threadID) }
+    /// How many views show each: turning the phone puts up the new one before the old one goes.
+    @ObservationIgnored private var showing: [String: Int] = [:]
+    func show(_ threadID: String) { showing[threadID, default: 0] += 1; visibleThreadIDs.insert(threadID) }
     func hide(_ threadID: String) {
+        let left = (showing[threadID] ?? 1) - 1
+        showing[threadID] = left > 0 ? left : nil
+        guard left <= 0 else { return }
         visibleThreadIDs.remove(threadID)
         threadModels[threadID]?.trim()
         recentlyOpen.removeAll { $0 == threadID }
@@ -179,8 +184,7 @@ final class Workspace {
                 let drawn = UIGraphicsImageRenderer(size: CGSize(width: 640, height: 480)).image { context in
                     UIColor.systemTeal.setFill(); context.fill(CGRect(x: 0, y: 0, width: 640, height: 480))
                 }
-                var photo = PendingAttachment(name: "Photo.jpg", mimeType: "image/jpeg", data: Data())
-                photo.fill(with: drawn)
+                var photo = PendingAttachment(name: "Photo.jpg", mimeType: "image/jpeg", data: drawn.jpegData(compressionQuality: 0.8) ?? Data(), preview: drawn)
                 photo.uploaded = MessageAttachment(name: photo.name, path: "sample/Photo.jpg")
                 model.answersInProgress[question.id] = .init(index: 0, drafts: ["zone": .init(photos: [photo])])
             }
@@ -424,6 +428,7 @@ final class Workspace {
             let watcher = HostWatcher(host: host, token: token, notifier: notifier, lastRuns: Persistence.runsElsewhere(id))
             watcher.onRenewed = { [weak self] expires in self?.updateHost(id) { $0.expiresAt = expires } }
             watcher.onUnreachable = { [weak self] in self?.rediscover(id) }
+            watcher.onReached = { [weak self] place, reports in self?.reached(id, at: place, reports: reports) }
             watcher.onChange = { [weak self] watcher, threadID in self?.updateActivity(threadID: threadID, from: watcher) }
             watchers[id] = watcher
             watcher.start()
@@ -535,9 +540,12 @@ final class Workspace {
             if let activeHostID { updateHost(activeHostID) { $0.expiresAt = expires } }
         case .unreachable:
             if let activeHostID { rediscover(activeHostID) }
-        case .hello(let version, let protocolVersion):
+        case .hello(let version, let protocolVersion, let uploads):
             computerVersion = version
             computerProtocol = protocolVersion
+            computerUploads = uploads
+        case .reached(let place, let reports):
+            if let activeHostID { reached(activeHostID, at: place, reports: reports) }
         case .state(let state):
             if isConnected, state != connectionState { lastSynced = .now }
             connectionState = state
@@ -580,6 +588,10 @@ final class Workspace {
     /// The computer's Capsule version and protocol, from its last `ready`.
     private(set) var computerVersion: String?
     private(set) var computerProtocol = 0
+    /// The kinds of file it takes from a phone; nil from one that doesn't say.
+    private var computerUploads: [String]?
+    /// Offered until the computer is known not to take them.
+    var takesPDF: Bool { isSample || !isConnected || computerUploads?.contains("application/pdf") == true }
     /// The protocol this app speaks; a computer below it may lack what the app needs.
     nonisolated static let protocolVersion = 1
     var computerNeedsUpdate: Bool { isConnected && computerProtocol < Self.protocolVersion }
@@ -598,11 +610,22 @@ final class Workspace {
             guard let self else { return }
             localNetworkBlocked = outcome == .blocked
             // Reached, forgotten or given another address meanwhile: that stands.
-            guard case .found(let found) = outcome, !isReached(id),
-                  let current = hosts.first(where: { $0.id == id }), current.host == host.host, current.port == host.port,
-                  found.host != host.host || found.port != host.port else { return }
-            await updateAddress(of: id, host: found.host, port: found.port)
+            guard case .found(let found) = outcome, !isReached(id), let current = hosts.first(where: { $0.id == id }), current.typed == host.typed else { return }
+            // One more place to look, not a replacement: the address used away from home stays.
+            let place = PairedHost.Place(host: found.host, port: found.port)
+            guard !current.places.contains(place) else { return }
+            updateHost(id) { $0.learn([place]) }
+            if let host = hosts.first(where: { $0.id == id }) { await relocate(id, to: host.at(place)) }
         }
+    }
+
+    private func relocate(_ id: UUID, to host: PairedHost) async {
+        if id == activeHostID { await connection?.relocate(to: host) } else { await watchers[id]?.relocate(to: host) }
+    }
+
+    /// It answered: that address is tried first from now on, and the others are kept.
+    private func reached(_ id: UUID, at place: PairedHost.Place, reports: [PairedHost.Place]) {
+        updateHost(id) { $0.reached(at: place, reports: reports) }
     }
 
     private func isReached(_ id: UUID) -> Bool { id == activeHostID ? isConnected : watchers[id]?.isConnected == true }
@@ -613,9 +636,16 @@ final class Workspace {
     func updateAddress(of id: UUID, host address: String, port: Int) async -> Bool {
         let pinned = hosts.first { $0.id == id }?.fingerprint != nil
         guard let address = HostAddress.settable(address, pinned: pinned), (1...65535).contains(port) else { return false }
-        updateHost(id) { $0.host = address; $0.port = port }
+        let place = PairedHost.Place(host: address, port: port)
+        updateHost(id) { host in
+            let before = host.typed
+            host.typed = pinned ? place : nil
+            host.reached(at: place)
+            // The one it corrects is not worth trying again.
+            host.known?.removeAll { $0 == before }
+        }
         guard let host = hosts.first(where: { $0.id == id }) else { return false }
-        if id == activeHostID { await connection?.relocate(to: host) } else { await watchers[id]?.relocate(to: host) }
+        await relocate(id, to: host)
         return true
     }
 
@@ -655,7 +685,7 @@ final class Workspace {
             touchThread(message.sessionId, at: message.createdAt)
         case .approval(let approval):
             pendingApprovals.removeAll { $0.id == approval.id }
-            if approval.status != .pending { settledApprovals.insert(approval.id); notifier.approvalSettled(approval.id); forgetAnswer(approval.id) }
+            if approval.status != .pending { settledApprovals.insert(approval.id); notifier.approvalSettled(approval.id); closed(approval) }
             if approval.status == .pending {
                 pendingApprovals.append(approval)
                 requested(approval)
@@ -663,8 +693,11 @@ final class Workspace {
         case .followUps(let sessionID, let value):
             threadModels[sessionID]?.apply(followUps: value)
             return
-        case .state:
-            Task { await refreshThreads() }
+        case .messagesRemoved(let sessionID, let ids):
+            threadModels[sessionID]?.remove(messages: ids)
+            cachedMessages[sessionID]?.removeAll { ids.contains($0.id) }
+        case .state(let command):
+            if ServerEvent.changesLists(command) { threadsReading.ask { [weak self] in await self?.refreshThreads() } }
         }
         supervise(event)
         // Streamed words and steps aren't in the saved copy or on the widget.
@@ -788,6 +821,7 @@ final class Workspace {
         for _ in 0..<20 where !isConnected { try? await Task.sleep(for: .milliseconds(250)) }
     }
 
+    @ObservationIgnored private let threadsReading = OneAtATime()
     private func refreshThreads() async {
         guard let connection, isConnected else { return }
         do {
@@ -820,14 +854,14 @@ final class Workspace {
         model.isLoading = true
         defer { model.isLoading = false }
         do {
-            let limit = JSONValue.object(["limit": .number(60)])
+            let limit = JSONValue.object(["limit": .number(60)]), held = Set(model.messages.map(\.id))
             async let page = connection.call("listMessagePage", [.string(model.threadID), limit], as: MessagePage.self)
             async let runs = Self.runs(of: model.threadID, before: nil, over: connection)
             async let queued = try? connection.call("getFollowUps", [.string(model.threadID)], as: FollowUps.self)
             let (p, r, q) = try await (page, runs, queued)
             guard connection === self.connection else { return }
             if let q { model.apply(followUps: q) }
-            Self.apply(p, r, to: model)
+            Self.apply(p, r, to: model, held: held)
             cachedMessages[model.threadID] = Array(p.messages.suffix(60))
             await loadOlderRuns(model, over: connection)
             for id in model.runsToReload { await loadEvents(for: id, in: model) }
@@ -849,8 +883,8 @@ final class Workspace {
     }
 
     /// The messages show even when the turns behind them couldn't be read; the reason goes with a way to try again.
-    static func apply(_ page: MessagePage, _ runs: Result<RunPage, RemoteError>, to model: ThreadModel) {
-        model.replaceMessages(page)
+    static func apply(_ page: MessagePage, _ runs: Result<RunPage, RemoteError>, to model: ThreadModel, held: Set<String> = []) {
+        model.replaceMessages(page, held: held)
         switch runs {
         case .success(let runs): model.apply(newest: runs); model.loadError = nil
         case .failure(let error): model.loadError = error.message
@@ -859,10 +893,25 @@ final class Workspace {
 
     /// The turns of messages from further back. A turn deleted on the computer is never found, so it doesn't look for long.
     private func loadOlderRuns(_ model: ThreadModel, over connection: Connection) async {
-        for _ in 0..<3 where model.lacksRuns {
-            guard case .success(let page) = await Self.runs(of: model.threadID, before: model.earlierRuns, over: connection) else { return }
+        var cursor = model.missingRuns()
+        for _ in 0..<3 {
+            guard let before = cursor, case .success(let page) = await Self.runs(of: model.threadID, before: before, over: connection) else { return }
             model.apply(older: page)
+            guard page.hasMore else { return }
+            cursor = model.missingRuns(before: page.before)
         }
+    }
+
+    /// What comes next after a message that was jumped to.
+    func loadBetween(_ model: ThreadModel) async {
+        guard let connection, isConnected, !model.isLoadingGap, let gap = model.gap else { return }
+        model.isLoadingGap = true
+        defer { model.isLoadingGap = false }
+        let options = JSONValue.object(["limit": .number(120), "around": .string(gap)])
+        let page = try? await connection.call("listMessagePage", [.string(model.threadID), options], as: MessagePage.self)
+        guard connection === self.connection else { return }
+        model.gapFailed = !(page.map(model.fillGap) ?? false)
+        await loadOlderRuns(model, over: connection)
     }
 
     func loadOlder(_ model: ThreadModel) async {
@@ -1045,8 +1094,17 @@ final class Workspace {
         return try await live().call("search", [.string(query)], as: SearchResults.self).messages
     }
 
-    /// Loads older pages until a message is present (at most ten pages).
+    /// Loads the page around a message, which may leave a gap before what's already here. A computer
+    /// that can't find it that way is asked for older pages until the message is present (at most ten).
     func reveal(_ messageID: String, in model: ThreadModel) async -> Bool {
+        if let connection, isConnected, !model.messages.contains(where: { $0.id == messageID }) {
+            let options = JSONValue.object(["limit": .number(60), "around": .string(messageID)])
+            if let page = try? await connection.call("listMessagePage", [.string(model.threadID), options], as: MessagePage.self),
+               connection === self.connection, model.show(around: messageID, page) {
+                await loadOlderRuns(model, over: connection)
+                return true
+            }
+        }
         for _ in 0..<10 {
             if model.messages.contains(where: { $0.id == messageID }) { return true }
             guard model.hasOlder else { return false }
@@ -1383,15 +1441,27 @@ final class Workspace {
         return sessionID(forRun: approval.runId).flatMap(thread)?.isDirect != true
     }
 
-    /// Uploads need the pinned phone channel (the desktop refuses them elsewhere).
-    var canAttach: Bool { isSample || (canControl && activeHost?.fingerprint != nil) }
+    /// Uploads need the pinned phone channel (the desktop refuses them elsewhere). With no connection
+    /// a file waits in the draft and goes up once there is one.
+    var canAttach: Bool { isSample || (mayControl && activeHost?.fingerprint != nil) }
+
+    /// Why a file can't go to the computer, before any of it does. An agent that Capsule runs itself takes
+    /// less than the computer does, and a picture is made to fit on the way.
+    func refusal(size: Int, mimeType: String, direct: Bool) -> String? {
+        if size > SharedInbox.maxFileSize { return String(localized: "That file is over 3 MB.") }
+        if direct, size > 2 * 1024 * 1024, !mimeType.hasPrefix("image/") {
+            return String(localized: "That file is over 2 MB, the most this agent takes. Put it in the project folder and name it in your message.")
+        }
+        if mimeType == "application/pdf", !takesPDF { return String(localized: "Update Capsule on your computer to send it PDFs.") }
+        return nil
+    }
 
     func resolve(_ approval: Approval, _ decision: Decision) async throws {
         try await resolve(approvalID: approval.id, decision)
     }
 
     /// Photos in an answer came with the computer's second protocol. An older one would drop them without a word.
-    var canAttachToAnswers: Bool { isSample || (canAttach && computerProtocol >= 2) }
+    var canAttachToAnswers: Bool { isSample || (canControl && canAttach && computerProtocol >= 2) }
 
     /// Answers an agent's question: question id to the chosen labels and any typed answer.
     func answer(_ approval: Approval, _ answers: [String: [String]], files: [String: [MessageAttachment]] = [:], threadID: String? = nil) async throws {
@@ -1403,11 +1473,27 @@ final class Workspace {
             let named = files.mapValues { JSONValue.array($0.map { .object(["name": .string($0.name), "path": .string($0.path ?? "")]) }) }
             arguments.append(.object(["sessionId": .string(threadID), "files": .object(named)]))
         }
-        _ = try await connection.call("answerAgentQuestion", arguments)
+        answering.insert(approval.id)
+        defer { answering.remove(approval.id) }
+        do { _ = try await connection.call("answerAgentQuestion", arguments) } catch {
+            // It closed while the answer was on its way. Refused, so what was written goes back.
+            answering.remove(approval.id)
+            if settledApprovals.contains(approval.id), (error as? RemoteError)?.mayHaveArrived != true { closed(approval) }
+            throw error
+        }
         if connection === self.connection { answered(approval.id) }
     }
 
+    /// Questions being answered from here. The news that one closed can arrive before the answer's own reply.
+    @ObservationIgnored private var answering: Set<String> = []
+
     private func forgetAnswer(_ approvalID: String) { for model in threadModels.values { model.answersInProgress[approvalID] = nil } }
+
+    /// A question that nobody answered from here has closed: what was written for it goes to the message box.
+    func closed(_ approval: Approval) {
+        guard !answering.contains(approval.id) else { return }
+        for model in threadModels.values { model.keepAnswer(to: approval) }
+    }
 
     /// The computer took an answer. The turn carries on until its next event says otherwise.
     private func answered(_ approvalID: String) {

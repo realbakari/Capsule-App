@@ -31,7 +31,18 @@ nonisolated enum ServerEvent: Sendable {
     case message(ChatMessage)
     case approval(Approval)
     case followUps(sessionID: String, FollowUps)
-    case state
+    /// The computer took these out of the conversation, such as a message the agent never read.
+    case messagesRemoved(sessionID: String, ids: [String])
+    /// Something else changed on the computer.
+    case state(command: String?)
+
+    /// News the lists don't show. Everything else means reading them again, a new kind included.
+    private static let elsewhere: Set<String> = [
+        "update-status", "clone-progress", "remote-updated", "provider-usage", "terminal-command", "long-command", "files-updated", "git-updated",
+        "project-actions-updated", "skills-updated", "teams-updated", "notes-updated", "automations-updated", "status-line-updated",
+        "settings-updated", "config-updated", "open-browser", "open-session", "harness-configuration", "app-shutting-down",
+    ]
+    static func changesLists(_ command: String?) -> Bool { !(command.map(elsewhere.contains) ?? false) }
 }
 
 nonisolated enum Signal: Sendable {
@@ -41,8 +52,11 @@ nonisolated enum Signal: Sendable {
     case renewed(Date)
     /// The address didn't answer at all (not a refusal or a bad certificate).
     case unreachable
-    /// What the computer said about itself when it accepted the connection.
-    case hello(version: String?, protocolVersion: Int)
+    /// What the computer said about itself when it accepted the connection. `uploads` is the kinds of
+    /// file it takes; nil from a computer that doesn't say.
+    case hello(version: String?, protocolVersion: Int, uploads: [String]?)
+    /// It answered here, and can be reached at these too.
+    case reached(PairedHost.Place, reports: [PairedHost.Place])
 }
 
 nonisolated struct RemoteError: LocalizedError, Sendable {
@@ -85,6 +99,11 @@ actor Connection {
     private var isReady = false
     private var retryTask: Task<Void, Never>?
     private var handshakeExpired = false
+    /// The place being tried, counted through `host.places`; a round ends when each has been.
+    private var turn = 0
+    /// Something at one of the places in this round had another certificate.
+    private var refusedInRound = false
+    private var place: PairedHost.Place { let places = host.places; return places[turn % places.count] }
 
     init(host: PairedHost, token: String) {
         self.host = host
@@ -117,12 +136,18 @@ actor Connection {
         task = nil
     }
 
-    /// Points at a new address (found by discovery or typed in) and tries it now.
+    /// Points at a new address (found by discovery or typed in) and tries it now, before the others.
     func relocate(to newHost: PairedHost) {
         host = newHost
         guard !stopped else { return }
+        startOver()
+    }
+
+    private func startOver() {
         retryTask?.cancel()
         failures = 0
+        turn = 0
+        refusedInRound = false
         connect()
     }
 
@@ -136,9 +161,7 @@ actor Connection {
     /// Skips the backoff, for when the network or the app just came back.
     func reconnectNow() {
         guard !stopped, !isReady else { return }
-        retryTask?.cancel()
-        failures = 0
-        connect()
+        startOver()
     }
 
     private func connect() {
@@ -152,9 +175,10 @@ actor Connection {
         _ = trust.takeRefusal()
         continuation.yield(.state(.connecting(attempt: failures + 1)))
 
-        guard let url = host.socketURL else { addressInvalid(); return }
+        guard let url = host.at(place).socketURL else { addressInvalid(); return }
         var request = URLRequest(url: url)
-        request.timeoutInterval = 15
+        // With somewhere else to look, a silent address isn't worth a long wait.
+        request.timeoutInterval = host.places.count > 1 ? 6 : 15
         if let origin = host.originHeader { request.setValue(origin, forHTTPHeaderField: "origin") }
         let socket = session.webSocketTask(with: request)
         socket.maximumMessageSize = 32 * 1024 * 1024
@@ -235,7 +259,14 @@ actor Connection {
             if let expires = (object["expiresAt"] as? NSNumber)?.doubleValue {
                 continuation.yield(.renewed(Date(timeIntervalSince1970: expires / 1000)))
             }
-            continuation.yield(.hello(version: object["version"] as? String, protocolVersion: (object["protocol"] as? NSNumber)?.intValue ?? 0))
+            continuation.yield(.hello(version: object["version"] as? String, protocolVersion: (object["protocol"] as? NSNumber)?.intValue ?? 0,
+                                      uploads: object["uploads"] as? [String]))
+            let answered = place, port = (object["port"] as? NSNumber)?.intValue
+            let reports = (object["addresses"] as? [String] ?? []).map { PairedHost.Place(host: $0, port: port ?? answered.port) }
+            host.reached(at: answered, reports: reports)
+            turn = 0
+            refusedInRound = false
+            continuation.yield(.reached(answered, reports: reports))
             continuation.yield(.state(.ready(scopes: scopes)))
             startKeepAlive(generation: generation)
         case "result":
@@ -256,7 +287,7 @@ actor Connection {
         return true
     }
 
-    private static func decodeEvent(name: String, payload: Any) -> ServerEvent? {
+    static func decodeEvent(name: String, payload: Any) -> ServerEvent? {
         guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.fragmentsAllowed]) else { return nil }
         let decoder = JSONDecoder()
         switch name {
@@ -276,7 +307,12 @@ actor Connection {
                let followUps = try? decoder.decode(FollowUps.self, from: raw) {
                 return .followUps(sessionID: sessionID, followUps)
             }
-            return .state
+            let command = (payload as? [String: Any])?["command"] as? String
+            if command == "messages-removed", let object = payload as? [String: Any],
+               let sessionID = object["sessionId"] as? String, let ids = object["messageIds"] as? [String] {
+                return .messagesRemoved(sessionID: sessionID, ids: ids)
+            }
+            return .state(command: command)
         default:
             return nil
         }
@@ -314,6 +350,7 @@ actor Connection {
         guard current == generation else { return }
         generation += 1
         task = nil
+        let answeredBefore = isReady
         isReady = false
         if socket.closeCode.rawValue == 4401 {
             stopped = true
@@ -321,7 +358,21 @@ actor Connection {
             return
         }
         guard !stopped else { drop(error: RemoteError.disconnected, emit: .idle); return }
-        if trust.takeRefusal() {
+        let refused = trust.takeRefusal()
+        if refused { refusedInRound = true }
+        let nowhere = (error as? URLError).map { [.cannotConnectToHost, .cannotFindHost, .timedOut, .networkConnectionLost].contains($0.code) } ?? false
+        // One that worked a moment ago is tried again first; the rest take their turns, at once.
+        if !answeredBefore {
+            turn += 1
+            if turn % host.places.count != 0 {
+                if nowhere || refused { continuation.yield(.unreachable) }
+                scheduleRetry(after: 0.2)
+                return
+            }
+        }
+        let onlyRefused = refusedInRound
+        refusedInRound = false
+        if onlyRefused {
             // Trying again there won't help, but the computer may be found at another address.
             failures += 1
             drop(error: RemoteError.disconnected, emit: .untrusted)
@@ -333,9 +384,7 @@ actor Connection {
         failures += 1
         let reason = handshakeExpired ? String(localized: "Your computer didn't answer.") : Self.describe(error, closeCode: socket.closeCode)
         drop(error: RemoteError.disconnected, emit: .waiting(retryAt: .now + delay, reason: reason))
-        if let url = error as? URLError, [.cannotConnectToHost, .cannotFindHost, .timedOut, .networkConnectionLost].contains(url.code) {
-            continuation.yield(.unreachable)
-        }
+        if nowhere { continuation.yield(.unreachable) }
         scheduleRetry(after: delay)
     }
 

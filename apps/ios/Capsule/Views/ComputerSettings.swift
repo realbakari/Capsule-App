@@ -193,6 +193,13 @@ struct ComputerDetail: View {
             Section {
                 LabeledContent("Security") { Text(current.securityShort) }
                 LabeledContent("Address") { Text(verbatim: "\(current.host):\(current.port)").font(.callout.monospaced()) }
+                if current.places.count > 1 {
+                    LabeledContent("Also tries") {
+                        VStack(alignment: .trailing, spacing: 2) {
+                            ForEach(current.places.dropFirst(), id: \.self) { Text(verbatim: "\($0.host):\($0.port)").font(.callout.monospaced()) }
+                        }
+                    }
+                }
                 if isActive, let version = workspace.computerVersion { LabeledContent("Capsule", value: version) }
                 Button("Edit address", action: onEditAddress)
             } header: {

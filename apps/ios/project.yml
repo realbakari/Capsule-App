@@ -84,6 +84,7 @@ targets:
       - path: CapsuleShare
       - path: Capsule/Shared/SharedStore.swift
       - path: Capsule/Shared/SharedInbox.swift
+      - path: Capsule/Shared/PhotoReducer.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.capsule.mobile.share

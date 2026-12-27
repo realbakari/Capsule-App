@@ -180,6 +180,7 @@ struct ComposerView: View {
         }
         .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: max(1, min(4, room)),
                       selectionBehavior: .ordered, matching: .images)
+        .onChange(of: ready.map(\.id), initial: true) { _, waiting in if !waiting.isEmpty { uploadWaiting() } }
         .onChange(of: ControlsShown(runID: model.liveRun?.id, content: hasContent)) { _, _ in controlsChanged = .now }
         .onChange(of: photoItems) { _, items in
             guard !items.isEmpty else { return }
@@ -191,9 +192,9 @@ struct ComposerView: View {
             for place in places { Task { await read(place) } }
         }
         .fullScreenCover(isPresented: $showCamera) {
-            CameraPicker { image in Task { await attachImage(image) } }.ignoresSafeArea()
+            CameraPicker { image in Task { await attachPhoto { await PhotoReducer.shared.reduce(image) } } }.ignoresSafeArea()
         }
-        .fileImporter(isPresented: $showFiles, allowedContentTypes: [.plainText, .json, UTType(filenameExtension: "md") ?? .plainText],
+        .fileImporter(isPresented: $showFiles, allowedContentTypes: PastedFiles.files(pdf: workspace.takesPDF),
                       allowsMultipleSelection: false) { result in
             guard case .success(let urls) = result, let url = urls.first else { return }
             Task { await attachFile(url) }
@@ -264,7 +265,7 @@ struct ComposerView: View {
                 if UIImagePickerController.isSourceTypeAvailable(.camera) {
                     Button("Take photo", systemImage: "camera") { showCamera = true }
                 }
-                Button("Text file", systemImage: "doc.text") { showFiles = true }
+                Button(workspace.takesPDF ? "File" : "Text file", systemImage: "doc.text") { showFiles = true }
                 // Asking what kind of thing is there doesn't read it; iOS asks before that.
                 if UIPasteboard.general.hasImages {
                     Button("Paste image", systemImage: "doc.on.clipboard") { add(UIPasteboard.general.itemProviders) }
@@ -392,31 +393,30 @@ struct ComposerView: View {
             guard room > 0 else { error = String(localized: "A message can carry \(Self.maxFiles) files."); return }
             Task {
                 switch await PastedFiles.read(provider) {
-                case .image(let image): await attachImage(image)
-                case .text(let data, let name): await upload(data, name: name, mimeType: PastedFiles.mimeType(name), preview: nil)
-                case nil: error = String(localized: "Capsule can take pictures and text files here.")
+                case .image(let image): await attachPhoto { await PhotoReducer.shared.reduce(image) }
+                case .file(let data, let name): await upload(data, name: name, mimeType: PastedFiles.mimeType(name), preview: nil)
+                case nil: error = String(localized: "Capsule can take pictures, PDFs and text files here.")
                 }
             }
         }
     }
 
-    /// Photos go up as JPEG at most 2048 px on the long side.
-    private func attachImage(_ image: UIImage) async {
+    /// Its place is taken before it's made smaller, so the message waits for it.
+    private func attachPhoto(_ reduce: () async -> PhotoReducer.Photo?) async {
         guard room > 0 else { error = String(localized: "A message can carry \(Self.maxFiles) files."); return }
         let place = PendingAttachment(name: PendingAttachment.photoName(), mimeType: "image/jpeg", data: Data(), preview: nil, reading: true)
         attachments.append(place)
-        await fill(place, with: image)
+        await fill(place, with: reduce())
     }
 
     /// Loads a picked photo into the place it holds.
     private func read(_ place: PendingAttachment) async {
         updateAttachment(place.id) { $0.reading = true; $0.error = nil }
-        let data = try? await place.picked?.loadTransferable(type: Data.self)
-        await fill(place, with: data.flatMap(UIImage.init(data:)))
+        await fill(place, with: place.fetched())
     }
 
-    private func fill(_ place: PendingAttachment, with image: UIImage?) async {
-        updateAttachment(place.id) { $0.fill(with: image) }
+    private func fill(_ place: PendingAttachment, with photo: PhotoReducer.Photo?) async {
+        updateAttachment(place.id) { $0.fill(with: photo) }
         // Taken off meanwhile, or unreadable: nothing to send up.
         guard let photo = attachments.first(where: { $0.id == place.id }), photo.error == nil else { return }
         await upload(photo)
@@ -468,16 +468,35 @@ struct ComposerView: View {
 
     private func upload(_ data: Data, name: String, mimeType: String, preview: UIImage?) async {
         guard room > 0 else { error = String(localized: "A message can carry \(Self.maxFiles) files."); return }
-        guard data.count <= SharedInbox.maxFileSize else { error = String(localized: "That file is over 3 MB."); return }
+        if let refusal = workspace.refusal(size: data.count, mimeType: mimeType, direct: isDirect) { error = refusal; return }
         let pending = PendingAttachment(name: name, mimeType: mimeType, data: data, preview: preview)
         attachments.append(pending)
         await upload(pending)
     }
 
+    private var isDirect: Bool { workspace.thread(model.threadID)?.isDirect == true }
+
     private func upload(_ pending: PendingAttachment) async {
         // Its chip shows a failure, with a retry.
-        guard pending.data.count <= SharedInbox.maxFileSize else { return }
+        if let refusal = workspace.refusal(size: pending.data.count, mimeType: pending.mimeType, direct: isDirect) {
+            updateAttachment(pending.id) { $0.waiting = false; $0.error = refusal }
+            return
+        }
+        guard workspace.isSample || workspace.canControl else {
+            updateAttachment(pending.id) { $0.waiting = true; $0.error = nil }
+            return
+        }
         _ = try? await store(pending)
+    }
+
+    /// Files that can go up now: they were chosen with no connection, or not sent before the app was closed.
+    private var ready: [PendingAttachment] { workspace.isSample || workspace.canControl ? attachments.filter(\.waiting) : [] }
+
+    /// One after the other: they may have waited for a slow connection.
+    private func uploadWaiting() {
+        let files = ready
+        for file in files { updateAttachment(file.id) { $0.waiting = false } }
+        Task { for file in files where attachments.contains(where: { $0.id == file.id }) { await upload(file) } }
     }
 
     private func updateAttachment(_ id: UUID, _ change: (inout PendingAttachment) -> Void) {
@@ -491,7 +510,9 @@ struct ComposerView: View {
             updateAttachment(pending.id) { $0.uploaded = stored }
             return stored
         } catch {
-            updateAttachment(pending.id) { $0.error = error.localizedDescription }
+            // The connection went, not the file: it goes up when it's back.
+            let waits = !workspace.canControl
+            updateAttachment(pending.id) { $0.waiting = waits; $0.error = waits ? nil : error.localizedDescription }
             throw error
         }
     }
@@ -977,27 +998,30 @@ private struct FileSuggestions: View {
 
 /// Pictures and text files from the clipboard or another app.
 enum PastedFiles {
-    enum Item { case image(UIImage), text(Data, name: String) }
-    static let types: [UTType] = [.image, .plainText, .json, UTType(filenameExtension: "md") ?? .plainText]
+    enum Item { case image(Data), file(Data, name: String) }
+    /// What isn't a picture.
+    static func files(pdf: Bool) -> [UTType] { (pdf ? [.pdf] : []) + [.plainText, .json, UTType(filenameExtension: "md") ?? .plainText] }
+    static let types: [UTType] = [.image] + files(pdf: true)
 
     /// The types the computer takes. Anything else that's text goes as plain text.
     nonisolated static func mimeType(_ name: String) -> String {
         switch (name as NSString).pathExtension.lowercased() {
         case "json": "application/json"
         case "md", "markdown": "text/markdown"
+        case "pdf": "application/pdf"
         default: "text/plain"
         }
     }
 
     static func read(_ provider: NSItemProvider) async -> Item? {
         if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
-            return await data(provider, .image).flatMap { UIImage(data: $0.data) }.map(Item.image)
+            return await data(provider, .image).map { Item.image($0.data) }
         }
         for type in types.dropFirst() where provider.hasItemConformingToTypeIdentifier(type.identifier) {
-            guard let file = await data(provider, type), String(data: file.data, encoding: .utf8) != nil else { continue }
+            guard let file = await data(provider, type), type == .pdf ? SharedInbox.isPDF(file.data) : String(data: file.data, encoding: .utf8) != nil else { continue }
             let ending = type.preferredFilenameExtension ?? "txt"
             let name = file.name ?? provider.suggestedName ?? String(localized: "Pasted text")
-            return .text(file.data, name: (name as NSString).pathExtension.isEmpty ? "\(name).\(ending)" : name)
+            return .file(file.data, name: (name as NSString).pathExtension.isEmpty ? "\(name).\(ending)" : name)
         }
         return nil
     }
@@ -1021,6 +1045,8 @@ struct PendingAttachment: Identifiable, Equatable {
     var preview: UIImage?
     /// Still being fetched from the photo library.
     var reading = false
+    /// Goes up once there's a connection.
+    var waiting = false
     var uploaded: MessageAttachment?
     var error: String?
     /// Where a picked photo comes from, to fetch it again after a failure.
@@ -1047,15 +1073,21 @@ struct PendingAttachment: Identifiable, Equatable {
     }
 
     /// The photo as it will be sent, or why it can't be.
-    mutating func fill(with image: UIImage?) {
+    mutating func fill(with photo: PhotoReducer.Photo?) {
         reading = false
-        guard let scaled = image?.scaledDown(toLongSide: 2048), let jpeg = scaled.jpegData(compressionQuality: 0.8) else {
+        guard let photo else {
             error = String(localized: "Couldn't read that photo.")
             return
         }
-        data = jpeg
-        preview = scaled.scaledDown(toLongSide: 240)
-        error = jpeg.count > SharedInbox.maxFileSize ? String(localized: "That file is over 3 MB.") : nil
+        data = photo.jpeg
+        preview = photo.preview
+        error = photo.jpeg.count > SharedInbox.maxFileSize ? String(localized: "That file is over 3 MB.") : nil
+    }
+
+    /// Fetches a picked photo and makes it small enough to send.
+    func fetched() async -> PhotoReducer.Photo? {
+        guard let data = try? await picked?.loadTransferable(type: Data.self) else { return nil }
+        return await PhotoReducer.shared.reduce(data)
     }
 }
 
@@ -1077,6 +1109,12 @@ struct PendingStrip: View {
                 Text("\(failure) Tap to try again, or remove it to send without it.")
                     .font(.footnote)
                     .foregroundStyle(Color.failure)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 4)
+            } else if items.contains(where: \.waiting) {
+                Text("Waiting for your computer.")
+                    .font(.footnote)
+                    .foregroundStyle(Color.textMuted)
                     .padding(.horizontal, 16)
                     .padding(.top, 4)
             }
@@ -1107,7 +1145,12 @@ struct PendingStrip: View {
                         .frame(width: 64, height: 64)
                         .clipShape(.rect(cornerRadius: 12, style: .continuous))
                         .overlay {
-                            if item.uploaded == nil && item.error == nil && !item.reading {
+                            if item.waiting {
+                                Image(systemName: "clock").font(.body.weight(.semibold)).foregroundStyle(.white)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                    .background(.black.opacity(0.4), in: .rect(cornerRadius: 12))
+                                    .accessibilityHidden(true)
+                            } else if item.uploaded == nil && item.error == nil && !item.reading {
                                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                                     .background(.black.opacity(0.25), in: .rect(cornerRadius: 12))
                             } else if item.error != nil {
@@ -1137,6 +1180,7 @@ struct PendingStrip: View {
                     }
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel(Text(item.error ?? item.name))
+                    .accessibilityValue(item.waiting ? Text("Waiting for your computer.") : Text(verbatim: ""))
                 }
             }
             .padding(.horizontal, 16)

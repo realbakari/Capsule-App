@@ -65,3 +65,18 @@ final class Pacer {
         waiting = nil
     }
 }
+
+/// A read that news keeps asking for: one runs, and however much is asked meanwhile, one more follows it.
+final class OneAtATime {
+    private var running = false
+    private var again = false
+
+    func ask(_ read: @escaping () async -> Void) {
+        guard !running else { again = true; return }
+        running = true
+        Task {
+            repeat { again = false; await read() } while again
+            running = false
+        }
+    }
+}

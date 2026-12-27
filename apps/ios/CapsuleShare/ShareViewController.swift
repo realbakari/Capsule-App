@@ -29,7 +29,7 @@ final class ShareModel {
     var state: State = .loading
     var text = ""
     var url: String?
-    var images: [UIImage] = []
+    var images: [PhotoReducer.Photo] = []
     var files: [(name: String, data: Data)] = []
     /// A file among several that can't come along.
     var note: String?
@@ -71,7 +71,7 @@ final class ShareModel {
 
     func save() {
         saveError = nil
-        let photos = images.compactMap { $0.jpegData(compressionQuality: 0.8) }
+        let photos = images.map(\.jpeg)
         do {
             _ = try SharedInbox.save(text: text, url: url, images: photos, files: files)
             state = .saved
@@ -86,9 +86,9 @@ final class ShareModel {
 
     private struct Refusal: Error { let text: String }
 
-    /// A file of text, whatever it's called: that's all the computer takes from a phone.
+    /// A PDF, or a file of text whatever it's called: that's all the computer takes from a phone.
     private static func file(from provider: NSItemProvider) async -> Result<(name: String, data: Data), Refusal> {
-        let unusable = Refusal(text: String(localized: "Capsule can take text, links, photos and text files."))
+        let unusable = Refusal(text: String(localized: "Capsule can take text, links, photos, PDFs and text files."))
         let types = provider.registeredTypeIdentifiers.filter { UTType($0)?.conforms(to: .fileURL) == false }
         guard let type = types.first else { return .failure(unusable) }
         return await withCheckedContinuation { continuation in
@@ -99,7 +99,7 @@ final class ShareModel {
                     continuation.resume(returning: .failure(Refusal(text: String(localized: "That file is over 3 MB."))))
                     return
                 }
-                guard let data = try? Data(contentsOf: url), !data.isEmpty, String(data: data, encoding: .utf8) != nil else {
+                guard let data = try? Data(contentsOf: url), !data.isEmpty, SharedInbox.isPDF(data) || String(data: data, encoding: .utf8) != nil else {
                     continuation.resume(returning: .failure(unusable))
                     return
                 }
@@ -109,15 +109,17 @@ final class ShareModel {
     }
 
     /// Reduced while it's read from its file: an extension has too little memory for a full-size photo.
-    private static func image(from provider: NSItemProvider) async -> UIImage? {
-        await withCheckedContinuation { continuation in
+    private static func image(from provider: NSItemProvider) async -> PhotoReducer.Photo? {
+        let copy: URL? = await withCheckedContinuation { continuation in
             provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, _ in
-                let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
-                               kCGImageSourceThumbnailMaxPixelSize: 2048] as CFDictionary
-                let image = url.flatMap { CGImageSourceCreateWithURL($0 as CFURL, nil) }.flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options) }
-                continuation.resume(returning: image.map { UIImage(cgImage: $0) })
+                // The system's own copy goes when this returns.
+                let kept = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+                continuation.resume(returning: url.flatMap { (try? FileManager.default.copyItem(at: $0, to: kept)) == nil ? nil : kept })
             }
         }
+        guard let copy else { return nil }
+        defer { try? FileManager.default.removeItem(at: copy) }
+        return await PhotoReducer.shared.reduce(contentsOf: copy)
     }
 }
 
@@ -150,7 +152,7 @@ struct ShareView: View {
                             ScrollView(.horizontal) {
                                 HStack(spacing: 8) {
                                     ForEach(model.images.indices, id: \.self) { index in
-                                        Image(uiImage: model.images[index]).resizable().scaledToFill()
+                                        Image(uiImage: model.images[index].preview ?? UIImage()).resizable().scaledToFill()
                                             .frame(width: 64, height: 64).clipShape(.rect(cornerRadius: 10))
                                             .accessibilityLabel(Text("Photo \(index + 1)"))
                                     }

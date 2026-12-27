@@ -6,10 +6,21 @@ import UIKit
  * cache; the bearer token is kept in the Keychain under `id`.
  */
 nonisolated struct PairedHost: Codable, Identifiable, Hashable, Sendable {
+    /// Somewhere a computer may answer. The certificate, not the address, says it is the right one.
+    struct Place: Codable, Hashable, Sendable {
+        var host: String
+        var port: Int
+    }
+
     let id: UUID
     var name: String
+    /// Where it answered last, or was paired; tried first.
     var host: String
     var port: Int
+    /// The address set by hand, such as a VPN one. Finding the computer at home never replaces it.
+    var typed: Place?
+    /// Where else it was found, or said it could be reached.
+    var known: [Place]?
     /// SHA-256 of the computer's certificate, for pinned pairings.
     var fingerprint: String?
     var usesTLS: Bool
@@ -19,6 +30,37 @@ nonisolated struct PairedHost: Codable, Identifiable, Hashable, Sendable {
 
     var canControl: Bool { scopes.contains("control") || scopes.contains("write") }
     var isExpired: Bool { expiresAt <= .now }
+
+    /// Every place to look, the last that worked first. Without a pinned certificate nothing
+    /// proves another address is the same computer, so only its own is used.
+    var places: [Place] {
+        let here = Place(host: host, port: port)
+        guard fingerprint != nil else { return [here] }
+        return ([here] + [typed].compactMap(\.self) + (known ?? [])).reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+    }
+
+    /// The same computer, looked for at one of its places.
+    func at(_ place: Place) -> PairedHost {
+        var copy = self
+        (copy.host, copy.port) = (place.host, place.port)
+        return copy
+    }
+
+    /// It answered at `place`, and says where else it can be reached now.
+    mutating func reached(at place: Place, reports: [Place] = []) {
+        let before = Place(host: host, port: port)
+        (host, port) = (place.host, place.port)
+        learn(reports + [before])
+    }
+
+    /// The newest first, and few: every one that no longer answers is a wait.
+    mutating func learn(_ more: [Place]) {
+        guard fingerprint != nil else { return }
+        let here = Place(host: host, port: port)
+        let usable = (more + (known ?? [])).filter { $0 != here && $0 != typed && HostAddress.settable($0.host, pinned: true) != nil && (1...65535).contains($0.port) }
+        let kept = Array(usable.reduce(into: [Place]()) { if !$0.contains($1) { $0.append($1) } }.prefix(4))
+        known = kept.isEmpty ? nil : kept
+    }
 
     /// Nil when the stored address can't be one; the connection says so instead of trying it.
     var baseURL: URL? { HostAddress.url(scheme: usesTLS ? "https" : "http", host: host, port: port) }
@@ -80,12 +122,35 @@ nonisolated enum Pairing {
         }
     }
 
-    private struct Request: Encodable { let token: String; let label: String }
+    private struct Request: Encodable { let token: String; let label: String; let device: String }
     private struct Response: Decodable { let token: String; let scopes: [String]; let expiresAt: Double }
 
     @MainActor static var deviceLabel: String {
-        let idiom = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
-        return "Capsule for \(idiom)"
+        var system = utsname()
+        uname(&system)
+        let model = withUnsafeBytes(of: &system.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        return "Capsule for \(modelName(model) ?? (UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"))"
+    }
+
+    /// The name on the box, for telling two phones apart in the computer's list. iOS gives only
+    /// its own code for the model; one newer than this list goes by "iPhone".
+    static func modelName(_ code: String) -> String? {
+        ["iPhone12,1": "iPhone 11", "iPhone12,3": "iPhone 11 Pro", "iPhone12,5": "iPhone 11 Pro Max", "iPhone12,8": "iPhone SE",
+         "iPhone13,1": "iPhone 12 mini", "iPhone13,2": "iPhone 12", "iPhone13,3": "iPhone 12 Pro", "iPhone13,4": "iPhone 12 Pro Max",
+         "iPhone14,4": "iPhone 13 mini", "iPhone14,5": "iPhone 13", "iPhone14,2": "iPhone 13 Pro", "iPhone14,3": "iPhone 13 Pro Max", "iPhone14,6": "iPhone SE",
+         "iPhone14,7": "iPhone 14", "iPhone14,8": "iPhone 14 Plus", "iPhone15,2": "iPhone 14 Pro", "iPhone15,3": "iPhone 14 Pro Max",
+         "iPhone15,4": "iPhone 15", "iPhone15,5": "iPhone 15 Plus", "iPhone16,1": "iPhone 15 Pro", "iPhone16,2": "iPhone 15 Pro Max",
+         "iPhone17,3": "iPhone 16", "iPhone17,4": "iPhone 16 Plus", "iPhone17,1": "iPhone 16 Pro", "iPhone17,2": "iPhone 16 Pro Max", "iPhone17,5": "iPhone 16e",
+         "iPhone18,3": "iPhone 17", "iPhone18,1": "iPhone 17 Pro", "iPhone18,2": "iPhone 17 Pro Max", "iPhone18,4": "iPhone Air"][code]
+    }
+
+    /// This device's own random name for itself, so pairing again ends its earlier pairing on the
+    /// computer. In the Keychain, which outlives reinstalling the app. It says nothing about the person.
+    static var deviceID: String {
+        if let kept = Keychain.read(account: "device") { return kept }
+        let made = UUID().uuidString
+        try? Keychain.save(made, account: "device")
+        return made
     }
 
     static func exchange(_ link: PairingLink, label: String) async throws -> (PairedHost, String) {
@@ -105,7 +170,7 @@ nonisolated enum Pairing {
         if fingerprint == nil {
             request.setValue(base.absoluteString, forHTTPHeaderField: "origin")
         }
-        request.httpBody = try JSONEncoder().encode(Request(token: link.token, label: label))
+        request.httpBody = try JSONEncoder().encode(Request(token: link.token, label: label, device: deviceID))
 
         let data: Data, response: URLResponse
         do {

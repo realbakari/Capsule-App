@@ -659,7 +659,7 @@ struct SettledTurnTests {
         let events = [
             event("1", "tool", "", ["toolCallId": .string("a"), "title": .string("Bash"), "details": .object(["input": .string("npm test")])]),
             allowed,
-            event("3", "tool", "", ["toolCallId": .string("b"), "title": .string("Read"), "details": .object(["locations": .array([.string("/app/src/router.ts")])])]),
+            event("3", "tool", "", ["toolCallId": .string("b"), "title": .string("Read"), "details": .object(["locations": .array([.string("/app/src/router.ts")]), "pictures": .array([.object(["id": .string("a.png")])])])]),
             event("4", "tool", "", ["toolCallId": .string("c"), "title": .string("WebSearch"), "status": .string("completed"), "details": .object(["input": .string("swift testing")])]),
             event("5", "approval.resolved", "Denied: Bash", ["decision": .string("denied"), "target": .string("git push")]),
         ]
@@ -668,6 +668,7 @@ struct SettledTurnTests {
         if case .note(_, _, let text, _)? = entries.last { #expect(text == "Denied: Bash git push") }
         let steps = ToolStep.fold(events)
         #expect(steps.map(\.allowed) == [true, false, false])
+        #expect(steps.map(\.hasPictures) == [false, true, false])
         #expect(steps.map(\.sentence) == ["Running npm test", "Reading router.ts", "Searched swift testing"])
         // An agent that reports no steps has only the request to show.
         #expect(WorkEntry.timeline(events: [allowed]).map(\.id) == ["n-2"])
